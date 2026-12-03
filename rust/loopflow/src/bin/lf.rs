@@ -17,8 +17,6 @@ use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
 
-use loopflow_execution::store::planning_sync::LostAnswer;
-
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum FlagValue {
     None,
@@ -798,12 +796,9 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
     use loopflow::lf::RepoCommand;
     match cmd {
         RepoCommand::Tracker {
-            cmd,
-            json,
-            subscribe,
-            ..
+            json, subscribe, ..
         } => in_directory_runtime(args, |_| {
-            loopflow::lf::commands::tracker::run(cmd.as_ref(), *json, *subscribe)
+            loopflow::lf::commands::tracker::run(*json, *subscribe)
         }),
         RepoCommand::Path => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
@@ -958,18 +953,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             unreachable!("workspace commands dispatch before repository binding")
         }
         TaskCommand::Checkout { .. } => unreachable!("checkout is dispatched before Work binding"),
-        TaskCommand::Sync {
-            issue,
-            keep_theirs,
-            use_mine,
-        } => {
-            let answer = match (keep_theirs, use_mine) {
-                (true, _) => Some(LostAnswer::KeepTheirs),
-                (_, true) => Some(LostAnswer::UseMine),
-                _ => None,
-            };
+        TaskCommand::Sync { issue } => {
             let status = match issue {
-                Some(issue) => loopflow::lf::commands::tracker::sync_task(repo, issue, answer)?,
+                Some(issue) => loopflow::lf::commands::tracker::sync_task(repo, issue)?,
                 None => loopflow_execution::ops::task::sync_plan(repo)?,
             };
             println!("{status}");

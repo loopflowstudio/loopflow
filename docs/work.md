@@ -459,10 +459,8 @@ removing newly delivered Tasks from the unsent list. The CLI and Desktop
 show the age of the saved queue during an outage, after a failed refresh, or
 once it is a minute old. If the hub needs a tracker sign-in or its checkout
 disagrees with yours about which tracker to use, the hub line tells you what to
-run there. `lf repo tracker answer <id> --keep-theirs` answers a lost line
-from an edit made on the hub and needs the hub to be reachable. The hub is
-reached over SSH as you, and a teammate who can SSH to the same Machine can
-name it as their hub too.
+run there. The hub is reached over SSH as you, and a teammate who can SSH to
+the same Machine can name it as their hub too.
 `lf machine hub` shows the current hub, any outage, and the unsent record count
 across repositories. `lf machine list` marks the hub.
 `lf machine hub --clear` makes this Machine its own hub again and keeps its
@@ -582,7 +580,7 @@ Loopflow registers Waves from an existing checkout's `.lf/wave/` files
 without editing those files. When renting a Machine for a Linear Task,
 Loopflow connects the Task's Wave to its linked Project on the rental.
 
-### Offline queue and conflict resolution
+### Offline tracker queue
 
 Every tracker edit saves locally first and joins a per-repo outbound queue,
 drained in short batches across commands so you don't burn rate limits. Offline
@@ -590,23 +588,23 @@ edits wait in the queue until you reconnect:
 
 ```text
 $ lf repo tracker
-Tracker: linear. 3 open · 1 lost.
-  LOO-412            title · queued · Offline
-  LOO-412            comment · queued · Offline
-  LOO-398            complete · sent, waiting for linear to confirm
-  LOO-377  9f2c41d0  title · conflicted · lost: "Offline rename" · linear: "Renamed in Linear"
-Answer a lost line: lf repo tracker answer <id> --keep-theirs, or --use-mine.
+Tracker: linear. 3 open · 1 recently retired.
+  LOO-412  title · queued · Offline
+  LOO-412  comment · queued · Offline
+  LOO-398  complete · sent, waiting for linear to confirm
+  LOO-377  title · retired · the tracker kept a different value
 ```
 
-- **Waiting to confirm:** sent, reply not yet observed. Loopflow reads the
-  tracker before sending more edits for that Task (at most once every 10
-  minutes; run `lf task sync LOO-398` to check now).
-- **Conflicted (lost):** for an edit made on the hub, including a Machine that
-  is its own hub, a coworker edited the same field before yours arrived, so the
-  tracker's value won. Both values stay visible until you run
-  `lf repo tracker answer 9f2c41d0 --keep-theirs` or `--use-mine` (or click
-  **Keep** / **Use mine** in Desktop, or run `lf task sync LOO-377 --keep-theirs`).
-  Edits sent through a remote hub follow its arrival order and never become lost lines.
+- **Queued.** The hub sends the edit even if someone changed the same field in
+  the tracker while it was queued.
+- **Waiting to confirm.** When a send's reply is unknown, the hub checks the
+  tracker (at most once every 10 minutes). If the sent value is there, the edit
+  is confirmed. If the tracker still holds the value the edit was based on,
+  the hub retries. Run `lf task sync LOO-398` to check now.
+- **Retired.** When the tracker shows a different value after a send, its
+  value stands. The retirement appears for one day. A newer queued edit
+  still goes out. This applies whether the hub is here or on another Machine.
+
 - **Rate limited:** when Linear refuses a request with a 429, Loopflow holds
   back only what Linear limited. A limit on one mutation (Linear limits
   linking PRs more tightly than other writes) holds that mutation until

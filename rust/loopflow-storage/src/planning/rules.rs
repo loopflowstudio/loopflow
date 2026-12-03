@@ -114,13 +114,16 @@ fn same(a: &WorkValue, b: &WorkValue) -> bool {
 /// Unsent values go out even over a provider edit: the change sent last wins.
 /// A sent value whose reply was lost is confirmed when it is there, sent
 /// again when the provider still holds the baseline, and otherwise loses to
-/// the provider's newer value, which the store keeps beside it.
+/// the provider's current value.
 fn field(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
     let Some(value) = work_value(&action.value) else {
         return Decision::Resolve(Resolution::Retire {
             reason: "unreadable saved value".into(),
         });
     };
+    if action.phase == ActionPhase::Queued {
+        return Decision::Send;
+    }
     let Some(observed) = observed else {
         return Decision::Send;
     };
@@ -134,22 +137,19 @@ fn field(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
     if same(remote, &value) || original_move_landed {
         return confirmed(observed);
     }
-    if action.phase == ActionPhase::Queued {
-        return Decision::Send;
-    }
     match action
         .base
         .as_ref()
         .and_then(|base| work_value(&base["value"]))
     {
-        Some(base) if !same(&base, remote) => adopt(observed, remote),
-        _ => Decision::Send,
+        Some(base) if same(&base, remote) => Decision::Send,
+        _ => keep_tracker_value(),
     }
 }
 
-fn adopt(observed: &Observed, remote: impl serde::Serialize) -> Decision {
-    Decision::Resolve(Resolution::Conflicted {
-        remote: serde_json::json!({"revision": observed.revision, "value": remote}),
+fn keep_tracker_value() -> Decision {
+    Decision::Resolve(Resolution::Retire {
+        reason: "the tracker kept a different value".into(),
     })
 }
 
@@ -174,13 +174,14 @@ fn state(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
         .as_ref()
         .and_then(|base| work_value(&base["value"]))
         .is_some_and(|base| same(&base, remote));
-    if !at_base {
-        return field(action, Some(observed));
+    let decision = field(action, Some(observed));
+    if !at_base || decision != Decision::Send {
+        return decision;
     }
     match history {
         StateHistory::Unknown => Decision::Hold,
         StateHistory::Unchanged => Decision::Send,
-        StateHistory::Changed => adopt(observed, remote),
+        StateHistory::Changed => keep_tracker_value(),
     }
 }
 
@@ -204,7 +205,7 @@ fn order(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
         .as_ref()
         .and_then(|base| serde_json::from_value(base["value"].clone()).ok());
     match base {
-        Some(base) if !same_order(&base, order) => adopt(observed, order),
+        Some(base) if !same_order(&base, order) => keep_tracker_value(),
         _ => Decision::Send,
     }
 }
@@ -287,7 +288,6 @@ mod tests {
             kind,
             value,
             base: None,
-            conflict: None,
             phase,
             tracker: TrackerKind::Linear,
             remote_id: None,
@@ -295,6 +295,7 @@ mod tests {
             error: None,
             sent_at: None,
             looked_at: None,
+            retired_at: None,
         }
     }
 
@@ -349,11 +350,16 @@ mod tests {
         );
         assert_eq!(
             decide(&sent, Some(&holding(vec![title("Theirs")], "r3")), false),
-            Decision::Resolve(Resolution::Conflicted {
-                remote: json!({"revision":"r3","value":title("Theirs")})
+            Decision::Resolve(Resolution::Retire {
+                reason: "the tracker kept a different value".into()
             }),
             "a coworker's newer value wins and the action keeps ours"
         );
+        sent.base = None;
+        assert!(matches!(
+            decide(&sent, Some(&holding(vec![title("Theirs")], "r3")), false),
+            Decision::Resolve(Resolution::Retire { .. })
+        ));
         sent.phase = ActionPhase::Queued;
         assert_eq!(
             decide(&sent, Some(&holding(vec![title("Theirs")], "r3")), false),
@@ -380,8 +386,8 @@ mod tests {
         }
         assert_eq!(
             decide(&sent, Some(&observed(None)), false),
-            Decision::Resolve(Resolution::Conflicted {
-                remote: json!({"revision":"r2","value":membership(None)})
+            Decision::Resolve(Resolution::Retire {
+                reason: "the tracker kept a different value".into()
             })
         );
         assert_eq!(
@@ -498,7 +504,7 @@ mod tests {
         );
         assert!(matches!(
             decide(&sent, Some(&at_base(StateHistory::Changed)), false),
-            Decision::Resolve(Resolution::Conflicted { .. })
+            Decision::Resolve(Resolution::Retire { .. })
         ));
         assert_eq!(
             decide(

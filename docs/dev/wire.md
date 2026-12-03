@@ -43,7 +43,7 @@ notifications.
 
 The spoke's Machine server requests `plan.tracker` on the same connection
 with the repository ID. The hub answers with its tracker kind (or null),
-open and lost actions, and whether it needs a sign-in. After an upload, the
+open actions, recent retirements, and whether it needs a sign-in. After an upload, the
 spoke saves this reading before clearing the acknowledged fields from its
 unsent list. An exchange without an upload refreshes the reading after the
 pull. Local status commands and Desktop read the saved copy.

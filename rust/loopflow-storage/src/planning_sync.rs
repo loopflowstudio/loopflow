@@ -1,5 +1,4 @@
-//! What an owner's tracker has yet to confirm and what it won: the open and
-//! lost tracker actions `lf repo tracker`, `lf task show` and Desktop read.
+//! Tracker actions shown by the CLI and Desktop.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +35,7 @@ pub struct TrackerActions {
 
 impl TrackerActions {
     /// With no tracker configured, nothing queued will be sent, so only what
-    /// was sent or lost stays.
+    /// was sent and recent retirements stay.
     pub fn status(self, connected: bool) -> TrackerSync {
         TrackerSync {
             actions: self
@@ -48,10 +47,7 @@ impl TrackerActions {
     }
 }
 
-/// A Task's or Project's slice of `lf repo tracker`'s actions: what its tracker
-/// has yet to confirm (open), and each value the tracker won (lost) until it
-/// is answered.
-/// Read-only; these rows never confer execution authority.
+/// A Task's or Project's open actions and recent retirements.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TrackerSync {
     pub actions: Vec<TrackerActionStatus>,
@@ -79,26 +75,16 @@ pub struct TrackerActionStatus {
     pub change: String,
     /// The field or comment the change addresses.
     pub subject: Option<String>,
-    /// `queued`, `sent` (reply unknown) or `conflicted` (the tracker's value won).
+    /// An open action or a recently retired send.
     pub phase: ActionPhase,
     pub tracker: TrackerKind,
-    /// Why the last request did not confirm it.
+    /// Why the last request did not confirm it or why the send retired.
     pub error: Option<String>,
-    /// The value saved here; when conflicted, the one that lost.
+    /// The value saved here.
     pub local_value: serde_json::Value,
-    /// The tracker's winning value, when conflicted.
-    pub tracker_value: Option<serde_json::Value>,
-}
-
-/// How a person answers a value the tracker won: `lf task sync --keep-theirs`
-/// or `--use-mine`, and Desktop's two buttons on the line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum LostAnswer {
-    /// The tracker's value stands; the line closes.
-    KeepTheirs,
-    /// Save the losing value again, which sends it.
-    UseMine,
+    /// A retired send is shown for 24 hours after this time.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub retired_at: Option<i64>,
 }
 
 /// What a tracker action addresses.
@@ -157,24 +143,22 @@ impl TrackerKind {
     }
 }
 
+pub const RETIREMENT_NOTICE_SECONDS: i64 = 24 * 60 * 60;
+
 impl TrackerActionStatus {
-    /// One line: `title · queued`, `title · conflicted · lost: "A" · linear: "B"`.
+    pub fn visible_at(&self, now: i64) -> bool {
+        self.phase != ActionPhase::Retired
+            || self
+                .retired_at
+                .is_some_and(|at| at > now.saturating_sub(RETIREMENT_NOTICE_SECONDS))
+    }
+
+    /// Present the action with the reason when it waits or retires.
     pub fn line(&self) -> String {
         let mut line = format!("{} · {}", self.change, self.phase.as_str());
         if self.phase == ActionPhase::Sent {
             line.push_str(&format!(
                 ", waiting for {} to confirm",
-                self.tracker.as_str()
-            ));
-        }
-        if self.phase == ActionPhase::Conflicted {
-            let won = self
-                .tracker_value
-                .as_ref()
-                .unwrap_or(&serde_json::Value::Null);
-            line.push_str(&format!(
-                " · lost: {} · {}: {won}",
-                self.local_value,
                 self.tracker.as_str()
             ));
         }

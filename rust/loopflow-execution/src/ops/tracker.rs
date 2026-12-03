@@ -548,6 +548,17 @@ pub(crate) async fn ingest_task(
     project: Option<&TrackerProject>,
     observed_at: i64,
 ) -> OpsResult<()> {
+    ingest_task_readback(store, repo, issue, project, observed_at, None)
+}
+
+pub(crate) fn ingest_task_readback(
+    store: &Store,
+    repo: &Path,
+    issue: &TrackerItem,
+    project: Option<&TrackerProject>,
+    observed_at: i64,
+    state_history: Option<(&str, loopflow_storage::planning::StateHistory)>,
+) -> OpsResult<()> {
     let team = repository_scope(repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
         return Err(message(format!(
@@ -555,13 +566,14 @@ pub(crate) async fn ingest_task(
             issue.identifier
         )));
     }
-    loopflow_storage::sqlite::linear_events::accept_linear_issue_in(
+    loopflow_storage::sqlite::linear_events::accept_issue_readback(
         &store.sqlite,
         &repo.to_string_lossy(),
         issue,
         project,
         observed_at,
         queued_tracker(repo).unwrap_or(TrackerKind::Linear),
+        state_history,
     )
     .map_err(message)
 }

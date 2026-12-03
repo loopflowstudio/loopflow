@@ -158,7 +158,7 @@ struct WorkSurfaceView: View {
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                     }
-                    TrackerSyncView(sync: task.task.sync, repo: task.task.repo)
+                    TrackerSyncView(sync: task.task.sync)
                     TaskWorkflowHeader(model: model, task: task, work: model.taskWork[task.id])
                         .id(task.id)
                 }

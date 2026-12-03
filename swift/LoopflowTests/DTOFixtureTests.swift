@@ -289,7 +289,7 @@ struct DTOFixtureTests {
         #expect(!due.task.isSuccessful)
     }
 
-    @Test("Tracker sync retains sent actions, errors and both conflict values")
+    @Test("Tracker sync retains sent actions, errors and retirement notices")
     func trackerSyncFixture() throws {
         let sync = try JSONDecoder().decode(TrackerSync.self, from: loadFixtureData("tracker_sync.json"))
         #expect(sync.actions[0].phase == .queued)
@@ -297,8 +297,8 @@ struct DTOFixtureTests {
         #expect(sync.actions[1].error == "Reply lost; awaiting readback")
         #expect(sync.actions[2].change == "title")
         #expect(sync.actions[2].localValue == .string("Local title"))
-        #expect(sync.actions[2].trackerValue == .string("Linear title"))
-        #expect(sync.actions[3].text.contains("linear: null"))
+        #expect(sync.actions[2].phase == .retired)
+        #expect(sync.actions[2].text == "title · retired · the tracker kept a different value")
         #expect(sync.actions[1].ownerKind == .project)
         #expect(sync.actions.allSatisfy { $0.tracker == .linear })
         #expect(throws: DecodingError.self) {

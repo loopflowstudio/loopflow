@@ -111,14 +111,13 @@ fn project_prose_unobserved_baseline_stays_unknown_at_the_same_revision() {
         "Saved without a baseline"
     );
     let conn = store.conn.lock().unwrap();
-    let (conflict, base): (Option<String>, String) = conn
+    let base: String = conn
         .query_row(
-            "SELECT conflict_json,base_json FROM tracker_actions WHERE id=?1",
+            "SELECT base_json FROM tracker_actions WHERE id=?1",
             [&change.id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .unwrap();
-    assert!(conflict.is_none());
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&base).unwrap()["value"]["value"],
         ""

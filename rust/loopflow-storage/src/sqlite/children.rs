@@ -3208,7 +3208,7 @@ mod local_planning_tests {
             serde_json::json!([
                 ["create", "queued", [unknown, desired], null, null, null],
                 ["move", "sent", desired, old_remote, old_remote, null],
-                ["lost", "conflicted", desired, null, old_remote, old_remote],
+                ["lost", "retired", desired, null, old_remote, old_remote],
             ])
         );
 

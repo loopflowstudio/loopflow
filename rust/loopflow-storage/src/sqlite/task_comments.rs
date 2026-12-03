@@ -11,6 +11,8 @@ use loopflow_model::durable::TaskId;
 
 use super::SqliteStore;
 
+const TRACKER_COMMENT_CHANGED: &str = "the tracker kept a different comment";
+
 pub(super) fn ingest_task_comment(
     conn: &Connection,
     task: &TaskId,
@@ -84,8 +86,8 @@ pub(super) fn ingest_task_comment(
                 remote_id: Some(comment.id.clone()),
             }
         } else {
-            super::tracker_actions::Resolution::Conflicted {
-                remote: serde_json::json!({"revision": comment.revision, "value": comment}),
+            super::tracker_actions::Resolution::Retire {
+                reason: TRACKER_COMMENT_CHANGED.into(),
             }
         };
         super::tracker_actions::resolve_in(conn, &action, &resolution)?;
@@ -200,10 +202,10 @@ impl SqliteStore {
                         AND e.subject=c.id AND e.phase IN ('queued','sent')),
                     (SELECT json_extract(e.value_json,'$.value.body') FROM tracker_actions e
                         WHERE e.task_id=c.task_id AND e.kind='comment' AND e.subject=c.id
-                        AND e.conflict_json IS NOT NULL ORDER BY e.seq DESC LIMIT 1)
+                        AND e.phase='retired' AND e.error=?2 ORDER BY e.seq DESC LIMIT 1)
                  FROM task_comments c WHERE c.task_id=?1 ORDER BY c.created_at,c.id",
             )?;
-            let mut rows = query.query([task.id.as_str()])?;
+            let mut rows = query.query(params![task.id.as_str(), TRACKER_COMMENT_CHANGED])?;
             while let Some(row) = rows.next()? {
                 let comment = read_comment(row)?;
                 if row.get::<_, Option<bool>>(4)?.unwrap_or(false) {
@@ -530,11 +532,8 @@ mod tests {
             .remove(0);
         assert_eq!(action.value["value"]["body"], original.body);
         assert_eq!(
-            serde_json::from_value::<crate::planning::TrackerComment>(
-                action.conflict.unwrap()["value"].clone()
-            )
-            .unwrap(),
-            observed
+            action.phase,
+            super::super::tracker_actions::ActionPhase::Retired
         );
         let stale = crate::planning::TrackerComment {
             body: original.body.clone(),

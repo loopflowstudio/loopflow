@@ -203,11 +203,11 @@
               "kind": "state",
               "change": "reopen",
               "subject": null,
-              "phase": "conflicted",
+              "phase": "retired",
               "tracker": "linear",
-              "error": null,
+              "error": "the tracker kept a different value",
               "local_value": "started",
-              "tracker_value": "unstarted"
+              "retired_at": 1796313600
             },
             {
               "id": "cf640209-0cd9-4f5f-9739-7ab1ddfe10fc",
@@ -221,7 +221,7 @@
               "tracker": "linear",
               "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
               "local_value": "completed",
-              "tracker_value": null
+              "retired_at": null
             },
             {
               "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -242,7 +242,7 @@
                 "created_at": "2026-10-28T02:58:56.626836Z",
                 "id": "57952d15-3228-4c75-8669-82a2f150e012"
               },
-              "tracker_value": null
+              "retired_at": null
             },
             {
               "id": "2e5de426-1620-43a5-a234-6b203e56f531",
@@ -264,7 +264,7 @@
                 "created_at": "2026-10-28T02:59:02.871386Z",
                 "id": "2e5de426-1620-43a5-a234-6b203e56f531"
               },
-              "tracker_value": null
+              "retired_at": null
             }
           ]
         },
@@ -846,11 +846,11 @@
                 "kind": "state",
                 "change": "reopen",
                 "subject": null,
-                "phase": "conflicted",
+                "phase": "retired",
                 "tracker": "linear",
-                "error": null,
+                "error": "the tracker kept a different value",
                 "local_value": "started",
-                "tracker_value": "unstarted"
+                "retired_at": 1796313600
               },
               {
                 "id": "cf640209-0cd9-4f5f-9739-7ab1ddfe10fc",
@@ -864,7 +864,7 @@
                 "tracker": "linear",
                 "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
                 "local_value": "completed",
-                "tracker_value": null
+                "retired_at": null
               },
               {
                 "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -885,7 +885,7 @@
                   "created_at": "2026-10-28T02:58:56.626836Z",
                   "id": "57952d15-3228-4c75-8669-82a2f150e012"
                 },
-                "tracker_value": null
+                "retired_at": null
               },
               {
                 "id": "2e5de426-1620-43a5-a234-6b203e56f531",
@@ -907,7 +907,7 @@
                   "created_at": "2026-10-28T02:59:02.871386Z",
                   "id": "2e5de426-1620-43a5-a234-6b203e56f531"
                 },
-                "tracker_value": null
+                "retired_at": null
               }
             ]
           },
@@ -929,11 +929,11 @@
             "kind": "state",
             "change": "reopen",
             "subject": null,
-            "phase": "conflicted",
+            "phase": "retired",
             "tracker": "linear",
-            "error": null,
+            "error": "the tracker kept a different value",
             "local_value": "started",
-            "tracker_value": "unstarted"
+            "retired_at": 1796313600
           },
           {
             "id": "cf640209-0cd9-4f5f-9739-7ab1ddfe10fc",
@@ -947,7 +947,7 @@
             "tracker": "linear",
             "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
             "local_value": "completed",
-            "tracker_value": null
+            "retired_at": null
           },
           {
             "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -968,7 +968,7 @@
               "created_at": "2026-10-28T02:58:56.626836Z",
               "id": "57952d15-3228-4c75-8669-82a2f150e012"
             },
-            "tracker_value": null
+            "retired_at": null
           },
           {
             "id": "2e5de426-1620-43a5-a234-6b203e56f531",
@@ -990,7 +990,7 @@
               "created_at": "2026-10-28T02:59:02.871386Z",
               "id": "2e5de426-1620-43a5-a234-6b203e56f531"
             },
-            "tracker_value": null
+            "retired_at": null
           }
         ]
       },
@@ -1218,11 +1218,11 @@
               "kind": "state",
               "change": "reopen",
               "subject": null,
-              "phase": "conflicted",
+              "phase": "retired",
               "tracker": "linear",
-              "error": null,
+              "error": "the tracker kept a different value",
               "local_value": "started",
-              "tracker_value": "unstarted"
+              "retired_at": 1796313600
             },
             {
               "id": "cf640209-0cd9-4f5f-9739-7ab1ddfe10fc",
@@ -1236,7 +1236,7 @@
               "tracker": "linear",
               "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
               "local_value": "completed",
-              "tracker_value": null
+              "retired_at": null
             },
             {
               "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -1257,7 +1257,7 @@
                 "created_at": "2026-10-28T02:58:56.626836Z",
                 "id": "57952d15-3228-4c75-8669-82a2f150e012"
               },
-              "tracker_value": null
+              "retired_at": null
             },
             {
               "id": "2e5de426-1620-43a5-a234-6b203e56f531",
@@ -1279,7 +1279,7 @@
                 "created_at": "2026-10-28T02:59:02.871386Z",
                 "id": "2e5de426-1620-43a5-a234-6b203e56f531"
               },
-              "tracker_value": null
+              "retired_at": null
             }
           ]
         },
@@ -1835,11 +1835,11 @@
                 "kind": "state",
                 "change": "reopen",
                 "subject": null,
-                "phase": "conflicted",
+                "phase": "retired",
                 "tracker": "linear",
-                "error": null,
+                "error": "the tracker kept a different value",
                 "local_value": "started",
-                "tracker_value": "unstarted"
+                "retired_at": 1796313600
               },
               {
                 "id": "cf640209-0cd9-4f5f-9739-7ab1ddfe10fc",
@@ -1853,7 +1853,7 @@
                 "tracker": "linear",
                 "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
                 "local_value": "completed",
-                "tracker_value": null
+                "retired_at": null
               },
               {
                 "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -1874,7 +1874,7 @@
                   "created_at": "2026-10-28T02:58:56.626836Z",
                   "id": "57952d15-3228-4c75-8669-82a2f150e012"
                 },
-                "tracker_value": null
+                "retired_at": null
               },
               {
                 "id": "2e5de426-1620-43a5-a234-6b203e56f531",
@@ -1896,7 +1896,7 @@
                   "created_at": "2026-10-28T02:59:02.871386Z",
                   "id": "2e5de426-1620-43a5-a234-6b203e56f531"
                 },
-                "tracker_value": null
+                "retired_at": null
               }
             ]
           },
@@ -1918,11 +1918,11 @@
             "kind": "state",
             "change": "reopen",
             "subject": null,
-            "phase": "conflicted",
+            "phase": "retired",
             "tracker": "linear",
-            "error": null,
+            "error": "the tracker kept a different value",
             "local_value": "started",
-            "tracker_value": "unstarted"
+            "retired_at": 1796313600
           },
           {
             "id": "cf640209-0cd9-4f5f-9739-7ab1ddfe10fc",
@@ -1936,7 +1936,7 @@
             "tracker": "linear",
             "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
             "local_value": "completed",
-            "tracker_value": null
+            "retired_at": null
           },
           {
             "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -1957,7 +1957,7 @@
               "created_at": "2026-10-28T02:58:56.626836Z",
               "id": "57952d15-3228-4c75-8669-82a2f150e012"
             },
-            "tracker_value": null
+            "retired_at": null
           },
           {
             "id": "2e5de426-1620-43a5-a234-6b203e56f531",
@@ -1979,7 +1979,7 @@
               "created_at": "2026-10-28T02:59:02.871386Z",
               "id": "2e5de426-1620-43a5-a234-6b203e56f531"
             },
-            "tracker_value": null
+            "retired_at": null
           }
         ]
       },
@@ -2207,11 +2207,11 @@
               "kind": "state",
               "change": "reopen",
               "subject": null,
-              "phase": "conflicted",
+              "phase": "retired",
               "tracker": "linear",
-              "error": null,
+              "error": "the tracker kept a different value",
               "local_value": "started",
-              "tracker_value": "unstarted"
+              "retired_at": 1796313600
             },
             {
               "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -2232,7 +2232,7 @@
                 "created_at": "2026-10-28T02:58:56.626836Z",
                 "id": "57952d15-3228-4c75-8669-82a2f150e012"
               },
-              "tracker_value": null
+              "retired_at": null
             }
           ]
         },
@@ -2782,11 +2782,11 @@
                 "kind": "state",
                 "change": "reopen",
                 "subject": null,
-                "phase": "conflicted",
+                "phase": "retired",
                 "tracker": "linear",
-                "error": null,
+                "error": "the tracker kept a different value",
                 "local_value": "started",
-                "tracker_value": "unstarted"
+                "retired_at": 1796313600
               },
               {
                 "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -2807,7 +2807,7 @@
                   "created_at": "2026-10-28T02:58:56.626836Z",
                   "id": "57952d15-3228-4c75-8669-82a2f150e012"
                 },
-                "tracker_value": null
+                "retired_at": null
               }
             ]
           },
@@ -2831,11 +2831,11 @@
             "kind": "state",
             "change": "reopen",
             "subject": null,
-            "phase": "conflicted",
+            "phase": "retired",
             "tracker": "linear",
-            "error": null,
+            "error": "the tracker kept a different value",
             "local_value": "started",
-            "tracker_value": "unstarted"
+            "retired_at": 1796313600
           },
           {
             "id": "57952d15-3228-4c75-8669-82a2f150e012",
@@ -2856,7 +2856,7 @@
               "created_at": "2026-10-28T02:58:56.626836Z",
               "id": "57952d15-3228-4c75-8669-82a2f150e012"
             },
-            "tracker_value": null
+            "retired_at": null
           }
         ]
       },

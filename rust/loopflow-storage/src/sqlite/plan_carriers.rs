@@ -1086,7 +1086,7 @@ fn apply_records(
             }
         }
         for id in projects {
-            super::planning_order::send_spoke_order_in(
+            super::planning_order::send_local_order_in(
                 conn,
                 &loopflow_model::durable::ProjectId::from_raw(id),
             )?;
@@ -1441,6 +1441,139 @@ mod tests {
             assert_eq!(pending[1].tracker, tracker);
             assert_eq!(pending[1].value["state"], "Merged");
             assert_eq!(pending[1].value["number"], 2);
+        }
+    }
+
+    #[test]
+    fn tracker_readback_keeps_newer_unsent_edits_with_either_hub() {
+        use crate::planning::TrackerItem;
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+        use crate::sqlite::linear_events::accept_linear_issue_in;
+        use crate::sqlite::tracker_actions::ActionPhase;
+
+        for tracker in [Linear, Asana] {
+            for spoke in [false, true] {
+                for echo in ["First edit", "First edit as rendered by the tracker"] {
+                    let dir = tempfile::tempdir().unwrap();
+                    let hub = machine(&dir, "hub");
+                    let laptop = machine(&dir, "laptop");
+                    let repository = laptop.repository_id(REPO).unwrap().unwrap();
+                    let mut item = TrackerItem {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        identifier: "TEST-42".into(),
+                        revision: None,
+                        branch_name: None,
+                        url: None,
+                        name: "Task".into(),
+                        description: String::new(),
+                        rank: 0,
+                        completed: false,
+                        completed_at: None,
+                        due_date: None,
+                        state: Some("unstarted".into()),
+                        project_id: None,
+                        team_id: None,
+                        assignee: None,
+                        parent_id: None,
+                        parent_observed: true,
+                    };
+                    let read = |item: &mut TrackerItem, at, description: &str| {
+                        item.description = description.into();
+                        item.revision = Some(format!("2026-12-01T12:{at:02}:00Z"));
+                        accept_linear_issue_in(&hub, REPO, item, None, at, tracker).unwrap();
+                    };
+                    read(&mut item, 1, "Original");
+                    let task = hub.task_by_issue(&item.id).unwrap().unwrap().id;
+                    let held = laptop.select_carrier(REPO, "hub").unwrap();
+                    exchange(&laptop, &hub);
+
+                    let save = |description: &str| {
+                        let author = if spoke { &laptop } else { &hub };
+                        crate::test_fixture::edit(
+                            author,
+                            task.as_str(),
+                            &[WorkValue::TaskDescription(Some(description.into()))],
+                        )
+                        .unwrap();
+                        if spoke {
+                            let (page, _) = laptop
+                                .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+                                .unwrap()
+                                .unwrap();
+                            assert!(hub
+                                .receive_plan_upload(
+                                    REPO,
+                                    &page,
+                                    &Default::default(),
+                                    Some(tracker),
+                                )
+                                .unwrap()
+                                .is_empty());
+                            laptop
+                                .acknowledge_plan_upload(
+                                    REPO,
+                                    &page.repository,
+                                    &held.peer,
+                                    page.sender_seq,
+                                    &[],
+                                )
+                                .unwrap();
+                        }
+                    };
+                    let queued = || hub.unconfirmed_tracker_actions(REPO).unwrap();
+                    let description = || hub.task(&task).unwrap().unwrap().description;
+
+                    // Tracker first, then a save and a send whose reply is unknown.
+                    read(&mut item, 2, "Tracker edit before the save");
+                    save("First edit");
+                    let sent = queued().remove(0);
+                    assert_eq!(sent.tracker, tracker);
+                    assert!(hub.attempt_tracker_action(&sent).unwrap());
+                    let sent = hub.tracker_action(&sent.id).unwrap().unwrap();
+                    let baseline = "Tracker edit before the save";
+                    read(&mut item, 3, baseline);
+                    assert_eq!(queued()[0].phase, ActionPhase::Sent);
+                    assert_eq!(queued()[0].id, sent.id);
+
+                    // A save arrives first this time. The prior send's echo
+                    // settles that send while keeping the queued edit and basing
+                    // its delivery on the tracker content that actually arrived.
+                    save("Second edit");
+                    read(&mut item, 4, echo);
+                    let resolved = hub.tracker_action(&sent.id).unwrap().unwrap();
+                    assert_eq!(
+                        resolved.phase,
+                        if echo == "First edit" {
+                            ActionPhase::Confirmed
+                        } else {
+                            ActionPhase::Retired
+                        }
+                    );
+                    assert_eq!(description(), "Second edit");
+                    let next = queued().remove(0);
+                    assert_eq!(next.phase, ActionPhase::Queued);
+                    assert_eq!(next.base.as_ref().unwrap()["value"]["value"], echo);
+
+                    // The tracker can be edited again after the worker read
+                    // the queue. The queued send is still authorized to go out.
+                    read(&mut item, 5, "Tracker edit before the send");
+                    assert!(hub.attempt_tracker_action(&next).unwrap());
+                    read(&mut item, 6, "Second edit");
+                    assert_eq!(
+                        hub.tracker_action(&next.id).unwrap().unwrap().phase,
+                        ActionPhase::Confirmed
+                    );
+                    assert_eq!(description(), "Second edit");
+                    assert!(queued().is_empty());
+                    if spoke {
+                        exchange(&laptop, &hub);
+                        assert_eq!(
+                            laptop.task(&task).unwrap().unwrap().description,
+                            "Second edit"
+                        );
+                    }
+                }
+            }
         }
     }
 

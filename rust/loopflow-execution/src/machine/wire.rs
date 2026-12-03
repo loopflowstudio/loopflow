@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 13;
+pub const REVISION: u32 = 14;
 /// Revision 10 requires Task and Machine selectors on Session attach and continue.
 pub const MIN_REVISION: u32 = 10;
 /// The largest message a control connection carries, so a reading never waits
@@ -492,12 +492,13 @@ pub struct RentalLaunch {
     pub agent: Option<String>,
 }
 
-// The Machine's destination can carry a provider's lease token.
+// A rental's private endpoint travels only to an authorized SSH peer.
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct RentalRoute {
     pub machine: loopflow_model::durable::Machine,
     pub host_keys: Vec<String>,
-    pub lease_token: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub endpoint: Option<String>,
 }
 
 impl std::fmt::Debug for RentalRoute {

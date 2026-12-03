@@ -1,22 +1,16 @@
-//! What a Project or Task has waiting for its tracker, and what the tracker
-//! won: open and lost tracker actions, and a person's answer to a lost value.
+//! The tracker queue and recent retirements on a repository or Work item.
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension};
 
 use super::children::ids_json;
 use super::tracker_actions::{read_action, COLUMNS, IN_REPO};
-use super::{planning_write, SqliteStore};
-use crate::planning_sync::{LostAnswer, TrackerActionStatus, TrackerActions};
-use crate::work::edit::WorkEdit;
+use super::SqliteStore;
+use crate::planning_sync::{TrackerActionStatus, TrackerActions, RETIREMENT_NOTICE_SECONDS};
 use crate::StoreResult;
 use loopflow_model::durable::{ProjectId, TaskId};
-use loopflow_model::plan::WorkValue;
 
-// An action shows while queued or sent, and while conflicted: a value that
-// lost stays until it is answered (`answer_lost`, a later save, or the
-// tracker changing that field again). A creation for an owner already bound
-// waits only to be resolved.
+// Creations already bound wait only to be resolved.
 const SHOWN: &str = "NOT (e.kind='create' AND (EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND t.external_issue_id IS NOT NULL)
         OR EXISTS(SELECT 1 FROM projects p WHERE p.id=e.project_id AND p.external_project_id IS NOT NULL)))";
 
@@ -63,17 +57,22 @@ impl SqliteStore {
             .flatten())
     }
 
-    /// What `lf repo tracker` lists: every open and lost action in send order.
+    /// What `lf repo tracker` lists: open and recently retired actions in send order.
     pub fn repository_tracker_actions(&self, repo: &str) -> StoreResult<Vec<TrackerActionStatus>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        // Two arms so each reads its own partial index.
+        // Sort the small result after each arm reads its own partial index.
         let mut query = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM tracker_actions e WHERE e.phase IN ('queued','sent') AND {IN_REPO} AND {SHOWN}
-             UNION ALL
-             SELECT {COLUMNS} FROM tracker_actions e WHERE e.phase='conflicted' AND {IN_REPO} AND {SHOWN}
-             ORDER BY 1"
+            "WITH visible AS MATERIALIZED (
+                SELECT {COLUMNS} FROM tracker_actions e
+                WHERE e.phase IN ('queued','sent') AND {IN_REPO} AND {SHOWN}
+                UNION ALL
+                SELECT {COLUMNS} FROM tracker_actions e
+                WHERE e.phase='retired' AND e.retired_at>?2 AND {IN_REPO}
+             )
+             SELECT {COLUMNS} FROM visible e ORDER BY seq"
         ))?;
-        let rows = query.query_and_then([repo], read_action)?;
+        let since = crate::rows::now_unix() - RETIREMENT_NOTICE_SECONDS;
+        let rows = query.query_and_then(rusqlite::params![repo, since], read_action)?;
         let mut actions = Vec::new();
         for row in rows {
             if let Ok(action) = row? {
@@ -82,64 +81,9 @@ impl SqliteStore {
         }
         Ok(actions)
     }
-
-    /// Answer lost lines, whoever owns them: keep the tracker's value, or
-    /// save the local one again, which queues it. A line answered meanwhile
-    /// is left as it is.
-    pub fn answer_lost(
-        &self,
-        lines: &[TrackerActionStatus],
-        answer: LostAnswer,
-    ) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        for line in lines {
-            answer_queued(&tx, &line.id, answer)?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
 }
 
-fn answer_queued(conn: &Connection, id: &str, answer: LostAnswer) -> StoreResult<()> {
-    let reason = match answer {
-        LostAnswer::KeepTheirs => "kept the tracker's value",
-        LostAnswer::UseMine => {
-            let Some(action) = conn
-                .prepare(&format!(
-                    "SELECT {COLUMNS} FROM tracker_actions e WHERE e.id=?1 AND e.phase='conflicted'"
-                ))?
-                .query_and_then([id], read_action)?
-                .next()
-                .transpose()?
-            else {
-                return Ok(());
-            };
-            let action = action.map_err(|_| crate::StoreError::NotFound)?;
-            let change = serde_json::from_value::<WorkValue>(action.value).map_err(|_| {
-                crate::StoreError::InvalidData(format!(
-                    "a lost {} cannot be saved again; make the change again",
-                    action.kind.as_str()
-                ))
-            })?;
-            planning_write::local(
-                conn,
-                &[WorkEdit {
-                    target: action.owner.id().to_owned(),
-                    change,
-                }],
-            )?;
-            "answered by a later save"
-        }
-    };
-    conn.execute(
-        "UPDATE tracker_actions SET phase='retired',error=?2 WHERE id=?1 AND phase='conflicted'",
-        rusqlite::params![id, reason],
-    )?;
-    Ok(())
-}
-
-/// Each Task's open and lost tracker actions, in one statement per kind
+/// Each Task's open and recently retired tracker actions, in one statement per kind
 /// across all repositories.
 pub(super) fn task_tracker_actions_in(
     conn: &Connection,
@@ -181,7 +125,7 @@ pub(super) fn task_tracker_actions_in(
     Ok(open)
 }
 
-/// Open and lost actions of every owner in `ids` (a JSON array), by owner id.
+/// Open and recently retired actions of every owner in `ids` (a JSON array), by owner id.
 fn owned_actions(
     conn: &Connection,
     owner: &str,
@@ -192,10 +136,12 @@ fn owned_actions(
     let mut query = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM tracker_actions e
          WHERE e.{owner} IN (SELECT value FROM json_each(?1)) {filter}
-         AND e.phase IN ('queued','sent','conflicted') AND {SHOWN} ORDER BY e.seq"
+         AND ((e.phase IN ('queued','sent') AND {SHOWN})
+           OR (e.phase='retired' AND e.retired_at>?2)) ORDER BY e.seq"
     ))?;
     let mut owners = HashMap::<_, Vec<_>>::new();
-    for row in query.query_and_then([ids], read_action)? {
+    let since = crate::rows::now_unix() - RETIREMENT_NOTICE_SECONDS;
+    for row in query.query_and_then(rusqlite::params![ids, since], read_action)? {
         if let Ok(action) = row? {
             owners
                 .entry(action.owner.id().to_owned())

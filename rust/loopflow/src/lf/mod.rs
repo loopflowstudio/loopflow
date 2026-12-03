@@ -692,10 +692,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
-    #[command(args_conflicts_with_subcommands = true)]
     Tracker {
-        #[command(subcommand)]
-        cmd: Option<RepoTrackerCommand>,
         #[arg(long)]
         json: bool,
         /// Print a JSON line now and each time the status changes, until stdin closes
@@ -1315,12 +1312,12 @@ impl DesktopCommand {
 impl RepoCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Tracker { cmd, .. } => match cmd {
-                Some(RepoTrackerCommand::Answer { .. }) => true,
-                None => false,
-            },
             Self::Release { cmd } => cmd.changes_work(),
-            Self::Path | Self::Ci { .. } | Self::People { .. } | Self::Tokens { .. } => false,
+            Self::Tracker { .. }
+            | Self::Path
+            | Self::Ci { .. }
+            | Self::People { .. }
+            | Self::Tokens { .. } => false,
         }
     }
 }
@@ -2180,19 +2177,7 @@ pub enum TaskCommand {
     },
 
     /// Exchange the repository plan with its hub, or sync a selected Task with its tracker
-    #[command(after_help = "A lost line is a value the tracker kept over yours. \
---keep-theirs closes every one the Task has; --use-mine saves yours again and sends them. \
-`lf repo tracker answer <id>` answers one.")]
-    #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"])))]
-    Sync {
-        issue: Option<String>,
-        /// Keep the tracker's value for each lost line
-        #[arg(long, requires = "issue")]
-        keep_theirs: bool,
-        /// Save each lost value again, which sends it
-        #[arg(long, requires = "issue")]
-        use_mine: bool,
-    },
+    Sync { issue: Option<String> },
     /// Ensure tracked Task Work and its worktree without launching a Graph
     Checkout {
         issue: Option<String>,
@@ -2897,24 +2882,6 @@ pub enum PlanCommand {
         subscribe: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum RepoTrackerCommand {
-    /// Answer a lost line: keep the tracker's value, or save yours again and send it
-    #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"]).required(true)))]
-    Answer {
-        /// The line's id, as `lf repo tracker` prints it
-        id: String,
-        /// Keep the tracker's value; the line closes
-        #[arg(long)]
-        keep_theirs: bool,
-        /// Save the lost value again, which sends it
-        #[arg(long)]
-        use_mine: bool,
-        #[arg(long)]
-        json: bool,
     },
 }
 

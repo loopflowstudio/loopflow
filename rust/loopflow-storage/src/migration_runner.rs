@@ -2326,6 +2326,41 @@ mod tests {
     }
 
     #[test]
+    fn tracker_upgrade_retires_losses_and_preserves_unconfirmed_sends() {
+        let conn = open();
+        let slug = "work_plan_carrier";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/retired_tracker_actions.sql"
+        ))
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let mut rows = conn
+            .prepare("SELECT id,phase,retired_at IS NOT NULL FROM tracker_actions ORDER BY id")
+            .unwrap();
+        let phases = rows
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            phases,
+            [
+                ("released-loss".into(), "retired".into(), true),
+                ("still-sent".into(), "sent".into(), false),
+                ("unreleased-loss".into(), "retired".into(), true),
+            ]
+        );
+    }
+
+    #[test]
     fn project_prose_receipt_migration_preserves_uncertain_effects() {
         let conn = open();
         apply_before_migration(&observers(), &build(), &conn, "planning_peers");

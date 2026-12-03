@@ -2822,15 +2822,6 @@ final class WorkModel {
         }
     }
 
-    /// Answer a value a tracker kept over a local one, whoever owns the line.
-    func answerLost(repo: String, action: TrackerActionStatus, answer: LostAnswer) {
-        let name = answer == .keepTheirs ? "Keep theirs" : "Use mine"
-        pendingChanges.request(name, subject: action.id,
-                               write: .repoTrackerAnswer(directory: WaveOrigin.resolve(repo), action: action.id, answer: answer),
-                               notices: navigation.notices,
-                               answered: { [weak self] in try? await self?.confirmWorkUpdate() })
-    }
-
     func moveTask(_ task: RoadmapTask, toWave wave: String?) {
         let issue = task.task.identifier
         change(task, .move(task: issue, wave: wave),

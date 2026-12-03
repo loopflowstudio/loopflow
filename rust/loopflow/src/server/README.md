@@ -527,7 +527,7 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `session.boundary` | none; provider hooks through `lf __context-block` ([Turn and tool boundaries](#turn-and-tool-boundaries)) | server |
 | `plan.changes`, `plan.apply` | another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; changed fields to the hub and whole records back. `plan.apply` names refused records so the spoke keeps them unsent. See [Work on the wire](../../../../docs/dev/wire.md). |
 | `plan.watch` | a spoke connected to its hub or a hub connected to its rental | waits for the peer's plan sequence to change, then wakes an ordinary cursor exchange on the same connection |
-| `plan.tracker` | a spoke during an exchange with its hub | reads the hub's tracker queue, configuration and sign-in status by repository ID |
+| `plan.tracker` | a spoke over SSH during an exchange with its hub | reads the hub's tracker queue, configuration and sign-in status by repository ID |
 | `repo.checkout` | a Machine over SSH when the hub reports a missing repository | server; prepares a checkout from an origin and binds it to the incoming repository ID. |
 | `plan.sync` | `lf task sync`, or `lf wave sync` without a tracker | local Unix socket; ask this Machine's worker to exchange now with its remote hub. When the hub is local the plan is already here. A request with a null directory wakes the worker to reread hub configuration. |
 | `session.status` | `lf session observe-status <id> --terminal <terminal> --stream <stream> --sequence <n>`, the snapshot on stdin | write; one Program Status reading from the terminal showing a Session. A stream's first reading replaces any earlier stream; a late reading never replaces a newer one |
@@ -541,7 +541,6 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `plan.list` | `lf plan list` | read |
 | `plan.board` | `lf plan board` | read |
 | `repo.tracker` | `lf repo tracker` | read |
-| `repo.tracker.answer` | `lf repo tracker answer <id>` | write |
 | `repo.people`, `.tokens`, `.path` | `lf repo people`, `lf repo tokens`, `lf repo path` | read |
 | `repo.release` | `lf repo release run [<version>] [-t <target>]`; the other `release` verbs are its steps, CLI only | write, detached; `engine::repo::release` |
 | `repo.ci` | `lf repo ci [--since <since>] [--wave <wave>] [--repo <repo>]` | read; `engine::repo::ci` |

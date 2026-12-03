@@ -1502,7 +1502,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .task_tracker_sync(&second)
             .unwrap();
             assert!(sync.actions.iter().all(|a| a.phase
-                != loopflow_execution::store::sqlite::tracker_actions::ActionPhase::Conflicted));
+                != loopflow_execution::store::sqlite::tracker_actions::ActionPhase::Retired));
             let retained = store.task(&second).unwrap().unwrap();
             assert_eq!(retained.title, "Saved offline");
             assert_eq!(retained.description, "");
@@ -1513,14 +1513,6 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             for field in ["task_title", "task_assignee"] {
                 assert!(changes.iter().any(|change| change.value.field() == field));
             }
-            let conflict: Option<String> = conn
-                .query_row(
-                    "SELECT conflict_json FROM tracker_actions WHERE id=?1",
-                    [&pending[0].id],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert!(conflict.is_none());
             incoming.name = "Saved offline".into();
             incoming.assignee = Some("person-id".into());
             incoming.description.clear();

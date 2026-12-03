@@ -384,12 +384,9 @@ impl LinearClient {
                     .tracker_actions_for(&action.owner)
                     .map_err(message)?;
                 let earlier = earlier.iter().filter(|e| e.subject == action.subject);
-                let posted = earlier.clone().any(|earlier| {
-                    matches!(
-                        earlier.phase,
-                        ActionPhase::Confirmed | ActionPhase::Conflicted
-                    )
-                });
+                let posted = earlier
+                    .clone()
+                    .any(|earlier| earlier.phase == ActionPhase::Confirmed);
                 // A confirmed link's remote id is the PR's attachment.
                 let attachment = earlier
                     .filter(|earlier| earlier.phase == ActionPhase::Confirmed)
@@ -550,11 +547,22 @@ impl LinearClient {
         let Some((item, project)) = self.issue_ownership(&external).await.map_err(message)? else {
             return Ok(None);
         };
-        ingest_task(store, repo, &item, project.as_ref(), now()).await?;
+        let observed_at = now();
+        let history = if action.kind == ActionKind::State {
+            Some(self.state_history(&external, action, &item).await)
+        } else {
+            None
+        };
+        crate::ops::tracker::ingest_task_readback(
+            store,
+            repo,
+            &item,
+            project.as_ref(),
+            observed_at,
+            history.map(|history| (action.id.as_str(), history)),
+        )?;
         let mut observed = observed_task(store, &item).await?;
-        if action.kind == ActionKind::State {
-            observed.state_history = Some(self.state_history(&external, action, &item).await);
-        }
+        observed.state_history = history;
         Ok(Some(observed))
     }
 

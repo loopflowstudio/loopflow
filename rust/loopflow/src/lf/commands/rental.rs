@@ -549,10 +549,22 @@ fn first_contact(route: &str, script: &str) -> Command {
     ssh
 }
 
-fn run_bootstrap(route: &str, script: &str, stdin: Stdio) -> anyhow::Result<Vec<u8>> {
+fn run_bootstrap(
+    route: &str,
+    script: &str,
+    stdin: Stdio,
+    has_lease: bool,
+) -> anyhow::Result<Vec<u8>> {
     let output = first_contact(route, script).stdin(stdin).output()?;
     // SSH diagnostics can contain Daytona's access token in the destination.
     anyhow::ensure!(output.status.code() != Some(255), "SSH connection failed");
+    if has_lease {
+        anyhow::ensure!(
+            output.status.success(),
+            "rental command failed ({})",
+            output.status
+        );
+    }
     anyhow::ensure!(
         output.status.success(),
         "remote command failed ({}): {}",
@@ -639,8 +651,14 @@ fn attach(
         }
     };
     let expected = ArtifactIdentity::capture(ArtifactRole::Cli, &binary)?;
-    let output = run_bootstrap(route, script, Stdio::from(std::fs::File::open(&binary)?))
-        .with_context(|| format!("install lf on {}", rental.provider_name))?;
+    let has_lease = rental.provider == Provider::Daytona;
+    let output = run_bootstrap(
+        route,
+        script,
+        Stdio::from(std::fs::File::open(&binary)?),
+        has_lease,
+    )
+    .with_context(|| format!("install lf on {}", rental.provider_name))?;
     if linux_lf.is_none() {
         let preflight: super::install::PromotionPreview =
             serde_json::from_slice(&output).context("read the installed Linux build's identity")?;
@@ -659,7 +677,7 @@ fn attach(
         "{}; exec lf install server --profile-stdin",
         loopflow_execution::machine::ssh::remote_path()
     );
-    let output = run_bootstrap(route, &command, Stdio::from(input))
+    let output = run_bootstrap(route, &command, Stdio::from(input), has_lease)
         .with_context(|| format!("start the server on {}", rental.provider_name))?;
     let status: loopflow_execution::machine::client::Status =
         serde_json::from_slice(&output).context("read rental server readiness")?;
@@ -681,7 +699,13 @@ fn attach(
         )
     })?;
     let label = next_label(sqlite, &rental.ondemand)?;
-    let machine = loopflow_execution::store::machines::add_machine(sqlite, &probe, route, &label)?;
+    let destination = if has_lease {
+        machine_route::pin_rental(None, &probe, route, &rental_host_keys(route)?, true)?
+    } else {
+        route.to_owned()
+    };
+    let machine =
+        loopflow_execution::store::machines::add_machine(sqlite, &probe, &destination, &label)?;
     sqlite.attach_rental(&rental.id, &machine.id)?;
     Ok(machine)
 }
@@ -728,7 +752,35 @@ pub(crate) fn route_here(
     };
     let machine = loopflow_execution::store::machines::machine_by_id(sqlite, id)?
         .with_context(|| format!("no Machine route for rental {id}"))?;
-    let host = RentalEndpoint::parse(&machine.route)?.known_host();
+    // Daytona terminates SSH at its gateway and uses a lease instead of the
+    // sandbox's authorized_keys.
+    let (endpoint, host_keys) = if rental.provider == Provider::Daytona {
+        let (endpoint, keys) = machine_route::private_rental_route(&machine.route)?
+            .context("Daytona rental has no private SSH configuration")?;
+        (Some(endpoint), keys)
+    } else {
+        (None, rental_host_keys(&machine.route)?)
+    };
+    anyhow::ensure!(
+        !host_keys.is_empty(),
+        "{} has no trusted SSH host key on this hub",
+        machine.name()
+    );
+    if endpoint.is_none() {
+        let (kind, key) = public_key.and_then(public_key_fields).context(
+            "a rental needs an SSH public key from this Machine; `ssh-keygen -t ed25519` makes one",
+        )?;
+        authorize(&machine, &format!("{kind} {key}"))?;
+    }
+    Ok(Some(RentalRoute {
+        machine,
+        host_keys,
+        endpoint,
+    }))
+}
+
+fn rental_host_keys(route: &str) -> anyhow::Result<Vec<String>> {
+    let host = RentalEndpoint::parse(route)?.known_host();
     let mut host_keys = Vec::new();
     let ssh = dirs::home_dir().context("no home directory")?.join(".ssh");
     for name in ["known_hosts", "known_hosts2"] {
@@ -751,25 +803,7 @@ pub(crate) fn route_here(
             }
         }
     }
-    anyhow::ensure!(
-        !host_keys.is_empty(),
-        "{} has no trusted SSH host key on this hub",
-        machine.name()
-    );
-    // Daytona terminates SSH at its gateway and authenticates with the
-    // sandbox's short-lived lease, instead of the sandbox's authorized_keys.
-    let lease_token = rental.provider == Provider::Daytona;
-    if !lease_token {
-        let (kind, key) = public_key.and_then(public_key_fields).context(
-            "a rental needs an SSH public key from this Machine; `ssh-keygen -t ed25519` makes one",
-        )?;
-        authorize(&machine, &format!("{kind} {key}"))?;
-    }
-    Ok(Some(RentalRoute {
-        machine,
-        host_keys,
-        lease_token,
-    }))
+    Ok(host_keys)
 }
 
 fn authorize(machine: &Machine, key: &str) -> anyhow::Result<()> {
@@ -826,7 +860,7 @@ pub(super) fn route_from_hub(
     let Some(RentalRoute {
         mut machine,
         host_keys,
-        lease_token,
+        endpoint,
     }) = serde_json::from_value(answer.result)?
     else {
         return Ok(None);
@@ -835,7 +869,13 @@ pub(super) fn route_from_hub(
         machine.id == *id,
         "the rental route names a different Machine"
     );
-    machine.route = machine_route::pin_rental(&hub, id, &machine.route, &host_keys, lease_token)?;
+    machine.route = machine_route::pin_rental(
+        Some(&hub),
+        id,
+        endpoint.as_deref().unwrap_or(&machine.route),
+        &host_keys,
+        endpoint.is_some(),
+    )?;
     Ok(Some(machine))
 }
 

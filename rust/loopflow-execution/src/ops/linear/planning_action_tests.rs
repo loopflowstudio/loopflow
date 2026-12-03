@@ -1,4 +1,4 @@
-//! Lost replies and conflicts on the Linear stand-in, end to end through the
+//! Lost replies and retirements on the Linear stand-in, end to end through the
 //! queue: a save, a send whose reply is lost, and the look that confirms it.
 
 use std::path::Path;
@@ -48,7 +48,7 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
 }
 
 #[test]
-fn a_lost_field_reply_is_found_by_one_look_and_not_sent_again() {
+fn a_lost_field_reply_confirms_before_the_newer_edit_goes_out() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         runtime.block_on(async {
             state.lock().await.field_reply_lost = true;
@@ -56,18 +56,32 @@ fn a_lost_field_reply_is_found_by_one_look_and_not_sent_again() {
             deliver(&fixture.store, repo, task).await;
             let sent = action(&fixture.store, task, ActionKind::Field);
             assert_eq!(sent.phase, ActionPhase::Sent);
+            rename(&fixture.store, task, "Renamed again");
             state.lock().await.field_reads_blocked = false;
             deliver(&fixture.store, repo, task).await;
-            assert_eq!(state.lock().await.field_writes, 1);
-            let resolved = action(&fixture.store, task, ActionKind::Field);
-            assert_eq!(resolved.phase, ActionPhase::Confirmed);
-            assert_eq!(resolved.conflict, None);
+            let provider = state.lock().await;
+            assert_eq!(provider.field_writes, 2);
+            assert_eq!(provider.issues[0]["title"], "Renamed again");
+            assert_eq!(
+                fixture
+                    .store
+                    .sqlite
+                    .tracker_action(&sent.id)
+                    .unwrap()
+                    .unwrap()
+                    .phase,
+                ActionPhase::Confirmed
+            );
+            assert_eq!(
+                action(&fixture.store, task, ActionKind::Field).phase,
+                ActionPhase::Confirmed
+            );
         });
     });
 }
 
 #[test]
-fn a_coworkers_newer_edit_wins_and_the_losing_value_stays_visible() {
+fn a_coworkers_newer_edit_retires_a_send_with_a_notice() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         runtime.block_on(async {
             state.lock().await.field_reply_lost = true;
@@ -82,9 +96,12 @@ fn a_coworkers_newer_edit_wins_and_the_losing_value_stays_visible() {
             deliver(&fixture.store, repo, task).await;
             assert_eq!(state.lock().await.field_writes, 1);
             let resolved = action(&fixture.store, task, ActionKind::Field);
-            assert_eq!(resolved.phase, ActionPhase::Conflicted);
+            assert_eq!(resolved.phase, ActionPhase::Retired);
             assert_eq!(resolved.value["value"], "Mine");
-            assert_eq!(resolved.conflict.unwrap()["value"]["value"], "Theirs");
+            assert_eq!(
+                resolved.error.as_deref(),
+                Some("the tracker kept a different value")
+            );
             let saved = fixture.store.sqlite.task(&task.id).unwrap().unwrap();
             assert_eq!(saved.title, "Theirs");
         });

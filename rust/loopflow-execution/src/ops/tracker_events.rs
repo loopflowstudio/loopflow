@@ -55,7 +55,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
     claim_local_comments(store, &task, &client, &mut event)?;
     // Linear's team feed accepts tracker edits into Work. Asana has
     // none, so an exact Asana read applies the change: a renamed or completed task
-    // updates the Task, and an unsent local edit stays as a visible conflict.
+    // updates the Task while queued edits remain ready to send.
     if !matches!(client, super::tracker::Tracker::Linear(_)) {
         if let Some((item, project)) = client
             .issue_ownership(issue.as_str())

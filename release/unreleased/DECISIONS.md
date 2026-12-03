@@ -31,6 +31,10 @@ Each Machine is its own hub by default. Select the same hub on your other
 Machines to share the plan and work memory. The hub's checkout decides
 whether to use Linear or Asana. Sign in to the tracker on that Machine.
 
+Queued tracker edits go out after reconnect. If the tracker shows a different
+value after a send, the send retires and shows a notice for one day in
+`lf repo tracker` and Desktop. Upgrading retires previous open conflicts.
+
 After checking the shared plan, list obsolete remote refs with
 `git ls-remote origin 'refs/loopflow/plan/*'`. Delete each listed ref with
 `git push origin --delete <ref>`. In each clone, list the cached refs with

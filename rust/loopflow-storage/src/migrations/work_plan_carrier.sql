@@ -181,3 +181,48 @@ END;
 -- leaving: plan_carriers.scope LOO-1187
 
 DROP INDEX plan_changes_scope;
+
+
+-- Retire unanswered tracker edits and keep their saved payloads in history.
+ALTER TABLE tracker_actions ADD COLUMN retired_at INTEGER;
+-- Released builds kept open losses in task_changes and project_changes.
+-- The queue migration carried only pending sends and left those receipts behind.
+INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,base_json,phase,tracker,error,retired_at)
+SELECT id,task_id,CASE WHEN field<>'deleted' THEN field END,
+    CASE WHEN field='deleted' THEN 'delete' ELSE 'field' END,
+    value_json,base_json,'retired','linear','the tracker kept a different value',unixepoch()
+FROM task_changes WHERE acknowledged=0 AND conflict_json IS NOT NULL;
+INSERT INTO tracker_actions(id,project_id,subject,kind,value_json,base_json,phase,tracker,error,retired_at)
+SELECT id,project_id,CASE WHEN field<>'task_order' THEN field END,
+    CASE WHEN field='task_order' THEN 'order' ELSE 'field' END,
+    value_json,base_json,'retired','linear','the tracker kept a different value',unixepoch()
+FROM project_changes WHERE acknowledged=0 AND conflict_json IS NOT NULL;
+UPDATE task_changes SET acknowledged=1 WHERE acknowledged=0 AND conflict_json IS NOT NULL;
+UPDATE project_changes SET acknowledged=1 WHERE acknowledged=0 AND conflict_json IS NOT NULL;
+
+UPDATE tracker_actions SET phase='retired', retired_at=unixepoch(),
+    error='the tracker kept a different value'
+WHERE phase='conflicted';
+-- The comment thread can still show the original text beside a changed comment.
+UPDATE tracker_actions SET error='the tracker kept a different comment'
+WHERE kind='comment' AND phase='retired' AND conflict_json IS NOT NULL;
+DROP INDEX tracker_actions_conflicted;
+CREATE INDEX tracker_actions_recent_retirements ON tracker_actions(retired_at)
+    WHERE phase='retired' AND retired_at IS NOT NULL;
+
+DROP TRIGGER store_revision_tracker_actions_update;
+CREATE TRIGGER store_revision_tracker_actions_update AFTER UPDATE ON tracker_actions
+WHEN NEW.seq IS NOT OLD.seq OR NEW.id IS NOT OLD.id OR
+    NEW.wave_id IS NOT OLD.wave_id OR NEW.project_id IS NOT OLD.project_id OR
+    NEW.task_id IS NOT OLD.task_id OR NEW.subject IS NOT OLD.subject OR
+    NEW.kind IS NOT OLD.kind OR NEW.value_json IS NOT OLD.value_json OR
+    NEW.base_json IS NOT OLD.base_json OR NEW.retired_at IS NOT OLD.retired_at OR
+    NEW.conflict_json IS NOT OLD.conflict_json OR
+    NEW.phase IS NOT OLD.phase OR NEW.tracker IS NOT OLD.tracker OR
+    NEW.remote_id IS NOT OLD.remote_id OR
+    NEW.confirmed_revision IS NOT OLD.confirmed_revision OR
+    NEW.error IS NOT OLD.error OR NEW.sent_at IS NOT OLD.sent_at OR
+    (NEW.looked_at IS NULL) IS NOT (OLD.looked_at IS NULL)
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+-- leaving: tracker_actions.conflict_json LOO-1187

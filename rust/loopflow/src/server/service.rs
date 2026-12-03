@@ -2493,6 +2493,7 @@ async fn served(
             Ok(serde_json::json!({}))
         }
         Operation::Server(ServerOperation::PlanApply(request)) => {
+            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::apply_here(
                     store, &request,
@@ -2501,6 +2502,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanChanges(request)) => {
+            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::changes_here(
                     store, &request,
@@ -2509,6 +2511,7 @@ async fn served(
             .await
         }
         Operation::Server(ServerOperation::PlanTracker { repository }) => {
+            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::tracker_here(
                     store,
@@ -2525,12 +2528,7 @@ async fn served(
             hub,
             action,
         }) => {
-            if local_authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
-                return Err(Error::new(
-                    ErrorCode::Invalid,
-                    "Exchange with the replica over SSH",
-                ));
-            }
+            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::replica_here(
                     store,
@@ -2654,7 +2652,6 @@ async fn mobile_control(
     Ok(())
 }
 
-/// Read or write the Machine store without opening provider or planning clients.
 /// Answer a rental request when this Machine is the named hub. A request on
 /// the local socket for another hub goes on over that hub's Machine connection.
 fn rental_on_hub(
@@ -2716,6 +2713,17 @@ fn rental_on_hub(
     })
 }
 
+fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Result<(), Error> {
+    if authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "Exchange the plan through the Machine connection over SSH",
+        ));
+    }
+    Ok(())
+}
+
+/// Read or write the Machine store without opening provider or planning clients.
 async fn with_machine_store(
     reservation: Arc<Reservation>,
     answer: impl FnOnce(&loopflow_execution::store::sqlite::SqliteStore) -> Result<serde_json::Value>

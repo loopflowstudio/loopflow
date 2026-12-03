@@ -24,7 +24,7 @@ other implementation and proof gaps.
 | carrier | the transport for versioned plan operations; the hub is the only one. Not the process carrying a Task elsewhere | |
 | hub | the Machine that assigns plan order. Defaults to this Machine and can be selected with `lf machine hub` | |
 | unsent | local fields waiting for the hub, counted by record | |
-| action | one outgoing change for Linear or Asana in `tracker_actions`, never for a carrier: queued or sent (open), then confirmed, conflicted (lost, until answered) or retired. Prose near Desktop says "tracker action": Desktop's actions are buttons | effect, receipt, delivery, export |
+| action | one outgoing change for Linear or Asana in `tracker_actions`, never for a carrier: queued or sent (open), then confirmed or retired. Prose near Desktop says "tracker action": Desktop's actions are buttons | effect, receipt, delivery, export |
 | event | one incoming change from a tracker | observation, acceptance, acquisition |
 | sync | moving the plan in either direction | |
 | Work | the model's name, in dev docs only | |
@@ -159,17 +159,18 @@ GitHub delivery still requires confirmed merge evidence. Stable
 local IDs select the rows and retry actions; tracker aliases select existing
 Projects through their stored mapping. Membership, Project fields and pending
 effects commit together. Connected commands report a pending planning sync.
-Inbound events preserve pending membership against an unchanged baseline;
-conflicting Linear membership wins while the losing local intention remains in history.
+Inbound events keep queued membership. A sent move with an unknown reply
+retries while the tracker shows its baseline. A different destination retires
+the send and becomes the saved membership.
 Mapped membership and Project fields use foreground delivery below; local settlement
 alone does not acknowledge an external effect.
 
 Refiling resolves the saved Task and destination Project, holds both Wave locks,
 and commits membership and its field action together. Existing work, including
 Sessions, Processes, Graphs and PRs, retains its owner. Retrying the selected
-destination changes neither the revision nor action. Pending refiling allows inbound
-events from another Wave to adopt conflicting Linear membership, retain both
-values and advance unrelated fields. It never grants execution or tracker-write authority.
+destination changes neither the revision nor action. A tracker event from another
+Wave can settle a sent move while updating unrelated fields. The Task keeps
+its execution records.
 
 One typed writer, `sqlite/planning_write.rs`, owns planning field persistence.
 Local writes, tracker events and records arriving from another Machine all carry `WorkEdit`: a target
@@ -239,14 +240,15 @@ without a request. A pass with nothing unconfirmed asks the tracker nothing.
 looking for every sent action at once. `lf task sync` exchanges the repository's
 plan through its Machine server.
 
-`planning::rules::decide` confirms each kind against what the tracker holds,
-for the drain and for inbound events alike, or marks it conflicted: a field
-adopts a newer tracker value and keeps a losing local edit in `conflict_json`.
-For an uploaded edit, a later tracker change to the same field retires the
-action. State uses Linear's history
-when it has one; order moves only on complete-list evidence; deletion is confirmed by
-trash or a delete acknowledgement and retires when the object is active at a
-newer revision; a comment matches its id, or on Asana its visible text.
+`planning::rules::decide` uses the same rule for local and uploaded edits.
+A queued field goes out. A sent field is confirmed when the tracker shows it
+and retried when the tracker still shows its baseline. Any other value stands
+and the send retires. A newer queued edit stays queued and uses the latest
+tracker value as its baseline. State can use Linear's history to distinguish
+an unchanged state from one that returned to its baseline. An order needs a
+complete list. Deletion is confirmed by trash or a delete acknowledgement and
+retires if the tracker restores the object. Comments match by ID or, on Asana,
+by visible text.
 
 The lost-reply rule is the same for every kind: a `sent` action is looked
 for before anything else on its subject is sent, at most once per
@@ -267,17 +269,9 @@ Comments retain identity and authorship. Incoming planning completion changes on
 the planning disposition: it neither moves a local Task nor authorizes cleanup.
 Session/Process records and checkout paths never travel to another Machine.
 
-One view answers "where does my change stand" on every tracker:
-`TrackerActionStatus` (`planning_sync.rs`). An action is open while `queued`
-or `sent`, and lost while `conflicted`, with the losing `local_value` and the
-winning `tracker_value`. `lf repo tracker` lists the repository's open and lost
-actions ("3 open · 1 lost"), and a Task's or Project's `sync` is its slice. A
-lost action retires when it is answered: a later save of its subject
-("answered by a later save"), an event that changes that field again at a
-newer revision ("changed again in Linear"), or `answer_lost` over action ids
-of any owner (`lf repo tracker answer <id> --keep-theirs | --use-mine`, served
-as `repo.tracker.answer` for Desktop's Keep / Use mine on every line; `lf task sync
---keep-theirs | --use-mine` answers a Task's whole slice).
+`TrackerActionStatus` in `planning_sync.rs` shows queued and sent actions and
+their last error. A retired send shows its reason for 24 hours. A Task's or
+Project's `sync` carries its slice of the repository's tracker actions.
 `lf repo tracker` shows its exchange status, for example
 `Hub mini, 2 unsent.` or `Hub mini, 3 not taken.` By default it prints
 `Hub this Machine.` JSON carries `hub` as
@@ -290,9 +284,8 @@ After exchanging with a remote hub, the spoke's server reads the hub's tracker
 queue on the same connection and saves it in the carrier row with its read time.
 `lf repo tracker` and Desktop read the queue, its age, and the carrier counts
 locally. The hub reports missing sign-in using its own settings and credentials.
-Tracker answers and exact Task sync use an SSH command addressed by repository
-ID. A tracker edit arriving in a spoke's upload follows hub order. The lost
-action queue is for edits saved on the hub.
+Exact Task sync uses an SSH command addressed by repository ID. The hub
+queues an uploaded edit the same way it queues a save made there.
 
 `--machine` sends portable pushed-code requirements and a Task selector, then the
 target resolves the Task by the ID shared in the plan. A Task can travel
@@ -303,10 +296,9 @@ produce actionable errors without committing, resetting or replacing local work.
 
 The personal namespace and tracker-first planning writers are deleted. Connected
 CLI and Desktop project creation, field/order edits, state and comments through
-`PlanningSyncStatus`, derived from their existing actions. Unmapped creation is
-pending in connected repositories; attempted effects retain uncertainty and errors.
-Observed conflicts show both values after adopting Linear. Disconnected repositories
-show no pending Linear delivery; retained losing values remain inspectable.
+`TrackerSync`, derived from their actions. Unmapped creation is pending in
+connected repositories and attempted effects retain errors while the reply is
+unknown. Disconnected repositories show sent actions and recent retirements.
 Planning refresh runs at useful boundaries: before Graph steps, after agent
 turns, before Linear mutations, and when CLI commands show planning. One team
 query obtains issues and comments changed since its successful watermark; large
@@ -333,9 +325,8 @@ access. After reset, the next boundary retries pending identities. Successful
 mutation payloads supply confirmation without a follow-up read. Lost responses
 retain uncertainty; positive rate-limit rejection makes that action retryable.
 Independent Homes do not share this pause.
-Ingestion adopts observed Linear conflicts and keeps the losing local value on
-its action. Retired actions never reenter delivery after a late acknowledgement
-or matching event.
+Ingestion keeps the tracker value after a send retires. A late acknowledgement
+or matching observation leaves the retired action out of delivery.
 The documented unconditional-update race remains a protocol limit.
 
 ## A Wave's Project
@@ -377,8 +368,7 @@ Removing the Wave ends the link and another Wave can claim the tracker Project.
 That create, a Wave inventory refresh, and
 `lf wave plan connect <wave> <project>` can record the binding. Connect can
 replace a link while none of the Wave's Tasks is in the tracker. Sent
-actions and conflicted creates must resolve first. Connect retires the other
-queued and conflicted edits to the previous Project.
+actions must resolve first. Connect retires queued edits to the previous Project.
 
 A Project's status changes in the tracker, mirrored both ways, or through
 abandonment, which writes `work_state` and `work_terminal_at`. A Task changes
@@ -445,8 +435,9 @@ nullable content fields and relationship sets.
 Private Linear inventory/detail refresh commits retained events and
 Projects/Tasks in the same SQLite transaction. Public Store APIs expose canonical
 Work and narrow refresh evidence, never fetched response models. Ordering
-actions receive accepted local Task IDs; new disposition conflict actions retain
-revision/state/completion evidence. Historical actions keep their original bytes. Projection uses each stored entity's
+actions receive accepted local Task IDs. A retired state send keeps the saved
+intention in its action and records the adopted state in a Task event.
+Projection uses each stored entity's
 refresh time, never the Wave's aggregate sync time. A projection failure rolls
 back the event and its Work changes. It preserves execution fields and retained identity;
 an unknown destination does not authorize a Task transfer. Restart changes
@@ -537,26 +528,13 @@ An unfinished Graph or step in the Task's work also makes it `moving`,
 including a Graph started before checkout adoption.
 That execution does not add the Graph to the Task's history.
 
-On-demand team checks acquire issue membership/state independently of
-comment and state delivery. Tracker actions retain their original tracker revision,
-attempt evidence and conflicting value. The latest action determines the displayed
-writeback state; Tasks store no separate copy. A response records only its captured
-effect, so it cannot settle a newer decision. State refresh and delivery share
-one transactional reconciliation rule: observed conflicts adopt Linear and settle
-the losing action without moving the Task. No local/tracker clock comparison orders edits.
-The tracker read and mutation remain separate requests; they do not prevent a
-concurrent Linear edit between them. A matching mutation response settles the observed target;
-it does not prove that no intermediate edit was overwritten. An unseen complete/reopen
-cycle can disappear under the unconditional write, leaving no observed conflict
-to retain. Another read cannot close that race.
-
-Jack Heart's October 8 conflict decision and subsequent regression-repair request
-replace the former test's absolute unseen-reopening protection and pending-loser
-expectations. Enabled operation tests now distinguish reopening observed before
-delivery or in the mutation response (Linear wins, both values retained, loser retired, no
-execution changes) from the original unseen interleaving (overwrite remains
-possible). Lost replies retain attempt identity and reconcile without replay.
-This is an explicit concurrency limit, not a tracker atomicity guarantee.
+On-demand team checks acquire membership and state independently of comment
+and state delivery. Each send keeps its baseline and attempt evidence. A response
+settles only the action whose value it observes. A sent state adopted from the
+tracker updates planning and records a Task event.
+The read and mutation are separate requests. A successful send can overwrite
+a Linear edit made after the read. A later read sees the resulting tracker
+state, while Linear retains its own history.
 
 Abandonment saves the decision and cancellation
 action together without tracker access. Cleanup failures preserve the decision;
@@ -569,8 +547,7 @@ using their saved UUIDs. Each `create` action retains its baseline, attempt and
 error; no second creation owner exists.
 Exact events attach mappings in the common ingestion transaction before
 inventory can allocate another local identity. The creation snapshot establishes
-field baselines without acknowledging later edits. Observed Linear conflicts still
-win and retain the losing action. Removed Tasks export only when an attempted
+field baselines without acknowledging later edits. Removed Tasks export only when an attempted
 creation needs reconciliation, then their existing deletion action owns removal.
 Creation action changes advance the planning revision, so active readers acquire
 new attempt errors and confirmations. Composed CLI/Desktop reconnect remains unproved.
@@ -672,8 +649,8 @@ lf --wave product wave-operate "recover the stopped release Task"
 SQLite owns every Task comment. A save records the comment and its stable delivery
 UUID in one transaction, before contacting Linear. CLI and Desktop read the thread,
 pending IDs and losing local bodies from one SQLite snapshot. An observed comment
-conflict adopts Linear’s body, author and time while the action retains both
-complete comments; no replacement comment is created. Connected repositories show
+conflict adopts Linear’s body, author and time. The retired action keeps the
+original local comment body. Connected repositories show
 pending sync, including comments on unmapped Tasks. Saves and on-demand boundaries
 attempt delivery; team checks fetch incoming comments independently. Desktop and
 `--subscribe` continue checks while open. Lost replies are resolved by exact UUID,

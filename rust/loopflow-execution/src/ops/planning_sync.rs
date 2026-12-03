@@ -8,12 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::store::{open_store, StorageConfig, Store};
-use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::WaveId;
-use loopflow_storage::planning_sync::{
-    ActionOwnerKind, LostAnswer, TrackerActionStatus, TrackerKind,
-};
-use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+use loopflow_storage::planning_sync::TrackerKind;
+use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 
 use super::tracker::drain::Scope;
 use super::{OpsError, OpsResult};
@@ -87,52 +84,6 @@ pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionO
             "Saved locally; planning synchronization pending. See `lf repo tracker`."
         ));
     }
-}
-
-/// `lf repo tracker answer <id>`: answer one lost line of `repo`, whoever owns
-/// it, then make one exchange attempt for that owner. `id` is the line's
-/// action id or the short prefix `lf repo tracker` prints.
-pub fn answer_lost(repo: &Path, id: &str, answer: LostAnswer) -> OpsResult<TrackerActionStatus> {
-    crate::runtime::block_on(async {
-        let store = planning_store().await?;
-        let main = crate::git::worktrees::main_repo_root(repo).map_err(message)?;
-        let repo = main.to_string_lossy();
-        super::tracker::require_authority(&store, &main)?;
-        if super::tracker::queued_tracker(&main).is_none() {
-            return Err(message(format!("{repo} has no Linear or Asana tracker")));
-        }
-        let lost: Vec<_> = store
-            .sqlite
-            .repository_tracker_actions(&repo)
-            .map_err(message)?
-            .into_iter()
-            .filter(|line| line.phase == ActionPhase::Conflicted && line.id.starts_with(id))
-            .collect();
-        let line = match lost.as_slice() {
-            [line] => line.clone(),
-            [] => {
-                return Err(message(format!(
-                    "{id} is not a lost line in {repo}; `lf repo tracker` lists them"
-                )))
-            }
-            _ => return Err(message(format!("{id} names more than one lost line"))),
-        };
-        store
-            .sqlite
-            .answer_lost(std::slice::from_ref(&line), answer)
-            .map_err(message)?;
-        let owner = match line.owner_kind {
-            ActionOwnerKind::Task => {
-                Some(ActionOwner::Task(TaskId::from_raw(line.owner_id.clone())))
-            }
-            ActionOwnerKind::Project => Some(ActionOwner::Project(ProjectId::from_raw(
-                line.owner_id.clone(),
-            ))),
-            _ => WaveId::parse(&line.owner_id).ok().map(ActionOwner::Wave),
-        };
-        sync_after_save(&store, &repo, owner.as_ref()).await;
-        Ok(line)
-    })
 }
 
 /// Provider exit is also a useful boundary for Taskless conversations.

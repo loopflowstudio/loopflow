@@ -78,8 +78,7 @@ use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::child::ChildRef;
-use loopflow_storage::planning_sync::LostAnswer;
-use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
 use loopflow_storage::work::task::{
     GithubPr, Observation, PrMergeMode, PrPhase, PrPublication, Task, TaskEventKind, TaskPr,
@@ -3289,8 +3288,7 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
 
 /// `lf task sync` on the hub: exchange the Task with its tracker now. Linear
 /// and Asana look for every sent action and resend what the tracker lacks.
-/// An `answer` first settles every value the Task lost.
-pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsResult<String> {
+pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
         let store = task_store().await?;
         let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
@@ -3298,18 +3296,6 @@ pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsRes
         let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
         let task = super::planning_sync::find_task(&store, &repo, issue)?
             .ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?;
-        if let Some(answer) = answer {
-            let mut lost = store
-                .sqlite
-                .task_tracker_actions(&task.id)
-                .map_err(task_error)?
-                .actions;
-            lost.retain(|action| action.phase == ActionPhase::Conflicted);
-            store
-                .sqlite
-                .answer_lost(&lost, answer)
-                .map_err(task_error)?;
-        }
         let Some(tracker) = tracker else {
             return Ok(format!("{}: nothing unsent", task.identifier));
         };
@@ -3355,7 +3341,7 @@ async fn sync_tracked_task(
     synced(store, &task.id).await
 }
 
-/// What `lf task sync` prints once the exchange ran: each open and lost line, else
+/// What `lf task sync` prints once the exchange ran: each open action and recent retirement, else
 /// that the Task is in sync.
 async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> OpsResult<String> {
     let saved = store

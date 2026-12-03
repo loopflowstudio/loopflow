@@ -5,31 +5,21 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 
-use crate::lf::RepoTrackerCommand;
 use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
 use loopflow_execution::ops::{planning_sync, task};
 use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
-    ActionOwnerKind, LostAnswer, TrackerActionStatus, TrackerKind, TrackerReading,
+    ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
 };
 use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_storage::sqlite::SqliteStore;
 
-/// `lf repo tracker [answer]`; bare, the planning status.
-pub fn run(cmd: Option<&RepoTrackerCommand>, json: bool, subscribe: bool) -> Result<()> {
+/// `lf repo tracker`: the planning status.
+pub fn run(json: bool, subscribe: bool) -> Result<()> {
     let directory = std::env::current_dir()?;
-    if let Some(RepoTrackerCommand::Answer {
-        id,
-        keep_theirs,
-        json,
-        ..
-    }) = cmd
-    {
-        return answer(&directory, id, *keep_theirs, *json);
-    }
     let repo = status_repository(&directory)?;
     if subscribe {
         return subscribe_status(&repo, loopflow_execution::read_stream::Transport::Stdio)
@@ -97,41 +87,8 @@ fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
         })
 }
 
-fn answer_flag(answer: LostAnswer) -> &'static str {
-    match answer {
-        LostAnswer::KeepTheirs => "--keep-theirs",
-        LostAnswer::UseMine => "--use-mine",
-    }
-}
-
-pub(crate) fn answer_lost(
-    directory: &Path,
-    id: &str,
-    answer: LostAnswer,
-) -> Result<TrackerActionStatus> {
-    if let Some(store) = loopflow_execution::store::read_existing_registry()? {
-        if let Some(hub) = remote_hub(&store)? {
-            let repo = repository_id(&store, &status_repository(directory)?)?;
-            let args = at_repository(
-                &repo,
-                &[
-                    "repo",
-                    "tracker",
-                    "answer",
-                    id,
-                    answer_flag(answer),
-                    "--json",
-                ],
-            );
-            let output = loopflow_execution::runtime::block_on(ssh::request(&hub, &args, None))?;
-            return Ok(serde_json::from_slice(&output)?);
-        }
-    }
-    Ok(planning_sync::answer_lost(directory, id, answer)?)
-}
-
 /// Synchronize the spoke's edits before the hub drains the Task's tracker queue.
-pub fn sync_task(directory: &Path, issue: &str, answer: Option<LostAnswer>) -> Result<String> {
+pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
     if let Some(store) = loopflow_execution::store::read_existing_registry()? {
         if let Some(hub) = remote_hub(&store)? {
             let path = status_repository(directory)?;
@@ -141,8 +98,7 @@ pub fn sync_task(directory: &Path, issue: &str, answer: Option<LostAnswer>) -> R
             let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
             plan_hub::sync(&store.sqlite, &path)?;
             let repo = repository_id(&store, &path)?;
-            let mut args = at_repository(&repo, &["task", "sync", selector]);
-            args.extend(answer.map(answer_flag).map(str::to_owned));
+            let args = at_repository(&repo, &["task", "sync", selector]);
             let output = loopflow_execution::runtime::block_on(ssh::request_at(
                 &hub.id,
                 &hub.route,
@@ -158,25 +114,7 @@ pub fn sync_task(directory: &Path, issue: &str, answer: Option<LostAnswer>) -> R
             return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
         }
     }
-    Ok(task::task_sync(directory, issue, answer)?)
-}
-
-/// `lf repo tracker answer <id> --keep-theirs | --use-mine`.
-fn answer(directory: &Path, id: &str, keep_theirs: bool, json: bool) -> Result<()> {
-    let answer = if keep_theirs {
-        LostAnswer::KeepTheirs
-    } else {
-        LostAnswer::UseMine
-    };
-    let line = answer_lost(directory, id, answer)?;
-    if json {
-        println!("{}", serde_json::to_string(&line)?);
-    } else if answer == LostAnswer::KeepTheirs {
-        println!("Kept {}'s {}.", line.tracker.display_name(), line.change);
-    } else {
-        println!("Saved your {} again.", line.change);
-    }
-    Ok(())
+    Ok(task::task_sync(directory, issue)?)
 }
 
 /// `lf repo tracker --subscribe`: `lf repo tracker --json` now and each time
@@ -204,8 +142,7 @@ pub(crate) struct TrackerStatus {
     #[serde(deserialize_with = "Option::deserialize")]
     hub: Option<HubCarrier>,
     /// What the tracker has yet to confirm (open: `queued`, `sent`), in send
-    /// order, and each value it kept over a local one (lost: `conflicted`)
-    /// until it is answered.
+    /// order, followed by recent retirements.
     actions: Vec<TrackerActionStatus>,
 }
 
@@ -285,6 +222,9 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
         mut actions,
         needs_sign_in,
     } = reading;
+    let now = loopflow_storage::rows::now_unix();
+    actions.retain(|action| action.visible_at(now));
+    actions.sort_by_key(|action| action.phase == ActionPhase::Retired);
     let missing_sign_in = tracker.filter(|_| needs_sign_in);
     if let Some(tracker) = missing_sign_in {
         let provider = tracker.display_name();
@@ -450,18 +390,20 @@ fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
         return Ok(());
     }
     if let Some(tracker) = status.tracker {
-        let mut actions = status.actions;
+        let actions = status.actions;
         let open = actions
             .iter()
-            .filter(|action| action.phase != ActionPhase::Conflicted)
+            .filter(|action| action.phase != ActionPhase::Retired)
             .count();
-        let lost = actions.len() - open;
+        let retired = actions.len() - open;
         if actions.is_empty() {
             println!("Tracker: {tracker}. Nothing open.");
         } else {
-            println!("Tracker: {tracker}. {open} open · {lost} lost.");
-            // Open lines in send order, then lost ones.
-            actions.sort_by_key(|action| action.phase == ActionPhase::Conflicted);
+            if retired == 0 {
+                println!("Tracker: {tracker}. {open} open.");
+            } else {
+                println!("Tracker: {tracker}. {open} open · {retired} recently retired.");
+            }
             print_actions(store, &actions)?;
         }
     }
@@ -543,7 +485,7 @@ fn record_name(store: &Store, table: &str, id: &str) -> Result<String> {
     })
 }
 
-/// One line per action under its owner's name, and how to answer a lost one.
+/// One line per action under its owner's name.
 fn print_actions(store: &Store, actions: &[TrackerActionStatus]) -> Result<()> {
     let owners = actions
         .iter()
@@ -551,22 +493,11 @@ fn print_actions(store: &Store, actions: &[TrackerActionStatus]) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let width = owners.iter().map(String::len).max().unwrap_or(0);
     for (owner, action) in owners.iter().zip(actions) {
-        let id = match action.phase {
-            ActionPhase::Conflicted => short_id(&action.id),
-            _ => "",
-        };
-        println!("  {owner:width$}  {id:8}  {}", action.line());
-    }
-    if actions
-        .iter()
-        .any(|action| action.phase == ActionPhase::Conflicted)
-    {
-        println!("Answer a lost line: lf repo tracker answer <id> --keep-theirs, or --use-mine.");
+        println!("  {owner:width$}  {}", action.line());
     }
     Ok(())
 }
 
-/// The prefix `lf repo tracker answer` accepts for a line.
 fn short_id(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
 }

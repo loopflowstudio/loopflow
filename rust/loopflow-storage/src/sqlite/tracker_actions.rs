@@ -91,8 +91,7 @@ impl ActionKind {
     }
 }
 
-/// Where an action stands. A person sees `queued`, `sent` and `conflicted`;
-/// `confirmed` and `retired` actions have left the queue.
+/// Where an action stands. Recently retired sends remain visible for a day.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -103,8 +102,6 @@ pub enum ActionPhase {
     /// Sent with no answer yet; looked for before anything else on its owner.
     Sent,
     Confirmed,
-    /// The tracker's value won; `conflict` holds it and `value` the local loser.
-    Conflicted,
     Retired,
 }
 
@@ -114,7 +111,6 @@ impl ActionPhase {
             Self::Queued => "queued",
             Self::Sent => "sent",
             Self::Confirmed => "confirmed",
-            Self::Conflicted => "conflicted",
             Self::Retired => "retired",
         }
     }
@@ -124,7 +120,6 @@ impl ActionPhase {
             "queued" => Self::Queued,
             "sent" => Self::Sent,
             "confirmed" => Self::Confirmed,
-            "conflicted" => Self::Conflicted,
             "retired" => Self::Retired,
             other => {
                 return Err(StoreError::InvalidData(format!(
@@ -179,7 +174,6 @@ pub struct TrackerAction {
     pub value: Value,
     /// `{revision, value}` as the tracker held it at enqueue.
     pub base: Option<Value>,
-    pub conflict: Option<Value>,
     pub phase: ActionPhase,
     pub tracker: TrackerKind,
     pub remote_id: Option<String>,
@@ -187,6 +181,7 @@ pub struct TrackerAction {
     pub error: Option<String>,
     pub sent_at: Option<i64>,
     pub looked_at: Option<i64>,
+    pub retired_at: Option<i64>,
 }
 
 /// What a Task's `link` action connects it to, named by its subject.
@@ -232,8 +227,6 @@ impl TrackerAction {
 
     /// The action as a person reads it in `lf repo tracker` and on its Task.
     pub fn status(&self) -> TrackerActionStatus {
-        // A field or state action holds a `WorkValue` (`{field, value}`); a
-        // conflict holds `{revision, value}` around one.
         let shown = |value: &Value| match self.kind {
             ActionKind::Field | ActionKind::Comment => value["value"].clone(),
             ActionKind::State => value["value"]["planning_state"].clone(),
@@ -256,10 +249,7 @@ impl TrackerAction {
             tracker: self.tracker,
             error: self.error.clone(),
             local_value: shown(&self.value),
-            tracker_value: self
-                .conflict
-                .as_ref()
-                .map(|conflict| shown(&conflict["value"])),
+            retired_at: self.retired_at,
         }
     }
 }
@@ -292,11 +282,6 @@ pub enum Resolution {
         revision: Option<String>,
         remote_id: Option<String>,
     },
-    /// The tracker's value won: `remote` is `{revision, value}` as it held
-    /// it; the action keeps the local value that lost.
-    Conflicted {
-        remote: Value,
-    },
     Retire {
         reason: String,
     },
@@ -304,8 +289,8 @@ pub enum Resolution {
 
 pub(super) const COLUMNS: &str =
     "e.seq,e.id,e.wave_id,e.project_id,e.task_id,e.subject,e.kind,e.value_json,
-    e.base_json,e.conflict_json,e.phase,e.tracker,e.remote_id,e.confirmed_revision,e.error,
-    e.sent_at,e.looked_at";
+    e.base_json,e.phase,e.tracker,e.remote_id,e.confirmed_revision,e.error,
+    e.sent_at,e.looked_at,e.retired_at";
 
 // Every action owner reaches its repository through one of these joins. Each
 // is a lookup per unconfirmed row, so a pass costs its queue, not the repository's
@@ -338,8 +323,7 @@ pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, Ac
         return Ok(Err(owner));
     };
     let base: Option<String> = row.get(8)?;
-    let conflict: Option<String> = row.get(9)?;
-    let tracker: String = row.get(11)?;
+    let tracker: String = row.get(10)?;
     Ok(Ok(TrackerAction {
         seq: row.get(0)?,
         id: row.get(1)?,
@@ -348,16 +332,14 @@ pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, Ac
         kind,
         value: serde_json::from_str(&row.get::<_, String>(7)?)?,
         base: base.map(|base| serde_json::from_str(&base)).transpose()?,
-        conflict: conflict
-            .map(|conflict| serde_json::from_str(&conflict))
-            .transpose()?,
-        phase: ActionPhase::parse(&row.get::<_, String>(10)?)?,
+        phase: ActionPhase::parse(&row.get::<_, String>(9)?)?,
         tracker: TrackerKind::parse(&tracker)?,
-        remote_id: row.get(12)?,
-        confirmed_revision: row.get(13)?,
-        error: row.get(14)?,
-        sent_at: row.get(15)?,
-        looked_at: row.get(16)?,
+        remote_id: row.get(11)?,
+        confirmed_revision: row.get(12)?,
+        error: row.get(13)?,
+        sent_at: row.get(14)?,
+        looked_at: row.get(15)?,
+        retired_at: row.get(16)?,
     }))
 }
 
@@ -366,11 +348,6 @@ pub(super) fn retire_replica_actions(conn: &Connection, repo: &str) -> StoreResu
     conn.execute(
         &format!("UPDATE tracker_actions AS e SET phase='retired',error='the hub took over tracker delivery'
                  WHERE phase IN ('queued','sent') AND {IN_REPO}"),
-        [repo],
-    )?;
-    conn.execute(
-        &format!("UPDATE tracker_actions AS e SET phase='retired',error='the hub took over tracker delivery'
-                 WHERE phase='conflicted' AND {IN_REPO}"),
         [repo],
     )?;
     Ok(())
@@ -452,33 +429,12 @@ pub(crate) fn enqueue(
     insert(conn, owner, kind, subject, value, base, tracker).map(Some)
 }
 
-/// Queue what a local save of `value` on `table`/`id` asks a tracker to do.
-/// The planning writer calls this for every value a `Local` write changed.
-pub(crate) fn enqueue_local(
+/// Queue a local or uploaded change for the owner's tracker.
+pub(crate) fn enqueue_change(
     conn: &Connection,
     table: &str,
     id: &str,
     value: &WorkValue,
-) -> StoreResult<()> {
-    queue_change(conn, table, id, value, None)
-}
-
-pub(crate) fn enqueue_spoke(
-    conn: &Connection,
-    table: &str,
-    id: &str,
-    value: &WorkValue,
-    tracker: TrackerKind,
-) -> StoreResult<()> {
-    queue_change(conn, table, id, value, Some(tracker))
-}
-
-fn queue_change(
-    conn: &Connection,
-    table: &str,
-    id: &str,
-    value: &WorkValue,
-    spoke_tracker: Option<TrackerKind>,
 ) -> StoreResult<()> {
     let Some(kind) = ActionKind::of(value) else {
         return Ok(());
@@ -516,11 +472,7 @@ fn queue_change(
     let Some(tracker) = owner_tracker(conn, &owner)? else {
         return Ok(());
     };
-    let mut base = base.map(serde_json::to_value).transpose()?;
-    if spoke_tracker.is_some() {
-        let base = base.get_or_insert_with(|| serde_json::json!({}));
-        base["hub_ordered"] = Value::Bool(true);
-    }
+    let base = base.map(serde_json::to_value).transpose()?;
     insert(
         conn,
         &owner,
@@ -528,7 +480,7 @@ fn queue_change(
         subject,
         &serde_json::to_value(value)?,
         base.as_ref(),
-        spoke_tracker.unwrap_or(tracker),
+        tracker,
     )?;
     Ok(())
 }
@@ -732,14 +684,6 @@ fn insert(
     tracker: TrackerKind,
 ) -> StoreResult<String> {
     let column = owner.column();
-    // A later save answers a value the tracker won.
-    conn.execute(
-        &format!(
-            "UPDATE tracker_actions SET phase='retired',error='answered by a later save'
-             WHERE {column}=?1 AND kind=?2 AND subject IS ?3 AND phase='conflicted'"
-        ),
-        params![owner.id(), kind.as_str(), subject],
-    )?;
     if kind.coalesces() {
         conn.execute(
             &format!(
@@ -796,13 +740,9 @@ pub(crate) fn resolve_in(
              WHERE id=?1 AND phase IN ('queued','sent')",
             params![id, revision, remote_id],
         )?,
-        Resolution::Conflicted { remote } => conn.execute(
-            "UPDATE tracker_actions SET phase='conflicted',conflict_json=?2,error=NULL
-             WHERE id=?1 AND phase IN ('queued','sent')",
-            params![id, remote.to_string()],
-        )?,
         Resolution::Retire { reason } => conn.execute(
-            "UPDATE tracker_actions SET phase='retired',error=?2
+            "UPDATE tracker_actions SET phase='retired',error=?2,
+             retired_at=CASE WHEN phase='sent' THEN unixepoch() END
              WHERE id=?1 AND phase IN ('queued','sent')",
             params![id, reason],
         )?,
@@ -856,6 +796,7 @@ pub(crate) fn reconcile_in(
     owner: &ActionOwner,
     revision: Option<&str>,
     edits: &mut [WorkValue],
+    state_history: Option<(&str, crate::planning::StateHistory)>,
 ) -> StoreResult<Vec<(TrackerAction, Resolution)>> {
     let actions: Vec<TrackerAction> = unconfirmed_for_in(conn, owner)?
         .into_iter()
@@ -866,46 +807,14 @@ pub(crate) fn reconcile_in(
             )
         })
         .collect();
-    let observed = crate::planning::rules::Observed {
+    let mut observed = crate::planning::rules::Observed {
         revision: revision.map(str::to_owned),
         values: edits.to_vec(),
         ..Default::default()
     };
     let seen = crate::planning::revision_nanos(revision)?;
-    retire_changed_again(conn, owner, seen, edits)?;
     let mut resolved = Vec::new();
     for action in &actions {
-        if action
-            .base
-            .as_ref()
-            .is_some_and(|base| base["hub_ordered"] == true)
-        {
-            let base = action
-                .base
-                .as_ref()
-                .expect("a hub-ordered action records its base");
-            let previous = base
-                .get("value")
-                .and_then(|value| serde_json::from_value::<WorkValue>(value.clone()).ok());
-            let desired = serde_json::from_value::<WorkValue>(action.value.clone()).ok();
-            let newer = seen > crate::planning::revision_nanos(base["revision"].as_str())?;
-            if newer
-                && edits.iter().any(|value| {
-                    desired
-                        .as_ref()
-                        .is_some_and(|desired| value.field() == desired.field() && value != desired)
-                        && previous.as_ref() != Some(value)
-                })
-            {
-                let resolution = Resolution::Retire {
-                    reason: "superseded by a later tracker edit".into(),
-                };
-                if resolve_in(conn, &action.id, &resolution)? {
-                    resolved.push((action.clone(), resolution));
-                }
-                continue;
-            }
-        }
         if action.phase != ActionPhase::Sent {
             continue;
         }
@@ -917,6 +826,9 @@ pub(crate) fn reconcile_in(
         if seen < crate::planning::revision_nanos(base)? {
             continue;
         }
+        observed.state_history = state_history
+            .filter(|(id, _)| *id == action.id)
+            .map(|(_, history)| history);
         if let crate::planning::rules::Decision::Resolve(resolution) =
             crate::planning::rules::decide(action, Some(&observed), false)
         {
@@ -942,9 +854,6 @@ pub(crate) fn reconcile_in(
         let Some(edit) = edits.iter_mut().find(|edit| edit.field() == value.field()) else {
             continue;
         };
-        if *edit == value {
-            continue;
-        }
         let base = action
             .base
             .as_ref()
@@ -953,65 +862,18 @@ pub(crate) fn reconcile_in(
             // The unsent value now replaces what the tracker holds.
             conn.execute(
                 "UPDATE tracker_actions SET base_json=?2 WHERE id=?1",
-                params![action.id, {
-                    let mut baseline = serde_json::to_value(PlanningBaseline {
+                params![
+                    action.id,
+                    serde_json::to_string(&PlanningBaseline {
                         revision: revision.map(str::to_owned),
                         value: Some(edit.clone()),
-                    })?;
-                    if action
-                        .base
-                        .as_ref()
-                        .is_some_and(|base| base["hub_ordered"] == true)
-                    {
-                        baseline["hub_ordered"] = Value::Bool(true);
-                    }
-                    baseline.to_string()
-                }],
+                    })?
+                ],
             )?;
         }
         *edit = value;
     }
     Ok(resolved)
-}
-
-/// A value the tracker won stops being lost once the tracker changes that field
-/// again: the person it lost to moved on, so there is nothing left to answer.
-fn retire_changed_again(
-    conn: &Connection,
-    owner: &ActionOwner,
-    seen: Option<i64>,
-    edits: &[WorkValue],
-) -> StoreResult<()> {
-    let mut query = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM tracker_actions e WHERE e.{}=?1 AND e.phase='conflicted'",
-        owner.column()
-    ))?;
-    let lost = query
-        .query_and_then([owner.id()], read_action)?
-        .filter_map(|row| row.map(Result::ok).transpose())
-        .collect::<StoreResult<Vec<_>>>()?;
-    for action in lost {
-        let Some(conflict) = &action.conflict else {
-            continue;
-        };
-        let Ok(won) = serde_json::from_value::<WorkValue>(conflict["value"].clone()) else {
-            continue;
-        };
-        let newer = seen > crate::planning::revision_nanos(conflict["revision"].as_str())?;
-        let changed = edits
-            .iter()
-            .any(|edit| edit.field() == won.field() && *edit != won);
-        if newer && changed {
-            conn.execute(
-                "UPDATE tracker_actions SET phase='retired',error=?2 WHERE id=?1 AND phase='conflicted'",
-                params![
-                    action.id,
-                    format!("changed again in {}", action.tracker.display_name())
-                ],
-            )?;
-        }
-    }
-    Ok(())
 }
 
 /// Called by every Task ingestion path before it can allocate a new local
@@ -1736,7 +1598,7 @@ mod tests {
             .unwrap();
         {
             let conn = store.conn.lock().unwrap();
-            super::enqueue_local(
+            super::enqueue_change(
                 &conn,
                 "tasks",
                 task.as_str(),
@@ -1754,15 +1616,18 @@ mod tests {
     }
 
     #[test]
-    fn a_resolved_action_leaves_the_queue_and_keeps_its_answer() {
+    fn a_retired_send_leaves_the_queue_and_shows_for_one_day() {
         let (_dir, store) = store();
         let task = task(&store, true);
         let id = enqueue(&store, &task, ActionKind::Field, "task_title").unwrap();
         assert!(store
+            .attempt_tracker_action(&store.tracker_action(&id).unwrap().unwrap())
+            .unwrap());
+        assert!(store
             .resolve_tracker_action(
                 &id,
-                &Resolution::Conflicted {
-                    remote: json!("theirs")
+                &Resolution::Retire {
+                    reason: "the tracker kept a different value".into()
                 }
             )
             .unwrap());
@@ -1778,9 +1643,31 @@ mod tests {
             .unconfirmed_tracker_actions("/repo")
             .unwrap()
             .is_empty());
-        let action = &store.tracker_actions_for(&ActionOwner::Task(task)).unwrap()[0];
-        assert_eq!(action.phase, ActionPhase::Conflicted);
-        assert_eq!(action.conflict, Some(json!("theirs")));
+        let actions = store.repository_tracker_actions("/repo").unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(
+            actions[0].line(),
+            "title · retired · the tracker kept a different value"
+        );
+        assert_eq!(store.task_tracker_actions(&task).unwrap().actions, actions);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tracker_actions SET retired_at=unixepoch()-86400 WHERE id=?1",
+                [&id],
+            )
+            .unwrap();
+        assert!(store
+            .repository_tracker_actions("/repo")
+            .unwrap()
+            .is_empty());
+        assert!(store
+            .task_tracker_actions(&task)
+            .unwrap()
+            .actions
+            .is_empty());
     }
 
     #[test]

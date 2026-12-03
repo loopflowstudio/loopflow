@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_conflict_adopts_the_tracker_and_keeps_the_losing_value() {
+    async fn a_different_tracker_read_retires_the_unconfirmed_send() {
         let f = fixture();
         let task = f.bound_task();
         f.title(&task, "Mine", "sent", None);
@@ -843,14 +843,8 @@ mod tests {
             .sqlite
             .tracker_actions_for(&ActionOwner::Task(task))
             .unwrap()[0];
-        assert_eq!(action.phase, ActionPhase::Conflicted);
+        assert_eq!(action.phase, ActionPhase::Retired);
         assert_eq!(action.value, json!({"field":"task_title","value":"Mine"}));
-        assert_eq!(
-            action.conflict,
-            Some(
-                json!({"revision":"2026-11-02T00:00:00Z","value":{"field":"task_title","value":"Theirs"}})
-            )
-        );
     }
 
     #[tokio::test]

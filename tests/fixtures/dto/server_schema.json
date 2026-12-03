@@ -112,7 +112,7 @@
       "type": "string"
     },
     "ActionPhase": {
-      "description": "Where an action stands. A person sees `queued`, `sent` and `conflicted`;\n`confirmed` and `retired` actions have left the queue.",
+      "description": "Where an action stands. Recently retired sends remain visible for a day.",
       "oneOf": [
         {
           "enum": [
@@ -125,11 +125,6 @@
         {
           "const": "sent",
           "description": "Sent with no answer yet; looked for before anything else on its owner.",
-          "type": "string"
-        },
-        {
-          "const": "conflicted",
-          "description": "The tracker's value won; `conflict` holds it and `value` the local loser.",
           "type": "string"
         }
       ]
@@ -4276,21 +4271,6 @@
         "unavailable"
       ],
       "type": "string"
-    },
-    "LostAnswer": {
-      "description": "How a person answers a value the tracker won: `lf task sync --keep-theirs`\nor `--use-mine`, and Desktop's two buttons on the line.",
-      "oneOf": [
-        {
-          "const": "keep_theirs",
-          "description": "The tracker's value stands; the line closes.",
-          "type": "string"
-        },
-        {
-          "const": "use_mine",
-          "description": "Save the losing value again, which sends it.",
-          "type": "string"
-        }
-      ]
     },
     "Machine": {
       "properties": {
@@ -8688,14 +8668,17 @@
     },
     "RentalRoute": {
       "properties": {
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "host_keys": {
           "items": {
             "type": "string"
           },
           "type": "array"
-        },
-        "lease_token": {
-          "type": "boolean"
         },
         "machine": {
           "$ref": "#/$defs/Machine"
@@ -8704,7 +8687,7 @@
       "required": [
         "machine",
         "host_keys",
-        "lease_token"
+        "endpoint"
       ],
       "type": "object"
     },
@@ -11253,10 +11236,10 @@
             ]
           },
           "x-result-example": {
+            "endpoint": null,
             "host_keys": [
               "ssh-ed25519 fixture-host-key"
             ],
-            "lease_token": false,
             "machine": {
               "created_at": "2026-12-02T16:00:00Z",
               "id": "home_22222222222222222222222222222222",
@@ -17046,7 +17029,7 @@
           "type": "string"
         },
         "error": {
-          "description": "Why the last request did not confirm it.",
+          "description": "Why the last request did not confirm it or why the send retired.",
           "type": [
             "string",
             "null"
@@ -17059,7 +17042,7 @@
           "$ref": "#/$defs/ActionKind"
         },
         "local_value": {
-          "description": "The value saved here; when conflicted, the one that lost."
+          "description": "The value saved here."
         },
         "owner_id": {
           "type": "string"
@@ -17069,7 +17052,15 @@
         },
         "phase": {
           "$ref": "#/$defs/ActionPhase",
-          "description": "`queued`, `sent` (reply unknown) or `conflicted` (the tracker's value won)."
+          "description": "An open action or a recently retired send."
+        },
+        "retired_at": {
+          "description": "A retired send is shown for 24 hours after this time.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "seq": {
           "description": "Send order across the repository; none for Git, which keeps no queue.",
@@ -17088,9 +17079,6 @@
         },
         "tracker": {
           "$ref": "#/$defs/TrackerKind"
-        },
-        "tracker_value": {
-          "description": "The tracker's winning value, when conflicted."
         }
       },
       "required": [
@@ -17105,7 +17093,7 @@
         "tracker",
         "error",
         "local_value",
-        "tracker_value"
+        "retired_at"
       ],
       "type": "object"
     },
@@ -17171,7 +17159,7 @@
       "description": "Tracker actions and hub delivery status for this repository.",
       "properties": {
         "actions": {
-          "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, and each value it kept over a local one (lost: `conflicted`)\nuntil it is answered.",
+          "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, followed by recent retirements.",
           "items": {
             "$ref": "#/$defs/TrackerActionStatus"
           },
@@ -17204,7 +17192,7 @@
       "type": "object"
     },
     "TrackerSync": {
-      "description": "A Task's or Project's slice of `lf repo tracker`'s actions: what its tracker\nhas yet to confirm (open), and each value the tracker won (lost) until it\nis answered.\nRead-only; these rows never confer execution authority.",
+      "description": "A Task's or Project's open actions and recent retirements.",
       "properties": {
         "actions": {
           "items": {
@@ -19648,18 +19636,8 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task sync <issue> [--keep-theirs | --use-mine]`: exchange the\nTask with its tracker now, first answering every value it lost.\nAnswers what the command prints.",
+          "description": "`lf task sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
           "properties": {
-            "answer": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LostAnswer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "directory": {
               "type": "string"
             },
@@ -19674,41 +19652,11 @@
           "required": [
             "kind",
             "directory",
-            "issue",
-            "answer"
+            "issue"
           ],
           "type": "object",
           "x-result": {
             "type": "string"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf repo tracker answer <action> --keep-theirs | --use-mine`: answer one\nlost line of the directory's repository, whoever owns it. Answers the\nline as it stood.",
-          "properties": {
-            "action": {
-              "type": "string"
-            },
-            "answer": {
-              "$ref": "#/$defs/LostAnswer"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.tracker.answer",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "action",
-            "answer"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/TrackerActionStatus"
           }
         },
         {
@@ -22012,7 +21960,7 @@
   ],
   "title": "Loopflow server protocol",
   "x-min-revision": 10,
-  "x-revision": 13,
+  "x-revision": 14,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

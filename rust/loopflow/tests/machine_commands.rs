@@ -1793,7 +1793,7 @@ if destination.startswith("lf-rental-"):
     assert "ProxyJump mini\n" in config and "StrictHostKeyChecking yes\n" in config
     assert "HostName placed.invalid\n" in config and "Port 2222\n" in config
     pins = next(line.strip().split()[1] for line in config.splitlines()
-                if line.strip().startswith("UserKnownHostsFile "))
+                if line.strip().startswith("UserKnownHostsFile ")).strip('"')
     assert open(pins).read() == destination + " ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ==\n"
     with open(os.path.join(flags, "jump-home")) as f:
         home = f.read()
@@ -1875,7 +1875,7 @@ os._exit(child.wait())
 }
 
 #[test]
-fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
+fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     use loopflow_model::durable::TaskId;
     use loopflow_model::plan::WorkValue;
     use loopflow_storage::planning::TrackerItem;
@@ -1983,13 +1983,13 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
         TrackerKind::Linear,
     )
     .unwrap();
-    let lost = |field: &str, local: WorkValue, tracker: WorkValue| {
-        // Seed the receipt of a tracker-side conflict without an OAuth account.
+    let retire = |field: &str, local: WorkValue| {
+        // Seed the receipt of a retired send without an OAuth account.
         let id = uuid::Uuid::new_v4().to_string();
         let conn = rusqlite::Connection::open(root.join("remote/store/loopflow.db")).unwrap();
         conn.execute(
             "INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
-             VALUES(?1,?2,?3,'field',?4,'queued','linear')",
+             VALUES(?1,?2,?3,'field',?4,'sent','linear')",
             rusqlite::params![
                 id,
                 task.as_str(),
@@ -2002,36 +2002,23 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
             .remote
             .resolve_tracker_action(
                 &id,
-                &Resolution::Conflicted {
-                    remote: serde_json::json!({"revision": revision, "value": tracker}),
+                &Resolution::Retire {
+                    reason: "the tracker kept a different value".into(),
                 },
             )
             .unwrap());
         id
     };
-    let title = lost(
-        "task_title",
-        WorkValue::TaskTitle(Some("Losing title".into())),
-        WorkValue::TaskTitle(Some(issue.name)),
-    );
-    let description = lost(
+    let description = retire(
         "task_description",
-        WorkValue::TaskDescription(Some("Losing description".into())),
-        WorkValue::TaskDescription(Some(String::new())),
+        WorkValue::TaskDescription(Some("Re-rendered description".into())),
     );
     laptop(&["task", "sync"]);
     let reading = read();
-    assert_eq!(reading["actions"][0]["id"], title);
-    assert_eq!(reading["actions"][1]["id"], description);
-    let answer = laptop(&["repo", "tracker", "answer", &title[..8], "--keep-theirs"]);
-    assert_eq!(answer.trim(), "Kept Linear's title.");
-    assert_eq!(
-        plan.remote.tracker_action(&title).unwrap().unwrap().phase,
-        ActionPhase::Retired
-    );
-    assert!(plan.local.tracker_action(&title).unwrap().is_none());
+    assert_eq!(reading["actions"][0]["id"], description);
+    assert_eq!(reading["actions"][0]["phase"], "retired");
+    assert!(plan.local.tracker_action(&description).unwrap().is_none());
 
-    laptop(&["task", "sync"]);
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     let local_db = rusqlite::Connection::open(root.join("local/loopflow.db")).unwrap();
@@ -2049,7 +2036,10 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
         offline.contains("Tracker queue read 10 min ago."),
         "{offline}"
     );
-    assert!(offline.contains("Losing description"), "{offline}");
+    assert!(
+        offline.contains("description · retired · the tracker kept a different value"),
+        "{offline}"
+    );
     assert_eq!(read()["actions"][0]["id"], description);
 
     // Desktop's subscription reads the same queue while mini is stopped.
@@ -2079,8 +2069,8 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
     fs::remove_file(flags.join("down")).unwrap();
     // A previously printed temporary identifier may already have changed by
     // the time the command starts; address the saved Task in that case.
-    let status = laptop(&["task", "sync", task.as_str(), "--keep-theirs"]);
-    assert_eq!(status.trim(), "LOO-42: nothing open");
+    let status = laptop(&["task", "sync", task.as_str()]);
+    assert!(status.contains("description · retired"), "{status}");
     assert_eq!(
         plan.remote
             .tracker_action(&description)
@@ -2093,7 +2083,7 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
         plan.local.task(&task).unwrap().unwrap().identifier,
         "LOO-42"
     );
-    assert_eq!(read()["actions"], serde_json::json!([]));
+    assert_eq!(read()["actions"][0]["id"], description);
 
     let hold = flags.join("hold-tracker");
     fs::write(&hold, "Leave on mini").unwrap();
@@ -2199,7 +2189,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     .unwrap();
     fs::write(
         mini_home.join(".ssh/known_hosts"),
-        "[placed.invalid]:2222 ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ==\n",
+        "rental.invalid ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ==\n[placed.invalid]:2222 ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ==\n",
     )
     .unwrap();
     let mini_lf = mini_bin.join("lf-for-rental");
@@ -2267,6 +2257,12 @@ esac
 while [ "$1" != "--" ]; do [ "$#" -gt 0 ] || exit 93; shift; done
 shift
 case "$1" in
+  lf-rental-*)
+    if [ -e '{fail_lease}' ]; then
+      printf '%s: permission denied\n' "$1" >&2
+      exit 255
+    fi
+    home='{by_hand}' deleted='{deleted_by_hand}' ;;
   '{route}') home='{by_hand}' deleted='{deleted_by_hand}' ;;
   '{placed_route}') home='{home}' deleted='{deleted}' ;;
   *) exit 255 ;;
@@ -2297,6 +2293,7 @@ esac
             deleted = deleted.display(),
             deleted_by_hand = deleted_by_hand.display(),
             pause_plan = pause_plan.display(),
+            fail_lease = mini.join("fail-lease").display(),
         ),
     );
     let _hub = MachineServer::start_with_path(mini_lf.to_str().unwrap(), &mini_home, &hub_path);
@@ -2377,6 +2374,60 @@ esac
     assert_eq!(receipt["state"], "running");
     assert_eq!(receipt["cap_usd"], "0.25");
     assert!(!receipt.to_string().contains("fixture-lease-token"));
+    let mini_cli = |args: &[&str]| {
+        std::process::Command::new(&mini_lf)
+            .args(args)
+            .env("HOME", &mini_home)
+            .env("LF_HOME", &mini_home)
+            .env("PATH", &hub_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let private_route = loopflow_execution::store::machines::machine_by_id(&hub, &by_hand_id)
+        .unwrap()
+        .unwrap()
+        .route;
+    assert!(private_route.starts_with("lf-rental-"));
+    for args in [&["machine", "list"][..], &["machine", "list", "--json"][..]] {
+        let listing = mini_cli(args);
+        assert_success(&listing);
+        let listing = String::from_utf8(listing.stdout).unwrap();
+        assert!(listing.contains(&private_route));
+        assert!(!listing.contains("fixture-lease-token"));
+    }
+    let route_reading = Connection::open()
+        .unwrap()
+        .query_until(
+            ServerOperation::RentalRoute {
+                hub: hub.saved_local_machine().unwrap().id,
+                machine: by_hand_id.clone(),
+                public_key: None,
+            },
+            Some(Instant::now() + Duration::from_secs(10)),
+        )
+        .unwrap()
+        .result;
+    assert_eq!(route_reading["machine"]["route"], private_route);
+    assert_eq!(
+        route_reading["endpoint"].as_str(),
+        Some(format!("{route}:22").as_str())
+    );
+    assert_eq!(
+        route_reading["host_keys"][0],
+        "ssh-ed25519 RklYVFVSRV9IT1NUX0tFWQ=="
+    );
+
+    let fail_lease = mini.join("fail-lease");
+    fs::write(&fail_lease, "").unwrap();
+    let failed_status = mini_cli(&["machine", "status", "code-1", "--json"]);
+    assert_success(&failed_status);
+    let output = String::from_utf8(failed_status.stdout).unwrap();
+    assert!(output.contains("permission denied"), "{output}");
+    assert!(!output.contains("fixture-lease-token"));
+    assert!(!String::from_utf8_lossy(&failed_status.stderr).contains("fixture-lease-token"));
+    fs::remove_file(fail_lease).unwrap();
+
     let request: Value = serde_json::from_slice(&fs::read(provider_request).unwrap()).unwrap();
     assert_eq!(request["max_usd"], "0.25");
     assert_eq!(request["public_key"], "ssh-ed25519 fixture-public-key mini");
@@ -2392,7 +2443,7 @@ esac
     let registered = loopflow_execution::store::machines::machine_by_id(&hub, &by_hand_id)
         .unwrap()
         .unwrap();
-    assert_eq!(registered.route, route);
+    assert_eq!(registered.route, private_route);
     let recorded = hub.rental_for_machine(&by_hand_id).unwrap().unwrap();
     assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
     let login = fixture.run(&["machine", "login", "github", "code-1"]);

@@ -773,7 +773,7 @@ fn composed_lifecycle_preserves_completion_before_graph_arrival() {
 }
 
 #[test]
-fn tracker_sync_preserves_sent_actions_and_losing_values() {
+fn tracker_sync_preserves_sent_actions_and_retirement_notices() {
     use loopflow_execution::store::planning_sync::{ActionOwnerKind, TrackerKind};
     use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
     let value: serde_json::Value = serde_json::from_str(include_str!(
@@ -785,16 +785,12 @@ fn tracker_sync_preserves_sent_actions_and_losing_values() {
     assert_eq!(sync.actions[1].phase, ActionPhase::Sent);
     assert_eq!(sync.actions[2].change, "title");
     assert_eq!(sync.actions[2].local_value, "Local title");
-    assert_eq!(
-        sync.actions[2].tracker_value,
-        Some(serde_json::json!("Linear title"))
-    );
+    assert_eq!(sync.actions[2].phase, ActionPhase::Retired);
     assert_eq!(serde_json::to_value(&sync).unwrap(), value);
     assert_eq!(
         sync.lines()[2],
-        r#"title · conflicted · lost: "Local title" · linear: "Linear title""#
+        "title · retired · the tracker kept a different value"
     );
-    assert!(sync.lines()[3].contains("linear: null"));
     assert_eq!(sync.actions[1].owner_kind, ActionOwnerKind::Project);
     assert_eq!(sync.actions[0].tracker, TrackerKind::Linear);
     let mut unknown = value;

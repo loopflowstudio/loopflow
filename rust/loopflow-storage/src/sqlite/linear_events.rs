@@ -2,7 +2,9 @@
 
 use super::tracker_actions::{self, ActionKind, Resolution, TrackerAction};
 use super::{self as sqlite, planning_write, SqliteStore};
-use crate::planning::{revision_nanos, ProjectInventory, TrackerItem, TrackerProject};
+use crate::planning::{
+    revision_nanos, ProjectInventory, StateHistory, TrackerItem, TrackerProject,
+};
 use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::ProjectId;
@@ -98,7 +100,7 @@ pub fn link_wave_project_in(
         check_project_link_in(&tx, &project.id)?;
         let unresolved: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM tracker_actions WHERE project_id=?1
-             AND (phase='sent' OR (kind='create' AND phase='conflicted')))",
+             AND phase='sent')",
             [own.as_str()],
             |row| row.get(0),
         )?;
@@ -138,7 +140,7 @@ pub fn link_wave_project_in(
         }
         tx.execute(
             "UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
-             WHERE project_id=?1 AND phase IN ('queued','conflicted')",
+             WHERE project_id=?1 AND phase='queued'",
             [own.as_str()],
         )?;
     }
@@ -183,6 +185,19 @@ pub fn accept_linear_issue_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
+    accept_issue_readback(store, repo, issue, project, observed_at, tracker, None)
+}
+
+/// Accept tracker detail and, for one attempted state change, its history since sending.
+pub fn accept_issue_readback(
+    store: &SqliteStore,
+    repo: &str,
+    issue: &TrackerItem,
+    project: Option<&TrackerProject>,
+    observed_at: i64,
+    tracker: TrackerKind,
+    state_history: Option<(&str, StateHistory)>,
+) -> StoreResult<()> {
     let tracker = tracker.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -198,13 +213,21 @@ pub fn accept_linear_issue_in(
     if let Some(project) = project {
         accept_project(&tx, repo, project, observed_at, None, tracker)?;
     }
-    if put_item(&tx, repo, observed_at, &item, tracker)? {
+    let accepted = put_item(&tx, repo, observed_at, &item, tracker)?;
+    if accepted {
         tx.execute(
             "UPDATE tracker_items SET needs_refresh=0 WHERE repo=?1 AND tracker=?2 AND id=?3",
             params![repo, tracker, issue.id],
         )?;
     }
-    apply_items(&tx, repo, std::slice::from_ref(issue), None, tracker)?;
+    apply_items(
+        &tx,
+        repo,
+        std::slice::from_ref(issue),
+        None,
+        tracker,
+        state_history.filter(|_| accepted),
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -235,7 +258,7 @@ pub fn accept_linear_inventory_in(
         params![wave, tracker, observed_at],
     )?;
     accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
-    apply_items(&tx, &repo, items, Some(wave), tracker)?;
+    apply_items(&tx, &repo, items, Some(wave), tracker, None)?;
     // A list can include an issue that just moved. Only members set this Project's order.
     let members = items
         .iter()
@@ -259,7 +282,7 @@ pub fn accept_linear_project_order_in(
     for item in items {
         put_item(&tx, repo, now, item, tracker)?;
     }
-    apply_items(&tx, repo, items, None, tracker)?;
+    apply_items(&tx, repo, items, None, tracker, None)?;
     let accepted = observe_order(&tx, repo, project, items.iter(), tracker)?;
     tx.commit()?;
     Ok(accepted)
@@ -553,6 +576,7 @@ fn accept_project(
         &tracker_actions::ActionOwner::Project(id.clone()),
         revision.as_deref(),
         &mut edits,
+        None,
     )?;
     planning_write::create(
         tx,
@@ -573,6 +597,7 @@ fn apply_items(
     items: &[TrackerItem],
     linking: Option<&WaveId>,
     tracker: &str,
+    state_history: Option<(&str, StateHistory)>,
 ) -> StoreResult<()> {
     let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
     let mut query = tx.prepare_cached(
@@ -672,8 +697,9 @@ fn apply_items(
                 &tracker_actions::ActionOwner::Task(id.clone()),
                 revision.as_deref(),
                 &mut edits,
+                state_history,
             )?;
-            record_adoptions(tx, &id, &resolved)?;
+            record_adoptions(tx, &id, &resolved, Some(&disposition))?;
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }
         planning_write::create(
@@ -731,8 +757,9 @@ fn observe_parents(
             &tracker_actions::ActionOwner::Task(id.clone()),
             revision.as_deref(),
             &mut edits,
+            None,
         )?;
-        record_adoptions(tx, &id, &resolved)?;
+        record_adoptions(tx, &id, &resolved, None)?;
         planning_write::tracker(
             tx,
             &crate::work::edit::WorkEdit::for_target(id.as_str(), &edits),
@@ -747,29 +774,24 @@ fn record_adoptions(
     tx: &Transaction<'_>,
     task: &loopflow_model::durable::TaskId,
     resolved: &[(TrackerAction, Resolution)],
+    observed_state: Option<&Disposition>,
 ) -> StoreResult<()> {
     for (action, resolution) in resolved {
         match (action.kind, resolution) {
-            (ActionKind::State, Resolution::Conflicted { remote }) => {
-                let state = |value: &serde_json::Value| {
-                    value["value"]["planning_state"]
+            (ActionKind::State, Resolution::Retire { .. }) => {
+                if let Some(observed) = observed_state {
+                    let remote = observed.planning_state.as_deref().unwrap_or("unknown");
+                    let local = action.value["value"]["planning_state"]
                         .as_str()
-                        .unwrap_or("unknown")
-                        .to_owned()
-                };
-                sqlite::children::insert_task_event_in(
-                    tx,
-                    task,
-                    &crate::work::task::TaskEventKind::Progress {
-                        summary: format!(
-                            "Adopted {} state {}; local intention {} remains in action {}. Local Workflow unchanged.",
-                            action.tracker.display_name(),
-                            state(&remote["value"]),
-                            state(&action.value),
-                            action.id
-                        ),
-                    },
-                )?;
+                        .unwrap_or("unknown");
+                    let tracker = action.tracker.display_name();
+                    let id = &action.id;
+                    sqlite::children::insert_task_event_in(
+                        tx, task, &crate::work::task::TaskEventKind::Progress {
+                            summary: format!("Adopted {tracker} state {remote}; local intention {local} remains in action {id}. Local Workflow unchanged."),
+                        },
+                    )?;
+                }
             }
             (ActionKind::Delete, Resolution::Retire { .. }) => {
                 planning_write::tracker(
@@ -1139,7 +1161,7 @@ mod tests {
     }
 
     #[test]
-    fn relinking_waits_for_a_sent_edit_then_retires_its_conflict() {
+    fn relinking_waits_for_a_sent_edit_to_retire() {
         use super::tracker_actions::{ActionOwner, ActionPhase, Resolution};
         use crate::planning_sync::TrackerKind::Linear;
         use loopflow_model::plan::WorkValue;
@@ -1176,8 +1198,8 @@ mod tests {
         store
             .resolve_tracker_action(
                 &edit.id,
-                &Resolution::Conflicted {
-                    remote: serde_json::json!(first.name),
+                &Resolution::Retire {
+                    reason: "the tracker kept a different value".into(),
                 },
             )
             .unwrap();

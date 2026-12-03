@@ -528,8 +528,9 @@ rental back. Neither request is replayed. A spoke sees the hub's claim in the
 plan and asks it for `rental.route` when it needs the Task's execution owner.
 The hub authorizes the spoke's public key on the rental and returns the SSH
 host key it trusts. Daytona authenticates at its gateway with the rental's
-short-lived lease. The spoke gives OpenSSH a private alias with `ProxyJump`
-and a pinned host key. The renting Machine
+short-lived lease. The hub records an SSH alias and keeps the lease in its
+private SSH configuration. The spoke also uses a private alias with
+`ProxyJump` and a pinned host key. The renting Machine
 holds the plan connection and exchanges changes with the rental while the
 laptop is offline. The repository binding includes Tasks beyond the placed Task's
 Wave. A sandbox that never answers SSH is deleted at once.

@@ -306,11 +306,8 @@ fn write_record(
                 };
                 super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
             }
-            (WriteOrigin::Local, _) if !created => {
-                super::tracker_actions::enqueue_local(conn, table, id, change)?;
-            }
-            (WriteOrigin::Spoke(Some(tracker)), _) if !created => {
-                super::tracker_actions::enqueue_spoke(conn, table, id, change, tracker)?;
+            (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
+                super::tracker_actions::enqueue_change(conn, table, id, change)?;
             }
             _ => {}
         }
@@ -494,16 +491,8 @@ pub(super) fn create_records(
                 // already holds it. A new Task or Project is a `create`.
                 if table == "task_comments" {
                     for value in values {
-                        match origin {
-                            WriteOrigin::Local => {
-                                super::tracker_actions::enqueue_local(conn, table, id, value)?
-                            }
-                            WriteOrigin::Spoke(Some(tracker)) => {
-                                super::tracker_actions::enqueue_spoke(
-                                    conn, table, id, value, tracker,
-                                )?;
-                            }
-                            _ => {}
+                        if matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_))) {
+                            super::tracker_actions::enqueue_change(conn, table, id, value)?;
                         }
                     }
                 }

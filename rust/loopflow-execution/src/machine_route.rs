@@ -34,16 +34,24 @@ pub fn bounded_ssh_args(dest: &str, forward_agent: bool) -> std::io::Result<Vec<
         "-o".into(),
         "ServerAliveCountMax=3".into(),
     ];
-    if dest.strip_prefix(RENTAL_ALIAS).is_some_and(|digest| {
-        digest.len() == 32 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }) {
-        let config = control_directory(false)?.join(dest);
+    if is_rental_alias(dest) {
+        let config = rental_directory()?.join(dest);
         // A direct master for this endpoint did not authenticate with these pins.
         args.splice(0..0, ["-o".into(), "ControlPath=none".into()]);
         args.extend(["-F".into(), config.to_string_lossy().into_owned()]);
     }
     args.extend(["--".into(), dest.into()]);
     Ok(args)
+}
+
+fn is_rental_alias(dest: &str) -> bool {
+    dest.strip_prefix(RENTAL_ALIAS).is_some_and(|digest| {
+        digest.len() == 32 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
+fn rental_directory() -> std::io::Result<PathBuf> {
+    private_directory(crate::store::lf_home_dir().join("rental-ssh"))
 }
 
 fn control_directory(forward_agent: bool) -> std::io::Result<PathBuf> {
@@ -66,6 +74,12 @@ fn control_directory(forward_agent: bool) -> std::io::Result<PathBuf> {
         "/tmp/lf-ssh-{uid}-{}",
         &hex::encode(namespace.finalize())[..16]
     ));
+    private_directory(directory)
+}
+
+fn private_directory(directory: PathBuf) -> std::io::Result<PathBuf> {
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
     match DirBuilder::new().mode(0o700).create(&directory) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -74,7 +88,7 @@ fn control_directory(forward_agent: bool) -> std::io::Result<PathBuf> {
     let metadata = fs::symlink_metadata(&directory)?;
     if !metadata.is_dir() || metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
         return Err(std::io::Error::other(format!(
-            "SSH control directory {} must be owned by this user with mode 0700",
+            "SSH directory {} must be owned by this user with mode 0700",
             directory.display()
         )));
     }
@@ -150,22 +164,23 @@ pub fn public_key_fields(line: &str) -> Option<(&str, &str)> {
     .then_some((kind, key))
 }
 
-/// Make the hub's rental a normal OpenSSH alias. The generated config also
-/// applies strict host checks to OpenSSH's jump process.
+/// Keep the rental endpoint in private SSH configuration. A spoke also
+/// reaches it through the hub.
 pub fn pin_rental(
-    hub: &Machine,
+    hub: Option<&Machine>,
     id: &MachineId,
     route: &str,
     host_keys: &[String],
     lease_token: bool,
 ) -> Result<String> {
     let endpoint = RentalEndpoint::parse(route)?;
+    let jump = hub.map_or("none", |hub| hub.route.as_str());
     ensure!(
-        ssh_word(&hub.route, b"_-.:@/[]"),
+        ssh_word(jump, b"_-.:@/[]"),
         "invalid hub SSH jump destination"
     );
     let mut digest = Sha256::new();
-    for part in [hub.route.as_str(), id.as_str(), route] {
+    for part in [jump, id.as_str(), endpoint.host] {
         digest.update(part);
         digest.update([0]);
     }
@@ -183,7 +198,7 @@ pub fn pin_rental(
         !known_hosts.is_empty(),
         "the hub has no trusted rental SSH host key"
     );
-    let directory = control_directory(false)?;
+    let directory = rental_directory()?;
     let pins = directory.join(format!("{alias}.keys"));
     save_private(&pins, &known_hosts)?;
     // The gateway authenticates the lease in User. OpenSSH can quote it in
@@ -194,12 +209,46 @@ pub fn pin_rental(
         ""
     };
     let config = format!(
-        "Host {alias}\n  HostName {}\n  User {}\n  Port {}\n  ProxyJump {}\n  HostKeyAlias {alias}\n  UserKnownHostsFile {}\n  GlobalKnownHostsFile none\n  KnownHostsCommand none\n  CheckHostIP no\n  UpdateHostKeys no\n{log}\
+        "Host {alias}\n  HostName {}\n  User {}\n  Port {}\n  ProxyJump {}\n  HostKeyAlias {alias}\n  UserKnownHostsFile \"{}\"\n  GlobalKnownHostsFile none\n  KnownHostsCommand none\n  CheckHostIP no\n  UpdateHostKeys no\n{log}\
          Host *\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ConnectTimeout {SSH_CONNECT_TIMEOUT_SECS}\n  ForwardAgent no\n  ForwardX11 no\n  Include ~/.ssh/config\n  Include /etc/ssh/ssh_config\n",
-        endpoint.host, endpoint.user, endpoint.port, hub.route, pins.display()
+        endpoint.host, endpoint.user, endpoint.port, jump, pins.display()
     );
     save_private(&directory.join(&alias), &config)?;
     Ok(alias)
+}
+
+/// Recover the endpoint only for handing a live rental to another Machine.
+pub fn private_rental_route(alias: &str) -> Result<Option<(String, Vec<String>)>> {
+    if !is_rental_alias(alias) {
+        return Ok(None);
+    }
+    let directory = rental_directory()?;
+    let config = fs::read_to_string(directory.join(alias))?;
+    let field = |prefix| {
+        config
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .context("rental SSH configuration is incomplete")
+    };
+    let host = field("  HostName ")?;
+    let user = field("  User ")?;
+    let port = field("  Port ")?;
+    let address = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let route = format!("ssh://{user}@{address}");
+    RentalEndpoint::parse(&route)?;
+    let pins = fs::read_to_string(directory.join(format!("{alias}.keys")))?;
+    let host_keys = pins
+        .lines()
+        .filter_map(|line| {
+            let (host, key) = line.split_once(' ')?;
+            (host == alias).then_some(key.to_owned())
+        })
+        .collect();
+    Ok(Some((route, host_keys)))
 }
 
 fn save_private(path: &Path, contents: &str) -> Result<()> {

@@ -121,7 +121,7 @@ A scalar `P="1 2"` is one word in zsh and `kill` answers "illegal pid".
 Use the hook route in [desktop](desktop.md) ("Driving the app with the screen
 locked") with a Graph of sub-Graphs whose single step is `cmd: help graph`.
 Have the `LF_BIN` wrapper hold that step until `<dir>/<checkout basename>` exists.
-`- graph: forge`, `- break: review`, `- graph: finish`, `- graph: settle`
+`- graph: forge`, `- wait: review`, `- graph: finish`, `- graph: settle`
 gives a chip reading `forge · help graph` and three step buttons. At 1500 pt the
 bar sits at y = 56 pt: ▶/⏸ at x = 268, Auto at 1440, ✓ at 1474. Step buttons and
 the chip move with the chip's text, so read their x from a fresh `snap` first.
@@ -150,7 +150,7 @@ snapshot, use a small Swift `CGImage.cropping(to:)` tool.
 # Natural stops from the CLI
 
 To reach every natural stop without an app, use three command-only Graphs
-behind the hold wrapper: `- cmd: help graph`, `- break: review`,
+behind the hold wrapper: `- cmd: help graph`, `- wait: review`,
 `- cmd: help task` for a breakpoint; `- cmd: help task`,
 `- cmd: help graph` for `end`; and `- cmd: help graph`, `- cmd: land`,
 `- cmd: help task` with `lf task auto off <id>` right after `create --run`

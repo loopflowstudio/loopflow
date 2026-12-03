@@ -2710,7 +2710,7 @@ fn dispatch_here(
                     cmd: SkillCommand::External(_)
                 })
                 | Some(Commands::Graph {
-                    cmd: GraphCommand::External(_)
+                    cmd: GraphCommand::External(_) | GraphCommand::Continue { .. }
                 })
         )
     {
@@ -2780,6 +2780,26 @@ fn dispatch_here(
             .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
+    }
+
+    if let Some(Commands::Graph {
+        cmd:
+            GraphCommand::Continue {
+                run,
+                decision,
+                reason,
+            },
+    }) = &cli.command
+    {
+        let continuation = loopflow::lf::commands::graph::GraphContinuation::read(
+            run,
+            *decision,
+            reason.as_deref(),
+        )?;
+        let _cwd = CwdGuard::enter(&continuation.cwd)?;
+        journal::admit_process(&continuation.cwd, args);
+        loopflow_execution::config::remote::receive(Some(&continuation.cwd))?;
+        return finish_command(continuation.run(&cli));
     }
 
     let _worktree_cwd = cli

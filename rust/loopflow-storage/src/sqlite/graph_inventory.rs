@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::execution::{GraphProcessFilter, GraphProcessInventoryEntry, GraphProcessPage};
 use crate::graph::CompiledGraph;
 use crate::graph_process::{
-    Execution, ExecutionResult, ExecutionStart, GraphExecution, GraphStep, RunOwner,
+    Execution, ExecutionResult, ExecutionStart, GraphExecution, GraphStep, ParkedGraphRun, RunOwner,
 };
 use crate::session::{GraphProcessSummary, GraphProcessSummaryState};
 use crate::{StoreError, StoreResult};
@@ -464,9 +464,42 @@ impl SqliteStore {
         graphs_in(&conn, "g.cwd=?1", &[&cwd.to_string_lossy()])
     }
 
+    pub fn park_graph(&self, id: &LfProcessId, checkpoint: &str) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let written = conn.execute(
+            "UPDATE graph_processes SET parked=?2 WHERE lf_process_id=?1 AND parked IS NULL",
+            params![id, checkpoint],
+        )?;
+        if written == 0 {
+            return Err(StoreError::Stale(format!(
+                "Graph run {id} cannot park again"
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn parked_graph(&self, id: &LfProcessId) -> StoreResult<Option<ParkedGraphRun>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT cwd,parked,continued_by FROM graph_processes
+                 WHERE lf_process_id=?1 AND parked IS NOT NULL",
+                [id],
+                |row| {
+                    Ok(ParkedGraphRun {
+                        cwd: std::path::PathBuf::from(row.get::<_, String>(0)?),
+                        checkpoint: row.get(1)?,
+                        continued_by: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     /// A Graph run's record of itself as it starts: the graph it launched
     /// with, the Task it belongs to ([`super::task_work::starting_task_in`]),
     /// the OS process it runs as and the held terminal it runs in.
+    /// Starting from a parked run claims that run in the same transaction.
     #[allow(clippy::too_many_arguments)]
     pub fn record_graph(
         &self,
@@ -477,21 +510,36 @@ impl SqliteStore {
         repo: Option<&str>,
         cwd: Option<&str>,
         held_terminal: Option<&loopflow_model::id::TerminalId>,
+        continued_from: Option<&LfProcessId>,
     ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let compiled_json = serde_json::to_string(compiled)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
         let task = super::task_work::starting_task_in(
             &conn,
             task,
             cwd.map(std::path::Path::new),
             start.caller_session.as_ref(),
         )?;
-        conn.execute(
+        let tx = conn.transaction()?;
+        if let Some(previous) = continued_from {
+            let claimed = tx.execute(
+                "UPDATE graph_processes SET continued_by=?2
+                 WHERE lf_process_id=?1 AND parked IS NOT NULL AND continued_by IS NULL",
+                params![previous, graph_process],
+            )?;
+            if claimed == 0 {
+                return Err(StoreError::Stale(format!(
+                    "Graph run {previous} has already been continued"
+                )));
+            }
+        }
+        tx.execute(
             "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
                 graph_process,
                 compiled.name,
-                serde_json::to_string(compiled)?,
+                compiled_json,
                 task.as_ref().map(TaskId::as_str),
                 start.started_at,
                 start.pid,
@@ -502,6 +550,7 @@ impl SqliteStore {
                 start.caller_session.as_ref(),
             ],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -812,6 +861,7 @@ impl SqliteStore {
             &start,
             Some(cwd),
             Some(cwd),
+            None,
             None,
         )
         .unwrap();

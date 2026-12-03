@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::graph::transitions::{
-    finish_step, GraphProgress as TransitionProgress, GraphTransition, GraphVerdict,
+    finish_step, GraphDecision, GraphProgress as TransitionProgress, GraphTransition, GraphVerdict,
 };
 use crate::graph::{ConcreteCommand, ConcreteSkill, ConcreteStep, ConcreteXor};
 
@@ -206,6 +206,52 @@ impl ConcreteXor {
 }
 
 impl ExecutionCursor {
+    /// Resolve a parked review and carry the reply to the next worker or pass.
+    pub fn continue_from_breakpoint(
+        mut self,
+        steps: &[ConcreteStep],
+        decision: Option<GraphDecision>,
+        reason: Option<&str>,
+        reply: Option<&str>,
+    ) -> Result<Self> {
+        let (body, leaf) = self.current_body(steps);
+        if !matches!(body.get(leaf.index), Some(ConcreteStep::Breakpoint(_))) {
+            return Err(anyhow!("saved cursor is outside its breakpoint"));
+        }
+        if decision.is_some() && crate::graph::return_target(body, leaf.index).is_none() {
+            return Err(anyhow!("this breakpoint has no loop decision"));
+        }
+        let verdict = &mut self.leaf_mut().progress.verdict;
+        if let Some(decision) = decision {
+            let summary = reason.or_else(|| verdict.as_ref().map(|saved| saved.summary.as_str()));
+            if decision == GraphDecision::Iterate && summary.is_none() {
+                return Err(anyhow!(
+                    "iterating at this breakpoint requires `--reason <direction>`"
+                ));
+            }
+            *verdict = Some(GraphVerdict {
+                decision,
+                summary: summary.unwrap_or("continue").to_owned(),
+            });
+        }
+        // An iteration carries the reply through the whole pass. A reply
+        // accompanying advance goes to the first step, even across an XOR exit.
+        let mut handoff = reply;
+        if let Some(iteration) = verdict
+            .as_mut()
+            .filter(|verdict| verdict.decision == GraphDecision::Iterate)
+        {
+            if let Some(reply) = handoff.take() {
+                iteration.summary = reply.to_owned();
+            }
+        }
+        self.finish(steps)?;
+        if let Some(reply) = handoff {
+            self.leaf_mut().progress.handoff = Some(reply.to_owned());
+        }
+        Ok(self)
+    }
+
     pub fn leaf(&self) -> &Self {
         match self.child.as_deref() {
             Some(NestedCursor::Xor { cursor, .. }) => cursor.leaf(),
@@ -599,7 +645,7 @@ mod tests {
         let repo = fixture_repo().unwrap();
         let graphs = repo.path().join(".lf/graphs");
         std::fs::create_dir_all(&graphs).unwrap();
-        std::fs::write(graphs.join("choices.yaml"), "- xor:\n    paths:\n      selected:\n        description: Compare\n        steps:\n          - loop: [work, break]\n      other:\n        description: Skip\n        steps: [work, break]\n- break: finished\n").unwrap();
+        std::fs::write(graphs.join("choices.yaml"), "- xor:\n    paths:\n      selected:\n        description: Compare\n        steps:\n          - loop: [work, wait]\n      other:\n        description: Skip\n        steps: [work, wait]\n- wait: finished\n").unwrap();
         let graph = crate::task_graph::CapturedGraph::load("choices", repo.path())
             .unwrap()
             .unwrap();

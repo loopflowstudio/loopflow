@@ -969,7 +969,7 @@ fn graph_help_validates_expansion_and_review_boundaries_without_effects() {
         home.path(),
         &["help", "graph", "inspection"],
     ));
-    assert!(String::from_utf8_lossy(&output).contains("solo → break"));
+    assert!(String::from_utf8_lossy(&output).contains("solo → wait"));
     for (definition, expected) in [
         ("- graph: absent-graph\n", "absent-graph"),
         ("- step:\n    name: solo\n    human: true\n", "retired"),

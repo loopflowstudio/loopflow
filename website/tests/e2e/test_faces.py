@@ -79,13 +79,13 @@ def _graph_steps(items: list[dict | str]) -> list[tuple[str, bool]]:
     steps = []
     for item in items:
         if isinstance(item, str):
-            steps.append((item, item == "break"))
+            steps.append((item, item == "wait"))
             continue
         ((kind, value),) = item.items()
         if kind == "loop":
             steps += _graph_steps(value)
         else:
-            steps.append((value, kind == "interactive"))
+            steps.append((value, kind == "wait"))
     return steps
 
 

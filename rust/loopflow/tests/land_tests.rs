@@ -1859,7 +1859,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
     // The graph lands, then reaches a breakpoint or its end.
     let mut graph = "- cmd: graph show deliver\n- cmd: pr land --wait-and-fix --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
-        graph.push_str("- break: review\n");
+        graph.push_str("- wait: review\n");
     }
     for (path, contents) in [
         ("feature.txt", "keep the feature"),

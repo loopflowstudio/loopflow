@@ -1,10 +1,10 @@
 description: Explore, build and deliver. You choose what to build and review the change before it merges.
 steps:
 - step: explore
-- break
+- wait
 - graph: plan
 - loop:
     - graph: build
     - step: ship-review
-    - break
+    - wait
 - graph: deliver

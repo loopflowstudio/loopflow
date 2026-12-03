@@ -790,132 +790,117 @@ fn graph_parsing_parity() {
     assert!(!graph.items[1].interactive);
 }
 
+fn standalone_review(output: &std::process::Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    stderr.into_owned()
+}
+
+fn continuation_id(text: &str) -> &str {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Continue with `lf graph continue "))
+        .and_then(|rest| rest.strip_suffix("`."))
+        .unwrap_or_else(|| panic!("No continuation in {text}"))
+}
+
 #[test]
-fn foreground_graph_asks_at_the_breakpoint_before_running_the_suffix() {
-    use std::io::Write;
-    use std::os::fd::FromRawFd;
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
+fn standalone_graph_continues_its_capture_once_from_another_directory() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let capture = "- cmd: graph show research\n- wait: first\n- cmd: graph show repo-proof\n- wait: second\n- cmd: graph show code\n- wait: last\n";
+    write_graph(repo.path(), "conversation", capture);
+    write_graph(repo.path(), "repo-proof", "- cmd: help graph\n");
 
-    for stop in [false, true] {
-        let flags = ["-i", "graph", "conversation"];
-        let repo = loopflow_test_support::TestRepo::new();
-        let home = TempDir::new().unwrap();
-        let bin = home.path().join("bin");
-        fs::create_dir(&bin).unwrap();
-        write_graph(
-            repo.path(),
-            "conversation",
-            "- cmd: graph show research\n- break\n- cmd: graph show feature\n",
-        );
-        let path = format!("{}:/usr/bin:/bin", bin.display());
-        // First-open migrations in a debug build take most of the deadline;
-        // finish them before the clock starts.
-        let migrated = lf_command(
-            repo.path(),
-            home.path(),
-            &["desktop", "portfolio", "--json"],
-            Some(&path),
-        )
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-        assert!(
-            migrated.status.success(),
-            "{}",
-            String::from_utf8_lossy(&migrated.stderr)
-        );
+    let start = run_lf(repo.path(), home.path(), &["graph", "conversation"], None);
+    let first = standalone_review(&start);
+    assert!(first.contains("Breakpoint first"), "{first}");
+    assert!(
+        first.contains("Continuing runs graph show repo-proof."),
+        "{first}"
+    );
+    assert!(!first.contains("op: graph show repo-proof"), "{first}");
+    let first_id = continuation_id(&first);
 
-        let mut master = -1;
-        let mut slave = -1;
-        // SAFETY: valid output pointers; null selects default terminal settings.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
-        // SAFETY: openpty returned two fresh independently owned descriptors.
-        let mut master = unsafe { fs::File::from_raw_fd(master) };
-        // SAFETY: slave is the other fresh descriptor returned by openpty.
-        let slave = unsafe { fs::File::from_raw_fd(slave) };
-        let log_path = home.path().join("output");
-        let log = fs::File::create(&log_path).unwrap();
-        let mut command = lf_command(repo.path(), home.path(), &flags, Some(&path));
-        command
-            .args(["-a", "claude"])
-            .env_remove("ANTHROPIC_API_KEY")
-            .stdin(Stdio::from(slave))
-            .stdout(Stdio::from(log.try_clone().unwrap()))
-            .stderr(Stdio::from(log));
-        // SAFETY: the child owns the PTY slave on stdin; setsid/ioctl are
-        // async-signal-safe and establish its native controlling terminal.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = command.spawn().unwrap();
-        drop(command);
-        // Drain terminal echo so the session leader can close its controlling PTY.
-        let mut terminal = master.try_clone().unwrap();
-        let reader = std::thread::spawn(move || {
-            let _ = std::io::copy(&mut terminal, &mut std::io::sink());
-        });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let mut wait = |ready: &dyn Fn() -> bool| {
-            while !ready() {
-                let exited = child.try_wait().unwrap();
-                if exited.is_some() || std::time::Instant::now() > deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    panic!(
-                        "{flags:?}: {exited:?}\n{}",
-                        fs::read_to_string(&log_path).unwrap()
-                    );
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-        };
-        wait(&|| {
-            fs::read_to_string(&log_path)
-                .unwrap()
-                .contains("Continue? [y/N]")
-        });
-        master
-            .write_all(if stop { b"n\n" } else { b"y\n" })
-            .unwrap();
-        let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                break status;
-            }
-            if std::time::Instant::now() > deadline {
-                child.kill().unwrap();
-                child.wait().unwrap();
-                panic!(
-                    "Graph did not finish: {}",
-                    fs::read_to_string(&log_path).unwrap()
-                );
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        reader.join().unwrap();
-        let output = fs::read_to_string(&log_path).unwrap();
-        assert_eq!(
-            output.contains("op: graph show feature"),
-            !stop,
-            "{status}: {output}"
-        );
-    }
+    // A bad request leaves the review available, and edits to the authored
+    // Graph cannot move a run's saved cursor.
+    let bad_move = run_lf(
+        elsewhere.path(),
+        home.path(),
+        &["graph", "continue", first_id, "--decision", "iterate"],
+        None,
+    );
+    assert!(!bad_move.status.success());
+    assert!(String::from_utf8_lossy(&bad_move.stderr).contains("no loop decision"));
+    write_graph(repo.path(), "conversation", "- cmd: graph show missing\n");
+
+    let args = ["graph", "continue", first_id];
+    let winner = std::thread::scope(|scope| {
+        let a = scope.spawn(|| run_lf(elsewhere.path(), home.path(), &args, None));
+        let b = run_lf(elsewhere.path(), home.path(), &args, None);
+        let a = a.join().unwrap();
+        assert_ne!(a.status.success(), b.status.success(), "{a:?}\n{b:?}");
+        let (winner, loser) = if a.status.success() { (a, b) } else { (b, a) };
+        assert!(String::from_utf8_lossy(&loser.stderr).contains("already been continued"));
+        winner
+    });
+    let second = standalone_review(&winner);
+    assert!(second.contains("op: graph show repo-proof"), "{second}");
+    assert!(second.contains("Breakpoint second"), "{second}");
+    assert!(!second.contains("op: graph show research"), "{second}");
+    assert!(!second.contains("op: graph show code"), "{second}");
+    let second_id = continuation_id(&second);
+    assert_ne!(first_id, second_id);
+
+    let end = run_lf(
+        elsewhere.path(),
+        home.path(),
+        &["-b", "graph", "continue", second_id],
+        None,
+    );
+    let end = standalone_review(&end);
+    assert!(end.contains("op: graph show code"), "{end}");
+    assert!(!end.contains("Continue with"), "{end}");
+}
+
+#[test]
+fn standalone_graph_continues_with_the_requested_loop_direction() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let (_bin, path) = scripted_provider(home.path(), &[ADVANCE, ADVANCE]);
+    let run = |args: &[&str]| run_lf(repo.path(), home.path(), args, Some(&path));
+    let first = standalone_review(&run(&[
+        "-a",
+        "codex",
+        "graph",
+        "research",
+        "Find alternatives",
+    ]));
+    assert!(first.contains("Continuing finishes the Graph."), "{first}");
+    let second = standalone_review(&run(&[
+        "-a",
+        "codex",
+        "graph",
+        "continue",
+        continuation_id(&first),
+        "--decision",
+        "iterate",
+        "--reason",
+        "Compare keyboard use",
+    ]));
+    assert!(second.contains("Breakpoint after-research"), "{second}");
+    let contexts = received_contexts(home.path());
+    assert_eq!(contexts.len(), 2);
+    assert!(contexts[1].contains("Decision pass 2"), "{}", contexts[1]);
+    assert!(contexts[1].contains("Find alternatives"), "{}", contexts[1]);
+    assert!(
+        contexts[1].contains("Compare keyboard use"),
+        "{}",
+        contexts[1]
+    );
+    let completed = standalone_review(&run(&["graph", "continue", continuation_id(&second)]));
+    assert!(!completed.contains("Continue with"), "{completed}");
+    assert_eq!(received_contexts(home.path()).len(), 2);
 }
 
 #[test]

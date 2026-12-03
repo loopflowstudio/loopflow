@@ -281,6 +281,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .unwrap();
         let (graph, _) = store.graph_process(id.as_str()).unwrap().unwrap();

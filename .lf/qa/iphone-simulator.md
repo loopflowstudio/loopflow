@@ -62,9 +62,9 @@ anything:
 # .lf/skills/pause.md: "Reply with the single line "pause reached" and stop."
 # .lf/graphs/qa.yaml
 - cmd: help task
-- break: first-stop
+- wait: first-stop
 - pause
-- break: second-stop
+- wait: second-stop
 ```
 
 Do not put a single terminal breakpoint with nothing after it there: continuing

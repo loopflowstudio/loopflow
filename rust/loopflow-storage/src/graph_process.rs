@@ -140,6 +140,14 @@ impl GraphStep {
     }
 }
 
+/// The saved checkpoint and continuation receipt of a standalone Graph run.
+#[derive(Debug)]
+pub struct ParkedGraphRun {
+    pub cwd: std::path::PathBuf,
+    pub checkpoint: String,
+    pub continued_by: Option<LfProcessId>,
+}
+
 /// One Graph run as it recorded itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphExecution {

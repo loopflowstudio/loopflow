@@ -3884,7 +3884,7 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     fs::write(
         repo.path().join(".lf/graphs/hold.yaml"),
         format!(
-            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- break: demo\n"
+            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- wait: demo\n"
         ),
     )
     .unwrap();
@@ -4359,7 +4359,7 @@ fn start_hold_run(
         // A first step that finishes, so restarting at the stopped step differs
         // from restarting the route.
         format!(
-            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- break: demo\n"
+            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- wait: demo\n"
         ),
     )
     .unwrap();

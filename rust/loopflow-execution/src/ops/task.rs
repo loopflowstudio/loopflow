@@ -1103,47 +1103,16 @@ fn continue_from_breakpoint(
     options: &TaskProcessOptions,
     reason: Option<&str>,
 ) -> OpsResult<Option<RunStart>> {
-    use crate::graph::transitions::{GraphDecision, GraphVerdict};
-    let mut cursor = arrival.cursor.clone();
-    if let Some(decision) = options.decision {
-        let (body, leaf) = cursor.current_body(&graph.steps);
-        if crate::graph::return_target(body, leaf.index).is_none() {
-            return Err(task_error("this breakpoint has no loop decision"));
-        }
-        let verdict = &mut cursor.leaf_mut().progress.verdict;
-        let summary = reason.or_else(|| verdict.as_ref().map(|saved| saved.summary.as_str()));
-        if decision == GraphDecision::Iterate && summary.is_none() {
-            return Err(task_error(
-                "iterating at this breakpoint requires `--reason <direction>`",
-            ));
-        }
-        *verdict = Some(GraphVerdict {
-            decision,
-            summary: summary.unwrap_or("continue").to_owned(),
-        });
-    }
-    let reply = reason.filter(|_| !options.auto_on);
-    // An iterate verdict carries the reply through the whole pass. Other
-    // replies go to the first step after the review, even across an XOR exit.
-    let iteration = cursor
-        .leaf_mut()
-        .progress
-        .verdict
-        .as_mut()
-        .filter(|verdict| verdict.decision == GraphDecision::Iterate);
-    let handoff = match iteration {
-        Some(verdict) => {
-            if let Some(reply) = reply {
-                verdict.summary = reply.to_owned();
-            }
-            None
-        }
-        None => reply,
-    };
-    cursor.finish(&graph.steps).map_err(task_error)?;
-    if let Some(reply) = handoff {
-        cursor.leaf_mut().progress.handoff = Some(reply.to_owned());
-    }
+    let cursor = arrival
+        .cursor
+        .clone()
+        .continue_from_breakpoint(
+            &graph.steps,
+            options.decision,
+            reason,
+            reason.filter(|_| !options.auto_on),
+        )
+        .map_err(task_error)?;
     Ok(graph
         .place_of(&cursor)
         .map(|place| RunStart { place, cursor }))

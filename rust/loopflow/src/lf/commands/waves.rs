@@ -4986,6 +4986,7 @@ mod tests {
                 Some(&checkout.display().to_string()),
                 Some(&checkout.display().to_string()),
                 None,
+                None,
             )
             .unwrap();
         store

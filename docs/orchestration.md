@@ -121,11 +121,11 @@ repository, Wave, Skill, and Graph-step settings.
 
 ## Compose Graphs, loops, and branches
 
-Run any Graph directly, headless, interactively, or on another Machine:
+Run a Graph from your terminal or on another Machine.
 
 ```bash
 lf -b graph ship-api                     # headless end to end
-lf -i graph feature                      # review at breakpoints in this terminal
+lf graph feature                         # print the first review and its continuation command
 lf --machine mini -b graph ship-api      # run on a remote Machine
 lf graph ship-api --context --json       # preview first step's context without launching
 ```
@@ -253,18 +253,18 @@ Ask why a layout was recommended and the Graph stays there. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
 that choice. To take the recommendation as written, run `lf task run <ID>`.
 
-Put `- break` where you want to review what the preceding step produced.
+Put `- wait` where you want to review what the preceding step produced.
 The builtin `feature` Graph has two such stops.
 
 ```yaml
 # feature (builtin)
 - step: explore
-- break
+- wait
 - graph: plan
 - loop:
     - graph: build
     - step: ship-review
-    - break                # review the PR before delivery
+    - wait                # review the PR before delivery
 - graph: deliver
 ```
 
@@ -288,7 +288,7 @@ lf task run LOO-12 --decision iterate --reason "Compare keyboard use"
 The Task conversation includes `--at-arrival` when it continues a review.
 A reply from an earlier visit leaves the current visit available.
 
-To give a breakpoint a name, write `- break: layout-choice`.
+To give a breakpoint a name, write `- wait: layout-choice`.
 `lf task run <ID> --from layout-choice` goes directly to that marker.
 `lf task run <ID> --from explore` runs the Skill again. A jump straight to
 a breakpoint shows where continuing will take you. In an existing Graph,
@@ -298,9 +298,21 @@ and stops with its result. A run already in progress finishes in its original
 Graph. Its recorded step numbers stay the same in history.
 
 Run `lf explore` to develop the alternatives together in your terminal.
-Run a Graph directly with `lf graph feature` to review its finished steps
-at that terminal. A direct Graph run in a Task checkout leaves the Task at
-its saved position.
+Run `lf graph feature` to review finished steps in your terminal. At each
+breakpoint the Graph prints the result, artifact links, and its recommended
+next step, then exits. Use the printed run ID to continue in the original
+checkout. The continuation uses the Graph captured when the run started.
+
+```bash
+lf graph continue <run-id>
+lf graph continue <run-id> --decision iterate --reason "Compare keyboard use"
+lf -b graph continue <run-id>    # follow the defaults at later breakpoints
+```
+
+Each parked run can be continued once. `--reason` passes your direction to
+the next step. At a loop breakpoint, `--decision advance` moves past the
+loop and `--decision iterate` repeats it. A direct Graph run in a Task
+checkout leaves the Task at its saved position.
 
 ### Build and customize review pages
 
@@ -415,7 +427,7 @@ steps:
 - implement
 - audit
 - demo
-- break
+- wait
 - graph: deliver
 ```
 

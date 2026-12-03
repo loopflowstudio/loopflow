@@ -33,12 +33,14 @@ walkthrough examples.
 ```bash
 lf task run EXP-12 pursue
 lf graph show RUN_ID --json
+lf graph continue <run-id>
 lf task interrupt EXP-12
 lf task pause EXP-12
 lf task unpause EXP-12 --run
 ```
 
 Each launch starts a new Graph run recording its own PID, steps, exit codes,
-and errors (`--state current|completed|stopped`). A stopped run is history and
-never resumes: inspect it, fix the cause, and run `lf task run` to continue
-from the step it stopped on.
+and errors (`--state current|completed|stopped`). A standalone Graph prints
+its result and run ID at a breakpoint. `lf graph continue <run-id>` starts a
+fresh run from that review. For a Task, `lf task run` continues from its saved
+position.

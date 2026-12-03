@@ -493,7 +493,7 @@ fn task_run_open_while_running(fail_open: bool) {
     task.repo.create_file(".lf/graphs/held.yaml", HOLD_STEP);
     task.repo.create_file(
         ".lf/graphs/held-flow.yaml",
-        "- graph: held\n- break: review\n",
+        "- graph: held\n- wait: review\n",
     );
     let out = task.home.path().join("open.out");
     let log = fs::File::create(&out).unwrap();
@@ -770,7 +770,7 @@ fn task_run_returns_while_its_graph_keeps_running() {
     );
     task.repo.create_file(
         ".lf/graphs/held-flow.yaml",
-        "- graph: held\n- break: review\n",
+        "- graph: held\n- wait: review\n",
     );
     task.select_wave_graph("held-flow");
     let home = task.home.path();
@@ -958,7 +958,7 @@ fn a_task_run_takes_its_waves_agent_without_flags() {
         (".lf/skills/probe.md", "Probe."),
         (
             ".lf/graphs/proof.yaml",
-            "- step: {name: probe}\n- break: review\n",
+            "- step: {name: probe}\n- wait: review\n",
         ),
     ] {
         repo.create_file(path, content);
@@ -1132,7 +1132,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
             // Accepting fails until `late` exists.
             (
                 ".lf/graphs/gated.yaml",
-                "- graph: proof\n- break: review\n- graph: gate\n- break: accepted\n",
+                "- graph: proof\n- wait: review\n- graph: gate\n- wait: accepted\n",
             ),
             // A step that is done, then one that a limit can hold.
             (
@@ -1142,22 +1142,22 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
             // The same, with a stop for a person: running it turns no auto on.
             (
                 ".lf/graphs/held-review.yaml",
-                "- cmd: task sync --plan\n- cmd: graph show late\n- break: review\n",
+                "- cmd: task sync --plan\n- cmd: graph show late\n- wait: review\n",
             ),
             // The Wave's default, `feature`, as this repository defines it.
             (
                 ".lf/graphs/feature.yaml",
-                "- graph: proof\n- break: review\n",
+                "- graph: proof\n- wait: review\n",
             ),
             // No PR: nothing runs after the findings.
             (
                 ".lf/graphs/findings.yaml",
-                "- graph: proof\n- break: findings\n",
+                "- graph: proof\n- wait: findings\n",
             ),
             // Merged work is checked at a final breakpoint before `end`.
             (
                 ".lf/graphs/verified.yaml",
-                "- graph: proof\n- break: review\n- graph: land-proof\n- break: check\n",
+                "- graph: proof\n- wait: review\n- graph: land-proof\n- wait: check\n",
             ),
         ] {
             let path = repo.path().join(path);
@@ -1464,7 +1464,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     let select = |name: &str| {
         fs::write(
             fixture.repo.path().join(format!(".lf/graphs/{name}.yaml")),
-            "- graph: proof\n- break: review\n",
+            "- graph: proof\n- wait: review\n",
         )
         .unwrap();
         support::select_wave_graph(
@@ -2059,7 +2059,7 @@ sys.exit(code)
 /// `worker`: one `implement` step, then a person's review.
 fn define_worker_graph(task: &GraphTask) {
     task.repo
-        .create_file(".lf/graphs/worker.yaml", "- implement\n- break: review\n");
+        .create_file(".lf/graphs/worker.yaml", "- implement\n- wait: review\n");
     task.repo.stage_all();
     task.repo.commit("Define a worker followed by a review");
 }
@@ -2484,7 +2484,7 @@ fn draining_command_before_breakpoint_arrives_under_pause_hold() {
     task.repo.push_new_branch("main");
     task.repo.create_file(
         ".lf/graphs/landing-demo.yaml",
-        "- cmd: pr land --local\n- break: review\n",
+        "- cmd: pr land --local\n- wait: review\n",
     );
     task.repo.create_file("feature.txt", "land before demo");
     task.repo.stage_all();
@@ -3415,7 +3415,7 @@ fn an_interrupt_during_an_operation_stops_the_graph_before_its_next_step() {
         ),
         (
             ".lf/graphs/interrupted.yaml",
-            "- graph: interrupting\n- break: review\n",
+            "- graph: interrupting\n- wait: review\n",
         ),
     ] {
         fs::write(task.repo.path().join(path), content).unwrap();
@@ -3902,11 +3902,11 @@ fn stand_in_task() -> GraphTask {
     let task = GraphTask::with_tools(&[("claude", STAND_IN_CLAUDE)]);
     task.repo.create_file(
         ".lf/graphs/feature.yaml",
-        "- graph: proof\n- demo\n- break: review\n",
+        "- graph: proof\n- demo\n- wait: review\n",
     );
     task.repo.create_file(
         ".lf/graphs/verified.yaml",
-        "- demo\n- break: review\n- graph: land-proof\n- step: research\n- break: check\n",
+        "- demo\n- wait: review\n- graph: land-proof\n- step: research\n- wait: check\n",
     );
     task.repo.stage_all();
     task.repo.commit("Exercise workers before their reviews");
@@ -4162,7 +4162,7 @@ fn merges_warning_follows_reachable_landing_steps() {
     let task = stand_in_task();
     task.repo.create_file(
         ".lf/graphs/post-merge-stop.yaml",
-        "- graph: proof\n- break: review\n- cmd: pr land\n- break: check\n",
+        "- graph: proof\n- wait: review\n- cmd: pr land\n- wait: check\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define post-merge-stop Graph");
@@ -4497,7 +4497,7 @@ fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: im
 fn a_killed_graph_is_started_again_by_its_carrier() {
     let task = stand_in_task();
     task.repo
-        .create_file(".lf/graphs/carried.yaml", "- demo\n- break: review\n");
+        .create_file(".lf/graphs/carried.yaml", "- demo\n- wait: review\n");
     task.repo.stage_all();
     task.repo.commit("Define a Graph with a step before review");
     // A SIGKILL is no person's stop: the carrier starts the Graph again.
@@ -4515,7 +4515,7 @@ fn a_killed_graph_is_started_again_by_its_carrier() {
 fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     let task = stand_in_task();
     task.repo
-        .create_file(".lf/graphs/carried.yaml", "- demo\n- break: review\n");
+        .create_file(".lf/graphs/carried.yaml", "- demo\n- wait: review\n");
     task.repo.stage_all();
     task.repo.commit("Define a Graph with a step before review");
     kill_a_carried_run(&task, &["carried"], true, || {});
@@ -4653,7 +4653,7 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
     .unwrap();
     task.repo.create_file(
         ".lf/graphs/verifying.yaml",
-        "- loop:\n    - graph: proof\n    - step: research\n    - break: check\n",
+        "- loop:\n    - graph: proof\n    - step: research\n    - wait: check\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define the verifying Graph");

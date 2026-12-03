@@ -1124,7 +1124,7 @@ mod tests {
             let mut start = crate::graph_process::ExecutionStart::reserved(1);
             start.caller_session = started_by.cloned();
             store
-                .record_graph(&id, &graph, None, &start, None, Some(cwd), None)
+                .record_graph(&id, &graph, None, &start, None, Some(cwd), None, None)
                 .unwrap();
             id
         };
@@ -1266,6 +1266,7 @@ mod tests {
                     &crate::graph_process::ExecutionStart::reserved(1),
                     None,
                     Some(cwd.to_str().unwrap()),
+                    None,
                     None,
                 )
                 .unwrap();
@@ -1620,7 +1621,7 @@ mod tests {
         for (id, cwd, owner) in &graphs {
             let start = crate::graph_process::ExecutionStart::reserved(1);
             store
-                .record_graph(id, &graph, *owner, &start, None, Some(cwd), None)
+                .record_graph(id, &graph, *owner, &start, None, Some(cwd), None, None)
                 .unwrap();
         }
         let latest = store.latest_task_graphs(&[&task, &sibling, &idle]).unwrap();

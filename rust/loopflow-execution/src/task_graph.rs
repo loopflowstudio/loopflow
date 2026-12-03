@@ -1190,12 +1190,12 @@ pub(crate) mod tests {
         write(
             repo.path(),
             ".lf/graphs/parent.yaml",
-            "- nested-review\n- break: outer-review\n",
+            "- nested-review\n- wait: outer-review\n",
         );
         write(
             repo.path(),
             ".lf/graphs/nested-review.yaml",
-            "- implement\n- break: inside-review\n",
+            "- implement\n- wait: inside-review\n",
         );
         let graph = CapturedGraph::load("parent", repo.path()).unwrap().unwrap();
         let stage = graph.find("nested-review").unwrap();
@@ -1372,7 +1372,7 @@ pub(crate) mod tests {
         write(
             repo.path(),
             ".lf/graphs/demo.yaml",
-            "- cmd: help graph\n- break: after-demo\n",
+            "- cmd: help graph\n- wait: after-demo\n",
         );
         let demo = CapturedGraph::load("demo", repo.path()).unwrap().unwrap();
         let parked = TaskGraph::read(
@@ -1493,7 +1493,7 @@ pub(crate) mod tests {
         write(
             repo.path(),
             ".lf/graphs/review-before-land.yaml",
-            "- break: review\n- pr-land\n",
+            "- wait: review\n- pr-land\n",
         );
         let review_before_land = load("review-before-land");
         let start = review_before_land.find("start").unwrap();

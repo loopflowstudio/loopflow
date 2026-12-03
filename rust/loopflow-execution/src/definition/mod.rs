@@ -48,7 +48,7 @@ impl Target {
             Self::Command(command) => command.display_name(),
             Self::Skill(skill) => skill.name.clone(),
             Self::Xor(_) => "xor".to_string(),
-            Self::Breakpoint(name) => name.clone().unwrap_or_else(|| "break".into()),
+            Self::Breakpoint(name) => name.clone().unwrap_or_else(|| "wait".into()),
             Self::Loop(_) => "loop".to_string(),
         };
         match self {

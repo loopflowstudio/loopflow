@@ -227,6 +227,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
             None,
             Some(&fixture.task.worktree.as_ref().unwrap().to_string_lossy()),
             None,
+            None,
         )
         .unwrap();
     let session = fixture.store.sqlite.test_session(
@@ -716,6 +717,7 @@ fn a_dead_graph_is_history_while_a_live_graph_process_retains_the_checkout() {
             &loopflow_storage::graph_process::ExecutionStart::reserved(now - 100),
             None,
             Some(&worktree),
+            None,
             None,
         )
         .unwrap();
@@ -3160,7 +3162,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     }
     std::fs::write(
         checkout.join(".lf/graphs/edges.yaml"),
-        "- step:\n    id: first_a\n    name: step-a\n- break: after-a\n- step:\n    id: second_a\n    name: step-a\n- step-b\n- break: finish\n",
+        "- step:\n    id: first_a\n    name: step-a\n- wait: after-a\n- step:\n    id: second_a\n    name: step-a\n- step-b\n- wait: finish\n",
     )
     .unwrap();
     let graph = crate::task_graph::CapturedGraph::load("edges", &checkout)
@@ -3785,6 +3787,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
                     &loopflow_storage::graph_process::ExecutionStart::reserved(1),
                     Some(&checkout.display().to_string()),
                     Some(&checkout.display().to_string()),
+                    None,
                     None,
                 )
                 .unwrap();

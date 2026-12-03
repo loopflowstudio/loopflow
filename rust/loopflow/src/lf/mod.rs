@@ -258,7 +258,10 @@ impl Cli {
             None | Some(Commands::External(_) | Commands::Inline { .. }) => true,
             Some(Commands::Skill { cmd }) => matches!(cmd, SkillCommand::External(_)),
             Some(Commands::Graph { cmd }) => {
-                matches!(cmd, GraphCommand::Run | GraphCommand::External(_))
+                matches!(
+                    cmd,
+                    GraphCommand::Run | GraphCommand::Continue { .. } | GraphCommand::External(_)
+                )
             }
             Some(Commands::Task { cmd }) => matches!(
                 cmd,
@@ -1249,7 +1252,7 @@ impl GraphCommand {
             // Customizing copies a definition into the repository's files,
             // as an editor would; `lf` admits no Process for it.
             Self::List { .. } | Self::Show { .. } | Self::Customize { .. } => false,
-            Self::Run { .. } | Self::External(_) => true,
+            Self::Run | Self::Continue { .. } | Self::External(_) => true,
         }
     }
 }
@@ -1609,6 +1612,16 @@ pub enum GraphCommand {
         /// Print `{"path": …}`
         #[arg(long)]
         json: bool,
+    },
+    /// Start a fresh Graph run past a standalone run's breakpoint
+    Continue {
+        run: loopflow_model::id::LfProcessId,
+        /// Choose the loop's next move at this breakpoint
+        #[arg(long, value_enum)]
+        decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
+        /// Pass direction to the next step or loop pass
+        #[arg(long)]
+        reason: Option<String>,
     },
     /// Carry a Task's Graph from where its `lf task run` set out; that run starts it
     #[command(hide = true)]

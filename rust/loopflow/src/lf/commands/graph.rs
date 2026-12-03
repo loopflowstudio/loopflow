@@ -14,6 +14,7 @@ use loopflow_execution::graph::runner::GraphRunner;
 use loopflow_execution::graph::runner::SkillExecutor;
 use loopflow_execution::graph::runner::SkillOutcome;
 use loopflow_execution::graph::runner::StepProgress;
+use loopflow_execution::graph::transitions::GraphDecision;
 use loopflow_execution::graph::ConcreteSkill;
 use loopflow_execution::graph::ConcreteStep;
 use loopflow_execution::graph::ConcreteXor;
@@ -26,12 +27,13 @@ use loopflow_execution::output::Colors;
 use loopflow_execution::process::launch_log::{release_launcher, PendingLog};
 use loopflow_execution::process::GraphHeld;
 use loopflow_execution::store::SharedStore;
+use loopflow_execution::task_graph::CapturedGraph;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::graph_process::RunOwner;
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Run a graph: print pipeline header, then execute each skill sequentially.
@@ -63,7 +65,7 @@ pub fn run(
         cli,
         repo,
         binding,
-        None,
+        GraphStart::Fresh,
     )
 }
 
@@ -96,8 +98,73 @@ pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> 
         cli,
         repo,
         binding,
-        Some(&carrier.id),
+        GraphStart::Task(&carrier.id),
     )
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct GraphCheckpoint {
+    graph: CapturedGraph,
+    cursor: ExecutionCursor,
+    message: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct GraphContinuation {
+    pub cwd: PathBuf,
+    previous: LfProcessId,
+    checkpoint: GraphCheckpoint,
+}
+
+impl GraphContinuation {
+    /// Validate the requested move before claiming the parked run.
+    pub fn read(
+        run: &LfProcessId,
+        decision: Option<GraphDecision>,
+        reason: Option<&str>,
+    ) -> Result<Self> {
+        let parked = block_on(open_graph_store())?
+            .sqlite
+            .parked_graph(run)?
+            .with_context(|| format!("Graph run {run} is not parked at a breakpoint"))?;
+        if let Some(next) = parked.continued_by {
+            anyhow::bail!("Graph run {run} has already been continued by {next}");
+        }
+        let mut checkpoint: GraphCheckpoint = serde_json::from_str(&parked.checkpoint)?;
+        let reason = reason.filter(|text| !text.trim().is_empty());
+        checkpoint.cursor = checkpoint.cursor.continue_from_breakpoint(
+            &checkpoint.graph.steps,
+            decision,
+            reason,
+            reason,
+        )?;
+        Ok(Self {
+            cwd: parked.cwd,
+            previous: run.clone(),
+            checkpoint,
+        })
+    }
+
+    pub fn run(self, cli: &Cli) -> Result<()> {
+        let binding = crate::lf::commands::run::implicit_binding(cli)?;
+        let GraphCheckpoint {
+            graph,
+            cursor,
+            message,
+        } = self.checkpoint;
+        loopflow_execution::engine::graph::carry(&graph.name)?;
+        print_pipeline_header(&graph.name, &graph.steps);
+        execute(
+            &graph.name,
+            &graph.steps,
+            cursor,
+            message.as_deref(),
+            cli,
+            &self.cwd,
+            binding.as_ref(),
+            GraphStart::Continuation(&self.previous),
+        )
+    }
 }
 
 /// What `lf graph customize` wrote.
@@ -587,6 +654,12 @@ pub(crate) fn task_run_args(cli: &Cli, issue: &str, tail: &[&str]) -> Vec<String
     args
 }
 
+enum GraphStart<'a> {
+    Fresh,
+    Task(&'a LfProcessId),
+    Continuation(&'a LfProcessId),
+}
+
 /// Drive the Graph in this process from `start`, bracketed by graph journal events.
 #[allow(clippy::too_many_arguments)]
 fn execute(
@@ -597,8 +670,13 @@ fn execute(
     cli: &Cli,
     repo: &Path,
     binding: Option<&WorkBinding>,
-    task_run: Option<&LfProcessId>,
+    source: GraphStart<'_>,
 ) -> Result<()> {
+    let (task_run, continued_from) = match source {
+        GraphStart::Fresh => (None, None),
+        GraphStart::Task(carrier) => (Some(carrier), None),
+        GraphStart::Continuation(previous) => (None, Some(previous)),
+    };
     report_outcome(block_on(async {
         let store = open_graph_store().await?;
         let task = binding.and_then(|binding| match &binding.work {
@@ -641,6 +719,7 @@ fn execute(
                 journal::current_repo().as_deref(),
                 Some(&running.cwd.display().to_string()),
                 loopflow_execution::transport::held_in().as_ref(),
+                continued_from,
             )
             .context("could not record the Graph; no steps launched")?;
         journal::mark_run_owner(RunOwner::GraphRun);
@@ -803,7 +882,7 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
         let suffix = suffix.as_deref().unwrap_or("");
         match item {
             ConcreteStep::Skill(skill) => lines.push(format!("{}{suffix}", skill.skill.name)),
-            ConcreteStep::Breakpoint(stop) => lines.push(format!("break: {}{suffix}", stop.name)),
+            ConcreteStep::Breakpoint(stop) => lines.push(format!("wait: {}{suffix}", stop.name)),
             ConcreteStep::Command(command) => lines.push(command.item.to_string()),
             ConcreteStep::Xor(branch) => lines.extend(render_branch_lines(branch)),
         }
@@ -1443,7 +1522,6 @@ impl SkillExecutor for &RunningGraph<'_> {
         stop: &loopflow_execution::graph::Breakpoint,
         cursor: &ExecutionCursor,
     ) -> Result<bool> {
-        use std::io::IsTerminal;
         if self.launcher.batch {
             return Ok(true);
         }
@@ -1454,17 +1532,28 @@ impl SkillExecutor for &RunningGraph<'_> {
                 .task_auto(task)?
                 .is_some_and(|mark| mark.state == AutoState::On));
         }
-        eprintln!("{}", self.breakpoint_review(&stop.name, cursor)?);
-        if !std::io::stdin().is_terminal() {
-            return Ok(false);
+        let checkpoint = GraphCheckpoint {
+            graph: CapturedGraph {
+                name: self.graph.to_owned(),
+                steps: self.steps.to_vec(),
+            },
+            cursor: cursor.clone(),
+            message: self.message.map(str::to_owned),
+        };
+        let review = self.breakpoint_review(&stop.name, cursor)?;
+        self.store
+            .sqlite
+            .park_graph(&self.process, &serde_json::to_string(&checkpoint)?)?;
+        eprintln!("{review}");
+        eprintln!("Continue with `lf graph continue {}`.", self.process);
+        let (body, leaf) = cursor.current_body(self.steps);
+        if return_target(body, leaf.index).is_some() {
+            eprintln!(
+                "Use `--decision advance` or `--decision iterate` to change the loop decision."
+            );
         }
-        eprintln!("Continue? [y/N]");
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        Ok(matches!(
-            answer.trim().to_ascii_lowercase().as_str(),
-            "y" | "yes"
-        ))
+        eprintln!("Use `--reason <direction>` to pass feedback.");
+        Ok(false)
     }
 
     async fn checkpoint(&self, cursor: &ExecutionCursor) -> Result<()> {
@@ -1690,6 +1779,7 @@ mod tests {
                 &loopflow_execution::graph::compiled::compile(running.graph, running.steps),
                 running.task.as_ref(),
                 &loopflow_storage::graph_process::ExecutionStart::reserved(0),
+                None,
                 None,
                 None,
                 None,
@@ -1996,7 +2086,7 @@ mod tests {
         let items = loopflow_execution::graph::compile_graph(&graph, repo.path()).unwrap();
         assert!(render_pipeline_lines(&items)
             .iter()
-            .any(|line| line.contains("explore → break: after-review_choice")));
+            .any(|line| line.contains("explore → wait: after-review_choice")));
 
         let research = loopflow_execution::graph::load_graph("research", repo.path()).unwrap();
         let research_items =
@@ -2005,7 +2095,7 @@ mod tests {
             render_pipeline_lines(&research_items),
             vec![
                 "research".to_string(),
-                "break: after-research (returns to research)".to_string(),
+                "wait: after-research (returns to research)".to_string(),
             ]
         );
     }

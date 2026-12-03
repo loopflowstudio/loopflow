@@ -33,3 +33,17 @@ may fail to refresh and OpenCode credits run out; say so and move on.
 A fixture repository needs only `git init`, `.lf/skills/<name>.md` and
 `.lf/graphs/<name>.yaml`; `lf self sync-skills --repo` writes `.claude/skills`
 and `.agents/skills` there and nothing in the home.
+
+A returning home without touching the real one: `cp -a` each of `~/.claude/skills`,
+`~/.claude/commands`, `~/.agents/skills`, `~/.codex/skills`, `~/.codex/prompts`
+and `~/.lf/skills` into a throwaway `HOME`, keep a second copy, sync, then
+`diff -rq --no-dereference` the two (plain `diff -r` reports "Directory loop"
+on the relative `npx skills` symlinks). Every path only in the old copy should
+hold `loopflow: true`. Compare listings with the installed binary
+(`/Applications/Loopflow.app/Contents/MacOS/lf list skill`) on the old copy.
+
+`claude -p --model haiku '<ask for the passphrase>'` (with
+`CLAUDE_CODE_CHILD_SESSION` unset) in the fixture repository reads its
+`.claude/skills` export; `agy -p` reads `.agents/skills`. Pi's
+`get_commands` lists repository exports with `--approve`.
+With `CLAUDE_CONFIG_DIR` set, exports still land in `$HOME/.claude/skills`.

@@ -39,31 +39,85 @@ fn success(output: Output) -> String {
 }
 
 #[test]
-fn global_skill_sync_summarizes_native_exports_and_skips() {
+fn global_skill_sync_exports_loopflow_and_prunes_native_copies() {
     let home = tempfile::tempdir().unwrap();
-    let native = home.path().join(".claude/skills/research");
-    fs::create_dir_all(&native).unwrap();
-    fs::write(
-        native.join("SKILL.md"),
-        "---\ndescription: Research\nallowed-tools: Read\n---\nRead the sources.",
-    )
-    .unwrap();
-    let output = command(home.path(), home.path(), &["self", "sync-skills", "--yes"])
-        .output()
-        .unwrap();
-    assert!(
-        output.stderr.is_empty(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let summary = success(output);
-    assert_eq!(summary.lines().count(), 1);
+    let originals = [
+        ".claude/skills/synced/acct1/pdf/SKILL.md",
+        ".claude/skills/synced/acct2/pdf/SKILL.md",
+        ".codex/skills/.system/openai-docs/SKILL.md",
+        ".claude/skills/workos/SKILL.md",
+        ".codex/skills/advance/SKILL.md",
+    ];
+    let stale = [
+        ".claude/skills/pdf-0ba5634c/SKILL.md",
+        ".agents/skills/pdf-0ba5634c/SKILL.md",
+        ".claude/skills/system-openai-docs/SKILL.md",
+        ".agents/skills/system-openai-docs/SKILL.md",
+        ".agents/skills/workos/SKILL.md",
+    ];
+    for (paths, text) in [
+        (originals.as_slice(), "Native instructions."),
+        (stale.as_slice(), "---\nloopflow: true\n---\nStale."),
+        (&[".lf/skills/mine.md"][..], "Personal helper."),
+    ] {
+        for path in paths {
+            let path = home.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+    }
+    let run = |args: &[&str]| {
+        let output = command(home.path(), home.path(), args).output().unwrap();
+        assert!(
+            output.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        success(output)
+    };
+
+    let summary = run(&["self", "sync-skills", "--yes"]);
     assert!(summary.starts_with("synced skills ("));
-    assert!(!summary.ends_with(", 0 skipped)\n"));
-    assert!(home
-        .path()
-        .join(".agents/skills/research/SKILL.md")
-        .is_file());
+    assert!(
+        summary.ends_with(" written, 5 pruned, 0 skipped)\n"),
+        "{summary}"
+    );
+    for path in stale {
+        assert!(!home.path().join(path).exists(), "{path}");
+    }
+    for path in originals {
+        assert_eq!(
+            fs::read_to_string(home.path().join(path)).unwrap(),
+            "Native instructions."
+        );
+    }
+    for root in [".claude/skills", ".agents/skills"] {
+        let root = home.path().join(root);
+        let exported = |name: &str| fs::read_to_string(root.join(name).join("SKILL.md")).unwrap();
+        assert!(exported("mine").contains("Personal helper."));
+        let builtin = loopflow_definitions::builtins::get_builtin_skill("advance").unwrap();
+        let (_, body) = loopflow_definitions::text::split_frontmatter(builtin).unwrap();
+        assert!(exported("advance").ends_with(body));
+        assert!(exported("code").contains("loopflow-kind: graph"));
+        assert!(exported("research").contains("loopflow-kind: skill"));
+    }
+
+    let skills = run(&["list", "skill", "--json"]);
+    let skills: Vec<serde_json::Value> = serde_json::from_str(&skills).unwrap();
+    let find = |name: &str| skills.iter().find(|entry| entry["name"] == name);
+    assert!(find("mine").is_some());
+    assert!(find("workos").is_some());
+    assert_eq!(find("advance").unwrap()["source"], "builtin");
+    assert!(skills.iter().all(|entry| {
+        let name = entry["name"].as_str().unwrap();
+        !name.starts_with("synced/") && !name.starts_with(".system/")
+    }));
+    assert!(run(&["help", "workos"]).contains("Native instructions."));
+
+    assert_eq!(
+        run(&["self", "sync-skills", "--yes"]),
+        "synced skills (0 written, 0 pruned, 0 skipped)\n",
+    );
 }
 
 #[test]

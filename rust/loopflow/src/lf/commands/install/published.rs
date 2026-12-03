@@ -27,9 +27,9 @@ const MAIN_APP: &str = "Loopflow-dmg";
 pub enum Stream {
     /// The newest green main build.
     Dev,
-    /// The newest release.
+    /// The newest published release or candidate.
     Preview,
-    /// GitHub's Latest release: the newest one soaked with no open regression.
+    /// GitHub's Latest stable release.
     Stable,
 }
 
@@ -180,7 +180,7 @@ fn app_destination(cli: &Path) -> Option<PathBuf> {
 fn http_client() -> Result<Client> {
     Ok(Client::builder()
         .timeout(Duration::from_secs(30))
-        .user_agent(concat!("lf/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("lf/{}", crate::build_info::BUILD_VERSION))
         .build()?)
 }
 
@@ -202,18 +202,19 @@ fn release_manifest(client: &Client, tag: &str) -> Result<String> {
     )?)?)
 }
 
-/// The newest published release in the GitHub releases list, which is newest first.
+/// The last release published, including prereleases.
 fn newest_release(json: &str) -> Result<String> {
     #[derive(serde::Deserialize)]
     struct Release {
         tag_name: String,
         draft: bool,
-        prerelease: bool,
+        published_at: Option<String>,
     }
     let releases: Vec<Release> = serde_json::from_str(json).context("read the release list")?;
     releases
         .into_iter()
-        .find(|release| !release.draft && !release.prerelease)
+        .filter(|release| !release.draft && release.published_at.is_some())
+        .max_by(|left, right| left.published_at.cmp(&right.published_at))
         .map(|release| release.tag_name)
         .ok_or_else(|| anyhow!("no published Loopflow release"))
 }
@@ -294,7 +295,8 @@ pub(crate) fn rental_cli(arch: &str, directory: &Path) -> Result<PathBuf> {
     if let Some(run) = option_env!("LOOPFLOW_MAIN_PACKAGE_RUN").filter(|run| !run.is_empty()) {
         return download_main_cli(run.parse()?, target, directory);
     }
-    if !crate::build_info::provenance().is_release() {
+    let version = crate::build_info::BUILD_VERSION;
+    if !crate::build_info::provenance().is_release() || version.contains('+') {
         let revision = crate::build_info::source_revision();
         anyhow::ensure!(
             revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -303,7 +305,7 @@ pub(crate) fn rental_cli(arch: &str, directory: &Path) -> Result<PathBuf> {
         let (run, _) = main_run(Some(revision))?;
         return download_main_cli(run, target, directory);
     }
-    let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let tag = format!("v{version}");
     let client = http_client()?;
     let name = format!("lf-{target}.tar.gz");
     let manifest = release_manifest(&client, &tag)?;
@@ -570,12 +572,13 @@ pub(super) fn app_info(app: &Path) -> Option<serde_json::Value> {
 
 fn has_release_app(app: &Path, version: &str, resolved_cli: &Path) -> bool {
     let helper = app.join("Contents/MacOS/lf");
-    app_info(app).is_some_and(|info| {
-        info["CFBundleShortVersionString"] == version && info["CFBundleVersion"] == version
-    }) && ["Loopflow", "lf"].iter().all(|name| {
-        fs::metadata(app.join("Contents/MacOS").join(name))
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-    }) && fs::canonicalize(&helper).is_ok_and(|path| path == resolved_cli)
+    app_info(app).is_some_and(|info| info["CFBundleShortVersionString"] == version)
+        && ["Loopflow", "lf"].iter().all(|name| {
+            fs::metadata(app.join("Contents/MacOS").join(name)).is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            })
+        })
+        && fs::canonicalize(&helper).is_ok_and(|path| path == resolved_cli)
 }
 
 fn manifest_digest<'a>(manifest: &'a str, name: &str) -> Option<&'a str> {
@@ -1617,11 +1620,11 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
     #[test]
     fn preview_is_the_newest_published_release() {
         let releases = r#"[
-            {"tag_name":"v0.17.0-rc.1","draft":false,"prerelease":true},
-            {"tag_name":"v0.16.2","draft":false,"prerelease":false},
-            {"tag_name":"v0.16.1","draft":false,"prerelease":false}
+            {"tag_name":"v0.17.0","draft":true,"prerelease":false,"published_at":null},
+            {"tag_name":"v0.16.2","draft":false,"prerelease":false,"published_at":"2026-12-01T12:00:00Z"},
+            {"tag_name":"v0.17.0-rc.1","draft":false,"prerelease":true,"published_at":"2026-12-02T12:00:00Z"}
         ]"#;
-        assert_eq!(newest_release(releases).unwrap(), "v0.16.2");
+        assert_eq!(newest_release(releases).unwrap(), "v0.17.0-rc.1");
         assert!(newest_release("[]").is_err());
     }
 
@@ -1706,7 +1709,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         std::os::unix::fs::symlink(contents.join("MacOS/lf"), temp.path().join("lf")).unwrap();
         for (version, expected) in [("9.9.8", false), ("9.9.9", true)] {
             fs::write(contents.join("Info.plist"), format!(
-                "<plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>{version}</string><key>CFBundleVersion</key><string>{version}</string></dict></plist>"
+                "<plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>{version}</string><key>CFBundleVersion</key><string>9009009999</string></dict></plist>"
             )).unwrap();
             assert_eq!(current(), expected);
         }

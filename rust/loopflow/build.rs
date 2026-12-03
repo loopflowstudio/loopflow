@@ -21,8 +21,6 @@ fn main() {
 }
 
 fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged: &[String]) {
-    let package_version =
-        env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION not set by Cargo");
     let provenance = env::var("LOOPFLOW_BUILD_PROVENANCE").unwrap_or_else(|_| {
         if git_root.is_some() {
             "development".to_string()
@@ -44,35 +42,20 @@ fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged:
             .to_string()
     };
     let source_revision = git_root
-        .and_then(|root| {
-            Command::new("git")
-                .args(["rev-parse", "HEAD"])
-                .current_dir(root)
-                .output()
-                .ok()
-                .filter(|output| output.status.success())
-        })
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|revision| revision.trim().to_string())
-        .filter(|revision| !revision.is_empty())
+        .and_then(|root| git(root, &["rev-parse", "HEAD"]))
         .unwrap_or_else(|| "unknown".to_string());
-    let dirty = git_root.is_some_and(|root| {
-        Command::new("git")
-            .args(["status", "--porcelain"])
-            .current_dir(root)
-            .output()
-            .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
-    });
-    let version_tag = format!("v{package_version}");
-    let release_candidate_tag = env::var("LOOPFLOW_RELEASE_TAG")
+    let dirty = git_root
+        .and_then(|root| git(root, &["status", "--porcelain"]))
+        .is_some_and(|status| !status.is_empty());
+    let release_tag = env::var("LOOPFLOW_RELEASE_TAG")
         .ok()
         .filter(|tag| !tag.is_empty());
-    let is_release_candidate = release_candidate_tag.as_deref().is_some_and(|tag| {
+    let stamped_version = release_tag.as_deref().map(|tag| {
+        let tag = tag.strip_prefix("refs/tags/").unwrap_or(tag);
+        let version = release_version(tag)
+            .unwrap_or_else(|| panic!("LOOPFLOW_RELEASE_TAG must be vX.Y.Z or vX.Y.Z-rc.N, got {tag}"));
         if provenance != "release" {
             panic!("LOOPFLOW_RELEASE_TAG requires LOOPFLOW_BUILD_PROVENANCE=release");
-        }
-        if tag.rsplit('/').next() != Some(&version_tag) {
-            panic!("LOOPFLOW_RELEASE_TAG must match package version {version_tag}, got {tag}");
         }
         if dirty {
             panic!("LOOPFLOW_RELEASE_TAG requires a clean source tree");
@@ -83,54 +66,49 @@ fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged:
                 unmerged.join(", ")
             );
         }
-        true
+        version
     });
-    let is_tagged_release = !dirty
-        && git_root.is_some_and(|root| {
-            Command::new("git")
-                .args(["tag", "--points-at", "HEAD", "--list", &version_tag])
-                .current_dir(root)
-                .output()
-                .is_ok_and(|output| {
-                    output.status.success()
-                        && String::from_utf8_lossy(&output.stdout)
-                            .lines()
-                            .any(|tag| tag == version_tag)
-                })
+    let nearest_tag = git_root
+        .and_then(|root| {
+            git(
+                root,
+                &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+            )
+        })
+        .filter(|tag| release_version(tag).is_some());
+    let base_version = nearest_tag
+        .as_deref()
+        .and_then(release_version)
+        .unwrap_or("0.0.0");
+    let is_tagged = !dirty
+        && nearest_tag.as_deref().is_some_and(|tag| {
+            git_root
+                .and_then(|root| git(root, &["tag", "--points-at", "HEAD", "--list", tag]))
+                .as_deref()
+                == Some(tag)
         });
-    let is_release = is_release_candidate || is_tagged_release || source_revision == "unknown";
     let short_revision = source_revision.get(..9).unwrap_or(&source_revision);
-    // An unreleased build names what it is built on, and whether it carries
-    // schema work origin/main does not have yet.
-    let label = if is_release {
-        String::new()
+    let (build_version, label) = if let Some(version) = stamped_version {
+        (version.to_string(), String::new())
+    } else if is_tagged || source_revision == "unknown" {
+        (base_version.to_string(), String::new())
     } else {
         let kind = if unmerged.is_empty() {
             "build"
         } else {
             "schema work"
         };
-        let dirty = if dirty { "dirty " } else { "" };
-        let base = git_root
-            .and_then(|root| {
-                Command::new("git")
-                    .args(["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"])
-                    .current_dir(root)
-                    .output()
-                    .ok()
-                    .filter(|output| output.status.success())
-            })
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .filter(|tag| !tag.is_empty())
+        let base = nearest_tag
+            .as_deref()
             .map(|tag| format!(" on {tag}"))
             .unwrap_or_default();
-        format!("{dirty}{kind} {short_revision}{base}")
-    };
-    let build_version = if is_release {
-        package_version
-    } else {
+        let dirty_prefix = if dirty { "dirty " } else { "" };
         let dirty_suffix = if dirty { ".dirty" } else { "" };
-        format!("{package_version}+{short_revision}{dirty_suffix}")
+        let version = format!("{base_version}+{short_revision}{dirty_suffix}");
+        (
+            version,
+            format!("{dirty_prefix}{kind} {short_revision}{base}"),
+        )
     };
     let version_line = if label.is_empty() {
         build_version.clone()
@@ -197,6 +175,43 @@ fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged:
             }
         }
     }
+}
+
+fn release_version(tag: &str) -> Option<&str> {
+    let version = tag.strip_prefix('v')?;
+    let (base, stage) = version
+        .split_once("-rc.")
+        .map_or((version, None), |(base, stage)| (base, Some(stage)));
+    let numeric = |part: &str| {
+        !part.is_empty()
+            && part.bytes().all(|byte| byte.is_ascii_digit())
+            && (part.len() == 1 || !part.starts_with('0'))
+    };
+    if base.split('.').count() != 3 || !base.split('.').all(numeric) {
+        return None;
+    }
+    if let Some(stage) = stage {
+        if !numeric(stage)
+            || !stage
+                .parse::<u16>()
+                .is_ok_and(|stage| (1..=998).contains(&stage))
+        {
+            return None;
+        }
+    }
+    Some(version)
+}
+
+fn git(root: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 fn git_path(root: &Path, reference: &str) -> Option<PathBuf> {

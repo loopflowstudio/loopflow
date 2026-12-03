@@ -59,7 +59,10 @@ impl CandidateIdentity {
         Self {
             source_revision: build_info::source_revision().to_string(),
             source_identity: build_info::source_identity(),
-            package_version: env!("CARGO_PKG_VERSION").to_string(),
+            package_version: build_info::BUILD_VERSION
+                .split_once('+')
+                .map_or(build_info::BUILD_VERSION, |(base, _)| base)
+                .to_string(),
             build_version: Some(build_info::BUILD_VERSION.to_string()),
             build_label: build_info::label().map(str::to_string),
             latest_known_migration: migrations::latest_known_version(),

@@ -630,7 +630,11 @@ def test_direct_publisher_stage_cannot_bypass_the_owning_release_operation(
 
 
 @pytest.mark.parametrize("damage", [None, "bytes", "version", "manifest"])
-def test_installer_smoke_checks_selected_binary_behind_entry_gate(tmp_path: Path, damage):
+@pytest.mark.parametrize("architecture", ["aarch64", "x86_64"])
+def test_installer_smoke_checks_selected_binary_behind_entry_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, architecture, damage
+):
+    monkeypatch.setattr(release_install_smoke.platform, "machine", lambda: architecture)
     home = tmp_path / "home"
     entry = home / ".local/bin/lf"
     entry.parent.mkdir(parents=True)
@@ -645,7 +649,7 @@ def test_installer_smoke_checks_selected_binary_behind_entry_gate(tmp_path: Path
         "esac\n"
     )
     selected.chmod(0o755)
-    with tarfile.open(tmp_path / "lf-aarch64-unknown-linux-gnu.tar.gz", "w:gz") as archive:
+    with tarfile.open(tmp_path / f"lf-{architecture}-unknown-linux-gnu.tar.gz", "w:gz") as archive:
         archive.add(selected, arcname="lf")
     entry.write_text(f'#!/bin/sh\nexec "{selected}" "$@"\n')
     entry.chmod(0o755)

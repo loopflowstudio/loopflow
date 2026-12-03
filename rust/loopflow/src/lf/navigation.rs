@@ -511,7 +511,7 @@ pub fn describe_command(path: &[String], recursive: bool) -> Result<serde_json::
     let tree = command_tree();
     let (command, canonical) = resolve_path(&tree, path)?;
     Ok(serde_json::json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::build_info::BUILD_VERSION,
         "scope": "installed_cli",
         "definition": describe(command, &canonical, recursive),
         "root_arguments": describe(&tree, &[], false)["arguments"],

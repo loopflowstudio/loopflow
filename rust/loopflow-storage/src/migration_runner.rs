@@ -34,7 +34,6 @@ pub struct MigrationBuild<'a> {
     pub source_identity: String,
     pub source_revision: &'a str,
     pub version: &'a str,
-    pub package_version: &'a str,
 }
 
 type ContractExporter<'a> = dyn Fn(&rusqlite::Connection, &mut Vec<File>) -> StoreResult<()> + 'a;
@@ -993,7 +992,7 @@ fn insert_applied_migration(
                 build.provenance,
                 &build.source_identity,
                 build.source_revision,
-                build.package_version,
+                build.version,
             ),
         )?;
     } else {
@@ -5235,7 +5234,6 @@ mod tests {
             source_identity: "/different-checkout".into(),
             source_revision: "0123456789012345678901234567890123456789",
             version: "application build",
-            package_version: "1.2.3",
         };
         super::apply_sqlite(&applying_build, &conn, &observers()).unwrap();
 
@@ -5259,7 +5257,7 @@ mod tests {
         assert_eq!(applied_by.0, applying_build.provenance);
         assert_eq!(applied_by.1, applying_build.source_identity);
         assert_eq!(applied_by.2, applying_build.source_revision);
-        assert_eq!(applied_by.3, applying_build.package_version);
+        assert_eq!(applied_by.3, applying_build.version);
         // Receipts captured before prefix hashing stopped rereading the ledger.
         for (version, expected) in [
             (

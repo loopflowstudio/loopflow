@@ -12,19 +12,35 @@ from pathlib import Path
 # The installed app's identity. Source and every other build carry
 # `com.loopflow.mac.dev`, so Launch Services never mistakes one for it.
 RELEASE_BUNDLE_ID = "com.loopflow.mac"
+VERSION = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:-rc\.([1-9][0-9]{0,2}))?"
+)
 
 
 def read_release_version(repo_root: Path) -> str:
-    """Use RELEASE_TAG on CI, otherwise the Cargo workspace version."""
-    tag = os.environ.get("RELEASE_TAG")
+    """Use the release stamp or the checkout's nearest version tag."""
+    tag = os.environ.get("LOOPFLOW_RELEASE_TAG") or os.environ.get("RELEASE_TAG")
     if tag:
-        return tag.lstrip("v")
+        return tag.removeprefix("refs/tags/").removeprefix("v")
 
-    cargo_toml = repo_root / "Cargo.toml"
-    match = re.search(r'^version = "([^"]+)"', cargo_toml.read_text(), re.MULTILINE)
-    if not match:
-        raise RuntimeError(f"workspace version not found in {cargo_toml}")
-    return match.group(1)
+    result = subprocess.run(
+        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    version = result.stdout.strip().removeprefix("v")
+    return version if result.returncode == 0 and VERSION.fullmatch(version) else "0.0.0"
+
+
+def bundle_version(version: str) -> str:
+    match = VERSION.fullmatch(version)
+    if match is None or match[4] == "999":
+        raise ValueError(f"expected X.Y.Z or X.Y.Z-rc.N (1–998), got {version!r}")
+    major, minor, patch = map(int, match.groups()[:3])
+    stage = int(match[4]) if match[4] else 999
+    return str(((major * 1000 + minor) * 1000 + patch) * 1000 + stage)
 
 
 def read_source_revision(repo_root: Path) -> str:
@@ -53,7 +69,7 @@ def stamp_bundle_version(info_plist: Path, version: str, revision: str) -> None:
     """Desktop names its version and source revision in every launch and diagnostic."""
     data = plistlib.loads(info_plist.read_bytes())
     data["CFBundleShortVersionString"] = version
-    data["CFBundleVersion"] = version
+    data["CFBundleVersion"] = bundle_version(version)
     data["LoopflowSourceRevision"] = revision
     info_plist.write_bytes(plistlib.dumps(data))
 

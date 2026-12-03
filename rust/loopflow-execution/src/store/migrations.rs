@@ -52,7 +52,6 @@ pub fn build() -> MigrationBuild<'static> {
         source_identity: crate::build_identity::source_identity(),
         source_revision: crate::build_identity::source_revision(),
         version: crate::build_identity::version(),
-        package_version: env!("CARGO_PKG_VERSION"),
     }
 }
 

@@ -2931,10 +2931,10 @@ A stream whose build cannot open this Machine's store keeps the installed lf unt
         /// Follow the newest green main build (needs `gh` auth)
         #[arg(long, group = "stream")]
         dev: bool,
-        /// Follow the newest release
+        /// Follow the newest release or candidate
         #[arg(long, group = "stream")]
         preview: bool,
-        /// Follow the newest release soaked 7 days with no open regression
+        /// Follow GitHub's Latest stable release
         #[arg(long, group = "stream")]
         stable: bool,
         #[command(subcommand)]

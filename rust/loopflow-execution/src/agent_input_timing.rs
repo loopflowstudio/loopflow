@@ -25,7 +25,7 @@ pub fn record(phase: &str, subject: &str) {
         "session": subject,
         "wall": wall.as_secs_f64(),
         "pid": std::process::id(),
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::build_identity::version(),
         "load1": load_average(),
     });
     // One small append, with no arguments, prompt, environment or terminal text.

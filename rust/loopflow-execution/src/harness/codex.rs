@@ -976,7 +976,7 @@ impl Driver {
             "clientInfo": {
                 "name": "loopflow",
                 "title": "loopflow",
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": crate::build_identity::version(),
             }
         });
         let initialized = async {

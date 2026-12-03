@@ -2757,7 +2757,18 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
         let stop = first_explore_review(home, task, result);
 
         // Run a direct Graph with a breakpoint inside the Task checkout.
-        let direct = run_lf(checkout, home, &["-b", "graph", "research"], Some(&path));
+        let direct = run_lf(checkout, home, &["graph", "research"], Some(&path));
+        let review = standalone_review(&direct);
+        let run = continuation_id(&review);
+        let detail = lf_json(checkout, home, &["graph", "show", run, "--json"]);
+        assert_eq!(detail["entry"]["task_id"], task.task.id.as_str());
+        let shown = run_lf(checkout, home, &["graph", "show", run], Some(&path));
+        assert!(shown.status.success(), "{shown:?}");
+        assert_eq!(
+            continuation_id(&String::from_utf8_lossy(&shown.stdout)),
+            run
+        );
+        let direct = run_lf(checkout, home, &["graph", "continue", run], Some(&path));
         assert!(
             direct.status.success(),
             "{}",

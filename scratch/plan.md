@@ -210,40 +210,25 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 9 complete (`63e07dd24b`). Held `plan.watch` requests woke ordinary cursor exchanges across both SSH links within the eight-second fixture window. Reconnect drained offline edits and lost-reply replay kept the hub's later edit. All 21 focused Rust and 28 Swift protocol checks passed. At 10,000 change rows SQLite read the last row in about 1.5 µs. Full suites and Clippy stay with CI.
 
-### Pass 10: Have the hub own tracker exchange. Blocked on a wire choice.
+### Pass 10a complete (`694ae05ef7`). The Task's current published PR is a protocol 1 field (Q32) and travels through the existing full-plan exchange. The two-Machine CLI test saw it open, then merged after reconnecting. The PR backfill retained all three phases and skipped historical and unpublished PRs. Rust schema, DTO, replay and index checks and the Swift roadmap decoder passed. At 10,000 Tasks, the 100-Task link read took 134 µs and the prior-publication lookup took 2 µs, both using primary keys.
 
-**What the last pass found.** Pass 9 delivered held connections. Pass 10 stopped
-before code: the records-only upload strands the one tracker operation that is
-not worked out from a Work field. `enqueue_pr_link` (`sqlite/tracker_actions.rs`,
-called from `ops/task.rs` `link_pr_to_planning`) queues a Task's PR link and
-Open/Merged/Abandoned state in `tracker_actions` without changing the Task's
-fields or plan cursor. A storage probe confirmed it: after an exchange with full
-plan scope, the laptop still held the Merged action and the hub had none.
+### Pass 10b: Have the hub own tracker exchange.
 
-**The concept review at `3895339e8b` reframed the question.** Every other
-tracker action is derived from a `WorkValue` change; the PR is the exception
-only because the plan has no PR field. Recommended (review question 1 a): add
-the Task's current pull request (URL, number, Open/Merged/Abandoned) as a
-`WorkValue`; the hub queues tracker actions from the records it applies; spokes
-keep no tracker queue, drain or tracker reads when a remote hub is selected; a
-Machine that is its own hub runs the same path because it is the hub. Passed
-over: a tracker-intent cargo in the upload (two cargoes, two cutover stories,
-a provider queue in the interface a hosted hub must speak) and PR links sent by
-whichever Machine opened the PR (two writers, a Linear sign-in on rentals).
-Q32 answered **a** at ship-review: the PR is a Task `WorkValue` in protocol
-version 1. The plan's earlier sentence "deliver the existing tracker intent
-through the same frozen upload" is withdrawn.
+The concept review at `3895339e8b` found that `enqueue_pr_link` left the PR
+action on the spoke even after a full-plan exchange. The hub now has a field
+it can use to derive that action. Move tracker authority and remove the spoke's
+queue, drain and tracker reads together.
 
-**Pass 10 builds (Q32: a):**
-- The PR field through `loopflow-model/src/plan.rs`,
-  `sqlite/plan_carriers.rs`, the DTO fixtures and Swift decoders.
 - The hub derives tracker actions from applied records (ranks give order; a Task
   new to the hub with no tracker id is a create; the PR field gives the link) and
   drains under one rate budget from `ops/tracker/drain.rs`; tracker events return
   on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
-- The first exchange after naming a hub carries existing `linear_attachment_id`
-  / `linear_comment_id` once, or the hub finds the managed comment before
-  creating one, so already-linked PRs are not commented twice.
+- Derive the PR link from `TaskPullRequest` in `sqlite/tracker_actions.rs` and
+  replace the direct enqueue in `ops/task.rs`. Reuse the issue's attachment and
+  managed comment on first exchange. `linear/actions.rs` computes deterministic
+  comment IDs, but `sync_comment` confirms only the same body after a refused
+  create. Check an existing Open comment followed by a Merged write from a
+  newly selected hub.
 - Delete `CarrierScope`, `plan_carriers.scope`, the "tracker owns that record"
   refusal, the rental's Linear sign-in and `lf wave plan connect` in rental setup
   (`rental.rs:933-952`), and the docs sentences in `docs/work.md` and
@@ -253,15 +238,19 @@ through the same frozen upload" is withdrawn.
 - Same-field conflicts between a spoke edit and a Linear edit end in hub order
   (review question 2 a, taken; Q33). A Machine that is its own hub keeps today's
   lost-line answer for its own edits.
+- Demo: a spoke edit reaches Linear from mini, a Linear edit reaches the laptop,
+  and a PR opened during a mini outage arrives once. The Asana fixture uses the
+  same hub-owned path.
+
+### Pass 10c: Route tracker commands to the hub.
+
 - `lf repo tracker`, `lf repo tracker answer` and `lf task sync <id>` on the
   laptop show and act on the hub's tracker lines over the one-hop SSH path
   (review finding 2, question 3 a, taken; Q34). The hub line's first sentence
   says when the hub has no Linear or Asana sign-in for the repository, with the
   command that fixes it.
-- Demo: spoke edit reaches Linear only from mini; Linear edit reaches the laptop;
-  a PR opened during a mini outage arrives once; the Asana fixture routes the same
-  way; the laptop's name for a new Task before mini returns its LOO- number
-  (review note E).
+- Demo: show the laptop's name for a new Task before mini returns its LOO-
+  number (review note E), then read and answer a tracker line from the laptop.
 
 ### Replay verification
 

@@ -38,7 +38,7 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
 
 - **`swift/Loopflow/Services/RegistryQuery.swift`**
   - Remove 8 `ServedRead` cases (declaration, `argv`, and `tagged` arms): `graphRunGet`, `planBoard`, `prChecks`, `prReviews`, `repoCi`, `sessionCard`, `taskRuns`, `taskWait`.
-  - Remove 18 `ServedWrite` cases (declaration, `argv`, and `tagged` arms): `checkoutCommit`, `checkoutCreate`, `checkoutSync`, `graphRun`, `prAbandon`, `prArm`, `prLand`, `prOpen`, `prPublish`, `prReconcile`, `prRequestReview`, `prSubmit`, `repoRelease`, `sessionMove`, `sessionSteer`, `taskReport`, `wavePlanConnect`, `wavePlanReteam`.
+  - Remove 19 `ServedWrite` cases (declaration, `argv`, and `tagged` arms): `checkoutCommit`, `checkoutCreate`, `checkoutSync`, `graphRun`, `prAbandon`, `prArm`, `prLand`, `prOpen`, `prPublish`, `prReconcile`, `prRequestReview`, `prSubmit`, `repoRelease`, `sessionMove`, `sessionSteer`, `taskReport`, `taskSteer`, `wavePlanConnect`, `wavePlanReteam`.
   - Remove dead `ServedWrite` helpers: `prArgv` property (`L556-582`), `static func prArgv` (`L590-596`), and `static func flags` (`L585-587`, inlining `(run ? ["--run"] : [])` into `.taskUnpause` at `L466`).
   - Remove dead `RegistryQuery.runTask` (`L1112-1114`).
   - Add brief doc comments on `ServedRead` and `ServedWrite` stating Swift carries only the server operations Desktop or iOS send. Don't restate "what argv prints" as the definition of an operation in the new sentence.
@@ -52,7 +52,7 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
 - **`swift/LoopflowTests/DesktopPerformanceTests.swift`, `DesktopNativeSessionFixture.swift`**
   - Decode `lf session card --json` through a private struct holding `session: SessionRecord`.
 - **`swift/LoopflowTests/ServerProtocolTests.swift`**
-  - Remove the deleted cases from `coreLoopWritesShareTheRustWriteContract` (keep `task_run`, `task_auto_on`, `task_auto_off`, `task_steer`, `task_pause`, `task_unpause`, `task_interrupt`, `session_status`, `skill_run`, `skill_list`/`skill_entries`, and kept response assertions; remove assertions for `task_report`, `session_steer`, `wave_plan_connect`, `wave_plan_reteam`, `repo_release`, `checkout_*`, `graph_run`, `pr_*`, `repo_ci`).
+  - Remove the deleted cases from `coreLoopWritesShareTheRustWriteContract` (keep `task_run`, `task_auto_on`, `task_auto_off`, `task_pause`, `task_unpause`, `task_interrupt`, `session_status`, `skill_run`, `skill_list`/`skill_entries`, and kept response assertions; remove assertions for `task_report`, `task_steer`, `session_steer`, `wave_plan_connect`, `wave_plan_reteam`, `repo_release`, `checkout_*`, `graph_run`, `pr_*`, `repo_ci`).
   - Replace `aWaitEndsAfterTheReadingThatReachedIt` (`L457-462`) with an assertion on `ServerMessage.ended` (`ended.json`) without encoding `.taskWait`.
   - Drop the encode half of `commandTraceAndHeldTerminalShareRustFixtures`, `hookBoundarySharesTheRustServerContract`, `sessionSteersUsesTheSharedRequest`, `serverDiagnosticsSharesTheRustContract`; keep their response decodes.
   - Rename and update `everyFixtureIsMirrored` (`L535-553`) as above.
@@ -77,15 +77,9 @@ Checking all 47 `ServedRead` and 60 `ServedWrite` cases across `swift/Loopflow`,
 
 ## Passes
 
-**Pass 1 done (`e2060504d8`).** Removed 26 served + 4 `ServerOperation` cases, their helpers and seven answer types. Built and passed 95 tests across the three focused headless suites; iOS simulator suite left to CI.  the 49 merged slugs from `origin/main` in `target/loo-1227-migration-order.txt` as `LOOPFLOW_MIGRATION_ORDER` (the packaged order covered 29).
+**Pass 1 done (`e2060504d8`).** Removed 26 served + 4 `ServerOperation` cases, their helpers and seven answer types. Built and passed 95 tests across the three focused headless suites. The iOS simulator suite goes to CI. The build used `target/loo-1227-migration-order.txt` as `LOOPFLOW_MIGRATION_ORDER` with 49 merged slugs from `origin/main` (the packaged order covered 29).
 
-**Pass 2 (next): finish applying the rule to the two things the "follow each deleted case" walk could not reach.** From the concept review at `de710ce8a2` (`scratch/concept-review.html`):
-
-- **`ServedWrite.taskSteer`** has no app caller, at base or here (missed by brief, plan and first review because `ServerEvent.taskSteer` shares the name). Remove its declaration and `argv`/`tagged` arms (`swift/Loopflow/Services/RegistryQuery.swift:303,380,498`) and the `task_steer` row in `ServerProtocolTests.swift:309`; `everyFixtureSwiftSendsIsEncodedHere` then skips `task_steer.json` by rule. Desktop steers through the conversation or `TaskHTMLBridge` JSON, which needs no case. Keep `ServerEvent.taskSteer`.
-- **Twelve answer types no app reads** *(choice made for review: concept review Q1 took 1a, remove here; alternatives were a separate Task — a second PR with the same reviewer question and the README wrong in between — or softening the README sentence to keep ~330 lines)*: `ContextExplanation`, `ContextFact`, `TaskRunExplanation`, `TaskRunAction`, `SessionResumeExplanation`, `SessionResumeAction`, `SessionResumeIntent`, `TaskPlanningExplanation`, `TaskPlanningAction`, `TaskCheckoutExplanation`, `TaskCheckoutAction` (all in `swift/Loopflow/Models/ContextExplanation.swift`) and `SessionEvent` (`swift/Loopflow/Models/SessionEvent.swift`). Grep at realign: each referenced only in its own file and `LoopflowTests`. Keep `WorkLink` (used in six app files) — move it to `swift/Loopflow/Models/WorkLink.swift` and delete `ContextExplanation.swift`. Delete `SessionEvent.swift` and the six matching `DTOFixtureTests` cases; Rust keeps those fixtures tested. Keep `JSONValue`, `AgentSessionId`, `AgentProcessId` wherever they live.
-- Rerun the acceptance check; update counts (27 served + 4 operations, 19 answer types) here and in `scratch/questions.md`.
-
-What it teaches: whether the README sentence ("mirrored in Swift when Desktop or iOS requests it") is then true for answers as well as operations.
+**Pass 2 done (`c61328524d`).** Removed `ServedWrite.taskSteer`, eleven explanation types, `SessionEvent`, and their Swift fixture cases. Kept the steer event decoder and the page bridge. The `WorkLink`, agent ID, and `JSONValue` declarations moved without changing their wire behavior. The acceptance command passed all 89 tests across the three suites using the same migration order. It covered 34 Swift client fixtures and 43 server envelopes.
 
 ## Acceptance check & demo
 
@@ -98,7 +92,7 @@ scripts/test_desktop.sh --filter "ServerProtocolTests|DTOFixtureTests|RegistryQu
 Expected result:
 - `Loopflow`, `LoopflowMac`, `LoopflowMobile`, and `LoopflowTests` compile with zero errors.
 - `ServerProtocolTests/everyEncodedOperationIsTheDescribedOperation` passes for every remaining Swift operation.
-- `ServerProtocolTests/everyFixtureSwiftSendsIsEncodedHere` passes for the 35 Swift client fixtures and all 43 server envelopes.
+- `ServerProtocolTests/everyFixtureSwiftSendsIsEncodedHere` passes for the 34 Swift client fixtures and all 43 server envelopes.
 - `DTOFixtureTests` and `RegistryQueryTests` pass.
 
 ## Done when
@@ -120,6 +114,6 @@ Targets 1, 3, 4 and 5 held at the `de710ce8a2` review. The next concept review p
 
 ## Deferred findings
 
-- **Served operations are written twice (wire + argv).** No shipped app runs the argv spelling; ~330 `RegistryQuery { args, _ in … }` test stubs and `DiffScrollMeasurement` use it. Separate outcome after this lands: tests stub `serve`/`write` by operation; delete `argv`, the argv-derived cwd/input fallback and the default closures; `screenReadOperationsKeepCliAndWireNames` loses its CLI half. Keep `RegistryRunner` for execution launches and the direct `run(` calls; `DiffScrollMeasurement` names its own command. Needs a Task (concept review question 2, recommended 2a).
+- **Served operations are written twice (wire + argv).** No shipped app runs the argv spelling; ~330 `RegistryQuery { args, _ in … }` test stubs and `DiffScrollMeasurement` use it. Separate outcome after this lands: tests stub `serve`/`write` by operation; delete `argv`, the argv-derived cwd/input fallback and the default closures; `taskDetailKeepsItsCliAndWireNames` loses its CLI half. Keep `RegistryRunner` for execution launches and the direct `run(` calls; `DiffScrollMeasurement` names its own command. Needs a Task (concept review question 2, recommended 2a).
 - **Fixture test only checks the name string appears in the test file.** Pre-existing weakness; this change doesn't widen it.
 - **Not a finding for this rule:** `TaskSessionGroups` (`SessionRecord.swift:418`) is view logic built only by `DesktopHeadlessTests`, not a server answer.

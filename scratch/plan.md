@@ -45,21 +45,21 @@ Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf 
 
 ## Review targets
 
-Pass 1 met every earlier target (concept review of `1ad3ed9c04`: 100 → 66 listed skills on a copy of this Machine's homes, `31 written, 74 pruned, 4 skipped`, repeat `0 written, 0 pruned, 4 skipped`, `advance (builtin)`). Pass 2 makes these true:
-
-- **"Skipped" means a file that isn't Loopflow's sat at an export path.** A Graph that shares its menu name with a Loopflow skill (builtin `research`, `deep-clean`) yields silently: not pushed to `report.skipped`. A clean home sync prints `0 skipped`, matching `docs/config.md:408`; a third-party file at the exact export path is still kept and counted (`writable_target`).
-- **Graph menu names follow the skill rule (review question 1 → 1a, made for review).** Reserve Loopflow skill names only. With a third-party `plan` only in `~/.claude/skills`, `/plan` stays theirs in Claude Code and is Loopflow's Graph in `~/.agents/skills`. Alternative 1b leaves Codex with no `/plan`. The scoped check is necessary: repo `team/ship-ready` and home `team-ship/ready` both get suffixes in the full catalog, while `--repo` exports the repository skill as `team-ship-ready`. Reserve that scoped name too so the Graph cannot overwrite the skill.
-- Focused checks: `cargo test -p loopflow-execution --lib skills::` and `global_skill_sync_exports_loopflow_and_prunes_native_copies`; the acceptance home below repeats with `0 skipped`.
+All met at `a8f132222a` (concept review, `scratch/concept-review.html`): on a copy of this Machine's homes, 66 skills listed, `31 written, 74 pruned, 0 skipped`, repeat `0/0/0`; `research`/`deep-clean` Graphs yield to the builtins uncounted; a third-party `plan` in `~/.claude/skills` is kept (1 skipped) and the Graph stays in `~/.agents/skills`. No target remains for this Task.
 
 ## Deferred findings
 
-- `lf list skill` does not name a native file that lost to a Loopflow skill of the same name; the catalog keeps only the winner (before this branch it printed `replaces builtin`). Would take keeping shadowed sources in `SkillCatalog` and a listing line. Matters for the kept counterexample (repo `.claude/skills/qa`). Review recommends a follow-up Task (question 4a); not filed.
-- Rename `lf self sync-skills` to `lf self export-skills` (and `lf install --export-skills`, summary "exported skills (…)"): names the one-way action, stops sharing a word with Claude Desktop's `synced/`. Separate Task; touches Clap, `install/published.rs`, `rental.rs`, docs.
-- `lf skill .system/imagegen` stops resolving. Codex loads those itself; nobody is known to run them through `lf`.
-- `SkillDialect::Codex` also covers `.agents/skills`; after this the useful split is Loopflow vs not, and Claude/Codex matters only to `invocation.rs` porting. Leave it.
-- The `synced/SKILL.md` exception in `collect` has half a test; harmless, could be dropped.
-- Unchecked: which of a Graph and a native skill of the same name a bare `lf <name>` runs.
-- Record the real prune count from this Machine's next `lf install` beside the throwaway-home "5 pruned".
+Each is a separate outcome; the concept review recommends filing Tasks for 1–3. None filed.
+
+1. **Harness menus carry the builtin where a repository customized it** (review Q1, recommended 1a: file a Task). Older than this branch. This repository customizes 13 builtins (e.g. `.lf/skills/qa.md` adds a Desktop section); in a Task worktree `/qa` is the builtin export while `lf qa` runs the repository's. Sketch, not designed: the exported file points the agent at the resolved skill (`lf help <name>`) instead of carrying a copy. Counterexample: `lf` not on PATH. Would take a design, a check of each harness's home-vs-project ranking, and `every_harness_reads_a_synced_skill` extended to a customized name.
+2. **Rename `lf self sync-skills` → `lf self export-skills`** (Q2; `lf install --export-skills`, summary line). Touches Clap, `install/published.rs`, `rental.rs`, docs. Do it with item 1 if that changes what the export is.
+3. **`lf list skill` doesn't name a native file a Loopflow name hides** (Q3, recommended 3a). Before this branch it printed `replaces builtin`. Would take `SkillCatalog` keeping losing sources and one listing phrase. No checkout under `~/src` has such a collision; only the stale home `advance`.
+- `lf skill .system/imagegen` stops resolving; Codex loads those itself.
+- `SkillDialect::Codex` also covers `.agents/skills`; the split that matters is Loopflow or not. Leave it.
+- The `synced/SKILL.md` exception in `collect` has half a test; harmless.
+- `reserved` unions two name projections for a `team/ship-ready` + `team-ship/ready` case nobody has; one projection filtered by scope would also do. Not worth a pass.
+- Unchecked: whether a Graph or a native skill of the same name wins a bare `lf <name>` (a manabot worktree has `.claude/commands/optimize.md` beside the builtin `optimize` Graph).
+- Record the real prune count from this Machine's next `lf install`.
 
 ## Pass
 

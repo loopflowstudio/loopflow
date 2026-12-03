@@ -47,12 +47,12 @@ Add `pub(crate) fn remove_host_context(command: &mut Command)` (`env_remove` for
 | `os_process/detached.rs::spawn` | `remove_host_context` before `inherit(&mut command)` (an explicit override still wins). Covers `run`, `start_lf`, `transport::detach_current()`. |
 | `installation/server/detached.rs::start` | `remove_host_context` beside its existing `vars_os()` scrub. |
 | `terminal_holder/client.rs::spawn` | `remove_host_context` when starting `lf holder run`. |
-| `harness/mod.rs::configure_agent_env` | `remove_host_context(command.as_std_mut())` after `command.envs(&config.env)`, unconditionally. This tokio-command path is the headless one (claude/opencode/pi drivers, `claude --version`, Codex `app-server` and its `read_inherited_config` probe, which replays `get_envs()`). Direct interactive clients build their process in `native_session.rs:41` (`NativeClient::new`) and Codex's TUI at `codex.rs:624`, neither of which strips, so they keep host context. |
+| `harness/mod.rs::configure_agent_env` | `remove_host_context(command.as_std_mut())` when the launch's `Mode` is `Headless` (pass 3; built unconditionally in passes 1–2). Its callers: claude/opencode/pi/antigravity drivers, `claude --version`, Codex `app-server` and its `read_inherited_config` probe, which replays `get_envs()`. Direct clients (`native_session.rs` `NativeClient::new`, Codex's TUI) don't strip; with the mode check, a direct Codex chat's app-server keeps the pane too. |
 | `transport/registry.rs::held_launch` | Drop every `HOST_CONTEXT` name (replaces the hard-coded `TERM_PROGRAM`/`TERM_PROGRAM_VERSION` at `registry.rs:841`), keep `("TERM_PROGRAM", "ghostty")`. |
 
 Not strip sites (downstream of the five): `detached.rs::shell_command`'s `unset` (its shell runs through `spawn`), `installation/server.rs::refresh_after_promotion` / `readiness_command` (short `lf install server` whose lasting child goes through `detached::start`). Check during implementation whether `agent/mod.rs::run_admitted_agent`'s `launch.env` can hold inherited variables (`agent/mod.rs:692` removes `caller_session_env()` from it); add a filter there only if it can.
 
-**Choice for review (concept-review finding 4):** Codex `app-server` strips unconditionally even under `ApprovalPolicy::NativeClient`; its TUI client (`NativeClient::new`) keeps host context on direct launches.
+**Choice for review (review 3 Q1, took 1a; reverses the earlier unconditional strip):** a direct Codex chat keeps its pane in the app-server, which runs Codex's hooks and tool shells, same as Claude. Passed over 1b (as built: Codex agents never see the pane): it broke the brief's "direct interactive launches keep working as before" for one harness, and the Rex Codex hook (`rex __internal session-start --agent codex`) and the agent's `rex`/`tmux` commands lost the pane. Cost accepted: an app-server outlives its pane until the chat ends, as every direct chat does.
 
 ### Viewer placement
 
@@ -73,41 +73,44 @@ Add `"REX_"` to `launcherTerminalPrefixes` in `swift/LoopflowMac/Services/Proces
 
 Updated: `docs/sessions.md`, `docs/surfaces.md`, `docs/dev/environment.md`, `rust/loopflow-execution/src/transport/README.md`. `environment.md` owns the variable table; `surfaces.md` and the transport README now link to it instead of restating the list (realign after review 2; `surfaces.md` had omitted `TERM_PROGRAM`). `sessions.md` keeps its one-line promise and example.
 
-## Review 2 (concept-review of `debe726757`, `scratch/concept-review.html`)
+## Review 3 (concept-review of `920c31b9e4`, `scratch/concept-review.html`)
 
-Met: one `HOST_CONTEXT` list read by all six consumers; strips only at the five sites; `launch_matrix` checks every harness both ways; `held_session_placement_follows_the_new_viewer` (tmux then cmux, same provider PID).
+Met: every review-2 target. Desktop viewer → `viewed_placement()` answers Desktop and routes pages to the viewing bundle, tmux reattach routes to the browser (`held_desktop_view_routes_commands_to_its_pane_and_bundle`); Swift associates both stored shapes (`SessionsStoreTests`); placement runs on a thread started after the readiness ack and input-ready marker; `placement_attempted` and the second Session read are gone. A provider replaced under a live viewer is modelled (fixture overwrites the column), not run; only Antigravity replaces providers. Read from code; review 3 ran no tests.
 
-Not met, taken by pass 2:
+Not met, taken by pass 3:
 
-- **Desktop work Sessions lose Desktop.** `held_launch` now strips `LF_DESKTOP`, and the Desktop viewer records its bare pane marker, which `open::placement_host` cannot parse. So `lf page open` from an interactive agent viewed in Desktop goes to the browser, and `desktop_bundle()` falls back to the installed app from a Dev build's pane. Breaks the Done-when line "`viewed_placement()` resolves the current viewer". Traced from code, not run.
-  **Choice for review (Q1, took 1a):** the Desktop viewer's record names the host and its bundle, so `viewed_placement()` answers Desktop; `lf page open` and `desktop_bundle()` use that answer for an agent caller and the environment only for a direct process. Passed over 1b (leave `LF_DESKTOP` in held children): one line, but it is the held child claiming a host again and wrong once the Session is reopened elsewhere. A `desktop:{json}` placement shape already exists (`rust/loopflow/src/lf/commands/open.rs:1031`). Desktop matches Sessions to panes by the bare marker (`GhosttyTerminalView.swift:362`, `ProgramStatusObservation.associate`), so that reader must keep matching after the shape changes.
-- **The relay blocks on the store and Rex before acknowledging readiness.** `record_viewer_placement` runs inline in `transport.rs::view` before the readiness ack, `lf open --tab`'s "attached" answer and Desktop's input-ready marker: store open, Session fence lock, SQLite write lock, and `rex whoami` (2 s) in Rex. Contradicts the AGENTS.md rule that transport keeps passing bytes when lf's state is slow. Record after the ack, on a thread the relay does not join; failures stay `debug`.
-- **The held child still overwrites the viewer's record.** `attach_in` (`rust/loopflow-storage/src/sqlite/processes.rs:565`) writes the held terminal ID whenever a new agent attaches; the relay records only once (`placement_attempted`). Record on every native-ready event instead (each new agent sends one) and delete `placement_attempted`. Delete the second `terminal_session` read and "held terminal changed Sessions" check in `record_viewer_placement`: `with_session_attachment` already fences the write.
+- **Direct Codex chat loses its pane** (finding 1). `configure_agent_env` strips unconditionally and Codex's app-server, which owns the conversation, hooks and tool shells, is built through it for chats too (`harness/codex.rs:596`). `launch_matrix.rs:331` encodes the exception (`harness != Codex || remote_client`), and `docs/dev/environment.md:81` promises the pane to "Codex's direct TUI client". Contradicts Done-when "direct interactive launches keep them". Fix moves the fact to the decision: `configure_agent_env` strips only for `Mode::Headless` (Codex already derives the mode from its approval policy a few lines below the call).
+
+Answered, no change:
+
+- **Held agents can't reach their viewer's host tools** (finding 2, Q2 took 2a): a held agent reaches its viewer only through `lf open`/`lf page`. Before this branch it reached the pane it was first opened in, wrong after a reopen. Separate outcome in Deferred findings.
+- **Three parsers for `attached_terminal_id`** (finding 3): fold into the deferred server-held placement Task.
+- Exact names over prefixes and keeping the last viewed place stand (`scratch/questions.md` 1, 2).
 
 ## Passes
 
 1. **Built end to end** in `debe726757`. Reviewed in review 2.
-2. **Built end to end** in `123901663f`. Desktop bundle and pane route through the stored placement. Readiness precedes each placement write.
-3. **Review and land.**
+2. **Built end to end** in `123901663f`. Desktop bundle and pane route through the stored placement; readiness precedes each placement write. Reviewed in review 3: targets met.
+3. **Direct chats keep the pane for every harness.** `configure_agent_env` takes the launch `Mode`; matrix rule without a harness name; docs drop the Codex wording. Teaches whether any headless path reaches `configure_agent_env` with `Mode::Interactive` (it must not).
+4. **Review and land.**
 
 ## Pass 2 verification
 
-- The batch demo returned `clean` with all 17 host variables injected and an isolated Claude stand-in. The launch matrix and the detached, server, holder, and held-terminal checks passed.
-- The held-session CLI test focused the Dev pane and opened Files through its bundle socket. After tmux reattached to the same Session, the command opened the browser. The Desktop relay reported readiness while the Session fence was held.
-- The same relay restored placement on reconnect after the fixture overwrote the column with the held terminal ID. This exercises repeated native readiness and models the write made by a provider replacement.
-- Formatting, documented commands, Session capture and viewer tests passed. The focused Desktop run passed 13 tests, including pane association for both stored shapes.
+- Batch demo returned `clean` with all 17 host variables injected and an isolated Claude stand-in. Launch matrix and detached, server, holder and held-terminal checks passed.
+- Held-session CLI test focused the Dev pane and opened Files through its bundle socket; after tmux reattached, the command opened the browser. Desktop relay reported readiness while the Session fence was held.
+- Relay restored placement on reconnect after the fixture overwrote the column with the held terminal ID.
+- Formatting, documented commands, Session capture and viewer tests passed; focused Desktop run passed 13 tests, including pane association for both stored shapes.
 
 ## Review targets
 
-- An interactive agent in a held Session viewed from Desktop gets `viewed_placement() == Some((Desktop, …))`; `lf page open` routes to Desktop Files of the viewing app's bundle (a Dev build's pane reaches the Dev socket), and reopening the Session from tmux routes it to the browser. A test reads the Desktop viewer's stored placement through `viewed_placement()`/`placement_host`, not just checks it is stored.
-- Desktop still associates its pane with the Session after the placement shape change (Swift test or the existing association test updated).
-- The relay acknowledges readiness before opening the store or running `rex whoami` for placement. The Desktop fixture holds the Session fence across the input-ready marker, then observes placement after releasing the fence.
-- Placement is recorded on every native-ready event; `placement_attempted` and the redundant Session re-check in `record_viewer_placement` are gone. A provider replaced while viewed ends with the viewer's placement, not the held terminal ID.
-- Still true from review 2: one `HOST_CONTEXT` list, five strip sites, `launch_matrix` both ways, `held_session_placement_follows_the_new_viewer`.
+- In `launch_matrix`, every harness in `HarnessKind::ALL` keeps `HOST_CONTEXT` in every provider process of a direct interactive launch (Codex's app-server included) and has none on headless launches; the rule is `in_pane = mode == Mode::Interactive` with no harness named. The test fails if `configure_agent_env` strips unconditionally again.
+- Headless and detached paths are unchanged: the batch demo still prints `clean`, including `lf -b -a codex`.
+- `docs/dev/environment.md` (and any other doc naming Codex's TUI client) says direct chats keep the variables, without a Codex exception.
+- Still true from reviews 2–3: one `HOST_CONTEXT` list, five strip sites, Desktop placement routing, readiness before placement, placement on every ready event.
 
 ## Deferred findings
 
-- **Viewer placement held by the server with each viewer** (review 2 finding 4, Q2). The server already tracks each terminal's viewers and which owns it; if a viewer stated its placement at attach, the record would follow the pane in use, vanish when the viewer leaves, and absorb `SessionStart.placement`. Changes the attach request and Session read (wire shapes this Task fenced off). Its own Task after this lands; makes the pass-2 relay fixes moot.
+- **Viewer placement held by the server with each viewer** (review 2 finding 4, Q2). The server already tracks each terminal's viewers and which owns it; if a viewer stated its placement at attach, the record would follow the pane in use, vanish when the viewer leaves, and absorb `SessionStart.placement`. Changes the attach request and Session read (wire shapes this Task fenced off). Its own Task after this lands; makes the pass-2 relay fixes moot. Its brief also takes review 3 finding 3: one `Placement` type with one parser replacing `placement_host`, Swift `DesktopPlacement.paneMarker`, `desktop_context()`'s optional pair, and `focus_conversation`'s try-one-parse-then-the-other on `desktop:` (two payloads under one prefix). Not filed yet; `ship-review` files it.
 - **One shape in `attached_terminal_id`.** It holds the held terminal ID (from `attach_in`), Desktop markers and `host:{json}`. Stop `attach_in` writing the held terminal ID there (`held_terminal_id` already carries it) after checking who reads the attach-time value. Recording on every ready event (pass 2) already fixes the ordering.
 
 - **`SessionStart.placement` → `LF_TERMINAL_ID`/`LF_TERMINAL_TTY` in the held child** (concept-review finding 5): after the single viewer writer lands, this route serves only `departure_here()` (`human_session.rs:1571`) and the input-ready marker. Removing it touches the server and holder wire shapes and Swift; its own Task once this lands.
@@ -115,3 +118,5 @@ Not met, taken by pass 2:
 - **Hosts lf has no integration with** (Warp, iTerm, VS Code) still leak their variables to headless agents; nothing reported says it hurts.
 - **Stale placement after the last viewer leaves** (Q2 option 2b): forget the place on last detach. Not wanted now.
 - **Host window titles.** The pre-existing cmux/tmux title observer has its own synchronous reads in the relay. This pass moves placement lookup and recording off it.
+- **Held agent reaches its viewer's host** (review 3 finding 2, Q2 2b): lf, which knows the viewer, hands a held agent its viewer's host endpoint on request (print it, or run a host command against it). Separate outcome; not wanted for this Task.
+- **Swift bare-marker fallback** in `DesktopPlacement.paneMarker`: nothing writes bare Desktop markers once this ships; remove after one release.

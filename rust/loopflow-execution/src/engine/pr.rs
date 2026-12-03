@@ -145,8 +145,6 @@ pub fn publish(
     })
 }
 
-pub use publish as open;
-
 /// `pr.submit`: sync, clear committed scratch additions and mark the PR
 /// ready for a teammate's merge, as `lf pr submit` does.
 pub fn submit(directory: &Path, input: &LandInput, progress: &impl Progress) -> Result<Prepared> {

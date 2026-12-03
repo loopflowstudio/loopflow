@@ -1087,7 +1087,6 @@ pub(crate) fn worktree_add_inheriting(
     mode: WorktreeBranch<'_>,
     inherit: &impl Fn(&mut Command),
 ) -> Result<(), GitError> {
-    ensure_scratch_excluded(repo)?;
     let path_str = path.to_string_lossy();
     let args: Vec<&str> = match mode {
         WorktreeBranch::New { start_point } => {

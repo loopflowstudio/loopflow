@@ -93,7 +93,6 @@ fn commit_selected_with(
                 crate::git::scratch::untrack(repo, &paths, &inherit_index)?;
             }
             Selection::Stage => {
-                crate::git::ensure_scratch_excluded(repo)?;
                 let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
                 args.extend_from_slice(&paths);
                 let tracked = run(&args)?;
@@ -179,8 +178,6 @@ pub fn commit_workflow(
     if options.add {
         progress.status("Staging changes...");
         stage_all(repo, inherit_git)?;
-    } else {
-        crate::git::ensure_scratch_excluded(repo)?;
     }
 
     if !has_staged_changes(repo, inherit_git)? {

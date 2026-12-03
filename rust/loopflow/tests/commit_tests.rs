@@ -482,7 +482,7 @@ fn rejected_push_does_not_rewrite_remote_history() {
 }
 
 #[test]
-fn worktree_scratch_notes_stay_out_of_raw_git_commits() {
+fn scratch_notes_stay_out_of_raw_git_commits_after_lf_stages_work() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
     repo.create_file(".gitignore", "/generated/\n");
@@ -500,6 +500,7 @@ fn worktree_scratch_notes_stay_out_of_raw_git_commits() {
         std::fs::read_to_string(checkout.join(".gitignore")).unwrap(),
         "/generated/\n"
     );
+    loopflow_execution::git::stage_all(checkout, &|_| {}).unwrap();
     std::fs::create_dir_all(checkout.join("sub/scratch")).unwrap();
     std::fs::write(checkout.join("scratch/design.md"), "working notes\n").unwrap();
     std::fs::write(checkout.join("scratch/existing.md"), "edited\n").unwrap();

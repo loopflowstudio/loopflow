@@ -15,6 +15,7 @@ use crate::machine::ssh::sh_quote;
 pub struct Forwarded {
     env: Vec<(String, SecretString)>,
     files: Vec<(PathBuf, Vec<u8>)>,
+    task_notes: Option<Vec<crate::machine::files::MovedFile>>,
     /// `forward.env` names Claude's token but this Machine has no value for it.
     lacks_claude_token: bool,
 }
@@ -64,6 +65,7 @@ pub fn read(directory: &Path) -> Result<Forwarded> {
     Ok(Forwarded {
         env,
         files: read_files(config.files)?,
+        task_notes: None,
         lacks_claude_token,
     })
 }
@@ -85,6 +87,10 @@ fn read_files(entries: Vec<String>) -> Result<Vec<(PathBuf, Vec<u8>)>> {
 }
 
 impl Forwarded {
+    pub fn carry_task_notes(&mut self, notes: Vec<crate::machine::files::MovedFile>) {
+        self.task_notes = Some(notes);
+    }
+
     /// The environment values, which a request carries itself; the files stay
     /// for [`deliver`].
     pub fn take_secrets(&mut self) -> crate::machine::wire::Secrets {
@@ -132,6 +138,7 @@ pub fn refresh_files(directory: &Path, machine: &Machine) -> Result<usize> {
     let forwarded = Forwarded {
         env: Vec::new(),
         files: read_files(config.forward.files)?,
+        task_notes: None,
         lacks_claude_token: false,
     };
     transfer(
@@ -149,7 +156,7 @@ fn transfer(
     delivery: FileDelivery,
     notices: &mut dyn Write,
 ) -> Result<Option<String>> {
-    if forwarded.env.is_empty() && forwarded.files.is_empty() {
+    if forwarded.env.is_empty() && forwarded.files.is_empty() && forwarded.task_notes.is_none() {
         return Ok(None);
     }
     let mut script = vec!["set -e".to_owned(), "umask 077".to_owned()];
@@ -178,22 +185,34 @@ fn transfer(
         script.push(format!("receive_file {path} {} {mode}", bytes.len()));
         input.extend_from_slice(bytes);
     }
-    let env_file = (!forwarded.env.is_empty()).then(|| {
-        let block: String = forwarded
-            .env
-            .iter()
-            .map(|(name, value)| format!("export {name}={}\n", sh_quote(value.expose_secret())))
-            .collect();
-        let file = format!(".lf/forward/{}", uuid::Uuid::new_v4().simple());
+    let mut environment: String = forwarded
+        .env
+        .iter()
+        .map(|(name, value)| format!("export {name}={}\n", sh_quote(value.expose_secret())))
+        .collect();
+    let notes_file = forwarded.task_notes.as_ref().map(|_| launch_file_name());
+    if let Some(file) = &notes_file {
+        environment.push_str(&format!(
+            "export {}={}\n",
+            crate::ops::task::remote::TASK_NOTES_ENV,
+            remote_path(file)
+        ));
+    }
+    let env_file = (!environment.is_empty()).then(|| {
+        let file = launch_file_name();
         script.push(format!(
-            "[ -d \"$HOME/.lf/forward\" ] || mkdir -p \"$HOME/.lf/forward\"; \
-             dd bs=1 count={} of={} 2>/dev/null",
-            block.len(),
+            "mkdir -p \"$HOME/.lf/forward\"; dd bs=1 count={} of={} 2>/dev/null",
+            environment.len(),
             remote_path(&file)
         ));
-        input.extend_from_slice(block.as_bytes());
+        input.extend_from_slice(environment.as_bytes());
         file
     });
+    if let Some((notes, file)) = forwarded.task_notes.as_ref().zip(notes_file) {
+        // Notes are last, so a large screenshot can stream through cat.
+        script.push(format!("cat > {}", remote_path(&file)));
+        serde_json::to_writer(&mut input, notes)?;
+    }
     let mut child = Command::new("ssh")
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,
@@ -229,6 +248,10 @@ fn transfer(
         }
     }
     Ok(env_file)
+}
+
+fn launch_file_name() -> String {
+    format!(".lf/forward/{}", uuid::Uuid::new_v4().simple())
 }
 
 /// `preamble`, after reading the delivered environment and removing its file.

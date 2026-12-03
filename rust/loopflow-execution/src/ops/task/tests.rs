@@ -1364,7 +1364,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         std::fs::write(outside.path().join("private"), "outside").unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join("scratch/link")).unwrap();
         assert_eq!(
-            super::snapshot::scratch_paths(repo.path()).unwrap().0,
+            crate::git::scratch::paths(repo.path()).unwrap().0,
             ["scratch/nested/notes.md"]
         );
         assert!(super::file_snapshot(workspace.checkout, "scratch/link/private").is_err());

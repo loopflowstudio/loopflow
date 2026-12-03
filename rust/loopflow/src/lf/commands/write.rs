@@ -782,7 +782,7 @@ writes! {
     } => loopflow_execution::engine::pr::Published;
     {
         title, body, agent, ..
-    } => loopflow_execution::engine::pr::open(
+    } => loopflow_execution::engine::pr::publish(
         directory,
         title.as_deref(),
         body.as_deref(),

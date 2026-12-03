@@ -42,24 +42,6 @@ pub struct CopyCursor {
     pub started_at: i64,
 }
 
-/// One line of `lf history export`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "line", rename_all = "snake_case")]
-pub enum ExportLine {
-    /// Always first: which Machine wrote these, so a reused address cannot
-    /// file another Machine's records under this one.
-    Origin {
-        machine_id: MachineId,
-    },
-    Row(Record),
-    /// One file of a Session capture, base64.
-    Capture {
-        artifact_key: String,
-        path: String,
-        content: String,
-    },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct CopyCounts {
     pub sessions: usize,

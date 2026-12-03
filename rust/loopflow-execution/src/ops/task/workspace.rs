@@ -222,7 +222,7 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
 }
 
 fn scan_scratch_pages(root: &Path) -> std::io::Result<Vec<TaskScratchPage>> {
-    let (paths, _) = super::snapshot::scratch_paths(root)?;
+    let (paths, _) = crate::git::scratch::paths(root)?;
     Ok(paths
         .into_iter()
         .filter(|path| super::find::is_scratch_page(Path::new(path)))

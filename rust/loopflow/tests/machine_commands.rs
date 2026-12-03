@@ -4214,6 +4214,78 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     );
 }
 
+#[test]
+fn scratch_notes_move_with_a_task_in_both_directions() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    fs::create_dir_all(plan.local_path.join("scratch")).unwrap();
+    fs::write(plan.local_path.join("scratch/.gitkeep"), "").unwrap();
+    fs::write(plan.local_path.join("scratch/existing.md"), "base").unwrap();
+    git(&plan.local_path, &["add", "scratch"]);
+    git(
+        &plan.local_path,
+        &["commit", "-m", "Track repository files in scratch"],
+    );
+    git(&plan.local_path, &["push", "origin", "main"]);
+    let (task, local) = placed_task(&plan, "move-scratch");
+    fs::create_dir_all(local.join("scratch/nested")).unwrap();
+    let files: [(&str, &[u8]); 3] = [
+        ("scratch/plan.md", b"# Plan\n"),
+        ("scratch/nested/new [notes].md", b"nested\n"),
+        ("scratch/shot.png", &[0, 255, 13, 10]),
+    ];
+    for (name, bytes) in files {
+        fs::write(local.join(name), bytes).unwrap();
+    }
+    fs::write(local.join("scratch/existing.md"), "tracked edit").unwrap();
+    let move_to = |machine: &str| {
+        let result = fixture
+            .command(&["task", "move", task.as_str(), "--machine", machine])
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_success(&result);
+    };
+
+    move_to("mini");
+    let remote = plan.remote.task_checkout(&task).unwrap().unwrap().worktree;
+    for (name, bytes) in files {
+        assert_eq!(fs::read(remote.join(name)).unwrap(), bytes);
+    }
+    assert_eq!(git(&remote, &["status", "--porcelain"]), "");
+    assert_eq!(
+        git(&remote, &["check-ignore", "scratch/plan.md"]),
+        "scratch/plan.md"
+    );
+    assert_eq!(
+        git(&remote, &["ls-files", "--", "scratch"]),
+        "scratch/.gitkeep\nscratch/existing.md"
+    );
+
+    fs::write(remote.join("scratch/plan.md"), "mini's plan").unwrap();
+    fs::write(remote.join("scratch/ship-review.html"), "<p>Review</p>").unwrap();
+    fs::remove_file(remote.join("scratch/nested/new [notes].md")).unwrap();
+    let host = gethostname::gethostname().to_string_lossy().into_owned();
+    move_to(host.split('.').next().unwrap());
+
+    assert_eq!(
+        fs::read_to_string(local.join("scratch/plan.md")).unwrap(),
+        "mini's plan"
+    );
+    assert_eq!(
+        fs::read_to_string(local.join("scratch/ship-review.html")).unwrap(),
+        "<p>Review</p>"
+    );
+    assert!(!local.join("scratch/nested/new [notes].md").exists());
+    assert_eq!(
+        fs::read_to_string(local.join("scratch/existing.md")).unwrap(),
+        "tracked edit"
+    );
+    assert!(local.join("scratch/.gitkeep").is_file());
+    assert_eq!(git(&local, &["status", "--porcelain"]), "");
+}
+
 /// Back is the same act: the laptop runs `lf task move X --machine laptop`
 /// while mini owns the Task, and mini's Graph continues on the laptop.
 #[test]
@@ -7552,6 +7624,108 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
     let rentals = &ondemands[0]["rentals"];
     assert_eq!(rentals[0]["machine"], "mini", "{ondemands}");
     assert_eq!(rentals[0]["state"], "ended");
+}
+
+#[test]
+fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
+    use loopflow_execution::rental::{RentalId, RentalState};
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    fs::write(
+        plan.local_path.join(".lf/graphs/notes.yaml"),
+        "- interactive: demo\n",
+    )
+    .unwrap();
+    git(&plan.local_path, &["add", ".lf/graphs/notes.yaml"]);
+    git(&plan.local_path, &["commit", "-m", "Wait for review"]);
+    git(&plan.local_path, &["push", "origin", "main"]);
+    git(&plan.remote_path, &["pull", "--ff-only", "origin", "main"]);
+    let (task, laptop) = placed_task(&plan, "rent-scratch");
+    fs::create_dir_all(laptop.join("scratch")).unwrap();
+    fs::write(laptop.join("scratch/plan.md"), "from laptop").unwrap();
+    // Carry more than one Linux argv can hold.
+    let binary = vec![0xa5; 160 * 1024];
+    fs::write(laptop.join("scratch/shot.png"), &binary).unwrap();
+
+    let home = fixture.root.path().join("remote/store");
+    let _server = loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), &home);
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let rental = RentalId::new();
+    plan.local
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            r#"INSERT INTO rentals(id,ondemand,provider,provider_name,provider_id,by_hand,hardware,
+           usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
+         VALUES(?1,'modal','modal',?1,'sb-fixture',1,
+           '{"vcpus":2,"memory_gb":4,"disk_gb":8,"spot":false}',
+           '0.24','1.00',4000000000,'running',1,?2)"#,
+            [rental.as_str(), mini.as_str()],
+        )
+        .unwrap();
+    // Exercise the same SSH run that follows renting and handing the Task off.
+    ownership::move_claim(&plan.local, &task, &mini).unwrap();
+    plan.to_remote();
+    let launched = fixture
+        .command(&["task", "run", task.as_str(), "notes"])
+        .current_dir(&plan.local_path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_success(&launched);
+    let pod = plan.remote.task_checkout(&task).unwrap().unwrap().worktree;
+    assert_eq!(
+        fs::read_to_string(pod.join("scratch/plan.md")).unwrap(),
+        "from laptop"
+    );
+    assert_eq!(fs::read(pod.join("scratch/shot.png")).unwrap(), binary);
+
+    fs::remove_file(pod.join("scratch/shot.png")).unwrap();
+    fs::write(pod.join("scratch/plan.md"), "from rental").unwrap();
+    fs::write(pod.join("scratch/review.html"), "<p>Rental review</p>").unwrap();
+    assert_eq!(git(&pod, &["status", "--porcelain"]), "");
+
+    executable(
+        &fixture.root.path().join("bin/uv"),
+        "#!/bin/sh\ncat >/dev/null\nfor op; do :; done\n\
+         [ \"$op\" = get ] && echo '{\"id\":\"sb-fixture\",\"gone\":false,\"route\":null}' || echo null\n",
+    );
+    let end = || {
+        fixture
+            .command(&["machine", "end", "mini"])
+            .env("MODAL_TOKEN_ID", "fixture")
+            .output()
+            .unwrap()
+    };
+    let review = laptop.join("scratch/review.html");
+    std::os::unix::fs::symlink(laptop.join("outside"), &review).unwrap();
+    let refused = end();
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("checkout notes could not be copied"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        plan.local.rental(&rental).unwrap().state,
+        RentalState::Running
+    );
+
+    fs::remove_file(&review).unwrap();
+    assert_success(&end());
+    assert_eq!(
+        plan.local.rental(&rental).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(
+        fs::read_to_string(laptop.join("scratch/plan.md")).unwrap(),
+        "from rental"
+    );
+    assert_eq!(fs::read_to_string(review).unwrap(), "<p>Rental review</p>");
+    assert!(!laptop.join("scratch/shot.png").exists());
 }
 
 #[test]

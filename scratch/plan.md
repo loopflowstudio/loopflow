@@ -75,8 +75,13 @@ These follow `scratch/concept-review.html` recommendations. Q1 and Q2 are also i
 - Teaches: whether `lf --machine M task run` (non-rental) shares the rental path or needs its own carry.
 
 ### Pass 3 — Docs, removal Task, verification
-- Rewrite (not amend) `.github/CI.md` and `docs/ops.md` "Working notes and CI"; update `docs/glossary.md`, `AGENTS.md` ("`lf pr submit` and `lf land` run `lf scratch clear`, which removes added files"), builtins `pr-land`, `pr-submit`, `pr-publish`.
+- User docs already drafted in `write-docs` (keep in sync if implementation changes details): `docs/ops.md`, `.github/CI.md`, `docs/glossary.md`, `docs/agent-api.md`, `docs/config.md`, `README.md`, `docs/index.md`, `docs/getting-started.md`, `docs/orchestration.md`, `docs/dev/delivery.md`, `docs/dev/machines.md`.
+- Remaining in Pass 3: update `AGENTS.md` ("`lf pr submit` and `lf land` run `lf scratch clear`, which removes added files" and "land: clears scratch"), builtins `pr-land`, `pr-submit`, `pr-publish`, and `lf pr publish` Clap help.
 - File the removal Task. Focused suites for touched modules; `cargo fmt`.
+
+## Docs-surfaced question
+
+- **Ready PR without syncing (ties to Decision 2):** Under draft-on-publish, `lf pr publish` creates a draft PR (matching `lf pr open`, headless) and `lf pr submit` syncs and marks it ready. If someone wants a ready PR (and full CI) without syncing first, today the docs point them to `lf pr submit` or `gh pr ready`. Should `lf pr publish` stay draft-only (relying on `lf pr submit` / `gh pr ready`), or does it need a `--ready` flag (or the `checkpoint` label alternative from `scratch/questions.md` #2)?
 
 ## Review targets
 

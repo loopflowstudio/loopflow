@@ -113,8 +113,8 @@ continue remaining steps with `lf task run INF-123`.
 Pick the commitment level that matches the state of the work:
 
 ```bash
-lf pr publish    # ready PR, headless; the agent default
-lf pr submit     # synced, scratch cleared, ready for a person's merge click
+lf pr publish    # draft PR, headless (keeps an already-ready PR ready); defers full CI
+lf pr submit     # synced, marked ready for review and a person's merge click
 lf land          # request auto-merge (add --wait-and-fix to repair CI until merged)
 ```
 

@@ -135,7 +135,7 @@ Mix Skills and mechanical `cmd:` steps:
 ```yaml
 # deliver (builtin)
 - reflect                     # folds your feedback from this Task into skill edits
-- cmd: land --wait-and-fix    # syncs, clears scratch, and merges when CI passes
+- cmd: land --wait-and-fix    # syncs, marks ready, and merges when CI passes
 ```
 
 ### Loops (`loop:`)

@@ -86,8 +86,7 @@ self-contained child-specific design and transfer it with
 `--design`; its receipt retains source Task, commit and content hash. Identical
 retries do not reset the child; changed content at an occupied destination is a
 handoff conflict, with both versions retained.
-The child inherits existing scratch files. Parent updates merge normally;
-creating a child does not delete inherited files or add a cleanup commit.
+Parent working notes stay untracked under `/scratch/`, so the child starts with only tracked files and any `--design` handoff; parent updates merge normally without scratch cleanup commits.
 After the parent merges, `lf sync` merges current main using the recorded fork
 as the comparison base. Child edits and original commit identities survive squash
 landing without replay.
@@ -101,7 +100,7 @@ The child retains its Task, PR, branch and Session identity and its own design.
 ```bash
 lf commit --no-push -m "parser: accept nested groups" # local checkpoint
 lf pr open                             # prepare a draft and open its page
-lf pr publish                          # ready for review
+lf pr publish                          # draft PR (keeps a ready PR ready)
 lf pr arm                              # request auto-merge and return
 lf land                                # hand off delivery and return
 lf pr reconcile                        # check recorded landings once
@@ -122,9 +121,10 @@ still cannot form a PR. Root Tasks save the resolved base; stacked Tasks retain
 their integration fork until explicit sync so squash-parent comparison preserves
 child edits.
 
-`submit`, `arm` and `land` merge current main when needed, clear added scratch
-files once on the head they are about to push, verify once,
-and push the exact head. Branch commits and merge resolutions retain their identities.
+`submit`, `arm` and `land` merge current main when needed, untrack any committed
+`scratch/` additions on older branches (leaving them on disk), mark the PR
+ready, verify once, and push the exact head. Branch commits and merge
+resolutions retain their identities.
 GitHub applies the repository’s allowed merge method or merge queue policy. `arm` and `land` request
 GitHub auto-merge, record the landing, and return. Success means handoff;
 `lf pr reconcile` checks recorded repository landings once and repairs nothing;
@@ -133,8 +133,9 @@ same preparation but leaves the exact-head merge to a person. These delivery
 commands inspect Task delivery state when present; they do not require a running
 Task Graph or certify that a particular Graph ran.
 
-Scratch cleanup selects landing candidates for this repository's
-[hosted CI](../../.github/CI.md); PR readiness alone does not select CI.
+PR draft state selects landing candidates for this repository's
+[hosted CI](../../.github/CI.md); draft PRs defer the full matrix until marked
+ready.
 
 Final preparation keeps the existing PR title and body when its published head
 matches the local head. Explicit copy takes precedence;

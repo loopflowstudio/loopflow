@@ -133,8 +133,8 @@ lf task auto off <ID>            # wait at the next interactive step and disarm 
 
 `lf task auto on` turns auto on and runs the Task: an agent stands in at each
 remaining interactive step, then `deliver` runs `reflect` (folds your feedback
-into skill improvements) and `lf land --wait-and-fix` (syncs, clears `scratch/`
-notes, pushes once, and repairs failing CI until the PR merges). It returns once
+into skill improvements) and `lf land --wait-and-fix` (syncs, marks the PR
+ready, pushes once, and repairs failing CI until the PR merges). It returns once
 the run starts, like `lf task run` (`-b` waits until merge). The Task completes
 when its PR merges, and `lf wt prune` cleans up finished worktrees later.
 

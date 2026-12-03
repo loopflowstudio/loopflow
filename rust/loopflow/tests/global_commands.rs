@@ -77,8 +77,11 @@ fn global_skill_sync_exports_loopflow_and_prunes_native_copies() {
     };
 
     let summary = run(&["self", "sync-skills", "--yes"]);
-    let (written, skipped) = summary.split_once(" written, 5 pruned, ").unwrap();
-    assert!(written.starts_with("synced skills ("));
+    assert!(summary.starts_with("synced skills ("));
+    assert!(
+        summary.ends_with(" written, 5 pruned, 0 skipped)\n"),
+        "{summary}"
+    );
     for path in stale {
         assert!(!home.path().join(path).exists(), "{path}");
     }
@@ -96,6 +99,7 @@ fn global_skill_sync_exports_loopflow_and_prunes_native_copies() {
         let (_, body) = loopflow_definitions::text::split_frontmatter(builtin).unwrap();
         assert!(exported("advance").ends_with(body));
         assert!(exported("code").contains("loopflow-kind: graph"));
+        assert!(exported("research").contains("loopflow-kind: skill"));
     }
 
     let skills = run(&["list", "skill", "--json"]);
@@ -112,7 +116,7 @@ fn global_skill_sync_exports_loopflow_and_prunes_native_copies() {
 
     assert_eq!(
         run(&["self", "sync-skills", "--yes"]),
-        format!("synced skills (0 written, 0 pruned, {skipped}"),
+        "synced skills (0 written, 0 pruned, 0 skipped)\n",
     );
 }
 

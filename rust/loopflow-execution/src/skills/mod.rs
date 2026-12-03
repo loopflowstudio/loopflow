@@ -129,22 +129,28 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
     // Resolve and validate the entire export set before touching any directory.
     // A skill renders the same everywhere; a Graph recipe names its input files
     // under the directory it lands in, so Graphs render per directory.
-    let skills = project_names(
+    let loopflow_skills = || {
         catalog
             .entries()
+            .filter(|skill| skill.dialect == SkillDialect::Loopflow)
+    };
+    let skills = project_names(
+        loopflow_skills()
             .filter(|skill| {
-                skill.dialect == SkillDialect::Loopflow
-                    && repo_skills.as_ref().is_none_or(|root| {
-                        skill
-                            .path
-                            .as_ref()
-                            .is_some_and(|path| path.starts_with(root))
-                    })
+                repo_skills.as_ref().is_none_or(|root| {
+                    skill
+                        .path
+                        .as_ref()
+                        .is_some_and(|path| path.starts_with(root))
+                })
             })
             .map(|skill| skill.name.as_str()),
     );
-    // Skills in any scope still take priority over Graphs with the same menu name.
-    let reserved = project_names(catalog.entries().map(|skill| skill.name.as_str()));
+    // A repository-only export can flatten a name differently from the full catalog.
+    let reserved = project_names(loopflow_skills().map(|skill| skill.name.as_str()))
+        .into_keys()
+        .chain(skills.keys().cloned())
+        .collect::<BTreeSet<_>>();
     let mut skill_exports = BTreeMap::new();
     for (name, source) in &skills {
         let skill = catalog.exact(source).expect("projected source exists");
@@ -161,10 +167,7 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
         let mut exports = skill_exports.clone();
         let mut sources = skills.clone();
         for (name, graph) in project_names(graphs.iter().map(String::as_str)) {
-            if reserved.contains_key(&name) || skills.contains_key(&name) {
-                let path = root.join(&name).join(SKILL_FILE_NAME);
-                tracing::debug!(%graph, path = %path.display(), "skill owns the Graph export name");
-                report.skipped.push(path);
+            if reserved.contains(&name) {
                 continue;
             }
             let steps = match compiled_graphs.entry(graph.clone()) {
@@ -759,12 +762,15 @@ mod tests {
     }
 
     #[test]
-    fn portable_graph_export_yields_to_third_party_skills_in_any_scope() {
+    fn portable_graph_export_counts_third_party_collisions_at_each_destination() {
         let home = TempDir::new().unwrap();
         let repo = TempDir::new().unwrap();
-        let native = home.path().join(".claude/skills/team/ship/SKILL.md");
-        fs::create_dir_all(native.parent().unwrap()).unwrap();
-        fs::write(&native, "Third-party owns team-ship").unwrap();
+        let home_skill = home.path().join(".claude/skills/team/ship/SKILL.md");
+        let repo_skill = repo.path().join(".claude/skills/team-ship/SKILL.md");
+        for path in [&home_skill, &repo_skill] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "Third-party owns this file").unwrap();
+        }
         fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         fs::write(
             repo.path().join(".lf/graphs/team-ship.yaml"),
@@ -776,15 +782,17 @@ mod tests {
             ..options_for(&home)
         };
         let report = sync_skills(&options).unwrap();
-        for provider in [".claude", ".agents"] {
-            let destination = repo.path().join(provider).join("skills/team-ship/SKILL.md");
-            assert!(report.skipped.contains(&destination));
-            assert!(!destination.exists());
+        assert_eq!(report.skipped, vec![repo_skill.clone()]);
+        for path in [home_skill, repo_skill] {
+            assert_eq!(
+                fs::read_to_string(path).unwrap(),
+                "Third-party owns this file"
+            );
         }
-        assert_eq!(
-            fs::read_to_string(native).unwrap(),
-            "Third-party owns team-ship"
-        );
+        let destination = repo.path().join(".agents/skills/team-ship/SKILL.md");
+        assert!(fs::read_to_string(destination)
+            .unwrap()
+            .contains("loopflow-graph: team-ship"));
     }
 
     #[test]
@@ -1075,23 +1083,39 @@ mod tests {
     }
 
     #[test]
-    fn portable_graph_collisions_yield_to_skills_without_prefixes() {
+    fn portable_graph_collisions_yield_to_repository_skill_export_names() {
         let home = TempDir::new().unwrap();
-        fs::create_dir_all(home.path().join(".lf/skills")).unwrap();
-        fs::write(
-            home.path().join(".lf/skills/pursue.md"),
-            "Skill owns this name",
-        )
-        .unwrap();
-        let report = sync_skills(&options_for(&home)).unwrap();
+        let repo = TempDir::new().unwrap();
+        // Together these names get hash suffixes. In a repo-only export the
+        // repository skill takes the plain portable name shared by the Graph.
+        for (path, body) in [
+            (
+                home.path().join(".lf/skills/team-ship/ready.md"),
+                "Home skill",
+            ),
+            (
+                repo.path().join(".lf/skills/team/ship-ready.md"),
+                "Repository skill",
+            ),
+            (
+                repo.path().join(".lf/graphs/team-ship-ready.yaml"),
+                "- implement\n",
+            ),
+        ] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, body).unwrap();
+        }
+        let options = SkillSyncOptions {
+            repo: Some(repo.path().to_path_buf()),
+            ..options_for(&home)
+        };
+        let report = sync_skills(&options).unwrap();
+        assert!(report.skipped.is_empty());
         for provider in [".claude", ".agents"] {
-            let root = home.path().join(provider).join("skills");
-            let path = root.join("pursue/SKILL.md");
-            assert!(report.skipped.contains(&path));
-            let body = fs::read_to_string(path).unwrap();
-            assert!(body.contains("Skill owns this name"));
-            assert!(!body.contains("loopflow-kind: graph"));
-            assert!(!root.join("graph-pursue").exists());
+            let root = repo.path().join(provider).join("skills");
+            let body = fs::read_to_string(root.join("team-ship-ready/SKILL.md")).unwrap();
+            assert!(body.contains("Repository skill"));
+            assert_eq!(super::generated_skill_files(&root).unwrap().len(), 1);
         }
     }
 

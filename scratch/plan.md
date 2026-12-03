@@ -34,7 +34,7 @@ Read-only audit of this Machine's home directories shows the concrete fallout:
 - `precedence_bundles_and_generated_exports_share_one_selection` changes to assert the new order: repo `.lf` > home `.lf` > builtin > repo native > home native.
 
 `rust/loopflow-execution/src/skills/mod.rs`
-- `sync_skills` exports `catalog.entries().filter(|s| s.dialect == SkillDialect::Loopflow)` for the active scope (repo `.lf/skills` with `--repo`; home `.lf/skills` + builtins otherwise) plus Graphs. It keeps the full catalog for `extends:` chains onto native skills, Graph compilation, and Graph export-name reservation against every skill (`portable_graph_export_yields_to_third_party_skills_in_any_scope`).
+- `sync_skills` exports the Loopflow catalog entries for the active scope (repo `.lf/skills` with `--repo`; home `.lf/skills` + builtins otherwise) plus Graphs. It keeps the full catalog for `extends:` chains onto native skills and Graph compilation. A Graph yields to menu names projected from Loopflow skills in the catalog or emitted by the current scope.
 - Delete: the non-Loopflow frontmatter-forwarding branch in `render_skill` and its `declarations`; the repo path post-filter in `sync_skills`; `portable_exports_shorten_synced_names_and_preserve_resources`.
 - Pruning is unchanged: stale `loopflow: true` copies (flat `pdf-0ba5634c`, `system-openai-docs`, `workos`, `gmail-triage`, and nested `synced/<acct>/…`, `.system/…`) are no longer in `exports`, so `prune` removes them and empty parents; non-generated files are never touched.
 - Tests: `sync_skills_preserves_third_party_collisions_and_original_bundles` asserts native bundles are left in place. The prune and CLI fixtures cover `synced/<acct>/<skill>` and `.codex/skills/.system/<skill>` (not discovered, not exported, stale copies pruned) and a third-party `advance` not displacing the builtin.
@@ -48,7 +48,7 @@ Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf 
 Pass 1 met every earlier target (concept review of `1ad3ed9c04`: 100 → 66 listed skills on a copy of this Machine's homes, `31 written, 74 pruned, 4 skipped`, repeat `0 written, 0 pruned, 4 skipped`, `advance (builtin)`). Pass 2 makes these true:
 
 - **"Skipped" means a file that isn't Loopflow's sat at an export path.** A Graph that shares its menu name with a Loopflow skill (builtin `research`, `deep-clean`) yields silently: not pushed to `report.skipped`. A clean home sync prints `0 skipped`, matching `docs/config.md:408`; a third-party file at the exact export path is still kept and counted (`writable_target`).
-- **Graph menu names follow the skill rule (review question 1 → 1a, made for review).** `reserved` in `sync_skills` (`rust/loopflow-execution/src/skills/mod.rs:146`) becomes the catalog's Loopflow names only; the redundant `|| skills.contains_key` goes. With a third-party `plan` only in `~/.claude/skills`, `/plan` stays theirs in Claude Code (the file blocks that path) and is Loopflow's Graph in `~/.agents/skills`. `portable_graph_export_yields_to_third_party_skills_in_any_scope` flips to assert that (rename to match). Alternative 1b (as built: any skill anywhere removes the Graph from every menu) passed over because skills already follow "Loopflow's names win" and 1b leaves Codex with no `/plan` at all.
+- **Graph menu names follow the skill rule (review question 1 → 1a, made for review).** Reserve Loopflow skill names only. With a third-party `plan` only in `~/.claude/skills`, `/plan` stays theirs in Claude Code and is Loopflow's Graph in `~/.agents/skills`. Alternative 1b leaves Codex with no `/plan`. The scoped check is necessary: repo `team/ship-ready` and home `team-ship/ready` both get suffixes in the full catalog, while `--repo` exports the repository skill as `team-ship-ready`. Reserve that scoped name too so the Graph cannot overwrite the skill.
 - Focused checks: `cargo test -p loopflow-execution --lib skills::` and `global_skill_sync_exports_loopflow_and_prunes_native_copies`; the acceptance home below repeats with `0 skipped`.
 
 ## Deferred findings
@@ -64,6 +64,8 @@ Pass 1 met every earlier target (concept review of `1ad3ed9c04`: 100 → 66 list
 ## Pass
 
 Pass 1 (export only Loopflow's, Loopflow names win) is built in `1ad3ed9c04`, docs in `20e9c45a88`. The skills and harness checks passed (45 tests), as did the CLI acceptance, discovery and documented-command checks (18 tests). The CLI fixture used a disposable home, pruned five stale copies, kept the originals, and made no writes or prunes on repeat.
+
+Pass 2 passed 44 skills tests, the CLI acceptance test, and four documented-command tests. On a fresh copy of this Machine's skill directories, 66 skills resolved and `advance` came from the builtins. Sync wrote 31 files, pruned 74 and skipped zero, retaining the bytes of all 34 provider originals. Repeat sync reported zero across all counts. Replacing the Claude menu's `plan` export with a third-party file yielded one skip, kept that file, and left the Graph in `.agents/skills`.
 
 ## Demo and acceptance check
 

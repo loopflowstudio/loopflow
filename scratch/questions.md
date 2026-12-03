@@ -7,3 +7,4 @@
 - **Keep nested Claude skills.** Claude Code 2.1.335 advertised both flat and nested project skills in a request captured by a local stand-in. Use the planned `synced/` exclusion for a top-level namespace without its own `SKILL.md`.
 - **Keep portable names within 64 characters.** Installed Pi validates the full flattened name. A long Loopflow namespace still needs the existing shortening rule.
 - **Graph menu names yield only to Loopflow skills (concept review Q1 → 1a).** A third-party skill in one harness directory no longer removes a Loopflow Graph of that name from every other directory; it still blocks its own path. Alternative 1b is the pass-1 behavior.
+- **Reserve the names emitted by `--repo` too.** A repository skill can take the plain flattened name when the full catalog would suffix it because of a home skill. Preserve the scoped skill's menu entry in that case.

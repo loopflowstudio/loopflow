@@ -443,9 +443,10 @@ prompt or run `/trust`; `pi -p` needs `--approve`.
 Generated files carry `loopflow: true` in their frontmatter. Sync replaces and
 prunes only those (`--no-prune` keeps stale ones), including copies earlier
 versions wrote of third-party or provider-managed skills. Original third-party
-files and any skill you or another tool placed under the same name are left
-untouched; collisions with a Loopflow export name are counted as skipped. Graph
-exports carry `disable-model-invocation: true`, so a harness that honors the
+files stay in place. When a Loopflow skill and Graph share a menu name, the
+skill takes priority. Sync counts an export as skipped when its destination
+cannot be written safely, such as when a third-party file occupies that path.
+Graph exports carry `disable-model-invocation: true`, so a harness that honors the
 key (Claude Code, Pi) runs a Graph only when you name it.
 
 ## Concurrent build jobs

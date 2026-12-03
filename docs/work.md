@@ -496,6 +496,12 @@ Hub mini, failing since Nov 18 14:02, 2 unsent.
 
 They drain automatically from the Machine server once the hub answers again.
 
+A Task rental exchanges the repository plan with the Machine that rented it.
+You can file a follow-up in another Wave or a Task without a Wave on the
+rental. The renting Machine keeps exchanging while your laptop is offline.
+Before giving the rental back, it copies Session history and drains unsent
+plan records.
+
 - **Unbound repository on the hub:** if the hub has no checkout bound to this
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf config repo --bind <id>` command to run in the hub's clone, and only that

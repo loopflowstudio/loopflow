@@ -2,8 +2,7 @@
 //! [`settle`] closes AgentProcesses whose lf died, releases AgentProcess
 //! ancestry that was never recorded, carries a Task's run again
 //! when its `lf task run` died, starts a run that ended waiting on
-//! a usage limit, and gives back rented Machines whose work drained or whose
-//! soft deadline came.
+//! a usage limit.
 //! [`due_task_conversations`] names the Task conversations to start, and
 //! [`launch_failure`] what would stop one.
 
@@ -33,9 +32,6 @@ pub fn settle() -> Option<i64> {
         .flatten();
     if let Err(error) = crate::ops::task::limit_recovery::restart_waiting_runs() {
         tracing::warn!("limit recovery: {error}");
-    }
-    if let Err(error) = crate::rental::recovery::check() {
-        tracing::warn!("Rentals: {error:#}");
     }
     runs_due
 }

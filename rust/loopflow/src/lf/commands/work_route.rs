@@ -325,7 +325,10 @@ pub fn dispatch(cli: &Cli, args: &[String]) -> Result<bool> {
     );
     if task_run {
         // The laptop waited for the run; a rented machine whose work drained goes back now.
-        loopflow_execution::rental::recovery::settle(&forward.machine);
+        loopflow_execution::rental::recovery::settle(
+            &forward.machine,
+            crate::server::plan_sync::drain_rental,
+        );
     }
     result?;
     Ok(true)

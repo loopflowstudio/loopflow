@@ -5289,6 +5289,41 @@
       ],
       "type": "string"
     },
+    "PlanApplyRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/$defs/PlanRecord"
+          },
+          "type": "array"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "sender_machine": {
+          "type": "string"
+        },
+        "sender_seq": {
+          "description": "The sender's sequence for this page. A retry keeps the same sequence and records.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "repository",
+        "sender_machine",
+        "sender_seq",
+        "records"
+      ],
+      "type": "object"
+    },
     "PlanApplyResponse": {
       "additionalProperties": false,
       "properties": {
@@ -5437,6 +5472,177 @@
         "memory"
       ],
       "type": "string"
+    },
+    "PlanReplicaAction": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "cursor",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "import",
+              "type": "string"
+            },
+            "page": {
+              "$ref": "#/$defs/PlanChangesResponse"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "page"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "stage",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "acknowledge",
+              "type": "string"
+            },
+            "receipt": {
+              "$ref": "#/$defs/PlanApplyResponse"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "sequence": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "sequence",
+            "receipt"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlanReplicaAnswer": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bootstrapped": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "cursor",
+              "type": "string"
+            },
+            "since": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "since",
+            "bootstrapped"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "imported",
+              "type": "string"
+            },
+            "not_taken": {
+              "items": {
+                "$ref": "#/$defs/NotTakenRecord"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "not_taken"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "staged",
+              "type": "string"
+            },
+            "upload": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlanApplyRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "upload"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "acknowledged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PlanningState": {
       "description": "Availability of retained planning facts, independent of execution permission.",
@@ -10671,6 +10877,37 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/PlanChangesResponse"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exchange with a rental over the SSH connection opened by the hub.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/PlanReplicaAction"
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "plan.replica",
+              "type": "string"
+            },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "hub",
+            "action"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanReplicaAnswer"
           }
         },
         {

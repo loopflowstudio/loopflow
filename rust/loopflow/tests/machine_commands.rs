@@ -1826,20 +1826,44 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
     use loopflow_execution::store::open_sqlite;
     use loopflow_test_support::MachineServer;
+    use std::time::{Duration, Instant};
 
     let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let parent = plan.task();
     let root = fixture.root.path();
     let mini = root.join("remote");
     let mini_home = mini.join("store");
     let mini_bin = mini.join("bin");
     let rental = root.join("rental");
     let provider_request = mini.join("created");
+    let deleted = mini.join("deleted");
+    let pause_plan = mini.join("pause-plan");
     let route = "ssh://fixture-lease-token@rental.invalid";
     let lf = env!("CARGO_BIN_EXE_lf");
     support::seed_store(&rental);
     let rental_store = open_sqlite(&rental.join("loopflow.db")).unwrap();
     let rented_id = rental_store.saved_local_machine().unwrap().id;
     let _rental_server = MachineServer::start(lf, &rental);
+    fs::create_dir_all(rental.join(".local/bin")).unwrap();
+    std::os::unix::fs::symlink(lf, rental.join(".local/bin/lf")).unwrap();
+    let checkout = rental.join("checkout");
+    git(
+        root,
+        &[
+            "clone",
+            "-q",
+            plan.remote_path.to_str().unwrap(),
+            checkout.to_str().unwrap(),
+        ],
+    );
+    let checkout = checkout.canonicalize().unwrap();
+    loopflow_execution::repository::location::bind_repository(
+        &rental_store,
+        checkout.to_str().unwrap(),
+        &plan.repository,
+    )
+    .unwrap();
 
     // The laptop has no provider key and its SSH only reaches mini. The
     // provider and the rental bootstrap answer only mini.
@@ -1872,10 +1896,12 @@ case "$op" in
     printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":"{route}"}}'
     ;;
   get) cat >/dev/null; printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":null}}' ;;
+  delete) cat >/dev/null; touch '{deleted}'; printf '%s\n' 'null' ;;
   *) exit 92 ;;
 esac
 "#,
-            created = provider_request.display()
+            created = provider_request.display(),
+            deleted = deleted.display(),
         ),
     );
     executable(&mini_bin.join("ssh-keygen"), "#!/bin/sh\nexit 0\n");
@@ -1886,21 +1912,32 @@ esac
 while [ "$1" != "--" ]; do [ "$#" -gt 0 ] || exit 93; shift; done
 shift
 [ "$1" = '{route}' ] || exit 255
-export HOME='{home}' LF_HOME='{home}' LF_BIN='{lf}'
+[ ! -e '{deleted}' ] || exit 255
+export HOME='{home}' LF_HOME='{home}' LF_BIN='{lf}' PATH='/usr/bin:/bin'
 case "$2" in
   "uname -m") echo x86_64 ;;
   *'candidate=$(mktemp'*) cat >/dev/null ;;
   *'lf install server --profile-stdin'*) cat >/dev/null; exec '{lf}' server status ;;
   *'lf --version && lf machine id'*) '{lf}' --version && exec '{lf}' machine id ;;
-  *'lf server connect'*) exec '{lf}' server connect ;;
+  *"'server' 'connect'"*)
+    [ ! -e '{pause_plan}' ] || [ "$RENTAL_FIXTURE_FINAL_DRAIN" = 1 ] || exit 255
+    exec '{lf}' server connect ;;
+  *"'session' 'history' 'export'"*)
+    case "$2" in
+      *"'--after'"*) [ ! -e '{pause_plan}' ] || exit 255 ;;
+    esac
+    exec /bin/sh -c "$2" ;;
+  *'pgrep -u'*) printf '0\n0\n' ;;
   *) exit 94 ;;
 esac
 "#,
-            home = rental.display()
+            home = rental.display(),
+            deleted = deleted.display(),
+            pause_plan = pause_plan.display(),
         ),
     );
     let _hub = MachineServer::start_with_path(mini_lf.to_str().unwrap(), &mini_home, &hub_path);
-    let _laptop = MachineServer::start_with_path(
+    let laptop = MachineServer::start_with_path(
         lf,
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
@@ -1986,7 +2023,101 @@ esac
         .unwrap();
     assert_eq!(registered.route, route);
     let recorded = hub.rental_for_machine(&rented_id).unwrap().unwrap();
-    assert_eq!(serde_json::to_value(recorded).unwrap(), receipt);
+    assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
+
+    // Task placement associates a prepared checkout with this rental. The
+    // hub does the first exchange and wakes on its own clock thereafter.
+    hub.track_rental_repository(&recorded.id, &plan.repository)
+        .unwrap();
+    let wait_for = |description: &str, done: &dyn Fn() -> bool| {
+        let until = Instant::now() + Duration::from_secs(42);
+        while !done() {
+            assert!(Instant::now() < until, "waiting for {description}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    wait_for("the placed Wave's plan on the rental", &|| {
+        rental_store.task(&parent).unwrap().is_some()
+    });
+    let other_project = loopflow_execution::test_support::seed_wave_project(
+        &rental_store,
+        checkout.to_str().unwrap(),
+        "elsewhere",
+    )
+    .unwrap();
+    let create = |title: &str, project_id, parent_task_id| {
+        rental_store
+            .create_task(&loopflow_execution::work::task::NewTask {
+                id: loopflow_model::durable::TaskId::new(),
+                repository_id: plan.repository.clone(),
+                project_id,
+                parent_task_id,
+                title: title.into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap()
+            .id
+    };
+    let placed_project = rental_store.task(&parent).unwrap().unwrap().project_id;
+    let in_wave = create("Filed in the placed Wave", placed_project, None);
+    let standalone = create("A Task without a Wave", None, None);
+    let follow_up = create(
+        "A cross-Wave follow-up",
+        Some(other_project.id),
+        Some(parent.clone()),
+    );
+    wait_for("both rental Tasks on the laptop", &|| {
+        local.task(&in_wave).unwrap().is_some()
+            && local.task(&standalone).unwrap().is_some()
+            && local.task(&follow_up).unwrap().is_some()
+    });
+    assert!(local.task(&standalone).unwrap().unwrap().wave_id.is_none());
+    assert_eq!(
+        local.task(&follow_up).unwrap().unwrap().parent_task_id,
+        Some(parent)
+    );
+
+    drop(laptop);
+    let asleep = create("Filed while the laptop sleeps", None, None);
+    wait_for("rental edits on mini with the laptop stopped", &|| {
+        hub.task(&asleep).unwrap().is_some()
+    });
+    wait_for("the first history collection", &|| {
+        hub.copied_cursor(&rented_id).unwrap().is_some()
+    });
+    let last = {
+        let _exchange = loopflow_storage::lock_file::lock_exclusive_verified(
+            &mini_home
+                .join("locks")
+                .join(format!("plan-{rented_id}.lock")),
+        )
+        .unwrap();
+        fs::write(&pause_plan, "").unwrap();
+        create("The final plan write", None, None)
+    };
+    let session = rental_store.test_session_at(
+        "a0d93707671d43578834c7de865740e1",
+        "d87ae78c4df8443d9157188b5f05c441",
+        chrono::Utc::now().timestamp(),
+    );
+    assert!(hub.task(&last).unwrap().is_none());
+    let end = Command::new(&mini_lf)
+        .env_clear()
+        .env("PATH", &hub_path)
+        .env("HOME", &mini_home)
+        .env("LF_HOME", &mini_home)
+        .env("RENTAL_FIXTURE_FINAL_DRAIN", "1")
+        .args(["machine", "end", "code-1"])
+        .output()
+        .unwrap();
+    assert_success(&end);
+    assert!(deleted.exists());
+    assert!(hub.task(&last).unwrap().is_some());
+    assert!(!hub
+        .copied_session_origins(session.id.as_str())
+        .unwrap()
+        .is_empty());
 }
 
 /// The only copy of the new comment is on the hub. The owner has no Git
@@ -8169,7 +8300,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
             "final":true,"usage":{"input_tokens":31,"output_tokens":7,"cost_usd":0.25}
         })
     ));
-    recovery::check().unwrap();
+    recovery::check(|_, _| Ok(())).unwrap();
     assert_eq!(local.copied_cursor(&origin).unwrap(), Some(first));
     // The first turn's late usage did not arrive; the input's turns did.
     assert_eq!(
@@ -8182,7 +8313,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         Some(24)
     );
     executable(&ssh, &relay);
-    recovery::check().unwrap();
+    recovery::check(|_, _| Ok(())).unwrap();
     let latest = local.copied_cursor(&origin).unwrap().unwrap();
     assert!(latest.history > first.history);
 
@@ -8344,7 +8475,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
 
     // Restore the route to exercise ordinary give-back on the same records.
     fs::rename(lost, &remote).unwrap();
-    recovery::check().unwrap();
+    recovery::check(|_, _| Ok(())).unwrap();
     // The provider still runs it until the give-back deletes it.
     executable(
         &root.join("bin/uv"),

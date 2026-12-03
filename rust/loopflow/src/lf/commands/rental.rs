@@ -793,7 +793,13 @@ pub fn place(
     }
     let (rental, machine) = rent(sqlite, name, None, None, false)?;
     let label = machine.name();
-    if let Err(error) = prepare(&machine, &logins, repo, &task, sqlite, batch) {
+    let prepared = (|| {
+        prepare(&machine, &logins, repo, &task.repository_id, batch)?;
+        sqlite.track_rental_repository(&rental.id, &task.repository_id)?;
+        crate::server::plan_sync::drain_rental(sqlite, &machine)?;
+        connect_rental_tracker(&machine, repo, &task, sqlite)
+    })();
+    if let Err(error) = prepared {
         // Nothing ran on it yet, so nothing is lost by giving it back now.
         let cleanup = Sandboxes::from_env(rental.provider)
             .and_then(|api| delete_sandbox(sqlite, &api, &rental));
@@ -806,10 +812,20 @@ pub fn place(
         // A failure reading the receipt can follow a committed handoff.
         if !sqlite.machine_ever_held(&machine.id)? {
             let api = Sandboxes::from_env(rental.provider)?;
-            give_back(sqlite, &api, &rental, &machine, true, false)?;
+            give_back(
+                sqlite,
+                &api,
+                &rental,
+                &machine,
+                true,
+                false,
+                crate::server::plan_sync::drain_rental,
+            )?;
         }
         return Err(error);
     }
+    crate::server::plan_sync::drain_rental(sqlite, &machine)
+        .context("deliver the Task's placement to the rental")?;
     Ok(false)
 }
 
@@ -938,17 +954,16 @@ fn sign_ins(logins: &[LoginProvider]) -> anyhow::Result<Vec<LoginProvider>> {
     ))
 }
 
-/// Sign in to the selected providers and the services checkout and planning
-/// need, then prepare the Task's repository and Wave on the rental.
+/// Sign in to the selected providers and bind the rental's checkout before
+/// its first read of the repository's plan.
 fn prepare(
     machine: &Machine,
     logins: &[LoginProvider],
     repo: &Path,
-    task: &loopflow_storage::work::task::Task,
-    sqlite: &SqliteStore,
+    repository: &RepositoryId,
     batch: bool,
 ) -> anyhow::Result<()> {
-    let (origin, mut script) = checkout_script(repo, &task.repository_id)?;
+    let (origin, script) = checkout_script(repo, repository)?;
     let planning = loopflow_execution::config::load_config(Some(repo))?
         .unwrap_or_default()
         .planning_transport();
@@ -963,18 +978,6 @@ fn prepare(
     for provider in sign_in_order(logins.iter().copied().chain(required.into_iter().flatten())) {
         loopflow_execution::runtime::block_on(login::login(machine, provider, None, false, batch))?;
     }
-    if let Some(wave_id) = task.wave_id.as_ref().filter(|_| linear) {
-        let wave = sqlite.get_wave(wave_id)?;
-        let project = sqlite.project_of_wave(wave_id)?.and_then(|p| p.tracker_id);
-        if let (Some(wave), Some(project)) = (wave, project) {
-            let quote = loopflow_execution::machine::ssh::sh_quote;
-            let wave = quote(wave.slug());
-            let project = quote(project.as_str());
-            script.push_str(&format!(
-                " && lf wave plan connect {wave} {project} --json >/dev/null"
-            ));
-        }
-    }
     let status = Command::new("ssh")
         .args(loopflow_execution::machine_route::bounded_ssh_args(
             &machine.route,
@@ -987,6 +990,45 @@ fn prepare(
     if !status.success() {
         return Err(anyhow!("could not prepare {origin} on {}", machine.name()));
     }
+    Ok(())
+}
+
+fn connect_rental_tracker(
+    machine: &Machine,
+    repo: &Path,
+    task: &loopflow_storage::work::task::Task,
+    sqlite: &SqliteStore,
+) -> anyhow::Result<()> {
+    let linear = matches!(
+        loopflow_execution::config::load_planning_transport(repo)?,
+        Some(loopflow_execution::config::TrackerConfig::Linear { .. })
+    );
+    let Some(wave_id) = task.wave_id.as_ref().filter(|_| linear) else {
+        return Ok(());
+    };
+    let Some(wave) = sqlite.get_wave(wave_id)? else {
+        return Ok(());
+    };
+    let Some(project) = sqlite
+        .project_of_wave(wave_id)?
+        .and_then(|project| project.tracker_id)
+    else {
+        return Ok(());
+    };
+    loopflow_execution::runtime::block_on(loopflow_execution::machine::ssh::request(
+        machine,
+        &[
+            "--repo-id".into(),
+            task.repository_id.to_string(),
+            "wave".into(),
+            "plan".into(),
+            "connect".into(),
+            wave.slug().into(),
+            project.as_str().to_owned(),
+            "--json".into(),
+        ],
+        None,
+    ))?;
     Ok(())
 }
 
@@ -1058,7 +1100,14 @@ pub fn end(label: &str, force: bool) -> anyhow::Result<()> {
         return Ok(());
     }
     let api = Sandboxes::from_env(rental.provider)?;
-    end_rental(sqlite, &api, &rental, &machine, force)
+    end_rental(
+        sqlite,
+        &api,
+        &rental,
+        &machine,
+        force,
+        crate::server::plan_sync::drain_rental,
+    )
 }
 
 #[cfg(test)]

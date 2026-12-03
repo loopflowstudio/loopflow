@@ -853,6 +853,7 @@ impl Start {
                 Operation::Server(
                     ServerOperation::PlanApply(_)
                         | ServerOperation::PlanChanges(_)
+                        | ServerOperation::PlanReplica { .. }
                         | ServerOperation::RepoCheckout { .. }
                         | ServerOperation::RentalRent { .. }
                 ),
@@ -2444,6 +2445,27 @@ async fn served(
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(super::plan_sync::changes_here(
                     store, &request,
+                )?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::PlanReplica {
+            protocol_version,
+            hub,
+            action,
+        }) => {
+            if local_authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Exchange with the replica over SSH",
+                ));
+            }
+            with_machine_store(reservation, move |store| {
+                Ok(serde_json::to_value(super::plan_sync::replica_here(
+                    store,
+                    protocol_version,
+                    &hub,
+                    action,
                 )?)?)
             })
             .await

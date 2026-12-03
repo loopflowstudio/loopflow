@@ -102,6 +102,13 @@ CREATE TABLE plan_received (
     PRIMARY KEY(repository_id,sender_machine)
 ) WITHOUT ROWID;
 
+-- The hub remembers which repository plans to exchange before a rental ends.
+CREATE TABLE rental_repositories (
+    rental_id TEXT NOT NULL REFERENCES rentals(id),
+    repository_id TEXT NOT NULL,
+    PRIMARY KEY(rental_id,repository_id)
+) WITHOUT ROWID;
+
 -- leaving: plan_refs LOO-1187
 -- leaving: plan_stamps LOO-1187
 -- The carrier='git' rows leave with plan_refs at contract.

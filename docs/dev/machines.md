@@ -519,7 +519,10 @@ the rental as `requested` with its sandbox name `lf-<id>` before the create,
 creates once, waits for SSH, installs `lf`, adds the Machine, forwards GitHub
 and, when the repository plans in Linear, installs a freshly refreshed Linear
 access token, clones and binds the
-repository, then hands off. A sandbox that never answers SSH is deleted at once.
+repository, and exchanges its plan before handing off. The renting Machine
+opens the connection and exchanges changes with the rental while the laptop
+is offline. The repository binding includes Tasks beyond the placed Task's
+Wave. A sandbox that never answers SSH is deleted at once.
 An unanswered create is `unconfirmed` until its name finds it (then deleted,
 since it has no route) or the create's window passes (`lost`); it is never
 resent. The caller asks the sandbox for its architecture. For a release, it
@@ -559,7 +562,7 @@ the pod-scoped key RunPod injects, after reading the price charged so the
 budget can shorten the deadline. On AWS it powers the instance off, which
 terminates it. A guardian only ever shortens the deadline. A machine found
 ended is still deleted, freeing what it leaves (a pod's disk).
-The laptop gives back
+The renting Machine gives back
 when a Task rental has drained and its last Task finished 15 minutes ago, at
 the soft deadline (15 minutes before the hard one), or on `lf machine end`; any
 of them refuses while the sandbox holds uncommitted or unpushed work. Owned
@@ -576,8 +579,9 @@ Copied Session events, history observations, provider text and recorded turns
 live in `machine_records`, keyed by origin Machine and source identity. Capture
 files live under `~/.lf/machines/<origin>/runs`. A successful SSH export and
 import advances the checkpoint. An interrupted exchange leaves the previous
-checkpoint available after restart. Giving back a Machine requires a
-successful copy unless forced.
+checkpoint available after restart. Before giving a Machine back, the renting
+Machine copies its Session history and drains the rental's unsent plan records.
+`lf machine end --force` can discard work that could not be copied.
 
 `lf session list` and `lf task status` identify copies by origin. Read a
 Session with `lf session history show <session> --json`, its saved text with

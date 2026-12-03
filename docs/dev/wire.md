@@ -32,6 +32,12 @@ and uses a null `sender` in the server envelope.
 | `plan.apply` | Repository ID, `sender_machine`, `sender_seq`, and a page of records | Records the hub could not take, each with a kind, ID, and reason |
 | `plan.changes` | Repository ID and the last applied hub sequence, or null | A page of whole records, the last sequence covered, and whether another page follows |
 
+The hub opens the SSH connection to a rental. On that connection,
+`plan.replica` reads the rental's cursor, delivers a `plan.changes` page,
+reads a staged `plan.apply` page, or acknowledges its receipt. The hub uses
+the same transaction and sender sequence for uploads from rentals and other
+spokes. The rental keeps its pending fields and staged page through reconnects.
+
 If the hub has no checkout registered for the repository, it answers
 `not_found` with the repository ID in `data.repository`. The spoke can then
 ask the Machine server to prepare a checkout over SSH using `repo.checkout`

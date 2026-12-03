@@ -69,10 +69,10 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, scope, bootstrapped. Rows with `carrier='git'` leave with `plan_refs` (LOO-1187, work_plan_carrier).
+- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, scope, bootstrapped
 - `plan_changes`: seq, repo, owner_table, owner_id
-- `plan_outgoing`: repository_id, hub_id, seq, page. The spoke retains its sequence and at most one page waiting for an answer.
-- `plan_received`: repository_id, sender_machine, seq, not_taken. The hub retains its latest receipt for each repository and sender.
+- `plan_outgoing`: repository_id, hub_id, seq, page
+- `plan_received`: repository_id, sender_machine, seq, not_taken
 - `plan_refs` — **leaving → LOO-1187, work_plan_carrier**: repo, machine_id, tip
 - `plan_stamps` — **leaving → LOO-1187, work_plan_carrier**: owner_id, field, at, machine_id
 - `plan_unsent`: repo, owner_table, owner_id, field
@@ -114,6 +114,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 - `machine_records`: origin_machine_id, kind, key, row, observed_at
 - `pool_machines`: machine_id, pool, cost_usd, expires_at
+- `rental_repositories`: rental_id, repository_id
 - `rentals`: id, ondemand, provider, provider_name, provider_id, machine_id, by_hand, hardware, usd_per_hour, cap_usd, deadline, state, created_at, ended_at, cost_usd
 - `session_export_changes`: position, session_id
 

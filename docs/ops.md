@@ -267,7 +267,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf ondemand list` and `lf machine end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
-- A rental claims the Task once its repository is ready. If the launch connection
+- A rental receives the repository plan before it runs the Task. It can file
+  follow-ups in other Waves and Tasks with no Wave. If the launch connection
   drops, repeat the placement command. It checks the recorded Machine and reports
   a Graph that already started. Plain `lf task run` advances that Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
@@ -290,8 +291,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Read the last collected transcript with `lf session history show <id> --transcript`
   and its token and cost totals with `lf session usage --session <id>`.
 - Task rentals return 15 minutes after their last Task finishes. Give-back
-  makes a final copy. Unpushed work blocks return unless you pass `--force`,
-  including when SSH cannot reach a sandbox that is still running.
+  copies Session history and drains unsent plan records. Unpushed work or a
+  failed copy blocks return unless you pass `--force`.
 - If the provider already ended the sandbox, `lf machine end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine list` and `lf machine status`; `lf machine status modal-1`

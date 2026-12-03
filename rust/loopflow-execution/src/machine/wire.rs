@@ -7,7 +7,7 @@ use super::schema::Untyped;
 use crate::engine::{Error, ErrorCode};
 use crate::read_stream::SubscriptionFrame;
 use loopflow_model::plan::{
-    PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
+    NotTakenRecord, PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
 };
 pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
@@ -355,6 +355,14 @@ pub enum ServerOperation {
     #[serde(rename = "plan.changes")]
     #[schemars(extend("x-result" = generator.subschema_for::<PlanChangesResponse>()))]
     PlanChanges(PlanChangesRequest),
+    /// Exchange with a rental over the SSH connection opened by the hub.
+    #[serde(rename = "plan.replica")]
+    #[schemars(extend("x-result" = generator.subschema_for::<PlanReplicaAnswer>()))]
+    PlanReplica {
+        protocol_version: u32,
+        hub: loopflow_model::durable::MachineId,
+        action: PlanReplicaAction,
+    },
     /// Prepare the receiving Machine's checkout for this repository. Same-user
     /// Machine connections over the local socket only. Answers {}.
     #[serde(rename = "repo.checkout")]
@@ -381,6 +389,44 @@ pub enum ServerOperation {
     #[serde(rename = "server.diagnostics")]
     #[schemars(extend("x-result" = generator.subschema_for::<ServerDiagnostics>()))]
     ServerDiagnostics,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlanReplicaAction {
+    Cursor {
+        repository: loopflow_model::durable::RepositoryId,
+    },
+    Import {
+        repository: loopflow_model::durable::RepositoryId,
+        page: PlanChangesResponse,
+    },
+    Stage {
+        repository: loopflow_model::durable::RepositoryId,
+    },
+    Acknowledge {
+        repository: loopflow_model::durable::RepositoryId,
+        sequence: i64,
+        receipt: PlanApplyResponse,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlanReplicaAnswer {
+    Cursor {
+        #[serde(deserialize_with = "Option::deserialize")]
+        since: Option<i64>,
+        bootstrapped: bool,
+    },
+    Imported {
+        not_taken: Vec<NotTakenRecord>,
+    },
+    Staged {
+        #[serde(deserialize_with = "Option::deserialize")]
+        upload: Option<PlanApplyRequest>,
+    },
+    Acknowledged,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

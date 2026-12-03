@@ -1,6 +1,6 @@
 # Open questions / assumptions (LOO-1230)
 
-1. **`TERM_PROGRAM` / `TERM_PROGRAM_VERSION` placement:** Put directly in `terminal_host::HOST_CONTEXT` (with `held_launch` stripping `is_host_context` before setting `TERM_PROGRAM=ghostty`) rather than a separate companion list, because every consumer — `link_receiver`, `detached`, `server`, `configure_agent_env`, and `held_launch` — wants them removed.
-2. **Prefix matching alongside `HOST_CONTEXT`:** Added `HOST_PREFIXES = ["REX_", "CMUX_", "HERDR_", "TMUX"]` for runtime stripping (`remove_host_context`, `is_host_context`) in addition to the explicit `HOST_CONTEXT` list (which also includes `REX_CLIENT`, `CMUX_SURFACE_ID`, `LF_DESKTOP`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`). `LF_DESKTOP` stays exact-matched so `LF_DESKTOP_PERF_*` / `LF_DESKTOP_TASK_*` vars are unaffected.
-3. **`codex app-server` under `ApprovalPolicy::NativeClient`:** Stripping host context unconditionally in `configure_agent_env` also strips it from `codex app-server` (which has no terminal and outlives viewers), while the interactive `codex --remote ... resume` TUI client (`NativeClient::new`) keeps its real host context on direct launches.
-4. **Desktop GUI sibling fix:** Including `"REX_"` in `swift/LoopflowMac/Services/ProcessEnvironment.swift::launcherTerminalPrefixes` alongside `CMUX_` / `HERDR_` / `WARP_`.
+1. **Exact names vs prefixes** (concept-review Q1). Headless run took 1a: strip only the named `HOST_CONTEXT` variables. Prefix matching would also strip `TMUX_TMPDIR` and person-set `REX_`/`CMUX_`/`HERDR_` vars. Revisit if Rex adds a variable that leaks.
+2. **Placement after last viewer leaves** (concept-review Q2). Took 2a: keep the last viewed place, as today.
+3. **Codex `app-server`** strips host context unconditionally, including under `ApprovalPolicy::NativeClient`; its TUI client keeps it on direct launches.
+4. **Desktop sibling fix**: add `"REX_"` to `ProcessEnvironment.swift::launcherTerminalPrefixes`; keep Swift's wider list separate.

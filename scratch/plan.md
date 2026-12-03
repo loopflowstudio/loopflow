@@ -95,10 +95,11 @@ Headless verification across CLI, schema, storage, and Swift:
 
 ```bash
 # CLI surface
-cargo run -p loopflow --bin lf -- repo --help | grep -qv tokens
-cargo run -p loopflow --bin lf -- wt --help | grep -qv timing
+! cargo run -p loopflow --bin lf -- repo --help | grep -Eq '^ +tokens([[:space:]]|$)'
+! cargo run -p loopflow --bin lf -- wt --help | grep -Eq '^ +timing([[:space:]]|$)'
 ! cargo run -p loopflow --bin lf -- repo tokens
 ! cargo run -p loopflow --bin lf -- wt timing
+! cargo run -p loopflow --bin lf -- task --help | grep -Eq '^ +retire([[:space:]]|$)'
 cargo run -p loopflow --bin lf -- task retire --help
 
 # Migrations, schema page, architecture map
@@ -119,15 +120,7 @@ swift test --package-path swift --filter 'ServerProtocolTests|TelemetryRepositor
 
 ## Passes
 
-### Pass 1 — Remove `lf repo tokens`, `repo.tokens`, `blob_tokens` readers/writers, and Swift codebase charts
-
-1. Create `rust/loopflow-storage/src/migrations/remove_blob_tokens.sql` via `uv run python scripts/new_migration.py remove_blob_tokens` containing `-- leaving: blob_tokens LOO-1228`.
-2. Delete `SqliteStore::blob_tokens` and `put_blob_tokens` in `rust/loopflow-storage/src/sqlite.rs`; move `"blob_tokens"` under a `// Leaving (LOO-1228)` comment in `rust/loopflow-storage/src/sqlite/revisions.rs`; switch the scratch probe table in `rust/loopflow-storage/src/migration_runner.rs:6984-7049` from `blob_tokens` to `waves`.
-3. Delete `rust/loopflow/src/lf/commands/tokens.rs`; remove `pub mod tokens`, `RepoCommand::Tokens` (and its doc/dispatch/`changes_work`), `Read::RepoTokens` (and its arms + `tests/served_reads.rs` cases).
-4. Regenerate `tests/fixtures/dto/server_schema.json` (`cargo run -p loopflow --bin lf -- server describe --json > tests/fixtures/dto/server_schema.json`).
-5. Update `docs/dev/reference.md` (move `blob_tokens` to **Leaving the store**, drop **Code-size measurement**), run `uv run python scripts/schema_page.py`, and update `docs/dev/reference-code.md`. (`docs/telemetry.md`, `swift/README.md`, and `rust/loopflow/src/server/README.md` are already updated.)
-6. Remove `ServedRead.repoTokens`, `codebase(repoPath:)`, `codebaseHistory(repoPath:days:)`, `CodeNode`, `CodeSnapshot`, and `CodeSlice` from `swift/Loopflow/Services/RegistryQuery.swift`, and remove the two codebase cards (`CodebaseGrowthChart`, `CodeFlame`, `IcicleNode`, `import Charts`, codebase state) from `swift/LoopflowMac/Views/TelemetryDashboardView.swift` while keeping the repo picker for `DirectSessionUsageList`. Rename `localCodebases` → `localRepositories` and `TelemetryCodebaseTests` → `TelemetryRepositoryFilterTests`, fixing their doc comments.
-7. Verify `check_migrations.py`, `schema_page.py --check`, `check_architecture.py`, storage tests, `server::schema::`, and Swift `ServerProtocolTests` + `TelemetryRepositoryFilterTests`.
+### Pass 1 — Built in `4c83f4a285`: Telemetry drops both codebase cards, the CLI and server token reads are gone, and `blob_tokens` is marked as leaving.
 
 ### Pass 2 — Remove `lf wt timing`
 
@@ -136,7 +129,7 @@ swift test --package-path swift --filter 'ServerProtocolTests|TelemetryRepositor
 3. Simplify `Listing` to `{ default_branch, worktrees }`, rename `list_worktrees_timed` to `worktree_listing`, and delete `RemoteOutcome` / `RemoteFacts.outcome` / timing `Instant::now()` calls in `rust/loopflow-execution/src/git/worktrees.rs`.
 4. Remove `WtCommand::Timing` from `rust/loopflow/src/lf/mod.rs` and `wt_timing()` + `wt_timing::{begin, listed}` hooks from `rust/loopflow/src/lf/commands/ops/mod.rs` (switching `wt_list` to `worktree_listing`).
 5. (`scripts/benchmarks/wt-list/README.md` is already updated.)
-   First spend five minutes on the smaller shape: if `wt_list` and `prune_worktrees` can take `default_branch` from the existing default-branch read, delete `Listing` and the second function and keep only `list_worktrees`.
+   Use the default branch already read inside the listing. Both text output and pruning use the same branch as the worktree classification, with one Git read. Keep the vector-returning `list_worktrees` for callers that only need states.
 6. Run `cargo fmt`, `git::worktrees::`, `lf::tests::`, `documented_commands::`, and the headless CLI checks above.
 
 ## Done when

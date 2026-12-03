@@ -1,0 +1,21 @@
+at: 4c83f4a285c0492a8dfdcefd4a2cf1d327621025
+first:
+  - path: docs/telemetry.md
+    why: What Telemetry records and shows
+  - path: swift/LoopflowMac/Views/TelemetryDashboardView.swift
+    why: Telemetry cards and the Session usage repository filter
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Removes the repo tokens command
+  - path: rust/loopflow/src/lf/commands/read.rs
+    why: Removes the served token read
+  - path: rust/loopflow-storage/src/migrations/remove_blob_tokens.sql
+    why: Marks the unused cache for staged removal
+  - path: rust/loopflow-storage/src/migration_runner.rs
+    why: The exclusive transaction test now probes waves
+  - path: swift/LoopflowTests/TelemetryRepositoryFilterTests.swift
+    why: Covers filtering local and collected Sessions
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated from the served operation types
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: Generated from migrations and the architecture map

@@ -110,7 +110,7 @@ lf task report <ID> '<progress>'      # post progress without steering
 lf task wait <ID>                     # wait for progress; never a sleep loop
 lf resume --task <ID>                 # open the Task's conversation
 lf sync <parent-ID>                   # stack on another open Task (`lf sync main` undoes it)
-lf pr land --wait-and-fix             # only when asked to land
+lf land                               # only when asked to land
 lf task complete <ID>                 # mark delivered after merge
 ```
 
@@ -118,8 +118,8 @@ lf task complete <ID>                 # mark delivered after merge
   running (one run per Task at a time).
 - A stopped Graph is history: inspect `lf graph show <RUN_ID> --json`, fix the
   cause, and continue with `lf task run <ID>`.
-- Publishing (`lf pr publish`), submitting (`lf pr submit`), merging
-  (`lf pr land`), and completing (`lf task complete`) are separate facts;
+- Publishing (`lf publish`), submitting (`lf submit`), merging
+  (`lf land`), and completing (`lf task complete`) are separate facts;
   report what actually happened.
 - A failed read is unknown, not an empty plan.
 - Stack dependent Tasks with `lf task run <ID> --stack-on <parent-ID>` or

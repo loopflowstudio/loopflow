@@ -40,14 +40,14 @@ Each Task carries:
   pauses at `interactive:` steps for your input and runs the rest headless;
   `lf -b task run` or `lf task auto on` runs every step autonomously.
 - **Its own pull request, branch and tracker issue,** kept together, through
-  stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land --wait-and-fix`).
+  stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
 lf task status <ID>                          # where it stands and what it needs from you
 lf session usage --task <ID>                 # tokens and cost across every run
-lf land --wait-and-fix                       # merge when CI passes; repair failures if not
+lf land                                      # merge when CI passes; repair failures if not
 ```
 
 **2. Write down how work runs.** A Task's workflow is a Graph: a YAML list of
@@ -68,7 +68,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 - interactive: design       # stops for you; writes scratch/plan.md
 - implement                 # commits its work on the branch
 - audit                     # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix  # syncs, clears scratch, and merges when CI passes
+- cmd: land                 # syncs, arms auto-merge, and repairs CI until merged
 ```
 
 ```bash
@@ -117,7 +117,7 @@ lf resume                                  # return to this checkout's conversat
 | Stack a dependent Task on an open Task's branch | `lf sync <parent-ID>` |
 | Adopt a dirty checkout or existing conversation as a Task | `lf task create --worktree . --title "…"` |
 | Open a Task conversation here, or in a sibling tab | `lf open --task <ID>` |
-| Merge when checks pass, repairing CI failures automatically | `lf land --wait-and-fix` |
+| Merge when checks pass, repairing CI failures automatically | `lf land` |
 | Track agent cost and context size by Task, Wave, or week | `lf session usage --weekly` |
 | Run Tasks on your own machine over SSH | `lf --machine mini -b task run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |

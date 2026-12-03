@@ -110,16 +110,19 @@ continue remaining steps with `lf task run INF-123`.
 
 ## Ship
 
-Pick the commitment level that matches the state of the work:
+Pick the verb by who merges and whether the branch is synced:
 
 ```bash
-lf pr publish    # ready PR, headless; the agent default
-lf pr submit     # synced, scratch cleared, ready for a person's merge click
-lf land          # request auto-merge (add --wait-and-fix to repair CI until merged)
+lf publish           # push, create or update a ready PR targeting the stack parent; no sync
+lf submit            # sync, publish the exact head, mark ready for a person to merge
+lf land              # sync, arm exact-head auto-merge, watch CI and run ci-fix until merged
+lf land --no-wait    # arm the exact head and return; nothing watches
 ```
 
-Reserve `lf pr open` (which opens a browser) for when someone explicitly asked
-to view the PR.
+Use `gh` directly for inspecting or editing the PR itself (`gh pr view`,
+`gh pr checks`, `gh run view --log-failed`, `gh pr edit --add-reviewer`,
+`gh pr ready --undo`, `gh pr close`). Reserve `gh pr view --web` for when
+someone asks to open it in a browser.
 
 ## Observe (`--json` and `--subscribe`)
 

@@ -395,9 +395,8 @@ What enters a launch:
 - On a branch with no commits beyond its base, `--diff patch` shows
   uncommitted changes and lists untracked files for the agent to read directly.
 - `scratch/` notes written during a branch are cleaned up automatically by
-  `lf pr submit`, `lf pr arm`, and `lf land` once right before pushing
-  (`lf scratch clear` removes added files while keeping pre-existing files,
-  edits, and `.gitkeep`).
+  `lf submit` and `lf land` once right before pushing (`lf scratch clear`
+  removes added files while keeping pre-existing files, edits, and `.gitkeep`).
 
 ## Skill and Graph discovery
 

@@ -82,9 +82,24 @@ Verify: `check_migrations.py`, `cargo test -p loopflow-storage --lib`, `cargo te
 `Commands::{Publish, Submit, Land}`, delete `Commands::Pr`; `--no-wait`; `command_merges`; delete the Graph handoff branch + `pending_landing_at`; builtin `deliver.yaml`/`quick.yaml` → `cmd: land`; server ops, `REVISION = 12`, fixtures, `server_schema.json`; Swift argv and tests; integration tests (`served_reads`, `dto_fixtures`, `cli_discovery`, `land_tests`, `task_pr_*`, `task_github_cache_tests`, `work::pr_tests`, `work::local_planning`, the `navigation` landing tests).
 Verify: focused `cargo test -p loopflow` for those suites; `swift test --package-path swift --filter ServerProtocolTests`.
 
-### Pass 3 — Skills, docs, runbooks
-Builtin skills (`pr-publish`, `pr-submit`, `pr-land`, `ci-fix`, `repo_operate`, `repo_session`, `ship-decomposed`, `ship-review`) use `lf publish`/`lf submit`/`lf land` and `gh` for PR reads; add retired spellings (`lf pr `, `lf arm`, `--wait-and-fix`) to `builtin_skills_do_not_name_retired_child_controls`. Docs: `docs/{ops,agent-api,lf-reference,config,orchestration,work,glossary}.md`, `docs/dev/{delivery,reference,reference-runtime,reference-processes,reference-code}.md` (delivery.md:248-252 on bare landings), `server/README.md`; `docs/work.md:302` → "at `lf task complete`"; delete `docs/ops.md:313-314` cron suggestion. Repo files: `.lf/skills/hotfix.md`, `.lf/qa/{stacked-tasks,task-children,account-routing,auto}.md` (`lf pr open` → `lf publish`, `lf pr reconcile` → `lf task complete`). Regenerate `SCHEMA.md`.
+### Pass 3 — Skills, dev docs, website, runbooks
+User docs already written in place (see `## Docs written` below); verify no drift once Passes 1–2 settle. Builtin skills (`pr-publish`, `pr-submit`, `pr-land`, `ci-fix`, `repo_operate`, `repo_session`, `ship-decomposed`, `ship-review`) use `lf publish`/`lf submit`/`lf land` and `gh` for PR reads; add retired spellings (`lf pr `, `lf arm`, `--wait-and-fix`) to `builtin_skills_do_not_name_retired_child_controls`. Dev docs & website: `docs/dev/{delivery,reference,reference-runtime,reference-processes,reference-code}.md` (delivery.md:248-252 on bare landings), `rust/loopflow/src/server/README.md`, `website/home.html`, `website/main.py` (`llms.txt`), `website/tests/e2e/test_homepage.py`; also update `navigation.rs:545` shortcut example (`lf land → lf pr land` → `lf resume → lf session resume`) and `ops/task/pause.rs:344` (`Waiting at land --wait-and-fix` → `Waiting at land`). Repo files: `.lf/skills/hotfix.md`, `.lf/qa/{stacked-tasks,task-children,account-routing,auto}.md` (`lf pr open` → `lf publish`, `lf pr reconcile` → `lf task complete`). Regenerate `SCHEMA.md`.
 Verify: `schema_page.py --check`, `check_architecture.py`, `cargo test -p loopflow-definitions --lib`, `cargo fmt --check`, `rg -n 'lf pr |pr reconcile|lf arm|wait-and-fix' -g '!scratch'` empty outside history (release notes, applied migrations stay).
+
+## Docs written
+
+Updated in place for review while implementation proceeds:
+
+- `docs/ops.md` — delivery verbs (`lf publish`, `lf submit`, `lf land`, `lf land --no-wait`) with example output, `gh` handoff, `lf scratch clear` without the publish-vs-submit contrast, cron `lf pr reconcile` removed, reference links moved to `#lf-publish`/`#lf-submit`/`#lf-land`.
+- `docs/agent-api.md` — `## Ship` updated to top-level verbs + `gh` for PR inspection/edits.
+- `docs/getting-started.md` — `lf land` default and delivery verbs outside a Task.
+- `docs/work.md` — `lf land`, `lf submit`, fresh GitHub read at `lf task complete` replacing `lf pr reconcile`.
+- `docs/orchestration.md` — `cmd: land`, `Waiting at land: auto is off`.
+- `docs/config.md` — `lf submit` and `lf land` scratch note.
+- `docs/lf-reference.md` — `lf help land`, `lf resume → lf session resume` shortcut example, removed exit code `8` (`lf checks`).
+- `docs/glossary.md` — `Land` definition.
+- `README.md`, `docs/index.md` — `lf land` and `cmd: land`.
+- `skills/loopflow/README.md`, `skills/loopflow/SKILL.md` — top-level delivery verbs.
 
 ## Review targets
 

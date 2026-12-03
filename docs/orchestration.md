@@ -104,7 +104,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 # .lf/graphs/ship-api.yaml
 - step: {name: implement, agent: claude:opus}
 - audit                         # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix
+- cmd: land
 ```
 
 - `agent:` pins the harness (and model, if named).
@@ -135,7 +135,7 @@ Mix Skills and mechanical `cmd:` steps:
 ```yaml
 # deliver (builtin)
 - reflect                     # folds your feedback from this Task into skill edits
-- cmd: land --wait-and-fix    # syncs, clears scratch, and merges when CI passes
+- cmd: land                   # syncs, arms auto-merge, and repairs CI until merged
 ```
 
 ### Loops (`loop:`)
@@ -253,7 +253,7 @@ headless. Built-in `feature` puts you in the loop at two high-leverage moments:
 - loop:
     - graph: build          # sync/implement, concept-review, realign, compress, qa, publish PR
     - interactive: ship-review  # read one summary page; iterate sends feedback back to build
-- graph: deliver            # reflect, land --wait-and-fix
+- graph: deliver            # reflect, land
 ```
 
 ```bash
@@ -361,7 +361,7 @@ lf task run LOO-13 quick    # builds from the brief, runs qa, and lands when CI 
 |---|---|
 | `feature` | `explore` (interactive) → `plan` → `build` ↔ `ship-review` (interactive) → `deliver` |
 | `code` | Same as `feature`, starting at `plan` (default when no Graph is configured) |
-| `quick` | loop(`sync` → `implement`) → `qa` → `land --wait-and-fix` |
+| `quick` | loop(`sync` → `implement`) → `qa` → `land` |
 | `pursue` | `plan` then `build` with no interactive stops: request to published PR |
 | `research` | Investigate and report findings without opening a PR |
 | `optimize` | Iterative measure → change → keep/revert loop |
@@ -443,9 +443,9 @@ lf task auto off LOO-12             # LOO-12: auto off
 - The run reads auto at each interactive step, not at launch: turn it on while
   `build` runs and that run stands in at `ship-review` when it gets there.
 - `lf task auto off` kills nothing. The run waits at its next interactive step,
-  or before a merging step (`lf land`, `lf pr arm`, `pr-land`): "Waiting at pr
-  land: auto is off (Maya). `lf task auto on INF-1` lands it." Auto-merge that
-  Loopflow armed is disarmed.
+  or before a merging step (`lf land`, `pr-land`): "Waiting at land: auto is
+  off (Maya). `lf task auto on INF-1` lands it." Auto-merge that Loopflow
+  armed is disarmed.
 - Off stands: only `lf task auto on` turns it back on; an `auto: on` in
   configuration never does. `lf -b task run` stands in for its own run and
   writes no auto, so with auto off it still waits at the landing step.

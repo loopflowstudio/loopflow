@@ -6,8 +6,8 @@ A repository whose `main` has moved to `v0.6.0` can ship `v0.5.3` from `release/
 
 - `lf repo release check|notes|status --branch release/v0.5` read the last tag reachable from `origin/release/v0.5` (`v0.5.2`) and only that line's commits and PRs.
 - `lf repo release run patch --branch release/v0.5` bumps `0.5.2 → 0.5.3`, runs `verify`/`prepare` in the line's checkout with `LF_RELEASE_BRANCH=release/v0.5`, lands the release PR against `release/v0.5`, builds the merged commit as a candidate, pushes `v0.5.3` only after it verifies, and publishes with `--latest=false` like every release. `Latest` stays on `v0.6.0`.
-- `run minor|major --branch release/v0.5` is refused before touching Git or GitHub; an explicit `X.Y.Z` goes through.
-- An exact `X.Y.Z` older than the branch's last tag is refused before touching Git or GitHub (`run 0.5.3` on `main` at `v0.6.0` → "0.5.3 is older than v0.6.0, the last release on main; to patch an older line pass --branch"). An exact version whose tag already exists still resumes.
+- `run minor|major --branch release/v0.5` is refused before hooks, worktree creation, GitHub calls, or pushes. An explicit `X.Y.Z` is accepted subject to the last tag.
+- An exact `X.Y.Z` older than the branch's last tag is refused at the same point. For `run 0.5.3` on `main` at `v0.6.0`, the error is "0.5.3 is older than v0.6.0, the last release on main; to patch an older branch pass --branch". An exact version whose tag already exists can resume on a branch that contains its commit.
 - `status` prints `Last release: v0.5.3 on release/v0.5` on every branch, `main` included; no `Preview:` label, no separate `Branch:` line.
 - Re-running after an interruption resumes that line's PR, candidate or tag under the existing observe → classify → converge-or-refuse contract.
 
@@ -44,7 +44,7 @@ lf repo release run patch --branch release/v0.5 --json
 ```bash
 cargo test -p loopflow --test release_tests maintenance_branch
 cargo test -p loopflow --test integration documented_commands
-cargo test -p loopflow-definitions
+cargo test -p loopflow-definitions release_run_names_its_durable_restart_contract
 ```
 
 ## Model
@@ -82,7 +82,7 @@ cargo test -p loopflow-definitions
 | `--branch` empty or invalid ref name | Refused before any fetch or mutation. |
 | Branch missing on `origin` | Fetch fails, message names the branch. |
 | `minor`/`major` on a non-default line | Refused; names branch, last tag, and explicit `X.Y.Z`. |
-| Exact `X.Y.Z` below the line's last tag, tag absent | Refused before any mutation; names the last tag, the branch, and `--branch`. |
+| Exact `X.Y.Z` below the branch's last tag, tag absent | Refused after the fetch, before release work begins. Names the last tag, the branch, and `--branch`. |
 | Open release PR for the same version on another branch | Untouched; this branch opens its own head. |
 | No reachable tag + `patch` | Existing "no previous tag; pass an explicit X.Y.Z" error. |
 | Nothing since the last tag | `check` exits 1; `run` returns `NoChanges` with `branch` and `latest_tag`. |
@@ -99,11 +99,13 @@ cargo test -p loopflow-definitions
 ## Passes
 
 1. **Branch-scoped release end to end** — built in `fcf8cb0565`. The maintenance CLI fixture and 14 focused release regressions passed.
-2. **Docs, skill, security review** — rewrite drafted docs to the built behavior: one word, "branch" ("Maintenance branch" only as heading), dropping "release line", "maintenance line", "non-default branch" (F3: `docs/ops.md:169,198,203`, `docs/config.md:524-525`, `docs/dev/environment.md:99`, `release-run.md:15,50,68`); re-entry wording per F1; `Last release:` per F4; exact-version refusal per F2. Then `lf security-review` over branch input reaching Git, `gh`, head names and hook env.
+2. **Docs, skill, security review** — docs and skill committed in `77a274745a`. Documented-command, prompt golden, release skill contract, and CLI parser checks passed. Security review found a release PR head collision to resolve before shipping.
 
-For Pass 2, distinguish the publisher's host `check` in the control checkout from `prepare` and `publish` in the release commit's checkout. All three receive `LF_RELEASE_BRANCH` during a release. The standalone stable promotion still runs in the control checkout. Notes preview reads the selected revision. Writing notes updates the invoking checkout.
+This shallow checkout ran the focused Rust tests with `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1220-migration-order.txt`, generated from first-parent history and checked against the packaged order and all 49 slugs.
 
-This shallow checkout ran the focused Rust tests with `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1220-migration-order.txt`, generated from first-parent history and checked against the packaged order and all 49 slugs. Use it for local command and definition checks while the checkout remains shallow.
+## Resolve before shipping
+
+`release/v0.5` and `release-v0.5` are valid branches that produce the same release PR head for the same version. The open-PR resume path can arm a PR against the other branch before the ancestry check runs. Include a digest of the normalized branch in the generated head for branches other than the default branch, then extend the CLI fixture to assert that the colliding branch and its open PR stay untouched. See `scratch/security-review.md`.
 
 ## Review targets
 
@@ -138,5 +140,4 @@ From `scratch/concept-review.html` (pre-implementation, reviewed the plan):
 - **N1 — regressions cover by version, not ancestry.** A regression on `v0.5.3` covers `v0.6.0`, which never contained the backport, and would hold stable. Fix: coverage by ancestry (one Git read per release in the stable stream). Matters only once lines see real use.
 - **Q5 — first adopter unknown.** Loopflow has no `release/*` branch; whichever repository cuts the first line settles whether Q3's drift and N1 bite.
 - **N2 — both branches at the same last tag.** Cutting `release/v0.5` before `main` releases again means `patch` on each names the same version; F1 keeps the PRs apart and the first tag wins, ancestry refuses the other. Nobody patches both at one version.
-- **Sanitized-suffix collision.** `release/v0.5` and `release-v0.5` produce the same head suffix. Fix if anyone has both: hash the branch into the suffix.
 - **N3** — `tag` / `bump` / `publish` take no `--branch` and need none (they act on a checkout or an existing tag).

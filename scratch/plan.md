@@ -219,7 +219,7 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10b: The hub takes tracker authority.
 
-**Blocked on Task identity (Q42, irreversible).** Concept review `7eed5a6ed7`
+**Task identity (Q42 answered a at ship-review: rewrite once per store).** Concept review `7eed5a6ed7`
 counted rows read-only on both stores: the laptop holds 1,898 Linear-linked
 Tasks, 533 of them (made 14 Jul to 11 Oct; 69 open, 5 with runs) under an id
 other than `TaskId::from_issue`; mini holds 47, all under the same id as the

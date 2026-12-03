@@ -1,7 +1,7 @@
-at: 872088b1ac6b38113feb2e68a353fed851551794
+at: 38f8cb9077ee14e2986f4fbe71ae14fc183b7ad3
 first:
   - path: scratch/plan.md
-    why: Records the Task identity collision before tracker cutover.
+    why: Records the manual cutover and remaining tracker work.
   - path: docs/work.md
     why: Shows published PRs and shared Wave IDs.
   - path: docs/ops.md
@@ -14,10 +14,14 @@ first:
     why: Explains the transition from Git refs.
   - path: rust/loopflow-model/src/durable.rs
     why: Defines Work references shared by memory and status.
+  - path: scratch/rekey_linear_tasks.py
+    why: Rewrites Task references across both stopped SQLite files.
   - path: rust/loopflow-model/src/plan.rs
     why: Defines sequenced uploads and the published PR field.
   - path: rust/loopflow-execution/src/machine/wire.rs
     why: Defines the watch request alongside the cursor protocol.
+  - path: rust/loopflow-execution/src/machine/task.rs
+    why: Routes execution with the shared Task ID.
   - path: rust/loopflow-execution/src/machine/client.rs
     why: Reads notifications alongside other replies on one connection.
   - path: rust/loopflow-storage/src/work/ancestry.rs
@@ -32,8 +36,6 @@ first:
     why: Moves Work and retires the former Wave.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
     why: Adopts hub Wave IDs and queues moved records.
-  - path: rust/loopflow-storage/src/migrations/0.11.031_durable_input_spine.sql
-    why: Shows how legacy Tasks received independent IDs.
   - path: rust/loopflow-execution/src/work/wave/bootstrap.rs
     why: Registers a shared ID from the checkout.
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
@@ -66,6 +68,8 @@ first:
     why: Decodes the same status line for Desktop.
   - path: swift/Loopflow/Models/WorkMemory.swift
     why: Decodes memory ownership and shared hub status.
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Admits the same Task during overlapping uploads.
   - path: rust/loopflow/tests/machine_commands.rs
     why: Exercises Wave adoption, PR exchange and hub-owned rentals.
 hide:

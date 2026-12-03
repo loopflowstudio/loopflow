@@ -57,4 +57,10 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 40. **A Wave at the same path is the same Wave** (concept review `d1accd5295` question 1). Taken headless (a): a hub Wave arriving at a path this Machine holds under another id retires the local row in favour of the hub's id and moves its Tasks and notes there; the rename hint and `not_taken` for Waves go. Alternative b: keep refusing and ask for a rename, which gives the person two Waves where they had one. Moves records in a store without asking; hard to undo by hand, but no wire change.
 41. **Two Waves connected to one Linear Project on two Machines** (question 2). Taken headless (a): the hub's link stands like any field. Alternative b: stop the exchange for both and name the connect command. Deferred; speculative for one person.
 
-42. **Answered a (two Machines only, no compatibility to keep): one Linear issue under two Task ids** (concept review `7eed5a6ed7` question 1). 533 laptop Tasks made before 11 October carry a random id instead of `TaskId::from_issue`; once mini reads Linear, one can be refused on `tasks.external_issue_id` during the first exchange. a: rewrite those ids once per store on upgrade and delete the live plane's issue-id translation (cannot be undone on a store; say whether old long ids stay as a lookup). b: translate at the carrier, stores keep their ids, ids differ between Machines in `lf task list --json`; the rewrite can follow in LOO-1199. c: leave it; a refused Task with no fix. Recommended: a, or b now with a in LOO-1199. Pass 10b waits on this.
+42. **One Linear issue has one Task ID.** Jack Heart amended Q42: “Product code
+    assumes every Linear-linked Task already has TaskId::from_issue: no upgrade
+    migration, preflight, fencing or old-id lookup in lf.” The stopped laptop and
+    mini are rewritten by hand using `scratch/rekey_linear_tasks.py`. The same
+    hand-cutover rule applies to Git refs, tracker takeover and `CarrierScope`.
+    The script temporarily uses rollback journals to commit both SQLite files
+    together, then restores their journal modes.

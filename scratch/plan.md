@@ -219,42 +219,28 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10b: The hub takes tracker authority.
 
-**Task identity (Q42 answered a at ship-review: rewrite once per store).** Concept review `7eed5a6ed7`
-counted rows read-only on both stores: the laptop holds 1,898 Linear-linked
-Tasks, 533 of them (made 14 Jul to 11 Oct; 69 open, 5 with runs) under an id
-other than `TaskId::from_issue`; mini holds 47, all under the same id as the
-laptop. No Task collides today. The cutover makes one: mini has no Linear
-Projects and learns them from the laptop's first upload (Projects before
-Tasks), so once mini reads Linear it can mint the worked-out id for an issue
-before the laptop's row arrives, and the laptop's row is refused with
-`UNIQUE constraint failed: tasks.external_issue_id` and no command that clears
-it (read from code, not run). The same mismatch already exists on the live
-plane: routing sends the issue id and translates on arrival (`peer_task_id`,
-`TaskSource.issue_id`), while the plan plane sends `TaskId`.
+Task identity complete (`38f8cb9077`). Peer reads, writes, source receipts and
+Session links use the same Task ID as the plan. The hub's Linear read between
+the Project and Task pages ends with one Task and no refusals. Focused
+storage, schema and peer reading checks passed. Two Machine-server fixtures
+passed for routed workspaces and Session writes.
 
-Options (Q42): **a** rewrite the 533 ids once per store on upgrade (reuses the
-canonical-id release's column list and `canonical_ids::preflight`; touches 533
-Tasks and 2,152 comments here; then delete `peer_task_id`,
-`TaskSource.issue_id` and the "independently retained Task IDs" branch; cannot
-be undone on a store; old long ids resolve only if kept as a lookup; running
-agents in the 5 open Tasks must be waited for or fenced). **b** translate at
-the carrier: the wire sends the worked-out id, stores keep theirs, every
-cross-Machine id (records, comment Task, parent Task, note owner, placement,
-steers) is translated, and `lf task list --json` differs between Machines;
-reversible, no protocol change, rewrite can follow in LOO-1199. **c** leave it.
-The review recommends a, or b now with a in LOO-1199.
+**Manual cutover for the PR body.** Save `scratch/rekey_linear_tasks.py` from the
+PR before landing clears scratch. Stop the laptop and mini's Machine servers
+and agents. On each Machine run the script with its `loopflow.db`,
+`--apply` and a new `--backup-dir`. Run it again without `--apply` to verify zero
+pending rewrites. Start both Machines on the new build and name mini as hub.
+The script rewrites the store and history together and leaves the tracker
+comment text alone. It rewrote 533 Tasks on a laptop snapshot, including
+2,152 comment references and 5,871 history references. The live pair still
+needs the hand step.
 
-Whichever is taken, the 10b cutover test starts from mini as it is: laptop
-with older-id Tasks under a connected Project, mini with none of them; name
-mini; mini's Linear read and the laptop's upload overlap; both end with one row
-per issue and nothing refused. This replaces the earlier demo where mini
-already holds the Linear Tasks.
-
-1. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
-   the reset at `plan_carriers.rs:330-340`; the migration resets
-   `bootstrapped`/`seen_seq` on rows paired under the Waves-and-memory scope so
-   their Tasks travel through a first read. Waves that read refused before now
-   join under step 1 and their held-back notes arrive.
+1. **Finish the carrier cutover.** Delete the scope reset and old hub cursor
+   translation. Put the first-read reset, Git carrier cleanup and existing PR
+   publication backfill in the hand cutover if the pair needs them. Keep the
+   one migration for the end-state schema. A missed plan nudge can still be
+   caught by polling; delete the fallback that selects polling for an older
+   server revision.
 2. **Hub takes tracker authority.** The hub derives actions from applied
    records (ranks order; a Task new to the hub without a tracker id is a create)
    and drains under one rate budget (`ops/tracker/drain.rs`); tracker events
@@ -274,9 +260,10 @@ already holds the Linear Tasks.
 4. Same-field conflicts between a spoke edit and a Linear edit end in hub order
    (Q33). A Machine that is its own hub keeps today's lost-line answer.
 
-Demo: mini has registered `flow` itself (no committed id) and holds the Linear
-Tasks; the laptop holds `flow` under another id with three unpublished Tasks,
-two notes and published PR lines. `lf machine hub mini`: the laptop's Tasks and
+Demo: mini has registered `flow` itself (no committed id) and starts without
+its Linear Tasks. The laptop holds `flow` under another id with three unpublished
+Tasks, two notes and published PR lines. Mini's first Linear read can meet the
+laptop's upload halfway through. `lf machine hub mini`: the laptop's Tasks and
 notes appear under mini's `flow`, `lf repo tracker` reads `Hub mini.` with
 nothing refused, PR lines appear on mini and Linear receives no link for
 settled PRs. Then a spoke edit reaches Linear from mini, a Linear edit reaches
@@ -309,12 +296,9 @@ same Wave (the `.lf/qa/tracker.md` rename step was rewritten during realign;
 the sample `not_taken` rename reason at `tests/fixtures/dto/subscribe_frames.json:325`
 remains and goes with the next code pass). The next review checks:
 
-1. **One Linear issue is one Task on every Machine.** After Q42 is answered:
-   the overlap test above ends with one row per issue on both Machines and
-   nothing refused; under a, live routing sends `TaskId` and `peer_task_id` /
-   `TaskSource.issue_id` are gone, and an agent running in an older-id Task at
-   upgrade keeps working; under b, every cross-Machine Task id passes the one
-   translation.
+1. **One Linear issue is one Task on every Machine.** The overlap test ends
+   with one row per issue on both Machines and nothing refused. Live routing
+   sends the same ID. The two stopped stores use the hand step before cutover.
 2. **The plan carries what a tracker is told.** No spoke holds a tracker queue
    when a remote hub is selected (`ops/task.rs:3513` gone); a PR opened or
    merged on a rental shows on the laptop's `lf task list` with or without a

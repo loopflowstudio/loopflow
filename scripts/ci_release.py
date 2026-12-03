@@ -87,6 +87,11 @@ def _releases() -> list[dict]:
     return [release for page in pages for release in page]
 
 
+def _release_by_tag(tag: str) -> dict | None:
+    # The list includes drafts, which may not have a Git tag yet.
+    return next((release for release in _releases() if release["tag_name"] == tag), None)
+
+
 def _newest_dev_commit() -> str:
     # Match main_run in the dev installer: newest successful package run on main.
     runs = _api(f"{MAIN_PACKAGE_RUNS}?branch=main&status=success&per_page=1")["workflow_runs"]
@@ -186,8 +191,12 @@ def _asset_digests(release: dict) -> dict[str, str | None]:
     }
 
 
+def _github_digests(hashes: dict[str, str]) -> dict[str, str]:
+    return {name: f"sha256:{digest}" for name, digest in hashes.items()}
+
+
 def _check_asset_digests(release: dict, hashes: dict[str, str]) -> None:
-    if _asset_digests(release) != {name: f"sha256:{digest}" for name, digest in hashes.items()}:
+    if _asset_digests(release) != _github_digests(hashes):
         raise RuntimeError("GitHub release assets differ from the assembled release")
 
 
@@ -251,21 +260,39 @@ def _upload_versioned_dmg(r2, plan: ReleasePlan, dmg: Path, digest: str) -> None
     _upload_dmg(r2, dmg, plan.dmg_name, digest, "public, max-age=31536000, immutable")
 
 
+def _create_draft(plan: ReleasePlan) -> dict:
+    target = {"tag_name": plan.tag, "target_commitish": plan.commit}
+    notes_input = dict(target)
+    if plan.previous_tag:
+        notes_input["previous_tag_name"] = plan.previous_tag
+    notes = _api(f"{RELEASES}/generate-notes", method="POST", data=notes_input)
+    return _api(
+        RELEASES,
+        method="POST",
+        data={
+            **target,
+            "name": notes["name"],
+            "body": notes["body"],
+            "draft": True,
+            "prerelease": plan.prerelease,
+            "make_latest": "false",
+        },
+    )
+
+
 def stage_release(plan: ReleasePlan, directory: Path) -> None:
     hashes = _checksums(directory)
-    release = next((item for item in _releases() if item["tag_name"] == plan.tag), None)
+    release = _release_by_tag(plan.tag)
     _check_identity(plan, release)
     if release and not release["draft"]:
         _check_asset_digests(release, hashes)
         return
 
     retained = _asset_digests(release) if release else {}
+    # An interrupted upload may have any subset of the planned assets.
     if release and (
         not _draft_matches_plan(release, plan)
-        or any(
-            name not in hashes or digest != f"sha256:{hashes[name]}"
-            for name, digest in retained.items()
-        )
+        or not retained.items() <= _github_digests(hashes).items()
     ):
         print(f"Replacing stale draft for {plan.tag}", flush=True)
         _run("gh", "api", "--method", "DELETE", f"{RELEASES}/{release['id']}")
@@ -273,28 +300,10 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
         retained = {}
 
     if release is None:
-        notes_input = {"tag_name": plan.tag, "target_commitish": plan.commit}
-        if plan.previous_tag:
-            notes_input["previous_tag_name"] = plan.previous_tag
-        notes = _api(f"{RELEASES}/generate-notes", method="POST", data=notes_input)
-        release = _api(
-            RELEASES,
-            method="POST",
-            data={
-                "tag_name": plan.tag,
-                "target_commitish": plan.commit,
-                "name": notes["name"],
-                "body": notes["body"],
-                "draft": True,
-                "prerelease": plan.prerelease,
-                "make_latest": "false",
-            },
-        )
-    missing = [name for name in hashes if name not in retained]
+        release = _create_draft(plan)
+    missing = [str(directory / name) for name in hashes if name not in retained]
     if missing:
-        _run(
-            "gh", "release", "upload", plan.tag, "--clobber", *(str(directory / n) for n in missing)
-        )
+        _run("gh", "release", "upload", plan.tag, "--clobber", *missing)
     _check_asset_digests(_api(f"{RELEASES}/{release['id']}"), hashes)
 
 
@@ -335,7 +344,9 @@ def _streams(plan: ReleasePlan) -> list[str]:
 
 
 def publish_release(plan: ReleasePlan, directory: Path) -> None:
-    release = next(item for item in _releases() if item["tag_name"] == plan.tag)
+    release = _release_by_tag(plan.tag)
+    if release is None:
+        raise RuntimeError(f"no staged release for {plan.tag}")
     _check_identity(plan, release)
     if release["draft"] and not _draft_matches_plan(release, plan):
         raise RuntimeError(f"the draft for {plan.tag} does not match the release plan")

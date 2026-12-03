@@ -218,22 +218,10 @@ artifacts expired, `gh run rerun <id>`, or land a commit.
 
 ## Releases and website deploy
 
-Cut a candidate from the newest dev build or name a commit on `origin/main`
-with `-f ref=<sha>`. Promote a published candidate by its tag.
-
-```bash
-gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
-gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
-```
-
-The promotion run ends by calling `website-deploy.yml` with the promoted tag.
-To redeploy the website by hand, pass its published release tag.
-
-```bash
-gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
-```
-
-The release guide covers the workflow and retries. [Release guide](../release/README.md)
+A manual `release.yml` run builds a candidate or promotes a published
+candidate. After publication, promotion calls `website-deploy.yml` with
+the promoted tag. The release guide covers dispatch inputs, manual site
+deploys, and retries. [Release guide](../release/README.md)
 
 ### Signing secrets
 

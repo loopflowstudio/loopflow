@@ -8,7 +8,6 @@ import os
 import shlex
 import subprocess
 import time
-import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -47,49 +46,35 @@ def _run(
     )
 
 
-def _fetch_json(url: str) -> dict[str, object] | None:
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": HEALTH_USER_AGENT})
-        with urllib.request.urlopen(request, timeout=10) as response:
-            if response.status != 200:
-                return None
-            value = json.loads(response.read())
-            return value if isinstance(value, dict) else None
-    except (OSError, json.JSONDecodeError, urllib.error.HTTPError):
-        return None
+def _open_production(path: str):
+    request = urllib.request.Request(
+        PRODUCTION_URL + path, headers={"User-Agent": HEALTH_USER_AGENT}
+    )
+    return urllib.request.urlopen(request, timeout=10)
 
 
-def _root_is_healthy() -> bool:
+def _healthy(tag: str | None = None) -> bool:
+    # A rollback can restore any previous image. A promotion must serve its exact tag.
     try:
-        request = urllib.request.Request(
-            f"{PRODUCTION_URL}/", headers={"User-Agent": HEALTH_USER_AGENT}
-        )
-        with urllib.request.urlopen(request, timeout=10) as response:
+        if tag is not None:
+            with _open_production("/healthz") as response:
+                if response.status != 200 or json.load(response) != {
+                    "status": "ok",
+                    "release": tag,
+                }:
+                    return False
+        with _open_production("/") as response:
             return response.status == 200
-    except (OSError, urllib.error.HTTPError):
+    except (OSError, ValueError):
         return False
 
 
-def _release_is_healthy(tag: str) -> bool:
-    health = _fetch_json(f"{PRODUCTION_URL}/healthz")
-    return health == {"status": "ok", "release": tag} and _root_is_healthy()
-
-
-def _wait_for_release(tag: str, attempts: int = 10) -> bool:
+def _wait_for_health(tag: str | None = None, attempts: int = 10) -> bool:
+    expected = f"release {tag}" if tag is not None else "the restored site"
     for attempt in range(1, attempts + 1):
-        if _release_is_healthy(tag):
+        if _healthy(tag):
             return True
-        print(f"Production proof {attempt}/{attempts} did not report {tag}", flush=True)
-        if attempt < attempts:
-            time.sleep(5)
-    return False
-
-
-def _wait_for_root(attempts: int = 10) -> bool:
-    for attempt in range(1, attempts + 1):
-        if _root_is_healthy():
-            return True
-        print(f"Rollback proof {attempt}/{attempts} is not healthy", flush=True)
+        print(f"Health check {attempt}/{attempts} is waiting for {expected}", flush=True)
         if attempt < attempts:
             time.sleep(5)
     return False
@@ -136,7 +121,7 @@ def _rollback(repo: Path, previous_image: str | None, reason: str) -> NoReturn:
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"{reason}; rollback command failed") from error
 
-    if not _wait_for_root():
+    if not _wait_for_health():
         raise RuntimeError(f"{reason}; rollback did not restore health")
 
     raise RuntimeError(f"{reason}; restored {previous_image}")
@@ -147,7 +132,7 @@ def deploy_website(tag: str, repo: Path) -> DeployReceipt:
         raise RuntimeError("FLY_API_TOKEN is missing")
 
     source_commit = _verify_tag(repo, tag)
-    if _release_is_healthy(tag):
+    if _healthy(tag):
         return DeployReceipt(tag, source_commit, None, None, "unchanged")
 
     _run(
@@ -157,7 +142,7 @@ def deploy_website(tag: str, repo: Path) -> DeployReceipt:
     _run(["uv", "run", "python", "scripts/check_website_screens.py"], repo)
     previous_image = _current_image(repo)
 
-    deploy_failed = False
+    reason = f"production did not report {tag}"
     try:
         _run(
             [
@@ -174,15 +159,11 @@ def deploy_website(tag: str, repo: Path) -> DeployReceipt:
             repo / "website",
         )
     except subprocess.CalledProcessError:
-        deploy_failed = True
+        reason = f"Fly deployment failed for {tag}"
 
-    deployed_image = _current_image(repo)
-    if _wait_for_release(tag):
-        return DeployReceipt(tag, source_commit, previous_image, deployed_image, "deployed")
+    if _wait_for_health(tag):
+        return DeployReceipt(tag, source_commit, previous_image, _current_image(repo), "deployed")
 
-    reason = (
-        f"Fly deployment failed for {tag}" if deploy_failed else f"production did not report {tag}"
-    )
     _rollback(repo, previous_image, reason)
 
 

@@ -5,73 +5,31 @@ gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
 gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 ```
 
-```bash
-lf install                                   # your stream's newest build (stable by default)
-lf install --preview                         # follow release candidates and releases
-lf install --dev                             # follow green main builds (needs gh auth)
-uv run python scripts/install.py local       # build only under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf wave list --json # explicit disposable experiment
-```
-
-A Loopflow release is a run of `.github/workflows/release.yml` started by hand
-on `main`. There is no release PR, no daily release timer, and no release host:
-the Git tag is the version, binaries and `Loopflow.app` stamp it at build time,
-and workspace `Cargo.toml` and `pyproject.toml` hold `0.0.0`. Untagged builds
-report `<nearest tag>+<sha>` from `git describe`.
-
-`lf release run` no longer publishes Loopflow releases. Its host publisher and
-scheduled `release-run` job have been retired; historical `release/vX.Y.Z/`
-archives end at `v0.16.0`.
+The first command cuts the next `v0.17.0-rc.N` from the newest successful
+`Packages (main)` run, the build selected by `lf install --dev`. The second
+promotes the named candidate by rebuilding its exact commit as `v0.17.0`.
 
 ## Cutting and promoting a release
 
-Every real version starts as a candidate on `preview`, then promotes by
-rebuilding that exact commit with the final version.
-
-**Cut a candidate** from the newest dev build with a bare `X.Y.Z` version:
-
-```bash
-gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
-```
-
-The workflow uses the commit from the newest successful `Packages (main)` run,
-the same build `lf install --dev` selects. To cut a specific commit, pass its
-SHA as `ref`. The commit must be on `origin/main`. You can name it even when
-there is no successful `Packages (main)` run for that commit.
+Loopflow publishes through manual `.github/workflows/release.yml` runs on
+`main`. The daily host schedule and `lf release run` have been retired for
+this repository. Pass exactly one of `candidate` or `promote`. To cut a
+candidate from a specific commit on `origin/main`, pass its SHA. The commit
+can be used before its dev build finishes.
 
 ```bash
 gh workflow run release.yml --ref main -f candidate=0.17.0 -f ref=<sha>
 ```
 
-The release picks the next `vX.Y.Z-rc.N` tag, builds all four native `lf`
-tarballs, signs and notarizes `Loopflow.dmg`, publishes a GitHub prerelease
-with generated notes since the previous tag, uploads `Loopflow-0.17.0-rc.1.dmg`
-to R2, writes `appcast-preview.xml`, and
-verifies public downloads and `install.sh`. `appcast-stable.xml`,
-`Loopflow-latest.dmg`, GitHub's `Latest` marker, and `loopflow.studio` stay
-where they are.
+The Git tag sets the version in the signed binaries and `Loopflow.app`.
+Workspace manifests stay at `0.0.0`. Untagged development builds report
+`<nearest version>+<sha>`. GitHub generates candidate notes since the
+previous tag and promotion notes since the previous real version. Edit
+the notes on the GitHub Release page. Historical `release/vX.Y.Z/` archives
+end at `v0.16.0`.
 
-**Promote a candidate** once it has soaked on `preview`, passing its candidate
-tag:
-
-```bash
-gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
-```
-
-Promotion checks that the candidate tag's commit is an ancestor of `origin/main`
-and rebuilds that exact commit as `v0.17.0` so signed bytes, `lf --version`,
-`Info.plist`, and Sparkle all carry the final version. It publishes `v0.17.0`
-as GitHub `Latest` with generated notes since the previous real version, writes
-both `appcast-preview.xml` and `appcast-stable.xml` plus `Loopflow-latest.dmg`,
-and ends by deploying `loopflow.studio` from `v0.17.0` through
-`.github/workflows/website-deploy.yml`.
-
-Pass exactly one of `candidate` or `promote`. Only `candidate` accepts
-`ref`. GitHub generates release notes. Edit them directly on the GitHub
-Release page.
-
-To redeploy the website by hand, pass a published release tag whose commit is
-on `main`.
+Promotion deploys the website from the promoted tag. To redeploy by hand,
+pass a published release tag on `main`.
 
 ```bash
 gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
@@ -79,7 +37,9 @@ gh workflow run website-deploy.yml --ref main -f tag=v0.16.0
 
 ### Failure and retry
 
-`release.yml` stages and verifies the release before making it public.
+The build produces four native CLI packages and a signed, notarized Mac app.
+Publication uses the credentials in the protected GitHub Actions environments.
+[Signing and publishing credentials](../.github/CI.md#signing-secrets)
 
 1. Create a draft GitHub Release, upload the seven assets, and verify their digests.
 2. Publish the GitHub Release and create its tag.
@@ -105,9 +65,6 @@ gh run rerun <run-id> --failed
 ```
 
 ## Shipped artifacts
-
-Every release publishes `lf` and the **Loopflow desktop app** as peers — the
-app is not a side artifact.
 
 | Artifact | Where | Versioned by |
 |----------|-------|--------------|
@@ -171,6 +128,11 @@ without moving files.
 
 ## Installing and local builds
 
+```bash
+uv run python scripts/install.py local         # build under local-bin/
+LF_HOME="$(mktemp -d)" local-bin/lf wave list --json
+```
+
 `lf install` names each package as it downloads. In a terminal, release
 downloads show a progress bar and dev downloads show GitHub CLI's activity
 indicator.
@@ -226,21 +188,6 @@ one pass. It pins the installed executable and Machine home; alternate `HOME`
 or `LF_HOME` skips account-wide scheduling. Cleanup does not update LF, and the
 updater does not execute cleanup. See
 [Task shell cleanup](../rust/loopflow-execution/src/transport/README.md#task-shells-and-completed-workspaces).
-
-## Automation rhythm
-
-| Cadence | Workflow / command | What it does | Ships? |
-|---------|--------------------|--------------|--------|
-| Green `main` | `Packages (main)` | Builds all four native `lf` tarballs and signs/notarizes `Loopflow.dmg` bundling ARM64 `lf` | `lf install --dev` installs it; artifacts expire after 14 days |
-| Manual (`main`) | `Release` (`release.yml`) | Builds and signs packages, publishes the release, DMG and appcasts, then deploys the site on promotion | Yes (`candidate=` → `preview`, `promote=` → `stable`) |
-| During promotion or manual (`main`) | `Website deploy` (`website-deploy.yml`) | Deploys the supplied tag to Fly, verifies `/healthz`, rolls back on failure | Yes |
-| Daily (13:17 UTC) | `Notarization check` (`notarization-check.yml`) | Checks Apple notarization credentials before a package build hits them | No |
-| Local | `scripts/install.py local` | Builds `lf` and `Loopflow.app` into `local-bin/` | No |
-| Local | `lf install` | Downloads, verifies, and switches to your stream's CLI and Mac app | Yes, installed Machine |
-
-All signing, publishing, and website credentials sit in `main`-only GitHub
-Actions environments (`signing`, `release`, `website`); see
-[Signing secrets](../.github/CI.md#signing-secrets).
 
 ## What we took from other projects
 

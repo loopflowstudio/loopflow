@@ -72,6 +72,7 @@ step "unattended tool path"
   fi
   exit "$missing"
 '
+
 step "install telemetry schedule"
 log_dir="$repo_root/.lf/logs"
 # Each schedule runs a generated wrapper that holds the full command: cron
@@ -79,12 +80,12 @@ log_dir="$repo_root/.lf/logs"
 cron_dir="$repo_root/.lf/cron"
 mkdir -p "$log_dir" "$cron_dir"
 cron_env="$(printf '%q ' "${minimal_env[@]}")"
-wrapper() {
-  local path="$cron_dir/$wave.$1.sh"
-  printf '#!/bin/sh\ncd %q && exec %s%q --wave %q --batch graph %s >> %q 2>&1\n' \
-    "$repo_root" "$cron_env" "$lf_bin" "$wave" "$1" "$log_dir/$1.log" >"$path"
-  chmod 0755 "$path"
-  printf '%s' "$path"
+wrapper="$cron_dir/$wave.telemetry-daily.sh"
+log="$log_dir/telemetry-daily.log"
+write_wrapper() {
+  printf '#!/bin/sh\ncd %q && exec %s%q --wave %q --batch graph telemetry-daily >> %q 2>&1\n' \
+    "$repo_root" "$cron_env" "$lf_bin" "$wave" "$log" >"$wrapper"
+  chmod 0755 "$wrapper"
 }
 
 if [ "$(uname -s)" = Darwin ]; then
@@ -95,48 +96,44 @@ if [ "$(uname -s)" = Darwin ]; then
   agent_dir="$HOME/Library/LaunchAgents"
   mkdir -p "$agent_dir"
   xml() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
-  agent() {
-    local label="loopflow.cron.$wave.$2" path plist
-    path="$(wrapper "$2")"
-    plist="$agent_dir/$label.plist"
-    cat >"$plist" <<PLIST
+  # macOS may hold `crontab -` on a permission prompt. Retire the old cron
+  # entries before changing their wrapper or loading the LaunchAgent.
+  if crontab -l 2>/dev/null | grep -q "# loopflow:$wave:"; then
+    { crontab -l | grep -v "# loopflow:$wave:" || true; } | crontab -
+    printf 'removed crontab lines # loopflow:%s:\n' "$wave"
+  fi
+  write_wrapper
+  label="loopflow.cron.$wave.telemetry-daily"
+  plist="$agent_dir/$label.plist"
+  cat >"$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>$label</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/sh</string><string>$(xml "$path")</string></array>
+  <array><string>/bin/sh</string><string>$(xml "$wrapper")</string></array>
   <key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>$1</integer><key>Minute</key><integer>0</integer></dict>
+  <dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
   <key>ProcessType</key><string>Standard</string>
   <key>AbandonProcessGroup</key><true/>
 </dict>
 </plist>
 PLIST
-    launchctl bootout "gui/$uid/$label" 2>/dev/null || true
-    if ! launchctl bootstrap "gui/$uid" "$plist"; then
-      printf 'could not load %s into gui/%s; log in to this Machine so its jobs reach the login Keychain\n' \
-        "$label" "$uid" >&2
-      return 1
-    fi
-    printf 'loaded %s: daily at %02d:00\n' "$label" "$1"
-  }
-  # Earlier bootstraps scheduled these jobs from crontab; one scheduler runs
-  # each job. Remove the lines before loading the agents: macOS may hold
-  # `crontab -` on a permission prompt, and a bootstrap stopped there must not
-  # leave the agent beside its old cron line.
-  if crontab -l 2>/dev/null | grep -q "# loopflow:$wave:"; then
-    { crontab -l | grep -v "# loopflow:$wave:" || true; } | crontab -
-    printf 'removed crontab lines # loopflow:%s:\n' "$wave"
+  launchctl bootout "gui/$uid/$label" 2>/dev/null || true
+  if ! launchctl bootstrap "gui/$uid" "$plist"; then
+    printf 'could not load %s into gui/%s; log in to this Machine so its jobs reach the login Keychain\n' \
+      "$label" "$uid" >&2
+    exit 1
   fi
-  agent 9 telemetry-daily
+  printf 'loaded %s: daily at 09:00\n' "$label"
+
   run_telemetry() {
-    local label="gui/$uid/loopflow.cron.$wave.telemetry-daily" info code
+    local service="gui/$uid/$label" info code
     # Started by launchd, the run has the same session a scheduled firing has.
-    launchctl kickstart -k "$label" || return 1
+    launchctl kickstart -k "$service" || return 1
     while :; do
-      info="$(launchctl print "$label")" || return 1
+      info="$(launchctl print "$service")" || return 1
       # The job's own fields carry one tab of indent; nested ones carry more.
       code="$(sed -n 's/^[[:space:]]last exit code = \([0-9][0-9]*\)$/\1/p' <<<"$info")"
       if ! grep -q '^[[:space:]]state = running' <<<"$info"; then
@@ -148,18 +145,13 @@ PLIST
     done
   }
 else
-  job() {
-    local path line bytes
-    path="$(wrapper "$2")"
-    line="$(printf '%s /bin/sh %q # loopflow:%s:%s' "$1" "$path" "$wave" "$2")"
-    bytes="$(printf '%s' "$line" | wc -c)"
-    if [ "$bytes" -ge 1000 ]; then
-      printf 'crontab line for %s is %d bytes; cron runs only the first 999\n' "$2" "$bytes" >&2
-      return 1
-    fi
-    printf '%s\n' "$line"
-  }
-  telemetry_line="$(job "0 9 * * *" telemetry-daily)"
+  telemetry_line="$(printf '0 9 * * * /bin/sh %q # loopflow:%s:telemetry-daily' "$wrapper" "$wave")"
+  bytes="$(printf '%s' "$telemetry_line" | wc -c)"
+  if [ "$bytes" -ge 1000 ]; then
+    printf 'crontab line for telemetry-daily is %d bytes; cron runs only the first 999\n' "$bytes" >&2
+    exit 1
+  fi
+  write_wrapper
   {
     crontab -l 2>/dev/null | grep -v "# loopflow:$wave:" || true
     printf '%s\n' "$telemetry_line"
@@ -170,14 +162,14 @@ else
     printf 'crontab is missing telemetry-daily\n' >&2
     exit 1
   fi
-  run_telemetry() { /bin/sh "$cron_dir/$wave.telemetry-daily.sh"; }
+  run_telemetry() { /bin/sh "$wrapper"; }
 fi
 
 step "scheduled-path telemetry run"
 if ! run_telemetry; then
-  tail -n 40 "$log_dir/telemetry-daily.log" >&2 || true
+  tail -n 40 "$log" >&2 || true
   printf '\nbootstrap installed the schedule, but the telemetry run is red; inspect the log above\n' >&2
   exit 1
 fi
-tail -n 20 "$log_dir/telemetry-daily.log"
+tail -n 20 "$log"
 printf '\nbootstrap complete: this Machine runs daily telemetry for Wave %s\n' "$wave"

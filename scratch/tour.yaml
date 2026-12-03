@@ -1,23 +1,25 @@
-at: dd5b3a9702eb6b22cb2063228395c9e4ca557254
+at: 40b70eb357f92da7df813324a47f0c85b99d12df
 first:
   - path: release/README.md
     why: Cut, promote, redeploy, and retry a release.
   - path: .github/workflows/release.yml
     why: Candidate inputs, publication order, and promotion deployment.
+  - path: scripts/ci_release.py
+    why: Plan the tag, resume drafts, verify public assets.
+  - path: python/tests/test_ci_release.py
+    why: Candidate selection, retries, and stream ownership.
   - path: .lf/config.yaml
     why: Stable promotion belongs to the workflow.
   - path: .github/workflows/website-deploy.yml
     why: Both triggers deploy the tag they receive.
   - path: scripts/deploy_website.py
     why: Fly deployment, production health check, and rollback.
-  - path: scripts/ci_release.py
-    why: Candidate commit selection, public tags, and R2 publication.
   - path: .github/workflows/package-build.yml
     why: Native packages and shared signed Mac app.
   - path: .github/workflows/main-packages.yml
     why: Green main builds call the shared package workflow.
   - path: scripts/bootstrap-cron-host.sh
-    why: The host schedules daily telemetry.
+    why: The host installs its one remaining telemetry schedule.
   - path: rust/loopflow/build.rs
     why: Cargo stamps builds from release tags and Git.
   - path: scripts/bundle_version.py
@@ -26,8 +28,6 @@ first:
     why: Preview selection and matching rental CLI downloads.
   - path: release/install.sh
     why: Preview selection during a fresh install.
-  - path: python/tests/test_ci_release.py
-    why: Named and default commits, interrupted publication.
   - path: python/tests/test_release_automation.py
     why: Stable promotion, shared packaging, and website tag selection.
   - path: scripts/check_actions_secrets.py

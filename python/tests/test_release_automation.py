@@ -12,13 +12,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _workflow(name: str) -> dict:
+    path = ROOT / ".github/workflows" / f"{name}.yml"
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+
 def test_main_packages_build_every_green_main_commit_without_deploying():
-    main = yaml.load(
-        (ROOT / ".github/workflows/main-packages.yml").read_text(), Loader=yaml.BaseLoader
-    )
-    workflow = yaml.load(
-        (ROOT / ".github/workflows/package-build.yml").read_text(), Loader=yaml.BaseLoader
-    )
+    main = _workflow("main-packages")
+    workflow = _workflow("package-build")
 
     assert main["name"] == "Packages (main)"
     assert main["on"]["workflow_run"]["workflows"] == ["CI"]
@@ -75,9 +76,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
 
 
 def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revision():
-    workflow = yaml.load(
-        (ROOT / ".github/workflows/package-build.yml").read_text(), Loader=yaml.BaseLoader
-    )
+    workflow = _workflow("package-build")
     desktop = workflow["jobs"]["desktop-app"]
 
     assert desktop["needs"] == "native-packages"
@@ -100,9 +99,7 @@ def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revisi
 
 
 def test_release_workflow_builds_and_publishes_the_planned_commit():
-    release = yaml.load(
-        (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
-    )
+    release = _workflow("release")
     assert set(release["on"]) == {"workflow_dispatch"}
     assert set(release["on"]["workflow_dispatch"]["inputs"]) == {"candidate", "ref", "promote"}
     assert release["permissions"] == {}
@@ -117,9 +114,7 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert jobs["build"]["needs"] == "plan"
     assert jobs["build"]["uses"] == "./.github/workflows/package-build.yml"
     assert jobs["build"]["permissions"] == {"contents": "read"}
-    packages = yaml.load(
-        (ROOT / ".github/workflows/package-build.yml").read_text(), Loader=yaml.BaseLoader
-    )
+    packages = _workflow("package-build")
     secrets = packages["on"]["workflow_call"]["secrets"]
     assert jobs["build"]["secrets"] == {name: f"${{{{ secrets.{name} }}}}" for name in secrets}
     assert jobs["build"]["with"] == {
@@ -138,12 +133,8 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
 
 
 def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
-    release = yaml.load(
-        (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
-    )
-    website = yaml.load(
-        (ROOT / ".github/workflows/website-deploy.yml").read_text(), Loader=yaml.BaseLoader
-    )
+    release = _workflow("release")
+    website = _workflow("website-deploy")
     assert set(website["on"]) == {"workflow_call", "workflow_dispatch"}
     assert website["on"]["workflow_call"]["inputs"] == {
         "tag": {"required": "true", "type": "string"}
@@ -185,7 +176,6 @@ def test_only_the_release_workflow_can_promote_stable():
 
 
 LOCAL_MACHINE = "home_local"
-HOST_TOOLS = ("claude",)
 
 
 def _executable(path: Path, body: str) -> None:
@@ -221,8 +211,7 @@ esac
     # A development build earlier on PATH, in a directory with a space.
     tools = root / "Loopflow Dev.app/bin"
     _executable(tools / "lf", "exit 1\n")
-    for tool in HOST_TOOLS:
-        _executable(tools / tool, "exit 0\n")
+    _executable(tools / "claude", "exit 0\n")
     _executable(tools / "uname", f"echo {system}\n")
     _executable(
         tools / "crontab",
@@ -334,6 +323,9 @@ def test_cron_bootstrap_schedules_macos_jobs_in_the_login_session(tmp_path):
 def test_cron_bootstrap_loads_no_macos_agent_until_the_wave_leaves_crontab(tmp_path):
     repo, env = _cron_host(tmp_path, wave_machine=None, system="Darwin")
     home = Path(env["HOME"])
+    wrapper = repo / ".lf/cron/infrastructure.telemetry-daily.sh"
+    _executable(wrapper, "echo still scheduled by cron\n")
+    original = wrapper.read_bytes()
     # macOS refused, or a permission prompt went unanswered and was stopped.
     crontab = Path(env["PATH"].split(":")[0]) / "crontab"
     crontab.write_text(crontab.read_text().replace('else table="$(cat)";', "else exit 1;"))
@@ -344,6 +336,7 @@ def test_cron_bootstrap_loads_no_macos_agent_until_the_wave_leaves_crontab(tmp_p
     assert "loopflow:infrastructure:telemetry-daily" in (home / "crontab").read_text()
     assert not (home / "launchctl").exists()
     assert not list((home / "Library/LaunchAgents").glob("*.plist"))
+    assert wrapper.read_bytes() == original
 
 
 def test_cron_bootstrap_fails_a_red_launchd_telemetry_run(tmp_path):

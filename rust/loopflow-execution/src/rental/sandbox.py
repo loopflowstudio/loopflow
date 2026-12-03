@@ -64,8 +64,8 @@ chown lf:lf /home/lf/.ssh/authorized_keys && chmod 600 /home/lf/.ssh/authorized_
 
 # Key-only sshd for `lf` in the foreground: behind Modal's tunnel and RunPod's
 # mapped port.
-SSHD = """mkdir -p /run/sshd && ssh-keygen -A >/dev/null
-exec /usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+SSHD = """mkdir -p /run/sshd && [ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key >/dev/null
+exec /usr/sbin/sshd -D -e -h /etc/ssh/ssh_host_ed25519_key -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
   -o PermitRootLogin=no -o AllowUsers=lf
 """
 
@@ -437,6 +437,7 @@ def _aws(op, request):
                     "Ebs": {
                         "VolumeSize": request["disk_gb"],
                         "VolumeType": "gp3",
+                        "Encrypted": True,
                         "DeleteOnTermination": True,
                     },
                 }

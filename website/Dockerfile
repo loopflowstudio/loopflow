@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-trixie
 
 ARG LOOPFLOW_RELEASE_TAG=development
 ENV LOOPFLOW_RELEASE_TAG=$LOOPFLOW_RELEASE_TAG

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1230 concept review: which terminal is a process in?</title>
+<title>LOO-1230 concept review: which terminal is a process in, and where is a conversation viewed?</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,137 +847,202 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1230 concept review: which terminal is a process in?</h1>
+<h1>LOO-1230 concept review: which terminal is a process in, and where is a conversation viewed?</h1>
 
-<p><strong>Area taken:</strong> how a process lf starts learns which terminal it is in, and where the
-"this conversation is viewed here" record comes from. Not only the leak.
-<strong>Use served:</strong> one person at a laptop inside Rex, cmux, Herdr, tmux or Desktop, who runs
-<code>lf -b</code>, <code>lf task auto on</code>, or opens a work Session and later looks at it from another pane.
-<strong>State:</strong> nothing is built; the branch holds only <code>scratch/plan.md</code>. This page reviews
-the plan against the code on <code>main</code>. No <code>## Review targets</code> in the plan.</p>
+<p><strong>Area taken:</strong> how a process lf starts learns which terminal it is in, and who records
+"this conversation is viewed here". The whole branch against its base, not only the last pass.
+<strong>Use served:</strong> one person on one Mac, inside Rex, cmux, Herdr, tmux or Desktop, who runs
+<code>lf -b</code> and <code>lf task auto on</code>, and opens work Sessions that they later look at from
+another pane. <strong>State:</strong> built and committed (<code>debe726757</code>, <code>635be5aa97</code>).
+Everything below was read from the code; no test was run for this review.</p>
 
 <h2>Walking it</h2>
 
-<p>A person in a Rex pane types <code>lf task auto on</code>. The Graph run detaches, starts
-<code>claude -p</code>, and Claude's Rex hook reads <code>REX_BLOCK</code> from an environment that was
-copied three processes down. It renames the pane the person is typing in. The person's
-picture is right and the code's is wrong: <em>background work is not in my terminal</em>.</p>
+<p>A person in a Rex pane types <code>lf task auto on</code>. The Graph detaches and its
+<code>claude -p</code> no longer sees <code>REX_BLOCK</code>, so Rex's hook has nothing to rename. That is the
+reported failure, and the branch fixes it at the right five places, from one list.</p>
 
-<p>Same person opens a work Session. The agent runs in a held terminal; the pane only views it.
-They detach, open it from a tmux pane instead. The agent still carries the first pane's
-<code>REX_*</code>. The person's picture: <em>I am looking at it from here now</em>.</p>
+<p>The same person opens a work Session from tmux, detaches, opens it from cmux. The agent runs in a
+held terminal with none of either host's variables; each viewer writes where it is. That matches
+the person's picture: <em>I am looking at it from here now</em>.</p>
 
-<p>The plan's direction matches both pictures. The code already says the second one in one place:</p>
+<p>Then they open a work Session in <strong>Desktop</strong> and the agent runs <code>lf page open</code>. This is
+where the walk breaks: see the biggest mismatch.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_title.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_title.rs:261-265</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="261"><td class="lf-ln lf-ln-single">261</td><td>        let input = environment.get(crate::session_record::CAPTURE_KEY_ENV)?;</td></tr>
-<tr class="lf-code-row" data-line="262"><td class="lf-ln lf-ln-single">262</td><td>        let mut title = match Self::load(input) {</td></tr>
-<tr class="lf-code-row" data-line="263"><td class="lf-ln lf-ln-single">263</td><td>            Ok(Some(mut title)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="264"><td class="lf-ln lf-ln-single">264</td><td>                // Under a retained execution, each viewer names its own host window.</td></tr>
-<tr class="lf-code-row" data-line="265"><td class="lf-ln lf-ln-single">265</td><td>                if crate::transport::current().is_some() {</td></tr>
-</tbody></table></div></div>
+<h2>Review targets from the plan</h2>
+
+<table>
+<thead><tr><th>Target</th><th>Met</th><th>What the code shows</th></tr></thead>
+<tbody>
+<tr><td>One function writes viewer placement for a held Session; the reattach write is gone; the held child writes nothing</td><td>partly</td><td><code>record_viewer_placement</code> is the only viewer writer and the <code>human_session.rs</code> block is deleted. <code>record_direct_placement</code> is skipped in a held terminal. But the held child still writes the same column every time it attaches a new agent: <code>attach_in</code> sets it to the held terminal's ID (finding 2).</td></tr>
+<tr><td>tmux, then cmux, ends with the second viewer's placement (test)</td><td>yes</td><td><code>held_session_placement_follows_the_new_viewer</code> in <code>transport_tests.rs</code>, same provider PID across both views.</td></tr>
+<tr><td>One exact <code>HOST_CONTEXT</code> list, no prefix set, read by all six consumers</td><td>yes</td><td>Link receiver, <code>detached::spawn</code>, server start, holder spawn, <code>configure_agent_env</code>, <code>held_launch</code>. No second list in Rust.</td></tr>
+<tr><td>Strip at the five sites only</td><td>yes</td><td>Nothing added to <code>shell_command</code>, <code>refresh_after_promotion</code> or <code>readiness_command</code>.</td></tr>
+<tr><td><code>launch_matrix</code> fails on a headless leak or a direct loss, for every harness</td><td>yes</td><td>Each provider stand-in logs which <code>HOST_CONTEXT</code> names it saw; the row must equal the full list in a pane and the empty list otherwise.</td></tr>
+</tbody>
+</table>
 
 <h2>Do the concepts line up?</h2>
 
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td>The terminal I am typing in</td><td><code>terminal_host::in_rex()</code> … <code>host_placement()</code>, read from the process environment</td><td>yes</td><td>For a process that really is in the pane.</td></tr>
-<tr><td>Background work has no terminal</td><td>Nothing on <code>main</code>. Plan: <code>remove_host_context</code> at eight spawn sites</td><td>no</td><td>One rule written eight times. Four of the eight are already covered by another (below).</td></tr>
-<tr><td>"Terminal-host variables"</td><td>Plan: <code>HOST_CONTEXT</code> list <em>and</em> <code>HOST_PREFIXES</code>, plus Swift's own <code>launcherTerminalKeys</code>/<code>Prefixes</code></td><td>no</td><td>One idea, two representations in Rust that can disagree, a third in Swift. The <code>TMUX</code> prefix also catches <code>TMUX_TMPDIR</code>, which is a person's setting, not a pane.</td></tr>
-<tr><td>A held conversation is viewed from somewhere, and that can change</td><td><code>attached_terminal_id</code>, written from four places after the plan</td><td>no</td><td>No single owner. The held child writes it at start, the reattach path writes it, and the plan adds the viewer loop as a third writer for first launch. Two of them write for the same terminal and the right value depends on which lands last.</td></tr>
-<tr><td>A held terminal is its own terminal</td><td><code>held_launch</code> strips the caller's terminal variables and sets <code>TERM_PROGRAM=ghostty</code></td><td>yes, with the plan</td><td>Right place; the plan finishes a list that was started there.</td></tr>
-<tr><td>An agent asks "where am I viewed?"</td><td><code>open::viewed_placement()</code> reads the store, then falls back to the agent's own environment</td><td>yes, with the plan</td><td>After stripping, the fallback only fires for a direct chat, where it is true.</td></tr>
-<tr><td>—</td><td><code>SessionStart.placement</code> → <code>LF_TERMINAL_ID</code>/<code>LF_TERMINAL_TTY</code> inside the held child (Desktop only)</td><td>no</td><td>A second route for the same fact, used by one host. Note only; see finding 5.</td></tr>
+<tr><td>The terminal I am typing in</td><td><code>terminal_host::in_rex()</code> … <code>host_placement()</code>, from the process environment</td><td>yes</td><td></td></tr>
+<tr><td>Background work has no terminal</td><td><code>remove_host_context</code> at five places a process leaves the terminal</td><td>yes</td><td></td></tr>
+<tr><td>"Terminal-host variables"</td><td>One <code>HOST_CONTEXT</code> list in Rust; Swift keeps a wider list for new panes</td><td>yes</td><td>The Swift list is a different rule (a fresh terminal), kept separate on purpose.</td></tr>
+<tr><td>The Desktop app I am using (release or a Dev build)</td><td><code>LF_DESKTOP</code>, read by <code>lf page open</code>, <code>lf desktop …</code> and <code>lf open</code></td><td><strong>no</strong></td><td>One variable, two ideas: "this process is in a Desktop pane" and "this is the Desktop that serves me". The branch strips both from held agents. Biggest mismatch.</td></tr>
+<tr><td>A held conversation is viewed from somewhere, and that changes</td><td><code>agent_sessions.attached_terminal_id</code>, written by the viewer's relay</td><td>partly</td><td>The writer is now the viewer, but the record still belongs to the held child's attachment: a new agent overwrites it and the child's exit clears it. The column also holds three shapes (finding 2).</td></tr>
+<tr><td>An agent asks "where am I viewed?"</td><td><code>open::viewed_placement()</code> reads that column and parses a <code>host:</code> prefix</td><td>no for Desktop</td><td>Desktop's viewer writes its bare pane marker (a UUID), which has no prefix, so the answer is "nowhere".</td></tr>
+<tr><td>Opening a conversation never waits on lf's bookkeeping</td><td>The relay's byte loop now opens the store and, in Rex, runs <code>rex whoami</code> before it acknowledges readiness</td><td>no</td><td>Finding 3.</td></tr>
+<tr><td>—</td><td><code>Event::Return</code> ("how a viewer can return") doubles as "the agent is ready and its Session is bound"</td><td>no</td><td>Older than this branch; the branch adds a third thing that hangs on it. Note only.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: who says where a held conversation is viewed</h2>
+<h2>Biggest mismatch: an agent in a Desktop work Session no longer knows it is in Desktop</h2>
 
-<p>Today the held child answers, from the first viewer's leaked environment:</p>
+<p><code>held_launch</code> now drops every <code>HOST_CONTEXT</code> name, and <code>LF_DESKTOP</code> is one of them:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/native_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/native_session.rs:534-539</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="534"><td class="lf-ln lf-ln-single">534</td><td>    owner.store.record_session_terminal(</td></tr>
-<tr class="lf-code-row" data-line="535"><td class="lf-ln lf-ln-single">535</td><td>        &amp;owner.session,</td></tr>
-<tr class="lf-code-row" data-line="536"><td class="lf-ln lf-ln-single">536</td><td>        &amp;owner.attachment,</td></tr>
-<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>        crate::session_record::current_terminal_id()</td></tr>
-<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>            .or_else(crate::terminal_host::host_placement)</td></tr>
-<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>            .as_deref(),</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/registry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/registry.rs:829-845</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -828,20 +828,20 @@ fn held_launch(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="829" data-line="829"><td class="lf-ln lf-ln-old">829</td><td class="lf-ln lf-ln-new">829</td><td class="lf-sign"> </td><td>    // These describe the caller&#39;s terminal. The child runs in a held PTY.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="830" data-line="830"><td class="lf-ln lf-ln-old">830</td><td class="lf-ln lf-ln-new">830</td><td class="lf-sign"> </td><td>    launch.env.retain(|(name, _)| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="831"><td class="lf-ln lf-ln-old">831</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ![</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="832"><td class="lf-ln lf-ln-old">832</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            HELD_ENV,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="833"><td class="lf-ln lf-ln-old">833</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            WITHIN_ENV,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="834"><td class="lf-ln lf-ln-old">834</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            PARENT_ENV,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="835"><td class="lf-ln lf-ln-old">835</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            CONTROL_ENV,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="836"><td class="lf-ln lf-ln-old">836</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            STREAM_ENV,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="837"><td class="lf-ln lf-ln-old">837</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;LF_TERMINAL_ID&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="838"><td class="lf-ln lf-ln-old">838</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;LF_TERMINAL_TTY&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="839"><td class="lf-ln lf-ln-old">839</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;LF_SERVER&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="840"><td class="lf-ln lf-ln-old">840</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;LF_SERVER_STATUS&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="841"><td class="lf-ln lf-ln-old">841</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;TERM_PROGRAM&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="842"><td class="lf-ln lf-ln-old">842</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            &quot;TERM_PROGRAM_VERSION&quot;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="843"><td class="lf-ln lf-ln-old">843</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        ]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="844"><td class="lf-ln lf-ln-old">844</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .contains(&amp;name.as_str())</td></tr>
+<tr class="lf-add lf-code-row" data-line="831"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">831</td><td class="lf-sign">+</td><td>        let name = name.as_str();</td></tr>
+<tr class="lf-add lf-code-row" data-line="832"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">832</td><td class="lf-sign">+</td><td>        !crate::terminal_host::HOST_CONTEXT.contains(&amp;name)</td></tr>
+<tr class="lf-add lf-code-row" data-line="833"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">833</td><td class="lf-sign">+</td><td>            &amp;&amp; ![</td></tr>
+<tr class="lf-add lf-code-row" data-line="834"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">834</td><td class="lf-sign">+</td><td>                HELD_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="835"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">835</td><td class="lf-sign">+</td><td>                WITHIN_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="836"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">836</td><td class="lf-sign">+</td><td>                PARENT_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="837"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">837</td><td class="lf-sign">+</td><td>                CONTROL_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="838"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">838</td><td class="lf-sign">+</td><td>                STREAM_ENV,</td></tr>
+<tr class="lf-add lf-code-row" data-line="839"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">839</td><td class="lf-sign">+</td><td>                &quot;LF_TERMINAL_ID&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="840"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">840</td><td class="lf-sign">+</td><td>                &quot;LF_TERMINAL_TTY&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="841"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">841</td><td class="lf-sign">+</td><td>                &quot;LF_SERVER&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="842"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">842</td><td class="lf-sign">+</td><td>                &quot;LF_SERVER_STATUS&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="843"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">843</td><td class="lf-sign">+</td><td>            ]</td></tr>
+<tr class="lf-add lf-code-row" data-line="844"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">844</td><td class="lf-sign">+</td><td>            .contains(&amp;name)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="845" data-line="845"><td class="lf-ln lf-ln-old">845</td><td class="lf-ln lf-ln-new">845</td><td class="lf-sign"> </td><td>    });</td></tr>
 </tbody></table></div></div>
 
-<p>and the reattach path answers again, from the viewer, with a write that can fail the open:</p>
+<p>Before this branch a held agent launched from Desktop kept <code>LF_DESKTOP</code>, and that is what sent
+its review pages to Desktop Files:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/human_session.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/human_session.rs:1303-1317</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1303"><td class="lf-ln lf-ln-single">1303</td><td>            if crate::transport::current().is_none() {</td></tr>
-<tr class="lf-code-row" data-line="1304"><td class="lf-ln lf-ln-single">1304</td><td>                // The newest view shows where the conversation runs,</td></tr>
-<tr class="lf-code-row" data-line="1305"><td class="lf-ln lf-ln-single">1305</td><td>                // not where it was launched.</td></tr>
-<tr class="lf-code-row" data-line="1306"><td class="lf-ln lf-ln-single">1306</td><td>                if let Some(attachment) = store.sqlite.session_attachment(&amp;session.id)? {</td></tr>
-<tr class="lf-code-row" data-line="1307"><td class="lf-ln lf-ln-single">1307</td><td>                    store.sqlite.record_session_terminal(</td></tr>
-<tr class="lf-code-row" data-line="1308"><td class="lf-ln lf-ln-single">1308</td><td>                        &amp;session.id,</td></tr>
-<tr class="lf-code-row" data-line="1309"><td class="lf-ln lf-ln-single">1309</td><td>                        &amp;attachment,</td></tr>
-<tr class="lf-code-row" data-line="1310"><td class="lf-ln lf-ln-single">1310</td><td>                        crate::session_record::current_terminal_id()</td></tr>
-<tr class="lf-code-row" data-line="1311"><td class="lf-ln lf-ln-single">1311</td><td>                            .or_else(crate::terminal_host::host_placement)</td></tr>
-<tr class="lf-code-row" data-line="1312"><td class="lf-ln lf-ln-single">1312</td><td>                            .as_deref(),</td></tr>
-<tr class="lf-code-row" data-line="1313"><td class="lf-ln lf-ln-single">1313</td><td>                    )?;</td></tr>
-<tr class="lf-code-row" data-line="1314"><td class="lf-ln lf-ln-single">1314</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1315"><td class="lf-ln lf-ln-single">1315</td><td>                crate::transport::attach(&amp;terminal, Some(&amp;session.id), viewer)?;</td></tr>
-<tr class="lf-code-row" data-line="1316"><td class="lf-ln lf-ln-single">1316</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1317"><td class="lf-ln lf-ln-single">1317</td><td>            return surface(store, &amp;session).await.map(Opening::Done);</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/page.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/page.rs:121-132</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        (PageHost::Auto, true) =&gt; match session_interactive {</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            Some(false) =&gt; OpenRoute::PrintQuiet,</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>            Some(true) if in_desktop_env || viewed_host == Some(OpenHost::Desktop) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                OpenRoute::Desktop</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            Some(true) =&gt; OpenRoute::Browser,</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            None =&gt; match viewed_host {</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>                Some(OpenHost::Desktop) =&gt; OpenRoute::Desktop,</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                Some(_) =&gt; OpenRoute::Browser,</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                None =&gt; OpenRoute::PrintQuiet,</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            },</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        },</td></tr>
 </tbody></table></div></div>
 
-<p>The plan strips the child's environment and adds a write in <code>transport.rs::view()</code> on
-<code>Event::Return</code>, only when <code>current_terminal_id()</code> is absent. The child's write stays. After
-stripping, that write stores <code>NULL</code> for every multiplexer. It works on first launch only because the
-child writes before it reports ready and the viewer writes after. Nothing states that order, and
-<code>record_session_terminal</code> is a plain <code>UPDATE … SET attached_terminal_id=?2</code>.</p>
+<p>With the variable gone, the route depends on <code>viewed_placement()</code>. The viewer does record a
+placement for Desktop, but it is the pane marker (<code>terminalMarker</code>: a shell ID or a lowercased
+UUID), and the parser wants <code>desktop:…</code>:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/open.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/open.rs:918-945</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="918"><td class="lf-ln lf-ln-single">918</td><td>pub(crate) fn viewed_placement() -&gt; Option&lt;(OpenHost, String)&gt; {</td></tr>
+<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td>    let caller = loopflow_execution::journal::agent_caller()?;</td></tr>
+<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>    let store = loopflow_execution::store::read_existing_registry()</td></tr>
+<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>        .ok()</td></tr>
+<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>        .flatten()?;</td></tr>
+<tr class="lf-code-row" data-line="923"><td class="lf-ln lf-ln-single">923</td><td>    let placement = session_projection::session_summary(</td></tr>
+<tr class="lf-code-row" data-line="924"><td class="lf-ln lf-ln-single">924</td><td>        &amp;store.sqlite,</td></tr>
+<tr class="lf-code-row" data-line="925"><td class="lf-ln lf-ln-single">925</td><td>        caller.session_id.as_str(),</td></tr>
+<tr class="lf-code-row" data-line="926"><td class="lf-ln lf-ln-single">926</td><td>        time::OffsetDateTime::now_utc().unix_timestamp(),</td></tr>
+<tr class="lf-code-row" data-line="927"><td class="lf-ln lf-ln-single">927</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="928"><td class="lf-ln lf-ln-single">928</td><td>    .ok()</td></tr>
+<tr class="lf-code-row" data-line="929"><td class="lf-ln lf-ln-single">929</td><td>    .flatten()?</td></tr>
+<tr class="lf-code-row" data-line="930"><td class="lf-ln lf-ln-single">930</td><td>    .terminal_id?;</td></tr>
+<tr class="lf-code-row" data-line="931"><td class="lf-ln lf-ln-single">931</td><td>    placement_host(&amp;placement).map(|(host, id)| (host, id.to_owned()))</td></tr>
+<tr class="lf-code-row" data-line="932"><td class="lf-ln lf-ln-single">932</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="933"><td class="lf-ln lf-ln-single">933</td><td></td></tr>
+<tr class="lf-code-row" data-line="934"><td class="lf-ln lf-ln-single">934</td><td>fn placement_host(placement: &amp;str) -&gt; Option&lt;(OpenHost, &amp;str)&gt; {</td></tr>
+<tr class="lf-code-row" data-line="935"><td class="lf-ln lf-ln-single">935</td><td>    let (prefix, id) = placement.split_once(&#39;:&#39;)?;</td></tr>
+<tr class="lf-code-row" data-line="936"><td class="lf-ln lf-ln-single">936</td><td>    let host = match prefix {</td></tr>
+<tr class="lf-code-row" data-line="937"><td class="lf-ln lf-ln-single">937</td><td>        &quot;cmux&quot; =&gt; OpenHost::Cmux,</td></tr>
+<tr class="lf-code-row" data-line="938"><td class="lf-ln lf-ln-single">938</td><td>        &quot;herdr&quot; =&gt; OpenHost::Herdr,</td></tr>
+<tr class="lf-code-row" data-line="939"><td class="lf-ln lf-ln-single">939</td><td>        &quot;tmux&quot; =&gt; OpenHost::Tmux,</td></tr>
+<tr class="lf-code-row" data-line="940"><td class="lf-ln lf-ln-single">940</td><td>        &quot;rex&quot; =&gt; OpenHost::Rex,</td></tr>
+<tr class="lf-code-row" data-line="941"><td class="lf-ln lf-ln-single">941</td><td>        &quot;desktop&quot; =&gt; OpenHost::Desktop,</td></tr>
+<tr class="lf-code-row" data-line="942"><td class="lf-ln lf-ln-single">942</td><td>        _ =&gt; return None,</td></tr>
+<tr class="lf-code-row" data-line="943"><td class="lf-ln lf-ln-single">943</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="944"><td class="lf-ln lf-ln-single">944</td><td>    Some((host, id))</td></tr>
+<tr class="lf-code-row" data-line="945"><td class="lf-ln lf-ln-single">945</td><td>}</td></tr>
+</tbody></table></div></div>
+
+<p>So for an interactive agent viewed in Desktop, <code>in_desktop_env</code> is false and
+<code>viewed_host</code> is <code>None</code>: <code>lf page open</code> goes to the browser. Separately,
+<code>desktop_bundle()</code> falls back to the installed app, so an agent inside a Dev build's pane
+sends <code>lf desktop files</code> to the release app's socket. Traced from the code, not run. The
+existing Desktop test only checks that the marker is stored, not that anything can read it.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written</strong></p>
+<p><strong>As built</strong></p>
 <ul>
-<li>Held child writes placement at start (now <code>NULL</code> outside Desktop).</li>
-<li>Viewer writes on <code>Event::Return</code>, multiplexers only, first launch.</li>
-<li><code>human_session</code> writes before <code>attach</code>, on reattach, with <code>?</code>.</li>
-<li>Correct value depends on write order.</li>
+<li>Held agent has no <code>LF_DESKTOP</code>.</li>
+<li>Desktop viewer records a bare marker that <code>viewed_placement()</code> cannot read.</li>
+<li><code>lf page open</code> from a Desktop work Session opens the browser; <code>lf desktop …</code> targets the installed app even from a Dev build.</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed</strong></p>
+<p><strong>Proposed (not built)</strong></p>
 <ul>
-<li>One function: <em>a viewer records where it is when its view attaches</em>. It lives in the transport attach path that both <code>delegate</code> and <code>attach</code> already pass the Session to.</li>
-<li>It writes <code>current_terminal_id().or_else(host_placement)</code>, so Desktop and the multiplexers take the same route. Best-effort, logged, never fails the view.</li>
-<li>The <code>human_session.rs</code> block above is deleted.</li>
-<li>A process inside a held terminal (<code>transport::current().is_some()</code>) does not write placement. A direct launch still does: it is its own viewer.</li>
+<li>Keep stripping <code>LF_DESKTOP</code> from the held agent. It is viewer context like the rest.</li>
+<li>The Desktop viewer's record names the host and its app, the way every other host's record does, so <code>viewed_placement()</code> answers <code>Desktop</code>.</li>
+<li>For an agent caller, <code>lf page open</code> and <code>desktop_bundle()</code> read that answer and use the environment only when the caller is a direct process.</li>
 </ul>
 
   </div>
 </div>
 
 
-<p><strong>Normal path:</strong> open from Rex → viewer attaches → writes <code>rex:{…}</code>. Detach, open from
-tmux → the same function writes <code>tmux:{…}</code>. <strong>Likely failure:</strong> the holder cycles the child
-while a viewer is attached; the new child no longer writes <code>NULL</code> over the viewer's record.
-<strong>Counterexample kept:</strong> the last viewer leaves and the record still names its pane. That is
-true today too, and <code>lf open --focus</code> on a closed pane already has to cope.</p>
+<p><strong>Normal path:</strong> open in Desktop → relay records Desktop and its bundle → agent's page opens
+in Desktop Files of that app. Open the same Session from tmux later → record says tmux → page goes
+to the browser, which is right. <strong>Counterexample kept:</strong> Desktop matches Sessions to panes with
+the bare marker (<code>programStatus.associate</code>), so the stored shape cannot simply gain a prefix
+without checking that reader. <strong>Passed over:</strong> leaving <code>LF_DESKTOP</code> in held children. It
+is one line, but it is the held child claiming a host again, and it is wrong the moment the Session
+is opened from somewhere else.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One writer for where a held conversation is viewed</span>
+    <span class="lf-decision-title">Desktop work Sessions lose their Desktop</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>As above. This work, because the plan is the change that makes the child's write meaningless.
-Net effect on the plan: the new viewer write loses its Desktop exception, one existing block is
-deleted, and the held child's write gains a held-terminal condition it should always have had.</p>
+<p>As above. This work: the strip in <code>held_launch</code> is what removes it, and review pages opening
+in Desktop Files is the common path for exactly the interactive Graph steps this Task's own
+review runs through.</p>
 </div>
-  <div data-choice="f1" data-label="One writer for where a held conversation is viewed">
+  <div data-choice="f1" data-label="Desktop work Sessions lose their Desktop">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -987,40 +1052,73 @@ deleted, and the held child's write gains a held-terminal condition it should al
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Strip where a process leaves the terminal, not at every command that leads there</span>
+    <span class="lf-decision-title">The viewer writes the record, but the held child still owns it</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>Three places start a process in its own session: <code>os_process::detached::spawn</code>,
-<code>installation/server/detached.rs::start</code>, <code>terminal_holder/client.rs::spawn</code>. One place starts a
-headless agent: <code>configure_agent_env</code>. One prepares a held child: <code>held_launch</code>. Five sites.</p>
-<p>The plan's other sites are downstream of these:</p>
-<ul>
-<li><code>shell_command</code>'s <code>unset</code>: <code>start_lf</code> runs that shell through <code>spawn</code>, which has already stripped.</li>
-<li><code>refresh_after_promotion</code> and <code>readiness_command</code>: both run <code>lf install server</code>, a short command whose only lasting child goes through <code>detached::start</code>.</li>
-<li>The <code>launch.env</code> filter in <code>run_admitted_agent</code>: check that <code>launch.env</code> can hold inherited variables before adding it. If it only holds what lf sets, it guards a case that cannot happen.</li>
-</ul>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs:213-227</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>pub fn refresh_after_promotion() {</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>    let refresh = || -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>        if !crate::machine::socket_path()?.exists() {</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>            return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        let executable = crate::installation::installed_cli()?;</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        let mut command = Command::new(executable);</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        for (key, _) in std::env::vars_os() {</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>            if key.to_string_lossy().starts_with(&quot;LF_&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>                command.env_remove(key);</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>        command.args([&quot;install&quot;, &quot;server&quot;]);</td></tr>
-<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        checked(&amp;mut command)</td></tr>
-<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    };</td></tr>
+<p>The same column is written by the held child whenever it attaches a new agent, with the held
+terminal's own ID:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/processes.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/processes.rs:565-568</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>    let holder_pid = holder.and_then(|start| start.holder.pid);</td></tr>
+<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>    let holder_started = holder.and_then(|start| start.holder.os_started_at);</td></tr>
+<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>    let terminal = holder.and_then(|start| start.terminal.as_ref());</td></tr>
+<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td>    if let Some(previous) = &amp;current {</td></tr>
 </tbody></table></div></div>
-<p>Dropping <code>shell_command</code> also removes the only reason, besides the link receiver, to keep a
-static list complete.</p>
+<p>On the base, the child wrote its placement again right after that. Now it skips the write in a held
+terminal, and the viewer writes once per relay:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs:2182-2189</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2156,6 +2180,12 @@ fn view(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2158" data-line="2182"><td class="lf-ln lf-ln-old">2158</td><td class="lf-ln lf-ln-new">2182</td><td class="lf-sign"> </td><td>                        Event::Return { detach } =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2183</td><td class="lf-sign">+</td><td>                            // A viewer can attach before the child binds its Session.</td></tr>
+<tr class="lf-add lf-code-row" data-line="2184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2184</td><td class="lf-sign">+</td><td>                            // Native readiness follows that bind and is replayed to new views.</td></tr>
+<tr class="lf-add lf-code-row" data-line="2185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2185</td><td class="lf-sign">+</td><td>                            if let Some(id) = id.filter(|_| attached &amp;&amp; !placement_attempted) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2186</td><td class="lf-sign">+</td><td>                                record_viewer_placement(id);</td></tr>
+<tr class="lf-add lf-code-row" data-line="2187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2187</td><td class="lf-sign">+</td><td>                                placement_attempted = true;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2188</td><td class="lf-sign">+</td><td>                            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2159" data-line="2189"><td class="lf-ln lf-ln-old">2159</td><td class="lf-ln lf-ln-new">2189</td><td class="lf-sign"> </td><td>                            // The agent may have exited with its final output and</td></tr>
+</tbody></table></div></div>
+<p>So a held chat whose provider is replaced while someone is looking at it (Antigravity reopening
+for a steer, <code>replace_chat_provider</code>) ends with the held terminal's ID in the column and no
+viewer placement until the next attach. Narrow today, since only Antigravity replaces its provider
+in place.</p>
+<p>The smaller fix removes code: drop <code>placement_attempted</code> and record on every ready event,
+since each new agent sends one. It also means the column holds three shapes (held terminal ID,
+Desktop marker, <code>host:{json}</code>); stop <code>attach_in</code> writing the held terminal ID there, which
+<code>held_terminal_id</code> already carries. That part needs a check of who reads the attach-time
+value before it is deleted.</p>
+<p>Also in <code>record_viewer_placement</code>: the second <code>terminal_session</code> read and its
+"held terminal changed Sessions" check guard a window that only spans reading the environment.
+<code>with_session_attachment</code> already fences the write. Delete the check.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs:1847-1868</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1844,6 +1844,29 @@ fn bridged_session(session: Option&lt;&amp;LfSessionId&gt;) -&gt; Result&lt;&amp;LfSessionId&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1847"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1847</td><td class="lf-sign">+</td><td>fn record_viewer_placement(terminal: &amp;TerminalId) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1848"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1848</td><td class="lf-sign">+</td><td>    let record = || -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1849"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1849</td><td class="lf-sign">+</td><td>        let store = crate::journal::process_ledger()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1850"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1850</td><td class="lf-sign">+</td><td>        let session = store</td></tr>
+<tr class="lf-add lf-code-row" data-line="1851"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1851</td><td class="lf-sign">+</td><td>            .terminal_session(terminal)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="1852"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1852</td><td class="lf-sign">+</td><td>            .context(&quot;held terminal has no Session&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1853"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1853</td><td class="lf-sign">+</td><td>        let attachment = store</td></tr>
+<tr class="lf-add lf-code-row" data-line="1854"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1854</td><td class="lf-sign">+</td><td>            .session_attachment(&amp;session)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="1855"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1855</td><td class="lf-sign">+</td><td>            .context(&quot;held Session has no attachment&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1856"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1856</td><td class="lf-sign">+</td><td>        let placement = crate::session_record::current_terminal_id()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1857"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1857</td><td class="lf-sign">+</td><td>            .or_else(crate::terminal_host::host_placement);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1858"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1858</td><td class="lf-sign">+</td><td>        anyhow::ensure!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1859"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1859</td><td class="lf-sign">+</td><td>            store.terminal_session(terminal)?.as_deref() == Some(session.as_str()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1860"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1860</td><td class="lf-sign">+</td><td>            &quot;held terminal changed Sessions&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1861"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1861</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="1862"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1862</td><td class="lf-sign">+</td><td>        store.record_session_terminal(&amp;session, &amp;attachment, placement.as_deref())?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1863"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1863</td><td class="lf-sign">+</td><td>        Ok(())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1864"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1864</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1865"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1865</td><td class="lf-sign">+</td><td>    if let Err(error) = record() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1866"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1866</td><td class="lf-sign">+</td><td>        tracing::debug!(%error, %terminal, &quot;cannot record viewer placement&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1867"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1867</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1868"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1868</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1847" data-line="1870"><td class="lf-ln lf-ln-old">1847</td><td class="lf-ln lf-ln-new">1870</td><td class="lf-sign"> </td><td>fn view(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1848" data-line="1871"><td class="lf-ln lf-ln-old">1848</td><td class="lf-ln lf-ln-new">1871</td><td class="lf-sign"> </td><td>    mut socket: stream::Stream,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1849" data-line="1872"><td class="lf-ln lf-ln-old">1849</td><td class="lf-ln lf-ln-new">1872</td><td class="lf-sign"> </td><td>    id: Option&lt;&amp;TerminalId&gt;,</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="Strip where a process leaves the terminal, not at every command that leads there">
+  <div data-choice="f2" data-label="The viewer writes the record, but the held child still owns it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1030,39 +1128,22 @@ static list complete.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One definition of terminal-host variables</span>
+    <span class="lf-decision-title">The view waits on the store and on Rex before it says ready</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>The plan keeps an exact list for generated commands and a prefix set for runtime. A variable can
-be host context by one and not the other. Recommended: one exact list, used by everything,
-including the link receiver's <code>env -u</code>. Add <code>REX_CLIENT</code>, <code>CMUX_SURFACE_ID</code>,
-<code>TERM_PROGRAM</code>, <code>TERM_PROGRAM_VERSION</code> to it and stop there.</p>
-<p>Passed over: prefixes. They catch a variable a host adds next month, and they also catch
-<code>TMUX_TMPDIR</code> and whatever a person exports under <code>CMUX_</code>. A headless agent that runs
-<code>tmux</code> wants <code>TMUX_TMPDIR</code>. If prefixes are wanted for <code>REX_</code> specifically, that is
-question 1.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/terminal_host.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/terminal_host.rs:26-42</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>/// Terminal-host context a direct caller carries. The link receiver removes</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>/// it: an OS receiver&#39;s environment belongs to its first launch, not the click.</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>pub(crate) const HOST_CONTEXT: &amp;[&amp;str] = &amp;[</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    &quot;REX_BIN_DIR&quot;,</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    &quot;REX_SERVER&quot;,</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    &quot;REX_SESSION&quot;,</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    &quot;REX_BLOCK&quot;,</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    CMUX_WORKSPACE,</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    CMUX_SOCKET,</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    HERDR_ENV,</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    HERDR_SOCKET,</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    HERDR_WORKSPACE,</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    HERDR_PANE,</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    TMUX,</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    TMUX_PANE,</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    &quot;LF_DESKTOP&quot;,</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>];</td></tr>
-</tbody></table></div></div>
+<p><code>record_viewer_placement</code> runs inline in the relay's loop, before the readiness
+acknowledgement, the <code>lf open --tab</code> "attached" answer and Desktop's input-ready marker. It
+opens the store (which revalidates the schema), takes the Session's fence lock (held exclusively
+while a provider stops or is replaced), waits for SQLite's write lock, and in Rex spawns
+<code>rex whoami</code> with a two-second limit. While it waits, the relay forwards no keystrokes and
+no output. The branch deleted the sentence that said the relay "opens no store until it returns".</p>
+<p>On a Machine where hundreds of agents share one write lock, a busy store is ordinary, and the
+house rule for transport code is that it keeps passing bytes when lf's own state is slow. Record
+after the acknowledgement and off the loop (a thread the relay does not join). Failure stays a
+<code>debug</code> line, as now.</p>
 </div>
-  <div data-choice="f3" data-label="One definition of terminal-host variables">
+  <div data-choice="f3" data-label="The view waits on the store and on Rex before it says ready">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1072,14 +1153,23 @@ question 1.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Codex app-server under a direct launch</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">&#39;Where it is viewed&#39; belongs with the viewers the server already tracks</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>The plan strips it unconditionally. Agreed: it has no terminal and outlives the pane. Nothing to
-change; listed so the choice is seen.</p>
+<p>Separate outcome. The server already knows each terminal's viewers and which one owns it ("the view
+that most recently attached, typed or gained focus"). Placement is a fact about that viewer. If a
+viewer stated its placement when it attached, the server would hold it with the viewer: nothing to
+write from the relay, nothing for a new agent to overwrite, gone when the viewer leaves, and with
+two panes open it follows the one in use. It also absorbs the deferred
+<code>SessionStart.placement</code> → <code>LF_TERMINAL_ID</code> route.</p>
+<p>It changes the attach request and the Session read, which the plan fenced off ("wire shapes
+unchanged"). That fence was a staging choice for this Task, not a product rule. It would take: a
+placement field on the viewer's attach, a served read for "current viewer placement", and moving
+<code>viewed_placement()</code> and Desktop's pane matching onto it. Findings 2 and 3 become moot if this
+is done first; they are the cheap version. Question 2.</p>
 </div>
-  <div data-choice="f4" data-label="Codex app-server under a direct launch">
+  <div data-choice="f4" data-label="&#39;Where it is viewed&#39; belongs with the viewers the server already tracks">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1089,46 +1179,16 @@ change; listed so the choice is seen.</p>
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Desktop carries its pane through the held child&#39;s environment</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p>Note, not this work. With finding 1, the viewer records Desktop's pane the same way as any other
-host, and <code>SessionStart.placement</code> → <code>LF_TERMINAL_ID</code> inside the held child is left serving only
-<code>departure_here()</code> and the input-ready marker. Removing it touches the server and holder wire
-shapes and Swift. Worth its own Task once this lands; it would take reading those two callers
-from the store or the viewer instead.</p>
-</div>
-  <div data-choice="f5" data-label="Desktop carries its pane through the held child&#39;s environment">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Swift keeps its own list</span>
+    <span class="lf-decision-title">The strip list is described four times</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>The two-line <code>REX_</code> addition is right for this work. The Swift list is wider on purpose (color,
-pager, <code>WARP_</code>) because Desktop panes are new terminals; it is a different rule that overlaps.
-Leave the lists separate.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Services/ProcessEnvironment.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/Services/ProcessEnvironment.swift:67-75</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    private static let launcherTerminalKeys: Set&lt;String&gt; = [</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        &quot;NO_COLOR&quot;, &quot;FORCE_COLOR&quot;, &quot;CLICOLOR&quot;, &quot;CLICOLOR_FORCE&quot;, &quot;COLORTERM&quot;,</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>        &quot;TERM&quot;, &quot;TERM_PROGRAM&quot;, &quot;TERM_PROGRAM_VERSION&quot;, &quot;TMUX&quot;, &quot;TMUX_PANE&quot;,</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        &quot;CI&quot;, &quot;PAGER&quot;, &quot;GIT_PAGER&quot;, &quot;GH_PAGER&quot;, &quot;AI_AGENT&quot;, &quot;CLAUDECODE&quot;,</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>    ]</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    private static let nativeProviderKeys: Set&lt;String&gt; = [</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        &quot;CODEX_HOME&quot;, &quot;CODEX_ACCESS_TOKEN&quot;, &quot;CODEX_API_KEY&quot;, &quot;CLAUDE_CODE_OAUTH_TOKEN&quot;,</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    ]</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    private static let launcherTerminalPrefixes = [&quot;WARP_&quot;, &quot;CMUX_&quot;, &quot;HERDR_&quot;, &quot;CLAUDE_CODE_&quot;, &quot;CODEX_&quot;]</td></tr>
-</tbody></table></div></div>
+<p><code>docs/dev/environment.md</code>, <code>docs/sessions.md</code>, <code>docs/surfaces.md</code> and the transport
+README each restate which hosts are stripped, and they already differ (<code>surfaces.md</code> omits
+<code>TERM_PROGRAM</code> from the dropped set). Keep the table in <code>environment.md</code>, keep the
+one-line promise and example in <code>sessions.md</code>, and link from the other two.</p>
 </div>
-  <div data-choice="f6" data-label="Swift keeps its own list">
+  <div data-choice="f5" data-label="The strip list is described four times">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1136,30 +1196,38 @@ Leave the lists separate.</p>
 </div>
 
 
-<p><strong>Speculative, not findings:</strong> three separate "start in its own session" implementations
-could be one; a host lf has no integration with (Warp, iTerm, VS Code) still leaks its variables
-to headless agents, and nothing reported says that hurts.</p>
+<p><strong>Changed on purpose, worth knowing:</strong> a headless agent started in the foreground
+(<code>lf -b design</code> typed in a Rex pane) can no longer open a tab beside the person, because it has
+no host. The Task asked for this by name.</p>
+
+<p><strong>Notes, not findings:</strong> hosts lf has no integration with (Warp, iTerm, VS Code) still pass
+their variables to headless agents while <code>TERM_PROGRAM</code> is removed; nothing reported says it
+hurts. Three "start in its own session" implementations could be one. Two assumptions were taken
+without a person and stand in <code>scratch/questions.md</code>: exact names rather than prefixes, and the
+record keeps the last viewed place after the viewer leaves.</p>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Unlisted REX_ variables">
-<p>1. Rex may add a variable lf has never heard of, and a background agent would inherit it until
-the list is updated. Should background agents lose <em>every</em> variable starting with <code>REX_</code>,
-<code>CMUX_</code> and <code>HERDR_</code>, including ones a person set themselves?</p>
-<button data-value="a">1a. No: only the named variables (recommended)</button>
-<button data-value="b">1b. Yes for REX_, CMUX_, HERDR_; tmux by name only</button>
-<button data-value="c">1c. Yes for all four, as the plan has it</button>
+<div data-choice="q1" data-label="1. Review pages from a Desktop work Session">
+<p>1. An agent in a work Session you are viewing in Desktop runs <code>lf page open</code>. Until this branch
+the page appeared in Desktop Files beside the conversation. As built it opens in your browser, and
+from a Dev build <code>lf desktop …</code> reaches the installed app. Which do you want?</p>
+<button data-value="a">1a. Desktop Files, decided by where the Session is viewed now (recommended)</button>
+<button data-value="b">1b. Desktop Files, by leaving LF_DESKTOP with the agent (quick; wrong after reopening elsewhere)</button>
+<button data-value="c">1c. Browser is fine</button>
 </div>
 
-<div data-choice="q2" data-label="2. Last viewer has left">
-<p>2. You detach from a work Session and close the pane. An agent in that Session then runs
-<code>lf open</code>. Today it targets the closed pane's host. Keep that, or should a Session with no
-viewer open in a plain terminal?</p>
-<button data-value="a">2a. Keep: it remembers the last place it was viewed (recommended, no change)</button>
-<button data-value="b">2b. Forget the place when the last viewer leaves</button>
+<div data-choice="q2" data-label="2. Two panes on one conversation">
+<p>2. You have one conversation open in a tmux pane and in Desktop. Its agent runs
+<code>lf open --tab</code>. As built, the tab opens in whichever pane attached last, even if you are typing
+in the other, and it keeps naming that pane after you close it. Following the pane you are using
+means the server keeps the place with each viewer, which is a larger change.</p>
+<button data-value="a">2a. Last pane opened is good enough; ship this (recommended for this Task)</button>
+<button data-value="b">2b. Follow the pane in use, as its own Task after this one</button>
+<button data-value="c">2c. Follow the pane in use, in this Task</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1230"},"directory":"/Users/jack/src/loopflow.loo-1230-strip-terminal-host","base":"dc202b50b769af26a751f078a4955949e14b9952","head":"d1c6b2e5de","path":"scratch/concept-review.html","build_id":"555fe22b38fc0691","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1230"},"directory":"/Users/jack/src/loopflow.loo-1230-strip-terminal-host","base":"d32d4889853c2020b1eb776c6b2a06b6b9083439","head":"635be5aa97","path":"scratch/concept-review.html","build_id":"8c92da8beb097295","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

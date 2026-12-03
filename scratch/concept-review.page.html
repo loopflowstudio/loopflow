@@ -1,159 +1,195 @@
-<h1>LOO-1230 concept review: which terminal is a process in?</h1>
+<h1>LOO-1230 concept review: which terminal is a process in, and where is a conversation viewed?</h1>
 
-<p><strong>Area taken:</strong> how a process lf starts learns which terminal it is in, and where the
-"this conversation is viewed here" record comes from. Not only the leak.
-<strong>Use served:</strong> one person at a laptop inside Rex, cmux, Herdr, tmux or Desktop, who runs
-<code>lf -b</code>, <code>lf task auto on</code>, or opens a work Session and later looks at it from another pane.
-<strong>State:</strong> nothing is built; the branch holds only <code>scratch/plan.md</code>. This page reviews
-the plan against the code on <code>main</code>. No <code>## Review targets</code> in the plan.</p>
+<p><strong>Area taken:</strong> how a process lf starts learns which terminal it is in, and who records
+"this conversation is viewed here". The whole branch against its base, not only the last pass.
+<strong>Use served:</strong> one person on one Mac, inside Rex, cmux, Herdr, tmux or Desktop, who runs
+<code>lf -b</code> and <code>lf task auto on</code>, and opens work Sessions that they later look at from
+another pane. <strong>State:</strong> built and committed (<code>debe726757</code>, <code>635be5aa97</code>).
+Everything below was read from the code; no test was run for this review.</p>
 
 <h2>Walking it</h2>
 
-<p>A person in a Rex pane types <code>lf task auto on</code>. The Graph run detaches, starts
-<code>claude -p</code>, and Claude's Rex hook reads <code>REX_BLOCK</code> from an environment that was
-copied three processes down. It renames the pane the person is typing in. The person's
-picture is right and the code's is wrong: <em>background work is not in my terminal</em>.</p>
+<p>A person in a Rex pane types <code>lf task auto on</code>. The Graph detaches and its
+<code>claude -p</code> no longer sees <code>REX_BLOCK</code>, so Rex's hook has nothing to rename. That is the
+reported failure, and the branch fixes it at the right five places, from one list.</p>
 
-<p>Same person opens a work Session. The agent runs in a held terminal; the pane only views it.
-They detach, open it from a tmux pane instead. The agent still carries the first pane's
-<code>REX_*</code>. The person's picture: <em>I am looking at it from here now</em>.</p>
+<p>The same person opens a work Session from tmux, detaches, opens it from cmux. The agent runs in a
+held terminal with none of either host's variables; each viewer writes where it is. That matches
+the person's picture: <em>I am looking at it from here now</em>.</p>
 
-<p>The plan's direction matches both pictures. The code already says the second one in one place:</p>
+<p>Then they open a work Session in <strong>Desktop</strong> and the agent runs <code>lf page open</code>. This is
+where the walk breaks: see the biggest mismatch.</p>
 
-<lf-file path="rust/loopflow-execution/src/terminal_title.rs" lines="261-265"></lf-file>
+<h2>Review targets from the plan</h2>
+
+<table>
+<thead><tr><th>Target</th><th>Met</th><th>What the code shows</th></tr></thead>
+<tbody>
+<tr><td>One function writes viewer placement for a held Session; the reattach write is gone; the held child writes nothing</td><td>partly</td><td><code>record_viewer_placement</code> is the only viewer writer and the <code>human_session.rs</code> block is deleted. <code>record_direct_placement</code> is skipped in a held terminal. But the held child still writes the same column every time it attaches a new agent: <code>attach_in</code> sets it to the held terminal's ID (finding 2).</td></tr>
+<tr><td>tmux, then cmux, ends with the second viewer's placement (test)</td><td>yes</td><td><code>held_session_placement_follows_the_new_viewer</code> in <code>transport_tests.rs</code>, same provider PID across both views.</td></tr>
+<tr><td>One exact <code>HOST_CONTEXT</code> list, no prefix set, read by all six consumers</td><td>yes</td><td>Link receiver, <code>detached::spawn</code>, server start, holder spawn, <code>configure_agent_env</code>, <code>held_launch</code>. No second list in Rust.</td></tr>
+<tr><td>Strip at the five sites only</td><td>yes</td><td>Nothing added to <code>shell_command</code>, <code>refresh_after_promotion</code> or <code>readiness_command</code>.</td></tr>
+<tr><td><code>launch_matrix</code> fails on a headless leak or a direct loss, for every harness</td><td>yes</td><td>Each provider stand-in logs which <code>HOST_CONTEXT</code> names it saw; the row must equal the full list in a pane and the empty list otherwise.</td></tr>
+</tbody>
+</table>
 
 <h2>Do the concepts line up?</h2>
 
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td>The terminal I am typing in</td><td><code>terminal_host::in_rex()</code> … <code>host_placement()</code>, read from the process environment</td><td>yes</td><td>For a process that really is in the pane.</td></tr>
-<tr><td>Background work has no terminal</td><td>Nothing on <code>main</code>. Plan: <code>remove_host_context</code> at eight spawn sites</td><td>no</td><td>One rule written eight times. Four of the eight are already covered by another (below).</td></tr>
-<tr><td>"Terminal-host variables"</td><td>Plan: <code>HOST_CONTEXT</code> list <em>and</em> <code>HOST_PREFIXES</code>, plus Swift's own <code>launcherTerminalKeys</code>/<code>Prefixes</code></td><td>no</td><td>One idea, two representations in Rust that can disagree, a third in Swift. The <code>TMUX</code> prefix also catches <code>TMUX_TMPDIR</code>, which is a person's setting, not a pane.</td></tr>
-<tr><td>A held conversation is viewed from somewhere, and that can change</td><td><code>attached_terminal_id</code>, written from four places after the plan</td><td>no</td><td>No single owner. The held child writes it at start, the reattach path writes it, and the plan adds the viewer loop as a third writer for first launch. Two of them write for the same terminal and the right value depends on which lands last.</td></tr>
-<tr><td>A held terminal is its own terminal</td><td><code>held_launch</code> strips the caller's terminal variables and sets <code>TERM_PROGRAM=ghostty</code></td><td>yes, with the plan</td><td>Right place; the plan finishes a list that was started there.</td></tr>
-<tr><td>An agent asks "where am I viewed?"</td><td><code>open::viewed_placement()</code> reads the store, then falls back to the agent's own environment</td><td>yes, with the plan</td><td>After stripping, the fallback only fires for a direct chat, where it is true.</td></tr>
-<tr><td>—</td><td><code>SessionStart.placement</code> → <code>LF_TERMINAL_ID</code>/<code>LF_TERMINAL_TTY</code> inside the held child (Desktop only)</td><td>no</td><td>A second route for the same fact, used by one host. Note only; see finding 5.</td></tr>
+<tr><td>The terminal I am typing in</td><td><code>terminal_host::in_rex()</code> … <code>host_placement()</code>, from the process environment</td><td>yes</td><td></td></tr>
+<tr><td>Background work has no terminal</td><td><code>remove_host_context</code> at five places a process leaves the terminal</td><td>yes</td><td></td></tr>
+<tr><td>"Terminal-host variables"</td><td>One <code>HOST_CONTEXT</code> list in Rust; Swift keeps a wider list for new panes</td><td>yes</td><td>The Swift list is a different rule (a fresh terminal), kept separate on purpose.</td></tr>
+<tr><td>The Desktop app I am using (release or a Dev build)</td><td><code>LF_DESKTOP</code>, read by <code>lf page open</code>, <code>lf desktop …</code> and <code>lf open</code></td><td><strong>no</strong></td><td>One variable, two ideas: "this process is in a Desktop pane" and "this is the Desktop that serves me". The branch strips both from held agents. Biggest mismatch.</td></tr>
+<tr><td>A held conversation is viewed from somewhere, and that changes</td><td><code>agent_sessions.attached_terminal_id</code>, written by the viewer's relay</td><td>partly</td><td>The writer is now the viewer, but the record still belongs to the held child's attachment: a new agent overwrites it and the child's exit clears it. The column also holds three shapes (finding 2).</td></tr>
+<tr><td>An agent asks "where am I viewed?"</td><td><code>open::viewed_placement()</code> reads that column and parses a <code>host:</code> prefix</td><td>no for Desktop</td><td>Desktop's viewer writes its bare pane marker (a UUID), which has no prefix, so the answer is "nowhere".</td></tr>
+<tr><td>Opening a conversation never waits on lf's bookkeeping</td><td>The relay's byte loop now opens the store and, in Rex, runs <code>rex whoami</code> before it acknowledges readiness</td><td>no</td><td>Finding 3.</td></tr>
+<tr><td>—</td><td><code>Event::Return</code> ("how a viewer can return") doubles as "the agent is ready and its Session is bound"</td><td>no</td><td>Older than this branch; the branch adds a third thing that hangs on it. Note only.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: who says where a held conversation is viewed</h2>
+<h2>Biggest mismatch: an agent in a Desktop work Session no longer knows it is in Desktop</h2>
 
-<p>Today the held child answers, from the first viewer's leaked environment:</p>
+<p><code>held_launch</code> now drops every <code>HOST_CONTEXT</code> name, and <code>LF_DESKTOP</code> is one of them:</p>
 
-<lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="534-539"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/transport/registry.rs" lines="829-845"></lf-diff>
 
-<p>and the reattach path answers again, from the viewer, with a write that can fail the open:</p>
+<p>Before this branch a held agent launched from Desktop kept <code>LF_DESKTOP</code>, and that is what sent
+its review pages to Desktop Files:</p>
 
-<lf-file path="rust/loopflow-execution/src/ops/human_session.rs" lines="1303-1317"></lf-file>
+<lf-file path="rust/loopflow/src/lf/commands/page.rs" lines="121-132"></lf-file>
 
-<p>The plan strips the child's environment and adds a write in <code>transport.rs::view()</code> on
-<code>Event::Return</code>, only when <code>current_terminal_id()</code> is absent. The child's write stays. After
-stripping, that write stores <code>NULL</code> for every multiplexer. It works on first launch only because the
-child writes before it reports ready and the viewer writes after. Nothing states that order, and
-<code>record_session_terminal</code> is a plain <code>UPDATE … SET attached_terminal_id=?2</code>.</p>
+<p>With the variable gone, the route depends on <code>viewed_placement()</code>. The viewer does record a
+placement for Desktop, but it is the pane marker (<code>terminalMarker</code>: a shell ID or a lowercased
+UUID), and the parser wants <code>desktop:…</code>:</p>
+
+<lf-file path="rust/loopflow/src/lf/commands/open.rs" lines="918-945"></lf-file>
+
+<p>So for an interactive agent viewed in Desktop, <code>in_desktop_env</code> is false and
+<code>viewed_host</code> is <code>None</code>: <code>lf page open</code> goes to the browser. Separately,
+<code>desktop_bundle()</code> falls back to the installed app, so an agent inside a Dev build's pane
+sends <code>lf desktop files</code> to the release app's socket. Traced from the code, not run. The
+existing Desktop test only checks that the marker is stored, not that anything can read it.</p>
 
 <lf-component name="before-after">
 <slot name="before">
-<p><strong>Plan as written</strong></p>
+<p><strong>As built</strong></p>
 <ul>
-<li>Held child writes placement at start (now <code>NULL</code> outside Desktop).</li>
-<li>Viewer writes on <code>Event::Return</code>, multiplexers only, first launch.</li>
-<li><code>human_session</code> writes before <code>attach</code>, on reattach, with <code>?</code>.</li>
-<li>Correct value depends on write order.</li>
+<li>Held agent has no <code>LF_DESKTOP</code>.</li>
+<li>Desktop viewer records a bare marker that <code>viewed_placement()</code> cannot read.</li>
+<li><code>lf page open</code> from a Desktop work Session opens the browser; <code>lf desktop …</code> targets the installed app even from a Dev build.</li>
 </ul>
 </slot>
 <slot name="after">
-<p><strong>Proposed</strong></p>
+<p><strong>Proposed (not built)</strong></p>
 <ul>
-<li>One function: <em>a viewer records where it is when its view attaches</em>. It lives in the transport attach path that both <code>delegate</code> and <code>attach</code> already pass the Session to.</li>
-<li>It writes <code>current_terminal_id().or_else(host_placement)</code>, so Desktop and the multiplexers take the same route. Best-effort, logged, never fails the view.</li>
-<li>The <code>human_session.rs</code> block above is deleted.</li>
-<li>A process inside a held terminal (<code>transport::current().is_some()</code>) does not write placement. A direct launch still does: it is its own viewer.</li>
+<li>Keep stripping <code>LF_DESKTOP</code> from the held agent. It is viewer context like the rest.</li>
+<li>The Desktop viewer's record names the host and its app, the way every other host's record does, so <code>viewed_placement()</code> answers <code>Desktop</code>.</li>
+<li>For an agent caller, <code>lf page open</code> and <code>desktop_bundle()</code> read that answer and use the environment only when the caller is a direct process.</li>
 </ul>
 </slot>
 </lf-component>
 
-<p><strong>Normal path:</strong> open from Rex → viewer attaches → writes <code>rex:{…}</code>. Detach, open from
-tmux → the same function writes <code>tmux:{…}</code>. <strong>Likely failure:</strong> the holder cycles the child
-while a viewer is attached; the new child no longer writes <code>NULL</code> over the viewer's record.
-<strong>Counterexample kept:</strong> the last viewer leaves and the record still names its pane. That is
-true today too, and <code>lf open --focus</code> on a closed pane already has to cope.</p>
+<p><strong>Normal path:</strong> open in Desktop → relay records Desktop and its bundle → agent's page opens
+in Desktop Files of that app. Open the same Session from tmux later → record says tmux → page goes
+to the browser, which is right. <strong>Counterexample kept:</strong> Desktop matches Sessions to panes with
+the bare marker (<code>programStatus.associate</code>), so the stored shape cannot simply gain a prefix
+without checking that reader. <strong>Passed over:</strong> leaving <code>LF_DESKTOP</code> in held children. It
+is one line, but it is the held child claiming a host again, and it is wrong the moment the Session
+is opened from somewhere else.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="One writer for where a held conversation is viewed" recommendation="Fix here">
-<p>As above. This work, because the plan is the change that makes the child's write meaningless.
-Net effect on the plan: the new viewer write loses its Desktop exception, one existing block is
-deleted, and the held child's write gains a held-terminal condition it should always have had.</p>
+<lf-component name="decision" id="f1" title="Desktop work Sessions lose their Desktop" recommendation="Fix here">
+<p>As above. This work: the strip in <code>held_launch</code> is what removes it, and review pages opening
+in Desktop Files is the common path for exactly the interactive Graph steps this Task's own
+review runs through.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Strip where a process leaves the terminal, not at every command that leads there" recommendation="Fix here">
-<p>Three places start a process in its own session: <code>os_process::detached::spawn</code>,
-<code>installation/server/detached.rs::start</code>, <code>terminal_holder/client.rs::spawn</code>. One place starts a
-headless agent: <code>configure_agent_env</code>. One prepares a held child: <code>held_launch</code>. Five sites.</p>
-<p>The plan's other sites are downstream of these:</p>
-<ul>
-<li><code>shell_command</code>'s <code>unset</code>: <code>start_lf</code> runs that shell through <code>spawn</code>, which has already stripped.</li>
-<li><code>refresh_after_promotion</code> and <code>readiness_command</code>: both run <code>lf install server</code>, a short command whose only lasting child goes through <code>detached::start</code>.</li>
-<li>The <code>launch.env</code> filter in <code>run_admitted_agent</code>: check that <code>launch.env</code> can hold inherited variables before adding it. If it only holds what lf sets, it guards a case that cannot happen.</li>
-</ul>
-<lf-file path="rust/loopflow-execution/src/installation/server.rs" lines="213-227"></lf-file>
-<p>Dropping <code>shell_command</code> also removes the only reason, besides the link receiver, to keep a
-static list complete.</p>
+<lf-component name="decision" id="f2" title="The viewer writes the record, but the held child still owns it" recommendation="Fix here">
+<p>The same column is written by the held child whenever it attaches a new agent, with the held
+terminal's own ID:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/processes.rs" lines="565-568"></lf-file>
+<p>On the base, the child wrote its placement again right after that. Now it skips the write in a held
+terminal, and the viewer writes once per relay:</p>
+<lf-diff path="rust/loopflow-execution/src/transport.rs" lines="2182-2189"></lf-diff>
+<p>So a held chat whose provider is replaced while someone is looking at it (Antigravity reopening
+for a steer, <code>replace_chat_provider</code>) ends with the held terminal's ID in the column and no
+viewer placement until the next attach. Narrow today, since only Antigravity replaces its provider
+in place.</p>
+<p>The smaller fix removes code: drop <code>placement_attempted</code> and record on every ready event,
+since each new agent sends one. It also means the column holds three shapes (held terminal ID,
+Desktop marker, <code>host:{json}</code>); stop <code>attach_in</code> writing the held terminal ID there, which
+<code>held_terminal_id</code> already carries. That part needs a check of who reads the attach-time
+value before it is deleted.</p>
+<p>Also in <code>record_viewer_placement</code>: the second <code>terminal_session</code> read and its
+"held terminal changed Sessions" check guard a window that only spans reading the environment.
+<code>with_session_attachment</code> already fences the write. Delete the check.</p>
+<lf-diff path="rust/loopflow-execution/src/transport.rs" lines="1847-1868"></lf-diff>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="One definition of terminal-host variables" recommendation="Fix here">
-<p>The plan keeps an exact list for generated commands and a prefix set for runtime. A variable can
-be host context by one and not the other. Recommended: one exact list, used by everything,
-including the link receiver's <code>env -u</code>. Add <code>REX_CLIENT</code>, <code>CMUX_SURFACE_ID</code>,
-<code>TERM_PROGRAM</code>, <code>TERM_PROGRAM_VERSION</code> to it and stop there.</p>
-<p>Passed over: prefixes. They catch a variable a host adds next month, and they also catch
-<code>TMUX_TMPDIR</code> and whatever a person exports under <code>CMUX_</code>. A headless agent that runs
-<code>tmux</code> wants <code>TMUX_TMPDIR</code>. If prefixes are wanted for <code>REX_</code> specifically, that is
-question 1.</p>
-<lf-file path="rust/loopflow-execution/src/terminal_host.rs" lines="26-42"></lf-file>
+<lf-component name="decision" id="f3" title="The view waits on the store and on Rex before it says ready" recommendation="Fix here">
+<p><code>record_viewer_placement</code> runs inline in the relay's loop, before the readiness
+acknowledgement, the <code>lf open --tab</code> "attached" answer and Desktop's input-ready marker. It
+opens the store (which revalidates the schema), takes the Session's fence lock (held exclusively
+while a provider stops or is replaced), waits for SQLite's write lock, and in Rex spawns
+<code>rex whoami</code> with a two-second limit. While it waits, the relay forwards no keystrokes and
+no output. The branch deleted the sentence that said the relay "opens no store until it returns".</p>
+<p>On a Machine where hundreds of agents share one write lock, a busy store is ordinary, and the
+house rule for transport code is that it keeps passing bytes when lf's own state is slow. Record
+after the acknowledgement and off the loop (a thread the relay does not join). Failure stays a
+<code>debug</code> line, as now.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="Codex app-server under a direct launch" recommendation="Fix here">
-<p>The plan strips it unconditionally. Agreed: it has no terminal and outlives the pane. Nothing to
-change; listed so the choice is seen.</p>
+<lf-component name="decision" id="f4" title="'Where it is viewed' belongs with the viewers the server already tracks" recommendation="File Task">
+<p>Separate outcome. The server already knows each terminal's viewers and which one owns it ("the view
+that most recently attached, typed or gained focus"). Placement is a fact about that viewer. If a
+viewer stated its placement when it attached, the server would hold it with the viewer: nothing to
+write from the relay, nothing for a new agent to overwrite, gone when the viewer leaves, and with
+two panes open it follows the one in use. It also absorbs the deferred
+<code>SessionStart.placement</code> → <code>LF_TERMINAL_ID</code> route.</p>
+<p>It changes the attach request and the Session read, which the plan fenced off ("wire shapes
+unchanged"). That fence was a staging choice for this Task, not a product rule. It would take: a
+placement field on the viewer's attach, a served read for "current viewer placement", and moving
+<code>viewed_placement()</code> and Desktop's pane matching onto it. Findings 2 and 3 become moot if this
+is done first; they are the cheap version. Question 2.</p>
 </lf-component>
 
-<lf-component name="decision" id="f5" title="Desktop carries its pane through the held child's environment" recommendation="File Task">
-<p>Note, not this work. With finding 1, the viewer records Desktop's pane the same way as any other
-host, and <code>SessionStart.placement</code> → <code>LF_TERMINAL_ID</code> inside the held child is left serving only
-<code>departure_here()</code> and the input-ready marker. Removing it touches the server and holder wire
-shapes and Swift. Worth its own Task once this lands; it would take reading those two callers
-from the store or the viewer instead.</p>
+<lf-component name="decision" id="f5" title="The strip list is described four times" recommendation="Fix here">
+<p><code>docs/dev/environment.md</code>, <code>docs/sessions.md</code>, <code>docs/surfaces.md</code> and the transport
+README each restate which hosts are stripped, and they already differ (<code>surfaces.md</code> omits
+<code>TERM_PROGRAM</code> from the dropped set). Keep the table in <code>environment.md</code>, keep the
+one-line promise and example in <code>sessions.md</code>, and link from the other two.</p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="Swift keeps its own list" recommendation="Fix here">
-<p>The two-line <code>REX_</code> addition is right for this work. The Swift list is wider on purpose (color,
-pager, <code>WARP_</code>) because Desktop panes are new terminals; it is a different rule that overlaps.
-Leave the lists separate.</p>
-<lf-file path="swift/LoopflowMac/Services/ProcessEnvironment.swift" lines="67-75"></lf-file>
-</lf-component>
+<p><strong>Changed on purpose, worth knowing:</strong> a headless agent started in the foreground
+(<code>lf -b design</code> typed in a Rex pane) can no longer open a tab beside the person, because it has
+no host. The Task asked for this by name.</p>
 
-<p><strong>Speculative, not findings:</strong> three separate "start in its own session" implementations
-could be one; a host lf has no integration with (Warp, iTerm, VS Code) still leaks its variables
-to headless agents, and nothing reported says that hurts.</p>
+<p><strong>Notes, not findings:</strong> hosts lf has no integration with (Warp, iTerm, VS Code) still pass
+their variables to headless agents while <code>TERM_PROGRAM</code> is removed; nothing reported says it
+hurts. Three "start in its own session" implementations could be one. Two assumptions were taken
+without a person and stand in <code>scratch/questions.md</code>: exact names rather than prefixes, and the
+record keeps the last viewed place after the viewer leaves.</p>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Unlisted REX_ variables">
-<p>1. Rex may add a variable lf has never heard of, and a background agent would inherit it until
-the list is updated. Should background agents lose <em>every</em> variable starting with <code>REX_</code>,
-<code>CMUX_</code> and <code>HERDR_</code>, including ones a person set themselves?</p>
-<button data-value="a">1a. No: only the named variables (recommended)</button>
-<button data-value="b">1b. Yes for REX_, CMUX_, HERDR_; tmux by name only</button>
-<button data-value="c">1c. Yes for all four, as the plan has it</button>
+<div data-choice="q1" data-label="1. Review pages from a Desktop work Session">
+<p>1. An agent in a work Session you are viewing in Desktop runs <code>lf page open</code>. Until this branch
+the page appeared in Desktop Files beside the conversation. As built it opens in your browser, and
+from a Dev build <code>lf desktop …</code> reaches the installed app. Which do you want?</p>
+<button data-value="a">1a. Desktop Files, decided by where the Session is viewed now (recommended)</button>
+<button data-value="b">1b. Desktop Files, by leaving LF_DESKTOP with the agent (quick; wrong after reopening elsewhere)</button>
+<button data-value="c">1c. Browser is fine</button>
 </div>
 
-<div data-choice="q2" data-label="2. Last viewer has left">
-<p>2. You detach from a work Session and close the pane. An agent in that Session then runs
-<code>lf open</code>. Today it targets the closed pane's host. Keep that, or should a Session with no
-viewer open in a plain terminal?</p>
-<button data-value="a">2a. Keep: it remembers the last place it was viewed (recommended, no change)</button>
-<button data-value="b">2b. Forget the place when the last viewer leaves</button>
+<div data-choice="q2" data-label="2. Two panes on one conversation">
+<p>2. You have one conversation open in a tmux pane and in Desktop. Its agent runs
+<code>lf open --tab</code>. As built, the tab opens in whichever pane attached last, even if you are typing
+in the other, and it keeps naming that pane after you close it. Following the pane you are using
+means the server keeps the place with each viewer, which is a larger change.</p>
+<button data-value="a">2a. Last pane opened is good enough; ship this (recommended for this Task)</button>
+<button data-value="b">2b. Follow the pane in use, as its own Task after this one</button>
+<button data-value="c">2c. Follow the pane in use, in this Task</button>
 </div>

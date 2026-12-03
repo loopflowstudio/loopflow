@@ -12,3 +12,9 @@ Verbatim:
 (8) A page below the hub's saved sequence is answered "all taken": Drop
 
 Still unanswered on the page: question 2 (where the rekey script lives), question 3 (cut over the live pair before or after land), question 5 (reverse any of Q40, Q41, Q43, Q46). Those stay as taken until answered.
+
+Later answers, verbatim: "2 sure 3 yeah my mini should be the hub i think? but i want to make sure that by default for now all my sessions are on my lapto pstill"
+
+- Q2: keep `scripts/rekey_linear_tasks.py` until both Machines are cut over, then delete it.
+- Q3: mini becomes the hub, cut over with this branch's build before landing, so live Linear is checked.
+- Naming mini as hub must not move where work runs: Sessions, Task runs and launches stay on the laptop by default. Placement (`machine.tasks`) and the hub stay separate settings.

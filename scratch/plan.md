@@ -306,6 +306,8 @@ the full suites remain for CI and ship review.
 
 - The later edit to reach the ordering Machine stands everywhere, with one notice line naming the overwritten value. The same rule applies to spokes, rentals, a self-hub, Linear and Asana. Start with the split at `tracker_actions::reconcile_in`, `planning/rules.rs`, and `planning_order.rs`. Check both arrival orders.
 - Delete lost lines and their answer path: `lf repo tracker answer`, `lf task sync --keep-theirs/--use-mine`, Desktop's Keep / Use mine and their protocol cases, the lost-line storage reads and docs. Use the staged removal rules for existing storage. Keep exact Task sync by shared Task ID.
+- **Naming a hub never moves execution.** With mini as hub and no `machine.tasks` placement, `lf task run`, chats and Graph steps on the laptop launch on the laptop; only rentals are created by the hub. Add a check that naming a hub leaves placement and local launches unchanged, and say it in `docs/work.md` where the hub is introduced.
+- **Live cutover before land (Q3):** after Pass 11, Jack Heart cuts over laptop and mini with this branch's build (rekey both stopped stores, `lf machine hub mini` on the laptop), then checks live Linear delivery from mini. `scripts/rekey_linear_tasks.py` stays until then and is deleted afterwards (Q2).
 - Before delivery: `lf security-review` on the branch (credentials on the hub, Doppler lookup, rental routes and host keys, ProxyJump, tracker commands on the hub postdate `scratch/security-review.md`).
 
 ## Deferred findings

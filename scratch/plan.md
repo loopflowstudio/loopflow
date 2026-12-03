@@ -101,7 +101,11 @@ Every review-3 target met; concepts line up; nothing found for this Task. Read f
 
 ## QA of `f129d309b7`
 
-Real Claude and Codex batches print `clean`; installed 0.16.0 leaks all 17. Direct Claude and Codex chats (TUI and app-server) keep them. Server, holder, `task auto on`, `task run`, Graph, batch and worker carry none; held conversations only `TERM_PROGRAM=ghostty`. tmux, Herdr, Rex and cmux viewers each recorded their placement; the held agent's `lf open --focus` drove the viewer's tmux pane; headless `lf page open` printed a working URL. Focused Swift suites passed. Not reached: live Desktop, a forced Codex approval. `scratch/qa.page.html`.
+Real Claude and Codex batches printed `clean` when they ran `printenv` with all 17 host variables set in the launching shell. Installed 0.16.0 leaked all 17. Direct Claude and Codex chats (TUI and app-server) keep them. Server, holder, `task auto on`, `task run`, Graph, batch and worker carry none. Held conversations set `TERM_PROGRAM=ghostty`. tmux, Herdr, Rex and cmux viewers each recorded their placement. The held agent's `lf open --focus` drove the viewer's tmux pane, and headless `lf page open` printed a working URL. Focused Swift suites passed. This QA pass skipped a fresh live Desktop run and a forced Codex approval. `scratch/qa.page.html`.
+
+## Publication verification
+
+The held Desktop placement is covered by `held_desktop_view_routes_commands_to_its_pane_and_bundle`. The real CLI targets the retained Session pane and opens Files on a stand-in Dev bundle socket, then opens the browser after a tmux viewer attaches. This passed again alongside the launch matrix, detached and held environment checks, and `work_open_tests`. Pass 2 Desktop coverage predates the final Swift refactor. The final Swift code has focused suite coverage.
 
 ## Review targets
 

@@ -564,6 +564,16 @@ impl SqliteStore {
         self.scoped_plan_records_since(repo, since, budget, CarrierScope::Full)
     }
 
+    /// The newest plan record on this Machine. Read from the end of the rowid
+    /// index so a change watch never needs to scan the repository plans.
+    pub fn plan_change_sequence(&self) -> StoreResult<i64> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let sequence = conn
+            .prepare_cached("SELECT max(seq) FROM plan_changes")?
+            .query_row([], |row| row.get::<_, Option<i64>>(0))?;
+        Ok(sequence.unwrap_or(0))
+    }
+
     pub fn scoped_plan_records_since(
         &self,
         repo: &str,

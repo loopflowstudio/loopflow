@@ -10943,6 +10943,32 @@
         },
         {
           "additionalProperties": false,
+          "description": "Wait for the Machine's plan to change since the previous watch answer.\nNull reads the current sequence. The sequence is only a wake signal.",
+          "properties": {
+            "kind": {
+              "const": "plan.watch",
+              "type": "string"
+            },
+            "since": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "since"
+          ],
+          "type": "object",
+          "x-result": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "Exchange with a rental over the SSH connection opened by the hub.",
           "properties": {
             "action": {
@@ -21898,7 +21924,7 @@
   ],
   "title": "Loopflow server protocol",
   "x-min-revision": 10,
-  "x-revision": 12,
+  "x-revision": 13,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

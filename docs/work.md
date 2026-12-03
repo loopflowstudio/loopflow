@@ -454,9 +454,9 @@ local plan.
 
 **Local work continues while the hub is offline.** Local plan reads, saves,
 hooks, and agent launches use this Machine's SQLite store. They can use the
-plan while the hub is stopped. The Machine server wakes on local planning
-changes, pulls from the hub about every 15 seconds, and backs off up to 60
-seconds on errors.
+plan while the hub is stopped. The Machine server exchanges on local saves,
+on change notifications from the hub, and when it reconnects. It also polls
+about every 15 seconds and backs off up to 60 seconds on errors.
 
 Run `lf task sync` to ask the local server to exchange with a remote hub now.
 On a repository without a tracker, `lf wave sync` also exchanges with the hub
@@ -860,8 +860,8 @@ uses that same ID. Renaming the Wave keeps its memory attached.
 
 - **Immediate local saves, background sync:** `lf memory` commands save to and
   read from the local store directly without waiting on the hub. Your Machine
-  server pushes changes in the background within milliseconds and pulls from
-  the hub periodically (~15 seconds). Run `lf task sync` to exchange now.
+  server exchanges changes in the background when either side saves them.
+  Run `lf task sync` to exchange now.
 - **Concurrent edits:** two Machines adding entries at the same time create
   distinct rows with no conflict. Concurrent edits to the same note converge
   to the hub's arrival order—never wall clocks—and keep the note's text

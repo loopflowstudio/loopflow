@@ -246,10 +246,14 @@ a worktree at the old checkout path. Once every writer has exited, `sqlite3
 To name what a quiet server forks, put a `git` script first on the private
 `PATH` that appends `$(date +%T) ppid=$PPID cwd=$PWD $*` to a file and execs
 the real Git: Command lookups read `PATH` on each spawn, so it works on a
-server already running. Group by timestamp. The plan worker polls a configured hub
-every 15 seconds through one SSH connection per pass. With no hub it opens
-no connection. Disconnect a private hub route to check retry delays from
-2 seconds to 60 seconds, then restore it and confirm pending edits arrive.
+server already running. Group by timestamp. Once a repository is bound,
+`lf server status` shows the spoke's `plan sync` client on the hub and the
+hub's client on each rental.
+Save a change and check that it arrives through the held connection within
+seconds. Drop that connection and block new dials, save another edit, then
+restore the route. Check that a new client appears and delivers the pending
+edit. Repeated failures back off from 2 seconds to 60 seconds. A 15-second
+poll covers missed notifications.
 Hold a socket client open for observations longer than the custom home's
 10-minute idle timeout.
 

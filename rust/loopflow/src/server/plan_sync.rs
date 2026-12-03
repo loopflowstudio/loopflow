@@ -8,7 +8,9 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, RequestError};
-use loopflow_execution::machine::wire::{PlanReplicaAction, PlanReplicaAnswer, ServerOperation};
+use loopflow_execution::machine::wire::{
+    PlanReplicaAction, PlanReplicaAnswer, ServerMessage, ServerOperation, PLAN_WATCH_REVISION,
+};
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::repository::location;
 use loopflow_execution::store;
@@ -20,7 +22,8 @@ use loopflow_model::plan::{
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
 use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio_util::task::AbortOnDropHandle;
 
 const BUDGET: usize = loopflow_execution::machine::wire::MAX_MESSAGE / 2;
 const PULL_EVERY: Duration = Duration::from_secs(15);
@@ -34,6 +37,7 @@ pub(super) struct Handle {
     requests: mpsc::Sender<SyncRequest>,
     reload: Arc<AtomicBool>,
     wake: StoreWaker,
+    sequence: watch::Receiver<Option<i64>>,
 }
 
 struct SyncRequest {
@@ -42,6 +46,14 @@ struct SyncRequest {
 }
 
 impl Handle {
+    pub(super) async fn changed(&self, since: Option<i64>) -> Result<i64> {
+        let mut sequence = self.sequence.clone();
+        let changed = sequence
+            .wait_for(|next| next.is_some() && *next != since)
+            .await?;
+        Ok(changed.expect("a change has a plan sequence"))
+    }
+
     pub(super) async fn sync(&self, directory: Option<PathBuf>) -> Result<()> {
         let Some(directory) = directory else {
             self.reload.store(true, Ordering::Release);
@@ -60,17 +72,19 @@ pub(super) fn start() -> Result<Handle> {
     let changes = StoreChanges::watch(&path);
     let wake = changes.waker();
     let (requests, incoming) = mpsc::channel(16);
+    let (sequence, reading) = watch::channel(None);
     let reload = Arc::new(AtomicBool::new(true));
     let handle = Handle {
         requests,
-        wake,
+        wake: wake.clone(),
+        sequence: reading,
         reload: reload.clone(),
     };
     std::thread::Builder::new()
         .name("plan-sync".into())
         .spawn(move || {
             loopflow_execution::journal::request::isolate(|| {
-                watch(path, changes, incoming, reload)
+                watch(path, changes, incoming, reload, sequence, wake)
             });
         })?;
     Ok(handle)
@@ -81,9 +95,11 @@ fn watch(
     mut changes: StoreChanges,
     mut incoming: mpsc::Receiver<SyncRequest>,
     reload: Arc<AtomicBool>,
+    sequence: watch::Sender<Option<i64>>,
+    wake: StoreWaker,
 ) {
     let mut sqlite = None;
-    let mut worker = Worker::default();
+    let mut worker = Worker::new(wake);
     let mut probe = SystemTime::now();
     loop {
         let now = SystemTime::now();
@@ -111,16 +127,20 @@ fn watch(
             if reconfigure {
                 worker.reset();
             }
+            let next = Some(store.plan_change_sequence()?);
+            let plan_changed = sequence.send_if_modified(|held| {
+                let changed = *held != next;
+                *held = next;
+                changed
+            });
+            let hub_nudged = worker.hub.as_mut().is_some_and(PlanConnection::check_watch);
             if let Some(request) = request.take() {
                 let result = worker.sync(store, &request.directory);
                 let _ = request.reply.send(result);
             }
-            if now >= worker.rentals_due.unwrap_or(now) {
-                worker.rentals_due = Some(now + PULL_EVERY);
-                poll_rentals(store)?;
-            }
-            let next = worker.tick(store, refresh)?;
-            Ok(next.into_iter().chain(worker.rentals_due).min())
+            let hub_due = worker.tick(store, refresh, plan_changed, hub_nudged)?;
+            let rentals_due = worker.tick_rentals(store, refresh, plan_changed)?;
+            Ok(hub_due.into_iter().chain(rentals_due).min())
         })();
         match result {
             Ok(next) => {
@@ -142,53 +162,55 @@ fn watch(
     }
 }
 
-#[derive(Default)]
 struct Worker {
-    hub: Option<Machine>,
+    wake: StoreWaker,
+    hub: Option<PlanConnection>,
     hub_retry: Retry,
     repositories: BTreeMap<String, Retry>,
-    planning_revision: Option<i64>,
     due: Option<SystemTime>,
-    rentals_due: Option<SystemTime>,
+    rentals: HashMap<MachineId, RentalPeer>,
 }
 
 impl Worker {
+    fn new(wake: StoreWaker) -> Self {
+        Self {
+            wake,
+            hub: None,
+            hub_retry: Retry::default(),
+            repositories: BTreeMap::new(),
+            due: None,
+            rentals: HashMap::new(),
+        }
+    }
+
     fn set_hub(&mut self, store: &SqliteStore, hub: Machine) -> Result<()> {
-        if !self
-            .hub
-            .as_ref()
-            .is_some_and(|current| current.id == hub.id && current.route == hub.route)
-        {
+        if hub.is_local() && self.hub.is_some() {
             // A previous exchange can finish after the CLI clears its hub.
-            if hub.is_local()
-                && self
-                    .hub
-                    .as_ref()
-                    .is_some_and(|previous| !previous.is_local())
-            {
-                store.forget_carrier()?;
-            }
+            store.forget_carrier()?;
+        }
+        if let Some(current) = self.hub.as_mut().filter(|current| current.matches(&hub)) {
+            current.machine = hub;
+        } else if self.hub.is_some() || !hub.is_local() {
+            self.hub = (!hub.is_local()).then(|| PlanConnection::held(hub, &self.wake));
             self.reset();
         }
-        self.hub = Some(hub);
         Ok(())
     }
 
     fn reset(&mut self) {
         self.hub_retry = Retry::default();
         self.repositories.clear();
-        self.planning_revision = None;
         self.due = None;
     }
 
     fn sync(&mut self, store: &SqliteStore, directory: &Path) -> Result<()> {
-        let Some(hub) = self.hub.as_ref().filter(|hub| !hub.is_local()) else {
+        let Some(client) = self.hub.as_mut() else {
             return Ok(());
         };
         let repo = loopflow_execution::repository::discover(directory)?.to_string();
-        let mut client = SshPlanCarrier::new(hub);
+        client.retry_connection();
         self.hub_retry = Retry::default();
-        let result = exchange(store, &repo, hub, &mut client);
+        let result = exchange(store, &repo, &client.machine.clone(), client);
         self.hub_retry.finish(client.disconnected());
         let retry = self.repositories.entry(repo).or_default();
         *retry = Retry::default();
@@ -196,21 +218,25 @@ impl Worker {
         result
     }
 
-    fn tick(&mut self, store: &SqliteStore, refresh: bool) -> Result<Option<SystemTime>> {
-        let Some(hub) = self.hub.as_ref().filter(|hub| !hub.is_local()) else {
+    fn tick(
+        &mut self,
+        store: &SqliteStore,
+        refresh: bool,
+        changed: bool,
+        nudged: bool,
+    ) -> Result<Option<SystemTime>> {
+        let Some(client) = self.hub.as_mut() else {
             return Ok(None);
         };
         let now = SystemTime::now();
         if self.hub_retry.blocked(now) {
             return Ok(self.hub_retry.due);
         }
-        let planning = store.revisions()?.planning;
-        let changed = self.planning_revision != Some(planning);
-        if !refresh && !changed && self.due.is_some_and(|due| due > now) {
+        if !refresh && !changed && !nudged && self.due.is_some_and(|due| due > now) {
             return Ok(self.due);
         }
-        self.planning_revision = Some(planning);
-        let mut client = SshPlanCarrier::new(hub);
+        client.retry_connection();
+        let hub = client.machine.clone();
         let repos = store.plan_sync_repositories()?;
         self.repositories.retain(|repo, _| repos.contains_key(repo));
         for (repo, unsent) in repos {
@@ -219,10 +245,10 @@ impl Worker {
                 continue;
             }
             let retry = self.repositories.entry(repo.clone()).or_default();
-            if !retry.ready(now, changed && unsent) {
+            if !retry.ready(now, nudged || (changed && unsent)) {
                 continue;
             }
-            let result = exchange(store, &repo, hub, &mut client);
+            let result = exchange(store, &repo, &hub, client);
             retry.finish(result.is_err());
             if let Err(error) = result {
                 tracing::debug!(%repo, error = %format!("{error:#}"), "plan exchange pending");
@@ -241,6 +267,66 @@ impl Worker {
             self.due
         })
     }
+
+    fn tick_rentals(
+        &mut self,
+        store: &SqliteStore,
+        refresh: bool,
+        plan_changed: bool,
+    ) -> Result<Option<SystemTime>> {
+        if refresh || plan_changed {
+            let mut peers = HashMap::new();
+            for rental in loopflow_execution::rental::recovery::live_rentals(store)? {
+                let Some(id) = rental.machine_id else {
+                    continue;
+                };
+                let repositories = store.rental_repositories(&id)?;
+                if repositories.is_empty() {
+                    continue;
+                }
+                let Some(machine) = store::machines::machine_by_id(store, &id)? else {
+                    continue;
+                };
+                let peer = match self.rentals.remove(&id) {
+                    Some(mut peer) if peer.client.matches(&machine) => {
+                        peer.repositories = repositories;
+                        peer.client.machine = machine;
+                        peer
+                    }
+                    _ => RentalPeer {
+                        client: PlanConnection::held(machine, &self.wake),
+                        repositories,
+                        retry: Retry::default(),
+                    },
+                };
+                peers.insert(id, peer);
+            }
+            self.rentals = peers;
+        }
+        for (id, peer) in &mut self.rentals {
+            let nudged = peer.client.check_watch();
+            if !peer.retry.ready(SystemTime::now(), nudged || plan_changed) {
+                continue;
+            }
+            peer.client.retry_connection();
+            let result = exchange_rental(store, &mut peer.client, &peer.repositories);
+            peer.retry.finish(result.is_err());
+            if let Err(error) = result {
+                tracing::debug!(rental=%id, error=%format!("{error:#}"), "rental plan exchange pending");
+            }
+        }
+        Ok(self
+            .rentals
+            .values()
+            .filter_map(|peer| peer.retry.due)
+            .min())
+    }
+}
+
+struct RentalPeer {
+    client: PlanConnection,
+    repositories: Vec<RepositoryId>,
+    retry: Retry,
 }
 
 #[derive(Default)]
@@ -276,47 +362,178 @@ trait PlanCarrierClient {
     fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()>;
 }
 
-/// A tick can visit several repositories through the same authenticated Machine
-/// connection. Each operation names its repository in the payload.
-struct SshPlanCarrier<'a> {
-    hub: &'a Machine,
-    connection: Option<Result<Connection>>,
+/// A Machine connection carries cursor requests and one outstanding change
+/// watch. Watching never advances a repository's cursor.
+struct PlanConnection {
+    machine: Machine,
+    wake: Option<StoreWaker>,
+    connection: Option<Result<ConnectedPlan>>,
 }
 
-impl<'a> SshPlanCarrier<'a> {
-    fn new(hub: &'a Machine) -> Self {
+struct ConnectedPlan {
+    connection: Connection,
+    watch: Option<ChangeWatch>,
+}
+
+struct ChangeWatch {
+    id: String,
+    readiness: Arc<WatchReadiness>,
+    _readable: AbortOnDropHandle<()>,
+}
+
+#[derive(Default)]
+struct WatchReadiness {
+    readable: AtomicBool,
+    reviewed: Notify,
+}
+
+impl ChangeWatch {
+    fn start(connection: &mut Connection, wake: &StoreWaker) -> Result<Self> {
+        let descriptor = connection.receive_descriptor()?;
+        let id = Self::send(connection, None)?;
+        let wake = wake.clone();
+        let readiness = Arc::new(WatchReadiness::default());
+        let signal = readiness.clone();
+        let readable = loopflow_execution::runtime::handle().spawn(async move {
+            let Ok(descriptor) =
+                tokio::io::unix::AsyncFd::with_interest(descriptor, tokio::io::Interest::READABLE)
+            else {
+                return;
+            };
+            while let Ok(mut ready) = descriptor.readable().await {
+                ready.clear_ready();
+                signal.readable.store(true, Ordering::Release);
+                wake.wake();
+                // The same pipe also carries ordinary replies. Re-arm after
+                // the worker has checked whether it received the watch answer.
+                signal.reviewed.notified().await;
+            }
+        });
+        Ok(Self {
+            id,
+            readiness,
+            _readable: AbortOnDropHandle::new(readable),
+        })
+    }
+
+    fn send(connection: &mut Connection, since: Option<i64>) -> Result<String> {
+        connection.send_until(
+            ServerOperation::PlanWatch { since },
+            Some(Instant::now() + EXCHANGE_DEADLINE),
+        )
+    }
+}
+
+impl ConnectedPlan {
+    fn check_watch(&mut self) -> Result<bool> {
+        let Some(watch) = &mut self.watch else {
+            return Ok(false);
+        };
+        let readable = watch.readiness.readable.swap(false, Ordering::AcqRel);
+        let message = self
+            .connection
+            .receive_ready(Instant::now() + EXCHANGE_DEADLINE)?;
+        let changed = match message {
+            None => false,
+            Some(ServerMessage::Response { id, result, .. }) if id == watch.id => {
+                let since = serde_json::from_value(result)?;
+                watch.id = ChangeWatch::send(&mut self.connection, Some(since))?;
+                true
+            }
+            // A refused watch leaves the ordinary requests and fallback poll usable.
+            Some(ServerMessage::Error {
+                id: Some(id), code, ..
+            }) if id == watch.id => {
+                tracing::debug!(%code, "Machine refused the plan change watch");
+                self.watch = None;
+                return Ok(false);
+            }
+            _ => anyhow::bail!("unexpected response on the plan connection"),
+        };
+        if readable {
+            watch.readiness.reviewed.notify_one();
+        }
+        Ok(changed)
+    }
+}
+
+impl PlanConnection {
+    fn new(machine: Machine) -> Self {
         Self {
-            hub,
+            machine,
+            wake: None,
             connection: None,
         }
+    }
+
+    fn held(machine: Machine, wake: &StoreWaker) -> Self {
+        Self {
+            wake: Some(wake.clone()),
+            ..Self::new(machine)
+        }
+    }
+
+    fn matches(&self, machine: &Machine) -> bool {
+        self.machine.id == machine.id && self.machine.route == machine.route
     }
 
     fn disconnected(&self) -> bool {
         self.connection.as_ref().is_some_and(Result::is_err)
     }
 
-    fn open(&mut self) -> Result<&mut Connection> {
-        let connected = self.connection.get_or_insert_with(|| {
-            let connection =
-                Connection::open_peer(self.hub, Some(Instant::now() + EXCHANGE_DEADLINE))?;
-            if connection.welcome().server_revision < 12 {
-                return Err(Error::new(
-                    ErrorCode::Incompatible,
-                    "the hub predates the versioned plan protocol; upgrade the hub",
-                )
-                .into());
+    fn retry_connection(&mut self) {
+        if self.disconnected() {
+            self.connection = None;
+        }
+    }
+
+    fn check_watch(&mut self) -> bool {
+        let Some(Ok(connected)) = &mut self.connection else {
+            return false;
+        };
+        match connected.check_watch() {
+            Ok(changed) => changed,
+            Err(_) => {
+                self.connection = None;
+                // The next exchange reconnects and reads each saved cursor.
+                true
             }
-            Ok(connection)
-        });
-        connected
+        }
+    }
+
+    fn open(&mut self) -> Result<&mut Connection> {
+        self.connection
+            .get_or_insert_with(|| {
+                let until = Some(Instant::now() + EXCHANGE_DEADLINE);
+                let mut connection = if self.wake.is_some() {
+                    Connection::open_peer_named(&self.machine, "plan sync", until)?
+                } else {
+                    Connection::open_peer(&self.machine, until)?
+                };
+                let watch = self
+                    .wake
+                    .as_ref()
+                    .filter(|_| connection.welcome().revision >= PLAN_WATCH_REVISION)
+                    .map(|wake| ChangeWatch::start(&mut connection, wake))
+                    .transpose()?;
+                Ok(ConnectedPlan { connection, watch })
+            })
             .as_mut()
+            .map(|connected| &mut connected.connection)
             .map_err(|error| Error::refused(error, ErrorCode::Unavailable).into())
     }
 }
 
-impl PlanCarrierClient for SshPlanCarrier<'_> {
+impl PlanCarrierClient for PlanConnection {
     fn connect(&mut self) -> Result<()> {
-        self.open().map(drop)
+        if self.open()?.welcome().server_revision < 12 {
+            return Err(Error::new(
+                ErrorCode::Incompatible,
+                "the hub predates the versioned plan protocol; upgrade the hub",
+            )
+            .into());
+        }
+        Ok(())
     }
 
     fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
@@ -346,7 +563,7 @@ impl PlanCarrierClient for SshPlanCarrier<'_> {
     }
 }
 
-impl SshPlanCarrier<'_> {
+impl PlanConnection {
     fn plan_request<T: serde::de::DeserializeOwned>(
         &mut self,
         operation: ServerOperation,
@@ -373,20 +590,24 @@ impl SshPlanCarrier<'_> {
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<serde_json::Value> {
-        let answer = match self
+        let answer = self
             .open()?
-            .request_as(operation, None, None, disconnected, until)
-        {
-            Ok(answer) => answer.result,
-            Err(RequestError::Refused(error)) => return Err(error.into()),
+            .request_as(operation, None, None, disconnected, until);
+        // The request may already have read a watch answer into its pending
+        // queue, even if the underlying descriptor is no longer readable.
+        if let Some(wake) = &self.wake {
+            wake.wake();
+        }
+        match answer {
+            Ok(answer) => Ok(answer.result),
+            Err(RequestError::Refused(error)) => Err(error.into()),
             Err(error) => {
                 let error = error.into_error();
                 let refusal = Error::refused(&error, ErrorCode::Unavailable);
                 self.connection = Some(Err(error));
-                return Err(refusal.into());
+                Err(refusal.into())
             }
-        };
-        Ok(answer)
+        }
     }
 }
 
@@ -665,65 +886,54 @@ pub(crate) fn drain_rental(store: &SqliteStore, rental: &Machine) -> Result<()> 
     if repositories.is_empty() {
         return Ok(());
     }
+    exchange_rental(
+        store,
+        &mut PlanConnection::new(rental.clone()),
+        &repositories,
+    )
+}
+
+fn exchange_rental(
+    store: &SqliteStore,
+    client: &mut PlanConnection,
+    repositories: &[RepositoryId],
+) -> Result<()> {
+    let rental = client.machine.id.clone();
+    let name = client.machine.name().to_owned();
     let locks = store.home_dir()?.join("locks");
     std::fs::create_dir_all(&locks)?;
     let _held = loopflow_storage::lock_file::lock_exclusive_verified(
-        &locks.join(format!("plan-{}.lock", rental.id)),
+        &locks.join(format!("plan-{rental}.lock")),
     )?;
-    exchange_rental_locked(store, rental, &repositories)
-}
-
-fn poll_rentals(store: &SqliteStore) -> Result<()> {
-    for rental in loopflow_execution::rental::recovery::live_rentals(store)? {
-        let Some(id) = rental.machine_id else {
-            continue;
-        };
-        let Some(machine) = store::machines::machine_by_id(store, &id)? else {
-            continue;
-        };
-        if let Err(error) = drain_rental(store, &machine) {
-            tracing::debug!(rental=%rental.id, error=%format!("{error:#}"), "rental plan exchange pending");
-        }
-    }
-    Ok(())
-}
-
-fn exchange_rental_locked(
-    store: &SqliteStore,
-    rental: &Machine,
-    repositories: &[RepositoryId],
-) -> Result<()> {
     let hub = store.saved_local_machine()?.id;
-    // A provider can put a lease token in the SSH destination. Use the
-    // rental's label in transport errors.
-    let mut connection = Connection::open_peer(rental, Some(Instant::now() + EXCHANGE_DEADLINE))
-        .map_err(|_| anyhow!("could not open a plan connection to {}", rental.name()))?;
     let deadline = Instant::now() + RENTAL_EXCHANGE_BUDGET;
     let mut ask = |action| -> Result<PlanReplicaAnswer> {
         anyhow::ensure!(
             Instant::now() < deadline,
             "rental plan exchange is still draining"
         );
-        let answer = connection
-            .request_as(
+        let answer = client
+            .request(
                 ServerOperation::PlanReplica {
                     protocol_version: PLAN_PROTOCOL_VERSION,
                     hub: hub.clone(),
                     action,
                 },
-                None,
-                None,
                 ErrorCode::Unavailable,
                 Some(deadline.min(Instant::now() + EXCHANGE_DEADLINE)),
             )
-            .map_err(|error| match error {
-                RequestError::Refused(refusal) => refusal.into(),
-                _ => anyhow!("the plan connection to {} failed", rental.name()),
+            .map_err(|error| {
+                // A provider can put a lease token in the SSH destination.
+                if client.disconnected() {
+                    anyhow!("the plan connection to {name} failed")
+                } else {
+                    error
+                }
             })?;
-        Ok(serde_json::from_value(answer.result)?)
+        Ok(serde_json::from_value(answer)?)
     };
     for repository in repositories {
-        exchange_replica(store, &rental.id, repository, &mut ask)?;
+        exchange_replica(store, &rental, repository, &mut ask)?;
     }
     Ok(())
 }

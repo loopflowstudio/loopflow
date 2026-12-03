@@ -22,8 +22,8 @@ surviving ancestor.
 
 Each Machine is its own hub by default. A spoke selects another Machine and
 its server exchanges plan records with that hub. The protocol types are declared in
-[`loopflow-model::plan`](../../rust/loopflow-model/src/plan.rs). Each operation
-carries a `protocol_version` in both directions. Different versions require an
+[`loopflow-model::plan`](../../rust/loopflow-model/src/plan.rs). Both cursor
+operations carry a `protocol_version` in both directions. Different versions require an
 upgrade on the older Machine. The request names the repository in its payload
 and uses a null `sender` in the server envelope.
 
@@ -31,6 +31,14 @@ and uses a null `sender` in the server envelope.
 | --- | --- | --- |
 | `plan.apply` | Repository ID, `sender_machine`, `sender_seq`, and a page of records | Records the hub could not take, each with a kind, ID, and reason |
 | `plan.changes` | Repository ID and the last applied hub sequence, or null | A page of whole records, the last sequence covered, and whether another page follows |
+
+An awake spoke holds an SSH connection to its hub. The hub holds one to each
+live rental with a bound checkout. On those connections, `plan.watch` takes
+`since`, the last watch answer or null for the current reading. It answers
+when the receiving Machine's plan sequence changes. The caller then runs the
+ordinary cursor exchange and watches again. Each connection and reconnect
+also exchanges from its saved repository cursors. A slow poll covers missed
+notifications and peers that speak server revision 12.
 
 The hub opens the SSH connection to a rental. On that connection,
 `plan.replica` reads the rental's cursor, delivers a `plan.changes` page,

@@ -462,7 +462,8 @@ MTG-419  Runs on modal-3 since Nov 23 09:05; modal-3 is not registered here, so 
 ```
 
 A Machine that owns open Tasks checks its tracker about every 30 seconds.
-The Machine server polls the hub every 15 seconds for bound repositories.
+The Machine server holds an SSH connection to its hub. It exchanges bound
+repositories when the hub reports changes and polls every 15 seconds as a fallback.
 A managed Graph worker needs `lf server` to start. If the server exits during a step, the running Graph keeps checking and the worker reads
 incoming steers after its next tool call. With the server running, a steer
 also wakes an idle or stopped Task conversation. With no open Tasks owned
@@ -529,8 +530,8 @@ The hub authorizes the spoke's public key on the rental and returns the SSH
 host key it trusts. Daytona authenticates at its gateway with the rental's
 short-lived lease. The spoke gives OpenSSH a private alias with `ProxyJump`
 and a pinned host key. The renting Machine
-opens the connection and exchanges changes with the rental while the laptop
-is offline. The repository binding includes Tasks beyond the placed Task's
+holds the plan connection and exchanges changes with the rental while the
+laptop is offline. The repository binding includes Tasks beyond the placed Task's
 Wave. A sandbox that never answers SSH is deleted at once.
 An unanswered create is `unconfirmed` until its name finds it (then deleted,
 since it has no route) or the create's window passes (`lost`); it is never

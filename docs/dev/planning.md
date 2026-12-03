@@ -90,8 +90,9 @@ incoming events. The store never builds tracker input, and no `Linear*` type lea
 `linear/`: trackers fail with `tracker::TrackerError`.
 `ops/planning_sync.rs` owns save delivery, store access and Wave locks;
 [`server/plan_sync.rs`](../../rust/loopflow/src/server/plan_sync.rs) owns the hub
-exchange. The Machine server watches planning commits, polls every 15 seconds,
-and retries with backoff. The CLI asks its local server with `plan.sync` when
+exchange. The Machine server watches planning commits, exchanges on change
+notifications over held connections, polls every 15 seconds, and retries
+with backoff. The CLI asks its local server with `plan.sync` when
 an exchange is requested.
 Ordinary Task lookup reads the local plan. Task lookup and comments belong to
 `ops/task.rs`.

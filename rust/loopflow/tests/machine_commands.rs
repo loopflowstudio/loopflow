@@ -1764,7 +1764,7 @@ impl SharedPlan {
 
 /// Replace the fixture's `ssh` with a relay to mini's `lf server connect`
 /// that `flags/down` makes unreachable and `flags/drop-apply` makes lose the
-/// answer to one `plan.apply` after mini has written it.
+/// answer to the `plan.apply` that carries the named memory text.
 fn hub_ssh(fixture: &Machines, flags: &Path) {
     fs::create_dir_all(flags).unwrap();
     let remote = fixture.root.path().join("remote");
@@ -1795,19 +1795,29 @@ if any(os.path.exists(os.path.join(flags, flag)) for flag in ("down", "drop-appl
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-drops = {{b'"plan.apply"': "drop-apply", b'"task.steer"': "drop-steer"}}
-dropping = []
+drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer"}}
+dropping = {{}}
 def up():
     while True:
         line = sys.stdin.buffer.readline()
         if not line:
             break
         message = json.loads(line)
-        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
+        operation = message.get("operation", {{}})
+        kind = operation.get("kind")
+        if kind in ("plan.apply", "plan.changes", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
-        for operation, flag in drops.items():
-            if operation in line and os.path.exists(os.path.join(flags, flag)):
-                dropping.append(os.path.join(flags, flag))
+        if kind in drops:
+            flag = os.path.join(flags, drops[kind])
+            if os.path.exists(flag):
+                if kind == "plan.apply":
+                    with open(flag) as f:
+                        text = f.read()
+                    if any(field == {{"field": "memory_text", "value": text}}
+                           for record in operation["records"] for field in record["fields"]):
+                        dropping[message["id"]] = flag
+                else:
+                    dropping[message["id"]] = flag
         child.stdin.write(line)
         child.stdin.flush()
     child.stdin.close()
@@ -1816,8 +1826,8 @@ while True:
     line = child.stdout.readline()
     if not line:
         break
-    if dropping:
-        flag = dropping[0]
+    flag = dropping.get(json.loads(line).get("id")) if dropping else None
+    if flag:
         if flag.endswith("drop-apply"):
             os.rename(flag, flag + ".lost")
         else:
@@ -1867,13 +1877,13 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let route = "ssh://fixture-lease-token@rental.invalid";
     let placed_route = "ssh://lf@placed.invalid:2222";
     let lf = env!("CARGO_BIN_EXE_lf");
-    let mut servers = Vec::new();
     for home in [&by_hand, &rental] {
         support::seed_store(home);
-        servers.push(MachineServer::start(lf, home));
         fs::create_dir_all(home.join(".local/bin")).unwrap();
         std::os::unix::fs::symlink(lf, home.join(".local/bin/lf")).unwrap();
     }
+    let _by_hand_server = MachineServer::start(lf, &by_hand);
+    let rental_server = MachineServer::start(lf, &rental);
     let by_hand_id = open_sqlite(&by_hand.join("loopflow.db"))
         .unwrap()
         .saved_local_machine()
@@ -2095,12 +2105,33 @@ esac
 
     // `--rent` from the laptop: mini rents, clones its checkout onto the
     // rental, places the Task there and starts it with mini's forwarded token.
-    let wait_for = |description: &str, done: &dyn Fn() -> bool| {
-        let until = Instant::now() + Duration::from_secs(42);
+    let wait = |seconds, description: &str, done: &dyn Fn() -> bool| {
+        let until = Instant::now() + Duration::from_secs(seconds);
         while !done() {
             assert!(Instant::now() < until, "waiting for {description}");
             std::thread::sleep(Duration::from_millis(200));
         }
+    };
+    let wait_for = |description, done: &dyn Fn() -> bool| wait(42, description, done);
+    let watch_id = |home: &Path| -> Option<String> {
+        let status = Command::new(lf)
+            .env_clear()
+            .env("HOME", home)
+            .env("LF_HOME", home)
+            .args(["server", "status"])
+            .output()
+            .unwrap();
+        let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+        status["clients"].as_array()?.iter().find_map(|row| {
+            (row["client"]["name"] == "plan sync"
+                && row["open"].as_u64().is_some_and(|open| open >= 1))
+            .then(|| {
+                row["id"]
+                    .as_str()
+                    .expect("a welcomed client has an ID")
+                    .to_owned()
+            })
+        })
     };
     let set_forward = Command::new(&mini_lf)
         .env_clear()
@@ -2233,6 +2264,10 @@ esac
             .id
     };
     let placed_project = rental_store.task(&parent).unwrap().unwrap().project_id;
+    wait_for("watches on mini and the rental", &|| {
+        watch_id(&mini_home).is_some() && watch_id(&rental).is_some()
+    });
+    let old_watch = watch_id(&rental).expect("mini holds a plan watch with the rental");
     let in_wave = create("Filed in the placed Wave", placed_project, None);
     let standalone = create("A Task without a Wave", None, None);
     let follow_up = create(
@@ -2240,35 +2275,44 @@ esac
         Some(other_project.id),
         Some(parent.clone()),
     );
-    wait_for("both rental Tasks on the laptop", &|| {
-        local.task(&in_wave).unwrap().is_some()
-            && local.task(&standalone).unwrap().is_some()
-            && local.task(&follow_up).unwrap().is_some()
-    });
+    wait(
+        8,
+        "rental Tasks on the laptop through both held connections",
+        &|| {
+            local.task(&in_wave).unwrap().is_some()
+                && local.task(&standalone).unwrap().is_some()
+                && local.task(&follow_up).unwrap().is_some()
+        },
+    );
     assert!(local.task(&standalone).unwrap().unwrap().wave_id.is_none());
     assert_eq!(
         local.task(&follow_up).unwrap().unwrap().parent_task_id,
         Some(parent)
     );
 
+    fs::write(&pause_plan, "").unwrap();
+    drop(rental_server);
+    let offline = create("Filed while disconnected from mini", None, None);
+    assert!(hub.task(&offline).unwrap().is_none());
+    let rental_server = MachineServer::start(lf, &rental);
+    fs::remove_file(&pause_plan).unwrap();
+    wait_for("the saved rental edit after reconnect", &|| {
+        local.task(&offline).unwrap().is_some()
+            && watch_id(&rental).is_some_and(|current| current != old_watch)
+    });
+
     drop(laptop);
     let asleep = create("Filed while the laptop sleeps", None, None);
-    wait_for("rental edits on mini with the laptop stopped", &|| {
+    wait(8, "rental edits on mini with the laptop stopped", &|| {
         hub.task(&asleep).unwrap().is_some()
     });
     wait_for("the first history collection", &|| {
         hub.copied_cursor(&rented_id).unwrap().is_some()
     });
-    let last = {
-        let _exchange = loopflow_storage::lock_file::lock_exclusive_verified(
-            &mini_home
-                .join("locks")
-                .join(format!("plan-{rented_id}.lock")),
-        )
-        .unwrap();
-        fs::write(&pause_plan, "").unwrap();
-        create("The final plan write", None, None)
-    };
+    fs::write(&pause_plan, "").unwrap();
+    drop(rental_server);
+    let last = create("The final plan write", None, None);
+    let _rental_server = MachineServer::start(lf, &rental);
     let session = rental_store.test_session_at(
         "a0d93707671d43578834c7de865740e1",
         "d87ae78c4df8443d9157188b5f05c441",
@@ -2729,7 +2773,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     // An explicit failed exchange begins the retry window after the Graph.
     assert!(!laptop(&["task", "sync", &identifier]).status.success());
     let _mini = loopflow_test_support::MachineServer::start(lf, &mini_home);
-    fs::write(flags.join("drop-apply"), "").unwrap();
+    fs::write(flags.join("drop-apply"), "Sum after rounding").unwrap();
     fs::remove_file(flags.join("down")).unwrap();
     let lost = flags.join("drop-apply.lost");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -2797,7 +2841,14 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     );
 
     mini(&["memory", "edit", memory, "Mini edits after the exchange"]);
-    ok(&["task", "sync", &identifier]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    while memory_text(&plan.local, &plan.local_path) != "Mini edits after the exchange" {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the hub's edit did not arrive on the held connection"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     for show in [
         ok(&["memory", "show", memory, "--json"]),
         mini(&["memory", "show", memory, "--json"]),

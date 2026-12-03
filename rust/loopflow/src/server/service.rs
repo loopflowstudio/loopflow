@@ -853,6 +853,7 @@ impl Start {
                 Operation::Server(
                     ServerOperation::PlanApply(_)
                         | ServerOperation::PlanChanges(_)
+                        | ServerOperation::PlanWatch { .. }
                         | ServerOperation::PlanReplica { .. }
                         | ServerOperation::RepoCheckout { .. }
                         | ServerOperation::RentalRent { .. }
@@ -1367,6 +1368,56 @@ pub(super) async fn session<C: Carrier>(
                 );
                 send(lines, &ticket_response(id, ticket)).await?;
                 continue;
+            }
+            Start::Request(Operation::Server(ServerOperation::PlanWatch { since }), None, _) => {
+                let Some(authority) = local_authority
+                    .as_ref()
+                    .filter(|_| matches!(origin, Some(Origin::ResidentPeer)))
+                else {
+                    send(
+                        lines,
+                        &error(
+                            Some(id),
+                            ErrorCode::Invalid,
+                            "Watch for plan changes over the Machine connection",
+                        ),
+                    )
+                    .await?;
+                    continue;
+                };
+                let Some(plan) = authority.plan.clone() else {
+                    send(
+                        lines,
+                        &error(
+                            Some(id),
+                            ErrorCode::Unavailable,
+                            "plan synchronization worker is unavailable",
+                        ),
+                    )
+                    .await?;
+                    continue;
+                };
+                let (request_id, outgoing) = (id.clone(), outgoing.clone());
+                let task = tasks.spawn(async move {
+                    let changed = plan.changed(since).await;
+                    // An idle watch holds a request slot but no answer budget.
+                    let Some(reservation) =
+                        reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
+                    else {
+                        return;
+                    };
+                    let message = match changed {
+                        Ok(sequence) => response(request_id, serde_json::json!(sequence)),
+                        Err(failure) => {
+                            ServerMessage::error(Some(request_id), unavailable(failure))
+                        }
+                    };
+                    let _ = outgoing.deliver(message, reservation).await;
+                });
+                Inflight {
+                    task,
+                    checkpoints: None,
+                }
             }
             Start::Subscribe(query, select, resume) => {
                 let peer = match origin.expect("only terminal requests run without an origin") {
@@ -2456,6 +2507,9 @@ async fn served(
                 )?)?)
             })
             .await
+        }
+        Operation::Server(ServerOperation::PlanWatch { .. }) => {
+            unreachable!("the session dispatches plan watches")
         }
         Operation::Server(ServerOperation::PlanReplica {
             protocol_version,

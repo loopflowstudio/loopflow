@@ -14,7 +14,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 12;
+pub const REVISION: u32 = 13;
+/// The first revision that can wake a held Machine connection for plan changes.
+pub const PLAN_WATCH_REVISION: u32 = 13;
 /// Revision 10 requires Task and Machine selectors on Session attach and continue.
 pub const MIN_REVISION: u32 = 10;
 /// The largest message a control connection carries, so a reading never waits
@@ -355,6 +357,14 @@ pub enum ServerOperation {
     #[serde(rename = "plan.changes")]
     #[schemars(extend("x-result" = generator.subschema_for::<PlanChangesResponse>()))]
     PlanChanges(PlanChangesRequest),
+    /// Wait for the Machine's plan to change since the previous watch answer.
+    /// Null reads the current sequence. The sequence is only a wake signal.
+    #[serde(rename = "plan.watch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<i64>()))]
+    PlanWatch {
+        #[serde(deserialize_with = "Option::deserialize")]
+        since: Option<i64>,
+    },
     /// Exchange with a rental over the SSH connection opened by the hub.
     #[serde(rename = "plan.replica")]
     #[schemars(extend("x-result" = generator.subschema_for::<PlanReplicaAnswer>()))]

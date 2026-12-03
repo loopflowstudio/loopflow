@@ -1,0 +1,239 @@
+<h1>LOO-1228 concept review: measurement utilities and the retirement job</h1>
+
+<p><strong>Area taken:</strong> what a person can ask Loopflow to measure about a repository and
+about <code>lf</code> itself (<code>lf repo tokens</code>, <code>lf wt timing</code>, Desktop's
+<strong>Go → Telemetry</strong> window), and the commands only a scheduler runs
+(<code>lf task retire</code>). <strong>Use it serves:</strong> one person on one laptop plus one
+always-on Machine, reading Telemetry to see what agents cost. Nothing is built yet: the branch holds
+only <code>scratch/plan.md</code> and <code>scratch/questions.md</code>, so this reviews the plan
+against <code>main</code>.</p>
+
+<p><strong>Reading in one line:</strong> the deletions are right and make Telemetry match its own
+definition. The plan understates one thing (it removes half a Desktop window the Task never
+mentions), claims one outcome that <code>main</code> already has, and plans tests that check deleted
+code stays deleted.</p>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What a person knows</th><th>What the code has today</th><th>Match</th><th>After the plan</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Telemetry</strong>: what each conversation cost, what is running, whether the records are sound (<code>docs/telemetry.md</code> opening)</td>
+      <td><code>lf session usage</code>, <code>lf session history</code>, <code>lf machine doctor</code>, Desktop <code>TelemetryDashboardView</code></td>
+      <td>yes</td>
+      <td>yes</td>
+    </tr>
+    <tr>
+      <td><strong>Codebase size</strong>: how many tokens this repository is</td>
+      <td><code>lf repo tokens</code>, <code>repo.tokens</code> served read, <code>blob_tokens</code> table (1,401 rows on this Machine), <code>CodeNode</code>/<code>CodeSnapshot</code>, two of the four Desktop Telemetry cards</td>
+      <td><strong>no</strong>: a fact about the repository filed under telemetry about agent work. The telemetry doc's own first paragraph does not cover it.</td>
+      <td>Gone everywhere. Telemetry is about conversations only.</td>
+    </tr>
+    <tr>
+      <td><strong>"Is <code>lf wt list</code> fast on my Machine?"</strong></td>
+      <td>Every <code>lf wt list</code> appends to <code>~/.lf/perf/wt-list.jsonl</code>; <code>lf wt timing</code> reads it. <code>Listing</code> carries three timing fields, <code>journal</code> a second process clock, only for this.</td>
+      <td><strong>no</strong>: one command has its own private timing record and report; no other command does. A person never asked for it; a release note did.</td>
+      <td>Gone. <code>scripts/benchmarks/wt-list/profile.py</code> remains for staged runs.</td>
+    </tr>
+    <tr>
+      <td><strong>Repository filter</strong> in Telemetry (the picker labelled "Repo")</td>
+      <td><code>localCodebases</code>, <code>shown(in:)</code>, <code>TelemetryCodebaseTests</code>, "groups it with that codebase" in <code>docs/telemetry.md</code></td>
+      <td><strong>no</strong>: one idea, two names. "Codebase" was the measured thing; the picker only ever chose a repository.</td>
+      <td>Still two names unless the plan renames. See finding 3.</td>
+    </tr>
+    <tr>
+      <td><strong>A finished Task's checkout goes away</strong> about fifteen minutes after nobody is looking</td>
+      <td>launchd/cron job <code>com.loopflow.cleanup</code> runs <code>lf task retire</code> every minute; the command is already <code>hide = true</code></td>
+      <td>yes for the person (they never type it). The Task's third outcome is already true on <code>main</code>.</td>
+      <td>Unchanged.</td>
+    </tr>
+    <tr>
+      <td><strong>A table that is leaving</strong></td>
+      <td><code>-- leaving: blob_tokens LOO-1228</code>, <code>leaving_guard.rs</code>, <code>due_removals.py</code>, the Leaving row in <code>docs/dev/reference.md</code></td>
+      <td>yes</td>
+      <td>yes. <code>blob_tokens</code> is a recomputable memo, so its later drop has nothing to export.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>No <code>## Review targets</code> in the plan; this is the first review.</p>
+
+<h2>Biggest mismatch: the Task calls it a CLI utility; it is half of a Desktop window</h2>
+
+<p>The Task says "standalone/ad-hoc CLI utilities" and lists the Swift <code>ServedRead.repoTokens</code>
+mirror as a thing to delete. It does not say that two of the four cards in Go → Telemetry are drawn
+from that read. The plan found this and chose to delete the cards; it records the choice in
+<code>scratch/questions.md</code>, but the plan's title and "Done when" still read as a CLI cleanup.</p>
+
+<lf-file path="swift/LoopflowMac/Views/TelemetryDashboardView.swift" lines="36-72"></lf-file>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Go → Telemetry today</strong></p>
+    <ol>
+      <li>Ledger health</li>
+      <li>Session usage (filtered by the Repo picker)</li>
+      <li>Retention</li>
+      <li>Codebase over time · 12 months</li>
+      <li>Codebase flame (click a directory to zoom)</li>
+    </ol>
+    <p><code>swift/README.md</code>: "token spend, codebase growth, a token-weighted codebase tree, and registry health".</p>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (the plan's choice, recommended)</strong></p>
+    <ol>
+      <li>Ledger health</li>
+      <li>Session usage (filtered by the Repo picker)</li>
+      <li>Retention</li>
+    </ol>
+    <p>The header already says what is left: "Where the tokens went, and whether the ledger heard it."
+    The window becomes the same thing <code>docs/telemetry.md</code> defines.</p>
+  </div>
+</lf-component>
+
+<lf-file path="docs/telemetry.md" lines="1-10"></lf-file>
+
+<p><strong>Recommendation:</strong> delete the cards, as planned. Codebase size is a property of the
+repository, not a record of agent work, and with the CLI gone a server read that only Desktop calls
+would be a second, quieter copy of the feature being removed. <strong>Passed over:</strong> keeping
+<code>repo.tokens</code> as a Desktop-only read (keeps 625 lines of <code>tokens.rs</code>, the table
+and the DTOs for two cards). <strong>Flag:</strong> this removes a visible, documented Desktop
+feature the Task text did not name. It is reversible from Git. The PR title and release note should
+say "Telemetry drops its two codebase cards" in those words, so it is a stated change and not a side
+effect. Question 1.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Say the Desktop change in the outcome, not only in a finding" recommendation="Fix here">
+  <p><strong>This work.</strong> The plan's "User-visible outcome" does list the dropped cards, but
+  its title, pass names and "Done when" describe a CLI cleanup. Whoever reads the PR should meet the
+  Desktop change first. <code>swift/README.md:1062</code> is in the plan's doc list; its sentence
+  becomes "token spend, provider retention and registry health".</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Drop the third outcome and the absence tests" recommendation="Fix here">
+  <p><strong>This work; makes it smaller.</strong> <code>TaskCommand::Retire</code> already carries
+  <code>#[command(hide = true)]</code> on <code>main</code>:</p>
+  <lf-file path="rust/loopflow/src/lf/mod.rs" lines="2351-2353"></lf-file>
+  <p>Pass 2 step 6 adds a unit test asserting that <code>lf repo tokens</code> and
+  <code>lf wt timing</code> are rejected and absent from help. That tests that deleted enum variants
+  are deleted; no future change breaks it except re-adding the commands on purpose.
+  <code>documented_commands</code> already fails if a doc names a command Clap lacks. Recommended:
+  no new test for the two removed commands. For <code>retire</code>, either no test, or one line
+  beside the existing <code>install_exposes_refresh_and_schedule_but_hides_transaction_commands</code>
+  precedent. The PR title should not claim "hide lf task retire"; nothing changes there.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="With the cards gone, 'codebase' in Telemetry means 'repository'" recommendation="Fix here">
+  <p><strong>This work; small.</strong> The plan keeps <code>localCodebases</code>,
+  <code>TelemetryCodebaseTests</code> and the doc phrase "groups it with that codebase". After the
+  removal nothing in Telemetry measures a codebase; the picker (already labelled "Repo") filters
+  Session usage by repository. Leaving the old word is leaving a piece of the removed feature.</p>
+  <lf-file path="swift/LoopflowMac/Views/TelemetryDashboardView.swift" lines="310-327"></lf-file>
+  <p>Rename to <code>localRepositories</code> / <code>TelemetryRepositoryFilterTests</code>, fix the
+  two doc comments and the <code>docs/telemetry.md</code> sentence, and retitle its section
+  "Live runs, codebase size, and health".</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="lf wt timing is the instrument a shipped release note points to for an unmet target" recommendation="Fix here">
+  <p><strong>This work: delete as planned, and write down what it last showed.</strong> The v0.13.9
+  notes (a shipped record, not edited) end with:</p>
+  <lf-file path="release/v0.13.9/NOTES.md" lines="41-41"></lf-file>
+  <p>What the file on this Machine showed when read on 2026-12-03 (installed <code>lf wt timing</code>):
+  235 samples in 63 version/repository/format buckets; the median bucket holds one sample, four hold
+  20 or more. <code>~/src/etude</code>, lf 0.13.11, text: median 0.87s, p95 0.92s (3 samples).
+  <code>~/src/loopflow</code>, lf 0.13.14, JSON: median 1.89s, p95 2.83s (3 samples; local git p95
+  2.63s, remote 2.18s). The best-sampled buckets (20–24 samples, older builds) read median
+  1.08–1.42s, p95 1.47–3.99s.</p>
+  <p>So the one-second online p95 target was still unmet on the large repository at last reading,
+  and the instrument rarely gathered enough samples per build to give a p95 worth trusting: builds
+  change faster than a person runs <code>lf wt list</code>. That supports deleting it. What goes with
+  it is the only reading from installed, everyday use; <code>profile.py</code> measures staged runs.
+  The PR body should carry the numbers above, since the report command will not exist to produce
+  them again. Question 2.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="~/.lf/perf/wt-list.jsonl is named as a step left, not left silently" recommendation="Fix here">
+  <p><strong>This work; no code.</strong> The plan leaves the file "inert on disk". It is at most
+  1,000 lines (64 KB here) and nothing else writes under <code>~/.lf/perf/</code>. Removing it from
+  <code>lf install</code> would add code that itself has to be removed later. Recommended: the PR
+  body names <code>rm -r ~/.lf/perf</code> as the step left on each Machine (this laptop and the
+  always-on one).</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="One worktree listing function, not two" recommendation="Fix here">
+  <p><strong>This work; follows from the plan's own slimming.</strong> Once <code>Listing</code> is
+  <code>{ default_branch, worktrees }</code>, the plan keeps <code>list_worktrees</code> (returns the
+  vector) delegating to a renamed <code>worktree_listing</code> (returns the struct).
+  <code>list_worktrees</code> has about twenty call sites, so keeping it as the short form is
+  reasonable; the point is only that the new name should not read as a second way to list. If the
+  only two callers that need <code>default_branch</code> (<code>wt_list</code>,
+  <code>prune_worktrees</code>) can take it from the existing default-branch read, <code>Listing</code>
+  and the second function both go. Worth five minutes during the build, not a requirement.</p>
+  <lf-file path="rust/loopflow-execution/src/git/worktrees.rs" lines="1498-1512"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="The retirement pass runs from a separate per-minute OS job" recommendation="File Task">
+  <p><strong>Separate outcome, not this work.</strong> A person's model is "a finished Task's
+  checkout is cleaned up after fifteen minutes". The code has a launchd/cron job that starts a new
+  <code>lf</code> process every minute, beside an <code>lf server</code> that already runs hourly
+  history pruning on the same Machine.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="791-801"></lf-file>
+  <p>If the server ran the pass, <code>lf task retire</code>, the <code>com.loopflow.cleanup</code>
+  job, its plist and cron line, and <code>workspace-retirement.log</code> would all go, and "hidden
+  command" would stop being needed here. Not checked: whether cleanup must run while the server is
+  down (after a reboot before first use, say), which may be why the job is separate. It would take a
+  server timer, an install step that removes the retired job (install already has "Removed the
+  retired … job"), and the QA notes under <code>.lf/qa/</code> that call
+  <code>lf task retire &lt;task&gt;</code> by hand. Question 3.</p>
+</lf-component>
+
+<h3>Notes (speculative or minor; no action asked)</h3>
+<ul>
+  <li><strong>Two spellings for "a machine calls this, not a person".</strong> At the root the
+  convention is a <code>__</code> prefix, enforced by
+  <code>only_provider_side_commands_are_hidden_and_the_root_hides_no_flag</code>; nested commands
+  (<code>task retire</code>, <code>desktop shell</code>, seven under <code>install</code>,
+  <code>session restart</code>) use <code>hide = true</code> with ordinary names. Nobody trips on it
+  today.</li>
+  <li><strong>Probe table swap.</strong> The plan moves the migration-runner scratch probe from
+  <code>blob_tokens</code> to <code>waves</code>. <code>wave_removal.sql</code> contains
+  <code>DROP TABLE waves</code> (a rebuild; <code>SCHEMA.md</code> lists <code>waves</code> as
+  live), so the probe row must survive that rebuild in the test. Likely fine; check it when the test
+  runs rather than assuming.</li>
+  <li><strong>Later contract migration.</strong> <code>blob_tokens</code> holds deterministic
+  counts keyed by Git blob SHA. Its drop needs no export step beyond what
+  <code>check_migrations.py</code> asks for in form.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Telemetry codebase cards">
+  <p><strong>1.</strong> Go → Telemetry shows "Codebase over time · 12 months" and a clickable
+  "Codebase flame" for the selected repository. Removing <code>lf repo tokens</code> completely
+  removes both. What should the window show afterwards?</p>
+  <button data-value="a">1a. Remove both cards; Telemetry is usage, retention and ledger health (recommended)</button>
+  <button data-value="b">1b. Keep the two cards in Desktop; remove only the terminal command</button>
+  <button data-value="c">1c. Keep codebase size everywhere; drop this part of the Task</button>
+</div>
+
+<div data-choice="q2" data-label="2. Everyday lf wt list timing">
+  <p><strong>2.</strong> Today every <code>lf wt list</code> you run records how long it took, and
+  <code>lf wt timing</code> shows median and p95 per build. The "one second p95" target from v0.13.9
+  was still unmet for <code>~/src/loopflow</code> at last reading (p95 2.83s on 0.13.14, three
+  samples). After deletion that target can only be checked by running the staged benchmark script.</p>
+  <button data-value="a">2a. Delete it; check the target with the benchmark script when someone works on it (recommended)</button>
+  <button data-value="b">2b. Keep recording and reporting until the target is met, then delete</button>
+</div>
+
+<div data-choice="q3" data-label="3. Where checkout cleanup runs">
+  <p><strong>3.</strong> Finished Tasks' checkouts are cleaned up by a system job that starts
+  <code>lf</code> once a minute, separately from the Loopflow server that is already running.
+  Should a Task be filed to move that pass into the server, so the per-minute job and the hidden
+  command disappear? Not part of LOO-1228 either way.</p>
+  <button data-value="a">3a. File the Task</button>
+  <button data-value="b">3b. Leave the per-minute job as it is</button>
+</div>

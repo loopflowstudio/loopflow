@@ -87,20 +87,23 @@ gh pr close                                      # close the PR and keep the Tas
 ### Working notes (`scratch/`)
 
 ```bash
-lf scratch clear     # remove branch-added files under scratch/
+lf task checkout LOO-12
+printf '# Plan\n' > scratch/plan.md
+lf task files LOO-12 scratch       # lists the untracked plan
+lf scratch clear                   # untrack notes committed on an older branch
 ```
 
-```text
-$ lf scratch clear
-Cleared 2 added scratch files.
-```
+Loopflow adds `/scratch/` to the repository's common `.git/info/exclude`.
+New notes under top-level `scratch/` stay out of `git add -A` and remain
+visible in Task files, find, grep, Desktop, and review pages. Untracked notes
+travel with the checkout during Task moves, Session send and receive, and
+rented runs. Files already tracked on the base and nested directories like
+`sub/scratch/` remain ordinary repository files.
 
-`lf scratch clear` removes branch-added files under `scratch/` while keeping
-pre-existing files, edits to them, and `.gitkeep`. During a merge conflict,
-`scratch/` stays on disk so you or `sync-conflicts` can read
-`scratch/plan.md`, and `lf sync --abort` leaves the branch and notes
-untouched. Conflicts limited to notes inherited from a landed stack parent
-resolve automatically without launching an agent.
+`lf submit`, `lf land`, and `lf scratch clear` untrack branch-added notes
+committed on older branches and leave the files on disk. During a merge
+conflict the notes stay available to `sync-conflicts`. Conflicts limited to
+notes inherited from a landed stack parent resolve automatically.
 
 ## Checkouts and stacked PRs
 
@@ -222,7 +225,7 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 lf machine add mini                              # register an SSH host; offers to install lf
 lf machine login codex mini                      # approve here; mini keeps its own login
 lf --machine mini task list                      # run any lf command on mini
-lf task move LOO-12 --machine mini               # move a Task and its Session to mini
+lf task move LOO-12 --machine mini               # move a Task, its Session, and scratch/ notes to mini
 lf --wave product set machine mini               # default new Tasks in `product` to mini
 lf machine hub mini                              # exchange this Machine's plan with mini, live
 ```
@@ -234,7 +237,10 @@ conversation on the other Machine
 A Task that runs on mini needs no `--machine` to inspect or edit:
 `lf task status`, `lf task files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
-shells and Sessions from mini through your local server. `lf machine remove mini` forgets the connection without stopping work running
+shells and Sessions from mini through your local server. Moving a Task carries
+its untracked `scratch/` notes into the target worktree alongside its Session
+(leaving `git status` clean and nothing extra on `origin`); a fresh checkout on
+a Machine the Task never moved to does not have those notes. `lf machine remove mini` forgets the connection without stopping work running
 there. Machines that clone the same repository share its plan through Git; a
 hub makes that take seconds. See
 [Share the plan](work.md#share-the-plan-with-your-team).
@@ -298,9 +304,13 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Search the collected text with `lf session history search <text> --task <id>`.
   Read the last collected transcript with `lf session history show <id> --transcript`
   and its token and cost totals with `lf session usage --session <id>`.
-- Task rentals return 15 minutes after their last Task finishes. Give-back
-  makes a final copy. Unpushed work blocks return unless you pass `--force`,
-  including when SSH cannot reach a sandbox that is still running.
+- Task rentals start with the Task's local `scratch/` notes and return 15
+  minutes after their last Task finishes. Give-back makes a final copy of
+  Session history and `scratch/` notes back into your local worktree. Unpushed
+  work or uncopied notes block return unless you pass `--force`, including when
+  SSH cannot reach a sandbox that is still running. If a preempted rental ends
+  before copying back, notes written since the last copy are lost and the step
+  reruns.
 - If the provider already ended the sandbox, `lf machine end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine list` and `lf machine status`; `lf machine status modal-1`
@@ -352,7 +362,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
-| `lf scratch clear` | Remove branch-added files under `scratch/` (keeps pre-existing files and `.gitkeep`) |
+| `lf scratch clear` | Untrack committed scratch additions while keeping them on disk |
 | `lf task auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf repo release run\|check\|status\|regress\|promote` | End-to-end releases and stable promotion |

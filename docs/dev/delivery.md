@@ -86,8 +86,7 @@ self-contained child-specific design and transfer it with
 `--design`; its receipt retains source Task, commit and content hash. Identical
 retries do not reset the child; changed content at an occupied destination is a
 handoff conflict, with both versions retained.
-The child inherits existing scratch files. Parent updates merge normally;
-creating a child does not delete inherited files or add a cleanup commit.
+Parent working notes stay untracked under `/scratch/`, so the child starts with only tracked files and any `--design` handoff; parent updates merge normally without scratch cleanup commits.
 After the parent merges, `lf sync` merges current main using the recorded fork
 as the comparison base. Child edits and original commit identities survive squash
 landing without replay.
@@ -120,17 +119,18 @@ still cannot form a PR. Root Tasks save the resolved base; stacked Tasks retain
 their integration fork until explicit sync so squash-parent comparison preserves
 child edits.
 
-`submit` and `land` merge current main when needed, clear added scratch
-files once on the head they are about to push, verify once, and push the exact
-head. Branch commits and merge resolutions retain their identities. GitHub
-applies the repository’s allowed merge method or merge queue policy.
+`submit` and `land` merge current main when needed, untrack committed scratch
+additions from older branches while keeping them on disk, and verify and push
+the exact head. Branch commits and merge resolutions retain their identities.
+GitHub applies the repository’s allowed merge method or merge queue policy.
 `lf land` records the exact-head auto-merge request and watches and repairs
 until merge. `lf land --no-wait` returns once the request is armed.
 `lf submit` prepares the exact head for a person to merge. These commands
 inspect Task delivery state when present and run outside a Task Graph as well.
 
-Scratch cleanup selects landing candidates for this repository's
-[hosted CI](../../.github/CI.md); PR readiness alone does not select CI.
+PR draft state selects landing candidates for this repository's
+[hosted CI](../../.github/CI.md); draft PRs defer the full matrix until marked
+ready.
 
 Final preparation keeps the existing PR title and body when its published head
 matches the local head. Explicit copy takes precedence;

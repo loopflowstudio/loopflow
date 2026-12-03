@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,12 @@ use super::Recording;
 use crate::agent::AgentConfig;
 use loopflow_harness::fact::Decoded;
 use loopflow_model::chat::types::ConversationEvent;
+
+pub(super) fn exclude_scratch(cwd: &Path) {
+    if let Err(error) = crate::git::ensure_scratch_excluded(cwd) {
+        tracing::warn!(%error, path = %cwd.display(), "could not exclude scratch notes from Git");
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct TurnInProgressGuard {

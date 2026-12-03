@@ -30,7 +30,7 @@ Every term the docs use, in one plain sentence.
 | **Data directory** | Local Loopflow state (`~/.lf` by default; `LF_HOME` overrides it). |
 | **Steer** | A message sent to running or idle work to redirect it at its next turn or step. |
 | **Harness** / **provider** | The coding agent Loopflow drives: Claude Code, Codex, OpenCode, Pi, or Antigravity. |
-| **Scratch** | The `scratch/` directory for temporary working notes; `lf scratch clear` removes added files on submit/land. |
+| **Scratch** | The `scratch/` directory for temporary working notes, excluded from Git via `.git/info/exclude` and carried with the Task's conversation across Machines. |
 
 Work session, worker, chat, and batch are launch kinds; a Session can change
 kind between launches (for example, binding a chat to a Task reopens it as a

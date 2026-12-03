@@ -8,11 +8,12 @@ import yaml
 
 from scripts.check_ci_proof import find_merge_proof
 
+CI_WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
+
 
 @pytest.fixture(scope="module")
 def _ci_jobs() -> dict[str, dict]:
-    workflow = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
-    return yaml.safe_load(workflow.read_text())["jobs"]
+    return yaml.safe_load(CI_WORKFLOW.read_text())["jobs"]
 
 
 def _run(**changes: object) -> dict[str, object]:
@@ -118,8 +119,9 @@ def test_actual_workflow_gate_requires_proof_and_successful_warming(
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "push"])
 @pytest.mark.parametrize("scratch", ["clear", "notes", "nested", "missing"])
-def test_checkpoint_defers_proof_but_queue_requires_clear_scratch(
-    _ci_jobs: dict[str, dict], tmp_path: Path, event: str, scratch: str
+@pytest.mark.parametrize("draft", ["true", "false"])
+def test_drafts_defer_proof_but_candidates_require_clear_scratch(
+    _ci_jobs: dict[str, dict], tmp_path: Path, event: str, scratch: str, draft: str
 ) -> None:
     if scratch != "missing":
         (tmp_path / "scratch").mkdir()
@@ -138,19 +140,20 @@ def test_checkpoint_defers_proof_but_queue_requires_clear_scratch(
         env={
             **os.environ,
             "EVENT_NAME": event,
+            "DRAFT": draft,
             "GITHUB_OUTPUT": str(output),
             "GITHUB_STEP_SUMMARY": str(summary),
         },
         capture_output=True,
         text=True,
     )
-    if scratch == "clear":
-        assert result.returncode == 0, result.stdout
-        assert output.read_text() == "candidate=true\n"
-    elif event == "pull_request" and scratch != "missing":
+    if event == "pull_request" and draft == "true":
         assert result.returncode == 0, result.stdout
         assert output.read_text() == "candidate=false\n"
         assert "hosted proof is deferred" in summary.read_text()
+    elif scratch == "clear":
+        assert result.returncode == 0, result.stdout
+        assert output.read_text() == "candidate=true\n"
     else:
         assert result.returncode == 1, result.stdout
         assert not output.exists()
@@ -180,3 +183,8 @@ def test_matrix_only_runs_for_candidates_and_queue_cannot_skip_aggregate(
         "needs.scratch-clear.result != 'success' || "
         "needs.scratch-clear.outputs.candidate != 'false') }}"
     )
+
+
+def test_ready_for_review_starts_ci_for_an_unchanged_head() -> None:
+    workflow = yaml.load(CI_WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+    assert "ready_for_review" in workflow["on"]["pull_request"]["types"]

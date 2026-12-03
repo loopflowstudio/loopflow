@@ -394,9 +394,15 @@ What enters a launch:
   includes the reference file and the first-turn block.
 - On a branch with no commits beyond its base, `--diff patch` shows
   uncommitted changes and lists untracked files for the agent to read directly.
-- `scratch/` notes written during a branch are cleaned up automatically by
-  `lf submit` and `lf land` once right before pushing (`lf scratch clear`
-  removes added files while keeping pre-existing files, edits, and `.gitkeep`).
+- New files under top-level `scratch/` are excluded from Git via
+  `.git/info/exclude` (without touching `.gitignore`), so working notes stay
+  out of branch commits and PR diffs while remaining visible to agents,
+  `lf task files`/`find`/`grep`, and `lf page open`. Pre-existing tracked files
+  under `scratch/` and nested `foo/scratch/` stay tracked; untracked notes
+  travel with the Task's conversation across Machines (`lf task move --machine`,
+  `lf session send`/`receive`, and rented runs). On older branches that already
+  committed notes, `lf submit`, `lf land`, and
+  `lf scratch clear` untrack branch-added files while leaving them on disk.
 
 ## Skill and Graph discovery
 

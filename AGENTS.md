@@ -17,7 +17,8 @@ How we build Loopflow. Contributors and agents follow it.
 
 **Both:**
 - Mock side effects; don't test mock wiring or reshape production code for tests
-- Design docs go under `scratch/`; `lf submit` and `lf land` run `lf scratch clear`, which removes added files and keeps existing ones
+- Write design docs in the checkout's scratch directory. Delivery untracks
+  committed notes from older branches and leaves the files on disk.
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern. Other agents and the person's own apps run on this Machine
 - Context too large for a prompt: give the agent the whole index (every file, with sizes) and the command that reads any piece, and let it choose what to read. lf never cuts, ranks or picks for an agent that can run commands
 
@@ -466,7 +467,7 @@ function pointer.
 - **realign:** reconcile the plan; test only to settle a real doubt.
 - **lint:** formatting and static analysis.
 - **rebase:** no tests when conflict-free; one focused test after conflicts.
-- **land:** clears scratch and pushes once; CI runs the suites, `ci-fix` repairs.
+- **land:** syncs and pushes once. CI runs the suites, and `ci-fix` repairs failures.
 - **CI / release:** the full matrix and deployment checks.
 - **qa / demo / review:** the real product, as people use it.
 

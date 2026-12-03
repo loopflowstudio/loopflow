@@ -123,18 +123,42 @@ pub(super) fn run_with_io(
     // this Machine cannot supply stops it before any SSH. Session viewers are
     // started by the destination's server, which carries nothing.
     let launching = cli.may_launch_agent() && !resident_operation;
-    let forwarded = (!preview && launching)
+    let mut forwarded = (!preview && launching)
         .then(|| loopflow_execution::machine::forward::read(directory))
         .transpose()?;
     if let Some(id) = super::work_route::resumed_session(cli).filter(|_| !preview) {
         // Resuming a Session that lives here, or moved elsewhere, moves it (or its Task) there first.
         loopflow_execution::ops::session_move::move_session(id, target, super::write::run_task)?;
     }
+    let mut source_task = cli.task.as_deref();
+    if let (
+        Some(forwarded),
+        Some(crate::lf::Commands::Task {
+            cmd: crate::lf::TaskCommand::Run { issue, .. },
+        }),
+    ) = (&mut forwarded, &cli.command)
+    {
+        let selector = task_route
+            .as_ref()
+            .map(|route| route.task_id.as_str())
+            .or(issue.as_deref())
+            .or(source_task);
+        if let Some(selector) = selector {
+            let notes = loopflow_execution::ops::task::remote::launch_notes(
+                selector,
+                task_route.as_ref().map(|route| &route.machine_id),
+            )?;
+            if !notes.is_empty() {
+                source_task = Some(selector);
+                forwarded.carry_task_notes(notes);
+            }
+        }
+    }
     let source = if preview || resident_operation {
         None
     } else {
         loopflow_execution::runtime::block_on(
-            loopflow_execution::machine::task::resolve_task_source(cli.task.as_deref(), directory),
+            loopflow_execution::machine::task::resolve_task_source(source_task, directory),
         )?
     };
     let target = if preview || resident_operation {

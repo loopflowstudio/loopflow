@@ -102,7 +102,10 @@ fn stacked_checkout_preserves_inherited_scratch_and_edits() {
     );
     assert!(repo.path().join("scratch/review/notes.md").exists());
     fs::write(worktree.join("scratch/child-only.md"), "child notes").unwrap();
-    for args in [vec!["add", "scratch"], vec!["commit", "-m", "Child notes"]] {
+    for args in [
+        vec!["add", "-f", "scratch/design.md", "scratch/child-only.md"],
+        vec!["commit", "-m", "Child notes"],
+    ] {
         assert!(Command::new("git")
             .current_dir(worktree)
             .args(args)
@@ -119,7 +122,15 @@ fn stacked_checkout_preserves_inherited_scratch_and_edits() {
         "child design"
     );
     assert!(worktree.join("scratch/review/notes.md").exists());
-    assert!(!worktree.join("scratch/child-only.md").exists());
+    assert_eq!(
+        fs::read_to_string(worktree.join("scratch/child-only.md")).unwrap(),
+        "child notes"
+    );
+    assert_eq!(
+        loopflow_execution::git::git_stdout(worktree, &["ls-files", "--", "scratch/child-only.md"])
+            .unwrap(),
+        ""
+    );
 }
 
 #[test]

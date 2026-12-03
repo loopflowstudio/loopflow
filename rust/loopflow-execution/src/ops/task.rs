@@ -1426,6 +1426,10 @@ fn prepare_task_with<T>(
                 "Recovery needs the Task's recorded checkout and branch",
             ));
         }
+        let already_placed = task
+            .worktree
+            .as_ref()
+            .is_some_and(|path| path.join(".git").exists());
         let task = if task.worktree.is_none() {
             if let Some(graph) = options.graph.as_deref() {
                 if crate::task_graph::CapturedGraph::load(graph, repo)
@@ -1467,6 +1471,7 @@ fn prepare_task_with<T>(
         };
         if let Some(source) = &source {
             source.require_checkout(&task)?;
+            remote::install_launch_notes(task.worktree()?, already_placed)?;
         }
         Ok((task, admission))
     })

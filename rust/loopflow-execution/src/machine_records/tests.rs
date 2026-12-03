@@ -64,7 +64,7 @@ fn laptop(home: &Path, origin: &MachineId) -> SqliteStore {
 
 fn exported(store: &SqliteStore, home: &Path) -> Vec<u8> {
     let mut out = Vec::new();
-    export(store, home, 50, None, &mut out).unwrap();
+    export(store, home, 50, None, false, &mut out).unwrap();
     out
 }
 
@@ -281,7 +281,7 @@ fn resuming_an_export_reads_late_usage_without_resending_closed_sessions() {
         &serde_json::json!({"usage":{"input_tokens":42}})
     ));
     let mut delta = Vec::new();
-    export(&pod, home.path(), 50, Some(before), &mut delta).unwrap();
+    export(&pod, home.path(), 50, Some(before), false, &mut delta).unwrap();
     let delta = String::from_utf8(delta).unwrap();
     assert!(delta.contains(SESSION) && delta.contains("\"input_tokens\":42"));
     assert!(!delta.contains(old));

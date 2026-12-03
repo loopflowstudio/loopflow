@@ -21,6 +21,10 @@ Reversible, taken without asking:
 
 - Rename the unmerged migration to cover the identity cache and captured
   landing steps. The Machine store applies only merged migrations.
+- Keep the delivery branch's ready `lf publish` and the scratch branch's
+  draft-only CI deferral. Use `gh pr ready --undo` to defer the matrix.
+  Older branches with committed notes need `lf scratch clear` before
+  `lf publish` to pass the legacy scratch check.
 
 Open, from the review at `1cdeda325d` (not decided here):
 

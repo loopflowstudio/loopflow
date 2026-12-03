@@ -140,7 +140,7 @@ lf resume                                  # return to this checkout's conversat
 - `~/.local/bin/lf` and `~/.lf/`: the binary, global config, and local SQLite
   stores (`loopflow.db` for active work, `history.db` for turns and history).
 - Worktrees beside your repo, one per Task (`../<repo>.<task>`).
-- `scratch/` for temporary working notes (cleared on submit/land); `.lf/` once
+- `scratch/` for temporary working notes (excluded from Git via `.git/info/exclude`, carried with the conversation across Machines); `.lf/` once
   you add custom Skills, Graphs, or Waves.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
   only planning state and work memory sync.

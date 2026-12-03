@@ -13,10 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 use super::{provider_conversation, session_by_id, session_not_found};
+use crate::machine::files::MovedFile;
 use crate::process::Departure;
 use crate::provider_auth::Provider;
 use crate::repository::CanonicalRepo;
@@ -46,6 +46,25 @@ pub struct Move {
     pub history: Option<MovedHistory>,
     /// Present when a Task moves, not only a conversation.
     pub task: Option<MovedTask>,
+}
+
+impl Move {
+    /// Read persisted moves and moves from released peers. Their notes are on
+    /// the pushed branch, so receiving them leaves local untracked notes alone.
+    /// LOO-1233 removes this after those senders and persisted moves drain.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if let Ok(moved) = serde_json::from_slice(bytes) {
+            return Ok(moved);
+        }
+        let mut wire: serde_json::Value = serde_json::from_slice(bytes)?;
+        if let Some(checkout) = wire
+            .get_mut("checkout")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            checkout.entry("notes").or_insert(serde_json::Value::Null);
+        }
+        Ok(serde_json::from_value(wire)?)
+    }
 }
 
 /// What a Task carries beyond its conversation and branch.
@@ -103,7 +122,7 @@ pub enum MovedPrimary {
     Wave { wave_id: WaveId },
 }
 
-/// Where the conversation's code is: a pushed commit on a branch.
+/// A pushed commit and the notes Git leaves in its checkout.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedCheckout {
     pub repository_id: RepositoryId,
@@ -111,6 +130,9 @@ pub struct MovedCheckout {
     pub origin: String,
     pub branch: String,
     pub commit: String,
+    /// Null when a released sender carried its notes on the pushed branch.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub notes: Option<Vec<MovedFile>>,
 }
 
 /// The provider's own transcript, file by file. Claude's paths are relative to
@@ -122,13 +144,6 @@ pub struct MovedHistory {
     /// The conversation as plain text, for a Machine whose provider cannot
     /// read these files.
     pub log: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MovedFile {
-    pub path: String,
-    /// Base64 of the file's bytes.
-    pub content: String,
 }
 
 /// Commit and push the Session's branch, stop its agent, read its transcript
@@ -216,7 +231,7 @@ pub async fn send_task(
     }) = &moving
     {
         if to_machine_id == to {
-            let moved: Move = serde_json::from_str(payload).context("read the sent move")?;
+            let moved: Move = Move::decode(payload.as_bytes()).context("read the sent move")?;
             if let Some(session) = &moved.session {
                 store
                     .sqlite
@@ -525,7 +540,7 @@ fn checkpoint(
     let branch = crate::git::current_branch(root)?.ok_or_else(|| {
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
-    let clean = crate::git::is_clean(root)?;
+    let clean = crate::git::scratch::source_is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
             clean,
@@ -534,24 +549,44 @@ fn checkpoint(
     } else {
         if !clean {
             crate::git::stage_all(root, &|_| {})?;
-            crate::git::commit(root, &format!("Move {name} to {to}"), &|_| {})?;
+            if crate::git::has_staged_changes(root, &|_| {})? {
+                crate::git::commit(root, &format!("Move {name} to {to}"), &|_| {})?;
+            }
         }
         crate::git::push_with_upstream(root, "origin", &branch, &|_| {})
             .with_context(|| format!("push {branch} before moving {name}"))?;
     }
     let canonical = crate::repository::discover(root)?;
-    Ok(MovedCheckout {
-        repository_id: store
-            .repository_id(&canonical.to_string())?
-            .ok_or_else(|| {
-                anyhow!("repository identity unavailable; run `lf repo identity` in {canonical}")
-            })?,
-        origin: crate::git::git_stdout(root, &["remote", "get-url", "origin"])?
-            .trim()
-            .to_string(),
+    let repository = store
+        .repository_id(&canonical.to_string())?
+        .ok_or_else(|| {
+            anyhow!("repository identity unavailable; run `lf repo identity` in {canonical}")
+        })?;
+    MovedCheckout::read(
+        root,
+        repository,
         branch,
-        commit: crate::git::rev_parse(root, "HEAD")?,
-    })
+        crate::git::scratch::read_notes(root)?,
+    )
+}
+
+impl MovedCheckout {
+    pub(crate) fn read(
+        root: &Path,
+        repository_id: RepositoryId,
+        branch: String,
+        notes: Vec<MovedFile>,
+    ) -> Result<Self> {
+        Ok(Self {
+            repository_id,
+            origin: crate::git::git_stdout(root, &["remote", "get-url", "origin"])?
+                .trim()
+                .to_string(),
+            branch,
+            commit: crate::git::rev_parse(root, "HEAD")?,
+            notes: Some(notes),
+        })
+    }
 }
 
 fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHistory>> {
@@ -590,7 +625,7 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
             .to_path_buf(),
         _ => home,
     };
-    let mut files = vec![read_file(&base, &path)?];
+    let mut files = vec![MovedFile::read(&base, &path)?];
     let sibling = path.with_extension("");
     if provider == Provider::Claude && sibling.is_dir() {
         read_tree(&base, &sibling, &mut files)?;
@@ -608,22 +643,10 @@ fn read_tree(base: &Path, dir: &Path, files: &mut Vec<MovedFile>) -> Result<()> 
         if path.is_dir() {
             read_tree(base, &path, files)?;
         } else {
-            files.push(read_file(base, &path)?);
+            files.push(MovedFile::read(base, &path)?);
         }
     }
     Ok(())
-}
-
-fn read_file(base: &Path, path: &Path) -> Result<MovedFile> {
-    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    Ok(MovedFile {
-        path: path
-            .strip_prefix(base)
-            .expect("a transcript file is under its base")
-            .to_string_lossy()
-            .into_owned(),
-        content: base64::engine::general_purpose::STANDARD.encode(bytes),
-    })
 }
 
 /// The Task a move carries: saved here, else fetched from the tracker of
@@ -722,7 +745,7 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
         _ => home,
     };
     for file in &history.files {
-        write_file(&base, file)?;
+        file.write(&base)?;
     }
     if !readable(harness, &base, &history.files) {
         // This Machine's provider cannot read the transcript: a fresh
@@ -848,12 +871,15 @@ async fn take_in_task(
         };
         let main = main.to_path_buf();
         // Task preparation runs its own runtime; it cannot nest in this one.
-        std::thread::scope(|scope| {
+        let placed = std::thread::scope(|scope| {
             scope
                 .spawn(|| crate::ops::task::check_out_moved_task(&main, source))
                 .join()
                 .expect("Task checkout thread panicked")
         })?;
+        if let Some(notes) = &checkout.notes {
+            crate::git::scratch::write_notes(placed.worktree()?, notes)?;
+        }
     }
     store
         .get_task(&moved.task_id)
@@ -870,27 +896,10 @@ fn readable(harness: HarnessKind, base: &Path, files: &[MovedFile]) -> bool {
     })
 }
 
-fn write_file(base: &Path, file: &MovedFile) -> Result<()> {
-    let relative = Path::new(&file.path);
-    anyhow::ensure!(
-        relative
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_))),
-        "moved transcript path {} leaves its directory",
-        file.path
-    );
-    let path = base.join(relative);
-    fs::create_dir_all(path.parent().expect("a joined path has a parent"))?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&file.content)
-        .with_context(|| format!("decode moved transcript {}", file.path))?;
-    fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))
-}
-
 /// The worktree holding `checkout.branch` at `checkout.commit` or later:
 /// the main checkout for the default branch, else the branch's worktree,
 /// created from origin when there is none.
-fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
+pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
     let branch = &checkout.branch;
     crate::git::fetch(main, "origin", branch)?;
     let existing = crate::git::worktrees::list_porcelain(main)?
@@ -911,13 +920,16 @@ fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
     };
     if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
         anyhow::ensure!(
-            crate::git::is_clean(&path)?
+            crate::git::scratch::source_is_clean(&path)?
                 && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,
             "{} has work on {branch} that {} lacks; reconcile it there, then move again",
             path.display(),
             checkout.commit
         );
         crate::git::git_stdout(&path, &["merge", "--ff-only", &checkout.commit])?;
+    }
+    if let Some(notes) = &checkout.notes {
+        crate::git::scratch::write_notes(&path, notes)?;
     }
     Ok(path)
 }
@@ -995,6 +1007,18 @@ mod tests {
             serde_json::from_str::<Move>(&serde_json::to_string(&moved).unwrap()).unwrap(),
             moved
         );
+        let notes = moved.checkout.as_ref().unwrap().notes.as_ref().unwrap();
+        assert_eq!(notes[0].path, "scratch/plan.md");
+        assert_eq!(notes[0].bytes().unwrap(), b"# Plan\n");
+
+        let mut missing_notes: serde_json::Value = serde_json::from_str(json).unwrap();
+        missing_notes["checkout"]
+            .as_object_mut()
+            .unwrap()
+            .remove("notes");
+        assert!(serde_json::from_value::<Move>(missing_notes.clone()).is_err());
+        let old = Move::decode(&serde_json::to_vec(&missing_notes).unwrap()).unwrap();
+        assert!(old.checkout.unwrap().notes.is_none());
         let task = moved.task.unwrap();
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));

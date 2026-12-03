@@ -6,7 +6,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use super::{file_context, file_store, snapshot::scratch_paths};
+use super::{file_context, file_store};
 use crate::ops::OpsResult;
 
 const LOCAL_PATH_LIMIT: usize = 2_000;
@@ -52,7 +52,7 @@ impl TaskFileInventory {
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
         }
-        let (scratch, truncated) = scratch_paths(&root)?;
+        let (scratch, truncated) = crate::git::scratch::paths(&root)?;
         let mut paths: BTreeSet<String> = scratch.into_iter().collect();
         for bytes in output
             .stdout

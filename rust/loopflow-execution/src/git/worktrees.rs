@@ -96,7 +96,7 @@ pub enum WorktreePruneReason {
     FinishedTask {
         task: Option<String>,
     },
-    /// No Task, no PR, and nothing has moved HEAD for this many days.
+    /// No Task or PR, and neither HEAD nor its notes changed for this many days.
     Stale {
         days: u64,
     },
@@ -144,7 +144,7 @@ pub enum WorktreeKeepReason {
     },
     OpenPullRequest,
     Detached,
-    /// No Task or PR evidence, and HEAD moved within the stale window.
+    /// HEAD moved or notes changed within the stale window.
     Recent {
         days: u64,
     },
@@ -1526,7 +1526,7 @@ fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
     })
 }
 
-/// Days without HEAD moving after which a checkout no Task or PR explains is stale.
+/// Days without a commit or note edit before an unowned checkout is stale.
 const STALE_DAYS: u64 = 7;
 
 fn source_changes(path: &Path) -> Result<usize, GitError> {
@@ -1537,7 +1537,7 @@ fn source_changes(path: &Path) -> Result<usize, GitError> {
 }
 
 /// When HEAD last moved in this checkout: its reflog, else the commit date.
-fn days_since_head_moved(path: &Path) -> Result<u64, GitError> {
+fn days_since_checkout_changed(path: &Path) -> Result<u64, GitError> {
     let moved = git_stdout(
         path,
         &["log", "-g", "-1", "--date=unix", "--format=%gd", "HEAD"],
@@ -1564,10 +1564,13 @@ fn days_since_head_moved(path: &Path) -> Result<u64, GitError> {
                 })?
         }
     };
+    let note = crate::git::scratch::latest_note(path)?
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |age| age.as_secs());
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    Ok(now.saturating_sub(moved) / (24 * 60 * 60))
+    Ok(now.saturating_sub(moved.max(note)) / (24 * 60 * 60))
 }
 
 /// Whether any remote-tracking ref already contains `commit`.
@@ -1712,7 +1715,7 @@ fn classify(
     } else if state.pull_request == Some(PullRequestState::Open) {
         Err(Keep::OpenPullRequest)
     } else {
-        match days_since_head_moved(&state.path)? {
+        match days_since_checkout_changed(&state.path)? {
             days if days >= STALE_DAYS => Ok(WorktreePruneReason::Stale { days }),
             days => Err(Keep::Recent { days }),
         }
@@ -1735,8 +1738,8 @@ fn classify(
 /// Remove checkouts no unfinished Task, running process or open work explains.
 ///
 /// A checkout is removed when its PR merged or closed, its Task finished, or,
-/// with no Task or PR, HEAD has not moved for [`STALE_DAYS`]. Changes under
-/// `scratch/` and `.lf/` never retain it; other changes do. `all` removes every
+/// with no Task or PR, its HEAD and scratch notes have been idle for
+/// [`STALE_DAYS`]. Uncommitted source changes retain it. `all` removes every
 /// checkout except the current one, the default branch, persistent checkouts,
 /// unfinished Tasks' and those a running process holds. Unpushed commits and
 /// source changes are saved under `refs/lf/pruned/` before removal.

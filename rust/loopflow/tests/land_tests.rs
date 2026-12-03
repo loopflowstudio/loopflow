@@ -456,8 +456,21 @@ fn land_cleans_added_scratch_and_retains_existing_edits() {
         "renamed research"
     );
     assert!(repo.path().join("scratch/.gitkeep").exists());
-    assert!(!repo.path().join("scratch/notes.md").exists());
-    assert!(!repo.path().join("scratch/nested/new [notes].md").exists());
+    for (path, contents) in [
+        ("scratch/notes.md", "review notes"),
+        ("scratch/nested/new [notes].md", "temporary notes"),
+    ] {
+        assert_eq!(
+            fs::read_to_string(repo.path().join(path)).unwrap(),
+            contents
+        );
+        let tracked = Command::new("git")
+            .args(["ls-files", "--", path])
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert!(tracked.status.success() && tracked.stdout.is_empty());
+    }
 }
 
 #[test]
@@ -719,7 +732,7 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     );
     assert!(repo.path().join("first.txt").exists());
     assert!(repo.path().join("second.txt").exists());
-    assert!(!repo.path().join("scratch/working.md").exists());
+    assert!(repo.path().join("scratch/working.md").exists());
     assert_eq!(
         fs::read_to_string(&push_log)
             .expect("one final push receipt")
@@ -2620,7 +2633,7 @@ plan = pathlib.Path('scratch/plan.md')
 assert plan.is_file() and plan.read_text() == 'plan readable during conflict\n', 'scratch/plan.md must remain readable during conflict resolution'
 pathlib.Path('conflict.txt').write_text('feature and main\n')
 pathlib.Path('scratch/notes.md').write_text('resolver scratch note\n')
-subprocess.run(['git', 'add', 'conflict.txt', 'scratch/notes.md'], check=True)
+subprocess.run(['git', 'add', 'conflict.txt'], check=True)
 subprocess.run(['git', '-c', 'core.editor=true', 'commit', '--no-edit'], check=True, stdout=sys.stderr)
 print(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'resolved'}]}}), flush=True)
 print(json.dumps({'type': 'result', 'uuid': 'fixture-result', 'session_id': 'fixture-thread', 'subtype': 'success', 'is_error': False, 'result': 'resolved'}), flush=True)
@@ -2751,6 +2764,7 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
     fs::write(parent_path.join("parent.txt"), "parent work\n").unwrap();
     fs::write(parent_path.join("scratch/plan.md"), "parent plan\n").unwrap();
     git_in(&parent_path, &["add", "."]);
+    git_in(&parent_path, &["add", "-f", "scratch/plan.md"]);
     git_in(&parent_path, &["commit", "-m", "parent work and plan"]);
     git_in(&parent_path, &["push", "-u", "origin", "parent"]);
     let parent_head = git_in(&parent_path, &["rev-parse", "HEAD"]);
@@ -2772,6 +2786,7 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
     fs::write(child_path.join("scratch/child.md"), "child own note\n").unwrap();
     fs::write(child_path.join("child.txt"), "child work\n").unwrap();
     git_in(&child_path, &["add", "."]);
+    git_in(&child_path, &["add", "-f", "scratch/child.md"]);
     git_in(
         &child_path,
         &["commit", "-m", "child edits plan and adds work"],
@@ -2885,6 +2900,14 @@ fi
         vec!["scratch/.gitkeep"]
     );
     assert_eq!(recorded_pushes(&push_log), vec!["refs/heads/child"]);
+    assert_eq!(
+        fs::read_to_string(child_path.join("scratch/plan.md")).unwrap(),
+        "child edited plan\n"
+    );
+    assert_eq!(
+        fs::read_to_string(child_path.join("scratch/child.md")).unwrap(),
+        "child own note\n"
+    );
     let updated_child = runtime
         .block_on(parent.store.get_task(&child.id))
         .unwrap()
@@ -2914,12 +2937,17 @@ fn noop_delivery_clears_committed_scratch_and_pushes_once() {
         "clear before push\n",
     )
     .unwrap();
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["memory.md".into(), "scratch/committed-note.md".into()],
-        Some("Memory and committed note"),
-    )
-    .unwrap();
+    for args in [
+        ["add", "-f", "memory.md", "scratch/committed-note.md"].as_slice(),
+        ["commit", "-m", "Memory and committed note"].as_slice(),
+    ] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&persistent.path)
+            .status()
+            .unwrap()
+            .success());
+    }
     fs::write(
         persistent.path.join("scratch/private.md"),
         "untracked local note\n",
@@ -2948,7 +2976,10 @@ fn noop_delivery_clears_committed_scratch_and_pushes_once() {
         remote_scratch_files(repo.bare_path(), &persistent.branch),
         vec!["scratch/.gitkeep"]
     );
-    assert!(!persistent.path.join("scratch/committed-note.md").exists());
+    assert_eq!(
+        fs::read_to_string(persistent.path.join("scratch/committed-note.md")).unwrap(),
+        "clear before push\n"
+    );
     assert_eq!(
         fs::read_to_string(persistent.path.join("scratch/private.md")).unwrap(),
         "untracked local note\n"

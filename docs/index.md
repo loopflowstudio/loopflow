@@ -174,7 +174,7 @@ Each page picks up where the previous one leaves off:
   theme.css               # Optional CSS custom properties for review pages
   qa/                     # Repo QA playbooks, updated by `qa`
   wave/<name>/            # Wave GOAL.md and config.yaml
-scratch/                  # Temporary working notes (added files cleared on submit/land)
+scratch/                  # Temporary working notes (excluded from Git; carried across Machines)
 ~/.lf/                    # Global config, skills, and local SQLite stores
   loopflow.db             # Active state: Tasks, work memory, Sessions, running Processes
   history.db              # Turns (kept) and Session history (90 days)

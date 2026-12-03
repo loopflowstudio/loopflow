@@ -118,7 +118,11 @@ fn directory_snapshot(
         let ignored =
             crate::git::ignored_paths(&root, entries.iter().map(|entry| entry.path.as_str()))
                 .map_err(task_error)?;
-        entries.retain(|entry| !ignored.contains(&entry.path));
+        entries.retain(|entry| {
+            entry.path == "scratch"
+                || entry.path.starts_with("scratch/")
+                || !ignored.contains(&entry.path)
+        });
     }
     entries.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
     if let Some(cursor) = &cursor {
@@ -148,6 +152,20 @@ fn directory_snapshot(
 #[cfg(test)]
 mod tests {
     use super::{directory_snapshot, TaskFileKind};
+
+    #[test]
+    fn task_files_lists_scratch_notes_even_when_git_ignores_them() {
+        let repo = loopflow_test_support::TestRepo::new();
+        crate::git::ensure_scratch_excluded(repo.path()).unwrap();
+        repo.create_file("scratch/nested/notes.md", "notes\n");
+        for (directory, path) in [
+            ("", "scratch"),
+            ("scratch/nested", "scratch/nested/notes.md"),
+        ] {
+            let snapshot = directory_snapshot(repo.path(), directory, None, false).unwrap();
+            assert!(snapshot.entries.iter().any(|entry| entry.path == path));
+        }
+    }
 
     #[test]
     fn task_files_pages_include_unchanged_untracked_and_bounded_links() {

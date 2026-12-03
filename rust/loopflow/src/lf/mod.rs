@@ -465,7 +465,7 @@ impl Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum ScratchCommand {
-    /// Remove scratch files added in this branch's diff, keeping existing files and edits
+    /// Untrack scratch files added in this branch's diff, keeping them on disk.
     Clear,
 }
 
@@ -3301,7 +3301,7 @@ pub enum WtCommand {
     #[command(
         after_help = "Removes checkouts whose PR merged or closed, whose Task finished, or that \
                       have no Task or PR and sat untouched for a week, and names why each other \
-                      checkout is kept. Changes under scratch/ and .lf/ never keep a checkout. \
+                      checkout is kept. Recent scratch notes count toward checkout age. \
                       Unpushed commits and source changes are saved under \
                       refs/lf/pruned/<branch>/ before removal."
     )]

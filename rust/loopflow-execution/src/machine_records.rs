@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{anyhow, bail, Context};
 use base64::Engine as _;
 
+use crate::ops::human_session::moves::MovedCheckout;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -89,6 +90,31 @@ pub struct TranscriptTurn {
     pub turn: loopflow_harness::transcript::Turn,
 }
 
+/// Request checkout snapshots in addition to the Session history. Older
+/// exporters ignore the request and retain their original export format.
+pub const CHECKOUT_NOTES_ENV: &str = "LF_EXPORT_CHECKOUT_NOTES";
+
+/// One line of `lf history export`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "line", rename_all = "snake_case")]
+enum ExportLine {
+    /// Always first: which Machine wrote these, so a reused address cannot
+    /// file another Machine's records under this one.
+    Origin {
+        machine_id: MachineId,
+    },
+    Row(Record),
+    CheckoutNotes {
+        checkout: MovedCheckout,
+    },
+    /// One file of a Session capture, base64.
+    Capture {
+        artifact_key: String,
+        path: String,
+        content: String,
+    },
+}
+
 fn write_line(out: &mut impl Write, line: ExportLine) -> anyhow::Result<()> {
     serde_json::to_writer(&mut *out, &line)?;
     writeln!(out)?;
@@ -101,6 +127,7 @@ pub fn export(
     lf_home: &Path,
     since: i64,
     after: Option<CopyCursor>,
+    include_checkout_notes: bool,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let origin = crate::store::machines::local_machine(sqlite)?.id;
@@ -130,6 +157,11 @@ pub fn export(
             .filter(|_| !changed.contains(&session))
             .map(|cursor| cursor.started_at);
         write_transcript(out, sqlite, &session, unchanged_since)?;
+    }
+    if include_checkout_notes {
+        for checkout in crate::rental::recovery::checkout_notes(sqlite)? {
+            write_line(out, ExportLine::CheckoutNotes { checkout })?;
+        }
     }
     write_line(
         out,
@@ -306,6 +338,9 @@ pub fn import(
                 let mut file = tempfile::NamedTempFile::new_in(parent)?;
                 file.write_all(&bytes)?;
                 file.persist(path)?;
+            }
+            ExportLine::CheckoutNotes { checkout } => {
+                crate::rental::recovery::place_checkout_notes(sqlite, &checkout)?;
             }
             ExportLine::Origin { .. } => bail!("the export names its origin twice"),
         }

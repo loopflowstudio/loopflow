@@ -368,7 +368,7 @@ fn continue_delivery_scratch_conflicts(
             return Ok(false);
         }
     }
-    crate::git::scratch::remove(repo, &conflicts)?;
+    crate::git::scratch::untrack(repo, &conflicts, &|_| {})?;
     progress.status("Completing merge after dropping branch-added scratch conflicts...");
     Ok(continue_merge(repo, None)?.success)
 }

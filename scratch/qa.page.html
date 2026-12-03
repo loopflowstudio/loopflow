@@ -1,0 +1,127 @@
+<h1>LOO-1230 QA: background agents no longer see your pane</h1>
+
+<p>Branch <code data-no-check>f129d309b7</code>, debug <code>lf</code>, private Machine under <code>/tmp/lf-qa1230</code>
+(own <code>LF_HOME</code>, disposable repository with a bare origin, <code>graph: qa</code> =
+<code>- step: probe</code> then <code>- interactive: demo</code>). Every launch below ran from a shell exporting all 17
+<code>HOST_CONTEXT</code> names with fake values (<code>REX_BLOCK=block:caller</code>, <code>TMUX=/tmp/tmux,1,0</code>,
+<code>LF_DESKTOP=com.loopflow.mac</code>, <code>TERM_PROGRAM=rex</code>, …). Real Claude and Codex for the batch demo; a
+stand-in <code>claude</code> that dumps its environment for the held and worker launches.</p>
+
+<p><strong>Result:</strong> everything the plan promises holds on the real CLI. Nothing broke; no code changed in this
+pass. Only <code>.lf/qa/launch-prompt.md</code> gained a section on driving these checks.</p>
+
+<h2>1. The plan's demo, real providers</h2>
+
+<pre>$ lf -b -a claude : 'Run exactly this shell command and reply with only its output:
+    printenv | grep -E "^(REX_|CMUX_|HERDR_|TMUX|LF_DESKTOP|TERM_PROGRAM)" || echo clean'
+clean
+$ lf -b -a codex : '…same…'
+I’ll run the command as written.clean</pre>
+
+<p>Control, installed <code>lf 0.16.0</code>, same shell, same prompt (its own <code>LF_HOME</code>):</p>
+
+<pre>CMUX_SOCKET_PATH=/tmp/cmux.sock
+CMUX_SURFACE_ID=surf:1
+CMUX_WORKSPACE_ID=ws:1
+HERDR_ENV=1
+HERDR_PANE_ID=hp:1
+HERDR_SOCKET_PATH=/tmp/herdr.sock
+HERDR_WORKSPACE_ID=hw:1
+LF_DESKTOP=com.loopflow.mac
+REX_BIN_DIR=/tmp/rex-bin
+REX_BLOCK=block:caller
+REX_CLIENT=cli:1
+REX_SERVER=unix:///tmp/caller.sock
+REX_SESSION=session:caller
+TERM_PROGRAM=rex
+TERM_PROGRAM_VERSION=1.0
+TMUX=/tmp/tmux,1,0
+TMUX_PANE=%1</pre>
+
+<h2>2. Direct chats keep the pane</h2>
+
+<ul>
+<li><code>script -q /dev/null lf -a claude : hello</code>: the provider received all 17 variables.</li>
+<li><code>lf -a codex : 'Reply only with QA_OK'</code> in a Python PTY: <code>lf</code>, the Codex TUI
+(<code>codex --remote unix://…/agent.sock</code>) and its app-server all carried <code>REX_BLOCK=block:caller</code>,
+<code>TMUX=/tmp/tmux,1,0</code>, <code>LF_DESKTOP</code> and the rest. The Rex Codex hook and the agent's
+<code>tmux</code> commands still find the pane.</li>
+</ul>
+
+<h2>3. Detached and held processes</h2>
+
+<p><code>lf task create 'Probe the environment' --run</code>, then on a second Task <code>lf task auto on</code>, both
+from the host-variable shell. Host variables per process (<code>ps eww</code>, which did show their
+<code>LF_HOME</code>):</p>
+
+<table>
+<thead><tr><th>Process</th><th>Parent</th><th>Host variables</th></tr></thead>
+<tbody>
+<tr><td><code>lf server run</code></td><td>1</td><td>0</td></tr>
+<tr><td><code>lf holder run</code></td><td>server</td><td>0</td></tr>
+<tr><td><code>lf task auto on task_5551…</code></td><td>1</td><td>0</td></tr>
+<tr><td><code>lf task run 183247</code></td><td>1 (after the launcher exited)</td><td>0</td></tr>
+<tr><td><code>lf --task … graph run</code></td><td>task run</td><td>0</td></tr>
+<tr><td><code>lf --batch … skill probe</code></td><td>graph run</td><td>0</td></tr>
+<tr><td>worker <code>claude -p</code> (both Tasks, from its own dump)</td><td>batch</td><td>0</td></tr>
+<tr><td>held Task conversation <code>claude --name 183247 …</code></td><td>holder</td><td><code>TERM_PROGRAM=ghostty</code> only</td></tr>
+<tr><td>same conversation relaunched from a cmux viewer</td><td>holder</td><td><code>TERM_PROGRAM=ghostty</code> only</td></tr>
+</tbody>
+</table>
+
+<h2>4. Whoever views it records where</h2>
+
+<p>The Task was created from the fake Rex/tmux shell with stdin closed, so nobody viewed it:
+<code>attached_terminal_id</code> held only the held terminal ID. The creating pane was not claimed. Then
+<code>lf session resume</code> from four viewers in turn:</p>
+
+<pre>tmux:  tmux:{"socket":"/tmp/qa-tmux","pane":"%7"}
+herdr: herdr:{"socket":"/tmp/qa-herdr.sock","pane":"hp:9"}
+rex:   rex:{"bin_dir":"/tmp/lf-qa1230/rexbin","server":"unix:///tmp/qa-rex.sock","session":"session:qa","block":"block:qa9"}
+cmux:  cmux:{"socket":"/tmp/qa-cmux.sock","workspace":"ws:9"}</pre>
+
+<p>Rex resolved through the viewer's <code>REX_BIN_DIR</code>: the fake <code>rex</code> logged
+<code>-S unix:///tmp/qa-rex.sock --autostart=false --timeout 2s whoami --json</code>.</p>
+
+<h2>5. The held agent follows its viewer</h2>
+
+<p>Running as the held agent (its dumped environment: <code>LF_AGENT_CALLER</code>, no <code>TMUX</code>) from the Task
+worktree, while a tmux viewer was attached:</p>
+
+<pre>$ lf open --focus
+Probe the environment · 183247: Already open at tmux:{"socket":"/tmp/qa-tmux","pane":"%7"}; reveal it with `lf open --session c8c17373ef324d908af784f9beaec796 --focus`
+# fake tmux received:
+-S /tmp/qa-tmux select-window -t %7 ; select-pane -t %7
+-S /tmp/qa-tmux switch-client -t %7</pre>
+
+<p>With no viewer attached the same command answers <code>Not open; retry with lf open loopflow://repo/task/183247</code>
+and exits 1.</p>
+
+<p>From a headless batch launched in the host-variable shell (<code>LF_DESKTOP</code> set at launch),
+<code>lf page open qa.html</code> printed
+<code data-no-check>http://127.0.0.1:59770/…/qa.html</code> and exited 0; nothing opened, and <code>curl</code> on the URL returned the
+page.</p>
+
+<h2>6. Desktop</h2>
+
+<p>The compress commit's Swift change drops the separate terminal ID from the Program Status writer; its
+removed <code>SessionProviderReading(agentProcessId:)</code> had no production caller. Focused run:
+<code>scripts/test_desktop.sh --filter 'ProgramStatusTests|SessionsStoreTests|LocalWaveAgentLauncherTests'</code>
+passed (Program Status, Sessions store, Local wave launcher, Workspace Session lifecycle).</p>
+
+<h2>Not reached</h2>
+
+<ul>
+<li><strong>Live Desktop.</strong> No Dev bundle run this pass: the Swift diff is a refactor covered by the suites above,
+and pass 2 drove the Dev pane and Files routing live.</li>
+<li><strong>Codex approval answering</strong> (now keyed on <code>Mode</code>). The headless Codex batch ran its shell command
+unattended; no run forced an approval request.</li>
+<li><strong>Codex TUI rendering</strong> under the bare PTY driver showed no transcript; only the environment was read.</li>
+</ul>
+
+<h2>Still wrong, worst first</h2>
+
+<ul>
+<li><code>lf open --focus</code> focuses the pane, then says "reveal it with <code>lf open … --focus</code>", the command just
+run. Same text on main (<code>open.rs</code> "reveal it with"); not this branch.</li>
+</ul>

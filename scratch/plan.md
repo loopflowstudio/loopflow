@@ -99,6 +99,10 @@ Every review-3 target met; concepts line up; nothing found for this Task. Read f
 - The original batch demo printed `clean` with all 17 host variables for `lf -b` (Claude) and `lf -b -a codex`. Isolated provider stand-ins executed the same shell command. Formatting and documented commands passed.
 - The shallow checkout needed `LOOPFLOW_MIGRATION_ORDER`. The temporary order from the base's first-parent migration history matched the packaged prefix and covered every current slug.
 
+## QA of `f129d309b7`
+
+Real Claude and Codex batches print `clean`; installed 0.16.0 leaks all 17. Direct Claude and Codex chats (TUI and app-server) keep them. Server, holder, `task auto on`, `task run`, Graph, batch and worker carry none; held conversations only `TERM_PROGRAM=ghostty`. tmux, Herdr, Rex and cmux viewers each recorded their placement; the held agent's `lf open --focus` drove the viewer's tmux pane; headless `lf page open` printed a working URL. Focused Swift suites passed. Not reached: live Desktop, a forced Codex approval. `scratch/qa.page.html`.
+
 ## Review targets
 
 All met as of review 4 (`ceaaa22b4d`). Next: `ship-review` files the server-held placement Task and puts review 4 Q1 to a person.

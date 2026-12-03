@@ -16,7 +16,7 @@ The brief's second bullet also names "non-error `StructuredOutput` tool results"
 
 ## Review targets
 
-Pass 1 (d2a28bb2a8) met the first six targets; the concept review of the built code (`scratch/concept-review.html`, 2026-12-03) confirmed each against the tests named there. Pass 2 must make these true:
+Pass 1 (d2a28bb2a8) met the first six targets; the concept review of the built code (`scratch/concept-review.html`, 2026-12-03) confirmed each against the tests named there. Pass 2 addresses these findings:
 
 1. **One answer per turn.** A single function in `rust/loopflow-execution/src/transcript/answer.rs` takes the turns and a position and returns that turn's answer across its following `continuation` turns. `last_assistant_message` and `facts::usage` (`facts.rs:133`) both call it; the one-turn `final_message` wrapper is gone. `claude_structured_output_turns_record_separate_completed_usage` asserts history keeps `{"summary":"Build passed"}` for `u1` (today it keeps "Build pending"). First write still wins (`record_turn_final_message` NULL guard unchanged) and `n1` keeps its own usage row.
 2. **A notification is known one way.** `is_task_notification` in `rust/loopflow-harness/src/transcript/claude.rs` reads `turnOrigin == "task_notification"` only; the `<task-notification>` text test is gone. The three fixture rows written before the field existed (claude.rs tests at "build finished" and "Cleanup finished.", `rust/loopflow-execution/src/ops/human_session/provider_conversation.rs:364`) carry `turnOrigin: "task_notification"`. A test shows an `sdk` steer whose text mentions `<task-notification>` is not a continuation and does not extend the previous step's answer.
@@ -53,7 +53,7 @@ if is_interruption(row) {
     turns.end(TurnState::Ended, stamp());
 } else if answered {
     turns.current();
-} else if is_task_notification(row, &text) {
+} else if is_task_notification(row) {
     turns.wake_continuation(request(), stamp());
 } else if row["isMeta"] != true || row["turnOrigin"].is_string() {
     turns.wake(request(), stamp());
@@ -76,7 +76,7 @@ Assistant rows: skip `model == "<synthetic>" && isApiErrorMessage != true` befor
 - `answer.rs`: structured beats trailing text; failed structured skipped; single and chained continuations; no bleed into the next steer; the full replay (target 1).
 - `facts.rs`: add `continuation: false` to the `Turn` literal in `one_live_completion_covers_the_turns_queued_into_it`; the replay records `completed` turns without conflicting usage.
 
-Run `cargo fmt` and the two suites in target 6. In this shallow checkout set `LOOPFLOW_MIGRATION_ORDER` per AGENTS.md (SQLite schema section) for the execution suite.
+Run `cargo fmt`, both `transcript::` suites and the Claude recency test in `provider_conversation`. In this shallow checkout set `LOOPFLOW_MIGRATION_ORDER` per AGENTS.md (SQLite schema section) for the execution suite.
 
 ## Design choices for review
 
@@ -105,7 +105,7 @@ Out of scope: `ClaudeDecoder`, `history.turns` schema, `input_recorded_answer`, 
 ## Passes
 
 1. **Built** (d2a28bb2a8): reader rule, `continuation`, answer walk, replay fixture `rust/loopflow-harness/src/transcript/testdata/claude_structured_output.jsonl`, tests. The `turnOrigin` rule held on the old fixtures except the three notification rows that predate the field.
-2. **Next:** concept review findings 1 and 2 (targets above). Small; teaches nothing new beyond whether any other caller depends on `final_message`'s one-turn shape.
+2. **Built:** transcript reads and saved history use the same continuation-aware answer. The notification origin also drives human-input recency. The replay checks the saved answer and separate usage, and a steer quoting the notification tag has its own answer.
 
 ## Demo
 

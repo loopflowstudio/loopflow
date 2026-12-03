@@ -78,7 +78,7 @@ fn record_ended(
         Vec::new()
     };
     let mut written = 0;
-    for turn in &turns {
+    for (position, turn) in turns.iter().enumerate() {
         let (Some(own), Some(_), Some(ended)) = (
             turn.id.as_deref(),
             &turn.started_at,
@@ -87,7 +87,7 @@ fn record_ended(
             continue;
         };
         let id = pi_turn_id(&recorded, &turns, own, turn, ended);
-        written += usize::from(usage(store, session, thread, id, turn, ended));
+        written += usize::from(usage(store, session, thread, id, &turns, position, ended));
     }
     Ok(written)
 }
@@ -106,7 +106,7 @@ fn record(
     let last_row = || source.last_written();
     let recorded = store.session_turn_spans(session, thread)?;
     let mut written = 0;
-    for turn in &turns {
+    for (position, turn) in turns.iter().enumerate() {
         let (Some(own), Some(ended)) = (&turn.id, seconds(&turn.ended_at).or_else(last_row)) else {
             continue;
         };
@@ -115,7 +115,7 @@ fn record(
         } else {
             own
         };
-        let mut wrote = usage(store, session, thread, id, turn, ended);
+        let mut wrote = usage(store, session, thread, id, &turns, position, ended);
         let started = seconds(&turn.started_at);
         if !recorded.iter().any(|span| {
             span.ended_at
@@ -135,13 +135,14 @@ fn usage(
     session: &str,
     thread: &AgentSessionId,
     id: &str,
-    turn: &Turn,
+    turns: &[Turn],
+    position: usize,
     ended: i64,
 ) -> bool {
-    if let Some(message) = super::answer::final_message(turn) {
+    if let Some(message) = super::answer::final_answer(turns, position) {
         store.record_turn_final_message(session, thread, id, &message);
     }
-    match &turn.receipt.usage {
+    match &turns[position].receipt.usage {
         usage @ Value::Object(_) => store.record_turn_usage(session, thread, id, ended, usage),
         _ => false,
     }
@@ -331,6 +332,17 @@ mod tests {
                 ("u2", Some("completed"), Some(160)),
             ]
         );
+        let answer: String = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT final_message FROM history.turns WHERE id=?1",
+                [turns[0].2.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(answer, json!({"summary":"Build passed"}).to_string());
     }
 
     #[test]

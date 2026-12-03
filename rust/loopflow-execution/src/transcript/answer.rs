@@ -101,21 +101,18 @@ fn last_assistant_message(
                 .flatten()
         })
         .ok_or_else(|| anyhow!("it has no turn {turn}"))?;
-    let continuations = turns[found + 1..]
+    Ok(final_answer(&turns, found))
+}
+
+/// A turn's latest structured answer or final message, including its
+/// background-task continuations. Claude keeps structured answers as
+/// `StructuredOutput` tool calls.
+pub(super) fn final_answer(turns: &[Turn], position: usize) -> Option<String> {
+    let continuations = turns[position + 1..]
         .iter()
         .take_while(|turn| turn.continuation)
         .count();
-    Ok(final_answer(&turns[found..=found + continuations]))
-}
-
-/// The agent's last message in `turn`, or the object a structured answer
-/// returned, as JSON: Claude keeps a structured answer as its
-/// `StructuredOutput` tool call.
-pub(crate) fn final_message(turn: &Turn) -> Option<String> {
-    final_answer(std::slice::from_ref(turn))
-}
-
-fn final_answer(turns: &[Turn]) -> Option<String> {
+    let turns = &turns[position..=position + continuations];
     let items = || turns.iter().rev().flat_map(|turn| turn.agent().rev());
     let structured = items().find_map(|item| match item {
         ConversationItem::Tool {
@@ -236,6 +233,32 @@ mod tests {
     #[test]
     fn claude_answers_with_the_latest_structured_output_before_the_next_steer() {
         let source = testdata("claude_structured_output.jsonl");
+        let answer = |turn| last_assistant_message(HarnessKind::Claude, &source, turn).unwrap();
+        assert_eq!(
+            answer("u1"),
+            Some(json!({"summary":"Build passed"}).to_string())
+        );
+        assert_eq!(
+            answer("u2"),
+            Some(json!({"summary":"Tests passed"}).to_string())
+        );
+    }
+
+    #[test]
+    fn a_claude_steer_mentioning_a_task_notification_has_its_own_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let fixture = testdata("claude_structured_output.jsonl");
+        let rows = json_lines(fixture.path())
+            .map(|mut row| {
+                if row["uuid"] == "u2" {
+                    row["message"]["content"] =
+                        "<lf:message>Run the tests and check the <task-notification> tag.</lf:message>"
+                            .into();
+                }
+                row
+            })
+            .collect::<Vec<_>>();
+        let source = transcript(dir.path(), &rows);
         let answer = |turn| last_assistant_message(HarnessKind::Claude, &source, turn).unwrap();
         assert_eq!(
             answer("u1"),

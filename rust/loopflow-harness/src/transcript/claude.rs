@@ -30,8 +30,6 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                 }
                 let text = text_of(content);
                 let meta = row["isMeta"] == true;
-                let notification = row["turnOrigin"] == "task_notification"
-                    || text.contains("<task-notification>");
                 if !meta && !text.trim().is_empty() {
                     turns.request(stamp(), text, RequestSource::Injected);
                 }
@@ -52,7 +50,7 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                     turns.end(TurnState::Ended, stamp());
                 } else if answered {
                     turns.current();
-                } else if notification {
+                } else if is_task_notification(row) {
                     turns.wake_continuation(request(), stamp());
                 } else if !meta || row["turnOrigin"].is_string() {
                     turns.wake(request(), stamp());
@@ -176,11 +174,16 @@ fn is_interruption(row: &Value) -> bool {
         })
 }
 
+fn is_task_notification(row: &Value) -> bool {
+    row["turnOrigin"] == "task_notification"
+}
+
 /// Whether a Claude transcript row is something a person typed: not a tool
 /// result, sidechain, meta line, compaction, or Loopflow/harness-injected block.
 pub fn is_user_input(row: &Value) -> bool {
     if row["type"] != "user"
         || row["userType"] != "external"
+        || is_task_notification(row)
         || ["isSidechain", "isMeta", "isCompactSummary", "isSynthetic"]
             .iter()
             .any(|key| row[key].as_bool() == Some(true))
@@ -209,7 +212,6 @@ pub fn is_user_input(row: &Value) -> bool {
         && !texts.iter().any(|text| {
             [
                 "<lf:",
-                "<task-notification>",
                 "<local-command",
                 "<command-name>",
                 "<system-reminder>",
@@ -314,13 +316,15 @@ mod tests {
     fn a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends() {
         let mut caveat = user("c1", "02:00", "<local-command-caveat>ran /model".into());
         caveat["isMeta"] = true.into();
+        let mut notification = user("n1", "05:00", "build finished".into());
+        notification["turnOrigin"] = "task_notification".into();
         let rows = [
             user("u1", "00:00", "<lf:message>\nFix it\n</lf:message>".into()),
             assistant("m1", "00:05", "tool_use", text("working")),
             user("u2", "00:30", "also the tests".into()),
             assistant("m2", "01:00", "end_turn", text("done")),
             caveat,
-            user("n1", "05:00", "<task-notification>build finished".into()),
+            notification,
         ];
         let turns = read(&rows);
         // The launch message woke the agent; typing over it ended that turn.
@@ -466,10 +470,12 @@ mod tests {
         let mut error = assistant("s2", "00:09", "stop_sequence", text("API error"));
         error["message"]["model"] = "<synthetic>".into();
         error["isApiErrorMessage"] = true.into();
+        let mut notification = user("n1", "00:07", "<task-notification>Cleanup finished.".into());
+        notification["turnOrigin"] = "task_notification".into();
         let rows = [
             user("u1", "00:00", "Build it.".into()),
             assistant("a1", "00:05", "end_turn", text("Built.")),
-            user("n1", "00:07", "<task-notification>Cleanup finished.".into()),
+            notification,
             filler,
             error,
         ];

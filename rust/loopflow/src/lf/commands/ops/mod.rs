@@ -53,17 +53,6 @@ pub fn run_pr(cmd: Option<&PrCommand>, cli_agent: Option<&str>) -> Result<()> {
     };
     match cmd {
         None => pr_status(&repo_root),
-        Some(PrCommand::Reconcile { json }) => {
-            let report = engine::reconcile(&repo_root)?;
-            if *json {
-                print_json(&report)?;
-            }
-            if !report.errors.is_empty() {
-                anyhow::bail!(report.errors.join("\n"));
-            }
-            progress.status("delivery check complete");
-            Ok(())
-        }
         Some(PrCommand::Checks {
             watch,
             logs,

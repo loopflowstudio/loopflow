@@ -1747,7 +1747,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
         let id = landing.id.clone();
         let observe = observe.clone();
         let repair = repair.clone();
-        async move { wait_with_io(&store, &id, LandingIo::scripted(observe, Some(repair))).await }
+        async move { wait_with_io(&store, &id, LandingIo::scripted(observe, repair)).await }
     });
 
     assert_eq!(
@@ -1784,7 +1784,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
     let competing = reconcile_pr_landing(
         store.clone(),
         landing.clone(),
-        LandingIo::scripted(observe, Some(repair)),
+        LandingIo::scripted(observe, repair),
     )
     .await
     .unwrap();

@@ -10,7 +10,6 @@ use loopflow_execution::ops::{
 };
 use loopflow_execution::work::task::PrMergeMode;
 use loopflow_test_support::TestRepo;
-use rusqlite::OptionalExtension;
 use support::{
     codex_app_server_script, counting_open_script, presentation_attempts, register_task_with_pr,
     EnvGuard,
@@ -1611,8 +1610,8 @@ fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
 }
 
 #[test]
-fn lf_pr_land_returns_before_a_later_check_observes_merge() {
-    for (merge_race, graph) in [(true, false), (false, false), (false, true)] {
+fn nonwaiting_land_returns_and_lets_its_graph_finish() {
+    for graph in [false, true] {
         let repo = TestRepo::new();
         let github_remote = "https://github.com/loopflowstudio/loopflow.git";
         let local_remote = repo.bare_path().to_string_lossy().to_string();
@@ -1633,7 +1632,7 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
             .unwrap();
         assert!(status.success());
         let log_path = repo.bare_path().join("watched-gh.log");
-        let script = gh_finite_land_script(log_path.to_string_lossy().as_ref(), merge_race);
+        let script = gh_finite_land_script(log_path.to_string_lossy().as_ref(), false);
         let _env = EnvGuard::new(&[("gh", script.as_str()), ("open", noop_open_script())]);
         let worktree = repo.create_named_worktree("watched-land");
         fs::write(worktree.join("feature.txt"), "feature").unwrap();
@@ -1670,7 +1669,7 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
                 .env("LF_HOME", &lf_home);
             command
         };
-        let handed_off = if graph {
+        let output = if graph {
             command()
                 .args(["graph", "repair-proof", "--batch"])
                 .output()
@@ -1684,78 +1683,37 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
                     "--title",
                     "finite landing",
                     "--body",
-                    "Retain delivery for later checks.",
+                    "Arm the PR and return.",
                 ])
                 .output()
                 .unwrap()
         };
-        assert_eq!(
-            handed_off.status.success(),
-            !graph,
-            "{}",
-            String::from_utf8_lossy(&handed_off.stderr)
-        );
-        if graph {
-            assert!(String::from_utf8_lossy(&handed_off.stderr).contains("still being watched"));
-        }
-        let conn = rusqlite::Connection::open(&database).unwrap();
-        let initial: Option<i64> = conn
-            .query_row("SELECT exit_code FROM graph_processes", [], |row| {
-                row.get(0)
-            })
-            .optional()
-            .unwrap()
-            .flatten();
-        // A Graph stopped short of its end exits 3, which no caller retries.
-        // A direct land records no Graph run.
-        assert_eq!(initial, graph.then_some(3));
-        let state: String = conn
-            .query_row("SELECT state FROM pr_landings", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(state, "watching");
-        // A later check observes delivery; only a waiting landing repairs.
-        let output = command().args(["pr", "reconcile"]).output().unwrap();
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let repairs: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM ci_incidents WHERE repair_lf_process_id IS NOT NULL",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            repairs, 0,
-            "a delivery check records failures without repairing"
-        );
+        if !graph {
+            assert!(String::from_utf8_lossy(&output.stdout).contains("nothing is watching"));
+        }
+        let conn = rusqlite::Connection::open(&database).unwrap();
+        if graph {
+            let exit_code: i64 = conn
+                .query_row("SELECT exit_code FROM graph_processes", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(exit_code, 0);
+        }
         let state: String = conn
             .query_row("SELECT state FROM pr_landings", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(state, "merged");
-        if graph {
-            // The Graph stopped at its watched landing: the step's command
-            // handed off and returned, and its Graph run exited without running
-            // further steps. The merge resumes nothing.
-            let exits: (i64, i64) = conn
-                .query_row(
-                    "SELECT step.exit_code,run.exit_code FROM graph_process_steps step
-                     JOIN graph_processes run ON run.lf_process_id=step.graph_lf_process_id",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .unwrap();
-            assert_eq!(exits, (0, 3));
-        }
-        assert!(
-            !worktree.exists(),
-            "graph={graph}, merge_race={merge_race}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(!local_branch_exists(&repo, "watched-land"));
-        assert!(!remote_branch_exists(&repo, "watched-land"));
+        assert_eq!(state, "watching");
+        let repairs: i64 = conn
+            .query_row("SELECT COUNT(*) FROM ci_incidents", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(repairs, 0);
+        assert!(worktree.exists());
     }
 }
 
@@ -2407,14 +2365,6 @@ esac
     );
     pending();
 
-    // A later observer can run after interruption, without arming or completing.
-    let reconcile = command().args(["pr", "reconcile"]).output().unwrap();
-    assert!(
-        reconcile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&reconcile.stderr)
-    );
-    pending();
     let generation: i64 = database
         .query_row("SELECT generation FROM pr_landings", [], |row| row.get(0))
         .unwrap();
@@ -2449,7 +2399,7 @@ esac
         "keep the finishing notes",
     )
     .unwrap();
-    for args in [&["pr", "reconcile"][..], &wait_args, &["land"]] {
+    for args in [&wait_args[..], &["land"]] {
         let output = command().args(args).output().unwrap();
         if !output.status.success() {
             failures.push(format!(

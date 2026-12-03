@@ -103,8 +103,7 @@ lf commit --no-push -m "parser: accept nested groups" # local checkpoint
 lf pr open                             # prepare a draft and open its page
 lf pr publish                          # ready for review
 lf pr arm                              # request auto-merge and return
-lf land                                # hand off delivery and return
-lf pr reconcile                        # check recorded landings once
+lf land                                # arm and return
 lf land --wait-and-fix                 # land, repairing failed CI until merge
 ```
 
@@ -126,9 +125,8 @@ child edits.
 files once on the head they are about to push, verify once,
 and push the exact head. Branch commits and merge resolutions retain their identities.
 GitHub applies the repository’s allowed merge method or merge queue policy. `arm` and `land` request
-GitHub auto-merge, record the landing, and return. Success means handoff;
-`lf pr reconcile` checks recorded repository landings once and repairs nothing;
-the waiting landing (`--wait-and-fix`, `lf task auto on`) does. `submit` performs the
+GitHub auto-merge and record the landing. The waiting landing
+(`--wait-and-fix`, `lf task auto on`) watches and repairs until merge. `submit` performs the
 same preparation but leaves the exact-head merge to a person. These delivery
 commands inspect Task delivery state when present; they do not require a running
 Task Graph or certify that a particular Graph ran.
@@ -245,11 +243,11 @@ read required checks on H1 once
                         release reserves one repair under G
 ```
 
-`lf pr reconcile` repeats this from fresh evidence, records a failure and
-returns. Only a waiting landing (`lf land --wait-and-fix`, as a Graph's landing
-step runs it) and a release's own landing start a repair through this check.
-The landing lock, landing generation and incident reservation are the claim, so
-none of them repeats a fix. A returned bare landing is repaired by nothing.
+A waiting landing (`lf land --wait-and-fix`) or a release starts a repair
+through this check. The landing lock, landing generation and incident reservation
+keep two processes from repeating a fix. An arm that returns leaves GitHub
+auto-merge active. For a Task merged separately, `lf task complete` reads GitHub
+fresh and records the merge before completing.
 
 A repair is an ordinary detached `lf -b skill ci-fix` run in the landing's
 checkout; the incident's reservation names its owner Process. Any later check

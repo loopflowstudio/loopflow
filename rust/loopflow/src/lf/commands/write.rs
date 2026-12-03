@@ -918,12 +918,6 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf pr reconcile --json`: check recorded landings once and settle
-    /// verified merges.
-    #[serde(rename = "pr.reconcile")]
-    PrReconcile { directory: PathBuf } => loopflow_execution::ops::pr_landing::DeliveryCheck;
-    { .. } => loopflow_execution::engine::pr::reconcile(directory)?,
-
     /// `lf pr request-review [<pr>] -r <reviewer>… --json`.
     #[serde(rename = "pr.request_review")]
     PrRequestReview {
@@ -1219,7 +1213,6 @@ macro_rules! directory_of {
             | Write::PrArm { directory, .. }
             | Write::PrLand { directory, .. }
             | Write::PrAbandon { directory, .. }
-            | Write::PrReconcile { directory }
             | Write::PrRequestReview { directory, .. }
             | Write::DesktopDashboardQuery { directory, .. }
             | Write::DesktopDashboardPin { directory, .. }
@@ -1822,7 +1815,6 @@ mod tests {
             r#"{"kind":"pr.arm","directory":"/r","strict":true,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
             r#"{"kind":"pr.land","directory":"/r","wait_and_fix":true,"strict":false,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
             r#"{"kind":"pr.abandon","directory":"/r","branch":"spike","force":true}"#,
-            r#"{"kind":"pr.reconcile","directory":"/r"}"#,
             r#"{"kind":"pr.request_review","directory":"/r","pr":null,"reviewers":["alice"]}"#,
         ] {
             let write: Write = serde_json::from_str(json).unwrap();

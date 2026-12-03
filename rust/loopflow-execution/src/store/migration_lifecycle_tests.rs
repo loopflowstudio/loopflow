@@ -96,7 +96,6 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
     apply_sqlite(&conn).unwrap();
     drop(conn);
     let store = crate::store::opening::open_ephemeral(&path).unwrap();
-    assert_eq!(store.pending_pr_landings("owner/repo").unwrap().len(), 6);
     let now = OffsetDateTime::from_unix_timestamp(50).unwrap();
     for state in ["watching", "repairing", "blocked", "merged", "closed"] {
         for placement in ["home", "local"] {
@@ -150,7 +149,6 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
     }
     drop(store);
     let store = crate::store::opening::open_ephemeral(&path).unwrap();
-    assert_eq!(store.pending_pr_landings("owner/repo").unwrap().len(), 6);
     let conn = rusqlite::Connection::open(&path).unwrap();
     assert!(conn.execute(
         "UPDATE pr_landings SET supervisor_placement='home', supervisor_machine_id='retired_home',
@@ -192,10 +190,12 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
     );
     let id = PrLandingId::from_raw("home_taskless");
     let landing = store.get_pr_landing(&id).await.unwrap().unwrap();
+    let unexpected_repair: crate::ops::pr_landing::RepairCi =
+        std::sync::Arc::new(|_, _, _| panic!("a merged PR cannot start a repair"));
     let merged = reconcile_pr_landing(
         store.clone(),
         landing,
-        LandingIo::scripted(merged_observation.clone(), None),
+        LandingIo::scripted(merged_observation.clone(), unexpected_repair.clone()),
     )
     .await
     .unwrap();
@@ -204,13 +204,13 @@ async fn retired_home_landings_remain_readable_and_fence_old_supervisors() {
     let repeated = reconcile_pr_landing(
         store.clone(),
         merged.clone(),
-        LandingIo::scripted(merged_observation, None),
+        LandingIo::scripted(merged_observation, unexpected_repair),
     )
     .await
     .unwrap();
     assert_eq!(repeated, merged);
     assert_eq!(
-        store.pending_pr_landings("owner/repo").await.unwrap().len(),
-        6
+        store.get_pr_landing(&merged.id).await.unwrap(),
+        Some(merged)
     );
 }

@@ -1,8 +1,7 @@
 //! The `pr` namespace: the pull request of the checkout containing a
 //! directory. `pr.publish` and `pr.open` push and create or refresh it,
 //! `pr.submit` and `pr.arm` prepare it to land, `pr.land` lands it detached
-//! ([`super::launch`]), `pr.abandon` closes it with its branch, `pr.reconcile`
-//! checks recorded landings, and `pr.checks`, `pr.reviews` and
+//! ([`super::launch`]), `pr.abandon` closes it with its branch, and `pr.checks`, `pr.reviews` and
 //! `pr.request_review` read and ask for its reviews on the provider.
 
 use std::path::{Path, PathBuf};
@@ -10,7 +9,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::{launch, Error, ErrorCode, Result};
-use crate::ops::pr_landing::DeliveryCheck;
 use crate::ops::{LandOptions, PrInfo, Progress};
 
 /// What `pr.publish` or `pr.open` left on the provider.
@@ -338,8 +336,12 @@ fn land_in(repo: &Path, options: &LandOptions, progress: &impl Progress) -> anyh
             merged: true,
         });
     }
+    let head = pr
+        .head_sha
+        .as_deref()
+        .expect("arming records the exact PR head");
     progress.status(&format!(
-        "PR #{} handed off; lf pr reconcile checks delivery.",
+        "PR #{} armed for auto-merge at {head}; nothing is watching.",
         pr.number
     ));
     Ok(Landed {
@@ -374,15 +376,6 @@ pub fn abandon(
     )
     .map_err(outcome_unknown)?;
     Ok(Abandoned { branch })
-}
-
-/// `pr.reconcile`: check recorded landings once, record CI failures and
-/// settle verified merges, as `lf pr reconcile` does. `errors` lists what
-/// did not settle; the CLI exits 1 on any.
-pub fn reconcile(directory: &Path) -> Result<DeliveryCheck> {
-    let repo = repo_root(directory)?;
-    crate::ops::task::reconcile_checkout_pr(&repo).map_err(outcome_unknown)?;
-    crate::ops::pr_landing::reconcile_repository(&repo).map_err(outcome_unknown)
 }
 
 /// `pr.checks`: the branch's check report, as `gh pr checks` prints it;

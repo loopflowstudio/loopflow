@@ -1,10 +1,10 @@
 import Foundation
 
-/// Revision 11 of the server protocol: one connection per client, a negotiated
+/// Revision 12 of the server protocol: one connection per client, a negotiated
 /// revision, requests multiplexed by id. Mirrors `rust/loopflow/src/server/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    public static let revision = 11
+    public static let revision = 12
     /// Session attach and continue require Task and Machine selectors.
     public static let minRevision = 10
     /// The largest control-connection message; larger ones travel by ticket.

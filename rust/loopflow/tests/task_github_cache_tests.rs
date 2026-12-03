@@ -3,7 +3,9 @@ use crate::support;
 use std::fs;
 use std::process::Command;
 
-use loopflow_execution::ops::task::{task_interrupt, task_status};
+use loopflow_execution::ops::task::{
+    reconcile_checkout_pr, task_complete, task_interrupt, task_status,
+};
 use loopflow_execution::work::task::{
     GithubObservationResult, GithubPr, Observation, PrPublication,
 };
@@ -105,7 +107,7 @@ fn github_rest_reads(log: &str) -> Vec<String> {
 }
 
 #[test]
-fn reconciliation_skips_deleted_checkouts_without_losing_retained_work() {
+fn checkout_observation_leaves_other_retained_work_untouched() {
     let home = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     let checkout = repo.create_named_worktree("deleted-checkout");
@@ -142,9 +144,8 @@ fn reconciliation_skips_deleted_checkouts_without_losing_retained_work() {
     let script = gh_success_script(log.to_str().unwrap());
     let _env = EnvGuard::with_lf_home(&[("gh", script.as_str())], home.path());
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
+    reconcile_checkout_pr(repo.path()).unwrap().unwrap();
 
-    assert!(report.errors.is_empty(), "{report:?}");
     assert!(!checkout.exists());
     assert_eq!(
         runtime
@@ -185,7 +186,7 @@ fn graph_ql_exhaustion_never_blocks_task_control_or_forces_pr_enumeration() {
         home.path(),
     );
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
+    reconcile_checkout_pr(repo.path()).unwrap().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let observed = runtime
         .block_on(task.store.active_task_pr(&task.task.id))
@@ -199,7 +200,6 @@ fn graph_ql_exhaustion_never_blocks_task_control_or_forces_pr_enumeration() {
     .expect("REST status succeeds despite GraphQL exhaustion")
     .execution
     .expect("execution");
-    assert!(report.errors.is_empty(), "{report:?}");
     assert!(matches!(
         observed.github_observation.as_ref().unwrap().result,
         GithubObservationResult::Fresh
@@ -268,7 +268,12 @@ fn rest_failure_is_retained_while_local_controls_continue() {
         home.path(),
     );
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
+    let error = task_complete(repo.path(), "INF-123", None, None)
+        .expect_err("GitHub failure leaves the Task open");
+    assert!(
+        error.to_string().contains("Internal Server Error"),
+        "{error}"
+    );
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let observed = runtime
         .block_on(task.store.active_task_pr(&task.task.id))
@@ -283,10 +288,6 @@ fn rest_failure_is_retained_while_local_controls_continue() {
     .execution
     .expect("execution");
     assert!(!first.status.is_terminal(), "{first:?}");
-    assert!(report
-        .errors
-        .iter()
-        .any(|error| error.contains("Internal Server Error")));
     assert_eq!(
         observed.updated_at.unix_timestamp(),
         cached_as_of.unix_timestamp()

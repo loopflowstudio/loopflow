@@ -246,7 +246,7 @@ Task row ----> managed worktree ----> commits
    current PR without opening a browser.
 4. `lf pr submit` leaves the exact-head merge click to a person. `lf pr arm`
    and `lf land` request exact-head auto-merge, record the landing, and
-   return; `lf pr reconcile` checks recorded landings once. All operate on Task delivery state when it exists and require
+   return. All operate on Task delivery state when it exists and require
    no Graph-driving claim or execution receipt.
 5. PR landing is fenced by landing generation. A check repairs an unchanged
    incident once; a moved head requires fresh evidence. A blocked landing still

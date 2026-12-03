@@ -102,8 +102,7 @@ impl LandingObservation {
 
 /// How one check reads its PR.
 pub(crate) type ObservePr = Arc<dyn Fn(&PrLanding) -> OpsResult<LandingObservation> + Send + Sync>;
-/// How one check starts a ci-fix. A check without one (`lf pr reconcile`) still
-/// records the failure and leaves the repair to the landing's own process.
+/// How one check starts a ci-fix.
 pub(crate) type RepairCi =
     Arc<dyn Fn(&PrLanding, &CiIncident, &[CiCheck]) -> OpsResult<()> + Send + Sync>;
 
@@ -451,15 +450,6 @@ fn repair_error(error: impl std::fmt::Display) -> OpsError {
     OpsError::Message(error.to_string())
 }
 
-/// A taskless checkout's work is the Sessions and Graph runs started in it.
-fn checkout_execution_blockers(store: &SharedStore, worktree: &Path) -> OpsResult<Vec<String>> {
-    let work = store
-        .sqlite
-        .checkout_open_work(worktree)
-        .map_err(repair_error)?;
-    super::task_execution::execution_blockers(&store.sqlite, &work)
-}
-
 /// Record each exited ci-fix run of this PR: the Session it opened and the
 /// conclusion its final answer returned.
 fn settle_repairs(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<()> {
@@ -798,24 +788,21 @@ pub(crate) async fn reconcile_pr_landing(
         .ok_or_else(|| OpsError::Message("landing disappeared".into()))
 }
 
-/// What one check may do. An observing check reads and records; an acting
-/// check also repairs.
+/// How a landing check reads GitHub and starts repairs.
 #[derive(Clone)]
 pub(crate) struct LandingIo {
     pub observe: ObservePr,
-    pub repair: Option<RepairCi>,
+    pub repair: RepairCi,
 }
 
 impl std::fmt::Debug for LandingIo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LandingIo")
-            .field("acts", &self.repair.is_some())
-            .finish()
+        f.debug_struct("LandingIo").finish_non_exhaustive()
     }
 }
 
 impl LandingIo {
-    fn github(repair: Option<RepairCi>) -> Self {
+    fn github(repair: RepairCi) -> Self {
         Self {
             observe: Arc::new(observe_github),
             repair,
@@ -826,7 +813,7 @@ impl LandingIo {
 #[cfg(test)]
 impl LandingIo {
     /// Scripted reads.
-    pub fn scripted(observe: ObservePr, repair: Option<RepairCi>) -> Self {
+    pub fn scripted(observe: ObservePr, repair: RepairCi) -> Self {
         Self { observe, repair }
     }
 }
@@ -861,9 +848,6 @@ async fn reconcile_claimed(
             .observe_ci_incident(&incident)
             .await
             .map_err(|error| OpsError::Message(error.to_string()))?;
-        if repair.is_none() {
-            return Ok(());
-        }
         observed = run_landing_operation(ownership, "CI confirmation", {
             let observe = Arc::clone(&observe);
             let landing = landing.clone();
@@ -951,7 +935,7 @@ async fn reconcile_claimed(
                 store,
                 landing,
                 format!(
-                    "{removed} at {}; run lf arm to resume landing",
+                    "{removed} at {}; run lf land to resume landing",
                     removal.at.to_rfc3339()
                 ),
             )
@@ -1006,10 +990,6 @@ async fn reconcile_claimed(
             )
             .await?;
             let identity = incident.identity.clone();
-            // A check without a ci-fix returned when it recorded the failure.
-            let Some(repair) = repair else {
-                return Ok(());
-            };
             let repaired = run_landing_operation(ownership, "ci-fix", {
                 let landing = landing.clone();
                 move || repair(&landing, &incident, &failing_checks)
@@ -1098,77 +1078,6 @@ pub(crate) async fn landing_store() -> OpsResult<SharedStore> {
         .await
         .map(Arc::new)
         .map_err(|error| OpsError::Message(format!("open landing store: {error}")))
-}
-
-async fn cleanup_landed_pr(store: &SharedStore, landing: &PrLanding) -> OpsResult<()> {
-    if !landing.worktree.try_exists()? {
-        return Ok(());
-    }
-    if let Some(task_id) = &landing.task_id {
-        let task = store
-            .get_task(task_id)
-            .await
-            .map_err(|error| OpsError::Message(error.to_string()))?
-            .ok_or_else(|| OpsError::Message(format!("landing Task {task_id} disappeared")))?;
-        if crate::ops::task::task_work_status(store, &task).await?
-            == loopflow_model::durable::WorkStatus::Done
-        {
-            return crate::ops::task::retirement::schedule(store, &task).await;
-        }
-        eprintln!("Task {} has merged; retained its checkout until completion. Inspect remaining work with `lf task status {}`.", task.identifier, task.identifier);
-        return Ok(());
-    }
-    // Only a Graph still being driven needs the checkout; a stopped one is history.
-    if store
-        .sqlite
-        .graphs_at(&landing.worktree)
-        .map_err(|error| OpsError::Message(error.to_string()))?
-        .iter()
-        .any(|graph| {
-            crate::process::RecordedProcess::from(&graph.run).evidence()
-                != crate::store::ProcessIdentityEvidence::Dead
-        })
-    {
-        eprintln!("PR merged; retained its checkout for the Graph that landed it.");
-        return Ok(());
-    }
-    if crate::git::worktrees::is_persistent_worktree(&landing.worktree)? {
-        match crate::ops::sync::restart_landed_branch(&landing.worktree) {
-            Ok(true) => eprintln!("PR merged; restarted persistent branch from the default branch."),
-            Ok(false) => eprintln!(
-                "PR merged; retained persistent checkout with unmerged commits. Run lf sync before the next publication."
-            ),
-            Err(error) => eprintln!(
-                "PR merged; retained persistent checkout. Run lf sync before the next publication: {error}"
-            ),
-        }
-        return Ok(());
-    }
-    let _admission = crate::store::admission::lock_checkout(&store.sqlite, &landing.worktree)
-        .map_err(repair_error)?;
-    // A conversation is history; only a running Process holds the checkout.
-    if let Some(reason) = checkout_execution_blockers(store, &landing.worktree)?
-        .into_iter()
-        .next()
-    {
-        eprintln!(
-            "PR merged; retained its checkout: {reason}. Use lf wt delete after it finishes."
-        );
-        return Ok(());
-    }
-    let repo = crate::git::worktrees::main_repo_root(&landing.worktree)?;
-    if std::fs::canonicalize(&repo)? == std::fs::canonicalize(&landing.worktree)? {
-        eprintln!("PR merged; retained the primary checkout and branch.");
-        return Ok(());
-    }
-    let deletion =
-        crate::ops::wt::prepare_landed_delete(&repo, &landing.branch, &landing.observed_head_sha)?;
-    crate::ops::wt::apply_delete(deletion, &crate::ops::NullProgress).map_err(|error| {
-        OpsError::Message(format!(
-            "PR merged, but cleanup failed: {error}; retry `lf wt delete {}`",
-            landing.branch,
-        ))
-    })
 }
 
 async fn create_landing(
@@ -1264,7 +1173,7 @@ pub(crate) fn reconcile_armed_pr(
         reconcile_pr_landing(
             landing_store().await?,
             landing,
-            LandingIo::github(Some(ci_fix(release))),
+            LandingIo::github(ci_fix(release)),
         )
         .await
     })
@@ -1278,14 +1187,6 @@ pub(crate) fn repair_running(store: &SharedStore, repo: &str, pr_number: u32) ->
         .map_err(repair_error)?
         .iter()
         .any(|(_, run)| repair_live(Some(run))))
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct DeliveryCheck {
-    pub checked_at: i64,
-    pub errors: Vec<String>,
 }
 
 /// Observe and repair this PR until it merges; each check releases its claim.
@@ -1304,7 +1205,7 @@ async fn wait_for_landing(
     store: &SharedStore,
     id: &loopflow_storage::pr_landing::PrLandingId,
 ) -> OpsResult<()> {
-    let io = LandingIo::github(Some(ci_fix(None)));
+    let io = LandingIo::github(ci_fix(None));
     #[cfg(test)]
     let io = LANDING_IO.try_with(Clone::clone).unwrap_or(io);
     let unsupported = |state: PrLandingState| {
@@ -1368,79 +1269,6 @@ pub(crate) async fn wait_with_io(
     io: LandingIo,
 ) -> OpsResult<()> {
     LANDING_IO.scope(io, wait_for_landing(store, id)).await
-}
-
-pub fn reconcile_repository(repo: &Path) -> OpsResult<DeliveryCheck> {
-    crate::runtime::block_on(async {
-        let store = landing_store().await?;
-        let mut report = DeliveryCheck {
-            checked_at: OffsetDateTime::now_utc().unix_timestamp(),
-            errors: Vec::new(),
-        };
-        reconcile_repository_async(repo, &store, &mut report.errors).await?;
-        Ok(report)
-    })
-}
-
-async fn reconcile_repository_async(
-    repo: &Path,
-    store: &SharedStore,
-    errors: &mut Vec<String>,
-) -> OpsResult<()> {
-    let repo = crate::repository::RepoId::discover(repo)
-        .map_err(|error| OpsError::Message(error.to_string()))?;
-    let mut landings = store
-        .pending_pr_landings(repo.as_str())
-        .await
-        .map_err(|error| OpsError::Message(error.to_string()))?;
-    landings.sort_by_key(|landing| landing.updated_at);
-    for landing in landings {
-        let number = landing.pr_number;
-        let id = landing.id.clone();
-        match reconcile_pr_landing(store.clone(), landing, LandingIo::github(None)).await {
-            Ok(landing) => {
-                if landing.state == PrLandingState::Merged {
-                    if let Err(error) = cleanup_landed_pr(store, &landing).await {
-                        errors.push(format!("PR #{number}: {error}"));
-                    }
-                }
-            }
-            Err(error) => {
-                let saved = store.get_pr_landing(&id).await.map_err(repair_error)?;
-                if !saved.is_some_and(|landing| {
-                    landing.state == PrLandingState::Blocked
-                        && landing.blocked_reason.as_deref() == Some(&error.to_string())
-                }) {
-                    errors.push(format!("PR #{number}: {error}"));
-                }
-            }
-        }
-    }
-    for mut task in repository_tasks(store, &repo).await? {
-        if let Err(error) = super::task::reconcile_delivered_task(store, &mut task).await {
-            errors.push(format!("{}: {error}", task.identifier));
-        }
-    }
-    Ok(())
-}
-
-/// The Tasks whose repository is `repo`.
-async fn repository_tasks(
-    store: &SharedStore,
-    repo: &crate::repository::RepoId,
-) -> OpsResult<Vec<loopflow_storage::work::task::Task>> {
-    let mut tasks = Vec::new();
-    for task in store.list_tasks(None).await.map_err(repair_error)? {
-        let task_repo = super::task::repository_for_task(store, &task)?;
-        if crate::repository::RepoId::discover(&task_repo)
-            .ok()
-            .as_ref()
-            == Some(repo)
-        {
-            tasks.push(task);
-        }
-    }
-    Ok(tasks)
 }
 
 #[cfg(test)]
@@ -1631,7 +1459,7 @@ mod tests {
         reconcile_pr_landing(
             store,
             landing,
-            LandingIo::scripted(script.observe(), Some(script.repair())),
+            LandingIo::scripted(script.observe(), script.repair()),
         )
         .await
     }
@@ -1765,7 +1593,6 @@ mod tests {
             Some(landing.clone())
         );
         assert!(!landing.worktree.exists());
-        super::cleanup_landed_pr(&store, &landing).await.unwrap();
 
         std::fs::create_dir(&landing.worktree).unwrap();
         assert!(std::process::Command::new("git")
@@ -1806,7 +1633,7 @@ mod tests {
             blocked.blocked_reason.as_deref(),
             Some(
                 "jacklionheart removed #248 from the merge queue at 2026-10-22T20:13:13+00:00; \
-                 run lf arm to resume landing"
+                 run lf land to resume landing"
             )
         );
         assert_eq!(*script.repairs.lock().unwrap(), 0);
@@ -1838,7 +1665,7 @@ mod tests {
         wait_with_io(
             &store,
             &landing.id,
-            LandingIo::scripted(script.observe(), Some(script.repair())),
+            LandingIo::scripted(script.observe(), script.repair()),
         )
         .await
         .unwrap();
@@ -1989,11 +1816,6 @@ mod tests {
         let landed = check(store.clone(), pending, &script).await.unwrap();
         assert_eq!(landed.state, PrLandingState::Merged);
         assert_eq!(landed.merge_commit.as_deref(), Some("merge"));
-        assert!(store
-            .pending_pr_landings("loopflowstudio/loopflow")
-            .await
-            .unwrap()
-            .is_empty());
     }
 
     #[tokio::test]
@@ -2034,38 +1856,6 @@ mod tests {
             .unwrap();
         assert_eq!(incidents.len(), 1);
         assert_eq!(incidents[0].incident.failure_set, ["rust", "scratch-clear"]);
-        assert!(incidents[0].incident.responded_at.is_some());
-    }
-
-    #[tokio::test]
-    async fn an_observing_check_records_the_failure_and_leaves_the_repair() {
-        let (_directory, store, landing) = fixture().await;
-        // The scheduled repository check sees the failure; the watcher repairs it.
-        let fake = script(vec![failure("head"), failure("head"), failure("head")]);
-        let watching = reconcile_pr_landing(
-            store.clone(),
-            landing,
-            LandingIo::scripted(fake.observe(), None),
-        )
-        .await
-        .unwrap();
-        assert_eq!(watching.state, PrLandingState::Watching);
-        assert_eq!(*fake.repairs.lock().unwrap(), 0);
-        let incidents = store
-            .ci_incidents_since(OffsetDateTime::UNIX_EPOCH, None, None)
-            .await
-            .unwrap();
-        assert_eq!(incidents.len(), 1);
-        assert!(incidents[0].incident.responded_at.is_none());
-
-        // The watcher's check then repairs that same incident, once.
-        check(store.clone(), watching, &fake).await.unwrap();
-        assert_eq!(*fake.repairs.lock().unwrap(), 1);
-        let incidents = store
-            .ci_incidents_since(OffsetDateTime::UNIX_EPOCH, None, None)
-            .await
-            .unwrap();
-        assert_eq!(incidents.len(), 1);
         assert!(incidents[0].incident.responded_at.is_some());
     }
 
@@ -2151,9 +1941,7 @@ mod tests {
             landing.clone(),
             LandingIo::scripted(
                 Arc::new(|_| Err(OpsError::Message("network failure".into()))),
-                Some(Arc::new(|_, _, _| {
-                    panic!("failed reads cannot start repair")
-                })),
+                Arc::new(|_, _, _| panic!("failed reads cannot start repair")),
             ),
         )
         .await
@@ -2190,11 +1978,11 @@ mod tests {
             landing.clone(),
             LandingIo::scripted(
                 Arc::new(|_| Ok(failure("head"))),
-                Some(Arc::new(move |_, _, _| {
+                Arc::new(move |_, _, _| {
                     entered.lock().unwrap().take().unwrap().send(()).unwrap();
                     held.lock().unwrap().recv().unwrap();
                     Ok(())
-                })),
+                }),
             ),
         ));
         started.await.unwrap();

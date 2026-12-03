@@ -150,16 +150,6 @@ pub(crate) fn branch_copies_at(
     }
 }
 
-pub(crate) fn prepare_landed_delete(
-    repo: &Path,
-    branch: &str,
-    merged_head: &str,
-) -> OpsResult<BranchDeletion> {
-    let deletion = prepare_delete(repo, branch, false)?;
-    deletion.require_merged_head(merged_head)?;
-    Ok(deletion)
-}
-
 /// Completed Task retirement may discard files, while retaining the landed
 /// head checks and exact checkout identity of the ordinary deletion path.
 pub(crate) fn prepare_task_retirement(

@@ -12,7 +12,8 @@ use loopflow_execution::ops::{
     OpsError, PrOptions,
 };
 use loopflow_execution::work::task::{
-    GithubPr, PrMergeMode, PrMergeRequest, PrPhase, PrPresentation, PrPublication,
+    GithubObservation, GithubObservationResult, GithubPr, PrMergeMode, PrMergeRequest, PrPhase,
+    PrPresentation, PrPublication,
 };
 use loopflow_test_support::TestRepo;
 use support::{
@@ -925,8 +926,9 @@ fn manual_merge_observation_preserves_the_task_and_sole_pr() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as published");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .expect("read PR from GitHub")
+        .expect("registered checkout PR");
     let persisted_task = task_status(
         repo.path(),
         Some("INF-123"),
@@ -1013,8 +1015,9 @@ fn changed_head_revokes_auto_merge_and_clears_the_stale_request() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("store auto-merge request");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .expect("read PR from GitHub")
+        .expect("registered checkout PR");
     task_status(
         repo.path(),
         Some("INF-123"),
@@ -1111,7 +1114,7 @@ fn pushed_task_commit_revokes_auto_before_exposing_the_new_head() {
 }
 
 #[test]
-fn observed_merge_does_not_complete_a_task_from_status() {
+fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
     let home = tempfile::TempDir::new().expect("temp home");
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
@@ -1137,29 +1140,38 @@ fn observed_merge_does_not_complete_a_task_from_status() {
             head_sha: head,
         }),
     });
+    pr.github_observation = Some(GithubObservation {
+        checked_at: now,
+        result: GithubObservationResult::Fresh,
+    });
     let runtime = tokio::runtime::Runtime::new().expect("task runtime");
     runtime
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as completing");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
-    let persisted_task = task_status(
+    let before = task_status(
         repo.path(),
         Some("INF-123"),
         crate::lf::navigation::command_merges,
     )
-    .expect("reconcile completing PR")
+    .expect("read cached Task status")
     .execution
     .expect("execution");
-    assert!(
-        matches!(
-            persisted_task.observation,
-            loopflow_execution::work::task::Observation::NotRequired
-        ),
-        "status must only read the observed merge: {persisted_task:?}"
+    assert!(!before.status.is_terminal());
+    assert_eq!(
+        runtime
+            .block_on(task.store.active_task_pr(&task.task.id))
+            .unwrap()
+            .unwrap()
+            .phase(),
+        PrPhase::Open
     );
-    assert!(!persisted_task.status.is_terminal());
+
+    task_complete(repo.path(), "INF-123", None, None).expect("complete hand-merged Task");
+    assert_eq!(
+        task.store.sqlite.task_state(&task.task.id).unwrap(),
+        loopflow_execution::durable::TaskState::Done
+    );
     let prs = runtime
         .block_on(task.store.task_prs(&task.task.id))
         .expect("read completing PR");
@@ -1199,8 +1211,9 @@ fn observed_auto_merge_waits_for_an_explicit_completion_request() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as completing");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .expect("read PR from GitHub")
+        .expect("registered checkout PR");
     let persisted_task = task_status(
         repo.path(),
         Some("INF-123"),
@@ -1308,8 +1321,12 @@ fn repeated_status_of_merged_task_never_completes_work() {
 #[test]
 fn end_is_refused_while_a_published_pr_is_unmerged() {
     let home = tempfile::TempDir::new().expect("temp home");
-    let gh_script = write_gh_script("[]", None);
-    let _env = EnvGuard::with_lf_home(&[("gh", gh_script.as_str())], home.path());
+    let gh_script = r#"#!/bin/sh
+if [ "$1" = "api" ]; then
+    printf '{"merged":false,"state":"open","draft":false,"merge_commit_sha":null,"number":912,"html_url":"https://example.com/pr/912","head":{"sha":"%s"}}\n' "$(git rev-parse HEAD)"
+fi
+"#;
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_script)], home.path());
     let repo = TestRepo::new();
     let base = repo.head_sha();
     let branch = "jack/task-pr-proof";
@@ -1317,6 +1334,7 @@ fn end_is_refused_while_a_published_pr_is_unmerged() {
     repo.create_file("notes.md", "unpublished\n");
     repo.stage_all();
     repo.commit("Unpublished work");
+    point_origin_at_github(&repo);
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
 
     let runtime = tokio::runtime::Runtime::new().expect("read runtime");

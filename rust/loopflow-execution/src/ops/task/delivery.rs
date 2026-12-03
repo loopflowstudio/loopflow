@@ -1104,9 +1104,8 @@ fn cached_github_observation(pr: &TaskPr, now: time::OffsetDateTime) -> Option<O
     })
 }
 
-/// `abandoned_at` on a published PR caches GitHub's closed state rather than
-/// deciding it — `lf pr abandon` runs `gh pr close` before stamping it — so a
-/// reopen must be able to clear it. A merge is terminal: GitHub cannot unmerge.
+/// A published PR can reopen on GitHub, clearing its cached `abandoned_at`.
+/// A merge is terminal.
 pub(super) async fn reconcile_task_pr_observation(
     store: &SharedStore,
     task: &mut Task,

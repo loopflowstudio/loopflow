@@ -126,7 +126,6 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
         .unwrap()
         .success());
     std::fs::write(home.path().join("gh-merged"), "confirmed").unwrap();
-    lf(repo.path(), home.path(), &["pr", "reconcile"]);
     let merged = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_ne!(merged["execution"]["status"], "done");
     assert!(

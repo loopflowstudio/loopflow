@@ -1331,8 +1331,7 @@ fn pr_changes_work(cmd: Option<&PrCommand>) -> bool {
         None => true,
         Some(PrCommand::Checks { .. } | PrCommand::Reviews { .. }) => false,
         Some(
-            PrCommand::Reconcile { .. }
-            | PrCommand::RequestReview { .. }
+            PrCommand::RequestReview { .. }
             | PrCommand::Publish { .. }
             | PrCommand::Open { .. }
             | PrCommand::Submit { .. }
@@ -2744,11 +2743,6 @@ pub enum InstallCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum PrCommand {
-    /// Check recorded repository landings once, record CI failures, and settle verified merges.
-    Reconcile {
-        #[arg(long)]
-        json: bool,
-    },
     /// Show CI status for current branch
     Checks {
         #[arg(short = 'w', long = "watch")]

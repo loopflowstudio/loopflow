@@ -59,7 +59,7 @@ delivered.
 - A merge: publish with `lf pr open --title … --body …` in the Task's checkout,
   act as GitHub (merge the head into `main` on origin, delete the branch, set
   `state: MERGED`, `merge_commit` and `merged_head` in `$GH_QA_STATE`), then
-  `lf pr reconcile`. Until that reconcile lf does not know.
+  `lf task complete <task>` to observe the merge and complete the Task.
 - `lf task retire <task>` does nothing, silently, until its fifteen minutes
   pass, and in a private home they count from the first `lf task retire <task>`
   after completion (nothing else runs the pass), restarting when a viewer
@@ -114,7 +114,8 @@ the tree; zsh does not split `${2:+--parent $2}`, so pass `--parent` literally.
   private `bin/lf` path. Status then reads `Stopped … exited with status 130`.
 - A merged child: commit in its checkout, `lf pr open`, merge its branch into
   `main` on origin, delete the branch, set `state: MERGED`, `merge_commit` and
-  `merged_head`, then `lf pr reconcile` in that checkout.
+  `merged_head`, then `lf land --wait-and-fix` in that checkout to observe the
+  merge while the child stays open.
 - Abandonment deletes the branch and checkout. The stand-in answers
   `headRepository` (without it lf refuses "open PR has unavailable head
   repository") and `pr close`, but does not close a PR when its head branch is

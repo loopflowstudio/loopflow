@@ -81,47 +81,6 @@ const LANDING_COLUMNS: &str = "
     blocked_reason, created_at, updated_at";
 
 impl super::SqliteStore {
-    /// A landing of `worktree` that still awaits its merge.
-    pub fn pending_landing_at(&self, worktree: &std::path::Path) -> StoreResult<Option<String>> {
-        let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
-            .query_row(
-                "SELECT id FROM pr_landings WHERE worktree=?1
-                 AND state NOT IN ('merged','closed') ORDER BY updated_at DESC LIMIT 1",
-                rusqlite::params![worktree.to_string_lossy()],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
-    /// The Task's newest landing that still awaits its merge.
-    pub fn pending_task_landing(&self, task: &TaskId) -> StoreResult<Option<PrLanding>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
-            .query_row(
-                &format!(
-                    "SELECT {LANDING_COLUMNS} FROM pr_landings WHERE task_id=?1
-                     AND state NOT IN ('merged','closed') ORDER BY updated_at DESC LIMIT 1"
-                ),
-                [task.as_str()],
-                map_landing,
-            )
-            .optional()?)
-    }
-
-    pub fn pending_pr_landings(&self, repo: &str) -> StoreResult<Vec<PrLanding>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare(&format!(
-            "SELECT {LANDING_COLUMNS} FROM pr_landings
-             WHERE repo=?1 AND state NOT IN ('merged', 'closed') ORDER BY created_at, id"
-        ))?;
-        let rows = statement
-            .query_map([repo], map_landing)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
     pub fn release_pr_landing(&self, landing: &PrLanding) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(

@@ -96,7 +96,6 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_land.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_publish.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_reconcile.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_request_review.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_reviews.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_submit.json"),
@@ -195,13 +194,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "pr_checks_report",
         "pr.checks",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_checks_report.json"),
-    ),
-    (
-        "pr_delivery_check",
-        "pr.reconcile",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/pr_delivery_check.json"
-        ),
     ),
     (
         "pr_prepared",

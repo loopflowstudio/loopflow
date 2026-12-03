@@ -350,7 +350,6 @@ struct ServerProtocolTests {
                                           worktree: nil, message: nil, title: "Serve the pr namespace", body: nil,
                                           agent: nil)),
             ("pr_abandon", "abandon-1", .prAbandon(directory: "/repo", branch: "spike", force: true)),
-            ("pr_reconcile", "reconcile-1", .prReconcile(directory: "/repo")),
             ("pr_request_review", "review-1", .prRequestReview(directory: "/repo", pr: "1813",
                                                                reviewers: ["alice", "org/platform"])),
         ]

@@ -1808,7 +1808,6 @@ fn server_operations_match_their_lf_commands() {
         | Write::PrArm { .. }
         | Write::PrLand { .. }
         | Write::PrAbandon { .. }
-        | Write::PrReconcile { .. }
         | Write::PrRequestReview { .. }
         | Write::DesktopPortfolioSet { .. }
         | Write::DesktopDashboardQuery { .. }
@@ -3234,9 +3233,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.push("--json".into());
             (path(directory), spelled)
-        }
-        Write::PrReconcile { directory } => {
-            (path(directory), words(&["pr", "reconcile", "--json"]))
         }
         Write::PrRequestReview {
             directory,

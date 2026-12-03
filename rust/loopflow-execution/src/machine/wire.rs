@@ -1,4 +1,4 @@
-//! Carrier-independent server protocol, revision 10: one connection per client,
+//! Carrier-independent server protocol: one connection per client,
 //! negotiated revision, requests multiplexed by id. Local admission is
 //! same-user only; the remote carrier admits the Machine owner's other
 //! Tailscale devices. Each carrier delimits messages its own way: the Unix
@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 11;
+pub const REVISION: u32 = 12;
 /// Revision 10 requires Task and Machine selectors on Session attach and continue.
 pub const MIN_REVISION: u32 = 10;
 /// The largest message a control connection carries, so a reading never waits
@@ -682,7 +682,6 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/pr_published.json"),
             include_str!("../../tests/fixtures/dto/server/pr_prepared.json"),
             include_str!("../../tests/fixtures/dto/server/pr_abandoned.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_delivery_check.json"),
             include_str!("../../tests/fixtures/dto/server/pr_review_requested.json"),
             include_str!("../../tests/fixtures/dto/server/pr_checks_report.json"),
             include_str!("../../tests/fixtures/dto/server/pr_reviews_report.json"),

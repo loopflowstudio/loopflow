@@ -404,7 +404,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case prLand(directory: String, waitAndFix: Bool, strict: Bool, local: Bool, worktree: String?, message: String?,
                 title: String?, body: String?, agent: String?)
     case prAbandon(directory: String, branch: String?, force: Bool)
-    case prReconcile(directory: String)
     case prRequestReview(directory: String, pr: String?, reviewers: [String])
     /// Run from `/`, as the app's `lf` ran it.
     case desktopPortfolioSet(change: [String])
@@ -428,7 +427,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return ["memory", "promote", id, "--json"] + target.flags
         case .memoryRetire(_, let id):
             return ["memory", "retire", id, "--json"]
-        case .prPublish, .prOpen, .prSubmit, .prArm, .prLand, .prAbandon, .prReconcile, .prRequestReview: return prArgv
+        case .prPublish, .prOpen, .prSubmit, .prArm, .prLand, .prAbandon, .prRequestReview: return prArgv
         case .graphRun(_, let name, let message, let agent):
             return ["--batch"] + argument("--agent", agent) + ["graph", name] + argument(nil, message)
         case .skillRun(_, let name, let message, let agent):
@@ -572,7 +571,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             var argv = ["pr", "abandon"] + argument(nil, branch)
             if force { argv.append("--force") }
             return argv + ["--json"]
-        case .prReconcile: return ["pr", "reconcile", "--json"]
         case .prRequestReview(_, let pr, let reviewers):
             var argv = ["pr", "request-review"] + argument(nil, pr)
             for reviewer in reviewers { argv += ["-r", reviewer] }
@@ -726,7 +724,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                      "body": body, "agent": agent])
         case .prAbandon(let directory, let branch, let force):
             TaggedFields("pr.abandon", ["directory": directory, "branch": branch, "force": force])
-        case .prReconcile(let directory): TaggedFields("pr.reconcile", ["directory": directory])
         case .prRequestReview(let directory, let pr, let reviewers):
             TaggedFields("pr.request_review", ["directory": directory, "pr": pr, "reviewers": reviewers])
         case .desktopPortfolioSet(let change):

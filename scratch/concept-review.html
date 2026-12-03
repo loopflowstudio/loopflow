@@ -3,139 +3,232 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>LOO-1096 · Concept review at c4309d595e</title>
+<title>LOO-1096 · Concept review at 528e2fbee2</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f5f0;--paper:#fffefa;--ink:#1b2420;--muted:#4f5c56;--line:#c2c9bf;--accent:#1c604a;--wash:#e5efe7;--warn:#8e3f22;--warnwash:#f6e8df;--codebg:#eeede6;font-family:"Instrument Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-@media(prefers-color-scheme:dark){:root{--bg:#151b19;--paper:#1d2521;--ink:#edf2e9;--muted:#b5c3b9;--line:#48574d;--accent:#99dbb5;--wash:#243c30;--warn:#ffb694;--warnwash:#3a2a23;--codebg:#111715}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.52}main{max-width:1040px;padding:clamp(20px,5vw,54px);margin:auto}
-header{border-top:5px solid var(--accent);padding-top:14px}header small,.label,.speaker,.badge{color:var(--accent);font-size:.76rem;font-weight:720;letter-spacing:.06em;text-transform:uppercase}
-h1,h2,h3,p{margin:0}h1,h2{font-family:"Iowan Old Style",Georgia,serif;font-weight:500;line-height:1.12;text-wrap:balance}h1{font-size:clamp(2.2rem,5vw,3.7rem);margin:.28em 0}h2{font-size:clamp(1.5rem,3.2vw,2.1rem);margin-bottom:.62em}h3{font-size:1.05rem;line-height:1.3;margin:.3em 0 .5em}header p{max-width:78ch}section{margin-top:2.7rem}a{color:var(--accent);text-underline-offset:.19em}
-code{font:.88em ui-monospace,"SFMono-Regular",Consolas,monospace;overflow-wrap:anywhere}
-p+p{margin-top:.75em}.pair{display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr))}
-article,figure{margin:0;background:var(--paper);border:1px solid var(--line);padding:1.15rem;border-radius:5px}
-.before{border-top:3px solid var(--warn)}.before .label{color:var(--warn)}.after{border-top:3px solid var(--accent)}
-.badge{display:inline-block;padding:.12rem .45rem;border-radius:3px;background:var(--wash);margin-right:.4rem}.badge.open{background:var(--warnwash);color:var(--warn)}
-.bar{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-top:.65rem;padding:.55rem .7rem;background:var(--codebg);border:1px solid var(--line);border-radius:5px;font:.84rem ui-monospace,"SFMono-Regular",Consolas,monospace}
-.pill{display:inline-flex;align-items:center;gap:.25rem;padding:.18rem .5rem;border-radius:5px;border:1px solid var(--line);background:var(--paper)}
-.pill.chip{font-weight:650;border-color:var(--accent);background:var(--wash)}
-.pill.warn{font-weight:650;border-color:var(--warn);background:var(--warnwash);color:var(--warn)}
-.pill.btn{border-style:dashed;color:var(--muted)}
-.pill.marker{border-color:transparent;background:transparent;color:var(--muted)}
-.blocker{font-size:.8rem;color:var(--warn)}
-figure{margin-top:1rem;padding:0}figcaption,.turn{padding:.8rem 1.15rem}figcaption{color:var(--muted);border-bottom:1px solid var(--line);font-size:.9rem}.turn{display:grid;grid-template-columns:156px 1fr;gap:.8rem}.turn+.turn{border-top:1px solid var(--line)}.reply{background:var(--wash)}
-.speaker{letter-spacing:normal;text-transform:none}
-.note{color:var(--muted);font-size:.9rem;margin-top:.7rem}
-table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.75rem .5rem;border-bottom:1px solid var(--line)}th{font-size:.84rem;color:var(--muted)}td:first-child{width:24%;font-weight:600}.yes{font-weight:750;white-space:nowrap;color:var(--accent)}
-ol,ul{padding-left:1.35rem}li{padding:.22rem 0 .55rem .2rem}li p{margin:.28rem 0}
-@media(max-width:720px){.pair{grid-template-columns:1fr}.turn{grid-template-columns:1fr;gap:.2rem}td,th{padding:.58rem .25rem}td:first-child{width:28%}main{padding:20px 14px 40px}table{font-size:.9rem}}
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf8; --ink: #1d1c1a; --soft: #625f59; --line: #dedad2; --card: #ffffff;
+    --yes: #1f7a45; --yes-bg: #e4f3e9; --no: #a8321f; --no-bg: #fae6e1;
+    --new: #1d5fa8; --new-bg: #e3eefb; --code: #f1eee8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #171614; --ink: #ece9e3; --soft: #a39f96; --line: #37342f; --card: #1f1e1b;
+      --yes: #6fcf97; --yes-bg: #1c3326; --no: #f08f7c; --no-bg: #3b1f19;
+      --new: #86b8f2; --new-bg: #1a2a3f; --code: #2a2824;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 10px; }
+  h2 { font-size: 19px; margin: 44px 0 12px; }
+  h3 { font-size: 15px; margin: 0 0 6px; }
+  p { margin: 0 0 12px; }
+  .soft { color: var(--soft); }
+  code, pre { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; margin: 0 0 12px; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 11px 13px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; color: var(--soft); font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  .fit { font-weight: 700; white-space: nowrap; padding: 2px 9px; border-radius: 999px; font-size: 13px; }
+  .yes { color: var(--yes); background: var(--yes-bg); }
+  .no { color: var(--no); background: var(--no-bg); }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-bottom: 8px; }
+  .built { color: var(--yes); background: var(--yes-bg); }
+  .proposed { color: var(--new); background: var(--new-bg); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card.proposal { border-color: var(--new); }
+  ol.walk { margin: 0; padding-left: 20px; }
+  ol.walk li { margin-bottom: 8px; }
+  .q { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  .q ul { margin: 8px 0 0; padding-left: 20px; }
+  .q li { margin-bottom: 6px; }
 </style>
 </head>
-<body><main>
-<header>
-<small>LOO-1096 · Post-build concept review at c4309d595e</small>
-<h1>Graph breakpoints line up from YAML to Desktop</h1>
-<p><strong>Area reviewed:</strong> Task Graph breakpoints end to end — Graph authoring and compilation, legacy <code>interactive:</code> capture translation, runner execution, handoff delivery and wake across all five harnesses, pause/unpause interaction, reply continuation, waits, CLI status, and Desktop/iOS workflow controls and projections — reviewed fresh at <code>c4309d595e</code> against base <code>fd8dce986d</code>.</p>
-<p class="note"><span class="badge">Built &amp; committed</span> Passes 1–7, the merge with <code>main</code> (<code>fd8dce986d</code>, including <code>#2036</code> Pause, <code>#2045</code> Antigravity idle wake, <code>#2048</code> review pages), Pass 7’s workflow-track and pause-wake fixes (<code>4971b4dd5c</code>, <code>cc73f2d81a</code>), compression (<code>c273d84a53</code>), and unified read-side translation of released interactive captures (<code>c4309d595e</code>). <span class="badge open">Open for review</span> No concept mismatches remain; one reversible pause/unpause default is built as <b>1a</b> below.</p>
-</header>
+<body>
+<main>
 
-<section aria-labelledby="pairings"><h2 id="pairings">Do the product’s concepts and the code’s concepts line up at HEAD?</h2>
+<p class="soft">LOO-1096 · post-build concept review at <code>528e2fbee2</code>, against base <code>7b65de7353</code></p>
+<h1>A run that stopped at a breakpoint is recorded as finished</h1>
+
+<p><strong>Area reviewed:</strong> Graph breakpoints as a whole, with Passes 8–10 in: authoring
+(<code>- breakpoint</code>), the run that stops there, the review in the Task conversation, continuing
+(Task and standalone), pausing, and what the CLI, Mac and iPhone show. The earlier page covered Passes
+1–7 and found everything aligned; standalone continuation and the Idle collapse arrived after it.</p>
+
+<p><strong>Result:</strong> two mismatches, both in what was added last. One more pass (Pass 11 in
+<a href="plan.md">plan.md</a>) fixes them. Everything else lines up.</p>
+
+<h2>Do the product's concepts and the code's concepts line up?</h2>
 <table>
-<thead><tr><th scope="col">In the product</th><th scope="col">Fit at HEAD</th><th scope="col">What the code represents</th></tr></thead>
-<tbody>
-<tr>
-<td>A worker runs on its own model, then <code>- break</code> pauses</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed.</strong> <code>ConcreteStep::Breakpoint</code> replaces per-skill interactive flags. Skills have two modes only (direct interactive <code>lf &lt;skill&gt;</code> vs. headless worker proposing a default). Builtin <code>feature</code>, <code>code</code>, <code>redesign</code>, and <code>research</code> use <code>- break</code>. Authored break names reserve first, generated names join command labels into one shell word, and ambiguous names fail compilation. Released <code>interactive:</code> YAML compiles to worker + breakpoint everywhere (including chat recipes), and released stored captures translate once on read (<code>CapturedGraph::read_saved</code> / <code>decode_row</code>) until LOO-1100.</td>
-</tr>
-<tr>
-<td>One visit to a breakpoint awaiting a reply</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed.</strong> <code>task_graphs.breakpoint</code> stores <code>BreakpointArrival { id, cursor }</code> (mutually exclusive with <code>lf_process_id</code> via SQLite <code>CHECK</code>). <code>arrive_task_graph</code> parks and queues <code>breakpoint:&lt;task&gt;</code> in one transaction; <code>start_task_graph_run</code> and <code>end_task_graph</code> atomically claim one arrival; Desktop workflow bar, Roadmap/Now Continue, and iOS Continue all send <code>--at-arrival</code>.</td>
-</tr>
-<tr>
-<td>Present finished work in the Task conversation</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed.</strong> <code>RunningGraph::breakpoint_review</code> reads verdicts, final answers, or recorded command results and log paths, resolves <code>scratch/</code> links with symlink-safe fallback, and names the next step. <code>server/wake.rs</code> wakes idle primaries across Claude, Codex, OpenCode, Pi, and Antigravity (via <code>#2045</code> on <code>main</code>) and held-starts quit or crashed primaries.</td>
-</tr>
-<tr>
-<td>What this Task needs right now (status, action, Now, sidebar, blocked runs)</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed.</strong> <code>BreakpointActionEvidence::owns_execution</code> is shared across <code>snapshot.rs</code>, <code>task_actions.rs</code>, and <code>waves.rs</code>; <code>Finished::of</code> keeps a parked breakpoint from reading as merged. <code>SelectionState::Breakpoint</code> is gated on <code>TaskState::Active</code>, floats breakpoints first in Now and when <em>Sort by status</em> is on, and preserves saved sidebar drag order when off.</td>
-</tr>
-<tr>
-<td>Carry a review reply to the next step or loop pass</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed.</strong> <code>continue_from_breakpoint</code> places loop replies in <code>GraphProgress.direction</code> and single-step / loop-exit replies in <code>GraphProgress.handoff</code> (cleared once that immediate next step settles). Replies record one <code>CommentKind::Breakpoint</code> comment without double-steering or echoing back as task news.</td>
-</tr>
-<tr>
-<td>Workflow track: runnable stages vs. breakpoint markers, paused and blocked chips</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed in Pass 7 (<code>4971b4dd5c</code>).</strong> <code>WorkflowStep.kind</code> is <code>stage</code>, <code>stage_with_breakpoint</code>, or <code>breakpoint</code>: standalone <code>👤</code> markers are non-clickable and omitted from <em>Start from</em>; composed stages keep <code>👤 &lt;name&gt;</code> and stay runnable even on a name collision. <code>TaskGraphPosition::Breakpoint</code> carries <code>blocker: Option&lt;String&gt;</code> so <code>WorkflowControl.label</code> stays a short chip label (<code>Blocked: &lt;chip&gt;</code>) and the blocker prints once beside the track. <code>TaskActions</code> gates <code>breakpointArrival</code> and <code>breakpointBlocker</code> on <code>!held</code> so paused Tasks always read <code>Paused: &lt;step&gt; ⌄</code>.</td>
-</tr>
-<tr>
-<td>Pausing a Task silences breakpoint prompts until you unpause it</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed in Pass 7 (<code>cc73f2d81a</code>).</strong> <code>steers.rs:scopes()</code> excludes paused Tasks from <code>breakpoint:%</code> steers via an indexed <code>task_pauses</code> lookup, and <code>task_updates.rs</code> holds back generic Graph updates while <code>held_breakpoint</code> is set (keeping comments, PR changes, and parent notices flowing). On unpause, <code>release_task_pause</code> calls <code>republish_parked_breakpoint_in</code> inside the same transaction so an unread review wakes the primary once while an already-read review stays quiet.</td>
-</tr>
-<tr>
-<td>Wait for a review even with an open PR</td>
-<td class="yes">Yes</td>
-<td><strong>Built &amp; committed.</strong> <code>lf task wait --until breakpoint</code> (<code>TaskWaitUntil::Breakpoint</code>) returns on parked breakpoint, <code>end</code>, or terminal; <code>--until submitted</code> stays dedicated to PR submission.</td>
-</tr>
-</tbody>
+<tr><th style="width:27%">What a person knows</th><th style="width:8%">Fit</th><th>What the code has</th></tr>
+
+<tr><td>A Graph step runs on its own agent; <code>- breakpoint</code> is where a person reviews</td>
+<td><span class="fit yes">yes</span></td>
+<td><code>ConcreteStep::Breakpoint</code>. Skills have two modes. Released <code>interactive:</code> reads as worker + breakpoint until LOO-1100.</td></tr>
+
+<tr><td>A Task at a breakpoint: the conversation presents the work, I reply, Continue</td>
+<td><span class="fit yes">yes</span></td>
+<td><code>task_graphs.breakpoint</code> holds one <code>BreakpointArrival</code>; one review steer; <code>lf task run --at-arrival</code> claims it once. <code>GraphProgress.handoff</code> / <code>direction</code> carry the reply.</td></tr>
+
+<tr><td>What the Task needs from me now (status, Now, sidebar, workflow bar)</td>
+<td><span class="fit yes">yes</span></td>
+<td>One projection: <code>TaskGraphPosition::Breakpoint</code>, <code>SelectionState::Breakpoint</code>, <code>WorkflowStepKind</code>, <code>BreakpointActionEvidence</code>.</td></tr>
+
+<tr><td>Pause stops the run; the Task reads Idle; Run or Auto continues</td>
+<td><span class="fit yes">yes</span></td>
+<td><code>task_pauses</code> row derives <code>TaskState::Idle</code> and <code>run_control.held</code>. No Unpause. Run claims position and lifts the hold together.</td></tr>
+
+<tr><td>A standalone Graph stops at a breakpoint and I continue it later</td>
+<td><span class="fit yes">yes</span></td>
+<td><code>graph_processes.parked</code> (captured Graph, cursor, message) and <code>continued_by</code>; <code>lf graph continue &lt;run&gt;</code> claims once.</td></tr>
+
+<tr><td><strong>This run stopped at a breakpoint</strong> (it is not finished, and something can continue it)</td>
+<td><span class="fit no">no</span></td>
+<td><strong>One name for two ideas.</strong> <code>GraphProcessSummaryState</code> is <code>Current · Completed · Stopped</code>. A run that parked exits successfully, so it is <code>Completed</code>, the same as a Graph that reached <code>end</code>. Standalone runs carry the truth in a side column that only <code>lf graph show</code>'s text reads; Task runs don't carry it on the run at all.</td></tr>
+
+<tr><td><strong>A review I haven't seen is still there when I come back to a paused Task</strong></td>
+<td><span class="fit no">no</span></td>
+<td><strong>An action with no owner.</strong> The hold hides the review steer from every delivery, including the person's own next message. Pass 9 removed Unpause, which was the one thing that sent it afterwards. Continue then accepts a recommendation nobody was shown.</td></tr>
+
+<tr><td>Wait for a review</td>
+<td><span class="fit yes">yes</span></td>
+<td><code>lf task wait --until breakpoint</code>.</td></tr>
 </table>
-<p class="note">Inspected at <code>c4309d595e</code> against <code>fd8dce986d</code> · <a href="../rust/loopflow-execution/src/task_graph.rs">task_graph.rs</a> · <a href="../rust/loopflow-execution/src/task_graph/legacy.rs">legacy.rs</a> · <a href="../rust/loopflow-execution/src/store/task_work.rs">store/task_work.rs</a> · <a href="../rust/loopflow-execution/src/ops/task.rs">ops/task.rs</a> · <a href="../rust/loopflow-execution/src/ops/task/pause.rs">pause.rs</a> · <a href="../rust/loopflow-execution/src/ops/task_actions.rs">task_actions.rs</a> · <a href="../rust/loopflow-execution/src/harness/task_updates.rs">task_updates.rs</a> · <a href="../rust/loopflow-storage/src/sqlite/steers.rs">steers.rs</a> · <a href="../rust/loopflow-storage/src/sqlite/task_pause.rs">task_pause.rs</a> · <a href="../swift/Loopflow/Design/TaskActions.swift">TaskActions.swift</a> · <a href="../swift/Loopflow/Design/TaskWorkflowControls.swift">TaskWorkflowControls.swift</a> · <a href="../swift/Loopflow/Design/WorkflowLine.swift">WorkflowLine.swift</a></p>
-</section>
 
-<section aria-labelledby="resolved"><h2 id="resolved">What Pass 7 resolved since the previous review</h2>
+<h2>The biggest mismatch: "Completed" means two things</h2>
+
+<p>Walk the standalone path with a failure in it. You run <code>lf graph review-loop</code>. The worker
+finishes, the terminal prints the review and <code>Continue with lf graph continue 7f9c…</code>, and the
+command exits. You close the terminal. Tomorrow:</p>
+
 <div class="pair">
-<article class="before">
-<div class="label">Before Pass 7 · 59f26fa51d</div>
-<h3>Overloaded track booleans and loud holds</h3>
-<p>Paused breakpoints lost their <code>Paused:</code> chip behind bare <code>👤 ⌄</code>; standalone <code>👤</code> track items launched producerless runs; composed blocked reviews printed the blocker twice; paused Tasks still woke their primary for breakpoints; and released interactive captures still read as old interactive waits until run start.</p>
-<div class="bar"><span class="pill warn">▶</span><span class="pill">explore</span><span class="pill warn">👤 ⌄</span><span class="pill">plan</span><span class="pill btn">👤 ↗</span></div>
-</article>
+<div class="card">
+<span class="tag built">Built at 528e2fbee2</span>
+<pre><code>$ lf graph list --runs
+7f9c179e  Completed  review-loop
+93cbd5ca  Completed  qa
 
-<article class="after">
-<div class="label">Built &amp; committed · c4309d595e</div>
-<h3>Explicit kinds, quiet holds, one capture shape</h3>
-<p>Paused Tasks show <code>Paused: &lt;step&gt; ⌄</code> and emit zero breakpoint wakes until unpaused. Standalone <code>👤</code> markers are non-clickable; composed stages stay clickable; blocked reviews print their reason once beside the track; and released captures translate once on read so status, pause, and run all see worker + breakpoint.</p>
-<div class="bar"><span class="pill warn">▶</span><span class="pill">explore</span><span class="pill warn">Paused: after-explore ⌄</span><span class="pill">plan</span><span class="pill marker">👤</span></div>
-<div class="bar"><span class="pill chip">Blocked: nested-review ⌄</span><span class="blocker">Choose a layout</span></div>
-</article>
+$ lf graph list --runs --state completed
+(both)
+
+$ lf graph show 7f9c --json
+"state": "completed"        # nothing says it waits
+
+$ lf task status 5d4297
+  Graph qa: At breakpoint review.
+  latest Graph: … Completed</code></pre>
+<p>Which one is waiting for you? Only <code>lf graph show &lt;id&gt;</code> in text says, one run at a time.
+Mac's Task view lists the same run as <code>completed</code>, and the run's diagram marks every step done
+(<code>project_position(finished = true)</code>).</p>
 </div>
-</section>
+<div class="card proposal">
+<span class="tag proposed">Proposed · Pass 11</span>
+<pre><code>$ lf graph list --runs
+7f9c179e  Breakpoint  review-loop   after-review
+93cbd5ca  Completed   qa
 
-<section aria-labelledby="walkthrough"><h2 id="walkthrough">Normal, failure, and recovery paths verified at HEAD</h2>
-<figure>
-<figcaption>Failure &amp; recovery · Pausing mid-command into a breakpoint, then unpausing later (built &amp; tested in <code>cc73f2d81a</code>)</figcaption>
-<div class="turn"><span class="speaker">1. Pause mid-command</span><div><code>cmd: check</code> drains and parks at <code>- break: review</code> while the Task is paused. <code>arrive_task_graph</code> saves the arrival and queues the review steer.</div></div>
-<div class="turn"><span class="speaker">2. Stay quiet while held</span><div><code>steers.rs:scopes()</code> hides <code>breakpoint:&lt;task&gt;</code> and <code>task_updates.rs</code> suppresses the generic Graph update while held. Zero wakes, zero held-terminal starts, and Desktop shows <code>Paused: review ⌄</code>.</div></div>
-<div class="turn reply"><span class="speaker">3. Unpause once</span><div><code>lf task unpause</code> clears <code>task_pauses</code> and <code>republish_parked_breakpoint_in</code> re-queues the unread review once in the same transaction, waking the primary to present it. If the review was already read before pausing, unpause stays quiet.</div></div>
-</figure>
+$ lf graph list --runs --state breakpoint
+7f9c179e  Breakpoint  review-loop   after-review
 
-<figure>
-<figcaption>Compatibility &amp; recovery · Released interactive capture opened on the new build (built &amp; tested in <code>c4309d595e</code>)</figcaption>
-<div class="turn"><span class="speaker">1. Read</span><div>A Task the released <code>lf</code> parked at interactive step <code>note</code> translates once in <code>decode_row</code> / <code>CapturedGraph::read_saved</code> to <code>note → after-note → echo</code> standing at <code>note</code>, so status, pause, and tile views all agree with what <code>lf task run</code> will execute.</div></div>
-<div class="turn reply"><span class="speaker">2. Claim</span><div><code>lf task run</code> starts the <code>note</code> worker, atomically writes the converted capture on claim, parks at <code>after-note</code>, and wakes the primary with <code>note</code>’s output.</div></div>
-</figure>
-</section>
+$ lf graph show 7f9c --json
+"state": "breakpoint", "continued_by": null
 
-<section aria-labelledby="outside"><h2 id="outside">Settled choices &amp; work outside LOO-1096</h2>
-<ul>
-<li><strong>Settled &amp; built:</strong> standalone <code>- break</code> items; two skill modes; <code>feature</code>/<code>code</code>/<code>redesign</code>/<code>research</code> updated; Roadmap &amp; workflow-bar Continue carry <code>--at-arrival</code>; plain Continue accepts worker verdict; manual sidebar order preserved when <em>Sort by status</em> is off; standalone breakpoints render as <code>👤</code> without <code>after-*</code> text; blocked breakpoints hide plain Continue and display the reason once; Antigravity immediate idle wake is now on <code>main</code> (<code>#2045</code> / LOO-1098).</li>
-<li><strong>Outside LOO-1096:</strong> retiring temporary <code>interactive:</code> YAML and capture compatibility readers after release (<strong>LOO-1100</strong>); pre-existing QA edges dropped in the Nov 27 ship review (steps after a loop printing <code>pass N</code>, Claude folder dialog on first attach, doubled <code>invalid graph:</code> prefix, stale-arrival wording at a same-named loop stop).</li>
-</ul>
-</section>
+$ lf task status 5d4297
+  Graph qa: At breakpoint review.
+  latest Graph: … Breakpoint</code></pre>
+<p>A fourth run state, on the wire, for Task and standalone runs alike. The diagram stands at the
+breakpoint. Once continued, the row names its successor.</p>
+</div>
+</div>
 
-<section aria-labelledby="questions"><h2 id="questions">Open reversible choice for review</h2>
-<p>Nothing blocks delivery. One reversible behavior added in Pass 7 is built as <b>1a</b> for review:</p>
-<ol>
-<li><strong>When you pause a Task before seeing a breakpoint review and later unpause it, should unpausing wake the Task conversation right away to present that review?</strong>
-<p><b>1a · Built &amp; committed.</b> Yes — while paused the Task stays quiet; lifting the hold wakes or opens the conversation once if you have not seen that review yet (and stays quiet if you already saw it before pausing).</p>
-<p><b>1b.</b> Keep it silent on unpause too; wait until you open or message the conversation yourself.</p>
-</li>
+<h3 style="margin-top:20px">Through the layers</h3>
+<table>
+<tr><th style="width:22%">Layer</th><th>Built</th><th>Proposed</th></tr>
+<tr><td>Record</td>
+<td><code>graph_processes.parked</code> written only by standalone runs. A Task run's park lives only in <code>task_graphs.breakpoint</code>, and disappears from the run when the Task moves on.</td>
+<td>Every run that stops at a breakpoint writes <code>parked</code>, inside the transaction that parks it. For a Task run it holds the breakpoint name; the Task's cursor stays in <code>task_graphs</code>. The next run that claims the visit writes <code>continued_by</code>, Task or not. No migration: both columns exist.</td></tr>
+<tr><td>Derived state</td>
+<td><code>of_run(result)</code>: success → <code>Completed</code>.</td>
+<td>Success with <code>parked</code> → <code>Breakpoint</code>. <code>finished</code> is true only for <code>Completed</code>.</td></tr>
+<tr><td>Wire</td>
+<td><code>GraphProcessSummary.state</code> with three values; the parked line is a second query in the text renderer.</td>
+<td><code>state: "breakpoint"</code> and a required nullable <code>continued_by</code> on the summary. Swift mirrors both; <code>parked_line</code>'s extra read goes away.</td></tr>
+<tr><td>CLI</td>
+<td><code>--state current|completed|stopped</code></td>
+<td>adds <code>breakpoint</code>, listing runs nobody has continued.</td></tr>
+</table>
+
+<p class="soft">Counterexamples kept: a run continued twice (still refused, names the successor); a
+Task whose Graph is replaced while parked (the old run stays <code>Breakpoint</code> with no successor,
+which is true: nothing continued it); a batch run that crosses a breakpoint (never parks, so
+<code>Completed</code> only at <code>end</code>).</p>
+
+<h2>The second mismatch: a paused Task loses a review nobody read</h2>
+<div class="pair">
+<div class="card">
+<span class="tag built">Built at 528e2fbee2</span>
+<ol class="walk">
+<li>You pause a Task while <code>cmd: check</code> is finishing. It drains into <code>- breakpoint: review</code>.</li>
+<li>The review steer is saved, and hidden: delivery requires that no hold exists.</li>
+<li>You open the Task conversation and ask where things are. It was never told about the review.</li>
+<li>The only way forward is ▶ Continue, which accepts the worker's recommendation.</li>
 </ol>
-</section>
-</main></body></html>
+</div>
+<div class="card proposal">
+<span class="tag proposed">Proposed · Pass 11</span>
+<ol class="walk">
+<li>Same pause, same park.</li>
+<li>The hold stops lf from waking or starting the conversation on its own. Nothing else.</li>
+<li>You message the conversation: the review arrives with that turn, artifacts and questions included.</li>
+<li>Continue carries your reply, or accepts the default knowingly.</li>
+</ol>
+<p>The hold check moves from "may this steer be read" to "may lf wake a conversation for it". One
+precondition fewer on delivery.</p>
+</div>
+</div>
+<p class="soft">Narrow with the builtin Graphs (a pause kills a worker before it arrives), real for any
+Graph with a command before a breakpoint, and for a pause that lands between the park and the wake.</p>
+
+<h2>Smaller, same pass</h2>
+<p><code>TaskState::Active</code>'s comment says "parked at a breakpoint"; the SQL also counts a landing
+wait with Auto off. The comment should say what the query does.</p>
+
+<h2>Outside this work</h2>
+<p>LOO-1100 removes the released <code>interactive:</code> readers after release. A Task continues with
+<code>lf task run --at-arrival &lt;run&gt;</code> and a standalone Graph with <code>lf graph continue &lt;run&gt;</code>:
+the visit is the same run ID under two flag names. Only agents and the apps type the first, so it stays.</p>
+
+<h2>Questions</h2>
+
+<div class="q">
+<h3>1 · What should a run list call a run that is waiting at a breakpoint?</h3>
+<p>Today it says Completed. Pass 11 is planned as 1a.</p>
+<ul>
+<li><strong>1a (chosen for review).</strong> "Breakpoint", in <code>lf graph list --runs</code>, <code>lf graph show</code>, <code>lf task status</code> and the Mac run list. Once you continue it, the row keeps "Breakpoint" and names the run that continued it.</li>
+<li><strong>1b.</strong> "Breakpoint" only while it waits; after you continue it the row reads "Completed", since that run did everything it was going to.</li>
+<li><strong>1c.</strong> Leave it as Completed and rely on <code>lf graph show</code> to say more.</li>
+</ul>
+</div>
+
+<div class="q">
+<h3>2 · You paused a Task, and a review arrived that you never saw. What happens when you next talk to that Task?</h3>
+<p>Today: nothing; the conversation doesn't know. Pass 11 is planned as 2a.</p>
+<ul>
+<li><strong>2a (chosen for review).</strong> The conversation stays quiet while paused, and presents the review as soon as you send it a message.</li>
+<li><strong>2b.</strong> Pausing never hides a review: the conversation is woken to present it even while the Task is paused.</li>
+<li><strong>2c.</strong> Keep it hidden until you press Continue, and show the review then, before anything runs.</li>
+</ul>
+</div>
+
+</main>
+</body>
+</html>

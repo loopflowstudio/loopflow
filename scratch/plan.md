@@ -152,6 +152,7 @@ Post-build concept review at `59f26fa51d` ([concept-review.html](concept-review.
    - In Swift `TaskActions`, `breakpointArrival` and `breakpointBlocker` are populated only when `!held` (`row.lifecycle != .paused`). When a Task is paused or pausing at a breakpoint, the chip always displays `actions.control?.label` (`Paused: after-explore` / `Pausing: after-explore`) instead of bare `👤 ⌄`. When unpaused and blocked, the primary button is hidden, the chip shows `👤 ⌄` (standalone) or `Blocked: <stage> ⌄` (composed), and the blocker text renders **once** beside the track.
 
 2. **Pause holds breakpoint handoffs; Unpause delivers an unread parked review once:**
+   (Superseded: Pass 9 removed Unpause and this re-send; Pass 11 delivers the review on the person's next turn instead.)
    - `steers.rs:scopes()` gates `breakpoint:%` steers on `AND NOT EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=tp.task_id)` (indexed PK lookup on `task_pauses`), matching `task_state_sql`, `selections.rs`, `waves.rs`, and `snapshot.rs`. A paused Task never wakes an idle primary or starts a quit primary in a held terminal for a breakpoint while shelved.
    - In `sqlite/task_pause.rs:release_task_pause`, when `settle_step.is_none()` and `task_graphs` is parked at a breakpoint (`run_start IS NULL AND breakpoint IS NOT NULL`), look up the `breakpoint:<task>` steer for that arrival ID. If it has no delivered receipt (`NOT EXISTS(SELECT 1 FROM steer_delivered WHERE steer_id=?1 AND delivered_at IS NOT NULL)`), delete any unstamped `steer_delivered` rows and the old `steers` row and re-save it via `steers::save_in` inside the same transaction (after deleting `task_pauses`). This gives the unread review a fresh `seq`, bumps revisions, and touches the steer marker so the watcher wakes or held-starts the primary once on unpause — while leaving already-delivered reviews quiet.
    - An idle wake also publishes generic Task progress before claiming steers. At a held breakpoint, record the Graph's progress in the observation and let the review carry the arrival and its run outcome to the primary on unpause. Keep comments, PR changes, and notices to conductors flowing. Exercise the idle wake as well as the stopped-conversation queue.
@@ -248,7 +249,34 @@ running the saved suffix. The 171 focused Rust checks, 123 headless Desktop
 checks, five website checks, and the Swift platform boundary check passed.
 CI owns Clippy and the full test matrices.
 
+## Pass 11 · A run stopped at a breakpoint says so; a hold never loses a review
+
+Post-build concept review at `528e2fbee2` ([concept-review.html](concept-review.html)) found two mismatches in what Passes 8 and 9 added. Both choices below are made for review (questions 1 and 2 on the page).
+
+### Experience and model
+
+1. **A Graph run has four ends, not three.** `GraphProcessSummaryState` is `Current · Completed · Stopped`, and a run that parked exits successfully, so it reads `Completed`: in `lf graph list --runs`, `lf graph show --json`, the `latest Graph` row of `lf task status`, and the Mac Task view's run list. Its diagram marks every step done. Someone who closed the terminal cannot find which standalone run waits.
+   - Add `Breakpoint` (wire `"breakpoint"`): the run exited at a breakpoint. `Completed` means the Graph reached `end`.
+   - One record for Task and standalone runs: every run that stops at a breakpoint writes `graph_processes.parked` in the transaction that parks it. A standalone run keeps its checkpoint there. A Task run writes the breakpoint name; its cursor stays in `task_graphs.breakpoint`. The run that claims the visit writes `continued_by` on the parked run, for Tasks too. Both columns exist; no migration.
+   - `GraphProcessSummary` gains a required nullable `continued_by`. The state is derived: success with `parked` is `Breakpoint`. `GraphExecution::detail` passes `finished` only for `Completed`, so the diagram stands at the breakpoint.
+   - `lf graph list --runs --state breakpoint` lists runs nobody has continued. Text rows show `Breakpoint` and, once continued, the successor. `parked_line`'s second query goes away: `lf graph show` prints from the summary.
+   - Passed over: showing `Completed` again once continued (the diagram would lie again), and a fifth `Continued` state (the successor ID already says it).
+
+2. **A hold stops lf from waking a conversation; it does not hide the review.** `steers.rs:scopes()` excludes `breakpoint:%` steers while `task_pauses` has a row, so a review that arrives under a hold (a command draining into a breakpoint, or a pause between the park and the wake) reaches nobody: Pass 9 removed the Unpause that used to send it, and Continue accepts a recommendation nobody saw.
+   - Move the hold check from steer eligibility to the unsolicited wake and held-terminal start (`read_steer_wakes` and its callers in `server/wake.rs`). A held Task's primary receives the pending review on the person's next turn in that conversation.
+   - Passed over: waking the conversation while held (a pause is meant to be quiet), and presenting the review at Continue (Continue already runs the next step).
+
+3. `TaskState::Active`'s comment says what the SQL does: waiting for a person at a step, a breakpoint or a landing wait with Auto off.
+
+### Implementation, soonest signal first
+
+- **Slice 1 (storage + wire):** `session.rs` (`GraphProcessSummaryState::Breakpoint`, `continued_by`), `sqlite/graph_inventory.rs` (derive from `parked`; `--state` filter; `record_graph` claim), `sqlite/task_work.rs` (`arrive_task_graph` writes `parked`; `start_task_graph_run` writes `continued_by` when it claims an arrival), `graph_process.rs` (`finished`). Check with `EXPLAIN QUERY PLAN` on the 10,000-run fixture; the `--state breakpoint` filter must not scan `graph_processes` without the existing index path.
+- **Slice 2 (surfaces):** `lf/commands/graph_inventory.rs` and `graph.rs` (rows, `--state breakpoint`, drop `parked_line`), `lf/mod.rs` help, Swift `GraphProcessSummaryState` and `TaskWorkView` run list, DTO fixtures (`graph_process_progress.json` and the others carrying a summary), `server_schema.json`, `docs/orchestration.md`.
+- **Slice 3 (hold):** `sqlite/steers.rs` and `server/wake.rs`; a test where a held Task's primary claims the review on its own turn and is never woken for it; `.lf/qa/task-pause.md`, `docs/work.md#pause-a-task`.
+
+Done when: a parked standalone run and a parked Task run both list as `Breakpoint` in text and JSON, `--state breakpoint` finds the waiting one, a continued run names its successor, the standalone CLI fixture and one Task breakpoint fixture assert it, both DTO decoders pass, and the held-review test passes.
+
 ## Remaining
 
-Ship-review and delivery of PR #2042 follow this implementation step.
+Pass 11, then ship-review and delivery of PR #2042.
 LOO-1100 stays separate.

@@ -1201,7 +1201,7 @@ fn maintenance_branch() {
     let state = tempfile::tempdir().unwrap();
     let branch = "release/v0.5";
     let main_pr_head = "jack/release-default-v0-5-3";
-    let patch_pr_head = "jack/release-default-v0-5-3-on-release-v0-5";
+    let patch_pr_head = "jack/release-default-v0-5-3-on-release-v0-5-6ec2b261";
 
     repo.create_file("package.json", r#"{"name":"demo","version":"0.5.2"}"#);
     repo.create_file(
@@ -1262,6 +1262,23 @@ release:
         &["push", "origin", &format!("HEAD:refs/heads/{main_pr_head}")],
     );
 
+    let invoking_checkout = state.path().join("invoking");
+    git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "--detach",
+            invoking_checkout.to_str().unwrap(),
+            "HEAD",
+        ],
+    );
+    fs::write(
+        invoking_checkout.join(".lf/config.yaml"),
+        "release:\n  targets:\n    default:\n      verify: ['exit 1']\n",
+    )
+    .unwrap();
+
     let gh = maintenance_release_gh(&fix, &main, main_pr_head, patch_pr_head);
     let notes = r#"#!/bin/sh
 set -eu
@@ -1273,7 +1290,7 @@ printf '# v0.5.3\n\nFix retry backoff.\n' > "$LF_RELEASE_NOTES_OUTPUT"
         Command::new(env!("CARGO_BIN_EXE_lf"))
             .args(["repo", "release"])
             .args(args)
-            .current_dir(repo.path())
+            .current_dir(&invoking_checkout)
             .env("RELEASE_FIXTURE", state.path())
             .env("RELEASE_FIXTURE_LF", env!("CARGO_BIN_EXE_lf"))
             .stdin(std::process::Stdio::null())
@@ -1302,7 +1319,7 @@ printf '# v0.5.3\n\nFix retry backoff.\n' > "$LF_RELEASE_NOTES_OUTPUT"
     assert!(
         run(&["notes", "0.5.3", "--branch", branch, "--preview"]).contains("Fix retry backoff.")
     );
-    assert!(!repo.path().join("RELEASE_NOTES.md").exists());
+    assert!(!invoking_checkout.join("RELEASE_NOTES.md").exists());
     let read_notes = || {
         serde_json::from_slice::<serde_json::Value>(
             &fs::read(state.path().join("notes.json")).unwrap(),

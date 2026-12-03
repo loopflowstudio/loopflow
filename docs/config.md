@@ -503,7 +503,7 @@ command's environment.
 
 ## Releases
 
-Declare per-target release hooks in `.lf/config.yaml`:
+Declare per-target release hooks in the main checkout's `.lf/config.yaml`.
 
 ```yaml
 release:
@@ -520,9 +520,8 @@ release:
 
 `verify` and `prepare` accept `{target}`, `{version}`, and `{previous_tag}`.
 During `lf repo release run`, both hooks and the publisher receive
-`LF_RELEASE_BRANCH` with the selected branch name. Loopflow reads the commands
-from the invoking checkout's `.lf/config.yaml`. It runs `verify`, `prepare`,
-and manifest auto-detection in worktrees for the selected branch. The publisher
+`LF_RELEASE_BRANCH` with the selected branch name. Loopflow runs `verify`,
+`prepare`, and manifest auto-detection in worktrees for that branch. The publisher
 runs its host `check` in the repository's main checkout and runs `prepare`
 and `publish` in worktrees at the release commit. Stable promotion runs in
 the main checkout.

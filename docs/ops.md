@@ -167,6 +167,21 @@ instead of bumping again.
 ### Maintenance branches
 
 After `main` ships `v0.6.0`, cut `v0.5.3` from `release/v0.5`.
+Create the maintenance branch from its last release tag once.
+
+```bash
+git push origin v0.5.2:refs/heads/release/v0.5
+```
+
+Make the fix on a branch based on `release/v0.5` and push it. Open the fix PR
+against the maintenance branch and merge it on GitHub.
+
+```bash
+gh pr create --base release/v0.5
+```
+
+Avoid `lf land` for the fix PR. It retargets open PRs to the default branch
+before landing. Once the fix has merged, check and release the maintenance branch.
 
 ```bash
 lf repo release check --branch release/v0.5

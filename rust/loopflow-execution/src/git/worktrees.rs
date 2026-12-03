@@ -389,7 +389,7 @@ pub fn worktree_path(repo: &Path, name: &str) -> PathBuf {
     dir_for_component(repo, &component)
 }
 
-fn short_hash(value: &str, chars: usize) -> String {
+pub(crate) fn short_hash(value: &str, chars: usize) -> String {
     let digest = Sha256::digest(value.as_bytes());
     let mut hash = hex::encode(digest);
     hash.truncate(chars);

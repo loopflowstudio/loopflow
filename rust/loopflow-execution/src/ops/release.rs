@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::command::{run_command, CommandError};
 use crate::config::{load_config_or_default, Config, ReleaseCompletion, ReleaseTargetConfig};
 use crate::git::worktrees::{
-    branch_exists, create_named_worktree, list_porcelain, main_repo_root, worktree_path, Worktree,
+    branch_exists, create_named_worktree, list_porcelain, main_repo_root, short_hash,
+    worktree_path, Worktree,
 };
 use crate::git::{
     acquire_worktree_lease, acquire_worktree_lease_wait, current_branch,
@@ -725,8 +726,7 @@ pub fn release_publish(
     finalize: bool,
 ) -> OpsResult<()> {
     require_gh()?;
-    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let config = load_config_or_default(Some(&main_repo));
+    let (main_repo, config) = load_release_config(repo);
     let matching: Vec<_> = config
         .release
         .targets
@@ -1347,7 +1347,9 @@ fn release_worktree_name(target: &ReleaseTarget, version: &str, line: &ReleaseLi
     if line.is_default {
         name
     } else {
-        format!("{name}-on-{}", sanitize_ref_segment(&line.branch))
+        let branch = sanitize_ref_segment(&line.branch);
+        let digest = short_hash(&line.branch, 8);
+        format!("{name}-on-{branch}-{digest}")
     }
 }
 
@@ -3178,15 +3180,17 @@ fn resolve_target(config: &Config, target_name: Option<&str>) -> OpsResult<Relea
     Ok(build_release_target(&selected_name, target_config))
 }
 
-/// Resolve the main repo root and release target from a repo path and optional target name.
-///
-/// Common preamble for all decomposed release functions.
+fn load_release_config(repo: &Path) -> (PathBuf, Config) {
+    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
+    let config = load_config_or_default(Some(&main_repo));
+    (main_repo, config)
+}
+
 fn resolve_repo_and_target(
     repo: &Path,
     target_name: Option<&str>,
 ) -> OpsResult<(PathBuf, ReleaseTarget)> {
-    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let config = load_config_or_default(Some(&main_repo));
+    let (main_repo, config) = load_release_config(repo);
     let target = resolve_target(&config, target_name)?;
     Ok((main_repo, target))
 }
@@ -3196,11 +3200,7 @@ fn resolve_release_line(
     target_name: Option<&str>,
     branch: Option<&str>,
 ) -> OpsResult<(PathBuf, ReleaseTarget, ReleaseLine)> {
-    let main_repo = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let checkout = crate::repo::discover_repo_root(repo)
-        .map_err(|error| OpsError::Message(error.to_string()))?;
-    let config = load_config_or_default(checkout.as_deref());
-    let target = resolve_target(&config, target_name)?;
+    let (main_repo, target) = resolve_repo_and_target(repo, target_name)?;
     let line = ReleaseLine::resolve(&main_repo, branch)?;
     Ok((main_repo, target, line))
 }
@@ -5326,6 +5326,27 @@ mod tests {
             release_worktree_name(&named, "1.2.3-beta.1", &line),
             "release-rust-cli-v1-2-3-beta-1"
         );
+    }
+
+    #[test]
+    fn maintenance_release_worktree_names_keep_distinct_branches() {
+        let target = default_release_target();
+        for (branch, expected) in [
+            (
+                "release/v0.5",
+                "release-default-v0-5-3-on-release-v0-5-6ec2b261",
+            ),
+            (
+                "release-v0.5",
+                "release-default-v0-5-3-on-release-v0-5-e55df1a4",
+            ),
+        ] {
+            let line = ReleaseLine {
+                branch: branch.into(),
+                is_default: false,
+            };
+            assert_eq!(release_worktree_name(&target, "0.5.3", &line), expected);
+        }
     }
 
     // ======================================================================

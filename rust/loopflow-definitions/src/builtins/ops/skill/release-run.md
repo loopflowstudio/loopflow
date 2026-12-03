@@ -45,7 +45,7 @@ That command:
   to release; version ordering keeps `Latest` from moving backward after a
   maintenance patch; when those issues can't be read, `stable` stays put
 
-The invoking checkout's `.lf/config.yaml` defines the release commands and
+The main checkout's `.lf/config.yaml` defines the release commands and
 candidate workflow under `release.targets`. The hooks run in worktrees for
 the selected branch. The publisher runs its host `check` in the main checkout
 and `prepare` and `publish` in worktrees at the release commit. All of those
@@ -96,6 +96,8 @@ intermediates follows this rule.
 ## Guardrails
 
 - The version comes from the request or Wave config. Don't pick it.
+- Merge fix PRs targeting a maintenance branch on GitHub. `lf land` retargets
+  open PRs to the default branch before landing.
 - Release notes name real shipped changes, not vague summaries.
 - When data is missing (tags, gh auth, workflows), say exactly which command
   failed and what to run.

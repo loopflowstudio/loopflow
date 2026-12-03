@@ -333,6 +333,10 @@ attributed field history from the trackers. For the narrower rule, test each
 arrival order, a matching lost reply while a newer edit is queued, and a
 tracker write between the read and send. Live cutover stays at ship review.
 
+Verification passed for local launches, hub reconnect and replay, hub-owned
+rentals and the four documented-command checks. The shallow checkout used
+the merged migration order from Pass 6. Full suites stay with CI.
+
 ## Deferred findings
 
 - **Wave adoption serves a case this pair lacks** (review note A): all five

@@ -75,7 +75,7 @@ refusals for all eight retired operations. Migration validation, the schema
 page, architecture coverage, portable architecture HTML, and matching README
 and docs introductions passed. Hosted CI owns the full matrix.
 
-Concept review at `9b2e937d4a` (`scratch/concept-review.html`): targets 1–7 met for new Tasks; target 4 fails for Tasks that took up their Graph before this branch (finding 1); the three remaining served delivery ops have no sender (finding 2); small leftovers (finding 3).
+Pass 4 answered the review at `9b2e937d4a`: stale stored landing steps and the three unsent delivery operations.
 
 Pass 4 — `aa0694b259` upgrades the captured command and its saved position, removes the three unused delivery operations and landing heartbeat, and documents `--local` and `--strict` in landing help.
 
@@ -89,23 +89,36 @@ CI runs the full matrix.
 
 ## Review targets
 
-The next concept review passes when:
+Concept review at `1cdeda325d` (`scratch/concept-review.html`) found all eight met, including target 4 for Tasks already in flight: the migration's pattern matched 587 of 886 stored Graphs read-only, left the 2 skill-prose mentions alone, and moves the one Task standing at `land --wait-and-fix` to `land`. No open target remains; a later review checks that these still hold:
 
-1. `lf pr`, `lf pr publish`, `lf arm`, `lf land --wait-and-fix`, `lf publish --draft` all exit 2; `lf --help` lists `publish`, `submit`, `land`.
-2. Bare `lf land` in a Task checkout watches until merge and runs ci-fix on a red head; `lf land --no-wait` prints that nothing is watching and returns; ci-fix re-arms with `--no-wait` without starting a second watcher (`land_tests.rs`).
-3. A PR merged by hand completes with `lf task complete <ID>` on the first try (`work/pr_tests.rs`).
-4. Builtin `deliver`/`quick` Graphs say `cmd: land` and their landing step is still recognized by `command_merges` (auto-off stop still fires) — for new Tasks and, after the migration, for a Task whose stored Graph said `land --wait-and-fix` (migration fixture test).
-5. No code path returns `SkillOutcome::Waiting` for a landing nobody watches; `pending_landing_at` and `pending_pr_landings` are gone.
-6. `server_schema.json` differs from main only by removed operations (now eleven, including `pr.publish`/`pr.submit`/`pr.land`) and `REVISION`; no Swift `ServedWrite` case or DTO fixture names them.
-8. `Finalize::AutoMerge` doc names the `lf land` watcher; `heartbeat_pr_landing` is gone; `lf land --help` describes `--local` and `--strict`.
-7. No skill, doc or runbook outside shipped history names `lf pr …`, `lf arm`, `lf pr reconcile` or `--wait-and-fix`; verbs are described by who merges, not by `scratch/`.
+1. `lf pr`, `lf pr publish`, `lf arm`, `lf land --wait-and-fix`, `lf publish --draft`, `lf repo people` exit 2; `lf --help` lists `publish`, `submit`, `land`.
+2. Bare `lf land` watches and repairs; `lf land --no-wait` says nothing is watching; ci-fix re-arms with `--no-wait`.
+3. A hand-merged PR completes on the first `lf task complete <ID>`.
+4. `cmd: land` is a landing step for new Tasks and for stored Graphs after the migration.
+5. No `Waiting` outcome for an unwatched landing; `pending_landing_at`, `pending_pr_landings`, `heartbeat_pr_landing` gone.
+6. `server_schema.json` differs from main only by the eleven removed operations and `REVISION`.
+7. No skill, doc or runbook outside release notes names a retired spelling.
 
 ## Deferred findings
 
-- **What `submit` is after LOO-1229** (concept review finding 4, recommended File Task): once scratch isn't committed, `publish` and `submit` differ by sync and by recorded merge intent (`PrMergeMode::User`, the board's "merge head abc123 on GitHub"). Whether `publish` should also sync is a separate outcome after LOO-1229 lands. `ship-review` decides whether to file it.
-- **Self-settling Tasks** (speculative): a Task pending on a merge could settle when any read observes the merge. Graph landings already settle themselves; nobody waits on this.
+Small leftovers (review finding 1; minutes each, no further review needed — `compress` or `ship-review` can take them):
+
+- `engine::pr::LandInput` duplicates `ops::LandOptions` now that `pr.submit`/`pr.land` are off the wire; the CLI could build `LandOptions` and pass `no_wait` beside it.
+- `Prepared.pr` doc says "null when `local` kept everything on this Machine", but `lf submit` has no `--local`.
+- `lf submit` ends with "Ready to land — click merge…"; "Ready to merge" names what the person does now that land is the other verb.
+- The migration `remove_github_people.sql` also rewrites stored landing steps; unmerged, so its name can still say both.
+
+Separate outcomes (`ship-review` decides whether to file):
+
+- **Delivery skills after LOO-1229** (review finding 2, recommended: one Task after LOO-1229). Skills `pr-publish`/`pr-submit`/`pr-land` keep the `pr-` prefix the commands dropped; `landing_name` still counts a skill named `pr-land` as merging. After LOO-1229, `pr-land`/`pr-submit` lose their scratch paragraph, and `publish` vs `submit` differ only by sync and recorded merge intent. 592 stored Graphs name `pr-publish`, so a rename needs another stored-Graph rewrite. Passed over: renaming here (scratch text still true until LOO-1229; a second migration in a removal branch) and leaving the names.
+- **`lf land --local`** merges into the local default branch with no PR — the one other meaning of "land". No doc or builtin Graph uses it; two tests do. Keep if used, else file its removal; the review couldn't tell.
+
+Left alone:
+
+- **Self-settling Tasks** (speculative): Graph landings already settle themselves; nobody waits on the rest.
 - **Two Machines landing one PR / older lf sending removed ops**: not in the served setup; the "invalid kind" error suffices.
-- **Retired spellings' error text** (`lf pr view` → "skill or graph not found"): points at definitions, not `gh`. An agent recovers via `lf --help`; a table of retired names is the compatibility layer this Task avoids. Left alone.
+- **Install skew**: an older lf mid-upgrade reads the rewritten step as bare `land`, which there arms and returns, leaving auto-merge armed on the right head.
+- **Retired spellings' error text** (`lf pr view` → "skill or graph not found"): a table of retired names is the compatibility layer this Task avoids.
 
 ## Done when
 

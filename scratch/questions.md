@@ -18,3 +18,8 @@ Reversible, taken without asking:
   `prune`. Other command abbreviations keep the same lookup.
 - Match the serialized command step in the migration. The two captured skill
   texts that mention the old flag stay as captured.
+
+Open, from the review at `1cdeda325d` (not decided here):
+
+- Delivery skill names: `pr-publish`/`pr-submit`/`pr-land` keep the retired prefix. Recommended: decide names and whether `pr-land`/`pr-submit` survive in one Task after LOO-1229. Alternatives: rename now (another stored-Graph rewrite for `pr-publish`), or leave them.
+- `lf land --local`: keep if used; otherwise file its removal.

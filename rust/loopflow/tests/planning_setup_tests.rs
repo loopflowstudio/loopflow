@@ -96,6 +96,31 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
 }
 
 #[test]
+fn shared_tracker_setting_confirms_what_was_saved() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let output = invoke_lf(
+        repo.path(),
+        home.path(),
+        &[
+            "config",
+            "set",
+            "--shared",
+            "repo.tracker.linear.team",
+            "fixture-team",
+        ],
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(
+        stdout
+            .trim_end()
+            .ends_with(".lf/config.yaml: repo.tracker.linear.team saved"),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn unavailable_linear_saves_locally() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

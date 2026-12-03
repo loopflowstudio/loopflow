@@ -513,13 +513,16 @@ pub(super) fn create_records(
     for (&(table, id), values) in records {
         let is_new = created.contains(&(table, id));
         write_record(conn, table, id, values, origin, is_new)?;
-        if is_new && table == "tasks" && matches!(origin, WriteOrigin::Spoke(_)) {
+        if let (true, "tasks", WriteOrigin::Spoke(tracker)) = (is_new, table, origin) {
             conn.prepare_cached(
                 "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
                  SELECT id,project_id,COALESCE(issue_title,issue_identifier),COALESCE(issue_description,''),planning_due_date,repository_id,parent_task_id
                  FROM tasks WHERE id=?1 AND external_issue_id IS NULL",
             )?
             .execute([id])?;
+            if let Some(tracker) = tracker {
+                super::tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;
+            }
         }
     }
     Ok(())

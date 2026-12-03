@@ -1082,18 +1082,20 @@ pub(crate) fn attach_in(
     Ok(())
 }
 
-/// Tasks made on this Machine in `repo` with no live `create`. A Wave's
+/// Tasks made on this Machine with no live `create`. A Wave's
 /// Project is never queued: the command that makes the Wave creates it.
-fn uncreated(conn: &Connection, repo: &str) -> StoreResult<Vec<TaskId>> {
+fn uncreated(conn: &Connection, column: &str, value: &str) -> StoreResult<Vec<TaskId>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
-         WHERE r.repo=?1 AND t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
-         AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=?1 AND h.carrier='hub')
+         WHERE {column}=?1 AND t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
+         AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')
          AND EXISTS(SELECT 1 FROM task_creation_intents c WHERE c.task_id=t.id)
          AND NOT ({STRANDED_TASK})
          AND NOT EXISTS(SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.kind='create' AND e.phase!='retired')",
     ))?;
-    let rows = query.query_map([repo], |row| Ok(TaskId::from_raw(row.get::<_, String>(0)?)))?;
+    let rows = query.query_map([value], |row| {
+        Ok(TaskId::from_raw(row.get::<_, String>(0)?))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -1139,6 +1141,81 @@ pub(crate) fn queue_pr_link(
     Ok(())
 }
 
+/// Add a spoke's new Task to the hub's queue in the upload transaction.
+pub(super) fn enqueue_spoke_creation(
+    conn: &Connection,
+    id: &str,
+    tracker: TrackerKind,
+) -> StoreResult<()> {
+    for task in uncreated(conn, "t.id", id)? {
+        enqueue_creation_in(conn, &task, tracker)?;
+    }
+    Ok(())
+}
+
+fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -> StoreResult<()> {
+    let owner = &ActionOwner::Task(task.clone());
+    let baseline = serde_json::to_value(creation_baseline(conn, task)?)?;
+    insert(
+        conn,
+        owner,
+        ActionKind::Create,
+        None,
+        &baseline,
+        None,
+        tracker,
+    )?;
+    // A creation opens the item; a Task already started or done
+    // before the tracker was connected says so next.
+    let moved = super::planning_write::read(conn, "tasks", task.as_str())?
+        .into_iter()
+        .find(|value| match value {
+            WorkValue::Disposition(disposition) => {
+                disposition.planning_completed != 0
+                    || disposition
+                        .planning_state
+                        .as_deref()
+                        .is_some_and(|state| state != "unstarted")
+            }
+            _ => false,
+        });
+    if let Some(disposition) = moved {
+        insert(
+            conn,
+            owner,
+            ActionKind::State,
+            None,
+            &serde_json::to_value(disposition)?,
+            None,
+            tracker,
+        )?;
+    }
+    let mut comments = conn
+        .prepare_cached("SELECT id FROM task_comments WHERE task_id=?1 ORDER BY created_at,id")?;
+    let ids = comments
+        .query_map([task.as_str()], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for comment in ids {
+        let values = super::planning_write::read(conn, "task_comments", &comment)?;
+        let Some(content) = values
+            .into_iter()
+            .find(|value| matches!(value, WorkValue::CommentContent(_)))
+        else {
+            continue;
+        };
+        insert(
+            conn,
+            owner,
+            ActionKind::Comment,
+            Some(&comment),
+            &serde_json::to_value(content)?,
+            None,
+            tracker,
+        )?;
+    }
+    Ok(())
+}
+
 impl SqliteStore {
     /// Give every unbound local Task in `repo` a `create` for `tracker`,
     /// including those made before the tracker was connected, then queue
@@ -1151,72 +1228,13 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         // Every pass asks; almost every pass finds nothing, so it reads first
         // and takes the shared write lock only when there is something to queue.
-        if uncreated(&conn, repo)?.is_empty() {
+        if uncreated(&conn, "r.repo", repo)?.is_empty() {
             return Ok(0);
         }
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let tasks = uncreated(&tx, repo)?;
+        let tasks = uncreated(&tx, "r.repo", repo)?;
         for task in &tasks {
-            let owner = &ActionOwner::Task(task.clone());
-            let baseline = serde_json::to_value(creation_baseline(&tx, task)?)?;
-            insert(
-                &tx,
-                owner,
-                ActionKind::Create,
-                None,
-                &baseline,
-                None,
-                tracker,
-            )?;
-            // A creation opens the item; a Task already started or done
-            // before the tracker was connected says so next.
-            let moved = super::planning_write::read(&tx, "tasks", task.as_str())?
-                .into_iter()
-                .find(|value| match value {
-                    WorkValue::Disposition(disposition) => {
-                        disposition.planning_completed != 0
-                            || disposition
-                                .planning_state
-                                .as_deref()
-                                .is_some_and(|state| state != "unstarted")
-                    }
-                    _ => false,
-                });
-            if let Some(disposition) = moved {
-                insert(
-                    &tx,
-                    owner,
-                    ActionKind::State,
-                    None,
-                    &serde_json::to_value(disposition)?,
-                    None,
-                    tracker,
-                )?;
-            }
-            let mut comments = tx.prepare_cached(
-                "SELECT id FROM task_comments WHERE task_id=?1 ORDER BY created_at,id",
-            )?;
-            let ids = comments
-                .query_map([task.as_str()], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            for comment in ids {
-                let values = super::planning_write::read(&tx, "task_comments", &comment)?;
-                let Some(content) = values
-                    .into_iter()
-                    .find(|value| matches!(value, WorkValue::CommentContent(_)))
-                else {
-                    continue;
-                };
-                insert(
-                    &tx,
-                    owner,
-                    ActionKind::Comment,
-                    Some(&comment),
-                    &serde_json::to_value(content)?,
-                    None,
-                    tracker,
-                )?;
-            }
+            enqueue_creation_in(&tx, task, tracker)?;
         }
         tx.commit()?;
         Ok(tasks.len())

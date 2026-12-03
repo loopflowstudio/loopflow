@@ -64,6 +64,14 @@ pub struct HubTrackerReading {
     pub error: Option<String>,
 }
 
+/// Delivery across the repositories that share a hub.
+#[derive(Debug)]
+pub struct HubDelivery {
+    pub failing_since: Option<i64>,
+    pub unsent: usize,
+    pub repositories_with_unsent: usize,
+}
+
 /// Records refused during an exchange, with the first refusal's reason.
 #[derive(
     Debug,
@@ -357,6 +365,68 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute("DELETE FROM plan_carriers WHERE carrier='hub'", [])?;
         Ok(())
+    }
+
+    pub fn hub_delivery(&self, hub: &MachineId) -> StoreResult<HubDelivery> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut delivery = conn.prepare_cached(
+            "WITH delivery AS MATERIALIZED (
+                    SELECT c.failing_since,
+                        CASE WHEN c.bootstrapped THEN (
+                            SELECT COUNT(*) FROM (
+                                SELECT DISTINCT owner_table,owner_id FROM plan_unsent
+                                WHERE repo=c.repo
+                            )
+                        ) ELSE (
+                            SELECT COUNT(*) FROM plan_changes WHERE repo=c.repo
+                        ) END AS unsent
+                    FROM plan_carriers c WHERE c.carrier='hub' AND c.peer=?1
+                 )
+                 SELECT MIN(failing_since),COALESCE(SUM(unsent),0),
+                        COUNT(CASE WHEN unsent>0 THEN 1 END) FROM delivery",
+        )?;
+        Ok(delivery.query_row([hub.as_str()], |row| {
+            Ok(HubDelivery {
+                failing_since: row.get(0)?,
+                unsent: row.get::<_, i64>(1)? as usize,
+                repositories_with_unsent: row.get::<_, i64>(2)? as usize,
+            })
+        })?)
+    }
+
+    /// Open tracker actions reported by this hub, grouped by tracker.
+    pub fn saved_hub_queues(&self, hub: &MachineId) -> StoreResult<Vec<(TrackerKind, usize)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT tracker_reading FROM plan_carriers
+             WHERE carrier='hub' AND peer=?1 AND tracker_reading IS NOT NULL",
+        )?;
+        let readings = query
+            .query_map([hub.as_str()], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(query);
+        drop(conn);
+        let mut counts = BTreeMap::new();
+        for json in readings {
+            let reading: TrackerReading = serde_json::from_str(&json)?;
+            if let Some(tracker) = reading.tracker {
+                let count = reading
+                    .actions
+                    .iter()
+                    .filter(|action| {
+                        matches!(
+                            action.phase,
+                            super::tracker_actions::ActionPhase::Queued
+                                | super::tracker_actions::ActionPhase::Sent
+                        )
+                    })
+                    .count();
+                if count > 0 {
+                    counts.entry(tracker.as_str()).or_insert((tracker, 0)).1 += count;
+                }
+            }
+        }
+        Ok(counts.into_values().collect())
     }
 
     /// What the hub has yet to take, naming at most `limit` records.
@@ -1350,7 +1420,6 @@ mod tests {
             };
             publish(1, PublishedPrPhase::Merged);
             assert_eq!(title(&hub, &task), "Offline task");
-            assert_eq!(hub.enqueue_tracker_creations(REPO, tracker).unwrap(), 1);
             let actions = || {
                 hub.tracker_actions_for(&ActionOwner::Task(task.clone()))
                     .unwrap()
@@ -1362,6 +1431,7 @@ mod tests {
                     .collect::<Vec<_>>(),
                 [ActionKind::Create]
             );
+            assert_eq!(hub.enqueue_tracker_creations(REPO, tracker).unwrap(), 0);
 
             publish(2, PublishedPrPhase::Open);
             publish(2, PublishedPrPhase::Merged);

@@ -1,4 +1,4 @@
-use std::io::{IsTerminal, Read};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -98,7 +98,7 @@ pub struct ListArgs {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub(crate) struct MemoryReading {
-    /// The selected Work, or null before this checkout is registered.
+    /// The selected Work, or null when listing across the repository.
     /// Its own notes come first, followed by notes from its ancestors.
     selected: Option<WorkRef>,
     /// Notes whose owning Work has not reached this Machine stay out until it does.
@@ -140,15 +140,26 @@ async fn list(
         .target
         .resolve(&store, directory, repo, repository)
         .await?;
-    let (selected, entries) = store
-        .sqlite
-        .list_memory(repo, &owner, args.local, args.retired)?;
+    let (selected, entries) =
+        if args.target == Target::Ambient && !args.local && matches!(owner, WorkRef::Repository(_))
+        {
+            (
+                None,
+                store.sqlite.repository_memory(repo, None, args.retired)?,
+            )
+        } else {
+            let (selected, entries) =
+                store
+                    .sqlite
+                    .list_memory(repo, &owner, args.local, args.retired)?;
+            (Some(selected), entries)
+        };
     let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
         Ok(hub) => (Some(hub), None),
         Err(error) => (None, Some(format!("{error:#}"))),
     };
     Ok(MemoryReading {
-        selected: Some(selected),
+        selected,
         entries,
         hub,
         plan_error,
@@ -299,7 +310,7 @@ pub enum MemoryCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Read notes from this Work and its ancestors.
+    /// List notes across the repository or on selected Work and its ancestors.
     List {
         #[command(flatten)]
         target: TargetArgs,
@@ -461,7 +472,12 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             let repo = loopflow_execution::repository::discover(directory)?.to_string();
             let store = loopflow_execution::store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
-            return print_entry(&store.sqlite.show_memory(&repo, id)?, *json);
+            let entry = store.sqlite.show_memory(&repo, id)?;
+            let mut output = io::stdout().lock();
+            return match write_entry(&mut output, &entry, *json).and_then(|()| output.flush()) {
+                Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+                result => Ok(result?),
+            };
         }
     };
     let saved = write(directory, change)?;
@@ -497,28 +513,30 @@ fn print_list(entries: &[MemoryEntry], selected: Option<&WorkRef>) {
     }
 }
 
-fn print_entry(entry: &MemoryEntry, json: bool) -> Result<()> {
+fn write_entry(output: &mut impl Write, entry: &MemoryEntry, json: bool) -> io::Result<()> {
     if json {
-        println!("{}", serde_json::to_string_pretty(entry)?);
-        return Ok(());
+        serde_json::to_writer_pretty(&mut *output, entry)?;
+        return writeln!(output);
     }
-    println!("{}", entry.id);
-    println!("Owner: {}", entry.owner_name);
-    println!("Source: {}", entry.source);
-    println!(
+    writeln!(output, "{}", entry.id)?;
+    writeln!(output, "Owner: {}", entry.owner_name)?;
+    writeln!(output, "Source: {}", entry.source)?;
+    writeln!(
+        output,
         "Created: {}",
         loopflow_execution::output::format_time(entry.created_at)
-    );
-    println!(
+    )?;
+    writeln!(
+        output,
         "Updated: {}",
         loopflow_execution::output::format_time(entry.updated_at)
-    );
+    )?;
     if let Some(retired) = entry.retired_at {
-        println!(
+        writeln!(
+            output,
             "Retired: {}",
             loopflow_execution::output::format_time(retired)
-        );
+        )?;
     }
-    println!("\n{}", entry.body);
-    Ok(())
+    writeln!(output, "\n{}", entry.body)
 }

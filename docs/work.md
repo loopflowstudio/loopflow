@@ -452,17 +452,19 @@ whose clone is bound to the same repository ID on both Machines. The hub's
 checkout selects Linear or Asana and the hub sends edits and reads tracker
 changes. The hub sends those changes back with the rest of the plan.
 `lf repo tracker` shows the hub's tracker queue alongside this Machine's
-unsent plan edits. The local Machine server saves that queue after exchanging
-plans. The CLI and Desktop show when it was read, even while the hub is
-stopped. If the hub needs a tracker sign-in or its checkout
+unsent plan edits. The Machine server saves the hub's tracker queue before
+removing newly delivered Tasks from the unsent list. The CLI and Desktop
+show the age of the saved queue during an outage, after a failed refresh, or
+once it is a minute old. If the hub needs a tracker sign-in or its checkout
 disagrees with yours about which tracker to use, the hub line tells you what to
 run there. `lf repo tracker answer <id> --keep-theirs` answers a lost line
 from an edit made on the hub and needs the hub to be reachable. The hub is
 reached over SSH as you, and a teammate who can SSH to the same Machine can
 name it as their hub too.
-`lf machine hub` shows the current hub, and `lf machine list` marks it.
+`lf machine hub` shows the current hub, any outage, and the unsent record count
+across repositories. `lf machine list` marks the hub.
 `lf machine hub --clear` makes this Machine its own hub again and keeps its
-local plan.
+local plan. It reports tracker edits last seen queued on the previous hub.
 
 **Local work continues while the hub is offline.** Local plan reads, saves,
 hooks, and agent launches use this Machine's SQLite store. They can use the
@@ -809,9 +811,13 @@ Editing and promotion require active entries.
 `lf memory` picks its target in order: `--task <ID>`, `--wave <name>`,
 `--repository`, the current checkout or Session owner, then the repository.
 
+With no scope selected, `lf memory list` shows active notes across the
+repository, including notes on Waves. `--local` in that context shows only
+repository notes.
+
 Memory inherits up the chain:
 **Task → parent Tasks → Project → Wave → parent Waves → repository**.
-`lf memory list` shows both local and inherited active entries, one line each,
+For selected Work, `lf memory list` shows local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
 after compaction, agents receive active memory along the same chain. When the

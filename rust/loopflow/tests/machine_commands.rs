@@ -1785,7 +1785,7 @@ fn hub_ssh(fixture: &Machines, flags: &Path) {
         &fixture.root.path().join("bin/ssh"),
         &format!(
             r#"#!/usr/bin/python3
-import json, os, subprocess, sys, threading
+import json, os, subprocess, sys, threading, time
 flags, remote = {flags:?}, {remote:?}
 destination = sys.argv[sys.argv.index("--") + 1]
 if destination.startswith("lf-rental-"):
@@ -1814,6 +1814,7 @@ child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
 drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer"}}
 dropping = {{}}
 def up():
+    hold_tracker = False
     while True:
         line = sys.stdin.buffer.readline()
         if not line:
@@ -1821,6 +1822,18 @@ def up():
         message = json.loads(line)
         operation = message.get("operation", {{}})
         kind = operation.get("kind")
+        hold = os.path.join(flags, "hold-tracker")
+        if kind == "plan.apply" and os.path.exists(hold):
+            with open(hold) as f:
+                title = f.read()
+            hold_tracker = any(field == {{"field": "task_title", "value": title}}
+                               for record in operation["records"] for field in record["fields"])
+        if kind == "plan.tracker" and hold_tracker:
+            open(hold + ".waiting", "a").close()
+            deadline = time.monotonic() + 4
+            while os.path.exists(hold) and time.monotonic() < deadline:
+                time.sleep(.02)
+            hold_tracker = False
         if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
         if kind in drops:
@@ -1930,6 +1943,10 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
         .as_str()
         .unwrap()
         .starts_with("Hub mini needs a sign-in for Linear"));
+    assert!(!connected["hub"]["line"]
+        .as_str()
+        .unwrap()
+        .contains("Tracker queue read"));
     assert!(connected["hub"]["error"]
         .as_str()
         .unwrap()
@@ -2077,6 +2094,41 @@ fn tracker_status_reads_locally_while_answers_and_task_sync_use_the_hub() {
         "LOO-42"
     );
     assert_eq!(read()["actions"], serde_json::json!([]));
+
+    let hold = flags.join("hold-tracker");
+    fs::write(&hold, "Leave on mini").unwrap();
+    let queued: Value =
+        serde_json::from_str(&laptop(&["task", "create", "Leave on mini", "--json"])).unwrap();
+    let queued_id = queued["task"]["id"].as_str().unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !flags.join("hold-tracker.waiting").exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "mini did not receive the Task"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let delivery = plan.local.plan_unsent(
+        plan.local_path.to_str().unwrap(),
+        connected["hub"]["machine_id"].as_str().unwrap(),
+        1,
+    );
+    fs::remove_file(hold).unwrap();
+    assert_eq!(
+        delivery.unwrap().first,
+        vec![("tasks".into(), queued_id.into())]
+    );
+    laptop(&["task", "sync"]);
+    let reading = read();
+    assert_eq!(reading["actions"][0]["owner_id"], queued_id, "{reading}");
+    assert_eq!(reading["actions"][0]["phase"], "queued", "{reading}");
+    fs::write(flags.join("down"), "").unwrap();
+    let cleared = laptop(&["machine", "hub", "--clear"]);
+    assert!(
+        cleared.contains("1 tracker edit stays queued on mini for Linear as of the last read."),
+        "{cleared}"
+    );
+    assert!(cleared.ends_with("Hub this Machine.\n"), "{cleared}");
 }
 
 #[test]
@@ -3185,6 +3237,20 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     .unwrap();
     let memory = memory["id"].as_str().unwrap();
     assert!(title(&plan.remote).is_none());
+    let unscoped = ok(&["memory", "list"]);
+    assert!(unscoped.contains("billing  Round line items"), "{unscoped}");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let closed_pipe = fixture
+        .command(&["memory", "show", memory])
+        .current_dir(&plan.local_path)
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert_success(&closed_pipe);
+    assert!(closed_pipe.stderr.is_empty(), "{closed_pipe:?}");
     assert_eq!(ok(&["repo", "tracker"]).trim(), "Hub this Machine.");
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 
@@ -3299,6 +3365,15 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let offline_task = offline_task["task"]["id"].as_str().unwrap();
     let offline = hub_line(&ok(&["repo", "tracker"]));
     assert!(offline.contains(", 3 unsent.\n"), "{offline}");
+    let delivery = ok(&["machine", "hub"]);
+    assert!(
+        delivery.starts_with("Hub mini, failing since "),
+        "{delivery}"
+    );
+    assert!(
+        delivery.ends_with(", 3 unsent in 1 repository.\n"),
+        "{delivery}"
+    );
     assert_eq!(
         offline.matches("Operation timed out").count(),
         1,

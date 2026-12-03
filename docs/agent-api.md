@@ -132,7 +132,7 @@ lf wave status <wave> --json                          # its Project, Tasks and e
 lf wave show --json                                   # every Wave's plan joined to runtime state
 lf task list --json                                   # open Tasks (same records Desktop renders)
 lf task status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
-lf memory list --json                                 # active local and inherited memory entries
+lf memory list --json                                 # active memory entries
 lf memory search "retry" --json                       # search memory across the repository
 lf session list --json --select id,title,state        # select specific fields only
 lf session history --task INF-123 --json              # chronological turns and outcomes
@@ -193,7 +193,7 @@ in its agent guide.
 
   ```bash
   lf memory add --wave billing "Round line items before summing taxes."
-  lf memory list --json                     # local and inherited active entries for this scope
+  lf memory list --json                     # active notes across the repository or for selected Work
   lf memory show mem_4d8b --json            # full entry by ID or unique prefix
   lf memory promote mem_9a1c --json         # move up the chain, keeping ID and source
   lf memory retire mem_9a1c --json          # stop future inclusion in reads and launches
@@ -203,6 +203,7 @@ in its agent guide.
   then the repository (`--task`, `--wave`, or `--repository` override it).
   `lf memory list --json` identifies `selected` and each entry's `owner` with
   a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`).
+  `selected` is null for a repository-wide list.
   `lf memory show --json` uses the same shape for `owner`, as does `work` in
   `lf session list --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories

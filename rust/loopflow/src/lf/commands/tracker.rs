@@ -343,28 +343,34 @@ fn saved_tracker_reading(
 ) -> Result<TrackerReading> {
     let expected = configured_tracker(Path::new(repo))?;
     let saved = store.hub_tracker_reading(repo, &carrier.machine_id)?;
-    if let Some(error) = saved.as_ref().and_then(|saved| saved.error.as_deref()) {
+    let refresh_error = saved.as_ref().and_then(|saved| saved.error.as_deref());
+    if let Some(error) = refresh_error {
         add_hub_detail(
             carrier,
             format!("Could not read the hub's tracker queue. {error}"),
         );
     }
+    let failing = refresh_error.is_some() || carrier.failing_since.is_some();
     let (reading, at) = saved.and_then(|saved| saved.saved).unzip();
     let reading = reading.unwrap_or_else(empty_tracker_reading);
     if expected.is_some() || reading.tracker.is_some() {
-        carrier.line.push(' ');
-        carrier.line.push_str(&at.map_or_else(
-            || "Waiting for the hub's tracker queue.".into(),
-            |at| {
-                let now = loopflow_execution::observe::now().unix_timestamp();
-                let minutes = now.saturating_sub(at).max(0) / 60;
-                if minutes == 0 {
-                    "Tracker queue read less than a minute ago.".into()
-                } else {
-                    format!("Tracker queue read {minutes} min ago.")
-                }
-            },
-        ));
+        if let Some(at) = at {
+            let now = loopflow_execution::observe::now().unix_timestamp();
+            let minutes = now.saturating_sub(at).max(0) / 60;
+            if minutes > 0 {
+                carrier
+                    .line
+                    .push_str(&format!(" Tracker queue read {minutes} min ago."));
+            } else if failing {
+                carrier
+                    .line
+                    .push_str(" Tracker queue read less than a minute ago.");
+            }
+        } else {
+            carrier
+                .line
+                .push_str(" Waiting for the hub's tracker queue.");
+        }
     }
     if let Some(expected) = expected.filter(|kind| at.is_some() && Some(*kind) != reading.tracker) {
         let configured = reading
@@ -466,16 +472,7 @@ fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
 }
 
 fn hub_line(hub: &HubCarrier, missing_sign_in: Option<TrackerKind>) -> String {
-    let mut line = format!("Hub {}", hub.machine);
-    if let Some(tracker) = missing_sign_in {
-        line.push_str(&format!(" needs a sign-in for {}", tracker.display_name()));
-    }
-    if let Some(since) = hub.failing_since {
-        line.push_str(&format!(
-            ", failing since {}",
-            loopflow_execution::output::format_time(since)
-        ));
-    }
+    let mut line = hub_heading(&hub.machine, missing_sign_in, hub.failing_since);
     if hub.unsent > 0 {
         line.push_str(&format!(", {} unsent", hub.unsent));
     }
@@ -483,6 +480,24 @@ fn hub_line(hub: &HubCarrier, missing_sign_in: Option<TrackerKind>) -> String {
         line.push_str(&format!(", {} not taken", not_taken.count));
     }
     line.push('.');
+    line
+}
+
+pub(super) fn hub_heading(
+    machine: &str,
+    missing_sign_in: Option<TrackerKind>,
+    failing_since: Option<i64>,
+) -> String {
+    let mut line = format!("Hub {machine}");
+    if let Some(tracker) = missing_sign_in {
+        line.push_str(&format!(" needs a sign-in for {}", tracker.display_name()));
+    }
+    if let Some(since) = failing_since {
+        line.push_str(&format!(
+            ", failing since {}",
+            loopflow_execution::output::format_time(since)
+        ));
+    }
     line
 }
 

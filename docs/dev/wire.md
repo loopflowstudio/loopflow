@@ -41,10 +41,12 @@ ordinary cursor exchange and watches again. Each connection and reconnect
 also exchanges from its saved repository cursors. A slow poll covers missed
 notifications.
 
-After an exchange the spoke's Machine server requests `plan.tracker` on the
-same connection, with the repository ID. The hub answers with its tracker
-kind (or null), open and lost actions, and whether it needs a sign-in. The
-spoke saves this reading for local status commands and Desktop.
+The spoke's Machine server requests `plan.tracker` on the same connection
+with the repository ID. The hub answers with its tracker kind (or null),
+open and lost actions, and whether it needs a sign-in. After an upload, the
+spoke saves this reading before clearing the acknowledged fields from its
+unsent list. An exchange without an upload refreshes the reading after the
+pull. Local status commands and Desktop read the saved copy.
 
 The hub opens the SSH connection to a rental. On that connection,
 `plan.replica` reads the rental's cursor, delivers a `plan.changes` page,

@@ -679,13 +679,20 @@ fn exchange(
     let result = (|| {
         // Leave local edits coalescible while the hub is unreachable.
         client.connect()?;
-        match exchange_pages(store, repo, &repository, &held, client) {
+        match exchange_pages(store, repo, &repository, &held, hub, client) {
             Err(error) if missing_checkout(&error, &repository) => {
                 let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
                     anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
                 })?;
                 client.prepare_checkout(&repository, origin)?;
-                exchange_pages(store, repo, &repository, &carrier(store, repo)?, client)
+                exchange_pages(
+                    store,
+                    repo,
+                    &repository,
+                    &carrier(store, repo)?,
+                    hub,
+                    client,
+                )
             }
             result => result,
         }
@@ -694,14 +701,6 @@ fn exchange(
         Ok(skipped) => {
             let refused = NotTaken::of(&skipped);
             store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;
-            let reading = client.tracker(&repository);
-            let saved = match &reading {
-                Ok(reading) => store.record_tracker_reading(repo, hub, Ok(reading)),
-                Err(error) => store.record_tracker_reading(repo, hub, Err(&format!("{error:#}"))),
-            };
-            if let Err(error) = saved {
-                tracing::debug!(%repo, %error, "could not save hub tracker reading");
-            }
             refused.map_or(Ok(()), |not_taken| Err(not_taken.into()))
         }
         Err(error) => {
@@ -716,13 +715,14 @@ fn exchange_pages(
     repo: &str,
     repository: &RepositoryId,
     held: &PlanCarrier,
+    hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<Vec<NotTakenRecord>> {
     if !held.bootstrapped {
         // Establish the hub’s copy before offering any local records.
         pull(store, client, repo, repository, held.seen_seq)?;
     }
-    let mut skipped = send(store, client, repo, repository, &held.peer)?;
+    let (mut skipped, sent) = send(store, client, repo, repository, hub)?;
     skipped.extend(pull(
         store,
         client,
@@ -730,6 +730,9 @@ fn exchange_pages(
         repository,
         carrier(store, repo)?.seen_seq,
     )?);
+    if !sent {
+        refresh_tracker(store, client, repo, repository, hub);
+    }
     Ok(skipped)
 }
 
@@ -793,23 +796,49 @@ fn send(
     client: &mut impl PlanCarrierClient,
     repo: &str,
     repository: &RepositoryId,
-    hub: &str,
-) -> Result<Vec<NotTakenRecord>> {
+    hub: &MachineId,
+) -> Result<(Vec<NotTakenRecord>, bool)> {
     let mut cursor = None;
     let mut skipped = Vec::new();
+    let mut sent = false;
     while let Some((request, next)) =
-        store.stage_plan_upload(repo, repository, hub, cursor.as_ref(), BUDGET)?
+        store.stage_plan_upload(repo, repository, hub.as_str(), cursor.as_ref(), BUDGET)?
     {
         let sequence = request.sender_seq;
         let applied = client.apply(request)?;
-        store.acknowledge_plan_upload(repo, repository, hub, sequence, &applied.not_taken)?;
+        // Show a new Task in the tracker queue before removing it from "unsent".
+        refresh_tracker(store, client, repo, repository, hub);
+        store.acknowledge_plan_upload(
+            repo,
+            repository,
+            hub.as_str(),
+            sequence,
+            &applied.not_taken,
+        )?;
+        sent = true;
         skipped.extend(applied.not_taken);
         cursor = next;
         if cursor.is_none() {
             break;
         }
     }
-    Ok(skipped)
+    Ok((skipped, sent))
+}
+
+fn refresh_tracker(
+    store: &SqliteStore,
+    client: &mut impl PlanCarrierClient,
+    repo: &str,
+    repository: &RepositoryId,
+    hub: &MachineId,
+) {
+    let saved = match client.tracker(repository) {
+        Ok(reading) => store.record_tracker_reading(repo, hub, Ok(&reading)),
+        Err(error) => store.record_tracker_reading(repo, hub, Err(&format!("{error:#}"))),
+    };
+    if let Err(error) = saved {
+        tracing::debug!(%repo, %error, "could not save hub tracker reading");
+    }
 }
 
 /// `plan.apply`: take in another Machine's records here.

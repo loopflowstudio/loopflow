@@ -310,11 +310,53 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 plan_hub::set_hub(&store.sqlite, Some(&selected.id))?;
                 plan_hub::wake();
             } else if *clear {
+                let previous = plan_hub::hub(&store.sqlite).and_then(|hub| {
+                    let queues = store.sqlite.saved_hub_queues(&hub.id)?;
+                    Ok((hub, queues))
+                });
                 plan_hub::set_hub(&store.sqlite, None)?;
                 plan_hub::wake();
+                match previous {
+                    Ok((hub, queues)) => {
+                        let name = plan_hub::name(&hub);
+                        for (tracker, count) in queues {
+                            let tracker = tracker.display_name();
+                            let edits = if count == 1 {
+                                "edit stays"
+                            } else {
+                                "edits stay"
+                            };
+                            println!(
+                                "{count} tracker {edits} queued on {name} for {tracker} as of the last read."
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("Could not read the previous hub's tracker queue. {error:#}")
+                    }
+                }
             }
             let hub = plan_hub::hub(&store.sqlite)?;
-            println!("Hub {}.", plan_hub::name(&hub));
+            let name = plan_hub::name(&hub);
+            if hub.is_local() || machine.is_some() {
+                println!("Hub {name}.");
+            } else {
+                let delivery = store.sqlite.hub_delivery(&hub.id)?;
+                let mut line = super::tracker::hub_heading(&name, None, delivery.failing_since);
+                if delivery.unsent > 0 {
+                    let count = delivery.repositories_with_unsent;
+                    let repositories = if count == 1 {
+                        "repository"
+                    } else {
+                        "repositories"
+                    };
+                    line.push_str(&format!(
+                        ", {} unsent in {count} {repositories}",
+                        delivery.unsent
+                    ));
+                }
+                println!("{line}.");
+            }
         }
         MachineCommand::List { label, json } => {
             let machines = selected(&store, label.as_deref()).await?;

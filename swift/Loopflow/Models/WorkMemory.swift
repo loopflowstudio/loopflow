@@ -66,7 +66,7 @@ public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public struct WorkMemoryReading: Decodable, Equatable, Sendable {
-    /// The selected Work, or nil before this checkout is registered.
+    /// The selected Work, or nil when listing across the repository.
     public let selected: WorkReference?
     public let entries: [WorkMemoryEntry]
     public let hub: HubCarrier?

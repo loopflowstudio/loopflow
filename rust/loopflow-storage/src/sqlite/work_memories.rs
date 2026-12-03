@@ -243,13 +243,23 @@ impl SqliteStore {
             };
             return Ok(self.read_memory(repo, selected, filter)?.1);
         }
+        self.repository_memory(repo, Some(text), retired)
+    }
+
+    /// Notes across all Work in a repository, optionally filtered by text.
+    pub fn repository_memory(
+        &self,
+        repo: &str,
+        text: Option<&str>,
+        retired: bool,
+    ) -> StoreResult<Vec<MemoryEntry>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let ancestry = WorkAncestry::new(&snapshot, repo);
         let mut names = OwnerNames::new(&snapshot);
         let mut query = snapshot.prepare_cached(&format!(
             "{ENTRY_COLUMNS} WHERE repo=?1 AND (?2 OR retired_at IS NULL)
-             AND instr(lower(body),lower(?3))>0"
+             AND (?3 IS NULL OR instr(lower(body),lower(?3))>0)"
         ))?;
         let mut rows = query.query(params![repo, retired, text])?;
         let mut entries = Vec::new();

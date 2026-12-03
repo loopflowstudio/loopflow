@@ -4651,7 +4651,7 @@
               "type": "null"
             }
           ],
-          "description": "The selected Work, or null before this checkout is registered.\nIts own notes come first, followed by notes from its ancestors."
+          "description": "The selected Work, or null when listing across the repository.\nIts own notes come first, followed by notes from its ancestors."
         }
       },
       "required": [

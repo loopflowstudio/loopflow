@@ -195,13 +195,15 @@ struct WorkMemoryView: View {
                 (text.isEmpty || entry.body.localizedCaseInsensitiveContains(text))
         }
         if entries.isEmpty {
-            Text(text.isEmpty ? "No notes on this Work or its ancestors." : "No matching notes.").emptyLine()
+            let empty = value.selected == nil ? "No notes in this repository." : "No notes on this Work or its ancestors."
+            Text(text.isEmpty ? empty : "No matching notes.").emptyLine()
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
-                        Text("\(value.isLocal(entry) ? "Local" : "Inherited") · \(entry.ownerName)")
+                        let relation = value.isLocal(entry) ? "Local" : "Inherited"
+                        Text(value.selected == nil ? entry.ownerName : "\(relation) · \(entry.ownerName)")
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         Spacer()

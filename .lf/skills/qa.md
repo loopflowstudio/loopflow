@@ -26,7 +26,7 @@ Keep the installed server and schema for the live run.
 For CLI and server changes, use the branch `lf` with a
 [private Machine and repository](../qa/served-launches.md).
 Before the first Start, add `.lf/graphs/qa-start.yaml` (`- cmd: help task`
-then `- break`), set `graph: qa-start` in `.lf/config.yaml`, and commit and
+then `- breakpoint`), set `graph: qa-start` in `.lf/config.yaml`, and commit and
 push to the disposable repository's origin. Don't name it `qa`: a bare step
 resolves to a Graph before a skill, so it would replace `build`'s `qa` step.
 Then `lf task create '<request>' --run --json` (stdin closed) or a served

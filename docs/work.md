@@ -77,11 +77,8 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-A running interactive step appears first, followed by the forecast for the
-next worker and the Task conversation.
-
-If the Graph has stopped or is waiting at an interactive step, run the Task
-to start the next step.
+If the Graph has stopped or reached a breakpoint, `lf task run` starts the
+next worker.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"

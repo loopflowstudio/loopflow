@@ -136,7 +136,6 @@ impl GraphContinuation {
             &checkpoint.graph.steps,
             decision,
             reason,
-            reason,
         )?;
         Ok(Self {
             cwd: parked.cwd,

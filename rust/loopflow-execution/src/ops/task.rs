@@ -959,10 +959,9 @@ fn select_task_run(
     let issue = &task.identifier;
     let requested = options.graph.as_deref();
     let from = options.from.as_deref();
-    let mut row = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)
+    let row = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)
         .map_err(task_error)?
         .filter(|row| requested.is_none_or(|name| row.graph.name == name));
-    let pending = row.as_mut().and_then(|row| row.released_wait.take());
     let selected = match (row, requested) {
         (Some(row), _) => SelectedGraph::Continue(Box::new(row)),
         (None, Some(name)) => SelectedGraph::TakeUp(load_graph(name, "", checkout)?),
@@ -1050,7 +1049,8 @@ fn select_task_run(
             )))
         }
         (None, None, None) => {
-            let place = pending.as_ref().and_then(|cursor| graph.place_of(cursor))
+            let pending = row.and_then(|row| row.released_wait.as_ref());
+            let place = pending.and_then(|cursor| graph.place_of(cursor))
                 .or_else(|| graph.landing_step(step, merges)).ok_or_else(|| task_error(format!(
                     "Task {issue} is at {step:?}, which graph {} no longer names; `lf task run {issue} --from <step>` chooses where to go on. Steps: {}",
                     graph.name, graph.describe_steps()
@@ -1076,7 +1076,7 @@ fn continue_from_breakpoint(
         .continue_from_breakpoint(
             &graph.steps,
             options.decision,
-            reason,
+            // Auto records its reason as a Task steer and takes the saved verdict.
             reason.filter(|_| !options.auto_on),
         )
         .map_err(task_error)?;

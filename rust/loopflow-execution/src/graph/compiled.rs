@@ -173,7 +173,7 @@ fn load_catalog_entry(
                 revision: hex::encode(Sha256::digest(bytes)),
                 items: composition_items(&resolved, &mut 0, &mut 0),
             };
-            let steps = flatten_resolved(&resolved);
+            let steps = flatten_resolved(resolved);
             Ok((
                 crate::graph::compiled::compile(&graph.name, &steps),
                 composition,
@@ -231,54 +231,40 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
         *next = next
             .checked_add(1)
             .expect("captured Graph fits u32 node IDs");
-        let node = match step {
-            ConcreteStep::Skill(skill) => GraphNode {
-                returns_to: return_target(steps, index).map(|target| result[target].key),
-                key,
-                id: skill.id.clone(),
-                label: skill.skill.name.clone(),
-                kind: GraphNodeKind::Skill,
-                sources: skill.sources.clone(),
-                paths: Vec::new(),
-            },
-            ConcreteStep::Breakpoint(stop) => GraphNode {
-                key,
-                id: Some(stop.name.clone()),
-                label: stop.name.clone(),
-                kind: GraphNodeKind::Breakpoint,
-                returns_to: return_target(steps, index).map(|target| result[target].key),
-                sources: stop.sources.clone(),
-                paths: Vec::new(),
-            },
-            ConcreteStep::Command(op) => GraphNode {
-                key,
-                id: None,
-                label: op.item.display_name(),
-                kind: GraphNodeKind::Op,
-                returns_to: None,
-                sources: op.sources.clone(),
-                paths: Vec::new(),
-            },
-            ConcreteStep::Xor(branch) => {
-                let paths = branch
-                    .paths
-                    .iter()
-                    .map(|(name, path)| CompiledGraphPath {
-                        name: name.clone(),
-                        description: path.description.clone(),
-                        steps: nodes(&path.steps, next),
-                    })
-                    .collect();
-                GraphNode {
-                    key,
-                    id: None,
-                    label: branch.router.name.clone(),
-                    kind: GraphNodeKind::Xor,
-                    returns_to: None,
-                    sources: branch.sources.clone(),
-                    paths,
-                }
-            }
+        let (kind, id, label) = match step {
+            ConcreteStep::Skill(skill) => (
+                GraphNodeKind::Skill,
+                skill.id.clone(),
+                skill.skill.name.clone(),
+            ),
+            ConcreteStep::Breakpoint(stop) => (
+                GraphNodeKind::Breakpoint,
+                Some(stop.name.clone()),
+                stop.name.clone(),
+            ),
+            ConcreteStep::Command(op) => (GraphNodeKind::Op, None, op.item.display_name()),
+            ConcreteStep::Xor(branch) => (GraphNodeKind::Xor, None, branch.router.name.clone()),
+        };
+        let paths = match step {
+            ConcreteStep::Xor(branch) => branch
+                .paths
+                .iter()
+                .map(|(name, path)| CompiledGraphPath {
+                    name: name.clone(),
+                    description: path.description.clone(),
+                    steps: nodes(&path.steps, next),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let node = GraphNode {
+            key,
+            id,
+            label,
+            kind,
+            paths,
+            sources: step.sources().to_vec(),
+            returns_to: return_target(steps, index).map(|target| result[target].key),
         };
         result.push(node);
     }

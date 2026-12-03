@@ -58,29 +58,26 @@ fn body<'a>(steps: &'a [ConcreteStep], path: &[(usize, String)]) -> &'a [Concret
         })
 }
 
-/// Every name a step answers to for `--from`: its id, its skill or command,
-/// and the graph it was composed from.
-fn names(step: &ConcreteStep) -> Vec<&str> {
-    let (sources, own, id) = match step {
-        ConcreteStep::Skill(skill) => (
-            &skill.sources,
-            skill.skill.name.as_str(),
-            skill.id.as_deref(),
-        ),
-        ConcreteStep::Breakpoint(stop) => (&stop.sources, stop.name.as_str(), None),
-        ConcreteStep::Command(command) => (&command.sources, command.item.command.as_str(), None),
-        ConcreteStep::Xor(branch) => (&branch.sources, branch.router.name.as_str(), None),
+fn navigation_name(step: &ConcreteStep) -> &str {
+    match step {
+        ConcreteStep::Skill(skill) => skill.navigation_name(),
+        ConcreteStep::Breakpoint(stop) => &stop.name,
+        ConcreteStep::Command(command) => &command.item.command,
+        ConcreteStep::Xor(branch) => &branch.router.name,
+    }
+}
+
+/// A skill can also be addressed by its original name or id, and a
+/// composed step by the Graph it came from.
+fn names(step: &ConcreteStep) -> impl Iterator<Item = &str> {
+    let (skill_name, id) = match step {
+        ConcreteStep::Skill(skill) => (Some(skill.skill.name.as_str()), skill.id.as_deref()),
+        _ => (None, None),
     };
-    let interactive = match step {
-        ConcreteStep::Skill(skill) => skill.interactive_name.as_deref(),
-        _ => None,
-    };
-    interactive
-        .into_iter()
+    std::iter::once(navigation_name(step))
+        .chain(skill_name)
         .chain(id)
-        .chain(std::iter::once(own))
-        .chain(sources.get(1).map(String::as_str))
-        .collect()
+        .chain(step.sources().get(1).map(String::as_str))
 }
 
 /// The name a Task waits at before a step that merges: `lf land` or `lf pr
@@ -94,7 +91,7 @@ pub fn landing_name(
             merges(&command.item.argv()).then(|| command.item.display_name())
         }
         ConcreteStep::Skill(skill) if skill.skill.name == "pr-land" => {
-            Some(names(step)[0].to_owned())
+            Some(skill.navigation_name().to_owned())
         }
         _ => None,
     }
@@ -146,7 +143,7 @@ impl CapturedGraph {
         find_place(&self.steps, &mut |step| {
             // A Graph records an operation under its display name.
             matches!(step, ConcreteStep::Command(command) if command.item.display_name() == name)
-                || names(step).contains(&name)
+                || names(step).any(|alias| alias == name)
         })
     }
 
@@ -374,7 +371,7 @@ impl CapturedGraph {
     pub fn describe_steps(&self) -> String {
         let mut seen: Vec<&str> = Vec::new();
         for step in occurrences(&self.steps) {
-            let name = names(step)[0];
+            let name = navigation_name(step);
             if !seen.contains(&name) {
                 seen.push(name);
             }
@@ -421,17 +418,12 @@ fn workflow(steps: &[ConcreteStep]) -> WorkflowTrack {
     let mut line: Vec<WorkflowStep> = Vec::new();
     let mut indices = Vec::with_capacity(steps.len());
     for step in steps {
-        let sources = match step {
-            ConcreteStep::Skill(skill) => &skill.sources,
-            ConcreteStep::Breakpoint(stop) => &stop.sources,
-            ConcreteStep::Command(command) => &command.sources,
-            ConcreteStep::Xor(branch) => &branch.sources,
-        };
-        let name = sources.get(1).cloned().unwrap_or_else(|| step_name(step));
+        let stage = step.sources().get(1);
+        let name = stage.cloned().unwrap_or_else(|| step_name(step));
         let mut stops = occurrences(std::slice::from_ref(step))
             .filter_map(stop_name)
             .peekable();
-        let kind = if sources.get(1).is_none() && matches!(step, ConcreteStep::Breakpoint(_)) {
+        let kind = if stage.is_none() && matches!(step, ConcreteStep::Breakpoint(_)) {
             WorkflowStepKind::Breakpoint
         } else if stops.peek().is_some() {
             WorkflowStepKind::StageWithBreakpoint
@@ -465,7 +457,7 @@ fn workflow(steps: &[ConcreteStep]) -> WorkflowTrack {
 pub fn step_name(step: &ConcreteStep) -> String {
     match step {
         ConcreteStep::Command(command) => command.item.display_name(),
-        step => names(step)[0].to_owned(),
+        step => navigation_name(step).to_owned(),
     }
 }
 
@@ -742,30 +734,27 @@ impl TaskGraph {
                         format!("in {label} at {at}")
                     }
                 };
-                let sentence = if pause.is_some() {
-                    if pausing {
-                        let verb = if run.running
-                            && place.as_ref().is_some_and(|place| {
-                                matches!(graph.step_at(place), ConcreteStep::Command(_))
-                            }) {
-                            "finishing"
-                        } else {
-                            "stopping"
-                        };
-                        format!("Pausing at {label} ({at} is {verb}).")
+                let sentence = if pausing {
+                    let verb = if run.running
+                        && place.as_ref().is_some_and(|place| {
+                            matches!(graph.step_at(place), ConcreteStep::Command(_))
+                        }) {
+                        "finishing"
                     } else {
-                        if auto == Some(AutoState::Off)
-                            && place
-                                .as_ref()
-                                .is_some_and(|place| graph.landing_at(place, merges).is_some())
-                        {
-                            format!("Held {}. Auto is off.", location())
-                        } else {
-                            format!("Stopped {}. `lf task run` starts it again.", location())
-                        }
-                    }
+                        "stopping"
+                    };
+                    format!("Pausing at {label} ({at} is {verb}).")
                 } else if !run.running {
-                    format!("Stopped {}. `lf task run` starts it again.", location())
+                    if pause.is_some()
+                        && auto == Some(AutoState::Off)
+                        && place
+                            .as_ref()
+                            .is_some_and(|place| graph.landing_at(place, merges).is_some())
+                    {
+                        format!("Held {}. Auto is off.", location())
+                    } else {
+                        format!("Stopped {}. `lf task run` starts it again.", location())
+                    }
                 } else {
                     let running = if label == at {
                         format!("{label} is running.")

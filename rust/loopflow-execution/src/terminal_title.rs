@@ -1127,7 +1127,7 @@ mod tests {
     }
 
     struct TitleFixture {
-        _home: tempfile::TempDir,
+        home: tempfile::TempDir,
         path: std::path::PathBuf,
         store: crate::store::sqlite::SqliteStore,
         task_id: loopflow_model::durable::TaskId,
@@ -1188,7 +1188,7 @@ mod tests {
                 .bind_session_terminal(&session.id, &attachment, &terminal)
                 .unwrap();
             Self {
-                _home: home,
+                home,
                 path,
                 store,
                 task_id: task.id,
@@ -1225,25 +1225,27 @@ mod tests {
                 .unwrap();
         }
 
-        fn put_at_design_step(&self) {
-            let graph = crate::task_graph::CapturedGraph {
-                name: "code".into(),
-                steps: vec![crate::graph::ConcreteStep::Skill(
-                    crate::graph::ConcreteSkill {
-                        skill: crate::graph::Skill::named("design"),
-                        id: None,
-                        interactive: true,
-                        interactive_name: None,
-                        returns: None,
-                        sources: Vec::new(),
-                    },
-                )],
+        fn park_after_explore(&self) {
+            let graph = crate::task_graph::CapturedGraph::load("feature", self.home.path())
+                .unwrap()
+                .unwrap();
+            let step = "after-explore";
+            let arrival = crate::store::task_work::BreakpointArrival {
+                id: loopflow_model::id::LfProcessId::new(),
+                cursor: graph.find(step).unwrap().cursor(),
             };
-            crate::store::task_work::take_up_task_graph(&self.store, &self.task_id, &graph)
-                .unwrap();
-            self.store
-                .set_task_graph_step(&self.task_id, "design")
-                .unwrap();
+            crate::store::task_work::place_moved_task_graph(
+                &self.store,
+                &self.task_id,
+                &crate::store::task_work::TaskGraphRecord {
+                    graph,
+                    step: step.into(),
+                    breakpoint: Some(arrival),
+                    run_start: None,
+                },
+                None,
+            )
+            .unwrap();
         }
 
         fn start_reader(&self) -> TestReader {
@@ -1326,51 +1328,6 @@ mod tests {
     }
 
     #[test]
-    fn standing_names_the_breakpoint_where_a_task_is_parked() {
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let task = loopflow_model::durable::TaskId::new();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1)",
-                [],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_11111111111111111111111111111111','LOO-1096',1)",
-                [task.as_str()],
-            )
-            .unwrap();
-        }
-        let repo = tempfile::tempdir().unwrap();
-        let graph = crate::task_graph::CapturedGraph::load("feature", repo.path())
-            .unwrap()
-            .unwrap();
-        crate::store::task_work::take_up_task_graph(&store, &task, &graph).unwrap();
-        let arrival = crate::store::task_work::BreakpointArrival {
-            id: loopflow_model::id::LfProcessId::new(),
-            cursor: graph.find("after-explore").unwrap().cursor(),
-        };
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE task_graphs SET step='after-explore',breakpoint=?2 WHERE task_id=?1",
-                rusqlite::params![task.as_str(), serde_json::to_string(&arrival).unwrap()],
-            )
-            .unwrap();
-        assert_eq!(
-            super::standing(&store, &task, "missing-session")
-                .unwrap()
-                .0
-                .as_deref(),
-            Some("After-explore")
-        );
-    }
-
-    #[test]
     fn reader_stays_quiet_when_idle_and_follows_rename_step_and_yield() {
         let fixture = TitleFixture::new();
         let mut reader = fixture.start_reader();
@@ -1394,21 +1351,21 @@ mod tests {
         let renamed = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(renamed, format!("{} Fresh title", fixture.task_identifier));
 
-        // Put the Task at interactive step `design`: receives `· Design`.
-        fixture.put_at_design_step();
+        // Parking the Graph adds its breakpoint to the title.
+        fixture.park_after_explore();
         let stepped = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(
             stepped,
-            format!("{} Fresh title · Design", fixture.task_identifier)
+            format!("{} Fresh title · After-explore", fixture.task_identifier)
         );
 
-        // Record a yield: receives `· Available · Design`.
+        // The yield and breakpoint appear together.
         fixture.record_activity(now_unix(), true);
         let yielded = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(
             yielded,
             format!(
-                "{} Fresh title · Available · Design",
+                "{} Fresh title · Available · After-explore",
                 fixture.task_identifier
             )
         );

@@ -120,7 +120,7 @@ impl CapturedGraph {
         }
         let mut used = HashSet::from(["start".into(), "end".into()]);
         for step in occurrences(&self.steps) {
-            used.extend(names(step).into_iter().map(str::to_owned));
+            used.extend(names(step).map(str::to_owned));
             if let ConcreteStep::Command(command) = step {
                 used.insert(command.item.display_name());
             }

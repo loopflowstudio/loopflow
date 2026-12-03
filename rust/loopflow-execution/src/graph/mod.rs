@@ -79,8 +79,7 @@ fn validate_step_settings(id: Option<&str>) -> Result<(), LoadError> {
     Ok(())
 }
 
-/// An executable occurrence. Template names resolve to Target during loading;
-/// interactive settings belong to this occurrence, not to the definition.
+/// An authored occurrence. Its index addresses settings in the original YAML.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Step {
     pub target: Target,
@@ -242,14 +241,17 @@ pub struct ConcreteSkill {
 }
 
 impl ConcreteSkill {
-    /// LOO-1100: the released interactive step this occurrence is.
+    /// LOO-1100: where a released occurrence waited before conversion.
     pub fn interactive_step(&self) -> Option<&str> {
-        self.interactive.then(|| {
-            self.interactive_name
-                .as_deref()
-                .or(self.id.as_deref())
-                .unwrap_or(&self.skill.name)
-        })
+        self.interactive.then(|| self.navigation_name())
+    }
+
+    /// Released captures may carry an occurrence alias for navigation.
+    pub(crate) fn navigation_name(&self) -> &str {
+        self.interactive_name
+            .as_deref()
+            .or(self.id.as_deref())
+            .unwrap_or(&self.skill.name)
     }
 }
 
@@ -290,6 +292,17 @@ pub enum ConcreteStep {
     Xor(ConcreteXor),
 }
 
+impl ConcreteStep {
+    pub(crate) fn sources(&self) -> &[String] {
+        match self {
+            Self::Skill(skill) => &skill.sources,
+            Self::Command(command) => &command.sources,
+            Self::Xor(branch) => &branch.sources,
+            Self::Breakpoint(stop) => &stop.sources,
+        }
+    }
+}
+
 /// Preorder occurrences, including each XOR alternative in name order.
 pub(crate) fn occurrences(steps: &[ConcreteStep]) -> impl Iterator<Item = &ConcreteStep> {
     let mut body = steps;
@@ -310,7 +323,7 @@ pub(crate) fn occurrences(steps: &[ConcreteStep]) -> impl Iterator<Item = &Concr
 }
 
 /// Resolved template composition. Flattening is the sole execution expansion.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) enum ResolvedGraphItem {
     Breakpoint(Breakpoint),
     Skill(ConcreteSkill),
@@ -326,42 +339,62 @@ pub(crate) enum ResolvedGraphItem {
     },
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 pub(crate) struct ResolvedGraphPath {
     pub description: String,
     pub items: Vec<ResolvedGraphItem>,
 }
 
-pub(crate) fn flatten_resolved(items: &[ResolvedGraphItem]) -> Vec<ConcreteStep> {
+/// Composed groups share their parent's cursor. An XOR occupies one position
+/// in that body, regardless of the lengths of its alternatives.
+fn body_len(items: &[ResolvedGraphItem]) -> usize {
     items
         .iter()
-        .flat_map(|item| match item {
-            ResolvedGraphItem::Breakpoint(stop) => vec![ConcreteStep::Breakpoint(stop.clone())],
-            ResolvedGraphItem::Skill(skill) => vec![ConcreteStep::Skill(skill.clone())],
-            ResolvedGraphItem::Command(op) => vec![ConcreteStep::Command(op.clone())],
-            ResolvedGraphItem::Group { items, .. } => flatten_resolved(items),
+        .map(|item| match item {
+            ResolvedGraphItem::Group { items, .. } => body_len(items),
+            _ => 1,
+        })
+        .sum()
+}
+
+pub(crate) fn flatten_resolved(items: Vec<ResolvedGraphItem>) -> Vec<ConcreteStep> {
+    let mut steps = Vec::new();
+    for item in items {
+        let step = match item {
+            ResolvedGraphItem::Breakpoint(stop) => ConcreteStep::Breakpoint(stop),
+            ResolvedGraphItem::Skill(skill) => ConcreteStep::Skill(skill),
+            ResolvedGraphItem::Command(op) => ConcreteStep::Command(op),
+            ResolvedGraphItem::Group { items, .. } => {
+                steps.extend(flatten_resolved(items));
+                continue;
+            }
             ResolvedGraphItem::Xor {
                 router,
                 paths,
                 sources,
-            } => vec![ConcreteStep::Xor(ConcreteXor {
-                router: router.clone(),
-                sources: sources.clone(),
-                paths: paths
-                    .iter()
+            } => {
+                let paths = paths
+                    .into_iter()
                     .map(|(name, path)| {
                         (
-                            name.clone(),
+                            name,
                             ConcretePath {
-                                description: path.description.clone(),
-                                steps: flatten_resolved(&path.items),
+                                description: path.description,
+                                steps: flatten_resolved(path.items),
                             },
                         )
                     })
-                    .collect(),
-            })],
-        })
-        .collect()
+                    .collect();
+                ConcreteStep::Xor(ConcreteXor {
+                    router,
+                    paths,
+                    sources,
+                })
+            }
+        };
+        steps.push(step);
+    }
+    steps
 }
 
 pub fn load_graph(name: &str, repo: &Path) -> Result<GraphDefinition, LoadError> {
@@ -567,16 +600,14 @@ impl<'a> DefinitionLoader<'a> {
 }
 
 pub fn compile_graph(graph: &GraphDefinition, repo: &Path) -> Result<Vec<ConcreteStep>, LoadError> {
-    Ok(flatten_resolved(&resolve_graph(graph, repo)?))
+    resolve_graph(graph, repo).map(flatten_resolved)
 }
 
 pub(crate) fn compile_graph_with_catalog(
     graph: &GraphDefinition,
     catalog: &SkillCatalog,
 ) -> Result<Vec<ConcreteStep>, LoadError> {
-    Ok(flatten_resolved(&resolve_graph_with_catalog(
-        graph, catalog,
-    )?))
+    resolve_graph_with_catalog(graph, catalog).map(flatten_resolved)
 }
 
 pub(crate) fn resolve_graph(
@@ -696,7 +727,7 @@ pub(crate) fn breakpoint_name(previous: Option<&str>, used: &mut HashSet<String>
     candidate
 }
 
-/// Index of the earlier step the deciding skill at `index` returns to.
+/// Index of the step a deciding skill or breakpoint returns to.
 pub fn return_target(steps: &[ConcreteStep], index: usize) -> Option<usize> {
     let distance = match steps.get(index)? {
         ConcreteStep::Skill(skill) => skill.returns?,
@@ -1347,7 +1378,7 @@ fn compile_steps(
                     returns: None,
                     sources: sources.to_vec(),
                 }));
-                // LOO-1100: released interactive items spell a worker and its review together.
+                // LOO-1100: expand after capturing settings at their original YAML indices.
                 if step.interactive {
                     items.push(ResolvedGraphItem::Breakpoint(Breakpoint {
                         name: String::new(),
@@ -1359,7 +1390,7 @@ fn compile_steps(
             Target::Xor(branch) => items.push(compile_branch(branch, catalog, sources)?),
             Target::Loop(block) => {
                 let mut body = compile_steps(block, catalog, sources)?;
-                let back = flatten_resolved(&body).len().saturating_sub(1);
+                let back = body_len(&body).saturating_sub(1);
                 let reviews_skill = matches!(body.as_slice(), [.., ResolvedGraphItem::Skill(skill), ResolvedGraphItem::Breakpoint(_)] if skill.returns.is_none());
                 match body.last_mut() {
                     Some(ResolvedGraphItem::Breakpoint(stop)) if reviews_skill => {
@@ -1668,6 +1699,16 @@ mod tests {
                 ("concept-review".to_string(), 4)
             ]
         );
+        fs::write(
+            graphs.join("routed.yaml"),
+            "- implement\n- xor:\n    paths:\n      check:\n        description: Check the work\n        steps: [qa, demo]\n",
+        )
+        .unwrap();
+        let composed =
+            compile("- kickoff\n- loop:\n    - graph: routed\n    - realign\n    - breakpoint\n")
+                .unwrap();
+        assert_eq!(super::return_target(&composed, 4), Some(1));
+
         for body in [
             "- loop:\n    - implement\n",
             "- loop:\n    - implement\n    - cmd: sync\n",
@@ -2479,7 +2520,7 @@ Design the feature.
             &[],
         )
         .unwrap();
-        let ConcreteStep::Xor(branch) = super::flatten_resolved(&[branch]).remove(0) else {
+        let ConcreteStep::Xor(branch) = super::flatten_resolved(vec![branch]).remove(0) else {
             panic!("expected XOR");
         };
         let suffix = build_xor_routing_suffix(&branch);

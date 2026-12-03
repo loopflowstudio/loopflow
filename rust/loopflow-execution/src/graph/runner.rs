@@ -211,7 +211,6 @@ impl ExecutionCursor {
         mut self,
         steps: &[ConcreteStep],
         decision: Option<GraphDecision>,
-        reason: Option<&str>,
         reply: Option<&str>,
     ) -> Result<Self> {
         let (body, leaf) = self.current_body(steps);
@@ -223,7 +222,7 @@ impl ExecutionCursor {
         }
         let verdict = &mut self.leaf_mut().progress.verdict;
         if let Some(decision) = decision {
-            let summary = reason.or_else(|| verdict.as_ref().map(|saved| saved.summary.as_str()));
+            let summary = reply.or_else(|| verdict.as_ref().map(|saved| saved.summary.as_str()));
             if decision == GraphDecision::Iterate && summary.is_none() {
                 return Err(anyhow!(
                     "iterating at this breakpoint requires `--reason <direction>`"
@@ -434,7 +433,7 @@ mod tests {
     use anyhow::{anyhow, Result};
     use async_trait::async_trait;
     use std::collections::{BTreeMap, HashMap, VecDeque};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
     use tempfile::tempdir;
 
@@ -447,11 +446,10 @@ mod tests {
         }
     }
 
-    #[derive(Debug, Clone)]
+    #[derive(Debug, Clone, Default)]
     struct RecordingExecutor {
         calls: Arc<Mutex<Vec<String>>>,
-        verdicts: Arc<Mutex<Vec<String>>>,
-        wait_on: Option<String>,
+        breakpoint: Option<String>,
         outcomes: Arc<Mutex<HashMap<String, VecDeque<SkillOutcome>>>>,
         contexts: Arc<Mutex<Vec<(String, ExecutionContext)>>>,
         checkpoints: Arc<Mutex<Vec<ExecutionCursor>>>,
@@ -459,26 +457,16 @@ mod tests {
     }
 
     impl RecordingExecutor {
-        fn new(_repo_root: PathBuf) -> Self {
-            Self {
-                calls: Arc::new(Mutex::new(Vec::new())),
-                verdicts: Arc::new(Mutex::new(Vec::new())),
-                wait_on: None,
-                outcomes: Arc::new(Mutex::new(HashMap::new())),
-                contexts: Arc::new(Mutex::new(Vec::new())),
-                checkpoints: Arc::new(Mutex::new(Vec::new())),
-                stop_after_checkpoint: None,
-            }
+        fn with_routes(self, paths: &[&str]) -> Self {
+            let routes = paths
+                .iter()
+                .map(|path| SkillOutcome::Routed((*path).to_owned()))
+                .collect();
+            self.with_outcomes("xor-route", routes)
         }
 
-        fn with_verdicts(self, verdicts: &[&str]) -> Self {
-            *self.verdicts.lock().expect("verdict mutex") =
-                verdicts.iter().map(|value| value.to_string()).collect();
-            self
-        }
-
-        fn with_wait(mut self, skill: &str) -> Self {
-            self.wait_on = Some(skill.to_string());
+        fn stop_at(mut self, breakpoint: &str) -> Self {
+            self.breakpoint = Some(breakpoint.to_owned());
             self
         }
 
@@ -500,6 +488,15 @@ mod tests {
             serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap()
         }
 
+        fn directions(&self) -> Vec<(String, Option<String>)> {
+            self.contexts
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(name, ctx)| (name.clone(), ctx.direction.clone()))
+                .collect()
+        }
+
         fn calls(&self) -> Vec<String> {
             self.calls.lock().expect("call mutex").clone()
         }
@@ -512,7 +509,7 @@ mod tests {
             stop: &crate::graph::Breakpoint,
             _: &ExecutionCursor,
         ) -> Result<bool> {
-            Ok(self.wait_on.as_deref() != Some(&stop.name))
+            Ok(self.breakpoint.as_deref() != Some(&stop.name))
         }
 
         async fn checkpoint(&self, cursor: &ExecutionCursor) -> Result<()> {
@@ -547,22 +544,9 @@ mod tests {
                 return Ok((outcome, None));
             }
             if skill.skill.name == "xor-route" {
-                let mut routes = self.verdicts.lock().unwrap();
-                return Ok((
-                    routes
-                        .first()
-                        .cloned()
-                        .map_or(SkillOutcome::Blocked("missing route".into()), |_| {
-                            SkillOutcome::Routed(routes.remove(0))
-                        }),
-                    None,
-                ));
+                return Ok((SkillOutcome::Blocked("missing route".into()), None));
             }
-            if self.wait_on.as_deref() == Some(skill.skill.name.as_str()) {
-                Ok((SkillOutcome::Waiting, None))
-            } else {
-                Ok((SkillOutcome::Completed, None))
-            }
+            Ok((SkillOutcome::Completed, None))
         }
 
         async fn run_command(
@@ -649,13 +633,13 @@ mod tests {
         let graph = crate::task_graph::CapturedGraph::load("choices", repo.path())
             .unwrap()
             .unwrap();
-        let executor = RecordingExecutor::new(repo.path().into())
-            .with_verdicts(&["selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected"])
             .with_outcomes(
                 "work",
                 vec![decision(GraphDecision::Blocked, "Which layout?")],
             )
-            .with_wait("after-work#2");
+            .stop_at("after-work#2");
         let runner = GraphRunner::new(executor.clone());
         let mut cursor = ExecutionCursor::default();
         let parked = runner
@@ -669,12 +653,12 @@ mod tests {
             "Which layout?"
         );
         assert_eq!(resumed, cursor);
-        let verdict = resumed.leaf_mut().progress.verdict.as_mut().unwrap();
-        verdict.decision = GraphDecision::Iterate;
-        verdict.summary = "Use the compact layout".into();
-        assert!(!resumed.finish(&graph.steps).unwrap());
+        let reply = Some("Use the compact layout");
+        resumed = resumed
+            .continue_from_breakpoint(&graph.steps, Some(GraphDecision::Iterate), reply)
+            .unwrap();
         assert_eq!(resumed.leaf().progress.repeats["1"], 1);
-        let bypass = RecordingExecutor::new(repo.path().into()).with_outcomes(
+        let bypass = RecordingExecutor::default().with_outcomes(
             "work",
             vec![decision(GraphDecision::Advance, "Comparison complete")],
         );
@@ -698,7 +682,6 @@ mod tests {
 
     #[tokio::test]
     async fn runner_runs_independent_loops_and_carries_direction_through_the_body() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("init", None),
             step("a", None),
@@ -709,7 +692,7 @@ mod tests {
             step("rb", Some(1)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes(
                 "ra",
                 vec![
@@ -760,13 +743,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_step_that_stops_leaves_everything_before_it_done() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("plan", None),
             step("design", None),
             step("build", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned());
+        let executor = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor.clone())
             .run(&items, 0)
             .await
@@ -774,7 +756,7 @@ mod tests {
         assert_eq!(outcome, GraphOutcome::Completed);
         assert_eq!(executor.calls(), ["plan", "design", "build"]);
         // A step that stops the run (e.g. landing with auto off) leaves the cursor on it.
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes("design", vec![SkillOutcome::StopsAt("design".into())]);
         let mut cursor = ExecutionCursor::default();
         let outcome = GraphRunner::new(executor.clone())
@@ -787,7 +769,6 @@ mod tests {
 
     #[tokio::test]
     async fn runner_keeps_iterating_until_advance() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("work", None),
             step("decide", Some(1)),
@@ -797,8 +778,7 @@ mod tests {
             .map(|_| decision(GraphDecision::Iterate, "useful work remains"))
             .chain([decision(GraphDecision::Advance, "work demonstrated")])
             .collect();
-        let executor =
-            RecordingExecutor::new(repo.path().to_owned()).with_outcomes("decide", outcomes);
+        let executor = RecordingExecutor::default().with_outcomes("decide", outcomes);
         let mut cursor = ExecutionCursor::default();
         assert_eq!(
             GraphRunner::new(executor.clone())
@@ -829,7 +809,6 @@ mod tests {
 
     #[tokio::test]
     async fn overlapping_loops_revisit_work_until_their_decisions_advance() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("start", None),
             step("middle", None),
@@ -837,7 +816,7 @@ mod tests {
             step("outer", Some(2)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes(
                 "inner",
                 vec![
@@ -880,7 +859,6 @@ mod tests {
 
     #[tokio::test]
     async fn missing_empty_and_blocked_decisions_never_run_final_steps() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("work", None),
             step("decide", Some(1)),
@@ -891,8 +869,7 @@ mod tests {
             SkillOutcome::Blocked("need a policy".to_owned()),
             decision(GraphDecision::Advance, " "),
         ] {
-            let executor = RecordingExecutor::new(repo.path().to_owned())
-                .with_outcomes("decide", vec![outcome]);
+            let executor = RecordingExecutor::default().with_outcomes("decide", vec![outcome]);
             let mut cursor = ExecutionCursor::default();
             assert!(matches!(
                 GraphRunner::new(executor.clone())
@@ -911,13 +888,12 @@ mod tests {
 
     #[tokio::test]
     async fn saved_decision_recovers_once_without_rerunning_the_deciding_skill() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("work", None),
             step("decide", Some(1)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Iterate, "repair")])
             .stop_after(2);
         assert!(GraphRunner::new(executor.clone())
@@ -929,7 +905,7 @@ mod tests {
         let mut cursor = executor.saved_cursor();
         assert_eq!(cursor.index, 1);
         assert!(cursor.progress.verdict.is_some());
-        let resumed = RecordingExecutor::new(repo.path().to_owned())
+        let resumed = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Advance, "proven")]);
         assert_eq!(
             GraphRunner::new(resumed.clone())
@@ -970,8 +946,8 @@ mod tests {
             xor("outer", repo.path()),
             step("suffix", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["selected", "selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected", "selected"])
             .with_outcomes(
                 "decide",
                 vec![decision(GraphDecision::Iterate, "repair nested")],
@@ -1020,7 +996,7 @@ mod tests {
         std::fs::remove_dir_all(repo.path().join(".lf")).unwrap();
         let items = captured;
         assert_eq!(current_skill(&items, &cursor).unwrap().skill.name, "decide");
-        let resumed = RecordingExecutor::new(repo.path().to_owned())
+        let resumed = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Advance, "proven")]);
         assert_eq!(
             GraphRunner::new(resumed.clone())
@@ -1060,8 +1036,8 @@ mod tests {
             step("decide", Some(3)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["selected", "selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected", "selected"])
             .with_outcomes(
                 "decide",
                 vec![
@@ -1103,7 +1079,6 @@ mod tests {
 
     #[tokio::test]
     async fn empty_xor_path_is_checkpointed_before_the_suffix_runs() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             ConcreteStep::Xor(ConcreteXor {
                 router: Skill::named("xor-route"),
@@ -1118,8 +1093,8 @@ mod tests {
             }),
             step("suffix", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["silence"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["silence"])
             .stop_after(1);
         assert!(GraphRunner::new(executor.clone())
             .run(&items, 0)
@@ -1129,7 +1104,7 @@ mod tests {
         let mut cursor = executor.saved_cursor();
         assert_eq!(cursor.route.as_deref(), Some("silence"));
         assert!(cursor.child.is_none());
-        let resumed = RecordingExecutor::new(repo.path().to_owned());
+        let resumed = RecordingExecutor::default();
         assert_eq!(
             GraphRunner::new(resumed.clone())
                 .run_with_cursor(&items, &mut cursor)
@@ -1150,8 +1125,8 @@ mod tests {
         )
         .unwrap();
         let items = vec![xor("branch", repo.path()), step("suffix", None)];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected"])
             .with_outcomes(
                 "blocked-work",
                 vec![SkillOutcome::Blocked("missing policy".to_owned())],
@@ -1183,23 +1158,9 @@ mod tests {
         )
         .expect("write graph");
 
-        let executor = RecordingExecutor::new(repo.path().to_path_buf()).with_verdicts(&["ship"]);
+        let executor = RecordingExecutor::default().with_routes(&["selected"]);
         let runner = GraphRunner::new(executor.clone());
-        let items = vec![ConcreteStep::Xor(ConcreteXor {
-            router: Skill::named("xor-route"),
-            paths: BTreeMap::from([(
-                "ship".to_string(),
-                ConcretePath {
-                    steps: crate::graph::compile_graph(
-                        &crate::graph::load_graph("branch", repo.path()).unwrap(),
-                        repo.path(),
-                    )
-                    .unwrap(),
-                    description: "ship it".to_string(),
-                },
-            )]),
-            sources: vec!["test".to_string()],
-        })];
+        let items = vec![xor("branch", repo.path())];
 
         let outcome = runner.run(&items, 0).await.expect("runner run");
         assert_eq!(outcome, GraphOutcome::Completed);
@@ -1215,8 +1176,8 @@ mod tests {
 
     #[tokio::test]
     async fn runner_stops_when_executor_waits() {
-        let repo = fixture_repo().expect("tempdir");
-        let executor = RecordingExecutor::new(repo.path().to_path_buf()).with_wait("design");
+        let executor =
+            RecordingExecutor::default().with_outcomes("design", vec![SkillOutcome::Waiting]);
         let runner = GraphRunner::new(executor.clone());
         let items = vec![
             ConcreteStep::Skill(skill("design")),
@@ -1238,26 +1199,12 @@ mod tests {
         )
         .expect("write graph");
 
-        let items = vec![ConcreteStep::Xor(ConcreteXor {
-            router: Skill::named("xor-route"),
-            paths: BTreeMap::from([(
-                "ship".to_string(),
-                ConcretePath {
-                    steps: crate::graph::compile_graph(
-                        &crate::graph::load_graph("branch", repo.path()).unwrap(),
-                        repo.path(),
-                    )
-                    .unwrap(),
-                    description: "ship it".to_string(),
-                },
-            )]),
-            sources: vec!["test".to_string()],
-        })];
+        let items = vec![xor("branch", repo.path())];
 
         let mut cursor = ExecutionCursor::default();
-        let executor = RecordingExecutor::new(repo.path().to_path_buf())
-            .with_verdicts(&["ship"])
-            .with_wait("design");
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected"])
+            .with_outcomes("design", vec![SkillOutcome::Waiting]);
         let outcome = GraphRunner::new(executor.clone())
             .run_with_cursor(&items, &mut cursor)
             .await
@@ -1274,7 +1221,7 @@ mod tests {
         let resumed = current_skill(&items, &cursor).expect("skill should remain");
         assert_eq!(resumed.skill.name, "implement");
 
-        let executor = RecordingExecutor::new(repo.path().to_path_buf()).with_verdicts(&["ship"]);
+        let executor = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor.clone())
             .run_with_cursor(&items, &mut cursor)
             .await
@@ -1311,7 +1258,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        let executor = RecordingExecutor::new(PathBuf::new());
+        let executor = RecordingExecutor::default();
         assert_eq!(
             GraphRunner::new(executor.clone())
                 .run_with_cursor(&items, &mut cursor)
@@ -1360,7 +1307,7 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("captured"));
-            let executor = RecordingExecutor::new(PathBuf::new());
+            let executor = RecordingExecutor::default();
             assert!(matches!(
                 GraphRunner::new(executor.clone())
                     .run_with_cursor(&items, &mut cursor)
@@ -1386,8 +1333,7 @@ mod tests {
 
     #[tokio::test]
     async fn runner_runs_ops_items() {
-        let repo = fixture_repo().expect("tempdir");
-        let executor = RecordingExecutor::new(repo.path().to_path_buf());
+        let executor = RecordingExecutor::default();
         let runner = GraphRunner::new(executor.clone());
         let items = vec![ConcreteStep::Command(ConcreteCommand {
             item: Command {
@@ -1404,8 +1350,12 @@ mod tests {
 
     #[tokio::test]
     async fn breakpoint_handoff_reaches_immediate_next_step_only_while_iterate_carries_loop() {
-        let repo = fixture_repo().expect("tempdir");
         let items = vec![
+            ConcreteStep::Breakpoint(crate::graph::Breakpoint {
+                name: "after-explore".into(),
+                returns: None,
+                sources: vec![],
+            }),
             step("kickoff", None),
             step("write-docs", None),
             step("implement", None),
@@ -1419,35 +1369,24 @@ mod tests {
             step("verify", None),
         ];
 
-        // 1. Non-loop handoff from after-explore reaches kickoff once and clears before write-docs/implement.
-        let executor = RecordingExecutor::new(repo.path().to_path_buf())
-            .with_wait("after-ship-review")
+        // A reply at the opening review goes to kickoff.
+        let executor = RecordingExecutor::default()
+            .stop_at("after-ship-review")
             .with_outcomes(
                 "ship-review",
                 vec![decision(GraphDecision::Advance, "looks good")],
             );
-        let mut cursor = ExecutionCursor {
-            index: 0,
-            progress: crate::graph::transitions::GraphProgress {
-                handoff: Some("1b — compact layout".into()),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let layout = Some("1b — compact layout");
+        let mut cursor = ExecutionCursor::default()
+            .continue_from_breakpoint(&items, None, layout)
+            .unwrap();
         let outcome = GraphRunner::new(executor.clone())
             .run_with_cursor(&items, &mut cursor)
             .await
             .unwrap();
         assert_eq!(outcome, GraphOutcome::StoppedAt("after-ship-review".into()));
-        let seen: Vec<_> = executor
-            .contexts
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(name, ctx)| (name.clone(), ctx.direction.clone()))
-            .collect();
         assert_eq!(
-            seen,
+            executor.directions(),
             vec![
                 ("kickoff".into(), Some("1b — compact layout".into())),
                 ("write-docs".into(), None),
@@ -1456,16 +1395,13 @@ mod tests {
             ]
         );
 
-        // 2. Iterating at after-ship-review carries direction across every step of the repeated loop body
-        //    (implement + ship-review), then advancing with a one-step handoff delivers it to deliver only,
-        //    never leaking into verify.
-        cursor.leaf_mut().progress.verdict = Some(GraphVerdict {
-            decision: GraphDecision::Iterate,
-            summary: "Fix the failing edge test".into(),
-        });
-        cursor.finish(&items).unwrap();
-        let executor2 = RecordingExecutor::new(repo.path().to_path_buf())
-            .with_wait("after-ship-review")
+        // An iteration carries the direction through the repeated steps.
+        let repair = Some("Fix the failing edge test");
+        cursor = cursor
+            .continue_from_breakpoint(&items, Some(GraphDecision::Iterate), repair)
+            .unwrap();
+        let executor2 = RecordingExecutor::default()
+            .stop_at("after-ship-review")
             .with_outcomes(
                 "ship-review",
                 vec![decision(GraphDecision::Advance, "fixed")],
@@ -1475,15 +1411,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(outcome, GraphOutcome::StoppedAt("after-ship-review".into()));
-        let loop_seen: Vec<_> = executor2
-            .contexts
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(name, ctx)| (name.clone(), ctx.direction.clone()))
-            .collect();
         assert_eq!(
-            loop_seen,
+            executor2.directions(),
             vec![
                 ("implement".into(), Some("Fix the failing edge test".into())),
                 (
@@ -1494,23 +1423,18 @@ mod tests {
         );
 
         // Advance with a one-step reply: clears loop direction, reaches deliver once, not verify.
-        cursor.finish(&items).unwrap();
-        cursor.leaf_mut().progress.handoff = Some("Note the follow-up in PR".into());
-        let executor3 = RecordingExecutor::new(repo.path().to_path_buf());
+        let follow_up = Some("Note the follow-up in PR");
+        cursor = cursor
+            .continue_from_breakpoint(&items, None, follow_up)
+            .unwrap();
+        let executor3 = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor3.clone())
             .run_with_cursor(&items, &mut cursor)
             .await
             .unwrap();
         assert_eq!(outcome, GraphOutcome::Completed);
-        let post_seen: Vec<_> = executor3
-            .contexts
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(name, ctx)| (name.clone(), ctx.direction.clone()))
-            .collect();
         assert_eq!(
-            post_seen,
+            executor3.directions(),
             vec![
                 ("deliver".into(), Some("Note the follow-up in PR".into())),
                 ("verify".into(), None),

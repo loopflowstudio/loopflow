@@ -1,7 +1,10 @@
 # LOO-1237: A sandboxed install stays in its sandbox; no build goes behind the store
 
-Shell and Rust isolation are built. Pass 3 still needs the main-Machine
-`--cli-only` ruling before the installer docs can land.
+Shell and Rust isolation are built. Pass 3 needs review before implementation.
+The proposed edits to the current installer cannot enforce strict `--cli-only`
+when `lf install` runs a pre-fix release's installer. Those release installs,
+legacy rollback and receipt recovery also need to enforce the store rule. See
+[the security review](security-review.md).
 
 ## Root cause (confirmed 2026-12-03)
 
@@ -100,14 +103,14 @@ Shell and Rust isolation are built. Pass 3 still needs the main-Machine
   - tag version below this build's: keep;
   - same version and this build carries `+rev`: keep;
   - same version, this build is the release: today's `is_current` repair path;
-  - tag version above: install; that release postdates this fix and checks
-    itself inside the promotion lock, which also covers recovery moving the
-    store between inspection and switch.
+  - tag version above: select the release for installation. A previously
+    published candidate can still be behind the store (see pass 3).
   Prints `<stream> <tag> is not newer than the installed <version>; keeping it`.
-  No candidate inspection in `published.rs`. Each rule has one owner: "never
-  behind the store" is the candidate's `classify_compatibility`; "a stream
-  never moves a Machine backward" is `lf install`, by version; the awk in
-  `install.sh` is a fence for people running v0.16.0's script by hand.
+  The version rule selects the release before any download. The candidate's
+  `classify_compatibility` checks the store, and the current `install.sh`
+  compares the frontier when it downloads an older candidate. Pass 3 needs
+  to carry that check through main-Machine activation paths that run legacy
+  code.
 - A replaced build is named, not ordered: `install.sh` prints
   `replacing <installed> with <candidate>` whenever the two `--version` labels
   differ. `report_downgrade`'s semver awk goes. No `--allow-downgrade`, no
@@ -128,16 +131,16 @@ Shell and Rust isolation are built. Pass 3 still needs the main-Machine
   release's copy, so it becomes a cross-version protocol (adding later is
   easy, removing is not); commit time can't order branch builds; a launchd job
   can't pass a flag.
-- **Q3 — `--cli-only` on the main Machine with Loopflow.app installed (kept:
-  the Task's text, strict).** Task item 1: "`--cli-only`, LF_INSTALL_DIR and
+- **Q3 — `--cli-only` on the main Machine with Loopflow.app installed (pending).**
+  Task item 1: "`--cli-only`, LF_INSTALL_DIR and
   an isolated HOME/LF_HOME must keep install.sh and `lf install promote` away
   from /Applications/Loopflow.app". This reverses LOO-723 (an installed app
   stays part of the install). **The concept review recommends keeping LOO-723**:
   the private-Home branch already protects sandboxes, and strict `--cli-only`
   on the main Machine moves CLI + server to a build while Desktop and its
   bundled `lf` stay on the old one — a small version of this incident,
-  reachable with a documented flag. Two stated directions collide; it is built
-  last and alone (pass 3) so a ruling flips one pass.
+  reachable with a documented flag. The pass 3 review traces both options
+  through the tagged installer.
 - **Q5 — a dev build running `lf install --preview` while preview is the
   release it was cut after (taken: a, keep the dev build).** Records the
   stream, prints one line, moves when preview passes it. Passed over (b):
@@ -162,22 +165,20 @@ passed 37 rows, including the inherited main `LF_HOME` and replacement notices.
 
 ### Pass 3 — `--cli-only` (Q3) and security review
 
-- Strict `--cli-only` per the Task text: `install.sh:416` becomes `Darwin &&
-  cli_only != 1`; `published.rs:app_destination` returns `None` under
-  `LF_INSTALL_CLI_ONLY=1`; delete `install.rs:include_installed_app` so
-  `promote` changes the app only when a caller passes `--app-target`. Replace
-  `test_cli_only_keeps_an_existing_app_in_the_update`,
-  `cli_only_skips_setup_but_keeps_an_existing_app`,
-  `explicit_destination_wins_without_splitting_an_existing_cli_only_install`.
-  Custom app destinations (`linked_app`, `LF_APPLICATIONS_DIR`) on ordinary
-  updates must survive. If Q3 is ruled (a), this pass shrinks to printing
-  "Loopflow.app is part of this install; updating it too", those tests and
-  `include_installed_app` stay, and the strict `--cli-only` passages in
-  `docs/getting-started.md`, `release/README.md` and
-  `docs/dev/environment.md` become one sentence about the pairing.
-- The docs on the branch already state strict `--cli-only`; they match the
-  Task text and pass 3, not today's script. Do not land before pass 3.
-- Run `lf security-review` (install and release surfaces).
+- Review the main-Machine `--cli-only` policy before changing the installer or
+  landing the docs. The original implementation plan changed the current
+  script, `app_destination` and `include_installed_app`. The tagged v0.16.0
+  script and promotion code both select an existing app. If the policy stays
+  paired, report the pairing in the shell
+  and align `docs/getting-started.md`, `release/README.md` and
+  `docs/dev/environment.md` with that behavior.
+- Replan the main-Machine store check around the code that authorizes each
+  switch. A release tag can compare at least as new as the installed CLI and
+  still be behind the store. The current `install.sh` check does not run when
+  `lf install` executes the old tagged script, and the retained binary's
+  `Promote` verdict can also pass legacy rollback and receipt recovery.
+  Keep the original sandboxed replay and add the retained-candidate checks in
+  [the security review](security-review.md).
 
 ## Review targets
 
@@ -196,7 +197,7 @@ The next concept-review passes when:
    candidate whose `frontier != latest_known_migration`.
 4. `lf install --preview` on a `0.16.0+rev` build against preview `v0.16.0`
    downloads nothing and prints `… is not newer than the installed …;
-   keeping it`; `published.rs` contains no candidate inspection.
+   keeping it`.
 5. `install.sh` prints `replacing A with B` for any differing build, with no
    semver comparison; no `--allow-downgrade` or `source_committed_at`.
 6. Docker smoke (`HOME=/root`) takes the main path (CI).
@@ -211,14 +212,6 @@ The next concept-review passes when:
   principle; the private branch prints the `LF_HOME` to use instead.
 - **`LF_INSTALL_DIR=/tmp/x` alone in the real home** is the main Machine with a
   moved entry; the store rule bounds the damage. No heuristic.
-- **Unrebased branch build below the stream tag with its own migration**
-  (concept review counterexample): a branch cut before v0.16.0, promoted to
-  main, on a Machine whose stream is exactly v0.16.0 — the version rule lets
-  v0.16.0 install behind the store. Narrow window until preview moves; would
-  take a candidate check the review deliberately removed.
-- **Pre-fix candidates in legacy rollback or receipt recovery** still carry
-  their own preflight verdict. The shell gate covers its own downloaded
-  candidate. Inspect the retained-candidate paths at security review.
 - **Dev stream fetching a pre-fix main artifact** after a branch build
   advanced the store. Closes when this fix's main build goes green.
 - **v0.16.0's `recover-switch` finishing an interrupted switch after

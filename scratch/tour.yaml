@@ -1,9 +1,11 @@
-at: ab0e642edb4fd8a40c1d3317db10cf348cc31638
+at: e2052cbb03be943abcc1e305b3690168d702810a
 first:
   - path: docs/getting-started.md
     why: Private installs and release stream behavior
   - path: scratch/plan.md
-    why: Remaining CLI-only decision and release checks
+    why: Remaining installer decisions and acceptance checks
+  - path: scratch/security-review.md
+    why: Store compatibility across legacy release and retained binaries
   - path: rust/loopflow/src/lf/commands/install.rs
     why: Install dispatch and candidate store compatibility
   - path: rust/loopflow-storage/src/migration_runner.rs

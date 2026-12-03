@@ -2675,7 +2675,7 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
     );
     assert_eq!(
         before_off["sentence"],
-        "Stopped at pr land. `lf task run` starts it again."
+        "Paused at pr land. `lf task run` continues it."
     );
     task.ok(&["--task", "INF-123", "task", "auto", "off"]);
     let after_off = task.graph();

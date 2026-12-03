@@ -174,6 +174,37 @@ fn inspection_is_identical_across_spellings_and_has_no_launch_side_effects() {
 }
 
 #[test]
+fn root_help_shows_worktree_delivery_commands() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let help = String::from_utf8(success(run(repo.path(), home.path(), &["--help"]))).unwrap();
+    let delivery = help
+        .split_once("\nDeliver\n")
+        .and_then(|(_, rest)| rest.split_once("\n\n"))
+        .map(|(block, _)| block)
+        .expect("root help should have a Deliver section");
+    for command in ["commit", "sync", "publish", "submit", "land"] {
+        assert!(
+            delivery
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("lf {command} "))),
+            "{command} missing from {delivery}"
+        );
+    }
+    assert!(help.contains("lf land → lf wt land"), "{help}");
+
+    for command in ["submit", "land"] {
+        let help = String::from_utf8(success(run(repo.path(), home.path(), &[command, "--help"])))
+            .unwrap();
+        assert!(help.contains(&format!("Usage: lf wt {command}")), "{help}");
+        assert!(
+            help.contains("Deliver from a worktree name or path"),
+            "{help}"
+        );
+    }
+}
+
+#[test]
 fn retired_launch_flags_are_rejected() {
     for args in [
         vec!["lf", "--max-turns", "2", "skill", "debug"],

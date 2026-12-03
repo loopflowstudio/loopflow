@@ -26,3 +26,11 @@ VALUES('task_publish','{"name":"build","steps":[
         {"Skill":{"skill":{"name":"pr-publish"},"interactive":true,"id":"publication-review","sources":["build"]}}
     ]}},"sources":["build"]}}
 ]}','pr-publish',2);
+INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+VALUES('task_delivery_prompts','repo_landing','LAND-5',1);
+INSERT INTO task_graphs(task_id,graph,step,updated_at)
+VALUES('task_delivery_prompts','{"name":"deliver","steps":[
+    {"Skill":{"skill":{"name":"gate","content":"Run `lf pr publish --title \"Ready\"` and read `lf pr checks`.\nAvoid `lf pr submit` and `lf pr arm`.\nOpen the review page with `lf pr open` only when requested."},"interactive":false,"sources":["deliver"]}},
+    {"Xor":{"router":{"name":"route","content":"Use `lf pr open`, then `lf land --wait-and-fix` to wait or `lf arm` to arm."},"paths":{},"sources":["deliver"]}},
+    {"Command":{"item":{"command":"steer","args":["LAND-5","--","lf pr publish"]},"sources":["deliver"]}}
+]}','gate',2);

@@ -2001,6 +2001,7 @@ pub struct DeliveryArgs {
     /// Refuse uncommitted changes
     #[arg(long)]
     pub strict: bool,
+    /// Deliver from a worktree name or path
     #[arg(short = 'w', long)]
     pub worktree: Option<String>,
     #[arg(short = 'm', long)]

@@ -31,8 +31,8 @@ SET (graph, step) = (
 )
 WHERE instr(graph, '"--wait-and-fix"') > 0;
 
--- Rename the captured publishing skill. Its prompt, settings and explicit
--- step IDs belong to the captured Graph, including inside XOR paths.
+-- Rename the captured publishing skill while keeping its settings and
+-- explicit step IDs, including inside XOR paths.
 UPDATE task_graphs
 SET (graph, step) = (
     WITH RECURSIVE skills AS (
@@ -58,6 +58,46 @@ SET (graph, step) = (
     SELECT graph, step FROM rewritten ORDER BY ordinal DESC LIMIT 1
 )
 WHERE instr(graph, '"pr-publish"') > 0;
+
+-- Captured skills and XOR routers carry their own prompt text. Rewrite
+-- commands there without changing command arguments, step IDs or routing text.
+WITH replacements(ordinal, old, new) AS (VALUES
+    (1, 'Open the review page with `lf pr open`', 'Open the review page with `gh pr view --web`'),
+    (2, 'lf pr publish', 'lf publish'),
+    (3, 'lf pr open', 'lf publish'),
+    (4, 'lf pr arm', 'lf land --no-wait'),
+    (5, '`lf arm`', '`lf land --no-wait`'),
+    (6, 'lf pr submit', 'lf submit'),
+    (7, 'lf pr checks', 'gh pr checks'),
+    (8, 'lf land --wait-and-fix', 'lf land')
+)
+UPDATE task_graphs
+SET graph = (
+    WITH RECURSIVE prompts(path, ordinal, content) AS (
+        SELECT node.fullkey, 0, node.atom
+        FROM json_tree(task_graphs.graph) AS node
+        WHERE node.key = 'content' AND node.type = 'text'
+          AND (node.path GLOB '*.Skill.skill' OR node.path GLOB '*.Xor.router')
+          AND EXISTS (SELECT 1 FROM replacements WHERE instr(node.atom, old) > 0)
+        UNION ALL
+        SELECT prompt.path, replacement.ordinal,
+               replace(prompt.content, replacement.old, replacement.new)
+        FROM prompts AS prompt
+        JOIN replacements AS replacement ON replacement.ordinal = prompt.ordinal + 1
+    ), changes AS MATERIALIZED (
+        SELECT row_number() OVER (ORDER BY path) AS ordinal, path, content
+        FROM prompts
+        WHERE ordinal = (SELECT max(ordinal) FROM replacements)
+    ), rewritten(ordinal, graph) AS (
+        SELECT 0, task_graphs.graph
+        UNION ALL
+        SELECT change.ordinal, json_set(rewritten.graph, change.path, change.content)
+        FROM rewritten JOIN changes AS change ON change.ordinal = rewritten.ordinal + 1
+    )
+    SELECT graph FROM rewritten ORDER BY ordinal DESC LIMIT 1
+)
+WHERE instr(graph, 'lf pr ') > 0 OR instr(graph, '`lf arm`') > 0
+   OR instr(graph, 'lf land --wait-and-fix') > 0;
 
 CREATE TRIGGER task_graph_is_fixed BEFORE UPDATE OF graph ON task_graphs BEGIN
     SELECT RAISE(ABORT,'A Task Graph is fixed when taken up; take up another to replace it');

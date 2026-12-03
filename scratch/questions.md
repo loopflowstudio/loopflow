@@ -34,6 +34,9 @@ Ship-review chose `wt` as the command owner, kept B–F, and moved the skill cle
 - When syncing LOO-1229 at `569d56bdfc`, keep this Task's plan, questions, and
   tour. Take its configured scratch documentation in `docs/config.md`; its
   remaining rollout work stays with LOO-1229.
+- Captured prompt migration treats `lf pr open` as publication except for the
+  recorded instruction to open the review page, which uses `gh pr view --web`.
+  It also replaces `lf pr submit` and the short `lf arm` in captured gate text.
 
 Open outside this pass:
 

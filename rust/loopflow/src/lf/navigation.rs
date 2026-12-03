@@ -537,7 +537,25 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             .filter(|cmd| !cmd.is_hide_set())
             .map(Command::get_name)
             .collect::<Vec<_>>();
-        let mut output = String::from("Usage: lf <name> [message] | <command>\n\nRun\n  lf pursue [message]        build a change through to a published PR\n  lf graph <name> [message]   select a graph explicitly\n  lf skill <name> [message]  select a skill explicitly\n\nDiscover\n  lf list                   commands, skills, and graphs\n  lf help <path>             explain a command or definition\n  lf help --all              show the complete command tree\n  lf docs [topic]            read embedded user docs\n\nCommands\n");
+        let mut output = String::from(concat!(
+            "Usage: lf <name> [message] | <command>\n\n",
+            "Run\n",
+            "  lf pursue [message]        build a change through to a published PR\n",
+            "  lf graph <name> [message]   select a graph explicitly\n",
+            "  lf skill <name> [message]   select a skill explicitly\n\n",
+            "Deliver\n",
+            "  lf commit                  commit changes and push\n",
+            "  lf sync                    merge the stack parent or default branch\n",
+            "  lf publish                 create or update a ready PR\n",
+            "  lf submit                  sync and publish for a person to merge\n",
+            "  lf land                    sync, repair failing CI, and wait for merge\n\n",
+            "Discover\n",
+            "  lf list                    commands, skills, and graphs\n",
+            "  lf help <path>             explain a command or definition\n",
+            "  lf help --all              show the complete command tree\n",
+            "  lf docs [topic]            read embedded user docs\n\n",
+            "Commands\n",
+        ));
         for row in names.chunks(5) {
             output.push_str(&format!(
                 "  {}\n",
@@ -548,7 +566,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             ));
         }
         output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --task <task>, --wt <name>, --wave <wave>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
-        output.push_str("\nOmit owners when a command is unique: lf resume → lf session resume.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
+        output.push_str("\nOmit owners when a command is unique: lf land → lf wt land.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
         return Ok(output);
     }
     let definition = match path {
@@ -788,6 +806,32 @@ mod landing_tests {
         };
         assert_eq!(review.skill.name, "review-and-publish");
         assert_eq!(review.interactive_step(), Some("publication-review"));
+
+        let (graph, step) = saved("task_delivery_prompts");
+        assert_eq!(step, "gate");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        assert!(graph.find(&step).is_some());
+        let [loopflow_execution::graph::ConcreteStep::Skill(gate), loopflow_execution::graph::ConcreteStep::Xor(branch), loopflow_execution::graph::ConcreteStep::Command(steer)] =
+            graph.steps.as_slice()
+        else {
+            panic!("expected the captured gate, router, and command");
+        };
+        assert_eq!(
+            gate.skill.content.as_deref(),
+            Some(concat!(
+                "Run `lf publish --title \"Ready\"` and read `gh pr checks`.\n",
+                "Avoid `lf submit` and `lf land --no-wait`.\n",
+                "Open the review page with `gh pr view --web` only when requested."
+            ))
+        );
+        assert_eq!(
+            branch.router.content.as_deref(),
+            Some("Use `lf publish`, then `lf land` to wait or `lf land --no-wait` to arm.")
+        );
+        assert_eq!(
+            steer.item.argv(),
+            ["lf", "steer", "LAND-5", "--", "lf pr publish"]
+        );
     }
 
     #[test]

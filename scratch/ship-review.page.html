@@ -1,0 +1,206 @@
+<h1>LOO-1230 ship review: Keep background agents out of your terminal pane</h1>
+
+<p><strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2085">#2085</a> ·
+<strong>Branch:</strong> <code>jack/loo-1230-strip-terminal-host-context-from-detached</code> (at <code>c664d41628</code>, base <code data-no-check>03907e4313</code>) ·
+<strong>Review mode:</strong> Headless ship-review (built as record for afterwards; no reaction invented, open questions marked below).</p>
+
+<h2>1. What was built</h2>
+
+<p>Nothing new to configure or type. What changes is an absence: background work started from a Rex, cmux, Herdr, tmux, or Desktop pane no longer carries that pane's environment variables, so provider hooks and tool shells in detached runs, batches, workers, and held conversations stop acting on an unrelated pane.</p>
+
+<ul>
+  <li><strong>Detached work, server, holder, and headless agents</strong> (<code>lf task auto on</code>, detached <code>lf task run</code>, <code>lf server run</code>, <code>lf holder run</code>, <code>lf -b</code>, and Graph workers across all five harnesses) start without the 17 <code>HOST_CONTEXT</code> variables.</li>
+  <li><strong>Direct interactive chats</strong> (<code>lf</code>, <code>lf -i</code>) keep every host variable, including inside Codex's <code>app-server</code>, so hooks and <code>rex</code>/<code>tmux</code> commands continue working in your pane.</li>
+  <li><strong>Held work Sessions</strong> drop the launching pane's host variables and set <code>TERM_PROGRAM=ghostty</code>. Each attaching viewer (Rex, cmux, Herdr, tmux, or Desktop) records its own placement when the view becomes ready. Agent <code>lf open --focus</code>, <code>lf open --tab</code>, and <code>lf page open</code> follow the current viewer: Desktop opens Files in the viewing bundle (including Dev builds), and reattaching from tmux switches <code>lf page open</code> to the browser.</li>
+  <li><strong>Desktop pane launcher</strong> (<code>ProcessEnvironment.swift</code>) now scrubs <code>REX_*</code> alongside <code>CMUX_*</code> and <code>HERDR_*</code> when spawning fresh panes.</li>
+</ul>
+
+<p><strong>How to try it:</strong> <code>REX_BLOCK=block:caller REX_SERVER=unix:///tmp/caller.sock REX_SESSION=session:caller REX_BIN_DIR=/tmp/rex-bin REX_CLIENT=cli:1 CMUX_WORKSPACE_ID=ws:1 CMUX_SOCKET_PATH=/tmp/cmux.sock CMUX_SURFACE_ID=surf:1 HERDR_ENV=1 HERDR_SOCKET_PATH=/tmp/herdr.sock HERDR_WORKSPACE_ID=hw:1 HERDR_PANE_ID=hp:1 TMUX=/tmp/tmux,1,0 TMUX_PANE=%1 LF_DESKTOP=com.loopflow.mac TERM_PROGRAM=rex TERM_PROGRAM_VERSION=1.0 lf -b : 'printenv | grep -E "^(REX_|CMUX_|HERDR_|TMUX|LF_DESKTOP|TERM_PROGRAM)" || echo clean'</code></p>
+
+<h3>Observed output (QA on <code>f129d309b7</code>)</h3>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <p><strong>Installed <code>lf 0.16.0</code> (same shell, 17 host vars exported)</strong></p>
+    <pre>CMUX_SOCKET_PATH=/tmp/cmux.sock
+CMUX_SURFACE_ID=surf:1
+CMUX_WORKSPACE_ID=ws:1
+HERDR_ENV=1
+HERDR_PANE_ID=hp:1
+HERDR_SOCKET_PATH=/tmp/herdr.sock
+HERDR_WORKSPACE_ID=hw:1
+LF_DESKTOP=com.loopflow.mac
+REX_BIN_DIR=/tmp/rex-bin
+REX_BLOCK=block:caller
+REX_CLIENT=cli:1
+REX_SERVER=unix:///tmp/caller.sock
+REX_SESSION=session:caller
+TERM_PROGRAM=rex
+TERM_PROGRAM_VERSION=1.0
+TMUX=/tmp/tmux,1,0
+TMUX_PANE=%1</pre>
+  </slot>
+  <slot name="after">
+    <p><strong>This branch (real Claude and Codex batches)</strong></p>
+    <pre>$ lf -b -a claude : 'printenv | grep -E "^(REX_|CMUX_|HERDR_|TMUX|LF_DESKTOP|TERM_PROGRAM)" || echo clean'
+clean
+
+$ lf -b -a codex : '…same…'
+I’ll run the command as written.clean</pre>
+    <p>Held agent in Task worktree while viewed from tmux (no <code>TMUX</code> in agent env):</p>
+    <pre>$ lf open --focus
+Probe the environment · 183247: Already open at tmux:{"socket":"/tmp/qa-tmux","pane":"%7"}; ...
+# tmux received: select-window -t %7 ; select-pane -t %7 / switch-client -t %7</pre>
+  </slot>
+</lf-component>
+
+<p><strong>Not run live in the final QA pass:</strong> a fresh live Desktop Dev bundle run (covered by <code>held_desktop_view_routes_commands_to_its_pane_and_bundle</code> on the real CLI + stand-in Dev socket and focused Swift suites; live Desktop was exercised in pass 2 prior to the final Swift refactor) and a forced Codex approval prompt (now keyed on <code>Mode</code>).</p>
+
+<h2>2. How it works</h2>
+
+<h3>One exact variable list and placement serialization</h3>
+<p><code>HOST_CONTEXT</code> in <code>terminal_host.rs</code> is the single list shared by detached spawns, headless harness launches, held terminals, and the OS link receiver. <code>current_placement()</code> wraps a Desktop pane marker with its bundle ID in <code>desktop:{"bundle":…,"pane":…}</code>, falling back to <code>host_placement()</code> for Rex, Herdr, cmux, and tmux.</p>
+
+<lf-diff path="rust/loopflow-execution/src/terminal_host.rs" lines="25-93">
+  <lf-note line="28">Exact names only—no prefix matching—so user-set vars like TMUX_TMPDIR survive into headless agents.</lf-note>
+  <lf-note line="83">Single function used by both direct native sessions and held-terminal viewers.</lf-note>
+</lf-diff>
+
+<h3>Detached processes, server, and holder share one configurator</h3>
+<p><code>os_process::detached::configure</code> removes <code>HOST_CONTEXT</code>, nulls stdin, and calls <code>setsid()</code>. <code>detached::spawn</code>, <code>installation/server/detached.rs::start</code>, and <code>terminal_holder/client.rs::spawn</code> all call it.</p>
+
+<lf-diff path="rust/loopflow-execution/src/os_process/detached.rs" lines="91-116"></lf-diff>
+
+<h3>Headless harness launches strip; direct chats keep their pane</h3>
+<p><code>configure_agent_env</code> takes <code>Mode</code> and strips <code>HOST_CONTEXT</code> only when <code>mode == Mode::Headless</code>. For Codex, <code>Driver</code> replaces <code>ApprovalPolicy</code> with <code>Mode</code>, so a direct interactive Codex chat's <code>app-server</code> keeps the pane just like Claude. OpenCode no longer reapplies <code>config.env</code> after <code>configure_agent_env</code>.</p>
+
+<lf-diff path="rust/loopflow-execution/src/harness/mod.rs" lines="45-66">
+  <lf-note line="54">Only Codex reaches configure_agent_env in Mode::Interactive; other harnesses either run headless here or inside an already-clean held PTY.</lf-note>
+</lf-diff>
+
+<lf-file path="rust/loopflow-execution/src/harness/launch_matrix.rs" lines="325-335"></lf-file>
+
+<h3>Held terminals strip host context and viewers own placement</h3>
+<p><code>held_launch</code> drops every <code>HOST_CONTEXT</code> variable and sets <code>TERM_PROGRAM=ghostty</code>. When a viewer attaches or reattaches, the relay waits for the native-ready event (which follows the Session bind and is replayed to new viewers), acknowledges readiness first, and then records placement on a background thread so a busy store never stalls the byte path.</p>
+
+<lf-diff path="rust/loopflow-execution/src/transport/registry.rs" lines="823-861"></lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/transport.rs" lines="1847-1863"></lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/transport.rs" lines="2197-2211">
+  <lf-note line="2204">Runs off the relay loop after readiness ack; remote SSH viewers have id == None and skip the write.</lf-note>
+</lf-diff>
+
+<h3>Agent routing and Desktop placement handling</h3>
+<p><code>lf open</code>, <code>lf desktop</code>, and <code>lf page open</code> read the Session's recorded placement via <code>open::session_placement</code> and <code>open::desktop_context</code> when called by an agent. Desktop decodes <code>desktop:{"bundle":…,"pane":…}</code> (with a bare-marker fallback for pre-upgrade rows) and echoes the stored placement back on Program Status writes.</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/open.rs" lines="876-895"></lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/page.rs" lines="66-95"></lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift" lines="5-29">
+  <lf-note line="8">Bare-marker fallback keeps pre-upgrade rows readable for one release.</lf-note>
+</lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+
+<table>
+  <thead>
+    <tr><th>Symbol / Column</th><th>Location</th><th>Contract</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>HOST_CONTEXT: &amp;[&amp;str]</code><br><code>remove_host_context(&amp;mut Command)</code></td>
+      <td><code>rust/loopflow-execution/src/terminal_host.rs</code></td>
+      <td>17 exact names: <code>REX_BIN_DIR</code>, <code>REX_SERVER</code>, <code>REX_SESSION</code>, <code>REX_BLOCK</code>, <code>REX_CLIENT</code>, <code>CMUX_WORKSPACE_ID</code>, <code>CMUX_SOCKET_PATH</code>, <code>CMUX_SURFACE_ID</code>, <code>HERDR_ENV</code>, <code>HERDR_SOCKET_PATH</code>, <code>HERDR_WORKSPACE_ID</code>, <code>HERDR_PANE_ID</code>, <code>TMUX</code>, <code>TMUX_PANE</code>, <code>LF_DESKTOP</code>, <code>TERM_PROGRAM</code>, <code>TERM_PROGRAM_VERSION</code>.</td>
+    </tr>
+    <tr>
+      <td><code>DesktopLocation { bundle, pane }</code><br><code>current_placement() -&gt; Option&lt;String&gt;</code></td>
+      <td><code>rust/loopflow-execution/src/terminal_host.rs</code></td>
+      <td>Serializes validated Desktop panes as <code>desktop:{"bundle":…,"pane":…}</code>, otherwise <code>rex:</code>/<code>herdr:</code>/<code>cmux:</code>/<code>tmux:{json}</code>.</td>
+    </tr>
+    <tr>
+      <td><code>os_process::detached::configure(&amp;mut Command)</code></td>
+      <td><code>rust/loopflow-execution/src/os_process/detached.rs</code></td>
+      <td>Shared setup for detached work, <code>lf server run</code>, and <code>lf holder run</code>: strips <code>HOST_CONTEXT</code>, nulls stdin, calls <code>setsid()</code>.</td>
+    </tr>
+    <tr>
+      <td><code>harness::Mode</code> (replaces <code>ApprovalPolicy</code>)</td>
+      <td><code>rust/loopflow-execution/src/harness/mod.rs</code>, <code>codex.rs</code></td>
+      <td><code>Launcher::launch</code> drops the approval parameter. <code>configure_agent_env</code> strips <code>HOST_CONTEXT</code> iff <code>Mode::Headless</code>; Codex keys approval answering and hooks on <code>Mode</code>.</td>
+    </tr>
+    <tr>
+      <td><code>open::session_placement</code> / <code>open::desktop_context</code></td>
+      <td><code>rust/loopflow/src/lf/commands/open.rs</code></td>
+      <td>Resolves <code>(OpenHost, String)</code> and <code>(Option&lt;bundle&gt;, Option&lt;pane&gt;)</code> from the Session's recorded placement for agent callers, or environment for direct callers.</td>
+    </tr>
+    <tr>
+      <td><code>DesktopPlacement.paneMarker</code> / <code>SessionProviderReading</code></td>
+      <td><code>swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift</code></td>
+      <td>Extracts the pane marker from <code>desktop:{json}</code> (or legacy bare marker) and carries the full stored <code>placement</code> string on Program Status writes.</td>
+    </tr>
+    <tr>
+      <td>Storage &amp; wire shapes</td>
+      <td><code>agent_sessions.attached_terminal_id</code></td>
+      <td>No schema or migration changes; no server/holder wire or <code>ServerProtocol.swift</code> changes. <code>attached_terminal_id</code> holds the latest viewer placement string.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+
+<ul>
+  <li><strong>Exact names over prefixes (reversibly chosen in headless concept review):</strong> <code>HOST_CONTEXT</code> removes 17 explicit names rather than prefix-matching <code>REX_</code>/<code>CMUX_</code>/<code>HERDR_</code>/<code>TMUX</code>, so user-set variables like <code>TMUX_TMPDIR</code> pass through to headless agents. Trade-off: a new host variable added upstream must be added to <code>HOST_CONTEXT</code>. Swift keeps its wider prefix scrub (now including <code>REX_</code>) because Desktop spawns fresh panes.</li>
+  <li><strong>Direct Codex chats keep pane context:</strong> passes 1–2 stripped Codex's <code>app-server</code> unconditionally; review 3 restored pane context for <code>Mode::Interactive</code> so Codex matches Claude and Rex's Codex hook keeps working. Accepted cost: a direct chat's app-server outlives its pane until the chat ends, like any direct chat.</li>
+  <li><strong>Held work Sessions are anonymous to their terminal host (intentional behavior change):</strong> previously a held agent inherited the pane it was first opened from (working for that pane, wrong after reopen). Now it has no host variables; it reaches its current viewer only through <code>lf open</code> and <code>lf page open</code>. Rex does not see an agent running in a pane showing a held work Session, and the agent cannot run <code>rex</code>/<code>tmux</code> against the pane. See Question 1.</li>
+  <li><strong>Last viewed placement persists after detach:</strong> when the last viewer leaves, <code>attached_terminal_id</code> keeps that place until another viewer attaches (same as before; cleared automatically once server-held placement lands in <code>LOO-1236</code>).</li>
+  <li><strong>Invariants that must hold:</strong>
+    <ul>
+      <li>Every member of <code>HarnessKind::ALL</code> passes <code>launch_matrix</code>: <code>Mode::Interactive</code> preserves <code>HOST_CONTEXT</code> on every provider process; <code>Mode::Headless</code> drops all 17.</li>
+      <li>Placement recording never blocks PTY readiness or the relay byte path; store failures log at <code>debug</code> and the view continues.</li>
+      <li><code>LF_TERMINAL_ID</code> stays out of <code>HOST_CONTEXT</code> because <code>current_terminal_id()</code> validates it against <code>LF_TERMINAL_TTY</code> (and detached/held paths already drop it).</li>
+    </ul>
+  </li>
+  <li><strong>Security &amp; restarts:</strong> no auth, credential forwarding, telemetry, outbound data, untrusted input, or release/install publishing paths changed, and no automatic restart behavior was added. Only local terminal-routing environment variables change; <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>5. Findings left outside this PR</h2>
+
+<lf-component name="decision" id="f1" title="Server holds viewer placement with each viewer; one Placement type (filed as LOO-1236)" recommendation="File Task">
+  <p><strong>Filed in this headless pass as <code>LOO-1236</code> (local <code>62a89a</code>).</strong> Consolidates four deferred items from reviews 2–4 that were fenced off to keep wire shapes unchanged here:</p>
+  <ul>
+    <li>Viewers declare placement on attach; the server owns active viewer placement alongside viewer tracking and clears it when the last viewer leaves, removing the relay's background store write.</li>
+    <li>One typed <code>Placement</code> model and single parser across wire shapes, Session reads, <code>open.rs</code>, <code>desktop.rs</code> (dropping the dual-payload <code>desktop:</code> parse), <code>page.rs</code>, and Swift (removing the bare-marker fallback after one release).</li>
+    <li>Stop <code>attach_in</code> writing the held terminal ID into <code>attached_terminal_id</code> once readers are checked (<code>held_terminal_id</code> already carries it).</li>
+    <li>Retire <code>SessionStart.placement</code> and holder <code>Launch.placement</code> once <code>departure_here()</code> and Desktop readiness no longer depend on them.</li>
+  </ul>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Held agent reaches its viewer's terminal host (Rex/tmux pane awareness)" recommendation="Drop">
+  <p>Because held terminals drop <code>HOST_CONTEXT</code>, Rex's session hook is not told when a pane views a held work Session, and a held agent asked to split or rename the pane with <code>rex</code> or <code>tmux</code> has no host endpoint. Re-enabling this dynamically means lf hands a held agent (or the terminal host) the current viewer's endpoint—a separate product outcome, not a fix in this PR. Left unfiled until you decide in Question 1.</p>
+  <button data-lf='{"kind":"task.create","title":"Expose current viewer terminal host to held Sessions and host hooks"}'>File this Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Minor pre-existing / low-impact leftovers" recommendation="Drop">
+  <ul>
+    <li><strong>Hosts without lf integration</strong> (Warp, iTerm, VS Code) still pass their variables to headless agents; nothing reported says it hurts.</li>
+    <li><strong>Host window title observer</strong> in the relay still does pre-existing synchronous cmux/tmux reads (unrelated to placement).</li>
+    <li><strong><code>lf open --focus</code> copy</strong> (QA): after focusing a pane, prints "reveal it with <code>lf open … --focus</code>", the command just run. Pre-existing on <code>main</code>.</li>
+  </ul>
+</lf-component>
+
+<h2>6. Questions (still yours to decide)</h2>
+
+<p>Headless ship-review proceeded to delivery without inventing answers to these product choices. Reply with shorthand like <code>1b</code> if you want a follow-up opened or a choice revisited.</p>
+
+<div data-choice="q1" data-label="1. Held work Session viewed in Rex or tmux">
+  <p>1. When you open a Task's work Session in a Rex or tmux pane, Rex no longer sees an agent in that pane, and the agent cannot run <code>rex</code>/<code>tmux</code> against it (only <code>lf open</code> and <code>lf page open</code> follow the viewer). Direct <code>lf</code> chats still do both. What should happen next?</p>
+  <button data-value="a">1a. Keep as shipped: held agents reach their viewer only through lf commands</button>
+  <button data-value="b">1b. File a follow-up Task so lf tells the terminal host or held agent who is viewing it now</button>
+</div>
+
+<div data-choice="q2" data-label="2. Exact names vs prefix stripping in HOST_CONTEXT">
+  <p>2. <code>HOST_CONTEXT</code> removes 17 exact variable names rather than prefix-matching <code>REX_</code>/<code>CMUX_</code>/<code>HERDR_</code>, preserving user-set variables like <code>TMUX_TMPDIR</code> at the cost of updating the list if a host adds a new env var. Keep exact names?</p>
+  <button data-value="a">2a. Keep exact names in HOST_CONTEXT</button>
+  <button data-value="b">2b. Switch REX_/CMUX_/HERDR_ to prefix stripping in a follow-up</button>
+</div>

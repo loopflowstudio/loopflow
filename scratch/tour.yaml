@@ -1,31 +1,43 @@
-at: 6893fe0d39f3a28403749c60f6a0599f7efe0edf
+at: c664d4162800e0f13406acb783a2b5bd07183e16
 first:
   - path: docs/sessions.md
     why: What direct chats and held Sessions see
   - path: docs/dev/environment.md
-    why: Which variables belong to a pane
+    why: Single table of stripped terminal-host variables
+  - path: docs/surfaces.md
+    why: Held terminal environment and page routing
   - path: rust/loopflow-execution/src/terminal_host.rs
-    why: Host variables and the current viewer's placement
+    why: HOST_CONTEXT list, removal helper and DesktopLocation
   - path: rust/loopflow-execution/src/os_process/detached.rs
     why: Shared setup for detached processes, server and holder
   - path: rust/loopflow-execution/src/harness/mod.rs
-    why: Headless provider environment
+    why: Mode-gated host cleanup for provider launches
   - path: rust/loopflow-execution/src/harness/codex.rs
-    why: Native and headless app-server modes
+    why: Mode replaces ApprovalPolicy for app-server launches
+  - path: rust/loopflow-execution/src/harness/opencode.rs
+    why: Avoids reapplying stripped environment variables
   - path: rust/loopflow-execution/src/transport/registry.rs
-    why: The held child's environment
+    why: Held child drops HOST_CONTEXT and sets ghostty
   - path: rust/loopflow-execution/src/transport.rs
-    why: Viewer records placement after acknowledging readiness
+    why: Viewer records placement off-thread after readiness
   - path: rust/loopflow/src/lf/commands/open.rs
-    why: Resolve the Session's current viewer
+    why: Resolve current viewer placement and Desktop context
   - path: rust/loopflow/src/lf/commands/page.rs
-    why: Page routing for direct and agent callers
+    why: Route agent page opens by viewer placement
+  - path: rust/loopflow/src/lf/commands/desktop.rs
+    why: Focus and target Desktop by recorded bundle and pane
   - path: swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift
-    why: Status writes use the Session's recorded placement
+    why: Decode desktop placement and send stored placement back
+  - path: swift/LoopflowMac/Services/ProcessEnvironment.swift
+    why: Scrub REX_* when Desktop spawns fresh panes
   - path: rust/loopflow-execution/src/harness/launch_matrix.rs
     why: Every harness, launch kind and permission setting
   - path: rust/loopflow/tests/transport_tests.rs
     why: Desktop focus, page routing and reattachment
 hide:
   - path: scratch/concept-review.html
-    why: Generated from the concept review source
+    why: Compiled review page generated from .page.html
+  - path: scratch/qa.html
+    why: Compiled QA page generated from .page.html
+  - path: scratch/ship-review.html
+    why: Compiled ship-review page generated from .page.html

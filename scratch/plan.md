@@ -109,11 +109,11 @@ The held Desktop placement is covered by `held_desktop_view_routes_commands_to_i
 
 ## Review targets
 
-All met as of review 4 (`ceaaa22b4d`). Next: `ship-review` files the server-held placement Task and puts review 4 Q1 to a person.
+All met as of review 4 (`ceaaa22b4d`). Headless `ship-review` built `scratch/ship-review.html`, updated `scratch/tour.yaml`, filed `LOO-1236` (`62a89a`) for server-held viewer placement + unified `Placement`, and left review 4 Q1 open on the review page.
 
 ## Deferred findings
 
-- **Viewer placement held by the server with each viewer** (review 2 finding 4, Q2). The server already tracks each terminal's viewers and which owns it; if a viewer stated its placement at attach, the record would follow the pane in use, vanish when the viewer leaves, and absorb `SessionStart.placement`. Changes the attach request and Session read (wire shapes this Task fenced off). Its own Task after this lands; makes the pass-2 relay fixes moot. Its brief also takes review 3 finding 3: one `Placement` type with one parser replacing `placement_host`, Swift `DesktopPlacement.paneMarker`, `desktop_context()`'s optional pair, and `focus_conversation`'s try-one-parse-then-the-other on `desktop:` (two payloads under one prefix). Not filed yet; `ship-review` files it.
+- **Viewer placement held by the server with each viewer; one `Placement` type** — **filed as `LOO-1236` (`62a89a`)** (consolidates review 2 finding 4 / Q2, review 3 finding 3, `attach_in` writing held terminal ID into `attached_terminal_id`, retiring `SessionStart.placement` / `Launch.placement`, and removing Swift's bare-marker fallback after one release).
 - **One shape in `attached_terminal_id`.** It holds the held terminal ID (from `attach_in`), Desktop markers and `host:{json}`. Stop `attach_in` writing the held terminal ID there (`held_terminal_id` already carries it) after checking who reads the attach-time value. Recording on every ready event (pass 2) already fixes the ordering.
 
 - **`SessionStart.placement` → `LF_TERMINAL_ID`/`LF_TERMINAL_TTY` in the held child** (concept-review finding 5): after the single viewer writer lands, this route serves only `departure_here()` (`human_session.rs:1571`) and the input-ready marker. Removing it touches the server and holder wire shapes and Swift; its own Task once this lands.

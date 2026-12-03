@@ -7,18 +7,6 @@ use crate::graph::transitions::{
 };
 use crate::graph::{ConcreteCommand, ConcreteSkill, ConcreteStep, ConcreteXor};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StepProgress {
-    pub index: usize,
-    pub total: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExecutionContext {
-    pub progress: Option<StepProgress>,
-    pub direction: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ExecutionCursor {
     pub index: usize,
@@ -52,7 +40,6 @@ pub enum SkillOutcome {
     Interrupted,
     Decided(GraphVerdict),
     Routed(String),
-    Blocked(String),
     /// The Graph stops before this step, at this name: a person takes part
     /// there, or it merges and someone turned auto off.
     StopsAt(String),
@@ -86,13 +73,13 @@ pub trait SkillExecutor: Send + Sync {
     async fn run_skill(
         &self,
         skill: &ConcreteSkill,
-        ctx: ExecutionContext,
+        cursor: &ExecutionCursor,
     ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)>;
 
     async fn run_command(
         &self,
         ops: &ConcreteCommand,
-        ctx: ExecutionContext,
+        cursor: &ExecutionCursor,
     ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)>;
 }
 
@@ -131,7 +118,7 @@ impl<E: SkillExecutor> GraphRunner<E> {
         Ok(GraphOutcome::Completed)
     }
 
-    pub async fn tick(
+    async fn tick(
         &self,
         items: &[ConcreteStep],
         cursor: &mut ExecutionCursor,
@@ -140,33 +127,28 @@ impl<E: SkillExecutor> GraphRunner<E> {
         let Some(item) = body.get(leaf.index) else {
             // Older saved interactive settlements can leave a completed child
             // waiting to return to its parent.
-            return settle_step(items, cursor);
+            return Ok(settle_step(items, cursor));
         };
         if !matches!(item, ConcreteStep::Breakpoint(_))
             && (leaf.progress.verdict.is_some() || leaf.route.is_some())
         {
-            return settle_step(items, cursor);
+            return Ok(settle_step(items, cursor));
         }
-        let ctx = ExecutionContext {
-            progress: cursor.child.is_none().then_some(StepProgress {
-                index: cursor.index,
-                total: items.len(),
-            }),
-            direction: leaf.progress.step_direction(),
-        };
         let (outcome, process) = match item {
             ConcreteStep::Breakpoint(stop) => {
-                return if self.executor.continue_at_breakpoint(stop, cursor)? {
+                return Ok(if self.executor.continue_at_breakpoint(stop, cursor)? {
                     settle_step(items, cursor)
                 } else {
-                    Ok(Some(GraphOutcome::StoppedAt(stop.name.clone())))
-                };
+                    Some(GraphOutcome::StoppedAt(stop.name.clone()))
+                });
             }
-            ConcreteStep::Skill(skill) => self.executor.run_skill(skill, ctx).await?,
+            ConcreteStep::Skill(skill) => self.executor.run_skill(skill, cursor).await?,
             ConcreteStep::Xor(branch) => {
-                self.executor.run_skill(&branch.router_skill(), ctx).await?
+                self.executor
+                    .run_skill(&branch.router_skill(), cursor)
+                    .await?
             }
-            ConcreteStep::Command(op) => self.executor.run_command(op, ctx).await?,
+            ConcreteStep::Command(op) => self.executor.run_command(op, cursor).await?,
         };
         if matches!(
             outcome,
@@ -174,21 +156,20 @@ impl<E: SkillExecutor> GraphRunner<E> {
         ) {
             cursor.producer = process;
         }
-        match outcome {
+        Ok(match outcome {
             SkillOutcome::Completed => settle_step(items, cursor),
-            SkillOutcome::Waiting => Ok(Some(GraphOutcome::Waiting)),
-            SkillOutcome::Interrupted => Ok(Some(GraphOutcome::Interrupted)),
-            SkillOutcome::Blocked(reason) => Ok(Some(GraphOutcome::Blocked(reason))),
-            SkillOutcome::StopsAt(step) => Ok(Some(GraphOutcome::StoppedAt(step))),
+            SkillOutcome::Waiting => Some(GraphOutcome::Waiting),
+            SkillOutcome::Interrupted => Some(GraphOutcome::Interrupted),
+            SkillOutcome::StopsAt(step) => Some(GraphOutcome::StoppedAt(step)),
             SkillOutcome::Decided(verdict) => {
                 cursor.leaf_mut().progress.verdict = Some(verdict);
-                Ok(None)
+                None
             }
             SkillOutcome::Routed(path) => {
                 cursor.leaf_mut().route = Some(path);
-                Ok(None)
+                None
             }
-        }
+        })
     }
 }
 
@@ -244,11 +225,11 @@ impl ExecutionCursor {
                 iteration.summary = reply.to_owned();
             }
         }
-        self.finish(steps)?;
+        let mut next = self.after_step(steps)?;
         if let Some(reply) = handoff {
-            self.leaf_mut().progress.handoff = Some(reply.to_owned());
+            next.leaf_mut().progress.handoff = Some(reply.to_owned());
         }
-        Ok(self)
+        Ok(next)
     }
 
     pub fn leaf(&self) -> &Self {
@@ -280,6 +261,11 @@ impl ExecutionCursor {
         }
     }
 
+    pub fn current_step<'a>(&self, steps: &'a [ConcreteStep]) -> Option<&'a ConcreteStep> {
+        let (body, leaf) = self.current_body(steps);
+        body.get(leaf.index)
+    }
+
     pub fn boundary_key(&self) -> String {
         let here = format!("{}:{}", self.index, self.iteration);
         match self.child.as_deref() {
@@ -290,18 +276,13 @@ impl ExecutionCursor {
         }
     }
 
-    /// Settle one successful boundary, including a selected route or completed review.
-    /// An error leaves the entire cursor unchanged.
-    pub fn finish(&mut self, steps: &[ConcreteStep]) -> Result<bool> {
-        let mut next = self.clone();
-        let (body, leaf) = self.current_body(steps);
-        if matches!(body.get(leaf.index), Some(ConcreteStep::Breakpoint(_))) {
-            next.producer = None;
+    /// The position after a worker, route selection or breakpoint.
+    pub fn after_step(mut self, steps: &[ConcreteStep]) -> Result<Self> {
+        if matches!(self.current_step(steps), Some(ConcreteStep::Breakpoint(_))) {
+            self.producer = None;
         }
-        next.finish_inner(steps)?;
-        let finished = next.index == steps.len();
-        *self = next;
-        Ok(finished)
+        self.finish_inner(steps)?;
+        Ok(self)
     }
 
     fn finish_inner(&mut self, steps: &[ConcreteStep]) -> Result<()> {
@@ -410,21 +391,21 @@ fn selected_body<'a>(
         .ok_or_else(|| anyhow!("XOR child cursor has no captured path {selected:?}"))
 }
 
-fn settle_step(
-    items: &[ConcreteStep],
-    cursor: &mut ExecutionCursor,
-) -> Result<Option<GraphOutcome>> {
-    match cursor.finish(items) {
-        Ok(_) => Ok(None),
-        Err(error) => Ok(Some(GraphOutcome::Blocked(error.to_string()))),
+fn settle_step(items: &[ConcreteStep], cursor: &mut ExecutionCursor) -> Option<GraphOutcome> {
+    // A blocked transition keeps the whole checkpoint, including its selected XOR path.
+    match cursor.clone().after_step(items) {
+        Ok(next) => {
+            *cursor = next;
+            None
+        }
+        Err(error) => Some(GraphOutcome::Blocked(error.to_string())),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::graph::runner::{
-        ExecutionContext, ExecutionCursor, GraphOutcome, GraphRunner, NestedCursor, SkillExecutor,
-        SkillOutcome,
+        ExecutionCursor, GraphOutcome, GraphRunner, NestedCursor, SkillExecutor, SkillOutcome,
     };
     use crate::graph::transitions::{GraphDecision, GraphVerdict};
     use crate::graph::{
@@ -438,20 +419,20 @@ mod tests {
     use tempfile::tempdir;
 
     fn current_skill(items: &[ConcreteStep], cursor: &ExecutionCursor) -> Option<ConcreteSkill> {
-        let (items, cursor) = cursor.current_body(items);
-        match items.get(cursor.index) {
+        match cursor.current_step(items) {
             Some(ConcreteStep::Skill(skill)) => Some(skill.clone()),
             Some(ConcreteStep::Xor(branch)) => Some(branch.router_skill()),
             _ => None,
         }
     }
 
+    type RecordedStep = (String, Option<String>);
+
     #[derive(Debug, Clone, Default)]
     struct RecordingExecutor {
-        calls: Arc<Mutex<Vec<String>>>,
         breakpoint: Option<String>,
         outcomes: Arc<Mutex<HashMap<String, VecDeque<SkillOutcome>>>>,
-        contexts: Arc<Mutex<Vec<(String, ExecutionContext)>>>,
+        steps: Arc<Mutex<Vec<RecordedStep>>>,
         checkpoints: Arc<Mutex<Vec<ExecutionCursor>>>,
         stop_after_checkpoint: Option<usize>,
     }
@@ -488,17 +469,17 @@ mod tests {
             serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap()
         }
 
-        fn directions(&self) -> Vec<(String, Option<String>)> {
-            self.contexts
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(name, ctx)| (name.clone(), ctx.direction.clone()))
-                .collect()
+        fn directions(&self) -> Vec<RecordedStep> {
+            self.steps.lock().unwrap().clone()
         }
 
         fn calls(&self) -> Vec<String> {
-            self.calls.lock().expect("call mutex").clone()
+            self.steps
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect()
         }
     }
 
@@ -524,16 +505,12 @@ mod tests {
         async fn run_skill(
             &self,
             skill: &ConcreteSkill,
-            ctx: ExecutionContext,
+            cursor: &ExecutionCursor,
         ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
-            self.calls
-                .lock()
-                .expect("call mutex")
-                .push(skill.skill.name.clone());
-            self.contexts
-                .lock()
-                .unwrap()
-                .push((skill.skill.name.clone(), ctx));
+            self.steps.lock().unwrap().push((
+                skill.skill.name.clone(),
+                cursor.leaf().progress.step_direction(),
+            ));
             if let Some(outcome) = self
                 .outcomes
                 .lock()
@@ -543,20 +520,19 @@ mod tests {
             {
                 return Ok((outcome, None));
             }
-            if skill.skill.name == "xor-route" {
-                return Ok((SkillOutcome::Blocked("missing route".into()), None));
-            }
             Ok((SkillOutcome::Completed, None))
         }
 
         async fn run_command(
             &self,
             ops: &ConcreteCommand,
-            ctx: ExecutionContext,
+            cursor: &ExecutionCursor,
         ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
             let name = format!("op:{}", ops.item.display_name());
-            self.contexts.lock().unwrap().push((name.clone(), ctx));
-            self.calls.lock().unwrap().push(name);
+            self.steps
+                .lock()
+                .unwrap()
+                .push((name, cursor.leaf().progress.step_direction()));
             Ok((SkillOutcome::Completed, None))
         }
     }
@@ -649,8 +625,8 @@ mod tests {
         assert_eq!(parked, GraphOutcome::StoppedAt("after-work#2".into()));
         let mut resumed = executor.saved_cursor();
         assert_eq!(
-            resumed.finish(&graph.steps).unwrap_err().to_string(),
-            "Which layout?"
+            super::settle_step(&graph.steps, &mut resumed),
+            Some(GraphOutcome::Blocked("Which layout?".into()))
         );
         assert_eq!(resumed, cursor);
         let reply = Some("Use the compact layout");
@@ -671,12 +647,16 @@ mod tests {
         );
         assert_eq!(bypass.calls(), ["work"]);
         assert_eq!(
-            bypass.contexts.lock().unwrap()[0].1.direction.as_deref(),
+            bypass.directions()[0].1.as_deref(),
             Some("Use the compact layout")
         );
         assert_eq!(executor.calls(), ["xor-route", "work"]);
-        let mut jump = graph.find("after-work#2").unwrap().cursor();
-        assert!(!jump.finish(&graph.steps).unwrap());
+        let jump = graph
+            .find("after-work#2")
+            .unwrap()
+            .cursor()
+            .after_step(&graph.steps)
+            .unwrap();
         assert_eq!(graph.step_name_of(&jump).as_deref(), Some("finished"));
     }
 
@@ -722,15 +702,15 @@ mod tests {
                 "rb", "final"
             ]
         );
-        let contexts = executor.contexts.lock().unwrap();
+        let contexts = executor.directions();
         for index in [4, 5, 6] {
-            assert_eq!(contexts[index].1.direction.as_deref(), Some("repair a"));
+            assert_eq!(contexts[index].1.as_deref(), Some("repair a"));
         }
         for index in [10, 11] {
-            assert_eq!(contexts[index].1.direction.as_deref(), Some("repair b"));
+            assert_eq!(contexts[index].1.as_deref(), Some("repair b"));
         }
         for index in [0, 7, 8, 12] {
-            assert_eq!(contexts[index].1.direction, None);
+            assert_eq!(contexts[index].1, None);
         }
         assert_eq!(
             cursor.progress.repeats,
@@ -866,7 +846,7 @@ mod tests {
         ];
         for outcome in [
             SkillOutcome::Completed,
-            SkillOutcome::Blocked("need a policy".to_owned()),
+            decision(GraphDecision::Blocked, "need a policy"),
             decision(GraphDecision::Advance, " "),
         ] {
             let executor = RecordingExecutor::default().with_outcomes("decide", vec![outcome]);
@@ -1006,10 +986,10 @@ mod tests {
             GraphOutcome::Completed
         );
         assert_eq!(resumed.calls(), ["work", "decide", "suffix"]);
-        let contexts = resumed.contexts.lock().unwrap();
-        assert_eq!(contexts[0].1.direction.as_deref(), Some("repair nested"));
-        assert_eq!(contexts[1].1.direction.as_deref(), Some("repair nested"));
-        assert_eq!(contexts[2].1.direction, None);
+        let contexts = resumed.directions();
+        assert_eq!(contexts[0].1.as_deref(), Some("repair nested"));
+        assert_eq!(contexts[1].1.as_deref(), Some("repair nested"));
+        assert_eq!(contexts[2].1, None);
         assert_eq!(cursor.index, 3);
         assert!(cursor.child.is_none());
     }
@@ -1070,11 +1050,11 @@ mod tests {
                 "final"
             ]
         );
-        let contexts = executor.contexts.lock().unwrap();
+        let contexts = executor.directions();
         for index in 6..12 {
-            assert_eq!(contexts[index].1.direction.as_deref(), Some("revise all"));
+            assert_eq!(contexts[index].1.as_deref(), Some("revise all"));
         }
-        assert_eq!(contexts[12].1.direction, None);
+        assert_eq!(contexts[12].1, None);
     }
 
     #[tokio::test]
@@ -1121,7 +1101,7 @@ mod tests {
         std::fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         std::fs::write(
             repo.path().join(".lf/graphs/branch.yaml"),
-            "- blocked-work\n",
+            "- loop: [work, blocked-work]\n",
         )
         .unwrap();
         let items = vec![xor("branch", repo.path()), step("suffix", None)];
@@ -1129,7 +1109,7 @@ mod tests {
             .with_routes(&["selected"])
             .with_outcomes(
                 "blocked-work",
-                vec![SkillOutcome::Blocked("missing policy".to_owned())],
+                vec![decision(GraphDecision::Blocked, "missing policy")],
             );
         let mut cursor = ExecutionCursor::default();
         assert_eq!(
@@ -1139,7 +1119,7 @@ mod tests {
                 .unwrap(),
             GraphOutcome::Blocked("missing policy".to_owned())
         );
-        assert_eq!(executor.calls(), ["xor-route", "blocked-work"]);
+        assert_eq!(executor.calls(), ["xor-route", "work", "blocked-work"]);
         assert_eq!(cursor.index, 0);
         assert_eq!(
             current_skill(&items, &cursor).unwrap().skill.name,
@@ -1215,9 +1195,11 @@ mod tests {
             vec!["xor-route".to_string(), "design".to_string()]
         );
 
-        cursor = executor.saved_cursor();
         std::fs::remove_file(repo.path().join(".lf/graphs/branch.yaml")).unwrap();
-        cursor.finish(&items).expect("advance cursor");
+        cursor = executor
+            .saved_cursor()
+            .after_step(&items)
+            .expect("advance cursor");
         let resumed = current_skill(&items, &cursor).expect("skill should remain");
         assert_eq!(resumed.skill.name, "implement");
 
@@ -1302,8 +1284,9 @@ mod tests {
         ] {
             let mut cursor = saved.clone();
             assert!(current_skill(&items, &cursor).is_none());
-            assert!(cursor
-                .finish(&items)
+            assert!(saved
+                .clone()
+                .after_step(&items)
                 .unwrap_err()
                 .to_string()
                 .contains("captured"));
@@ -1321,13 +1304,11 @@ mod tests {
         let items = vec![branch("saved", vec![step("captured-work", None)])];
         let mut cursor = saved;
         cursor.leaf_mut().index = 2;
-        let before = cursor.clone();
         assert!(current_skill(&items, &cursor).is_none());
-        assert!(cursor
-            .finish(&items)
-            .unwrap_err()
-            .to_string()
-            .contains("exceeds"));
+        let before = cursor.clone();
+        assert!(
+            matches!(super::settle_step(&items, &mut cursor), Some(GraphOutcome::Blocked(reason)) if reason.contains("exceeds"))
+        );
         assert_eq!(cursor, before);
     }
 

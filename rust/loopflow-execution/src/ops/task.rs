@@ -1031,7 +1031,7 @@ fn select_task_run(
             let mut cursor = cursor.clone();
             // Released checkpoints may stand at the end of a selected XOR body.
             if cursor.child.is_some() && graph.place_of(&cursor).is_none() {
-                cursor.finish(&graph.steps).map_err(task_error)?;
+                cursor = cursor.after_step(&graph.steps).map_err(task_error)?;
             }
             match graph.place_of(&cursor) {
                 Some(place) => Some(RunStart { place, cursor }),

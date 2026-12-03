@@ -8,13 +8,11 @@ use loopflow_execution::graph::compile_graph;
 use loopflow_execution::graph::compiled::{location, GraphPosition};
 use loopflow_execution::graph::output::GraphOutput;
 use loopflow_execution::graph::return_target;
-use loopflow_execution::graph::runner::ExecutionContext;
 use loopflow_execution::graph::runner::ExecutionCursor;
 use loopflow_execution::graph::runner::GraphOutcome;
 use loopflow_execution::graph::runner::GraphRunner;
 use loopflow_execution::graph::runner::SkillExecutor;
 use loopflow_execution::graph::runner::SkillOutcome;
-use loopflow_execution::graph::runner::StepProgress;
 use loopflow_execution::graph::transitions::GraphDecision;
 use loopflow_execution::graph::ConcreteSkill;
 use loopflow_execution::graph::ConcreteStep;
@@ -35,7 +33,6 @@ use loopflow_storage::graph_process::{GraphContinuation, RunOwner};
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 /// Run a graph: print pipeline header, then execute each skill sequentially.
 pub fn run(
@@ -648,7 +645,7 @@ pub(crate) fn task_run_args(cli: &Cli, issue: &str, tail: &[&str]) -> Vec<String
 fn execute(
     graph_name: &str,
     items: &[ConcreteStep],
-    start: ExecutionCursor,
+    mut cursor: ExecutionCursor,
     message: Option<&str>,
     cli: &Cli,
     repo: &Path,
@@ -678,7 +675,6 @@ fn execute(
             message,
             cwd: repo,
             launcher: cli,
-            position: Mutex::new(start.clone()),
             task,
             task_run: task_run.cloned(),
             interrupt,
@@ -706,9 +702,9 @@ fn execute(
             .context("could not record the Graph; no steps launched")?;
         journal::mark_run_owner(RunOwner::GraphRun);
         drop(admission);
-        let outcome = drive(&running, start).await?;
+        let outcome = drive(&running, &mut cursor).await?;
         if let (Some(carrier), Some(task)) = (task_run, &running.task) {
-            let current = running.current();
+            let current = cursor.current_step(items);
             let step = match (&outcome, current) {
                 (GraphOutcome::Completed, _) => Some(loopflow_execution::task_graph::END),
                 (GraphOutcome::StoppedAt(step), _) => Some(step.as_str()),
@@ -719,7 +715,7 @@ fn execute(
             };
             if let Some(step) = step {
                 let review = matches!(current, Some(ConcreteStep::Breakpoint(_)))
-                    .then(|| running.breakpoint_handoff(step, carrier))
+                    .then(|| running.breakpoint_handoff(step, carrier, cursor))
                     .transpose()?;
                 running.store.sqlite.arrive_task_graph(
                     task,
@@ -792,7 +788,7 @@ fn report_outcome(outcome: GraphOutcome) -> Result<()> {
 
 /// Run every step from the first until the Graph completes, stops or blocks.
 /// A Graph process that dies leaves its Processes as history; nothing resumes it.
-async fn drive(running: &RunningGraph<'_>, start: ExecutionCursor) -> Result<GraphOutcome> {
+async fn drive(running: &RunningGraph<'_>, cursor: &mut ExecutionCursor) -> Result<GraphOutcome> {
     let fields = |extra: LfEventFields| LfEventFields {
         graph: Some(running.graph.to_owned()),
         ..extra
@@ -803,14 +799,12 @@ async fn drive(running: &RunningGraph<'_>, start: ExecutionCursor) -> Result<Gra
         LfEventType::Started,
         fields(LfEventFields::default()),
     );
-    let result = async {
+    let result = {
         let _graph_env = EnvVarGuard::set("LOOPFLOW_GRAPH_NAME", running.graph);
-        let mut cursor = start;
         GraphRunner::new(running)
-            .run_with_cursor(running.steps, &mut cursor)
+            .run_with_cursor(running.steps, cursor)
             .await
-    }
-    .await;
+    };
     let (event, error) = match &result {
         Ok(GraphOutcome::Completed | GraphOutcome::StoppedAt(_)) => (LfEventType::Completed, None),
         Ok(_) => (LfEventType::Escalated, None),
@@ -877,13 +871,7 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
 fn render_branch_lines(branch: &ConcreteXor) -> Vec<String> {
     let mut lines = vec![format!("[xor via {}]", branch.router.name)];
     let paths = &branch.paths;
-    let mut keys: Vec<&String> = paths.keys().collect();
-    keys.sort();
-
-    for (index, key) in keys.into_iter().enumerate() {
-        let path = paths
-            .get(key)
-            .expect("branch path key collected from map should exist");
+    for (index, (key, path)) in paths.iter().enumerate() {
         let nested = render_pipeline_lines(&path.steps);
         let branch_prefix = tree_prefix(index, paths.len());
         if nested.is_empty() {
@@ -906,7 +894,7 @@ fn tree_prefix(index: usize, total: usize) -> &'static str {
     }
 }
 
-/// The one Graph executor. It owns the cursor and the Graph's record. Each step
+/// The executor records the Graph and its steps. Each step
 /// is an ordinary command run as a child process; its result is read from the
 /// Process that child registered.
 struct RunningGraph<'a> {
@@ -917,8 +905,6 @@ struct RunningGraph<'a> {
     message: Option<&'a str>,
     cwd: &'a Path,
     launcher: &'a Cli,
-    /// Where the runner stands, as of its last checkpoint.
-    position: Mutex<ExecutionCursor>,
     task: Option<loopflow_model::durable::TaskId>,
     /// The `lf task run` this Graph carries its Task for: a stop keeps it from
     /// merging, and each checkpoint is where that run's next attempt sets out.
@@ -938,31 +924,22 @@ enum StepExit {
 
 /// What a child of the Graph process is: whether an interrupted Task may end
 /// it early, and whether it is a step at all.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StepKind {
+#[derive(Clone, Copy)]
+enum StepKind<'a> {
     /// An agent turn ends at once; its Session records the interruption.
-    Agent,
+    Agent(&'a ExecutionCursor),
     /// An operation always finishes: stopping one midway strands its work.
-    Operation,
+    Operation(&'a ExecutionCursor),
     /// The commit after a skill step always finishes too, and is no step:
     /// the Graph's steps stay the ones it declares.
     Commit,
 }
 
 impl RunningGraph<'_> {
-    fn current(&self) -> Option<&ConcreteStep> {
-        let position = self.position.lock().expect("Graph position mutex poisoned");
-        let (body, leaf) = position.current_body(self.steps);
-        body.get(leaf.index)
-    }
-
     /// Reserve the step about to spawn under the id minted for it, so the
     /// step finds its row however fast it ends.
-    fn reserve_step(&self, step: &LfProcessId) -> Result<()> {
-        let position = {
-            let cursor = self.position.lock().expect("Graph position mutex poisoned");
-            location(self.steps, &cursor)?
-        };
+    fn reserve_step(&self, step: &LfProcessId, cursor: &ExecutionCursor) -> Result<()> {
+        let position = location(self.steps, cursor)?;
         let start = loopflow_storage::graph_process::ExecutionStart::reserved(
             loopflow_storage::rows::now_unix(),
         );
@@ -972,14 +949,30 @@ impl RunningGraph<'_> {
         Ok(())
     }
 
+    async fn before_step(
+        &self,
+        cursor: &ExecutionCursor,
+        label: &str,
+    ) -> Result<Option<SkillOutcome>> {
+        if let Some(step) = self.stopped_landing(cursor)? {
+            return Ok(Some(SkillOutcome::StopsAt(step)));
+        }
+        if self.interrupted() {
+            eprintln!("Graph {} interrupted before {label}.", self.graph);
+            return Ok(Some(SkillOutcome::Interrupted));
+        }
+        tracker_events::sync_repository(&self.store, &self.cwd.to_string_lossy()).await;
+        Ok(None)
+    }
+
     /// Where a Task run waits instead of merging: the step about to run merges
     /// and someone turned auto off. Read when the step is reached, so a stop
     /// made mid-run counts; an unreadable mark fails the step.
-    fn stopped_landing(&self) -> Result<Option<String>> {
+    fn stopped_landing(&self, cursor: &ExecutionCursor) -> Result<Option<String>> {
         let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) else {
             return Ok(None);
         };
-        let Some(step) = self.current().and_then(|step| {
+        let Some(step) = cursor.current_step(self.steps).and_then(|step| {
             loopflow_execution::task_graph::landing_name(
                 step,
                 crate::lf::navigation::command_merges,
@@ -1027,7 +1020,7 @@ impl RunningGraph<'_> {
     async fn spawn(
         &self,
         label: &str,
-        kind: StepKind,
+        kind: StepKind<'_>,
         args: &[String],
     ) -> Result<(StepExit, Option<loopflow_model::id::LfProcessId>)> {
         if self.interrupted() {
@@ -1045,10 +1038,7 @@ impl RunningGraph<'_> {
             loopflow_execution::journal::LF_EXECUTION_ID_ENV,
             run.as_str(),
         );
-        if kind == StepKind::Commit {
-            loopflow_execution::config::settings::independent_agent(command.as_std_mut())?;
-        }
-        let step = (kind != StepKind::Commit).then_some(run);
+        let agent = matches!(kind, StepKind::Agent(_));
         command.env(
             loopflow_execution::journal::GRAPH_STEP_ENV,
             if self.task_run.is_some() {
@@ -1062,9 +1052,16 @@ impl RunningGraph<'_> {
             command.arg("--verbose");
         }
         command.args(args);
-        if let Some(step) = &step {
-            self.reserve_step(step)?;
-        }
+        let step = match kind {
+            StepKind::Agent(cursor) | StepKind::Operation(cursor) => {
+                self.reserve_step(&run, cursor)?;
+                Some(run)
+            }
+            StepKind::Commit => {
+                loopflow_execution::config::settings::independent_agent(command.as_std_mut())?;
+                None
+            }
+        };
         let configured_jobs = loopflow_execution::config::load_config_or_default(Some(self.cwd))
             .machine
             .jobs;
@@ -1120,8 +1117,8 @@ impl RunningGraph<'_> {
         let status = loop {
             tokio::select! {
                 status = child.wait() => break status,
-                _ = &mut directions, if kind == StepKind::Agent && self.task.is_some() => {},
-                _ = watch.tick(), if kind == StepKind::Agent && !signalled => {
+                _ = &mut directions, if agent && self.task.is_some() => {},
+                _ = watch.tick(), if agent && !signalled => {
                     if self.interrupted() {
                         if let Some(pid) = child.id() {
                             loopflow_execution::platform::kill_process(pid);
@@ -1162,7 +1159,7 @@ impl RunningGraph<'_> {
         let status = status.context("could not execute Graph step")?;
         // An interrupted agent ends at once; a draining operation finishes and
         // records its own exit so the runner advances past it before stopping.
-        if signalled || (kind == StepKind::Agent && self.interrupted()) {
+        if signalled || (agent && self.interrupted()) {
             eprintln!("Graph {} interrupted at {label}.", self.graph);
             // Someone stopped it: a wait it was in no longer starts it again.
             if let Some(step) = &step {
@@ -1204,12 +1201,12 @@ impl RunningGraph<'_> {
             .map(|(session, input, _)| (session, input)))
     }
 
-    fn breakpoint_handoff(&self, step: &str, carrier: &LfProcessId) -> Result<(String, String)> {
-        let cursor = self
-            .position
-            .lock()
-            .expect("Graph position mutex poisoned")
-            .clone();
+    fn breakpoint_handoff(
+        &self,
+        step: &str,
+        carrier: &LfProcessId,
+        cursor: ExecutionCursor,
+    ) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
         let (body, leaf) = cursor.current_body(self.steps);
         text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf task run --at-arrival {carrier} --reason <their-reply-and-selected-option>`."));
@@ -1256,10 +1253,9 @@ impl RunningGraph<'_> {
             lines.push(body);
             lines.extend(artifacts);
         }
-        let mut next = cursor.clone();
-        lines.push(match next.finish(self.steps) {
-            Ok(true) => "Continuing finishes the Graph.".into(),
-            Ok(false) => {
+        lines.push(match cursor.clone().after_step(self.steps) {
+            Ok(next) if next.index == self.steps.len() => "Continuing finishes the Graph.".into(),
+            Ok(next) => {
                 let (body, leaf) = next.current_body(self.steps);
                 match &body[leaf.index] {
                     ConcreteStep::Breakpoint(stop) => {
@@ -1540,7 +1536,6 @@ impl SkillExecutor for &RunningGraph<'_> {
     }
 
     async fn checkpoint(&self, cursor: &ExecutionCursor) -> Result<()> {
-        *self.position.lock().expect("Graph position mutex poisoned") = cursor.clone();
         // A Task run that fails starts again here, not where it began. A stale
         // cursor reruns finished steps; that beats failing a finished step.
         if let (Some(task), Some(carrier)) = (&self.task, &self.task_run) {
@@ -1559,51 +1554,35 @@ impl SkillExecutor for &RunningGraph<'_> {
     async fn run_skill(
         &self,
         skill: &ConcreteSkill,
-        ctx: ExecutionContext,
+        cursor: &ExecutionCursor,
     ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
-        if let Some(step) = self.stopped_landing()? {
-            return Ok((SkillOutcome::StopsAt(step), None));
-        }
-        if self.interrupted() {
-            eprintln!(
-                "Graph {} interrupted before {}.",
-                self.graph, skill.skill.name
-            );
-            return Ok((SkillOutcome::Interrupted, None));
-        }
-        loopflow_execution::ops::tracker_events::sync_repository(
-            &self.store,
-            &self.cwd.to_string_lossy(),
-        )
-        .await;
         let name = &skill.skill.name;
-        print_step_progress(ctx.progress, name);
+        if let Some(outcome) = self.before_step(cursor, name).await? {
+            return Ok((outcome, None));
+        }
+        print_step_progress(cursor, self.steps.len(), name);
         let mut message = self.message.unwrap_or_default().to_owned();
-        let (body, index) = {
-            let position = self.position.lock().expect("Graph position mutex poisoned");
-            let (body, leaf) = position.current_body(self.steps);
-            if let Some((edge, start)) = loopflow_execution::graph::decision_edge(body, leaf.index)
-                .and_then(|edge| return_target(body, edge).map(|start| (edge, start)))
-            {
-                let traversals = leaf.progress.repeats.get(&edge.to_string());
-                let pass = u64::from(traversals.copied().unwrap_or(0)) + 1;
-                let steps = leaf.index - start + 1;
-                let target = loopflow_execution::task_graph::step_name(&body[start]);
-                message.push_str(&format!(
-                    "\n\nDecision pass {pass}. Iterating repeats {steps} steps, back to {target}."
-                ));
-                if pass > 1 {
-                    message.push_str("\nCompare what the preceding pass set out to do with what changed or was learned. Say when earlier results are missing.");
-                }
+        let (body, leaf) = cursor.current_body(self.steps);
+        if let Some((edge, start)) = loopflow_execution::graph::decision_edge(body, leaf.index)
+            .and_then(|edge| return_target(body, edge).map(|start| (edge, start)))
+        {
+            let traversals = leaf.progress.repeats.get(&edge.to_string());
+            let pass = u64::from(traversals.copied().unwrap_or(0)) + 1;
+            let steps = leaf.index - start + 1;
+            let target = loopflow_execution::task_graph::step_name(&body[start]);
+            message.push_str(&format!(
+                "\n\nDecision pass {pass}. Iterating repeats {steps} steps, back to {target}."
+            ));
+            if pass > 1 {
+                message.push_str("\nCompare what the preceding pass set out to do with what changed or was learned. Say when earlier results are missing.");
             }
-            (body, leaf.index)
-        };
-        if let Some(direction) = &ctx.direction {
+        }
+        if let Some(direction) = leaf.progress.step_direction() {
             message.push_str(&format!(
                 "\n\nPrevious step feedback or iteration direction:\n{direction}"
             ));
         }
-        let output = GraphOutput::append_step_instructions(body, index, &mut message);
+        let output = GraphOutput::append_step_instructions(body, leaf.index, &mut message);
         let mut step_cli = self.launcher.process_options();
         // spawn carries verbosity for skills, operations, and correction turns.
         step_cli.verbose = false;
@@ -1633,7 +1612,7 @@ impl SkillExecutor for &RunningGraph<'_> {
         }
         // An invalid answer is corrected in the same conversation, twice at most.
         for turn in 1.. {
-            let (exit, step) = self.spawn(name, StepKind::Agent, &args).await?;
+            let (exit, step) = self.spawn(name, StepKind::Agent(cursor), &args).await?;
             match exit {
                 StepExit::Finished => {}
                 StepExit::Held => return Ok((SkillOutcome::Waiting, None)),
@@ -1671,21 +1650,12 @@ impl SkillExecutor for &RunningGraph<'_> {
     async fn run_command(
         &self,
         ops: &loopflow_execution::graph::ConcreteCommand,
-        _ctx: ExecutionContext,
+        cursor: &ExecutionCursor,
     ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
         let label = ops.item.display_name();
-        if let Some(step) = self.stopped_landing()? {
-            return Ok((SkillOutcome::StopsAt(step), None));
+        if let Some(outcome) = self.before_step(cursor, &label).await? {
+            return Ok((outcome, None));
         }
-        if self.interrupted() {
-            eprintln!("Graph {} interrupted before {label}.", self.graph);
-            return Ok((SkillOutcome::Interrupted, None));
-        }
-        loopflow_execution::ops::tracker_events::sync_repository(
-            &self.store,
-            &self.cwd.to_string_lossy(),
-        )
-        .await;
         eprintln!("op: {label}");
         let argv = ops.item.argv();
         let parsed = crate::lf::navigation::normalize_args(argv.clone())
@@ -1706,7 +1676,9 @@ impl SkillExecutor for &RunningGraph<'_> {
             _ => None,
         };
         let args: Vec<String> = argv.into_iter().skip(1).collect();
-        let (exit, process) = self.spawn(&label, StepKind::Operation, &args).await?;
+        let (exit, process) = self
+            .spawn(&label, StepKind::Operation(cursor), &args)
+            .await?;
         match exit {
             StepExit::Finished => {}
             StepExit::Held => return Ok((SkillOutcome::Waiting, None)),
@@ -1724,15 +1696,16 @@ impl SkillExecutor for &RunningGraph<'_> {
     }
 }
 
-fn print_step_progress(progress: Option<StepProgress>, name: &str) {
+fn print_step_progress(cursor: &ExecutionCursor, total: usize, name: &str) {
+    let index = cursor.child.is_none().then_some(cursor.index);
     loopflow_execution::transport::report(loopflow_model::program_status::State::Clear, true, None);
     loopflow_execution::transport::report(
         loopflow_model::program_status::State::Working,
         true,
-        progress.map(|p| (p.index * 100 / p.total.max(1)) as u8),
+        index.map(|index| (index * 100 / total.max(1)) as u8),
     );
-    let position = match progress {
-        Some(progress) => format!("{}/{}", progress.index + 1, progress.total),
+    let position = match index {
+        Some(index) => format!("{}/{total}", index + 1),
         None => "*".to_owned(),
     };
     let colors = Colors::new();
@@ -1774,15 +1747,12 @@ mod tests {
     fn linear_on_demand_graph_steps_acquire_before_spawning() {
         use crate::lf::Cli;
         use clap::Parser;
-        use loopflow_execution::graph::runner::{
-            ExecutionContext, ExecutionCursor, SkillExecutor, SkillOutcome,
-        };
+        use loopflow_execution::graph::runner::{ExecutionCursor, SkillExecutor, SkillOutcome};
         use loopflow_execution::graph::{Command, ConcreteCommand, ConcreteSkill, Skill};
         use loopflow_execution::test_support::planning_tasks::{
             mark_issue_updated, with_planning_task,
         };
         use std::os::unix::fs::PermissionsExt;
-        use std::sync::Mutex;
 
         with_planning_task(|runtime, fixture, repo, task, state| {
             let _env = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
@@ -1822,7 +1792,6 @@ mod tests {
                 message: None,
                 cwd: repo,
                 launcher: &cli,
-                position: Mutex::new(ExecutionCursor::default()),
                 task: None,
                 task_run: None,
                 interrupt: None,
@@ -1844,15 +1813,14 @@ mod tests {
                         provider.issues[0]["title"] = serde_json::json!("Acquired before step");
                         mark_issue_updated(&mut provider.issues[0]);
                     }
-                    let ctx = ExecutionContext {
-                        progress: None,
-                        direction: None,
+                    let cursor = ExecutionCursor {
+                        index,
+                        ..Default::default()
                     };
                     let outcome = if index == 0 {
-                        (&running).run_skill(&skill, ctx).await
+                        (&running).run_skill(&skill, &cursor).await
                     } else {
-                        running.position.lock().unwrap().index = 1;
-                        (&running).run_command(&command, ctx).await
+                        (&running).run_command(&command, &cursor).await
                     }
                     .unwrap();
                     assert_eq!(outcome.0, SkillOutcome::Completed);
@@ -1867,11 +1835,10 @@ mod tests {
     fn an_interrupt_ends_the_running_agent_step_and_starts_nothing_further() {
         use crate::lf::Cli;
         use clap::Parser;
-        use loopflow_execution::graph::runner::{ExecutionCursor, GraphOutcome, GraphRunner};
+        use loopflow_execution::graph::runner::{GraphOutcome, GraphRunner};
         use loopflow_execution::graph::{ConcreteSkill, Skill};
         use loopflow_execution::test_support::planning_tasks::with_planning_task;
         use std::os::unix::fs::PermissionsExt;
-        use std::sync::Mutex;
 
         with_planning_task(|runtime, fixture, repo, task, _| {
             let _env = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
@@ -1905,7 +1872,6 @@ mod tests {
                 message: None,
                 cwd: repo,
                 launcher: &cli,
-                position: Mutex::new(ExecutionCursor::default()),
                 task: Some(task.id.clone()),
                 task_run: None,
                 interrupt: Some(
@@ -1941,7 +1907,6 @@ mod tests {
         use loopflow_execution::graph::{Command, ConcreteCommand};
         use loopflow_execution::test_support::planning_tasks::with_planning_task;
         use std::os::unix::fs::PermissionsExt;
-        use std::sync::Mutex;
 
         with_planning_task(|runtime, fixture, repo, task, _| {
             let _env = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
@@ -1978,7 +1943,6 @@ mod tests {
                     message: None,
                     cwd: repo,
                     launcher: &cli,
-                    position: Mutex::new(ExecutionCursor::default()),
                     task: Some(task.id.clone()),
                     task_run: None,
                     interrupt: Some(
@@ -1988,6 +1952,7 @@ mod tests {
                     ),
                 };
                 record_run(&running);
+                let mut cursor = ExecutionCursor::default();
                 let result = runtime.block_on(async {
                     let interrupt = async {
                         while !started.exists() {
@@ -1997,10 +1962,11 @@ mod tests {
                         fs::write(&release, "").unwrap();
                     };
                     let runner = GraphRunner::new(&running);
-                    let (result, ()) = tokio::join!(runner.run(steps, 0), interrupt);
+                    let (result, ()) =
+                        tokio::join!(runner.run_with_cursor(steps, &mut cursor), interrupt);
                     result
                 });
-                (result, running.position.into_inner().unwrap())
+                (result, cursor)
             };
 
             // A draining command that exits non-zero fails instead of reading Interrupted.
@@ -2111,7 +2077,6 @@ mod tests {
         };
         use loopflow_model::id::LfProcessId;
         use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
-        use std::sync::Mutex;
 
         let home = tempdir().unwrap();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
@@ -2156,7 +2121,6 @@ mod tests {
             message: None,
             cwd: repo.path(),
             launcher: &cli,
-            position: Mutex::new(ExecutionCursor::default()),
             task: None,
             task_run: None,
             interrupt: None,
@@ -2322,7 +2286,6 @@ mod tests {
         use loopflow_execution::test_support::planning_tasks::with_planning_task;
         use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::Ordering;
-        use std::sync::Mutex;
 
         struct CoresGuard;
         impl Drop for CoresGuard {
@@ -2392,7 +2355,6 @@ mod tests {
                 message: None,
                 cwd: repo,
                 launcher: &cli,
-                position: Mutex::new(ExecutionCursor::default()),
                 task: None,
                 task_run: None,
                 interrupt: None,
@@ -2405,7 +2367,6 @@ mod tests {
                 message: None,
                 cwd: repo,
                 launcher: &cli,
-                position: Mutex::new(ExecutionCursor::default()),
                 task: None,
                 task_run: None,
                 interrupt: None,
@@ -2421,13 +2382,14 @@ mod tests {
 
                 // Start graph_a's holding step, then spawn graph_b's step beside it so
                 // two steps are active on the 16-core fixture.
-                let run_a = graph_a.spawn("probe-a", super::StepKind::Agent, &hold_args);
+                let cursor = ExecutionCursor::default();
+                let run_a = graph_a.spawn("probe-a", super::StepKind::Agent(&cursor), &hold_args);
                 let run_b = async {
                     while !holder_ready.exists() {
                         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
                     }
                     let res = graph_b
-                        .spawn("probe-b", super::StepKind::Agent, &probe_b_args)
+                        .spawn("probe-b", super::StepKind::Agent(&cursor), &probe_b_args)
                         .await
                         .unwrap();
                     fs::write(&hold_gate, "go").unwrap();
@@ -2448,7 +2410,7 @@ mod tests {
                 std::env::set_var("CARGO_BUILD_JOBS", "3");
                 let preset_args = vec![report_path.display().to_string()];
                 graph_a
-                    .spawn("preset", super::StepKind::Agent, &preset_args)
+                    .spawn("preset", super::StepKind::Agent(&cursor), &preset_args)
                     .await
                     .unwrap();
                 std::env::remove_var("CARGO_BUILD_JOBS");
@@ -2464,7 +2426,7 @@ mod tests {
                 let config_path = loopflow_execution::store::lf_home_dir().join("config.yaml");
                 fs::write(&config_path, "machine:\n  jobs: 4\n").unwrap();
                 graph_a
-                    .spawn("override", super::StepKind::Agent, &preset_args)
+                    .spawn("override", super::StepKind::Agent(&cursor), &preset_args)
                     .await
                     .unwrap();
                 let overridden: serde_json::Value =

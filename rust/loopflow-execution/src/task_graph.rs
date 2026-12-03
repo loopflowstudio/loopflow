@@ -363,8 +363,7 @@ impl CapturedGraph {
 
     /// What a person calls the step `cursor` stands at, if the graph has it.
     pub fn step_name_of(&self, cursor: &ExecutionCursor) -> Option<String> {
-        let (body, leaf) = cursor.current_body(&self.steps);
-        body.get(leaf.index).map(step_name)
+        cursor.current_step(&self.steps).map(step_name)
     }
 
     /// Steps a person would name for `--from`, for messages.

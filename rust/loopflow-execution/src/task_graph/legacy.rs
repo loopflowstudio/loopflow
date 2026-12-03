@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(cursor.progress.repeats["3"], 2);
         assert_eq!(return_target(&graph.steps, 3), Some(0));
         assert_eq!(graph.step_name_of(&cursor).as_deref(), Some("review"));
-        cursor.finish(&graph.steps).unwrap();
+        cursor = cursor.after_step(&graph.steps).unwrap();
         assert_eq!(graph.step_name_of(&cursor).as_deref(), Some("after-review"));
         let (body, leaf) = cursor.current_body(&graph.steps);
         assert!(matches!(body[leaf.index], ConcreteStep::Breakpoint(_)));
@@ -180,7 +180,7 @@ mod tests {
             leaf.progress.verdict.as_ref().unwrap().summary,
             "compare keyboard use"
         );
-        cursor.finish(&graph.steps).unwrap();
+        cursor = cursor.after_step(&graph.steps).unwrap();
         assert_eq!(graph.step_name_of(&cursor).as_deref(), Some("build"));
         assert_eq!(cursor.leaf().progress.repeats["3"], 4);
         assert_eq!(cursor.leaf().iteration, 4);

@@ -236,7 +236,7 @@ impl Driver {
             false,
             self.kind,
         )?);
-        super::configure_agent_env(&mut command, config);
+        super::configure_agent_env(&mut command, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
             context.configure_hooks(command.as_std_mut())?;
         }
@@ -679,7 +679,6 @@ impl super::Launcher for loopflow_harness::Pi {
         &self,
         launch: &super::Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        _approval: super::ApprovalPolicy,
     ) -> Box<dyn super::Driver> {
         Box::new(Driver::new(launch, events))
     }

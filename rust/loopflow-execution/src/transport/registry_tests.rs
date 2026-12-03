@@ -360,6 +360,16 @@ fn held_children_get_ghostty_identity_and_default_terminal_colors() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
     let registry = Registry::open(BUILD).unwrap();
+    let host_names = crate::terminal_host::HOST_CONTEXT
+        .iter()
+        .copied()
+        .filter(|name| *name != "TERM_PROGRAM")
+        .collect::<Vec<_>>();
+    let probe = format!(
+        r#"for name in {}; do printenv "$name" >/dev/null && printf 'leaked=%s\n' "$name"; done
+printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read line"#,
+        host_names.join(" ")
+    );
     for (request, caller, expected) in [
         ("missing", vec![], "xterm-256color:truecolor"),
         (
@@ -382,22 +392,20 @@ fn held_children_get_ghostty_identity_and_default_terminal_colors() {
         ),
         ("partial", vec![("TERM", "dumb")], "dumb:truecolor"),
     ] {
-        let mut start = shell(
-            None,
-            request,
-            r#"printf 'program=%s version=%s colors=%s:%s\n' "$TERM_PROGRAM" "${TERM_PROGRAM_VERSION-unset}" "$TERM" "$COLORTERM"; read line"#,
+        let mut start = shell(None, request, &probe);
+        start.launch.env.extend(
+            host_names
+                .iter()
+                .map(|name| ((*name).into(), "caller".into())),
         );
-        start
-            .launch
-            .env
-            .push(("TERM_PROGRAM_VERSION".into(), "old-version".into()));
         start
             .launch
             .env
             .extend(caller.into_iter().map(|(k, v)| (k.into(), v.into())));
         let terminal = registry.start(start).unwrap();
         let mut view = View::attach(&terminal);
-        view.wait_for(&format!("program=ghostty version=unset colors={expected}"));
+        view.wait_for(&format!("program=ghostty colors={expected}"));
+        assert!(!String::from_utf8_lossy(&view.seen).contains("leaked="));
         view.type_in(b"\n");
         drop(view);
         wait_until("terminal environment probe settled", || {

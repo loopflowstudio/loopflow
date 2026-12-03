@@ -144,19 +144,20 @@ pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
     Ok(path.into())
 }
 
-/// Translate a peer's portable Task selector to this repository's local Task ID.
-pub(crate) fn peer_task_id(repository: &RepositoryId, issue: &str) -> Result<String> {
+/// Check the peer's Task ID belongs to the repository it addressed.
+pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result<()> {
     let missing = || {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Task {issue} was not found in repository {repository}"),
+            format!("Task {task} was not found in repository {repository}"),
         )
     };
+    let id = TaskId::parse(task).map_err(|_| missing())?;
     let store = read_registry()?.ok_or_else(missing)?;
-    let id = store
-        .repository_task_id(repository, issue)?
-        .ok_or_else(missing)?;
-    Ok(id.to_string())
+    if !store.repository_has_task(repository, &id)? {
+        return Err(missing().into());
+    }
+    Ok(())
 }
 
 /// Resolve scoped selectors once, carrying exact IDs to downstream consumers.

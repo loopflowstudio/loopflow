@@ -9488,7 +9488,7 @@
               "type": "null"
             }
           ],
-          "description": "A shipped Task's branch and Linear mapping, which resolve here."
+          "description": "A Task's ID and the branch and commit pushed from its checkout."
         }
       },
       "required": [

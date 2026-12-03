@@ -67,9 +67,9 @@ macro_rules! writes {
                 }
                 if let Self::TaskSave { issue, .. }
                 | Self::SessionResume { task: Some(issue), .. }
-                | Self::SessionNew { task: Some(issue), .. } = &mut self
+                | Self::SessionNew { task: Some(issue), .. } = &self
                 {
-                    *issue = super::work_route::peer_task_id(&sender.repository, issue)?;
+                    super::work_route::require_peer_task(&sender.repository, issue)?;
                 }
                 self.execute(None, Some(sender), steering)
             }
@@ -1296,21 +1296,18 @@ impl Write {
         let Some(route) = route else {
             return Ok(None);
         };
-        // The Task's Linear mapping resolves on the destination, whose own
-        // Task ID may differ.
-        let source = match self {
-            Self::TaskAutoOn { .. } => loopflow_execution::runtime::block_on(
-                loopflow_execution::machine::task::resolve_task_source(
-                    Some(route.task_id.as_str()),
-                    self.directory(),
-                ),
-            )?,
-            _ => None,
+        let source = if matches!(self, Self::TaskAutoOn { .. }) {
+            loopflow_execution::runtime::block_on(
+                loopflow_execution::machine::task::resolve_task_source(Some(
+                    route.task_id.as_str(),
+                )),
+            )?
+        } else {
+            None
         };
         let mut write = self.clone();
-        if let Self::TaskSave { issue, .. } = &mut write {
-            *issue = route.peer_selector;
-        } else if let Self::TaskRun { issue, .. }
+        if let Self::TaskRun { issue, .. }
+        | Self::TaskSave { issue, .. }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
         | Self::TaskUnpause { issue, .. }
@@ -1318,10 +1315,7 @@ impl Write {
         | Self::TaskClaim { issue, .. }
         | Self::TaskUnassign { issue, .. } = &mut write
         {
-            *issue = source
-                .as_ref()
-                .and_then(|source| source.issue_id.clone())
-                .unwrap_or_else(|| route.task_id.to_string());
+            *issue = route.task_id.to_string();
         }
         let machine = find_machine(route.machine_id.as_str())?;
         Remote::new(machine, route.repository_id, write, launching, source).map(Some)
@@ -1382,7 +1376,7 @@ impl Write {
         if let (Self::SessionResume { task, .. } | Self::SessionNew { task, .. }, Some(route)) =
             (&mut write, &route)
         {
-            *task = Some(route.peer_selector.clone());
+            *task = Some(route.task_id.to_string());
         }
         if let Self::SessionResume { wave: resumed, .. } = &mut write {
             *resumed = resumed.take().or(wave);

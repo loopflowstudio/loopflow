@@ -806,7 +806,6 @@ async fn take_in_task(
             commit: checkout.commit.clone(),
             task_id: moved.task_id.clone(),
             identifier: moved.identifier.clone(),
-            issue_id: None,
         };
         let main = main.to_path_buf();
         // Task preparation runs its own runtime; it cannot nest in this one.

@@ -568,14 +568,10 @@ mod tests {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;
         let traced = statements(&store, || {
-            assert_eq!(
-                store.repository_task_id(&repository, "PLAN-1").unwrap(),
-                Some(task.clone())
-            );
-            assert!(store
-                .repository_task_id(&loopflow_model::durable::RepositoryId::new(), "PLAN-1")
-                .unwrap()
-                .is_none());
+            assert!(store.repository_has_task(&repository, &task).unwrap());
+            assert!(!store
+                .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)
+                .unwrap());
             assert_eq!(
                 store.resolve_task_id(task.as_str(), None).unwrap(),
                 Some(task)

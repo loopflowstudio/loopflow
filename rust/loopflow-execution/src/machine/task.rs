@@ -2,7 +2,7 @@
 use crate::durable::TaskExecutionRoute;
 use crate::ops::task::remote::TaskSource;
 use crate::store::ownership::{task_execution_route, task_pause_route, TaskRoute};
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use loopflow_model::durable::TaskId;
 use loopflow_storage::sqlite::SqliteStore;
 use std::path::Path;
@@ -12,7 +12,7 @@ pub fn resident_args(
     task: Option<&String>,
     path_selected: bool,
     routed: bool,
-    source: Option<&TaskSource>,
+    task_id: Option<&TaskId>,
 ) -> Vec<String> {
     // Automatic Work routing carries the resolved plan, not a path on this Machine.
     let task_flag = task.map(|task| format!("--task={task}"));
@@ -30,20 +30,13 @@ pub fn resident_args(
             remove_repo = false;
         } else if remove_repo && arg.starts_with("--repo=") {
             remove_repo = false;
-        } else if let Some(source) = source.filter(|_| {
+        } else if let Some(task_id) = task_id.filter(|_| {
             (arg == "--task" && iter.as_slice().first() == task) || task_flag.as_ref() == Some(arg)
         }) {
-            // Linear mappings resolve independently retained Task IDs on the target.
             if arg == "--task" {
                 iter.next();
             }
-            result.push(format!(
-                "--task={}",
-                source
-                    .issue_id
-                    .as_deref()
-                    .unwrap_or(source.task_id.as_str())
-            ));
+            result.push(format!("--task={task_id}"));
         } else {
             result.push(arg.clone());
         }
@@ -51,49 +44,14 @@ pub fn resident_args(
     result
 }
 
-pub async fn resolve_task_source(
-    selector: Option<&str>,
-    directory: &std::path::Path,
-) -> anyhow::Result<Option<TaskSource>> {
+pub async fn resolve_task_source(selector: Option<&str>) -> Result<Option<TaskSource>> {
     let Some(selector) = selector else {
         return Ok(None);
     };
     let Some(store) = crate::store::open_existing_store().await? else {
         return Ok(None);
     };
-    // Validate pushed code before any planning I/O can hide missing source work.
-    let source = TaskSource::resolve(&store, selector).await?;
-    let repo = match store.get_task_by_issue(selector).await? {
-        Some(task) => Some(crate::ops::task::repository_for_task(&store, &task)?),
-        None => crate::repo::discover_repo_root(directory).ok().flatten(),
-    };
-    if let Some(repo) = repo {
-        if crate::ops::tracker::connected(&repo.to_string_lossy()) {
-            if let Some(task) = store.get_task_by_issue(selector).await? {
-                let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(task.id);
-                if let Err(error) = crate::ops::tracker::drain::drain_repository(
-                    &store,
-                    &repo.to_string_lossy(),
-                    crate::ops::tracker::drain::Scope::First(&owner),
-                    crate::ops::tracker::drain::Bound::PASS,
-                )
-                .await
-                {
-                    tracing::warn!(%error,"Linear publication pending; remote resolution uses retained planning");
-                }
-            }
-            let source = TaskSource::resolve(&store, selector).await?;
-            if source
-                .as_ref()
-                .is_some_and(|source| source.issue_id.is_none())
-            {
-                return Err(anyhow!("Task {selector} is saved locally but has not reached Linear; retry after planning synchronization"));
-            }
-            return Ok(source);
-        }
-    }
-
-    Ok(source)
+    Ok(TaskSource::resolve(&store, selector).await?)
 }
 
 /// The caller's repository by identity; `None` outside a repository or before

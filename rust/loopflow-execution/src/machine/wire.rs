@@ -130,7 +130,7 @@ pub struct Selection {
     /// Command-line settings (`LF_SETTINGS`), as YAML.
     #[serde(deserialize_with = "Option::deserialize")]
     pub settings: Option<String>,
-    /// A shipped Task's branch and Linear mapping, which resolve here.
+    /// A Task's ID and the branch and commit pushed from its checkout.
     #[serde(deserialize_with = "Option::deserialize")]
     #[schemars(with = "Option<Untyped>")]
     pub source: Option<crate::ops::task::remote::TaskSource>,

@@ -341,6 +341,72 @@ mod tests {
     use loopflow_model::id::WaveId;
 
     #[test]
+    fn ownership_uses_the_task_that_holds_the_tracker_comment() {
+        use loopflow_model::durable::{OwnershipEntryId, OwnershipKind, TaskOwnershipEntry};
+
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/repo");
+        let issue = uuid::Uuid::new_v4().to_string();
+        let task = TaskId::from_issue(&issue);
+        let machine = store.saved_local_machine().unwrap().id;
+        store
+            .create_task(&crate::work::task::NewTask {
+                id: task.clone(),
+                repository_id: repo,
+                project_id: None,
+                parent_task_id: None,
+                title: "Tracked Task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let marker = super::super::task_ownership::marker(&TaskOwnershipEntry {
+            id: OwnershipEntryId::new(),
+            task_id: TaskId::new(),
+            kind: OwnershipKind::Claim,
+            person: Some("Maya".into()),
+            person_key: None,
+            person_id: None,
+            machine_id: Some(machine.clone()),
+            machine_label: None,
+            writer_machine_id: Some(machine),
+            at: 1,
+            order: None,
+            seen: None,
+        })
+        .unwrap();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE tasks SET external_issue_id=?2 WHERE id=?1",
+                rusqlite::params![task.as_str(), issue],
+            )
+            .unwrap();
+            super::ingest_task_comment(
+                &conn,
+                &task,
+                &crate::planning::TrackerComment {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    body: marker.clone(),
+                    created_at: Some("2026-10-08T01:01:00Z".into()),
+                    revision: None,
+                    author_id: None,
+                    author_name: None,
+                },
+                &Default::default(),
+            )
+            .unwrap();
+        }
+        let (_, ownership) = store.saved_task_ownership(&task).unwrap();
+        assert_eq!(ownership.log[0].task_id, task);
+        assert_eq!(
+            store.task_comment_thread(&task).unwrap().thread.comments[0].body,
+            marker
+        );
+    }
+
+    #[test]
     fn a_sessions_comment_is_stored_as_its_requesters_and_read_as_the_sessions() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();

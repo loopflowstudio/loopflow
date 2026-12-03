@@ -607,8 +607,8 @@ fn apply_items(
     for (id, revision, edits) in observed {
         tracker_actions::attach_in(tx, repo, &id, revision.as_deref(), &edits)?;
     }
-    // Admission and refresh share one accepted observation. Existing Tasks retain
-    // their IDs, local order and pending disposition; new Tasks receive only Work.
+    // Admission and refresh share one accepted observation. A Linear issue
+    // determines its Task ID. An Asana item can be attached to a Task created here.
     let mut query = tx.prepare(&format!(
         "WITH accepted AS ({ACCEPTED_WAVE_PROJECTS})
          SELECT target.id,i.observed_at,p.id,i.id,
@@ -659,10 +659,12 @@ fn apply_items(
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
     for (existing, observed_at, external, revision, mut edits, disposition) in observations {
-        let id = existing.as_ref().map_or_else(
-            || loopflow_model::durable::TaskId::from_issue(&external),
-            loopflow_model::durable::TaskId::from_raw,
-        );
+        let id = match existing.as_ref() {
+            Some(local) if tracker == TrackerKind::Asana.as_str() => {
+                loopflow_model::durable::TaskId::from_raw(local)
+            }
+            _ => loopflow_model::durable::TaskId::from_issue(&external),
+        };
         edits.push(Edit::Disposition(disposition.clone()));
         if existing.is_some() {
             let resolved = tracker_actions::reconcile_in(
@@ -795,6 +797,77 @@ mod tests {
             "/../../tests/fixtures/dto/task_history_planning.json"
         )))
         .unwrap()
+    }
+
+    #[test]
+    fn linear_and_a_spoke_upload_admit_one_task() {
+        use crate::sqlite::plan_carriers::CarrierScope;
+        use loopflow_model::durable::TaskId;
+        use loopflow_model::plan::{PlanApplyRequest, PlanRecordKind, PLAN_PROTOCOL_VERSION};
+
+        let laptop_dir = tempfile::tempdir().unwrap();
+        let hub_dir = tempfile::tempdir().unwrap();
+        let laptop = crate::test_fixture::open(&laptop_dir.path().join("db")).unwrap();
+        let hub = crate::test_fixture::open(&hub_dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let project = crate::test_fixture::project(&laptop, repo, "payments");
+        crate::test_fixture::repository(&hub, repo);
+
+        let mut inventory = inventory();
+        inventory.project.id = uuid::Uuid::new_v4().to_string();
+        inventory.items.truncate(1);
+        let issue = &mut inventory.items[0];
+        issue.id = uuid::Uuid::new_v4().to_string();
+        issue.project_id = Some(inventory.project.id.clone());
+        let task = TaskId::from_issue(&issue.id);
+        super::accept_linear_inventory_in(&laptop, &project.wave_id, &inventory, 1).unwrap();
+
+        let mut records = laptop
+            .plan_records_since(repo, 0, usize::MAX)
+            .unwrap()
+            .records;
+        assert!(records
+            .iter()
+            .any(|record| record.kind == PlanRecordKind::Task && record.id == task.as_str()));
+        let task_records = records
+            .extract_if(.., |record| record.kind == PlanRecordKind::Task)
+            .collect();
+        let mut request = PlanApplyRequest {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            repository: hub.repository_id(repo).unwrap().unwrap(),
+            sender_machine: laptop.saved_local_machine().unwrap().id,
+            sender_seq: 1,
+            records,
+        };
+        let receive = |request: &PlanApplyRequest| {
+            assert!(hub
+                .receive_plan_upload(repo, request, &Default::default(), CarrierScope::Full)
+                .unwrap()
+                .is_empty());
+        };
+        receive(&request);
+        assert!(hub.task(&task).unwrap().is_none());
+
+        // The hub learns the issue from Linear before the spoke's Task page arrives.
+        super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 2).unwrap();
+        assert_eq!(hub.list_tasks(None).unwrap()[0].id, task);
+        request.sender_seq = 2;
+        request.records = task_records;
+        receive(&request);
+        crate::test_fixture::exchange(&laptop, repo, &hub, repo);
+
+        for store in [&laptop, &hub] {
+            let tasks = store.list_tasks(None).unwrap();
+            assert_eq!(tasks.len(), 1);
+            assert_eq!(tasks[0].id, task);
+            assert_eq!(tasks[0].project_id.as_ref(), Some(&project.id));
+        }
+        assert!(laptop
+            .plan_carrier(repo)
+            .unwrap()
+            .unwrap()
+            .not_taken
+            .is_none());
     }
 
     #[test]

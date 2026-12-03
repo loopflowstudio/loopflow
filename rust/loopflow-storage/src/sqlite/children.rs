@@ -785,17 +785,21 @@ impl SqliteStore {
         issue: &str,
     ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        task_candidates_in(&conn, issue, None)
+        task_candidates_in(&conn, issue)
     }
 
-    /// Resolve a selector sent by a peer in the shared repository.
-    pub fn repository_task_id(
+    /// Whether this repository holds the exact Task named by a peer.
+    pub fn repository_has_task(
         &self,
         repository: &RepositoryId,
-        issue: &str,
-    ) -> StoreResult<Option<TaskId>> {
+        task: &TaskId,
+    ) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        unique_task_id(issue, task_candidates_in(&conn, issue, Some(repository))?)
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2)",
+            params![task.as_str(), repository.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Resolve from one saved snapshot, retrying changed scope above SQL.
@@ -2169,14 +2173,12 @@ pub struct TaskRepositoryScope {
 fn task_candidates_in(
     conn: &Connection,
     issue: &str,
-    repository: Option<&RepositoryId>,
 ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
     let selector = loopflow_model::id::TaskSelector::parse(issue);
     let mut statement = conn.prepare_cached(
         "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
          JOIN repository_plans w ON w.id=t.repository_id
-         WHERE (?5 IS NULL OR t.repository_id=?5)
-           AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
+         WHERE (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
             OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
             -- A Task created here is sent with its own uuid as the provider id.
             OR t.id='task_'||replace(lower(?3),'-',''))
@@ -2189,7 +2191,6 @@ fn task_candidates_in(
                 selector.local_prefix,
                 selector.external,
                 selector.label,
-                repository.map(RepositoryId::as_str),
             ],
             |row| {
                 Ok((
@@ -2209,7 +2210,7 @@ pub(super) fn resolve_task_id_in(
     repositories: Option<&[String]>,
     expected: Option<&[(TaskId, String, Option<String>)]>,
 ) -> StoreResult<Option<TaskId>> {
-    let mut tasks = task_candidates_in(conn, issue, None)?;
+    let mut tasks = task_candidates_in(conn, issue)?;
     if expected.is_some_and(|expected| tasks != expected) {
         return Err(StoreError::Stale("Task identity candidates changed".into()));
     }

@@ -13,10 +13,11 @@ Wave, Project, or Task across Machines.
 ```
 
 Waves use UUIDs. Repositories, Projects, and Tasks use `repo_`, `proj_`, and
-`task_` IDs. The Machine resolves old repository locators to the selected
-repository ID. Task memory follows parent Tasks, the Project, its Wave, parent
-Waves, and the repository. Memory on a retired Wave follows its nearest
-surviving ancestor.
+`task_` IDs. A Linear issue's UUID determines its Task ID. Plan records and
+live operations use that same Task ID on every Machine. The Machine resolves
+old repository locators to the selected repository ID. Task memory follows
+parent Tasks, the Project, its Wave, parent Waves, and the repository. Memory
+on a retired Wave follows its nearest surviving ancestor.
 
 ## Plan records
 

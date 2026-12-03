@@ -883,7 +883,7 @@ enum Origin {
 /// Run a peer's read in this Machine's checkout of the sender's repository.
 pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
     if let Some(issue) = read.workspace_task_mut() {
-        *issue = crate::lf::commands::work_route::peer_task_id(repository, issue)
+        crate::lf::commands::work_route::require_peer_task(repository, issue)
             .map_err(unavailable)?;
     }
     if let Some(directory) = read.directory_mut() {
@@ -1649,8 +1649,7 @@ fn held_env() -> Result<(std::path::PathBuf, Vec<(String, String)>), Error> {
     Ok((context.lf_bin, env))
 }
 
-/// The Task a shell request names. Another Machine's request names it as
-/// that repository knows it here.
+/// The Task a shell request names.
 fn shell_issue(shell: &mut ServerOperation) -> &mut String {
     match shell {
         ServerOperation::TaskShellStart { issue, .. }
@@ -1679,10 +1678,10 @@ async fn task_shell(
         use loopflow_execution::machine::task::{remote_task, task_on};
         Ok(match placing {
             Origin::ResidentPeer => unreachable!("a resident peer does not name a shell"),
-            Origin::Machine(sender) => (
-                crate::lf::commands::work_route::peer_task_id(&sender.repository, &issue)?,
-                None,
-            ),
+            Origin::Machine(sender) => {
+                crate::lf::commands::work_route::require_peer_task(&sender.repository, &issue)?;
+                (issue, None)
+            }
             Origin::Local(_) => {
                 let route = match &started_on {
                     Some(machine) => task_on(&issue, machine)?,
@@ -1691,7 +1690,7 @@ async fn task_shell(
                 match route {
                     Some(route) => {
                         let peer = crate::lf::commands::read::peer_of(&route)?;
-                        (route.peer_selector, Some(peer))
+                        (route.task_id.to_string(), Some(peer))
                     }
                     None => (issue, None),
                 }

@@ -1725,17 +1725,26 @@ impl SharedPlan {
     }
 
     fn task(&self) -> loopflow_execution::durable::TaskId {
-        Self::create_task(&self.remote, &self.remote_path)
+        Self::create_task(
+            &self.remote,
+            &self.remote_path,
+            loopflow_execution::durable::TaskId::new(),
+        )
     }
 
     /// A Task only the laptop knows: mini never synced its planning.
     fn local_task(&self) -> loopflow_execution::durable::TaskId {
-        Self::create_task(&self.local, &self.local_path)
+        Self::create_task(
+            &self.local,
+            &self.local_path,
+            loopflow_execution::durable::TaskId::new(),
+        )
     }
 
     fn create_task(
         store: &loopflow_execution::store::sqlite::SqliteStore,
         path: &Path,
+        id: loopflow_execution::durable::TaskId,
     ) -> loopflow_execution::durable::TaskId {
         let project = loopflow_execution::test_support::seed_wave_project(
             store,
@@ -1751,7 +1760,7 @@ impl SharedPlan {
                     path.to_str().unwrap(),
                 )
                 .unwrap(),
-                id: loopflow_execution::durable::TaskId::new(),
+                id,
                 project_id: Some(project.id),
                 title: "Ownership demo".into(),
                 description: String::new(),
@@ -6246,20 +6255,22 @@ fn server_routed_task_workspace() {
     let fixture = preview_machines();
     let offline = fixture.root.path().join("bin/ssh.offline");
     let plan = SharedPlan::new(&fixture);
-    // Both Machines imported the same tracker issue under their own Task ID.
-    let task = plan.local_task();
-    let peer_task = plan.task();
+    let issue = uuid::Uuid::new_v4().to_string();
+    let task = loopflow_execution::durable::TaskId::from_issue(&issue);
+    SharedPlan::create_task(&plan.local, &plan.local_path, task.clone());
+    SharedPlan::create_task(&plan.remote, &plan.remote_path, task.clone());
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote).unwrap();
-    loopflow_execution::store::ownership::claim_task(&plan.remote, &peer_task).unwrap();
+    loopflow_execution::store::ownership::claim_task(&plan.remote, &task).unwrap();
     loopflow_execution::store::ownership::claim_task(&plan.local, &task).unwrap();
     let database = |path| rusqlite::Connection::open(fixture.root.path().join(path)).unwrap();
     let local = database("local/loopflow.db");
     let peer = database("remote/store/loopflow.db");
-    for (db, id) in [(&local, &task), (&peer, &peer_task)] {
+    for db in [&local, &peer] {
         db.execute(
-            "UPDATE tasks SET external_issue_id='shared-tracker-key', issue_identifier='WORK-42' WHERE id=?1",
-            [id.as_str()],
-        ).unwrap();
+            "UPDATE tasks SET external_issue_id=?2, issue_identifier='WORK-42' WHERE id=?1",
+            [task.as_str(), &issue],
+        )
+        .unwrap();
     }
     let checkout = |db: &rusqlite::Connection, id: &str, path: &Path| {
         db.execute(
@@ -6290,7 +6301,7 @@ fn server_routed_task_workspace() {
     assert_eq!(absent.code, ErrorCode::NotFound);
     assert_eq!(
         absent.data.as_ref().unwrap(),
-        &serde_json::json!({"reason":"not_started","task_id":peer_task})
+        &serde_json::json!({"reason":"not_started","task_id":task})
     );
 
     // The file watch follows the Task, not a checkout: it waits on mini.
@@ -6344,7 +6355,7 @@ fn server_routed_task_workspace() {
         assert_eq!(waited["task"].get(field), Some(&Value::Null), "{field}");
     }
 
-    checkout(&peer, peer_task.as_str(), &plan.remote_path);
+    checkout(&peer, task.as_str(), &plan.remote_path);
     let mut live = available_reading(&mut unstarted, &unstarted_id);
     while live["body"]["checkout"].is_null() {
         live = available_reading(&mut unstarted, &unstarted_id);
@@ -6392,8 +6403,8 @@ fn server_routed_task_workspace() {
         rusqlite::params![
             session,
             plan.remote_path.to_str().unwrap(),
-            peer_task.as_str(),
-            plan.remote.task(&peer_task).unwrap().unwrap().wave_id,
+            task.as_str(),
+            plan.remote.task(&task).unwrap().unwrap().wave_id,
         ],
     )
     .unwrap();
@@ -8272,17 +8283,12 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
     use loopflow::server::wire::Operation;
     use loopflow_execution::machine::client::Connection;
 
-    let mut answer: Value = serde_json::from_str::<Vec<Value>>(include_str!(
+    let answer: Value = serde_json::from_str::<Vec<Value>>(include_str!(
         "../../../tests/fixtures/dto/sessions.json"
     ))
     .unwrap()
     .remove(0);
     let session = answer["id"].as_str().unwrap().to_owned();
-    // Mini knows the Task under its own ID.
-    let peer_task = loopflow_execution::durable::TaskId::new().to_string();
-    answer["task_ids"] = serde_json::json!([peer_task]);
-    answer["work"]["id"] = peer_task.as_str().into();
-    answer["workspace"]["task_id"] = peer_task.as_str().into();
     for (kind, write) in [
         (
             "session.new",
@@ -8307,6 +8313,9 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
         let fixture = preview_machines();
         let (plan, task) = task_on_mini(&fixture);
         let mut answer = answer.clone();
+        answer["task_ids"] = serde_json::json!([task.as_str()]);
+        answer["work"]["id"] = task.as_str().into();
+        answer["workspace"]["task_id"] = task.as_str().into();
         answer["workspace"]["machine_id"] =
             loopflow_execution::store::machines::local_machine(&plan.remote)
                 .unwrap()
@@ -8333,7 +8342,7 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
 
         let (_, request) = entry_input(&record);
         assert_eq!(request["operation"]["kind"], kind);
-        assert!(request["operation"]["task"].is_string(), "{request}");
+        assert_eq!(request["operation"]["task"], task.as_str(), "{request}");
         assert_eq!(opened["task_ids"][0], task.as_str(), "{kind}: {opened}");
         assert_eq!(opened["work"]["id"], task.as_str(), "{kind}");
         assert_eq!(opened["workspace"]["task_id"], task.as_str(), "{kind}");
@@ -8712,7 +8721,11 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     .unwrap();
     let repo = loopflow_test_support::TestRepo::new();
     let local_repo = repo.path().canonicalize().unwrap();
-    let task_id = SharedPlan::create_task(&local, &local_repo);
+    let task_id = SharedPlan::create_task(
+        &local,
+        &local_repo,
+        loopflow_execution::durable::TaskId::new(),
+    );
     let local_repo = local_repo.to_str().unwrap().to_owned();
     let task = local.task(&task_id).unwrap().unwrap();
     let project = local

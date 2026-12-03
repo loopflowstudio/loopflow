@@ -487,7 +487,8 @@ shared fields:
   fills in the last published PR on Tasks where the hub has yet to learn one.
   Waves registered separately at the same repository path use the hub's ID.
   The joining Machine moves its Tasks, notes, and child Waves under that ID.
-  From then on it sends only what changes locally.
+  A Linear issue has the same Task ID on both Machines. From then on the
+  joining Machine sends only what changes locally.
 
 **Offline, unbound clones, and mismatches.** When the hub is unreachable, local
 writes and launches keep working and unsent changes wait in SQLite until the

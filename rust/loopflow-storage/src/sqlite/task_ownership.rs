@@ -718,9 +718,9 @@ pub(super) fn provider_order(created_at: Option<&str>) -> Option<i64> {
         .map(|at| (at.unix_timestamp_nanos() / 1_000_000) as i64)
 }
 
-/// Parse a marked ownership comment into the log. Repeats are ignored. An
-/// entry's own order is the one every Machine keeps; without one the
-/// tracker's (`ordered_at`) is stamped once, the first time it is reported.
+/// Parse a marked ownership comment into the log of the Task that holds it.
+/// Each Machine keeps the entry's own order. If it has none, the first
+/// observation stamps the tracker's order. Repeated entries keep that stamp.
 pub(super) fn ingest_marker_in(
     conn: &Connection,
     task: &TaskId,
@@ -728,20 +728,26 @@ pub(super) fn ingest_marker_in(
     ordered_at: Option<i64>,
     machine_names: &HashMap<MachineId, String>,
 ) -> StoreResult<bool> {
-    let Some(start) = body.find(MARKER) else {
+    let Some(entry) = parse_marker(body) else {
         return Ok(false);
     };
-    let rest = &body[start + MARKER.len()..];
-    let Some(end) = rest.find("-->") else {
-        return Ok(false);
-    };
-    let Ok(entry) = serde_json::from_str::<TaskOwnershipEntry>(rest[..end].trim()) else {
-        return Ok(false);
-    };
-    if entry.task_id != *task
-        || entry.machine_id.is_none()
-        || entry.order.is_none() != entry.seen.is_none()
-    {
+    ingest_entry_in(conn, task, entry, ordered_at, machine_names)
+}
+
+fn parse_marker(body: &str) -> Option<TaskOwnershipEntry> {
+    let (_, rest) = body.split_once(MARKER)?;
+    let (entry, _) = rest.split_once("-->")?;
+    serde_json::from_str(entry.trim()).ok()
+}
+
+fn ingest_entry_in(
+    conn: &Connection,
+    task: &TaskId,
+    entry: TaskOwnershipEntry,
+    ordered_at: Option<i64>,
+    machine_names: &HashMap<MachineId, String>,
+) -> StoreResult<bool> {
+    if entry.machine_id.is_none() || entry.order.is_none() != entry.seen.is_none() {
         return Ok(false);
     }
     let ordered_at = entry.order.or(ordered_at);
@@ -771,8 +777,8 @@ pub(super) fn ingest_marker_in(
     if !inserted {
         if let Some(ordered_at) = ordered_at {
             conn.execute(
-                "UPDATE task_ownership SET ordered_at=?2 WHERE id=?1 AND ordered_at IS NULL",
-                params![entry.id.as_str(), ordered_at],
+                "UPDATE task_ownership SET ordered_at=?2 WHERE id=?1 AND task_id=?3 AND ordered_at IS NULL",
+                params![entry.id.as_str(), ordered_at, task.as_str()],
             )?;
         }
     }
@@ -1112,7 +1118,10 @@ impl SqliteStore {
             me.scope.placement.local_machine.clone(),
             me.local_label.clone(),
         );
-        let inserted = ingest_marker_in(&tx, task, marker, None, &names)?;
+        let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
+            return Ok(Some(false));
+        };
+        let inserted = ingest_entry_in(&tx, task, entry, None, &names)?;
         tx.commit()?;
         Ok(Some(inserted))
     }

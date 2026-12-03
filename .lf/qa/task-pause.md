@@ -104,9 +104,11 @@ Make a new home rather than reusing it.
 Pause a `runfirst` Graph (`- compile`, `- step: demo`, `- breakpoint`) during
 compile. Check that `task.run` starts a new build in the same checkout.
 For a held breakpoint, send the saved arrival in `task.run`. Check that it
-consumes the arrival without another review wake. Repeat with Auto on and
-check that it crosses subsequent breakpoints. At a landing stop with Auto
-off, turn on Auto to land.
+consumes the arrival without another review wake. Check that the previous
+run changes from **Breakpoint** to **Completed**, and that it shows the
+successor ID when a new run starts. Its diagram still marks the saved
+breakpoint. Repeat with Auto on and check that it crosses subsequent
+breakpoints. At a landing stop with Auto off, turn on Auto to land.
 
 When a command drains into a breakpoint during pause, check that the primary
 stays quiet. Open its conversation and send a prompt. The review arrives on

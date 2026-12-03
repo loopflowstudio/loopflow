@@ -48,7 +48,7 @@ impl BreakpointActionEvidence<'_> {
 #[derive(Debug)]
 pub struct TaskActionEvidence<'a> {
     pub status: TaskState,
-    pub held: bool,
+    pub hold_reason: Option<&'a str>,
     pub execution: Option<&'a TaskExecutionSnapshot>,
     pub latest_pr_phase: Option<PrPhase>,
     pub latest_pr_merge_request: Option<&'a PrMergeRequest>,
@@ -77,9 +77,17 @@ impl<'a> TaskActionEvidence<'a> {
     }
 }
 
+pub fn held_task_reason(identifier: &str, at_end: bool) -> String {
+    if at_end {
+        format!("Task is at the end. `lf task complete {identifier}` finishes it.")
+    } else {
+        loopflow_storage::sqlite::task_pause::held_sentence(identifier)
+    }
+}
+
 pub fn derive_task_actions(evidence: &TaskActionEvidence) -> TaskActionModel {
-    if evidence.held {
-        return action(TaskAction::NoAction, "Task is held");
+    if let Some(reason) = evidence.hold_reason {
+        return action(TaskAction::NoAction, reason);
     }
     if evidence.status.is_terminal() {
         return action(TaskAction::NoAction, "Task is terminal");
@@ -276,7 +284,7 @@ mod tests {
     fn evidence<'a>(phase: PrPhase, ci: Option<&'a CiObservation>) -> TaskActionEvidence<'a> {
         TaskActionEvidence {
             status: TaskState::Idle,
-            held: false,
+            hold_reason: None,
             execution: None,
             latest_pr_phase: Some(phase),
             latest_pr_merge_request: None,

@@ -315,10 +315,12 @@ lf graph list --runs --state breakpoint   # find runs still waiting
 lf graph show <run-id>                    # inspect a saved run
 ```
 
-Task and standalone runs that stop for review appear as **Breakpoint** in run
-history. After you continue, the earlier run keeps that state and shows the
-successor's ID when a new run starts. In JSON, `continued_by` holds that ID or
-`null`. A run that reaches the end reads **Completed**.
+Task and standalone runs appear as **Breakpoint** while the review is waiting.
+Once the review is resolved, an earlier run that exited successfully reads
+**Completed**. If another run started from that breakpoint, history shows
+**continued by** and its ID.
+In JSON, `continued_by` holds that ID or `null`. The earlier run's diagram
+still shows where it stopped.
 
 Each parked run can be continued once. `--reason` passes your direction to
 the next step. At a loop breakpoint, `--decision advance` moves past the

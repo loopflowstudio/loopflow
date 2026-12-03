@@ -25,7 +25,7 @@ pub struct GraphProcessInventoryArgs {
     /// Literal name or identity containment
     #[arg(long)]
     pub search: Option<String>,
-    /// Filter runs by state. Breakpoint lists those still waiting for continuation
+    /// Filter runs by state. Breakpoint means waiting at a breakpoint
     #[arg(long, value_enum)]
     pub state: Option<GraphProcessSummaryState>,
     /// Retained Task ID or issue identifier, including completed Tasks
@@ -126,9 +126,7 @@ pub fn print(detail: &GraphProcessDetail, json: bool) -> Result<()> {
         );
     }
     let summary = &detail.entry.summary;
-    let waiting =
-        summary.state == GraphProcessSummaryState::Breakpoint && summary.continued_by.is_none();
-    if waiting && summary.task_id.is_none() {
+    if summary.state == GraphProcessSummaryState::Breakpoint && summary.task_id.is_none() {
         println!("Continue with `lf graph continue {}`.", summary.id);
     }
     Ok(())

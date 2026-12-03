@@ -13,7 +13,9 @@ use std::process::Command;
 
 use crate::engine::{Error, ErrorCode};
 use crate::ops::error::OpsResult;
-use crate::ops::task_actions::{derive_task_actions, TaskActionEvidence, TaskActionModel};
+use crate::ops::task_actions::{
+    derive_task_actions, held_task_reason, TaskActionEvidence, TaskActionModel,
+};
 use crate::store::SharedStore;
 use base64::Engine as _;
 use loopflow_model::durable::MachineId;
@@ -157,9 +159,16 @@ pub(super) async fn snapshot_here(
             task_configuration_refusal(&task, &repo, wave.as_ref().map(|w| w.slug()))
                 .or_else(|| task_event_process_refusal(latest_event.as_ref()).map(str::to_string))
         };
+        let at_end = work_set.graph.as_ref().is_some_and(|graph| {
+            matches!(
+                &graph.position,
+                crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
+            )
+        });
+        let hold_reason = held.then(|| held_task_reason(&task.identifier, at_end));
         let action_evidence = TaskActionEvidence {
             status,
-            held,
+            hold_reason: hold_reason.as_deref(),
             execution: Some(&execution),
             latest_pr_phase: pr.as_ref().map(TaskPr::phase),
             latest_pr_merge_request: pr.as_ref().and_then(TaskPr::merge_request),
@@ -167,12 +176,7 @@ pub(super) async fn snapshot_here(
                 .as_ref()
                 .filter(|pr| pr.phase() == PrPhase::Open)
                 .map(|pr| pr.presentation().is_some()),
-            at_end: work_set.graph.as_ref().is_some_and(|graph| {
-                matches!(
-                    &graph.position,
-                    crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
-                )
-            }),
+            at_end,
             breakpoint: breakpoint_evidence,
             open_children: store
                 .sqlite

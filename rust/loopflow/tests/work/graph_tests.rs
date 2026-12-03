@@ -838,11 +838,25 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert_eq!(detail["current"], 1);
     assert_eq!(detail["completed"], serde_json::json!([0]));
     let waiting = || {
-        lf_json(
+        let filtered = lf_json(
             repo.path(),
             home.path(),
             &["graph", "list", "--runs", "--state", "breakpoint", "--json"],
-        )
+        );
+        let all = lf_json(
+            repo.path(),
+            home.path(),
+            &["graph", "list", "--runs", "--json"],
+        );
+        let displayed: Vec<_> = all["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["state"] == "breakpoint")
+            .cloned()
+            .collect();
+        assert_eq!(filtered["entries"], serde_json::json!(displayed));
+        filtered
     };
     assert_eq!(waiting()["entries"][0]["id"], first_id);
 
@@ -875,20 +889,27 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert!(!second.contains("op: graph show code"), "{second}");
     let second_id = continuation_id(&second);
     assert_ne!(first_id, second_id);
+    let retry = run_lf(elsewhere.path(), home.path(), &args, None);
+    assert!(!retry.status.success());
+    assert!(String::from_utf8_lossy(&retry.stderr)
+        .contains(&format!("has already been continued by {second_id}")));
     let shown = show(first_id);
     assert!(
-        shown.contains(&format!("continued by {second_id}")),
+        shown.contains(&format!(
+            "{first_id}  Completed  conversation · continued by {second_id}"
+        )),
         "{shown}"
     );
     assert!(!shown.contains("Continue with"), "{shown}");
-    assert_eq!(
-        lf_json(
-            repo.path(),
-            home.path(),
-            &["graph", "show", first_id, "--json"]
-        )["entry"]["continued_by"],
-        second_id,
+    let detail = lf_json(
+        repo.path(),
+        home.path(),
+        &["graph", "show", first_id, "--json"],
     );
+    assert_eq!(detail["entry"]["state"], "completed");
+    assert_eq!(detail["entry"]["continued_by"], second_id);
+    assert_eq!(detail["current"], 1);
+    assert_eq!(detail["completed"], serde_json::json!([0]));
     assert_eq!(waiting()["entries"].as_array().unwrap().len(), 1);
     assert_eq!(waiting()["entries"][0]["id"], second_id);
 
@@ -2327,12 +2348,11 @@ fn breakpoint_runs_the_released_pending_worker_once() {
         assert_eq!(step_fields(&previous, "key"), [0, 1]);
         assert_eq!(step_fields(&previous, "label"), ["explore", "explore"]);
         let runs = || lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
-        let parked = runs()["entries"]
-            .as_array()
-            .unwrap()
+        let waiting_runs = runs();
+        let waiting_entries = waiting_runs["entries"].as_array().unwrap();
+        let parked = waiting_entries
             .iter()
             .find(|entry| entry["state"] == "breakpoint")
-            .cloned()
             .unwrap();
         let parked_id = parked["id"].as_str().unwrap();
         assert!(parked["continued_by"].is_null());
@@ -2362,6 +2382,15 @@ fn breakpoint_runs_the_released_pending_worker_once() {
         let contexts = received_contexts(home);
         assert_eq!(contexts.len(), 1);
         assert!(contexts[0].contains("Explore the captured layout."));
+        let settled_runs = runs();
+        let settled_entries = settled_runs["entries"].as_array().unwrap();
+        assert_eq!(settled_entries.len(), waiting_entries.len());
+        let settled = settled_entries
+            .iter()
+            .find(|entry| entry["id"] == parked_id)
+            .unwrap();
+        assert_eq!(settled["state"], "completed");
+        assert!(settled["continued_by"].is_null());
         let waiting = lf_json(
             checkout,
             home,
@@ -2495,8 +2524,13 @@ elif "<lf:skill:kickoff>" in turn:
                 .iter()
                 .find(|entry| entry["state"] == "current")
                 .unwrap();
-            assert_eq!(parked["state"], "breakpoint");
+            assert_eq!(parked["state"], "completed");
             assert_eq!(parked["continued_by"], next["id"]);
+            let status = run_lf(checkout, home, &["task", "status", "INF-123"], Some(&path));
+            assert!(String::from_utf8_lossy(&status.stdout).contains(&format!(
+                "Graph: {previous}  feature  Completed · continued by {}",
+                next["id"].as_str().unwrap()
+            )));
         }
         check(&["task", "interrupt", "INF-123"]);
         fs::remove_file(home.join("hold-turn")).unwrap();
@@ -2581,6 +2615,19 @@ fn breakpoint_batch_accepts_the_verdict_without_parking() {
         .unwrap()
         .is_none());
     assert_eq!(received_contexts(home.path()).len(), 1);
+    let runs = lf_json(
+        &checkout,
+        home.path(),
+        &["task", "runs", "INF-123", "--json"],
+    );
+    let entry = &runs["entries"][0];
+    let detail = lf_json(
+        &checkout,
+        home.path(),
+        &["graph", "show", entry["id"].as_str().unwrap(), "--json"],
+    );
+    assert_eq!(detail["entry"]["state"], "completed");
+    assert!(detail["current"].is_null());
 }
 
 #[test]

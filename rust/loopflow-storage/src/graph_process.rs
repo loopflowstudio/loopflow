@@ -165,6 +165,7 @@ pub struct GraphExecution {
     pub name: String,
     pub compiled: CompiledGraph,
     pub parked: bool,
+    pub waiting_at_breakpoint: bool,
     pub breakpoint_position: Option<GraphPosition>,
     pub continued_by: Option<LfProcessId>,
     /// Steps in launch order. A repeated or corrected step is another entry.
@@ -185,7 +186,8 @@ impl GraphExecution {
         &self,
         entry: crate::execution::GraphProcessInventoryEntry,
     ) -> crate::execution::GraphProcessDetail {
-        let finished = entry.summary.state == crate::session::GraphProcessSummaryState::Completed;
+        let finished = !self.parked
+            && entry.summary.state == crate::session::GraphProcessSummaryState::Completed;
         let position = self
             .breakpoint_position
             .as_ref()

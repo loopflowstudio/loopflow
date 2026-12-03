@@ -6073,7 +6073,7 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
     assert_eq!(row["condition"]["reason"], held);
     assert_eq!(
         row["actions"],
-        serde_json::json!({"recommended":"no_action","reason":"Task is held"})
+        serde_json::json!({"recommended":"no_action","reason":held})
     );
     assert_eq!(
         row["run_control"],

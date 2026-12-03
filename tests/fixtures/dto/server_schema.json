@@ -3472,12 +3472,12 @@
         },
         {
           "const": "completed",
-          "description": "The Graph reached its end.",
+          "description": "The run exited successfully and has no pending breakpoint.",
           "type": "string"
         },
         {
           "const": "breakpoint",
-          "description": "The Graph parked at a breakpoint. It keeps this state after continuing.",
+          "description": "The run is waiting at a breakpoint.",
           "type": "string"
         },
         {

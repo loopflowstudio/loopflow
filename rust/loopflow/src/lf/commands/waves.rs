@@ -203,10 +203,10 @@ pub enum TaskConditionState {
 }
 
 use loopflow_execution::durable::GraphProcessDetail;
-use loopflow_execution::ops::task_actions::BreakpointActionEvidence;
 pub use loopflow_execution::ops::task_actions::{
     ci_failure_reason, derive_task_actions, TaskAction, TaskActionEvidence, TaskActionModel,
 };
+use loopflow_execution::ops::task_actions::{held_task_reason, BreakpointActionEvidence};
 use loopflow_execution::ops::task_run::TaskRunControl;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -2414,27 +2414,21 @@ async fn snapshot_task_detail(
             launch_refusal: launch_refusal.as_deref(),
         },
     );
+    let hold_reason = held.then(|| {
+        run_control
+            .unavailable
+            .clone()
+            .unwrap_or_else(|| held_task_reason(&task.identifier, at_end))
+    });
     let next_move = if let Some(runs_on) = elsewhere {
         NextMove {
             owner: NextMoveOwner::Task,
             reason: loopflow_execution::ops::task_ownership::runs_elsewhere(runs_on),
         }
-    } else if held {
+    } else if let Some(reason) = &hold_reason {
         NextMove {
             owner: NextMoveOwner::User,
-            reason: run_control.unavailable.clone().unwrap_or_else(|| {
-                if at_end {
-                    format!(
-                        "Task is at the end. `lf task complete {}` finishes it.",
-                        task.identifier
-                    )
-                } else {
-                    format!(
-                        "Task is held. `lf task run {}` continues it.",
-                        task.identifier
-                    )
-                }
-            }),
+            reason: reason.clone(),
         }
     } else if unassigned(&runtime) {
         NextMove {
@@ -2496,7 +2490,7 @@ async fn snapshot_task_detail(
         .and_then(|parent_id| facts.parent_prs.get(parent_id))
         .map(TaskPr::phase);
     let action_evidence = TaskActionEvidence {
-        held,
+        hold_reason: hold_reason.as_deref(),
         status: runtime.status,
         execution: Some(&execution),
         latest_pr_phase: pr.as_ref().map(TaskPr::phase),
@@ -2752,7 +2746,8 @@ fn derive_task_condition(
     let settled = runtime
         .map(|runtime| runtime.status)
         .filter(|status| status.is_terminal() && !unresolved_execution);
-    let (state, reason) = if action_evidence.is_some_and(|evidence| evidence.held) {
+    let held = action_evidence.is_some_and(|evidence| evidence.hold_reason.is_some());
+    let (state, reason) = if held {
         (TaskConditionState::Clear, next_move.reason.clone())
     } else if let Some(status) = settled {
         let reason = match status {
@@ -4397,7 +4392,7 @@ mod tests {
         assert_eq!(user_handoff.state, TaskConditionState::Waiting);
 
         let breakpoint_evidence = |blocked, sentence| TaskActionEvidence {
-            held: false,
+            hold_reason: None,
             status: TaskState::Active,
             execution: None,
             latest_pr_phase: None,
@@ -4519,7 +4514,7 @@ mod tests {
                         reason: None,
                     },
                     Some(&TaskActionEvidence {
-                        held,
+                        hold_reason: held.then_some(next_move.reason.as_str()),
                         status,
                         execution,
                         latest_pr_phase: None,
@@ -4561,7 +4556,7 @@ mod tests {
                 outlook: None,
             };
             let actions = TaskActionEvidence {
-                held: false,
+                hold_reason: None,
                 status: TaskState::Idle,
                 execution: Some(&execution),
                 latest_pr_phase: None,
@@ -4615,7 +4610,6 @@ mod tests {
                         },
                         condition.local_progress.clone(),
                         Some(&TaskActionEvidence {
-                            held: false,
                             status: runtime.status,
                             ..actions
                         }),
@@ -4636,7 +4630,6 @@ mod tests {
                             ..condition.local_progress.clone()
                         },
                         Some(&TaskActionEvidence {
-                            held: false,
                             status: runtime.status,
                             execution: None,
                             completion_refusal: Some("Pull request has not merged"),
@@ -4689,7 +4682,7 @@ mod tests {
                     reason: Some("Task worktree is missing".into()),
                 },
                 Some(&TaskActionEvidence {
-                    held: false,
+                    hold_reason: None,
                     status,
                     execution: Some(&failed),
                     latest_pr_phase: None,
@@ -4723,7 +4716,7 @@ mod tests {
             reason: None,
         };
         let action_evidence = TaskActionEvidence {
-            held: false,
+            hold_reason: None,
             status: TaskState::Idle,
             execution: None,
             latest_pr_phase: Some(PrPhase::Open),

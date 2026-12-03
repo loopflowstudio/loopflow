@@ -125,12 +125,12 @@ public struct GraphProcessDetail: Decodable, Sendable, Hashable {
         switch entry.state {
         case .current:
             return (.running, last.map { "Running \($0.label)" } ?? "Starting")
-        case .completed:
-            return (.idle, "Completed")
-        case .breakpoint:
-            let label = current.flatMap { compiled.node($0) }
-                .flatMap { $0.kind == .breakpoint ? $0.label : nil }
-            return (.idle, label.map { "Stopped at breakpoint \($0)" } ?? "Stopped at a breakpoint")
+        case .completed, .breakpoint:
+            guard let current, let node = compiled.node(current), node.kind == .breakpoint else {
+                return (.idle, entry.state == .completed ? "Completed" : "Stopped at a breakpoint")
+            }
+            let reason = "Stopped at breakpoint \(node.label)"
+            return (.idle, entry.continuedBy == nil ? reason : "\(reason), continued")
         case .stopped:
             guard let last, let outcome = last.outcome, outcome != "succeeded" else {
                 return (.idle, "Stopped before its last step")

@@ -20,7 +20,7 @@ use loopflow_model::id::{LfProcessId, WaveId};
 
 use super::SqliteStore;
 
-const WAITING_AT_BREAKPOINT: &str = "g.parked IS NOT NULL AND g.continued_by IS NULL
+pub(super) const WAITING_AT_BREAKPOINT: &str = "g.parked IS NOT NULL AND g.continued_by IS NULL
     AND (json_type(g.parked,'$.graph') IS NOT NULL OR EXISTS(
         SELECT 1 FROM task_graphs tg WHERE tg.task_id=g.task_id
           AND json_extract(tg.breakpoint,'$.graph_process')=g.lf_process_id))";
@@ -79,7 +79,8 @@ pub(super) fn graphs_in(
         .prepare(&format!(
             "SELECT {},g.repo,g.cwd,g.graph,g.compiled,g.caller_session_id,g.task_id,
                     g.parked IS NOT NULL AS parked,g.continued_by,
-                    json_extract(g.parked,'$.position') AS position
+                    json_extract(g.parked,'$.position') AS position,
+                    ({WAITING_AT_BREAKPOINT}) AS waiting_at_breakpoint
              FROM graph_processes g
              WHERE ({scope}) ORDER BY g.rowid",
             run_columns("g")
@@ -99,6 +100,7 @@ pub(super) fn graphs_in(
                     .transpose()
                     .map_err(invalid)?,
                 parked: row.get("parked")?,
+                waiting_at_breakpoint: row.get("waiting_at_breakpoint")?,
                 continued_by: row.get("continued_by")?,
                 breakpoint_position: row
                     .get::<_, Option<String>>("position")?
@@ -162,7 +164,7 @@ pub fn entry_of(graph: &GraphExecution, wave_id: Option<WaveId>) -> GraphProcess
         summary: GraphProcessSummary {
             id: run.id.to_string(),
             name: graph.name.clone(),
-            state: GraphProcessSummaryState::of_run(run.result(), graph.parked),
+            state: GraphProcessSummaryState::of_run(run.result(), graph.waiting_at_breakpoint),
             continued_by: graph.continued_by.clone(),
             task_id: graph.task_id.clone(),
             wave_id,
@@ -462,7 +464,8 @@ impl SqliteStore {
         selector: &str,
     ) -> StoreResult<Option<(GraphExecution, GraphProcessInventoryEntry)>> {
         let canonical = selector.to_ascii_lowercase();
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
         // Exact identity wins; otherwise a unique literal prefix.
         let mut graphs = graphs_in(&conn, "g.lf_process_id=?1", &[&canonical])?;
         if graphs.is_empty() {

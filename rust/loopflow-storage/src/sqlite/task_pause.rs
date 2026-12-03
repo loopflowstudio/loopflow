@@ -49,8 +49,8 @@ pub(super) fn clear_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     Ok(conn.execute("DELETE FROM task_pauses WHERE task_id=?1", [task.as_str()])? != 0)
 }
 
-pub fn run_refusal(issue: &str) -> String {
-    format!("Task is held; `lf task run {issue}` continues it")
+pub fn held_sentence(issue: &str) -> String {
+    format!("Task is held. `lf task run {issue}` continues it.")
 }
 
 pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
@@ -64,7 +64,7 @@ pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool
 pub(super) fn require_unpaused_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     if is_paused_in(conn, task)? {
         let issue = children::short_task_id(conn, task)?.unwrap_or_else(|| task.to_string());
-        return Err(StoreError::InvalidData(run_refusal(&issue)));
+        return Err(StoreError::InvalidData(held_sentence(&issue)));
     }
     Ok(())
 }
@@ -189,7 +189,7 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
-    use super::run_refusal;
+    use super::held_sentence;
     use crate::sqlite::durable::task_state_sql;
 
     #[test]
@@ -224,7 +224,7 @@ mod tests {
         // The refusal names the Task the way people type it, not its stored key.
         let refusal = store.require_task_unpaused(&id).unwrap_err().to_string();
         assert!(
-            refusal.ends_with(&run_refusal(&task.identifier)),
+            refusal.ends_with(&held_sentence(&task.identifier)),
             "{refusal}"
         );
         store.reopen_task(&id, None, false).unwrap();

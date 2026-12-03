@@ -4013,6 +4013,15 @@ fn auto_on_at_the_last_breakpoint_completes_without_another_graph_run() {
     task.task_run_ok(&["task", "run", "INF-123"]);
     assert!(at_breakpoint(&task.graph()["position"], "review"));
     let graphs = support::recorded_graphs(task.home.path()).len();
+    let runs = || {
+        let output = task.run(&["task", "runs", "INF-123", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        page["entries"].as_array().unwrap().to_vec()
+    };
+    let waiting = runs();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0]["state"], "breakpoint");
     // Turning auto on is `lf task auto on`: nobody is waited for, so the Task runs.
     let on = task.task_run(&["task", "auto", "on", "INF-123", "--reason", "good to go"]);
     assert!(on.success(), "{}", on.text);
@@ -4020,11 +4029,41 @@ fn auto_on_at_the_last_breakpoint_completes_without_another_graph_run() {
     assert_eq!(support::recorded_graphs(task.home.path()).len(), graphs);
     assert_eq!(stand_ins(&task).len(), 1);
     assert_eq!(handoffs(&task).len(), 1);
+    let settled = runs();
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0]["id"], waiting[0]["id"]);
+    assert_eq!(settled[0]["state"], "completed");
+    assert!(settled[0]["continued_by"].is_null());
     // `--reason` is the run's direction: a steer on the Task.
     assert!(steered(&task, "good to go"));
     let status = task.status();
     assert_eq!(status["auto"]["state"], "on", "{status}");
     assert_eq!(status["auto"]["by"]["kind"], "person");
+}
+
+#[test]
+fn replacing_a_parked_task_graph_keeps_its_recorded_position() {
+    let task = GraphTask::new();
+    task.repo.create_file(
+        ".lf/graphs/original.yaml",
+        "- graph: proof\n- breakpoint: review\n- graph: proof\n",
+    );
+    task.task_run_ok(&["task", "run", "INF-123", "original"]);
+    let output = task.run(&["task", "runs", "INF-123", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let history: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let waiting = &history["entries"][0];
+    assert_eq!(waiting["state"], "breakpoint");
+
+    task.task_run_ok(&["task", "run", "INF-123", "proof"]);
+    let original = waiting["id"].as_str().unwrap();
+    let output = task.run(&["graph", "show", original, "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let detail: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(detail["entry"]["state"], "completed");
+    assert!(detail["entry"]["continued_by"].is_null());
+    assert_eq!(detail["current"], 1);
+    assert_eq!(detail["completed"], serde_json::json!([0]));
 }
 
 #[test]

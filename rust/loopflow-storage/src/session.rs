@@ -442,9 +442,9 @@ pub struct GraphProcessSummary {
 pub enum GraphProcessSummaryState {
     /// The Graph process has no recorded exit.
     Current,
-    /// The Graph reached its end.
+    /// The run exited successfully and has no pending breakpoint.
     Completed,
-    /// The Graph parked at a breakpoint. It keeps this state after continuing.
+    /// The run is waiting at a breakpoint.
     Breakpoint,
     /// The Graph process exited before the Graph's last step.
     Stopped,
@@ -452,9 +452,9 @@ pub enum GraphProcessSummaryState {
 
 impl GraphProcessSummaryState {
     /// What a Graph run's result says of its Graph.
-    pub fn of_run(result: crate::graph_process::ExecutionResult, parked: bool) -> Self {
+    pub fn of_run(result: crate::graph_process::ExecutionResult, waiting: bool) -> Self {
         use crate::graph_process::ExecutionResult;
-        if parked {
+        if waiting {
             return Self::Breakpoint;
         }
         match result {

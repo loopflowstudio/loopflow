@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import shlex
@@ -26,7 +25,7 @@ class DeployReceipt:
     source_commit: str
     previous_image: str | None
     deployed_image: str | None
-    outcome: Literal["deployed", "unchanged", "rolled_back"]
+    outcome: Literal["deployed", "unchanged"]
 
 
 def _run(
@@ -38,11 +37,9 @@ def _run(
     print(f"$ {shlex.join(cmd)}", flush=True)
     return subprocess.run(
         cmd,
-        pass_fds=tuple(
-            int(os.environ[name])
-            for name in ("LF_RELEASE_LOCK_FD", "LF_WORKTREE_LEASE_FD")
-            if name in os.environ
-        ),
+        env=None
+        if cmd[0] == "flyctl"
+        else {name: value for name, value in os.environ.items() if name != "FLY_API_TOKEN"},
         cwd=cwd,
         check=True,
         capture_output=capture,
@@ -118,24 +115,7 @@ def _verify_tag(repo: Path, tag: str) -> str:
     return _run(["git", "rev-parse", "HEAD"], repo, capture=True).stdout.strip()
 
 
-def _write_receipt(repo: Path, receipt: DeployReceipt) -> None:
-    main_repo = Path(os.environ.get("LF_RELEASE_MAIN_REPO", repo))
-    log_dir = main_repo / ".lf" / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    path = log_dir / f"website.{receipt.tag.replace('/', '-')}.json"
-    pending = path.with_suffix(".tmp")
-    pending.write_text(json.dumps(asdict(receipt), indent=2) + "\n")
-    pending.replace(path)
-
-
-def _rollback(
-    repo: Path,
-    tag: str,
-    source_commit: str,
-    previous_image: str | None,
-    deployed_image: str | None,
-    reason: str,
-) -> NoReturn:
+def _rollback(repo: Path, previous_image: str | None, reason: str) -> NoReturn:
     if previous_image is None:
         raise RuntimeError(f"{reason}; no previous image to roll back")
 
@@ -159,8 +139,6 @@ def _rollback(
     if not _wait_for_root():
         raise RuntimeError(f"{reason}; rollback did not restore health")
 
-    receipt = DeployReceipt(tag, source_commit, previous_image, deployed_image, "rolled_back")
-    _write_receipt(repo, receipt)
     raise RuntimeError(f"{reason}; restored {previous_image}")
 
 
@@ -170,9 +148,7 @@ def deploy_website(tag: str, repo: Path) -> DeployReceipt:
 
     source_commit = _verify_tag(repo, tag)
     if _release_is_healthy(tag):
-        receipt = DeployReceipt(tag, source_commit, None, None, "unchanged")
-        _write_receipt(repo, receipt)
-        return receipt
+        return DeployReceipt(tag, source_commit, None, None, "unchanged")
 
     _run(
         ["uv", "run", "python", "website/dev.py", "sync-docs", "--source", "docs"],
@@ -202,21 +178,12 @@ def deploy_website(tag: str, repo: Path) -> DeployReceipt:
 
     deployed_image = _current_image(repo)
     if _wait_for_release(tag):
-        receipt = DeployReceipt(tag, source_commit, previous_image, deployed_image, "deployed")
-        _write_receipt(repo, receipt)
-        return receipt
+        return DeployReceipt(tag, source_commit, previous_image, deployed_image, "deployed")
 
     reason = (
         f"Fly deployment failed for {tag}" if deploy_failed else f"production did not report {tag}"
     )
-    _rollback(
-        repo,
-        tag,
-        source_commit,
-        previous_image,
-        deployed_image,
-        reason,
-    )
+    _rollback(repo, previous_image, reason)
 
 
 def main() -> None:
@@ -228,16 +195,7 @@ def main() -> None:
         default=Path(__file__).resolve().parent.parent,
     )
     args = parser.parse_args()
-    repo = args.repo.resolve()
-    main_repo = Path(os.environ.get("LF_RELEASE_MAIN_REPO", repo))
-    lock_dir = main_repo / ".lf" / "locks"
-    lock_dir.mkdir(parents=True, exist_ok=True)
-    with (lock_dir / "website-deploy.lock").open("w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise RuntimeError("another website deployment is already running") from error
-        receipt = deploy_website(args.tag, repo)
+    receipt = deploy_website(args.tag, args.repo.resolve())
     print(json.dumps(asdict(receipt), sort_keys=True))
 
 

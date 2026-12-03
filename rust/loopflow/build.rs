@@ -52,8 +52,6 @@ fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged:
         .filter(|tag| !tag.is_empty());
     let stamped_version = release_tag.as_deref().map(|tag| {
         let tag = tag.strip_prefix("refs/tags/").unwrap_or(tag);
-        let version = release_version(tag)
-            .unwrap_or_else(|| panic!("LOOPFLOW_RELEASE_TAG must be vX.Y.Z or vX.Y.Z-rc.N, got {tag}"));
         if provenance != "release" {
             panic!("LOOPFLOW_RELEASE_TAG requires LOOPFLOW_BUILD_PROVENANCE=release");
         }
@@ -66,19 +64,17 @@ fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged:
                 unmerged.join(", ")
             );
         }
-        version
+        tag.trim_start_matches('v')
     });
-    let nearest_tag = git_root
-        .and_then(|root| {
-            git(
-                root,
-                &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
-            )
-        })
-        .filter(|tag| release_version(tag).is_some());
+    let nearest_tag = git_root.and_then(|root| {
+        git(
+            root,
+            &["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+        )
+    });
     let base_version = nearest_tag
         .as_deref()
-        .and_then(release_version)
+        .map(|tag| tag.trim_start_matches('v'))
         .unwrap_or("0.0.0");
     let is_tagged = !dirty
         && nearest_tag.as_deref().is_some_and(|tag| {
@@ -175,31 +171,6 @@ fn emit_build_provenance(manifest_dir: &Path, git_root: Option<&Path>, unmerged:
             }
         }
     }
-}
-
-fn release_version(tag: &str) -> Option<&str> {
-    let version = tag.strip_prefix('v')?;
-    let (base, stage) = version
-        .split_once("-rc.")
-        .map_or((version, None), |(base, stage)| (base, Some(stage)));
-    let numeric = |part: &str| {
-        !part.is_empty()
-            && part.bytes().all(|byte| byte.is_ascii_digit())
-            && (part.len() == 1 || !part.starts_with('0'))
-    };
-    if base.split('.').count() != 3 || !base.split('.').all(numeric) {
-        return None;
-    }
-    if let Some(stage) = stage {
-        if !numeric(stage)
-            || !stage
-                .parse::<u16>()
-                .is_ok_and(|stage| (1..=998).contains(&stage))
-        {
-            return None;
-        }
-    }
-    Some(version)
 }
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {

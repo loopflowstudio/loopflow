@@ -234,13 +234,12 @@ succeed. Concurrency is serialized on `release` without cancellation; every
 publishing step is idempotent so `gh run rerun <id> --failed` finishes a
 partial run. See [`release/README.md`](../release/README.md).
 
-`.github/workflows/website-deploy.yml` runs on `workflow_run` when `Release`
-completes with `conclusion == 'success'`, or by manual `workflow_dispatch` on
+`.github/workflows/website-deploy.yml` runs on `workflow_run` when a
+promotion completes successfully, or by manual `workflow_dispatch` on
 `main` (since `GITHUB_TOKEN`-created releases do not trigger `on: release`).
 Using `FLY_API_TOKEN` from the `website` environment, it deploys
 `loopflow.studio` from GitHub's `releases/latest` tag, verifies `/healthz`,
-and rolls back on failure. On a candidate run, `/healthz` already matches
-`releases/latest` and the workflow exits unchanged.
+and rolls back on failure. Only promotion runs trigger an automatic deploy.
 
 ### Signing secrets
 

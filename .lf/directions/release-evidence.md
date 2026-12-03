@@ -1,11 +1,6 @@
 # Release evidence
 
-Scheduled releases are ordinary crontab lines running `lf release run`; the
-job's exit status and the release's public read-back are separate facts.
-
-The publisher host's launcher must retain the exact inherited release-lock
-file descriptor through process. Preserve it through Python subprocesses too;
-parent exit alone cannot authorize another publisher while a child survives.
+The release workflow's exit status and public read-back are separate facts.
 
 Required UI-host verification is separate from `--all` and native package
 smoke. Retain exact-source proof or run it; never infer capability from an old

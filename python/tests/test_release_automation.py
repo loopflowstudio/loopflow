@@ -68,176 +68,120 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert "release_acceptance_recovers_from_a_revoked_selected_account" in acceptance_commands
 
 
-def test_bump_patch_version_groups_long_commit_lists_without_dropping_commits(tmp_path: Path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "Cargo.toml").write_text('[package]\nname = "loopflow"\nversion = "1.2.3"\n')
-    (repo / "pyproject.toml").write_text('[project]\nname = "loopflow"\nversion = "1.2.3"\n')
-    (repo / "RELEASE_NOTES.md").write_text("# v1.2.3\n\nPrevious release.\n")
-    scripts = repo / "scripts"
-    scripts.mkdir()
-    script = scripts / "bump_patch_version.sh"
-    script.write_text((ROOT / "scripts/bump_patch_version.sh").read_text())
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
-
-    subprocess.run(["git", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "gc.auto", "0"], cwd=repo, check=True)
-    subprocess.run(["git", "config", "maintenance.auto", "false"], cwd=repo, check=True)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(
-        ["git", "commit", "-m", "release: v1.2.3"],
-        cwd=repo,
-        check=True,
-        stdout=subprocess.DEVNULL,
+def test_release_workflow_builds_and_publishes_the_planned_commit():
+    release = yaml.load(
+        (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
     )
-    subprocess.run(["git", "tag", "v1.2.3"], cwd=repo, check=True)
+    assert set(release["on"]) == {"workflow_dispatch"}
+    assert set(release["on"]["workflow_dispatch"]["inputs"]) == {"candidate", "promote"}
+    assert release["permissions"] == {}
+    assert release["concurrency"] == {"group": "release", "cancel-in-progress": "false"}
 
-    subjects = [
-        "deploy: simplify release packaging",
-        "auth: persist provider token",
-        "loopflow: improve portfolio status",
-        "lf: hand off steps through vendor skills",
-        "build(deps): bump serde from 1.0.0 to 1.0.1 (#1)",
-    ]
-    subjects.extend(f"workflow: generated change {index}" for index in range(55))
+    jobs = release["jobs"]
+    assert jobs["plan"]["if"] == "github.ref == 'refs/heads/main'"
+    assert jobs["test"]["needs"] == "plan"
+    assert jobs["build"]["needs"] == ["plan", "test"]
+    assert jobs["build"]["with"] == {
+        "release_tag": "${{ needs.plan.outputs.tag }}",
+        "revision": "${{ needs.plan.outputs.commit }}",
+        "run_acceptance": "false",
+    }
+    assert jobs["sign"]["needs"] == ["plan", "build"]
+    assert jobs["sign"]["environment"]["name"] == "signing"
+    assert jobs["sign"]["steps"][0]["with"]["ref"] == "${{ needs.plan.outputs.commit }}"
+    assert jobs["sign"]["env"]["LOOPFLOW_RELEASE_TAG"] == "${{ needs.plan.outputs.tag }}"
+    assert jobs["publish"]["needs"] == ["plan", "sign"]
+    assert jobs["publish"]["environment"]["name"] == "release"
+    assert jobs["publish"]["permissions"] == {"contents": "write"}
+    assert all(
+        job["permissions"] == {"contents": "read"}
+        for name, job in jobs.items()
+        if name != "publish"
+    )
+    commands = "\n".join(step.get("run", "") for step in jobs["publish"]["steps"])
+    assert commands.index("ci_release.py stage") < commands.index("ci_release.py publish")
+    assert commands.index("ci_release.py publish") < commands.index("ci_release.py verify")
 
-    for index, subject in enumerate(subjects):
-        (repo / "change.txt").write_text(f"{index}\n")
-        subprocess.run(["git", "add", "change.txt"], cwd=repo, check=True)
-        subprocess.run(
-            ["git", "commit", "-m", subject],
-            cwd=repo,
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
+
+def test_release_checks_a_candidate_after_another_migration_merges(tmp_path):
+    release = yaml.load(
+        (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    checks = next(
+        step["run"]
+        for step in release["jobs"]["test"]["steps"]
+        if step.get("name") == "Check migrations and third-party inventory"
+    )
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+            cwd=tmp_path,
+            text=True,
+        ).strip()
+
+    migrations = tmp_path / "rust/loopflow-storage/src/migrations"
+    migrations.mkdir(parents=True)
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copyfile(ROOT / "scripts/check_migrations.py", scripts / "check_migrations.py")
+    (scripts / "third_party.py").write_text("pass\n")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0.0.0"\n')
+    subprocess.run(["uv", "lock", "--offline"], cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q", "-b", "main")
+    (migrations / "first.sql").write_text("CREATE TABLE first(id INTEGER PRIMARY KEY);\n")
+    git("add", ".")
+    git("commit", "-qm", "candidate")
+    candidate = git("rev-parse", "HEAD")
+    (migrations / "second.sql").write_text("CREATE TABLE second(id INTEGER PRIMARY KEY);\n")
+    git("add", ".")
+    git("commit", "-qm", "new migration on main")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("checkout", "--detach", candidate)
 
     result = subprocess.run(
-        [str(script), "v1.2.3", str(len(subjects))],
-        cwd=repo,
-        check=True,
-        text=True,
-        capture_output=True,
+        ["bash", "-ec", checks], cwd=tmp_path, text=True, capture_output=True, check=True
     )
 
-    notes = (repo / "RELEASE_NOTES.md").read_text()
-    assert "next=1.2.4" in result.stdout
-    assert "# v1.2.4" in notes
-    assert f"Weekly auto-release with {len(subjects)} commits since `v1.2.3`." in notes
-    assert "Commits are grouped by theme instead of truncated" in notes
-    assert "## Release infrastructure" in notes
-    assert "## Authentication" in notes
-    assert "## Loopflow and user surfaces" in notes
-    assert "## Agent workflows and developer tooling" in notes
-    assert "## Dependency updates" in notes
-    assert "serde 1.0.0 → 1.0.1" in notes
-    for subject in subjects:
-        if not subject.startswith("build(deps)"):
-            assert subject in notes
+    assert "no unmerged migration" in result.stdout
 
 
-def test_release_build_workflow_is_credential_free():
+def test_website_deploy_waits_for_a_successful_promotion():
     release = yaml.load(
-        (ROOT / ".github/workflows/release.yml").read_text(),
-        Loader=yaml.BaseLoader,
+        (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
     )
-
-    assert release["jobs"] == {
-        "packages": {
-            "uses": "./.github/workflows/package-build.yml",
-            "with": {
-                "release_tag": "${{ inputs.tag }}",
-            },
-        }
+    website = yaml.load(
+        (ROOT / ".github/workflows/website-deploy.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    assert website["on"]["workflow_run"] == {
+        "workflows": [release["name"]],
+        "types": ["completed"],
+        "branches": ["main"],
     }
-    assert "schedule" not in release["on"]
-
-    workflow_text = (ROOT / ".github/workflows/release.yml").read_text()
-    forbidden = (
-        "secrets.",
-        "doppler",
-        "flyctl",
-        "cargo publish",
-        "gh release",
-        "R2_",
-        "NOTARY_",
-    )
-    assert not any(term in workflow_text for term in forbidden)
-    assert not (ROOT / ".github/workflows/weekly-release.yml").exists()
-    assert not (ROOT / ".github/workflows/website-deploy.yml").exists()
+    job = website["jobs"]["deploy"]
+    assert "github.ref == 'refs/heads/main'" in job["if"]
+    assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
+    assert "github.event.workflow_run.display_title == 'Promote release'" in job["if"]
+    assert "inputs.promote != '' && 'Promote release'" in release["run-name"]
+    assert job["environment"]["name"] == "website"
+    assert job["steps"][2]["with"]["ref"] == "refs/tags/${{ steps.latest.outputs.tag }}"
+    assert job["steps"][3]["run"] == "git -C site-source merge-base --is-ancestor HEAD origin/main"
 
 
-def test_release_candidate_is_dispatched_explicitly_before_tagging():
-    release = yaml.load(
-        (ROOT / ".github/workflows/release.yml").read_text(),
-        Loader=yaml.BaseLoader,
-    )
-    inputs = release["on"]["workflow_dispatch"]["inputs"]
-    assert inputs["tag"]["required"] == "true"
-    assert set(inputs) == {"tag"}
-    assert "push" not in release["on"]
-    assert not (ROOT / ".github/workflows/auto-tag.yml").exists()
-
-
-def test_host_publisher_owns_credentialed_release_steps():
-    publisher = (ROOT / "scripts/publish_release.py").read_text()
-
-    for proof in (
-        "check_release_host()",
-        "_stage_github_release(artifacts)",
-        '"versioned_dmg_uploaded"',
-        '"scripts/deploy_website.py"',
-        '"--finalize"',
-        "def promote_release(",
-    ):
-        assert proof in publisher
-
-    assert publisher.index('"website_deployed"') < publisher.index('"--finalize"')
-
-
-def test_release_cron_keeps_its_machine_scope_and_runs_after_telemetry():
+def test_telemetry_bootstrap_has_no_release_credentials():
     config = yaml.safe_load((ROOT / ".lf/config.yaml").read_text())
     assert "crons" not in config
-    assert yaml.safe_load((ROOT / ".lf/graphs/release-run.yaml").read_text()) == [
-        {"cmd": "release run patch"}
-    ]
-
-    assert config["release"]["targets"]["default"]["publisher"] == [
-        "loopflow-release-publisher",
-        "uv",
-        "run",
-        "python",
-        "{repo}/scripts/publish_release.py",
-    ]
+    assert "publisher" not in config["release"]["targets"]["default"]
+    assert not (ROOT / ".lf/graphs/release-run.yaml").exists()
+    assert not (ROOT / "scripts/publish_release.py").exists()
 
     bootstrap = (ROOT / "scripts/bootstrap-cron-host.sh").read_text()
-    assert "--remote-native" not in bootstrap
-    assert "--git-common-dir" in bootstrap
-    assert "| crontab -" in bootstrap
-    assert "DOPPLER_TOKEN" not in bootstrap
-    assert "loopflow-release-publisher" in bootstrap
-    assert bootstrap.index("scripts/publish_release.py check") < bootstrap.index("| crontab -")
-
-    public_contract = "\n".join(
-        [
-            (ROOT / ".lf/config.yaml").read_text(),
-            bootstrap,
-            (ROOT / "release/CRON_HOST.md").read_text(),
-        ]
-    )
-    for private_selector in (
-        "doppler",
-        "--project",
-        "--config",
-        "DOPPLER_PROJECT",
-        "DOPPLER_CONFIG",
-    ):
-        assert private_selector not in public_contract
+    for old_path in ("loopflow-release-publisher", "release-run", "doppler", "DOPPLER_TOKEN"):
+        assert old_path not in bootstrap
 
 
 LOCAL_MACHINE = "home_local"
-HOST_TOOLS = ("uv", "gh", "cargo", "flyctl", "security", "swift", "xcrun", "claude")
+HOST_TOOLS = ("claude",)
 
 
 def _executable(path: Path, body: str) -> None:
@@ -273,7 +217,7 @@ esac
     # A development build earlier on PATH, in a directory with a space.
     tools = root / "Loopflow Dev.app/bin"
     _executable(tools / "lf", "exit 1\n")
-    for tool in HOST_TOOLS + ("loopflow-release-publisher",):
+    for tool in HOST_TOOLS:
         _executable(tools / tool, "exit 0\n")
     _executable(tools / "uname", f"echo {system}\n")
     _executable(
@@ -291,7 +235,8 @@ case "$1" in
   bootstrap) cp "$3" "$HOME/loaded-${3##*/}" ;;
   kickstart)
     label="${3##*/}"
-    program="$(grep -o '<string>[^<]*\\.sh</string>' "$HOME/loaded-$label.plist" | sed 's/<[^>]*>//g')"
+    program="$(grep -o '<string>[^<]*\\.sh</string>' "$HOME/loaded-$label.plist" |
+      sed 's/<[^>]*>//g')"
     /bin/sh "$program"; echo "$?" > "$HOME/exit-$label" ;;
   print)
     label="${2##*/}"
@@ -309,6 +254,7 @@ esac
     (home / "crontab").write_text(
         "*/5 * * * * unrelated-job\n"
         "0 9 * * * /bin/sh old.sh # loopflow:infrastructure:telemetry-daily\n"
+        "0 10 * * * /bin/sh old.sh # loopflow:infrastructure:release-run\n"
     )
 
     env = {
@@ -343,17 +289,16 @@ def test_cron_bootstrap_installs_jobs_for_a_wave_running_on_its_local_default(tm
     crontab = (home / "crontab").read_text().splitlines()
     assert crontab[0] == "*/5 * * * * unrelated-job"
     jobs = {line.split("# loopflow:infrastructure:")[1]: line for line in crontab[1:]}
-    assert len(jobs) == 2
+    assert len(jobs) == 1
     assert jobs["telemetry-daily"].startswith("0 9 * * * ")
-    assert jobs["release-run"].startswith("0 10 * * * ")
 
     # cron hands sh the first 999 bytes of the command; it runs the wrapper,
     # which runs the installed gate, not PATH's lf.
     (home / "ran").unlink()
-    command = jobs["release-run"].split(" ", 5)[5][:999]
+    command = jobs["telemetry-daily"].split(" ", 5)[5][:999]
     assert command.startswith("/bin/sh ")
     subprocess.run(["/bin/sh", "-c", command], env={}, check=True)
-    assert (home / "ran").read_text() == "--wave infrastructure --batch graph release-run\n"
+    assert (home / "ran").read_text() == "--wave infrastructure --batch graph telemetry-daily\n"
 
 
 def test_cron_bootstrap_schedules_macos_jobs_in_the_login_session(tmp_path):
@@ -366,14 +311,14 @@ def test_cron_bootstrap_schedules_macos_jobs_in_the_login_session(tmp_path):
     # cron's lines for the Wave give way; unrelated entries stay.
     assert (home / "crontab").read_text() == "*/5 * * * * unrelated-job\n"
     agents = home / "Library/LaunchAgents"
-    hours = {"telemetry-daily": 9, "release-run": 10}
-    for job, hour in hours.items():
-        plist = plistlib.loads((agents / f"loopflow.cron.infrastructure.{job}.plist").read_bytes())
-        assert plist["StartCalendarInterval"] == {"Hour": hour, "Minute": 0}
-        assert plist["ProgramArguments"] == [
-            "/bin/sh",
-            str(repo / f".lf/cron/infrastructure.{job}.sh"),
-        ]
+    (plist,) = agents.glob("*.plist")
+    assert plist.name == "loopflow.cron.infrastructure.telemetry-daily.plist"
+    schedule = plistlib.loads(plist.read_bytes())
+    assert schedule["StartCalendarInterval"] == {"Hour": 9, "Minute": 0}
+    assert schedule["ProgramArguments"] == [
+        "/bin/sh",
+        str(repo / ".lf/cron/infrastructure.telemetry-daily.sh"),
+    ]
     uid = os.getuid()
     calls = (home / "launchctl").read_text()
     assert f"bootstrap gui/{uid} " in calls

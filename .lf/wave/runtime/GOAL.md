@@ -31,7 +31,7 @@ Projects do not own memory, cadence, or child projects.
   CI, release cadence, spend, and host health; turn the first red or flaky
   signal into focused work.
 
-Release owns `release-run`; both schedules are declared in [repository configuration](../../../.lf/config.yaml).
+Release manages candidates and promotions through [GitHub Actions](../../../release/README.md).
 
 ## Process
 
@@ -47,4 +47,4 @@ and PR ownership belong to Tasks; Wave and Project operations are bounded Runs
 against their durable records. Changes to architecture, releases, auth, execution,
 or placement start with a design and preservation counterexamples. Keep one serial
 implementation slot per Project; chapter allocation is planning guidance, not a
-new runtime limit. Keep the configured release schedule and required verification.
+new runtime limit. Keep the release verification checks.

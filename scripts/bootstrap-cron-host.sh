@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Install the release jobs on the Wave's placed Machine: gui-domain
+# Install daily telemetry on the Wave's placed Machine: gui-domain
 # LaunchAgents on macOS, so they reach the login Keychain, and crontab lines
 # elsewhere. Each schedule runs a generated wrapper around a plain lf command.
 #
 # Run this from the placed Machine after promoting a release `lf`. The script
-# reconstructs the unattended environment from non-secret host-local paths;
-# the Machine-local publisher command injects authority only into its child.
+# reconstructs the unattended environment from host-local paths.
 #
 # Usage: scripts/bootstrap-cron-host.sh [wave]
 #   scripts/bootstrap-cron-host.sh infrastructure
@@ -47,7 +46,7 @@ else
 fi
 
 lf_home="${LF_HOME:-$HOME/.lf}"
-# The checks below and both job wrappers run in this one environment.
+# The checks below and the job wrapper run in this one environment.
 minimal_env=(
   env -i
   "HOME=$HOME"
@@ -61,7 +60,7 @@ minimal_env=(
 step "unattended tool path"
 "${minimal_env[@]}" sh -c '
   missing=0
-  for tool in lf loopflow-release-publisher uv gh cargo flyctl security swift xcrun jq; do
+  for tool in lf jq; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       printf "missing: %s\n" "$tool" >&2
       missing=1
@@ -73,11 +72,7 @@ step "unattended tool path"
   fi
   exit "$missing"
 '
-step "configured publisher authority"
-"${minimal_env[@]}" loopflow-release-publisher \
-  uv run python scripts/publish_release.py check
-
-step "install release schedules"
+step "install telemetry schedule"
 log_dir="$repo_root/.lf/logs"
 # Each schedule runs a generated wrapper that holds the full command: cron
 # reads only 999 bytes of a command line, and the host PATH alone can exceed it.
@@ -94,7 +89,7 @@ wrapper() {
 
 if [ "$(uname -s)" = Darwin ]; then
   # cron's jobs run outside the login session, where the login Keychain that
-  # holds provider and publisher credentials is out of reach. A LaunchAgent in
+  # holds provider credentials is out of reach. A LaunchAgent in
   # the user's gui domain runs inside that session.
   uid="$(id -u)"
   agent_dir="$HOME/Library/LaunchAgents"
@@ -130,13 +125,12 @@ PLIST
   # Earlier bootstraps scheduled these jobs from crontab; one scheduler runs
   # each job. Remove the lines before loading the agents: macOS may hold
   # `crontab -` on a permission prompt, and a bootstrap stopped there must not
-  # leave agents beside cron lines that also start release-run.
+  # leave the agent beside its old cron line.
   if crontab -l 2>/dev/null | grep -q "# loopflow:$wave:"; then
     { crontab -l | grep -v "# loopflow:$wave:" || true; } | crontab -
     printf 'removed crontab lines # loopflow:%s:\n' "$wave"
   fi
   agent 9 telemetry-daily
-  agent 10 release-run
   run_telemetry() {
     local label="gui/$uid/loopflow.cron.$wave.telemetry-daily" info code
     # Started by launchd, the run has the same session a scheduled firing has.
@@ -166,27 +160,24 @@ else
     printf '%s\n' "$line"
   }
   telemetry_line="$(job "0 9 * * *" telemetry-daily)"
-  release_line="$(job "0 10 * * *" release-run)"
   {
     crontab -l 2>/dev/null | grep -v "# loopflow:$wave:" || true
-    printf '%s\n' "$telemetry_line" "$release_line"
+    printf '%s\n' "$telemetry_line"
   } | crontab -
   installed="$(crontab -l | grep "# loopflow:$wave:")"
   printf '%s\n' "$installed"
-  for name in telemetry-daily release-run; do
-    if ! grep -q "# loopflow:$wave:$name\$" <<<"$installed"; then
-      printf 'crontab is missing %s\n' "$name" >&2
-      exit 1
-    fi
-  done
+  if ! grep -q "# loopflow:$wave:telemetry-daily\$" <<<"$installed"; then
+    printf 'crontab is missing telemetry-daily\n' >&2
+    exit 1
+  fi
   run_telemetry() { /bin/sh "$cron_dir/$wave.telemetry-daily.sh"; }
 fi
 
 step "scheduled-path telemetry run"
 if ! run_telemetry; then
   tail -n 40 "$log_dir/telemetry-daily.log" >&2 || true
-  printf '\nbootstrap installed the jobs, but the telemetry run is red; inspect the log above\n' >&2
+  printf '\nbootstrap installed the schedule, but the telemetry run is red; inspect the log above\n' >&2
   exit 1
 fi
 tail -n 20 "$log_dir/telemetry-daily.log"
-printf '\nbootstrap complete: this Machine runs Wave %s release jobs on schedule\n' "$wave"
+printf '\nbootstrap complete: this Machine runs daily telemetry for Wave %s\n' "$wave"

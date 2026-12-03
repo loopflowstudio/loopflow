@@ -212,7 +212,7 @@ updater does not execute cleanup. See
 |---------|--------------------|--------------|--------|
 | Green `main` | `Packages (main)` | Builds all four native `lf` tarballs and signs/notarizes `Loopflow.dmg` bundling ARM64 `lf` | `lf install --dev` installs it; artifacts expire after 14 days |
 | Manual (`main`) | `Release` (`release.yml`) | Runs tests, builds packages, signs/notarizes `Loopflow.dmg`, publishes GitHub Release, R2 DMG, and appcast(s) | Yes (`candidate=` → `preview`, `promote=` → `stable`) |
-| After `Release` | `Website deploy` (`website-deploy.yml`) | Deploys `loopflow.studio` to Fly from the latest real version, proves `/healthz`, rolls back on failure | Yes, on real versions |
+| After promotion | `Website deploy` (`website-deploy.yml`) | Deploys `loopflow.studio` to Fly from the latest real version, proves `/healthz`, rolls back on failure | Yes, on real versions |
 | Daily (13:17 UTC) | `Notarization check` (`notarization-check.yml`) | Checks Apple notarization credentials before a package build hits them | No |
 | Local | `scripts/install.py local` | Builds `lf` and `Loopflow.app` into `local-bin/` | No |
 | Local | `lf install` | Downloads, verifies, and switches to your stream's CLI and Mac app | Yes, installed Machine |

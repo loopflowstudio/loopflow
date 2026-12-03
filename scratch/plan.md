@@ -249,34 +249,36 @@ running the saved suffix. The 171 focused Rust checks, 123 headless Desktop
 checks, five website checks, and the Swift platform boundary check passed.
 CI owns Clippy and the full test matrices.
 
-## Pass 11 · A run stopped at a breakpoint says so; a hold never loses a review
+## Pass 11 · Breakpoint history and quiet holds
 
-Post-build concept review at `528e2fbee2` ([concept-review.html](concept-review.html)) found two mismatches in what Passes 8 and 9 added. Both choices below are made for review (questions 1 and 2 on the page).
+Graph history in `b00e8d674d` and held review delivery in `976eea36bc`.
 
-### Experience and model
+Task and standalone runs record `Breakpoint` in history, including parked
+reviews whose blocker produces a nonzero exit. The saved occurrence
+and loop counts put the diagram on the breakpoint. The new run writes its
+Graph process ID as the predecessor's `continued_by` when it registers.
+A terminal Task review can settle directly at end without another Graph run.
+`lf graph list --runs --state breakpoint` lists the reviews still waiting.
 
-1. **A Graph run has four ends, not three.** `GraphProcessSummaryState` is `Current · Completed · Stopped`, and a run that parked exits successfully, so it reads `Completed`: in `lf graph list --runs`, `lf graph show --json`, the `latest Graph` row of `lf task status`, and the Mac Task view's run list. Its diagram marks every step done. Someone who closed the terminal cannot find which standalone run waits.
-   - Add `Breakpoint` (wire `"breakpoint"`): the run exited at a breakpoint. `Completed` means the Graph reached `end`.
-   - One record for Task and standalone runs: every run that stops at a breakpoint writes `graph_processes.parked` in the transaction that parks it. A standalone run keeps its checkpoint there. A Task run writes the breakpoint name; its cursor stays in `task_graphs.breakpoint`. The run that claims the visit writes `continued_by` on the parked run, for Tasks too. Both columns exist; no migration.
-   - `GraphProcessSummary` gains a required nullable `continued_by`. The state is derived: success with `parked` is `Breakpoint`. `GraphExecution::detail` passes `finished` only for `Completed`, so the diagram stands at the breakpoint.
-   - `lf graph list --runs --state breakpoint` lists runs nobody has continued. Text rows show `Breakpoint` and, once continued, the successor. `parked_line`'s second query goes away: `lf graph show` prints from the summary.
-   - Passed over: showing `Completed` again once continued (the diagram would lie again), and a fifth `Continued` state (the successor ID already says it).
+Task carrier IDs identify review arrivals. The Task's claim retains the
+predecessor's Graph process ID until its child registers, so a failed launch
+can retry with the same link. The existing unmerged migration adds that field
+and a partial index over uncontinued Graph rows. On the in-memory 10,000-run
+probe, the waiting query used that index (27.2 µs median for 15 results).
+With a Task selector it used the existing Task index (3.5 µs for one result).
+The Task position lookup used its primary key in both queries.
 
-2. **A hold stops lf from waking a conversation; it does not hide the review.** `steers.rs:scopes()` excludes `breakpoint:%` steers while `task_pauses` has a row, so a review that arrives under a hold (a command draining into a breakpoint, or a pause between the park and the wake) reaches nobody: Pass 9 removed the Unpause that used to send it, and Continue accepts a recommendation nobody saw.
-   - Move the hold check from steer eligibility to the unsolicited wake and held-terminal start (`read_steer_wakes` and its callers in `server/wake.rs`). A held Task's primary receives the pending review on the person's next turn in that conversation.
-   - Passed over: waking the conversation while held (a pause is meant to be quiet), and presenting the review at Continue (Continue already runs the next step).
+An unsolicited wake or held-terminal start skips reviews under a hold.
+The pending review stays visible to the primary and arrives on the next turn
+or explicit reopen. Continuing from the held breakpoint consumes its arrival.
 
-3. `TaskState::Active`'s comment says what the SQL does: waiting for a person at a step, a breakpoint or a landing wait with Auto off.
-
-### Implementation, soonest signal first
-
-- **Slice 1 (storage + wire):** `session.rs` (`GraphProcessSummaryState::Breakpoint`, `continued_by`), `sqlite/graph_inventory.rs` (derive from `parked`; `--state` filter; `record_graph` claim), `sqlite/task_work.rs` (`arrive_task_graph` writes `parked`; `start_task_graph_run` writes `continued_by` when it claims an arrival), `graph_process.rs` (`finished`). Check with `EXPLAIN QUERY PLAN` on the 10,000-run fixture; the `--state breakpoint` filter must not scan `graph_processes` without the existing index path.
-- **Slice 2 (surfaces):** `lf/commands/graph_inventory.rs` and `graph.rs` (rows, `--state breakpoint`, drop `parked_line`), `lf/mod.rs` help, Swift `GraphProcessSummaryState` and `TaskWorkView` run list, DTO fixtures (`graph_process_progress.json` and the others carrying a summary), `server_schema.json`, `docs/orchestration.md`.
-- **Slice 3 (hold):** `sqlite/steers.rs` and `server/wake.rs`; a test where a held Task's primary claims the review on its own turn and is never woken for it; `.lf/qa/task-pause.md`, `docs/work.md#pause-a-task`.
-
-Done when: a parked standalone run and a parked Task run both list as `Breakpoint` in text and JSON, `--state breakpoint` finds the waiting one, a continued run names its successor, the standalone CLI fixture and one Task breakpoint fixture assert it, both DTO decoders pass, and the held-review test passes.
+The 126 focused Rust checks passed, including Task and standalone CLI
+continuation, held-review delivery and wake suppression, DTO round trips,
+the regenerated schema, and query plans. The isolated CLI walkthrough
+showed the waiting run, the completed successor, and the link in history.
+Headless Desktop selected 89 tests covering Graph presentation, DTOs and
+server protocol. Two optional display diagnostics were skipped.
 
 ## Remaining
 
-Pass 11, then ship-review and delivery of PR #2042.
-LOO-1100 stays separate.
+Ship-review and delivery of PR #2042. LOO-1100 stays separate.

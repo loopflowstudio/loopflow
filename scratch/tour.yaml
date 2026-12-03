@@ -1,4 +1,4 @@
-at: 8a64f5388b4b48ea825d82a56ec21494ad465d8d
+at: 976eea36bcbbfdd78646aecc953d2a7d9bf83658
 first:
   - path: docs/orchestration.md
     why: Follow workers through Task and standalone reviews.
@@ -16,6 +16,8 @@ first:
     why: Locate each review on the workflow track.
   - path: rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql
     why: See what Task and standalone reviews save.
+  - path: rust/loopflow-storage/src/session.rs
+    why: Read the run states and continuation receipt.
   - path: rust/loopflow-execution/src/graph/runner.rs
     why: Keep routes and loop passes through a review.
   - path: rust/loopflow-execution/src/graph/transitions.rs
@@ -23,7 +25,7 @@ first:
   - path: rust/loopflow/src/lf/commands/graph.rs
     why: Present artifacts and continue the captured Graph.
   - path: rust/loopflow-storage/src/sqlite/graph_inventory.rs
-    why: Claim a standalone checkpoint when its successor registers.
+    why: Link successors and find runs still awaiting review.
   - path: rust/loopflow-execution/src/ops/task.rs
     why: Select and claim the Task’s next position.
   - path: rust/loopflow-execution/src/task_graph/legacy.rs
@@ -31,7 +33,9 @@ first:
   - path: rust/loopflow-storage/src/sqlite/task_work.rs
     why: Park reviews and lift holds with the run claim.
   - path: rust/loopflow-storage/src/sqlite/steers.rs
-    why: Deliver a visit to its primary conversation.
+    why: Keep held reviews eligible at conversation boundaries.
+  - path: rust/loopflow/src/server/wake.rs
+    why: Skip unsolicited wakes for held reviews.
   - path: rust/loopflow-definitions/src/builtins/task/skill/task_session.md
     why: Present the result and discuss the next move.
   - path: rust/loopflow-execution/src/ops/task_actions.rs
@@ -40,6 +44,8 @@ first:
     why: Project arrivals and holds onto Roadmap.
   - path: swift/Loopflow/Design/TaskWorkflowControls.swift
     why: Draw workflow controls for Mac and iPhone.
+  - path: swift/LoopflowMac/Views/TaskWorkView.swift
+    why: Show breakpoint history and its successor.
   - path: rust/loopflow/tests/work/graph_tests.rs
     why: Exercise review and continuation through the CLI.
   - path: rust/loopflow/tests/work/task_graph_launch_tests.rs

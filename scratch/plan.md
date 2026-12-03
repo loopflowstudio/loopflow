@@ -180,12 +180,7 @@ Post-build concept review at `59f26fa51d` ([concept-review.html](concept-review.
 
 Direction from December 2 exploration ([direction.md](direction.md), [explore.html](explore.html)): drop interactive steps inside Graphs completely (already true on this branch), make standalone non-Task `lf graph` runs resumable across breakpoints instead of prompting `[y/N]`, collapse `TaskState::Paused` + `TaskState::Idle` into one quiet `Idle` ("not running") state inside `Working`, switch the unreleased YAML stop keyword from `- break` to `- wait`, and fix the Desktop workflow bar visual hierarchy (Vision 1 + Vision 2 green Auto).
 
-### 1. Collapse `Paused` and `Idle` into one quiet `Idle` state inside `Working`
-- Keep `#2036`'s `task_pauses` table in SQLite (additive against `origin/main`, no destructive table drop) as the internal execution hold + OS process-group cleanup record (`stopping_sessions`) that kills worker + `cargo build` sessions and suppresses background/automatic restarts (`wave-operate`, comment wakes, limit retries, and breakpoint wakes while held).
-- Collapse `TaskState::Paused` into `TaskState::Idle` and remove `SelectionState::Paused` (updating `execution.rs`, `task_state_sql`, `selection.rs`, `selections.rs`, `waves.rs`, `snapshot.rs`, Swift `WorkStatus` / `WorkSelection` / `TaskActions`, DTO fixtures, and `server_schema.json`). A stopped/held Task stays in `Working` as `Idle` (never sent back to `Backlog`).
-- Make plain `lf task run <issue>` (and Desktop `▶`, and explicit `lf task auto on <issue>`) lift a settled execution hold and start/continue the Task directly (still refusing if `stopping_sessions` are still draining). Keep `lf task pause <issue>` / `task.pause` (`⏸`) to stop a running worker + builds into held `Idle` without background restarts; retire the separate `unpause` requirement where `▶` / `lf task run` now handles resuming cleanly (remove `TaskControlAction::Unpause` / `Resume` ceremony or make `▶` simply `Run` / `Continue` once settled, while keeping `Pausing` / draining status while `stopping_sessions` are exiting). If a draining command parks at a breakpoint while held, keep it quiet until the person continues or lifts the hold (if an explicit `unpause` command remains for lifting a hold on a parked breakpoint without continuing it, keep `republish_parked_breakpoint_in` working; otherwise simplify cleanly and document what stays).
-
-### 2. Standalone Graph continuation
+### Standalone Graph continuation (built, `23928e7594`)
 
 `lf graph <name>` prints the review and exits at a breakpoint. `lf graph continue <run-id>` uses the saved directory, captured Graph, cursor, and original message. It can accept the recommendation or carry `--decision` and `--reason`. `-b` crosses any later breakpoints. Registering the new Graph claims the parked row in the same transaction. Task reviews and standalone runs use the same cursor transition.
 
@@ -195,25 +190,31 @@ On a private Machine, the built CLI exited at a breakpoint with a terminal on st
 
 Seventy-one focused Rust checks passed, including both standalone CLI fixtures, Task loop decisions, Graph previews, command discovery and docs, and storage query plans. The shallow checkout used the base's first-parent migration order through `LOOPFLOW_MIGRATION_ORDER`.
 
-### 3. Authored `- wait`
+### Authored `- wait` (built, `23928e7594`)
 
 Graph YAML and `lf graph show` use `wait`. The internal breakpoint types and `lf task wait --until breakpoint` retain their names. The released `interactive:` spelling and captured interactive workers still compile to a worker and its review until LOO-1100.
 
 The three workflow cards on the website match their builtin Graphs. The README and website introduction match.
 
-### 4. Desktop workflow bar visual polish (Vision 1 + Vision 2 green Auto)
-- Update [TaskWorkflowControls.swift](../swift/Loopflow/Design/TaskWorkflowControls.swift) and [WorkflowLine.swift](../swift/Loopflow/Design/WorkflowLine.swift) (plus `TaskActions.swift` and Swift tests):
-  - **Waiting at breakpoint (`Active`, unblocked):** warm **accent** filled `▶` primary button (`palette.accentInk` / `palette.accent`) + accent highlighted `👤 ⌄` chip — the highest visual weight in the bar, matching Now priority.
-  - **Running (`Moving`, `Auto` off):** blue filled `⏸` + blue stage chip, upcoming `👤` markers visible.
-  - **Running (`Moving`, `Auto` on — Vision 2):** green filled `⏸` + green stage chip, upcoming `👤` markers rendered **muted / hollowed** (`person` outline icon at reduced opacity) so you see at a glance Auto crosses them.
-  - **Not running (`Idle`, including stopped via `⏸` — Vision 1):** whole track dims/recedes into a quiet muted state (never loud filled amber!), with a quiet `▶` button to start/resume.
-  - **Blocked at breakpoint:** hides plain `▶` Continue, keeps short `Blocked: <chip> ⌄`, prints the worker's blocker once beside the track.
-
-### 5. Sync & verify before re-publishing PR #2042
-- Sync onto latest `origin/main` (picks up `#2061`).
-- Regenerate affected DTO fixtures (`tests/fixtures/dto/`) and `tests/fixtures/dto/server_schema.json`.
-- Run `cargo fmt --all -- --check`, focused Rust suites (storage `query_plans::`, `task_pause::`, `steers::`, `selections::`; execution `graph::`, `task_graph::`, `ops::task::`; CLI `graph_tests::breakpoint_`, `dto_fixtures::`, `server::schema::`, `documented_commands::`), `scripts/test_desktop.sh` (`TaskActionsTests`, `WorkflowLineTests`, `DTOFixtureTests`, `NowProjectionTests`, `WorkNavigationTests`, `RoadmapViewTests`, `DesktopHeadlessTests`, `ServerProtocolTests`), and website tests.
+The December 2 merge from main (`219a9cf9b5`) brought #2072's Graph step lines; `ae573d7e17` moved them onto the recorded step API.
 
 ## Remaining
 
-- Finish the Idle and Desktop workflow bar changes from Pass 8, then `ship-review` and delivery of PR #2042. LOO-1100 (retiring legacy `interactive:` readers after release) remains separate.
+### Pass 9 · Collapse `Paused` into `Idle` (“so basically we want to collapse Paused and Idle”, direction.md)
+
+Not started: `TaskState::Paused`, `WorkingGroup::Paused` and `TaskSection` sending an unowned paused Task to Backlog still exist in [execution.rs](../rust/loopflow-storage/src/execution.rs).
+
+- Keep `task_pauses` (no destructive migration) as the execution hold that drains `stopping_sessions` and suppresses automatic restarts and breakpoint wakes.
+- Remove `TaskState::Paused` and `SelectionState::Paused`; a held Task is `Idle` in Working, never Backlog. Follow every reader: `task_state_sql`, `selection.rs`, `selections.rs`, `waves.rs`, `snapshot.rs`, Swift `WorkStatus`/`WorkSelection`/`TaskActions`, DTO fixtures, `server_schema.json`.
+- `lf task run`, `lf task auto on` and Desktop ▶ lift a settled hold and run; they still refuse while `stopping_sessions` drain (`Pausing` stays visible). `lf task pause` / ⏸ stays.
+- Open choice, decide in the pass and record in questions.md: delete `lf task unpause` and `TaskControlAction::Unpause`/`Resume` (▶ becomes Run/Continue), or keep `unpause` only to lift a hold at a parked breakpoint without continuing. Simpler is delete; then `republish_parked_breakpoint_in` moves to the hold-lift inside run, or goes if continuing makes it moot.
+- Teaches: whether one Idle state reads clearly in the sidebar and in `lf task status`, and whether any caller needed the separate unpause.
+
+### Pass 10 · Workflow bar, sync, ship-review
+
+- [TaskWorkflowControls.swift](../swift/Loopflow/Design/TaskWorkflowControls.swift), [WorkflowLine.swift](../swift/Loopflow/Design/WorkflowLine.swift), `TaskActions.swift` (“i like vision 1 but i like the green running state on vision 2”):
+  - Waiting at a breakpoint: accent-filled ▶ and accent `👤 ⌄` chip, the loudest state in the bar.
+  - Running with Auto off: blue ⏸ and stage chip. With Auto on: green (already from main's `ink`), and upcoming `👤` markers muted/outlined.
+  - Idle, including after ⏸: the track recedes, quiet ▶; no amber fill (today `ink` paints `.resume`/`.unpause` with `palette.warning`).
+  - Blocked: unchanged from Pass 7.
+- Sync onto `origin/main`, regenerate DTO fixtures and `server_schema.json`, run the focused Rust, Swift and website suites named in Pass 8's checks, then `ship-review` and delivery of PR #2042. LOO-1100 stays separate.

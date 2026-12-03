@@ -6,15 +6,14 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-What the next concept review must find true (from `scratch/concept-review.html`, 2026-12-03):
+What the next concept review must find true. Targets 1 and 6 held in the 2026-12-03 build review (`scratch/concept-review.html`) and are dropped; they are pass 1's, and the acceptance-check greps keep them.
 
-1. **One version home.** No product surface reads `CARGO_PKG_VERSION`: `lf --version`, `navigation.rs` `"version"`, `install.rs` `CandidateIdentity`, `published.rs` user agent and `rental_cli`, Codex `clientInfo` (`codex_rpc.rs`, `codex.rs`, `codex_connection.rs` ×2), `loopflow-execution/src/lib.rs:86`, `agent_input_timing.rs`, and the migration ledger's `package_version` (`store/migrations.rs:55`, display only via `last_migrated_by`) all go through the build identity. Workspace `Cargo.toml` and `pyproject.toml` say `0.0.0`. An untagged build reports `<nearest tag>+<sha>` from `git describe`.
-2. **Promotion is unspellable wrong.** `release.yml` takes exactly one of `candidate=X.Y.Z` (main's head as the next `vX.Y.Z-rc.N`, N counted from tags) or `promote=vX.Y.Z-rc.N` (that commit rebuilt as `vX.Y.Z`). No free `version` + `from` pair; no direct final.
-3. **No timer.** No `schedule:` in `release.yml`; no cron branch or version derivation in the planner.
-4. **One publisher.** `scripts/publish_release.py`'s R2 upload, appcast signing, checksum and public-verify functions are moved into the workflow's script; the host-only parts (receipts, repair stages, host check, promote, soak) are deleted, not left beside a second publisher. `release-run` is gone from `scripts/bootstrap-cron-host.sh`; the `release:` publisher in `.lf/config.yaml` is gone; docs say `lf release run` no longer publishes.
-5. **Notes from GitHub only.** Notes are GitHub's generated notes: a candidate since the previous tag, a real version since the previous real version. No `release/unreleased/DECISIONS.md` read; `release/vX.Y.Z/` ends at `v0.16.0`.
-6. **One build-number formula.** `bundle_version()` lives only in `scripts/bundle_version.py`. `has_release_app` compares `CFBundleShortVersionString` alone; no Rust mirror or shared vectors.
-7. **Pointers move last.** Order in the workflow: upload `Loopflow-<version>.dmg` → publish the GitHub Release (draft → assets → verify → public) → write `appcast-preview.xml` (and for finals `appcast-stable.xml`, `Loopflow-latest.dmg`). A failure at any step leaves every install where it was; a rerun finishes.
+1. **Promotion is unspellable wrong.** `release.yml` takes exactly one of `candidate=X.Y.Z` (main's head as the next `vX.Y.Z-rc.N`, N counted from tags) or `promote=vX.Y.Z-rc.N` (that commit rebuilt as `vX.Y.Z`). No free `version` + `from` pair; no direct final. Both inputs accept an optional leading `v`.
+2. **No timer.** No `schedule:` in `release.yml`; `release-run` is gone from `scripts/bootstrap-cron-host.sh`; no cron branch or version derivation in the planner.
+3. **One publisher.** `scripts/publish_release.py` is deleted; its R2 upload, appcast signing, checksum and public-verify functions live in `scripts/ci_release.py`; the host-only parts (receipts, repair stages, host check, promote, soak) are gone with it. `.lf/config.yaml` keeps `release:` `workflow`/`verify`/`prepare` and drops the `publisher` lines (decision A).
+4. **Notes from GitHub only.** One `generate-notes` call: a candidate since the previous tag, a real version since the previous real version. No `release/unreleased/DECISIONS.md` read; `release/vX.Y.Z/` ends at `v0.16.0`.
+5. **One tag grammar.** The planner is the only code that validates a release tag (bounds included). `build.rs` strips the `v` and trusts `LOOPFLOW_RELEASE_TAG` or `git describe --match 'v[0-9]*'`; `bundle_version.py` reads one variable (the `RELEASE_TAG` fallback goes with `publish_release.py`).
+6. **Pointers move last, and the docs promise what the order keeps.** Order: (`Loopflow-<version>.dmg` to R2) → GitHub Release draft → 7 assets → verify → public → appcast(s) → for finals `Loopflow-latest.dmg`. Every stream always names a complete, verified release; a failed run can leave the app's updater one version behind `lf install` until rerun, and a rerun finishes. The public read-back and container smoke are checks after publication, not gates (`release/README.md` says so now).
 
 ## Decisions
 
@@ -61,20 +60,24 @@ Whether `publish` is one job holding both R2 secrets and `contents: write`, or s
 
 Built in `67cd70fdce`. Both preview installers choose by GitHub's `published_at`. The pinned Sparkle 2.10.1 comparator ordered `0.15.1 < 0.16.0 < 17000001 < 17000002 < 17000999`.
 
-### Review before Pass 2
+### Build review (2026-12-03), settled
 
-Target 7 and the failure promise in `release/README.md` conflict with the planned publication order. The CLI and shell preview checks install a candidate as soon as its GitHub Release is public. If the next R2 appcast write fails, the CLI can already have installed the candidate while Sparkle still offers the previous release. On promotion the same window exists for stable, and a failed write can split the R2 pointers too. Resolve the promised behavior before building the publisher. The existing order can keep every pointer on a complete, verified release and resume at the failed write. Across GitHub and R2, pointer movement is observable between writes.
-
-Hosted signing still needs to exercise the candidate plist. The pinned Sparkle comparison passed locally. Apple's bundle reference specifies three integer components for the short version and digit limits for the build version. The planned candidate short version and single numeric build value differ from those formats. The effect on Developer ID notarization remains unverified. [Apple bundle version keys](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html#//apple_ref/doc/uid/TP40009251-SW6)
+- **Failure promise** (plan's "Review before Pass 2"): the planned order is right; the promise was wrong. No order across GitHub and R2 keeps every install still. Target 6 now carries the promise that can be kept; `release/README.md` updated in this realign.
+- **R2 DMG copies — kept, for ship-review.** The review recommends dropping `Loopflow-<version>.dmg` and `Loopflow-latest.dmg` from R2: the appcast enclosure would point at `https://github.com/loopflowstudio/loopflow/releases/download/<tag>/Loopflow.dmg`, the website button at GitHub's latest-download URL, and Cloudflare would redirect the old `Loopflow-latest.dmg` path. That revisits the brief's line "It does what the host publisher does today: … R2 uploads", so this headless run keeps the fence: pass 2 moves `_upload_dmg` as planned. Dropping the copies later is a deletion in `ci_release.py` plus two website links and a Cloudflare rule. Surfaced as the first question for ship-review (`scratch/questions.md` 5).
+- **"candidate"/"promote" named two ideas.** The release keeps the words (they are the workflow inputs). The install sections of `release/README.md` now say "downloaded build" and "switch" (done in this realign). Renaming `CandidateIdentity` and ~300 uses under `rust/loopflow/src/lf/commands/install/` is deferred (below).
+- **Apple version formats:** `0.17.0-rc.1` short version and an eight-digit `CFBundleVersion` are outside Apple's documented shapes; notarization's reaction is unverified. Signing runs before anything is public, so the first candidate run answers it with nothing published. Deferred to that run.
+- Checked fine: `git describe` with both lightweight tags on one commit picks `v0.17.0` in either creation order.
 
 ### Pass 2 — `scripts/ci_release.py` from the moved publisher
-Move `publish_release.py`'s R2/appcast/checksum/verify functions into `ci_release.py` (`plan`, `stage`, `publish`, `verify`); delete `publish_release.py`, its host-only stages and tests; `plan` implements the `candidate`/`promote` inputs (targets 2, 3); notes are one `generate-notes` call (target 5); ordering per target 7. Tests mock only `gh`, R2 and Docker.
+Move `publish_release.py`'s R2/appcast/checksum/verify functions into `ci_release.py` (`plan`, `stage`, `publish`, `verify`); delete `publish_release.py`, its host-only stages and tests; `plan` implements the `candidate`/`promote` inputs with optional `v` (target 1) and owns the tag grammar, so `build.rs`'s `release_version` check and `bundle_version.py`'s `RELEASE_TAG` fallback go (target 5); notes are one `generate-notes` call (target 4); ordering per target 6. Tests mock only `gh`, R2 and Docker.
 - **Shows**: candidate cut (rc.N counted), promotion (same commit, notes since previous real tag, stable DMG + both appcasts), rerun after each failure point leaves installs unmoved and then finishes.
 
 ### Pass 3 — Workflows, host retirement, docs
-Replace `release.yml`; add `website-deploy.yml`; `run_acceptance` input on `package-build.yml`; remove `release-run` from `bootstrap-cron-host.sh` and the `publisher` lines from `.lf/config.yaml` (decision A); update `test_release_automation.py` (drop host-publisher tests) and `test_workflow_secrets.py`; update `website/main.py` `llms.txt` release-notes link from `RELEASE_NOTES.md` to GitHub Releases; reconcile the docs written up front against the shipped implementation; run `lf security-review` and the acceptance check.
+Replace `release.yml` (targets 1, 2); add `website-deploy.yml`; `run_acceptance` input on `package-build.yml`; remove `release-run` from `bootstrap-cron-host.sh` and the `publisher` lines from `.lf/config.yaml` (decision A); update `test_release_automation.py` (drop host-publisher tests) and `test_workflow_secrets.py`; update `website/main.py` `llms.txt` release-notes link from `RELEASE_NOTES.md` to GitHub Releases; reconcile the docs written up front against the shipped implementation; run `lf security-review` and the acceptance check.
 
 ## Docs written up front
+
+(`release/README.md` failure promise and install wording corrected in the build-review realign.)
 
 - `release/README.md`
 - `.github/CI.md`
@@ -133,3 +136,5 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 ## Deferred findings
 
 - Promoting an older candidate when a newer one exists, `rc` numbers above 998, artifact retention across a long Apple outage: no design beyond the plan (review: speculative).
+- Rename `CandidateIdentity` and the install code's "candidate"/"promotion" vocabulary (~300 uses under `rust/loopflow/src/lf/commands/install/`) to "downloaded build"/"switch"; mechanical, its own Task. Same Task: `CandidateIdentity.package_version` read once as a fallback (`install.rs:76`), and `rental_cli` asking "is this a published release" twice (`is_release()` and `contains('+')`).
+- Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads.

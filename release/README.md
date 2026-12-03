@@ -71,10 +71,13 @@ is no longer used.
    digests, and publish the Release (which creates the Git tag).
 3. Sign and upload `appcast-preview.xml` (and for finals, `appcast-stable.xml`
    and `Loopflow-latest.dmg`), then read back public URLs, EdDSA signatures,
-   and run a containerized `install.sh` smoke test.
+   and run a containerized `install.sh` smoke test. The read-back and smoke
+   test are checks: they can turn the run red, but the release is already out.
 
-A failure at any step leaves existing installs untouched. Every step is
-idempotent, so re-running failed jobs finishes a partial run:
+Each stream always names a complete, verified release. A run that fails after
+the GitHub Release is public can leave the app's updater one version behind
+`lf install` until it is rerun. Every step is idempotent, so re-running failed
+jobs finishes a partial run:
 
 ```bash
 gh run rerun <run-id> --failed
@@ -158,34 +161,34 @@ migrate the main Machine. Use an explicit disposable `LF_HOME` for schema work.
 
 Older installed CLIs still call `scripts/install.py refresh` after updating
 `main`. That upgrade entry point delegates to `release/install.sh`, which
-verifies the published artifacts and promotes them through the same
+verifies the published artifacts and switches to them through the same
 transaction.
 
-Promotion refuses a candidate carrying migrations `origin/main` has not added.
-Explicit private Homes migrate themselves. Promotion also snapshots the shared
-store, applies candidate migrations to the copy, and expands every lifecycle
+An install refuses a downloaded build carrying migrations `origin/main` has not added.
+Explicit private Homes migrate themselves. The switch also snapshots the shared
+store, applies the build's migrations to the copy, and expands every lifecycle
 reachable by placed open Work. An unresolved flow or skill rejects the
-candidate before the installed binaries move. On a Mac with `Loopflow.app`,
+downloaded build before the installed binaries move. On a Mac with `Loopflow.app`,
 `~/.local/bin/lf` links to the app's bundled `Contents/MacOS/lf`, so the
 terminal and Desktop always run one build; elsewhere it links to the selected
-build under `~/.lf/bin`. `lf install` promotes the complete signed bundle
+build under `~/.lf/bin`. `lf install` switches to the complete signed bundle
 through one recoverable installation switch, quitting and reopening Desktop
 when necessary, including during scheduled updates. An interrupted switch
 finishes recovery before considering another update. `LF_INSTALL_CLI_ONLY=1`
 skips initial Desktop setup on an app-free Machine; an existing app always
-updates with the CLI. Direct promotion can reuse an installed bundle only when
-its helper matches the candidate. Updates follow the app reached by the public
+updates with the CLI. A direct switch can reuse an installed bundle only when
+its helper matches the downloaded build. Updates follow the app reached by the public
 `lf` entry, preserving custom locations through ordinary and scheduled updates.
 `LF_APPLICATIONS_DIR` supplies an explicit destination; `/Applications` is the
 default for initial setup. Freshness checks the public link, bundled helper
 identity, and store compatibility, as well as the app's release version. A
 matching version string alone is insufficient.
 
-Running holders and Graphs keep their process images. Promotion never kills
+Running holders and Graphs keep their process images. A switch never kills
 bundled `lf` processes; renamed bundles remain while they are in use. An
 earlier build's holder keeps its terminals until their agents quit, and the new
 server keeps speaking to it. Installed files and already-running processes can
-therefore report different builds during an update. Promotion retains the prior
+therefore report different builds during an update. A switch retains the prior
 published artifacts, which are
 [not a rollback path](../docs/dev/machines.md#one-main-machine), and does not
 restart Tasks or Graphs.
@@ -212,7 +215,7 @@ updater does not execute cleanup. See
 | After `Release` | `Website deploy` (`website-deploy.yml`) | Deploys `loopflow.studio` to Fly from the latest real version, proves `/healthz`, rolls back on failure | Yes, on real versions |
 | Daily (13:17 UTC) | `Notarization check` (`notarization-check.yml`) | Checks Apple notarization credentials before a package build hits them | No |
 | Local | `scripts/install.py local` | Builds `lf` and `Loopflow.app` into `local-bin/` | No |
-| Local | `lf install` | Downloads, verifies, and promotes your stream's CLI and Mac app | Yes, installed Machine |
+| Local | `lf install` | Downloads, verifies, and switches to your stream's CLI and Mac app | Yes, installed Machine |
 
 All signing, publishing, and website credentials sit in `main`-only GitHub
 Actions environments (`signing`, `release`, `website`); see

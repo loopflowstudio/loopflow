@@ -1,6 +1,6 @@
-//! Provider turns in `history.turns`: one row from dispatch to end. A turn's
-//! start, origin, usage and completion each fill their own columns. Usage
-//! and completion can advance as the provider resumes the same turn.
+//! Provider turns in `history.turns`: one row from dispatch to end. A turn
+//! keeps its first completion. Usage and the final answer can advance as the
+//! provider resumes the same turn.
 
 use std::collections::HashMap;
 
@@ -160,7 +160,7 @@ pub(crate) fn turn_error(detail: &Value) -> Option<&Value> {
 
 fn conflict(what: &str, session: &str, turn: &str) -> StoreError {
     StoreError::InvalidData(format!(
-        "different {what} at the same time for turn {turn} of Session {session}; the first is kept"
+        "a second, different {what} for turn {turn} of Session {session}; the first is kept"
     ))
 }
 
@@ -222,33 +222,28 @@ fn write_usage_in(
     Ok(true)
 }
 
-/// Write the latest completion of the turn `id`. Two different completions
-/// at the same time are a recording gap.
+/// Write a completion `detail` observed at `at` onto the turn `id`. A turn
+/// keeps its first end; another with a different status is a conflict.
 fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -> StoreResult<()> {
-    let turn = turn_in(tx, id)?;
-    if turn.ended_at.is_some_and(|kept| kept > at) {
-        return Ok(());
-    }
     let status = detail["status"].as_str();
-    let duration = detail["duration_ms"].as_i64();
+    let kept: Option<(Option<String>, String, String)> = tx
+        .query_row(
+            "SELECT status,session_id,provider_turn FROM turns WHERE id=?1 AND ended_at IS NOT NULL",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    if let Some((kept, session, turn)) = kept {
+        if kept.as_deref() == status {
+            return Ok(());
+        }
+        return Err(conflict("completion", &session, &turn));
+    }
     let context: Option<TurnContext> = match detail.get("context") {
         Some(context) if !context.is_null() => Some(serde_json::from_value(context.clone())?),
         _ => None,
     };
-    let error = turn_error(detail);
-    if turn.ended_at == Some(at) {
-        if (
-            turn.status.as_deref(),
-            turn.duration_ms,
-            turn.error.as_ref(),
-            turn.context,
-        ) == (status, duration, error, context)
-        {
-            return Ok(());
-        }
-        return Err(conflict("completion", &turn.session_id, &turn.turn));
-    }
-    let error = error.map(serde_json::to_string).transpose()?;
+    let error = turn_error(detail).map(serde_json::to_string).transpose()?;
     let count = |count: Option<u64>| count.map(|count| count as i64);
     tx.execute(
         "UPDATE turns SET ended_at=?2,status=?3,duration_ms=?4,error=?5,first_request_tokens=?6,
@@ -259,7 +254,7 @@ fn write_completion_in(tx: &Transaction<'_>, id: i64, at: i64, detail: &Value) -
             id,
             at,
             status,
-            duration,
+            detail["duration_ms"].as_i64(),
             error,
             context.as_ref().and_then(|c| count(c.first_request_tokens)),
             context.as_ref().and_then(|c| count(c.peak_request_tokens)),
@@ -869,31 +864,6 @@ mod tests {
             .unwrap();
         assert_eq!(kept.observed_at, 2);
         assert_eq!(kept.usage.output_tokens, Some(9));
-    }
-
-    #[test]
-    fn completion_advances_to_a_later_end_and_conflicts_at_the_same_end() {
-        let (_home, store) = store();
-        let thread = "thread".into();
-        let write = |at, detail: &serde_json::Value| {
-            store.record_turn_completion("conversation", &thread, "turn", at, detail);
-        };
-        let early = json!({"status":"interrupted","error":"cut off","duration_ms":1000});
-        let late = json!({"status":"completed","duration_ms":2000});
-        write(11, &early);
-        write(12, &late);
-        write(11, &early);
-        write(12, &late);
-        assert_eq!(store.history.gap(), None);
-        write(12, &json!({"status":"completed","duration_ms":1000}));
-        assert!(store.history.gap().is_some());
-
-        let turns = store.session_turns("conversation").unwrap();
-        let kept = &turns[0];
-        assert_eq!(kept.ended_at, Some(12));
-        assert_eq!(kept.status.as_deref(), Some("completed"));
-        assert_eq!(kept.duration_ms, Some(2000));
-        assert_eq!(kept.error, None);
     }
 
     #[test]

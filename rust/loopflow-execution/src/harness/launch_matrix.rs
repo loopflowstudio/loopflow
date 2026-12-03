@@ -7,6 +7,7 @@ use crate::harness::LaunchKind;
 use crate::harness::{Launch, Mode, Recording, Start};
 use crate::process::LfProcessRuntime;
 use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
+use crate::terminal_host::HOST_CONTEXT;
 use loopflow_harness::HarnessKind;
 
 fn executable(path: &Path, source: &str) {
@@ -23,12 +24,21 @@ fn providers(home: &Path) {
     std::fs::create_dir(&bin).unwrap();
     let caller_session =
         serde_json::to_string(&crate::agent::caller_session_env().collect::<Vec<_>>()).unwrap();
+    let host_context = serde_json::to_string(HOST_CONTEXT).unwrap();
     let record = format!(
         r#"
 import json, os, sys, uuid
 from pathlib import Path
 with (Path(os.environ["LF_HOME"]) / "matrix-argv.jsonl").open("a") as log:
-    log.write(json.dumps({{"args":sys.argv[1:], "managed":"LF_PROVIDER_CONTEXT" in os.environ, "delivery":"LF_CONTEXT_DELIVERY" in os.environ, "opencode":os.environ.get("OPENCODE_CONFIG_CONTENT"), "inherited":[name for name in {caller_session} if os.environ.get(name) == "{CALLER}"], "config_dir":os.environ.get("CLAUDE_CONFIG_DIR")}}) + "\n")
+    log.write(json.dumps({{
+        "args": sys.argv[1:],
+        "managed": "LF_PROVIDER_CONTEXT" in os.environ,
+        "delivery": "LF_CONTEXT_DELIVERY" in os.environ,
+        "opencode": os.environ.get("OPENCODE_CONFIG_CONTENT"),
+        "inherited": [name for name in {caller_session} if os.environ.get(name) == "{CALLER}"],
+        "host": [name for name in {host_context} if name in os.environ],
+        "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+    }}) + "\n")
 "#
     );
     executable(
@@ -114,7 +124,8 @@ fn every_harness_runs_all_four_launch_kinds() {
         .filter(|name| !name.starts_with("LF_"))
         .collect();
     let _caller = crate::test_ambient::EnvGuard::clear(&provider_markers);
-    for name in &provider_markers {
+    let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
+    for name in provider_markers.iter().chain(HOST_CONTEXT) {
         std::env::set_var(name, CALLER);
     }
     let config_dir = home.join("claude-config");
@@ -177,6 +188,9 @@ fn every_harness_runs_all_four_launch_kinds() {
                         ..crate::agent::AgentConfig::default()
                     };
                     config.env.insert("LF_BIN".into(), binary.into());
+                    if mode == Mode::Headless {
+                        config.env.insert("REX_CLIENT".into(), CALLER.into());
+                    }
                     let launch = Launch {
                         config: &config,
                         harness: crate::harness::launcher(harness),
@@ -309,6 +323,18 @@ fn every_harness_runs_all_four_launch_kinds() {
                         );
                     }
                     for command in &commands {
+                        let remote_client = command["args"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|arg| arg == "--remote");
+                        let in_pane = mode == Mode::Interactive
+                            && (harness != HarnessKind::Codex || remote_client);
+                        let expected = if in_pane { HOST_CONTEXT } else { &[] };
+                        anyhow::ensure!(
+                            command["host"] == serde_json::json!(expected),
+                            "{row}: wrong terminal-host context: {command}"
+                        );
                         anyhow::ensure!(
                             command["inherited"].as_array().is_some_and(Vec::is_empty),
                             "{row}: provider inherited the caller's session: {command}"

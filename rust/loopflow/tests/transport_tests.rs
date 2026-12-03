@@ -93,7 +93,7 @@ impl Fixture {
         let mut command = Command::new(program);
         for (key, _) in std::env::vars_os() {
             // An inherited host workspace would receive the fixture Session's name.
-            if ["LF_", "LOOPFLOW_", "CMUX_", "REX_"]
+            if ["LF_", "LOOPFLOW_", "CMUX_", "REX_", "HERDR_", "TMUX"]
                 .iter()
                 .any(|prefix| key.to_string_lossy().starts_with(prefix))
             {
@@ -208,6 +208,27 @@ read -r answer < /dev/tty
                 |r| r.get(0),
             )
             .unwrap()
+    }
+    fn wait_for_placement(&self, session: &str, expected: &str) {
+        let sql = self.sql();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let placement: Option<String> = sql
+                .query_row(
+                    "SELECT attached_terminal_id FROM agent_sessions WHERE id=?1",
+                    [session],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if placement.as_deref() == Some(expected) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "expected placement {expected}, saw {placement:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
     /// Name `terminal` at the server's entrance, as every view does: the
     /// connection and the entrance's answer, from a server of this build.
@@ -784,20 +805,62 @@ fn held_desktop_launch_links_its_session_to_the_pane() {
     let launch = fixture.launches(1).pop().unwrap();
     let session = session_of(&fixture.sql(), &launch);
     let held = fixture.terminal_of(&session);
-    let placement: Option<String> = fixture
-        .sql()
-        .query_row(
-            "SELECT attached_terminal_id FROM agent_sessions WHERE id=?1",
-            [&session],
-            |row| row.get(0),
-        )
-        .unwrap();
-    terminal.stop();
     let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
+    let _provider = KillOnDrop(provider);
+    fixture.wait_for_placement(&session, "desktop-shell");
+    terminal.stop();
     // SAFETY: the pid the fixture's provider recorded for itself.
     unsafe { libc::kill(provider, libc::SIGKILL) };
     fixture.held_ends(&held);
-    assert_eq!(placement.as_deref(), Some("desktop-shell"));
+}
+
+#[test]
+fn held_session_placement_follows_the_new_viewer() {
+    let fixture = Fixture::new();
+    let _service = ServerProof::start(&fixture, false);
+    let path = fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf '%s:%s:%s\n' "$$" "$LF_CAPTURE_KEY" "$*" >> "$HOME/launches"
+printf 'host=%s pane=%s program=%s\r\n' "${TMUX-unset}" "${TMUX_PANE-unset}" "$TERM_PROGRAM"
+read -r answer < /dev/tty
+"#,
+    );
+    let mut command = fixture.command(&["-a", "claude", "resume"]);
+    command
+        .env("PATH", &path)
+        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
+        .env("TMUX_PANE", "%1")
+        .env("TERM_PROGRAM", "tmux");
+    let mut first = Terminal::spawn(command);
+    let launch = fixture.launches(1).pop().unwrap();
+    let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
+    let _provider = KillOnDrop(provider);
+    let session = session_of(&fixture.sql(), &launch);
+    let held = fixture.terminal_of(&session);
+    first.wait_text("host=unset pane=unset program=ghostty");
+    fixture.wait_for_placement(
+        &session,
+        r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#,
+    );
+    first.stop();
+
+    let mut command = fixture.command(&["resume", &session]);
+    command
+        .env("PATH", path)
+        .env("CMUX_SOCKET_PATH", "/tmp/lf-fixture-cmux")
+        .env("CMUX_WORKSPACE_ID", "ws:2");
+    let second = Terminal::spawn(command);
+    fixture.wait_for_placement(
+        &session,
+        r#"cmux:{"socket":"/tmp/lf-fixture-cmux","workspace":"ws:2"}"#,
+    );
+    assert_eq!(fixture.terminal_of(&session), held);
+    assert!(alive(provider));
+    second.stop();
+    // SAFETY: the pid the fixture's provider recorded for itself.
+    unsafe { libc::kill(provider, libc::SIGKILL) };
+    fixture.held_ends(&held);
 }
 
 /// Unviewed and quiet, a held terminal runs until its agent exits or Task

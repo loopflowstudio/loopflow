@@ -23,15 +23,16 @@ const HERDR_WORKSPACE: &str = "HERDR_WORKSPACE_ID";
 const HERDR_PANE: &str = "HERDR_PANE_ID";
 const TMUX: &str = "TMUX";
 const TMUX_PANE: &str = "TMUX_PANE";
-/// Terminal-host context a direct caller carries. The link receiver removes
-/// it: an OS receiver's environment belongs to its first launch, not the click.
+/// Terminal-host context carried by a process running in the caller's pane.
 pub(crate) const HOST_CONTEXT: &[&str] = &[
     "REX_BIN_DIR",
     "REX_SERVER",
     "REX_SESSION",
     "REX_BLOCK",
+    "REX_CLIENT",
     CMUX_WORKSPACE,
     CMUX_SOCKET,
+    "CMUX_SURFACE_ID",
     HERDR_ENV,
     HERDR_SOCKET,
     HERDR_WORKSPACE,
@@ -39,7 +40,15 @@ pub(crate) const HOST_CONTEXT: &[&str] = &[
     TMUX,
     TMUX_PANE,
     "LF_DESKTOP",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
 ];
+
+pub(crate) fn remove_host_context(command: &mut Command) {
+    for name in HOST_CONTEXT {
+        command.env_remove(name);
+    }
+}
 
 pub fn in_cmux() -> bool {
     set(CMUX_WORKSPACE) && set(CMUX_SOCKET)
@@ -57,12 +66,12 @@ pub fn in_tmux() -> bool {
     set(TMUX) && set(TMUX_PANE)
 }
 
-/// The host workspace this direct process runs in, recorded as its attached
-/// terminal placement (host endpoint and view identity)
-/// so a later opening can focus that conversation instead of starting another client.
+/// The host endpoint and view identity of this process's workspace.
 pub(crate) fn host_placement() -> Option<String> {
     if in_rex() {
-        let location = RexLocation::current().ok()?;
+        let location = RexLocation::current()
+            .inspect_err(|error| tracing::debug!(%error, "cannot resolve Rex placement"))
+            .ok()?;
         return Some(format!("rex:{}", serde_json::to_string(&location).ok()?));
     }
     if in_herdr() {
@@ -271,7 +280,37 @@ pub fn run_host(mut command: Command, host: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::listening_endpoint;
+    use std::ffi::OsStr;
+    use std::process::Command;
+
+    use super::{listening_endpoint, remove_host_context, HOST_CONTEXT};
+
+    #[test]
+    fn removes_only_exact_host_context_names() {
+        for name in [
+            "REX_CLIENT",
+            "CMUX_SURFACE_ID",
+            "TERM_PROGRAM",
+            "TERM_PROGRAM_VERSION",
+        ] {
+            assert!(HOST_CONTEXT.contains(&name), "{name}");
+        }
+        let mut command = Command::new("lf");
+        for name in HOST_CONTEXT {
+            command.env(name, "caller");
+        }
+        command.env("TMUX_TMPDIR", "/tmp/tmux");
+        remove_host_context(&mut command);
+        let environment: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+        assert_eq!(
+            environment[OsStr::new("TMUX_TMPDIR")],
+            Some(OsStr::new("/tmp/tmux"))
+        );
+        assert!(HOST_CONTEXT
+            .iter()
+            .all(|name| environment[OsStr::new(name)].is_none()));
+    }
+
     #[test]
     fn caller_listener_preserves_argument_boundaries() {
         for args in [

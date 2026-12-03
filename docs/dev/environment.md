@@ -102,10 +102,9 @@ Desktop's pane launcher (`swift/LoopflowMac/Services/ProcessEnvironment.swift`)
 keeps its wider prefix scrub (including `REX_`) because Desktop panes start as
 fresh terminals.
 
-Because held children see no host variables from the launching shell, the
-attaching viewer records its host placement (`attached_terminal_id`) on launch
-and reattach; the held child writes placement only on direct launches outside a
-held terminal.
+The attaching viewer records its host placement (`attached_terminal_id`) on
+launch and reattach, once the child has bound its Session. Direct native
+launches record their own pane.
 
 ## Native authentication and forwarded credentials
 

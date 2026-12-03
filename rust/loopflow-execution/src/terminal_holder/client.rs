@@ -273,6 +273,7 @@ fn spawn(executable: &Path) -> Result<Option<String>> {
         .open(logs.join("holder.log"))
         .with_context(|| format!("Cannot open holder log in {}", logs.display()))?;
     let mut command = Command::new(executable);
+    crate::terminal_host::remove_host_context(&mut command);
     command
         .args(["holder", "run"])
         .stdin(Stdio::null())
@@ -297,4 +298,37 @@ fn spawn(executable: &Path) -> Result<Option<String>> {
     let mut line = String::new();
     BufReader::new(output).read_line(&mut line)?;
     Ok(line.split_whitespace().nth(1).map(str::to_owned))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::spawn;
+    use crate::terminal_host::HOST_CONTEXT;
+
+    #[test]
+    fn holder_starts_without_host_context() {
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
+        for name in HOST_CONTEXT {
+            std::env::set_var(name, "caller");
+        }
+        let executable = ledger.home().join("lf");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\n\
+                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
+                 printf '%s fixture-build\\n' \"$$\"\n",
+                HOST_CONTEXT.join(" ")
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            spawn(&executable).unwrap().as_deref(),
+            Some("fixture-build")
+        );
+    }
 }

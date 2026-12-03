@@ -247,15 +247,14 @@ as the phone, use the same ticket ([server protocol](../../../loopflow/src/serve
 The [server boundary](../../../../docs/dev/server.md) separates client access
 from Machine routing.
 
-The attaching viewer owns placement (`attached_terminal_id`). Both initial
-delegation (`delegate`) and every reattach (`attach`) record the viewer's
-`current_terminal_id().or_else(host_placement)` on the Session's attachment for
-Rex, cmux, Herdr, tmux, and Desktop. The write is best-effort (failures log at
-`debug` and never fail the view) and skipped for remote SSH viewers. The held
-child never writes placement while running inside a held terminal
-(`transport::current().is_some()`); only a direct launch outside a held
-terminal records its own pane. When the last viewer detaches, the last recorded
-placement stays until another viewer attaches.
+The attaching viewer owns placement (`attached_terminal_id`). The relay for
+both initial delegation and reattachment records the viewer's pane for Rex,
+cmux, Herdr, tmux, and Desktop. It waits for the native-ready event, which
+follows the child's Session bind and is replayed to new viewers. A failed write
+logs at `debug` and the view continues. Remote SSH viewers leave placement
+alone. Direct native launches record their own pane. The last recorded
+placement stays until another viewer attaches, including across a relay's
+connection recovery.
 
 A view counts PTY bytes, not bytes sent to it. Its `out` frames are exactly
 the PTY's output; a `position` frame follows a snapshot and any stretch it

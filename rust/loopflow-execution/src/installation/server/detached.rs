@@ -32,6 +32,7 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         .mode(0o600)
         .open(logs.join("server.log"))?;
     let mut command = Command::new(executable);
+    crate::terminal_host::remove_host_context(&mut command);
     for (key, _) in std::env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"LF_") {
             command.env_remove(key);
@@ -285,6 +286,49 @@ fn retire_server(path: &Path) -> Result<()> {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
             return Err(error.into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    use super::start;
+    use crate::terminal_host::HOST_CONTEXT;
+
+    #[test]
+    fn detached_server_keeps_its_execution_home_without_host_context() {
+        let _environment = loopflow_test_support::env_lock().lock().unwrap();
+        let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
+        for name in HOST_CONTEXT {
+            std::env::set_var(name, "caller");
+        }
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().canonicalize().unwrap();
+        let executable = path.join("lf");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\n\
+                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
+                 [ \"$LF_HOME\" = \"$PWD\" ] && [ \"$LF_BIN\" = \"$0\" ] && echo ready\n",
+                HOST_CONTEXT.join(" ")
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        start(&path, &executable, false).unwrap();
+
+        let log = path.join("logs/server.log");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(&log).unwrap().contains("ready") {
+            assert!(
+                Instant::now() < deadline,
+                "detached server did not report ready"
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 }

@@ -47,6 +47,7 @@ pub(crate) fn configure_agent_env(command: &mut tokio::process::Command, config:
     command
         .envs(&config.env)
         .env_remove("LOOPFLOW_DIRECTIVE_FILE");
+    crate::terminal_host::remove_host_context(command.as_std_mut());
     if let Some(path) = &config.directive_relay {
         command.env("LOOPFLOW_DIRECTIVE_FILE", path);
     }

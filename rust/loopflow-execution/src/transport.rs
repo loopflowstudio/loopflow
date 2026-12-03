@@ -1327,7 +1327,7 @@ pub(crate) fn tty_name(fd: RawFd) -> Option<String> {
 ///
 /// The process that resolved the connection built it with a store, a command
 /// tree and often a runtime; none of that serves a relay. It carries its
-/// Process receipt into the relay, which opens no store until it returns.
+/// Process receipt into the relay.
 pub fn attach(id: &TerminalId, session: Option<&LfSessionId>, viewer: ViewerOptions) -> Result<()> {
     relay_with_preview(
         id,
@@ -1844,6 +1844,29 @@ fn bridged_session(session: Option<&LfSessionId>) -> Result<&LfSessionId> {
     session.context("A server-bridged terminal relay names its Session (`--session`)")
 }
 
+fn record_viewer_placement(terminal: &TerminalId) {
+    let record = || -> Result<()> {
+        let store = crate::journal::process_ledger()?;
+        let session = store
+            .terminal_session(terminal)?
+            .context("held terminal has no Session")?;
+        let attachment = store
+            .session_attachment(&session)?
+            .context("held Session has no attachment")?;
+        let placement = crate::session_record::current_terminal_id()
+            .or_else(crate::terminal_host::host_placement);
+        anyhow::ensure!(
+            store.terminal_session(terminal)?.as_deref() == Some(session.as_str()),
+            "held terminal changed Sessions"
+        );
+        store.record_session_terminal(&session, &attachment, placement.as_deref())?;
+        Ok(())
+    };
+    if let Err(error) = record() {
+        tracing::debug!(%error, %terminal, "cannot record viewer placement");
+    }
+}
+
 fn view(
     mut socket: stream::Stream,
     id: Option<&TerminalId>,
@@ -1870,6 +1893,7 @@ fn view(
     };
     let mut decoder = Decoder::default();
     let mut attached = false;
+    let mut placement_attempted = false;
     let mut returning = None;
     let mut stdin_open = true;
     let mut previous_size = (rows, cols);
@@ -2156,6 +2180,12 @@ fn view(
                             return Ok(());
                         }
                         Event::Return { detach } => {
+                            // A viewer can attach before the child binds its Session.
+                            // Native readiness follows that bind and is replayed to new views.
+                            if let Some(id) = id.filter(|_| attached && !placement_attempted) {
+                                record_viewer_placement(id);
+                                placement_attempted = true;
+                            }
                             // The agent may have exited with its final output and
                             // status still buffered. A readiness write cannot discard them.
                             let acknowledged = send(

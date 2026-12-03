@@ -114,6 +114,7 @@ pub fn spawn(mut command: Command, inherit: &dyn Fn(&mut Command)) -> Result<Lau
             Ok(())
         });
     }
+    crate::terminal_host::remove_host_context(&mut command);
     // After the sweep, so descriptors the caller hands on stay open.
     inherit(&mut command);
     let child = command.spawn()?;
@@ -423,6 +424,27 @@ mod tests {
             .acknowledged()
             .unwrap_err();
         assert!(format!("{error:#}").contains("do not replay"), "{error:#}");
+    }
+
+    #[test]
+    fn detached_child_drops_host_context() {
+        let _environment = loopflow_test_support::env_lock().lock().unwrap();
+        let names = crate::terminal_host::HOST_CONTEXT;
+        let _host = crate::test_ambient::EnvGuard::clear(names);
+        for name in names {
+            std::env::set_var(name, "caller");
+        }
+        let id = LfProcessId::new();
+        let launched = spawn(
+            shell(&format!(
+                "for name in {}; do printenv \"$name\" >/dev/null && exit 1; done; \
+                 echo {id} >&$LF_LAUNCHER_FD",
+                names.join(" ")
+            )),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(launched.acknowledged().unwrap().id, id);
     }
 
     #[test]

@@ -112,7 +112,10 @@ impl Driver {
         command.args(["run", "--standalone", "--format", "json", "--auto"]);
         command.args(["--session", thread.as_str()]);
         super::configure_agent_env(&mut command, config);
-        command.envs(environment(config, None, self.kind, thread)?);
+        command.env(
+            "OPENCODE_CONFIG_CONTENT",
+            settings(config, None, self.kind, thread)?,
+        );
         super::configure_vendor_std_env(command.as_std_mut())?;
         let stderr = Stderr::pipe(&mut command, config, "opencode")?;
         Ok((command, stderr))
@@ -258,15 +261,15 @@ impl StreamDriver for Driver {
     }
 }
 
-fn environment(
+fn settings(
     config: &AgentConfig,
     context_file: Option<&std::path::Path>,
     kind: LaunchKind,
     thread: &AgentSessionId,
-) -> Result<std::collections::BTreeMap<String, String>> {
-    let mut environment = config.env.clone();
+) -> Result<String> {
     // An inherited value is the calling OpenCode conversation's, with its plugin.
-    let mut settings: serde_json::Value = environment
+    let mut settings: serde_json::Value = config
+        .env
         .get("OPENCODE_CONFIG_CONTENT")
         .map(|value| serde_json::from_str(value))
         .transpose()?
@@ -306,8 +309,7 @@ fn environment(
                 .push(serde_json::json!(path));
         }
     }
-    environment.insert("OPENCODE_CONFIG_CONTENT".into(), settings.to_string());
-    Ok(environment)
+    Ok(settings.to_string())
 }
 
 impl super::Launcher for loopflow_harness::OpenCode {
@@ -423,12 +425,10 @@ impl super::Launcher for loopflow_harness::OpenCode {
             .ok_or_else(|| anyhow!("OpenCode conversation has no name"))?;
         client
             .process
-            .envs(environment(
-                launch.config,
-                launch.context_file,
-                launch.kind,
-                &thread,
-            )?)
+            .env(
+                "OPENCODE_CONFIG_CONTENT",
+                settings(launch.config, launch.context_file, launch.kind, &thread)?,
+            )
             .args(["--standalone", "--session", thread.as_str()]);
         if let Some(prompt) = input.filter(|prompt| !prompt.is_empty()) {
             crate::agent::validate_terminal_turn(&prompt)?;
@@ -520,15 +520,14 @@ mod tests {
             agent: crate::config::Agent::parse("opencode:opencode/gemini-4-carbon").unwrap(),
             ..AgentConfig::default()
         };
-        let environment = super::environment(
+        let settings = super::settings(
             &config,
             Some(std::path::Path::new("/tmp/context.md")),
             LaunchKind::WorkSession,
             &loopflow_model::id::AgentSessionId::from("ses_model"),
         )
         .unwrap();
-        let settings: serde_json::Value =
-            serde_json::from_str(&environment["OPENCODE_CONFIG_CONTENT"]).unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         assert_eq!(settings["model"], "opencode/gemini-4-carbon");
     }
 

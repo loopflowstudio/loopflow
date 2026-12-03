@@ -96,7 +96,8 @@ Session shells scrub transient credentials.
 | `LF_TRACE` | `ops::trace` | Emit operation traces instead of executing. |
 | `LOOPFLOW_DEV_WAVE_REPO` | `scripts/loopflow-dev.py` | Repository a development app opens. |
 | `LOOPFLOW_BUILD_*`, `LOOPFLOW_RELEASE_TAG` | `build.rs`, release scripts | Build provenance, compiled in. |
-| `LF_RELEASE_*` | Release scripts | Inputs from `lf repo release` to its scripts. |
+| `LF_RELEASE_BRANCH` | `verify`, `prepare`, and publisher commands | Release line branch name (default branch or `--branch`). |
+| `LF_RELEASE_*` | Release scripts | Other inputs from `lf repo release` to its scripts (`LF_RELEASE_MAIN_REPO`, `LF_RELEASE_SOURCE_REPO`, `LF_RELEASE_WORKFLOW_RUN_ID`, `LF_RELEASE_NOTES_*`, `LF_RELEASE_LOCK_FD`). |
 
 `LF_TEST_*`, `LF_PROBE_*`, `LOOPFLOW_UI_TEST_*` and
 `LOOPFLOW_TEST_*` exist only in tests and their fixtures.

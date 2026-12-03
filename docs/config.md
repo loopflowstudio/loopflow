@@ -519,8 +519,16 @@ release:
 ```
 
 `verify` and `prepare` accept `{target}`, `{version}`, and `{previous_tag}`.
-The first release of a target takes an explicit `X.Y.Z`; later releases take
-`patch`, `minor`, or `major`.
+`verify`, `prepare`, and `publisher` also receive `LF_RELEASE_BRANCH` set to
+the branch being released (the default branch, or the `--branch` value for a
+maintenance line). Hook definitions come from the running checkout's
+`.lf/config.yaml` and run inside the release line's checkout, where manifest
+auto-detection also runs.
+
+The first release of a target takes an exact `X.Y.Z`; later releases on the
+default branch take `patch`, `minor`, or `major`. Maintenance branches
+(`--branch <branch>`) accept `patch` or an exact `X.Y.Z` and refuse `minor`
+and `major`.
 
 ## Merge policy
 

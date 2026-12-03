@@ -164,6 +164,47 @@ release PR, builds the exact merged commit, and tags it only after the build
 and publisher succeed. If interrupted, rerunning resumes the same version
 instead of bumping again.
 
+### Maintenance branches
+
+To ship a patch from an older release line after `main` has moved on (for
+example, `v0.5.3` from `release/v0.5` while `main` is on `v0.6.0`), pass
+`--branch` to `check`, `notes`, `status`, or `run`:
+
+```bash
+lf repo release check --branch release/v0.5
+lf repo release run patch --branch release/v0.5
+lf repo release status --branch release/v0.5
+```
+
+```text
+$ lf repo release check --branch release/v0.5
+4a1f9c2 Fix retry backoff on timeout
+#142    Fix retry backoff on timeout (+18 -4, 2 files)
+
+1 commit(s), 1 merged PR(s) in the release range.
+
+$ lf repo release run patch --branch release/v0.5
+Released v0.5.3 (default)
+Branch: release/v0.5
+Commit: 9c2e8b104a1f7d3652e0c4b8a1f3d5e7c9012345
+GitHub Release: yes
+```
+
+- Run from any checkout of the repository; Loopflow fetches `origin/<branch>`
+  and prepares the release PR in a worktree against that branch. Omitting
+  `--branch` targets the default branch.
+- `--branch` scopes tag lookup (newest tag reachable from `origin/<branch>`),
+  commits, PRs, release notes, and the release PR's base branch to that line.
+- Non-default branches accept `patch` or an exact `X.Y.Z`, and refuse `minor`
+  and `major`.
+- Releases publish with `--latest=false` and GitHub's `Latest` (`stable`) stays
+  ordered by version, so shipping `v0.5.3` leaves `Latest` on `v0.6.0`.
+- `verify`, `prepare`, and publisher commands come from the running checkout's
+  `.lf/config.yaml`, run in the release line's checkout, and receive
+  `LF_RELEASE_BRANCH=<branch>`.
+- Rerunning with the same `--branch` after an interruption resumes that line's
+  PR, candidate, or tag.
+
 Manage regressions and the `stable` release marker:
 
 ```bash

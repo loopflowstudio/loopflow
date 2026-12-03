@@ -33,7 +33,7 @@ lf repo release run patch --branch release/v0.5 --json
 
 ```bash
 cargo test -p loopflow --test release_tests maintenance_branch
-cargo test -p loopflow --test documented_commands
+cargo test -p loopflow --test integration documented_commands
 cargo test -p loopflow-definitions
 ```
 
@@ -57,7 +57,11 @@ cargo test -p loopflow-definitions
 - `engine/repo.rs` callers pass `None` for the branch (server write unchanged).
 - CLI (`lf/mod.rs`, `lf/commands/ops/mod.rs`): `--branch` on `ReleaseCommand::{Run, Check, Notes, Status}`; `Branch:` line in status and receipts; fix the `Publish::finalize` doc comment ("and mark it latest" — it passes `--latest=false`).
 - Tests: existing status fixtures that tag locally (`release_tests.rs` ~3799-3888) and `release_check_reconciles_version_tags_to_origin` (~871-892, pushes to `refs/heads/tag-repair`) move their tags onto `main`'s history so line-scoped discovery sees them.
-- Docs: `release-run` builtin skill (keep every restart-contract phrase `builtins.rs:322-338` asserts), `docs/ops.md`, `docs/dev/environment.md` (`LF_RELEASE_BRANCH`).
+- Docs (drafted in place):
+  - `docs/ops.md` (`## Releases` → `### Maintenance branches`)
+  - `docs/config.md` (`## Releases`: `LF_RELEASE_BRANCH`, hook checkout vs. release checkout, maintenance-branch bump rules)
+  - `rust/loopflow-definitions/src/builtins/ops/skill/release-run.md` (`--branch`, line-scoped range/PR/re-entry, `LF_RELEASE_BRANCH`)
+  - `docs/dev/environment.md` (`LF_RELEASE_BRANCH`)
 
 ## Absent and error states
 

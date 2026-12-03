@@ -1,5 +1,5 @@
 ---
-requires: optional version input in message text (patch|minor|major|vX.Y.Z)
+requires: optional version input and optional --branch <branch> in message text (patch|minor|major|vX.Y.Z)
 produces: RELEASE_NOTES.md, tagged release
 diff_files: false
 ---
@@ -9,7 +9,12 @@ Cut a release end to end with one command.
 
 `lf skill release-run <version>` passes `<version>` as message text. The first
 token is `patch`, `minor` or `major` (bump from the latest tag) or an exact
-`vX.Y.Z` / `X.Y.Z`. No input means `patch`.
+`vX.Y.Z` / `X.Y.Z`. No version input means `patch`.
+
+Pass `--branch <branch>` (or name a maintenance branch in the message) to cut
+from a branch other than the default branch. On a non-default branch, `patch`
+bumps from the newest tag reachable from `origin/<branch>`, `minor` and `major`
+are refused, and an exact `X.Y.Z` is accepted.
 
 `minor` cuts from current main like any release, including changes merged
 since the latest patch. Its notes cover the cycle since the preceding `.0`
@@ -18,15 +23,17 @@ tag; patch notes cover only what's new since the last patch.
 ## Run
 
 ```bash
-lf repo release run <version>
+lf repo release run <version>                        # default branch
+lf repo release run patch --branch release/v0.5      # maintenance branch
 ```
 
 That command:
-- reads the target's git range since the previous tag
-- bumps manifests and generates release notes
+- reads the target's git range since the newest tag reachable from `origin/<branch>`
+  (the default branch when `--branch` is omitted)
+- bumps manifests and generates release notes in that branch's checkout
 - promotes staged `release/unreleased/` files to `release/v<version>/`
 - archives the root `RELEASE_NOTES.md` to `release/v<version>/NOTES.md`
-- creates and lands the release PR, and waits for the merge queue
+- creates and lands the release PR against that branch, and waits for the merge queue
 - builds the exact merged commit under a provisional candidate ref
 - prepares and signs the publisher's exact files
 - tags that commit only after its workflow and publisher preparation succeed
@@ -34,10 +41,13 @@ That command:
 - for a `github-release` target, moves GitHub's Latest marker (the `stable`
   pointer) to the newest release published at least 7 days ago that no GitHub
   issue labelled `regressed-in:v<version>` covers, even when there was nothing
-  to release; when those issues can't be read, `stable` stays put
+  to release; version ordering keeps `Latest` from moving backward after a
+  maintenance patch; when those issues can't be read, `stable` stays put
 
-The repository's `.lf/config.yaml` defines, under `release.targets`, the
-`verify` and `prepare` commands, the candidate workflow and the publisher.
+The repository's `.lf/config.yaml` in the running checkout defines, under
+`release.targets`, the `verify` and `prepare` commands, the candidate workflow
+and the publisher. `verify`, `prepare`, and publisher commands run in the
+release line's checkout with `LF_RELEASE_BRANCH` set to the branch name.
 Credential-free builds and smoke tests go in the workflow; signing,
 publication, deployment and secrets go in the publisher.
 
@@ -54,10 +64,12 @@ A GitHub issue labelled `regressed-in:v<version>` is all a regression takes.
 
 ## Re-entry
 
-`lf release run` resumes an existing release PR or an incomplete latest tag. An
-unpublished preparation commit doesn't use up a version: fix it with another
-commit under the same version. Never bump the version to escape a failed
-build, a late migration, or an interrupted publication.
+`lf release run` resumes an existing release PR or an incomplete latest tag
+(pass the same `--branch` to resume a maintenance line; commits not reachable
+from `origin/<branch>` are refused). An unpublished preparation commit doesn't
+use up a version: fix it with another commit under the same version. Never bump
+the version to escape a failed build, a late migration, or an interrupted
+publication.
 
 Process death does not make generated release state temporary. Re-entry picks up:
 

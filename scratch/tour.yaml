@@ -1,7 +1,9 @@
-at: f729fe2c6b8ee6c3984b44c538aa2402563b400e
+at: 438d68cc8fdc92f3a21f424b9daa95a95841bc21
 first:
   - path: docs/telemetry.md
     why: What Telemetry records and shows
+  - path: swift/LoopflowMac/Views/TelemetryDashboardView.swift
+    why: Session usage across repositories, ledger health, and Retention
   - path: scripts/benchmarks/wt-list/README.md
     why: How to measure listing performance
   - path: rust/loopflow/src/lf/mod.rs
@@ -10,16 +12,12 @@ first:
     why: Removes the served token read
   - path: rust/loopflow-storage/src/migrations/remove_blob_tokens.sql
     why: Marks the unused cache for staged removal
-  - path: swift/LoopflowMac/Views/TelemetryDashboardView.swift
-    why: Session usage and header totals share the repository filter
   - path: rust/loopflow-execution/src/git/worktrees.rs
     why: Listing and pruning share the default branch
   - path: rust/loopflow-execution/src/journal/mod.rs
     why: Removes the listing recorder from process exit
   - path: rust/loopflow-storage/src/migration_runner.rs
     why: The exclusive transaction test now probes waves
-  - path: swift/LoopflowTests/TelemetryRepositoryFilterTests.swift
-    why: Covers filtering local and collected Sessions
 hide:
   - path: tests/fixtures/dto/server_schema.json
     why: Generated from the served operation types

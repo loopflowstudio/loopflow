@@ -44,7 +44,7 @@ Taken from `scratch/concept-review.html` recommendations; each is reversible fro
 - **Rust server schema & tests (`loopflow`):** `tests/fixtures/dto/server_schema.json`, `rust/loopflow/tests/served_reads.rs`, `rust/loopflow/tests/documented_commands.rs`.
 - **Rust execution (`loopflow-execution`):** `ops/mod.rs`, `journal/mod.rs`, `git/worktrees.rs`.
 - **Rust storage (`loopflow-storage`):** `sqlite.rs`, `sqlite/revisions.rs`, `migration_runner.rs`, new migration `rust/loopflow-storage/src/migrations/remove_blob_tokens.sql`, `SCHEMA.md`.
-- **Swift (`Loopflow`, `LoopflowMac`, `LoopflowTests`):** `RegistryQuery.swift`, `TelemetryDashboardView.swift`, `ServerProtocolTests.swift`, `TelemetryCodebaseTests.swift` (deleted with the picker in Pass 4).
+- **Swift (`Loopflow`, `LoopflowMac`, `LoopflowTests`):** `RegistryQuery.swift`, `TelemetryDashboardView.swift`, `ServerProtocolTests.swift`, and the deleted Telemetry codebase and repository filter tests.
 - **Docs:**
   - Updated in `write-docs`: `docs/telemetry.md`, `swift/README.md`, `scripts/benchmarks/wt-list/README.md`, `rust/loopflow/src/server/README.md`.
   - Remaining for Pass 1 (coupled to `remove_blob_tokens.sql` and `schema_page.py`): `docs/dev/reference.md`, `docs/dev/reference-code.md`, `rust/loopflow-storage/SCHEMA.md`.
@@ -135,16 +135,18 @@ after initializing the private registry.
 Desktop visual review goes to QA. The full `lf wt prune` CLI fixtures go to
 CI because they also read the installed Machine registry.
 
-### Pass 3 — Built in `f729fe2c6b`: Telemetry opens on All repositories, its header follows the usage filter, and the recorder test is gone.
+### Pass 3 — Built in `f729fe2c6b`: Telemetry defaults to all repositories and the recorder test is gone.
 
-Both `TelemetryRepositoryFilterTests`, all 27 `ServerProtocolTests`, all four
-`documented_commands` tests from the existing Rust binary, and `cargo fmt --check`
-passed. Desktop QA still needs to check the picker, totals, and refresh with
-live Session history.
+The repository filter tests, `ServerProtocolTests`, `documented_commands`, and
+`cargo fmt --check` passed. Pass 4 supersedes the filter.
 
-### Pass 4 — next: Telemetry loses the Repo picker.
+### Pass 4 — Built in `438d68cc8f`: Telemetry drops the Repo picker and counts every Session and evidence gap loaded for the 30-day window.
 
-Delete `selectedRepo`, the picker, `shortRepoName`, the refresh step that clears a vanished selection, `localRepositories` and `shown(in:)` from `swift/LoopflowMac/Views/TelemetryDashboardView.swift`; delete `swift/LoopflowTests/TelemetryRepositoryFilterTests.swift`. The header counts every loaded Session. Drop the picker paragraph in `docs/telemetry.md:9-10` (and check line 36's "groups it with that repository" still says something true), "(filtered by repository)" in `swift/README.md`, and the PR body's second sentence. Check: `swift test --package-path swift --filter ServerProtocolTests` and a Swift build of LoopflowMac. Teaches whether anything else in Desktop reads `localRepositories`/`shown(in:)`.
+LoopflowMac built. All 27 `ServerProtocolTests`, three `RetentionCardTests`, and
+four `documented_commands` tests passed. Searches found no Telemetry callers for
+the removed filter. The branch CLI rejected both removed commands and accepted
+`lf task retire --help` while keeping it out of `lf task --help`. Desktop QA
+checks the view, totals, and refresh with live Session history.
 
 For any later storage rebuild, set `LOOPFLOW_MIGRATION_ORDER` to the merged
 migration slugs at the checkout's base. The shared shallow repository lacks
@@ -161,7 +163,7 @@ the first-parent history that `loopflow-storage/build.rs` needs.
 
 Concept review at `c4534ad688` met targets 2 and 3; target 1 only in letter (the picker lists checkouts); target 4 waits for the PR. The next concept review passes when:
 
-1. Go → Telemetry has no Repo picker: it opens on Session usage from every repository with ledger health and Retention, and the header's Session and evidence-gap counts cover everything loaded. `git grep -n -e selectedRepo -e localRepositories -e 'shown(in:' -e TelemetryRepositoryFilterTests -- swift docs` returns nothing, and `docs/telemetry.md` / `swift/README.md` describe no repository filter.
+1. Go → Telemetry has no Repo picker: it opens on Session usage from every repository with ledger health and Retention, and the header's Session and evidence-gap counts cover everything loaded. `git grep -n -E -e '\<selectedRepo\>' -e localRepositories -e 'shown\(in:' -e TelemetryRepositoryFilterTests -- swift docs` returns nothing, and `docs/telemetry.md` / `swift/README.md` describe no repository filter.
 2. Earlier targets still hold: removed-name grep (only Leaving rows, the migration, `revisions.rs`, historical SQL fixtures), no "codebase" in `swift/` or `docs/telemetry.md`, probe test on `waves`, `git grep -e 'perf/wt-list' -e timing_samples -- ':!scratch'` empty.
 3. At submit, the PR body leads with "Telemetry drops its two codebase cards", says the Repo picker goes with them, names `rm -r ~/.lf/perf` as the step left per Machine, and carries the last `lf wt timing` reading below. `lf scratch clear` deletes this plan at submit, so the body is written from it first.
 

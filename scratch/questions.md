@@ -9,3 +9,9 @@
 - **Graph menu names yield only to Loopflow skills (concept review Q1 → 1a).** A third-party skill in one harness directory no longer removes a Loopflow Graph of that name from every other directory; it still blocks its own path. Alternative 1b is the pass-1 behavior.
 - **Reserve the names emitted by `--repo` too.** A repository skill can take the plain flattened name when the full catalog would suffix it because of a home skill. Preserve the scoped skill's menu entry in that case.
 - **Concept review Q1–Q3 (menu runs repo-customized skill; rename to export-skills; listing names hidden native files).** All recommended as follow-up Tasks, not this one; left unfiled for ship-review to decide. See `## Deferred findings` in `scratch/plan.md`.
+
+## Ship-review decisions made headless
+
+- Filed LOO-1219 for checkout-aware menu entries. Include QA’s alternate Claude configuration directory in that work because it determines which entries Claude sees.
+- Keep the command name and the resolved-source listing. A rename can follow a change in how menus work. The review found only one real hidden native file, the stale home `advance`.
+- Mention stale generated file removals in the default sync confirmation. Leave the live home for the next normal install.

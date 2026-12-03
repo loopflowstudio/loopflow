@@ -1,8 +1,8 @@
 # LOO-1237: A sandboxed install stays in its sandbox; no build goes behind the store
 
-The shell pass is built. The Rust release handoff needs review before pass 2.
-Resolve the install target once at each front door and apply the same store
-rule to every promotion.
+The shell pass is built (`afd75b201`). Pass 2 builds the Rust side: one
+private/main decision for the whole `lf install` group, a store check owned by
+the candidate, and a stream that never moves a Machine backward by version.
 
 ## Root cause (confirmed 2026-12-03)
 
@@ -62,9 +62,14 @@ rule to every promotion.
   from `$acct`. Compare after `cd -P` normalization (no `readlink -f`). Handle
   `env -i` with `${HOME:-}`. No `LF_INSTALL_DIR` heuristic: it says where the
   entry goes, not which Machine.
-- Rust: the `lf install` / `lf install promote` front door turns "`$HOME` is
-  not the account's home" into `LF_HOME=$HOME/.lf` for this process, so every
-  later question is the existing `store::custom_home_selected()`.
+- Rust: the `lf install` command group decides once, where its subcommand is
+  dispatched: "`$HOME` is not the account's home" becomes `LF_HOME=$HOME/.lf`
+  for this process, then `store::custom_home_selected()`. In a private Home the
+  whole group means "the CLI as a file": `install` fetches it, `promote` places
+  it, `recover-switch`, `schedule`, `adopt` and `rollback` do nothing, and
+  nothing in the group resolves `installation::root()`. A subcommand added
+  later is private by default. (Concept review, mismatch 2: every old script
+  calls `recover-switch` first, and today it reads the account's root.)
   `published.rs:schedule()` drops its inline "disposable home" copy and asks
   `custom_home_selected()`. `published::install` reads and writes the stream
   under `lf_home_dir()`, not `account_home()/.lf`.
@@ -88,15 +93,26 @@ rule to every promotion.
   `frontier` differs from `candidate.latest_known_migration`. Two field reads
   in POSIX `awk`; no semver, no JSON parser. An absent store reports
   `ahead_pending` and passes.
-- `lf install` compares a release stream's tag with its own
-  `package_version` before downloading artifacts. For an older tag, keep the
-  installed build, record the stream and print
-  `<stream> <tag> is older than the installed <version>; keeping it`.
-  Every acquired candidate also needs a store check. The release handoff
-  described in pass 2 needs a new owner for that check.
-- Older build at the same frontier (`install.sh --version X` on main): installs
-  and prints `replacing <installed> with older <candidate>` read from both
-  binaries' `--version`. No `--allow-downgrade`, no `source_committed_at`.
+- `lf install` on a release stream keeps the installed build when the tag is
+  **not newer** than it, before any download (`build.rs:129-134` stamps release
+  builds with the bare version and everything else `<version>+<rev>`, and the
+  commit that sets a version is the tagged one, so a `+rev` build at the same
+  version is past the release):
+  - tag version below this build's: keep;
+  - same version and this build carries `+rev`: keep;
+  - same version, this build is the release: today's `is_current` repair path;
+  - tag version above: install; that release postdates this fix and checks
+    itself inside the promotion lock, which also covers recovery moving the
+    store between inspection and switch.
+  Prints `<stream> <tag> is not newer than the installed <version>; keeping it`.
+  No candidate inspection in `published.rs`. Each rule has one owner: "never
+  behind the store" is the candidate's `classify_compatibility`; "a stream
+  never moves a Machine backward" is `lf install`, by version; the awk in
+  `install.sh` is a fence for people running v0.16.0's script by hand.
+- A replaced build is named, not ordered: `install.sh` prints
+  `replacing <installed> with <candidate>` whenever the two `--version` labels
+  differ. `report_downgrade`'s semver awk goes. No `--allow-downgrade`, no
+  `source_committed_at`.
 - `lf install` records `stream:` only after the install or the keep succeeds.
 
 ## Choices made for review
@@ -123,27 +139,26 @@ rule to every promotion.
   bundled `lf` stay on the old one — a small version of this incident,
   reachable with a documented flag. Two stated directions collide; it is built
   last and alone (pass 3) so a ruling flips one pass.
+- **Q5 — a dev build running `lf install --preview` while preview is the
+  release it was cut after (taken: a, keep the dev build).** Records the
+  stream, prints one line, moves when preview passes it. Passed over (b):
+  install the release and go back some commits; that is the path that needed a
+  third candidate checker.
 - **Q4 — `LF_HOME` set alone.** Default the CLI destination to `$LF_HOME/bin`
   with the account's usual `HOME`, and to `$HOME/.local/bin` with an alternate
   `HOME`. Print the selected Home verbatim in `Run it with LF_HOME=…`.
 
 ## Passes
 
-Pass 1 — `afd75b201` isolated shell installs, gated legacy main promotions and replayed the incident with a clean environment and real macOS account lookup. Docker release smoke goes to CI because the local daemon is unavailable.
+Pass 1 — `afd75b201` isolated shell installs, gated legacy main promotions and
+replayed the incident with a clean environment and real macOS account lookup.
+`test_shell_installer.py`: 35 passed (concept review). Docker release smoke
+goes to CI because the local daemon is unavailable.
 
-### Pass 2 — Rust front door and store rule
+### Pass 2 — Rust front door, store rule, shell follow-ups
 
-**Review before building.** This checkout and the v0.16.0 tag both declare
-`0.16.0` in `Cargo.toml`. A version-only skip lets that tag through
-`published.rs:install_release`, which runs v0.16.0's archived `install.sh`.
-That script calls recovery and promotion without the frontier comparison from
-pass 1. The tagged Rust test also confirms that a newer applied migration
-yields `Current` and `Promote`. A local candidate follows the same pattern
-through `promote_build` whenever CI returns an artifact predating the fix.
-Choose where the current front door checks verified candidate bytes before
-delegating. Running the current shell installer for release streams would
-reuse the pass 1 gate. Check the compatibility again where recovery can
-advance the frontier between inspection and the switch.
+Delivers the Rust half of review targets 2-4; teaches whether the group-level
+private decision fits `install.rs`'s dispatch without a second predicate.
 
 - `unknown_applied_tail` (storage) + re-export in
   `loopflow-execution/src/store/migrations.rs`; `classify_compatibility`
@@ -151,47 +166,65 @@ advance the frontier between inspection and the switch.
   `an_older_candidate_selects_a_store_a_newer_build_migrated` with a test that
   promotion refuses a store ahead of the candidate;
   `opening_frontier_tests.rs` and doctor tests keep passing.
-- `HOME` → `LF_HOME` translation at the install front door;
-  `promote` private-Home early return; `published::install` private path
-  (direct tarball, no `install.sh`); `schedule()` and stream config on
-  `lf_home_dir()` / `custom_home_selected()`.
-- Release-stream tag vs own version before download; `record_stream` after
-  success.
-- Tests: `install.rs` unit tests; a real-binary test in
+- Group-level private decision at `lf install` dispatch (`HOME` → `LF_HOME`,
+  then `custom_home_selected()`); `promote` places the CLI only;
+  `recover-switch`/`schedule`/`adopt`/`rollback` no-op; `published::install`
+  private path downloads and verifies the CLI tarball into `directory/lf`, no
+  `install.sh`; `schedule()` loses its inline "disposable home" copy; stream
+  config under `lf_home_dir()`.
+- "Not newer than" stream keep before download; `record_stream` after success.
+- Shell: `report_downgrade` prints `replacing A with B` when labels differ (no
+  semver awk); add the inherited-`LF_HOME` row to
+  `test_private_home_installs_without_running_the_candidate` (alternate `HOME`,
+  `LF_HOME=<account>/.lf`; asserts the real `config.yaml` is untouched —
+  agents in lf-launched shells hit exactly this, `install.sh:211-224`).
+- Tests: `install.rs` unit tests for the keep rule (below / same+rev / same
+  release / above); a real-binary test in
   `rust/loopflow/tests/one_machine_tests.rs` running `lf install promote
-  --cli-target $tmp/bin/lf --app-target <fixture app>` with `HOME`/`LF_HOME`
-  under the temp dir, asserting only `$tmp/bin/lf` changed; `published::tests`
-  for the stream-behind keep.
+  --cli-target $tmp/bin/lf --app-target <fixture app>` and `lf install
+  recover-switch` with `HOME`/`LF_HOME` under the temp dir, asserting only
+  `$tmp/bin/lf` changed.
 
-### Pass 3 — `--cli-only` (Q3) and docs
+### Pass 3 — `--cli-only` (Q3) and security review
 
-- Strict `--cli-only` per the Task text: line 272 becomes `Darwin && cli_only
-  != 1`; `published.rs:app_destination` returns `None` under
+- Strict `--cli-only` per the Task text: `install.sh:416` becomes `Darwin &&
+  cli_only != 1`; `published.rs:app_destination` returns `None` under
   `LF_INSTALL_CLI_ONLY=1`; delete `install.rs:include_installed_app` so
-  `promote` changes the app only when a caller passes `--app-target` (both
-  front doors already pass it when the app is part of the install). Replace `test_cli_only_keeps_an_existing_app_in_the_update`,
+  `promote` changes the app only when a caller passes `--app-target`. Replace
+  `test_cli_only_keeps_an_existing_app_in_the_update`,
   `cli_only_skips_setup_but_keeps_an_existing_app`,
   `explicit_destination_wins_without_splitting_an_existing_cli_only_install`.
   Custom app destinations (`linked_app`, `LF_APPLICATIONS_DIR`) on ordinary
   updates must survive. If Q3 is ruled (a), this pass shrinks to printing
-  "Loopflow.app is part of this install; updating it too" and those tests and `include_installed_app` stay.
-- Docs (written ahead of implementation):
-  - `docs/getting-started.md`
-  - `release/README.md`
-  - `docs/dev/machines.md`
-  - `docs/dev/environment.md`
-  Revisit the `--cli-only` lines in those files if Q3 is ruled to keep LOO-723, and update the default private-Home `bin` path if Q4 settles on `$LF_HOME/bin`.
+  "Loopflow.app is part of this install; updating it too", those tests and
+  `include_installed_app` stay, and the strict `--cli-only` passages in
+  `docs/getting-started.md`, `release/README.md` and
+  `docs/dev/environment.md` become one sentence about the pairing.
+- The docs on the branch already state strict `--cli-only`; they match the
+  Task text and pass 3, not today's script. Do not land before pass 3.
 - Run `lf security-review` (install and release surfaces).
 
 ## Review targets
 
 The next concept-review passes when:
 
-1. `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=$d/home LF_INSTALL_DIR=$d/bin sh release/install.sh --channel preview --cli-only`, the same with `LF_HOME=$d/home/.lf`, and the same without `--cli-only` each place only `$d/bin/lf` and `$d/home/.lf/config.yaml`, never request `Loopflow.dmg` and never execute the candidate's `install promote`/`recover-switch`/`install schedule` — shown by `uv run pytest python/tests/test_shell_installer.py`.
-2. The private/main decision is made once per front door (one `private` in `install.sh`; `custom_home_selected()` in Rust), with no `is_disposable_home`, no second predicate and no `LF_INSTALL_DIR` heuristic; `schedule()` has no inline copy.
-3. A candidate whose `preflight --json` says `current` with `frontier != latest_known_migration` is refused by `install.sh` before `recover-switch` or the DMG; a new build's `classify_compatibility` returns `Incompatible` on a store with an unknown applied tail.
-4. No `--allow-downgrade` and no `source_committed_at` exist; an older same-frontier install prints both builds; `lf install` on a stream behind the installed build keeps it and says so.
-5. Docker smoke (`HOME=/root`, no passwd mismatch) still takes the main path.
+1. (Met, keep green) `uv run pytest python/tests/test_shell_installer.py`
+   shows the three sandboxed commands, plus alternate `HOME` with an inherited
+   `LF_HOME=<account>/.lf`, place only `$d/bin/lf` and `$d/home/.lf/config.yaml`,
+   never request `Loopflow.dmg` and never execute the candidate.
+2. `lf install` decides private once at group dispatch; in a private Home
+   `promote` touches only `--cli-target`, `recover-switch`/`schedule` do
+   nothing, and no group code path calls `installation::root()`. `schedule()`
+   has no inline "disposable home" copy; no `LF_INSTALL_DIR` heuristic.
+3. A new build's `classify_compatibility` returns `Incompatible` on a store
+   with an unknown applied tail; `install.sh` still refuses a `current`
+   candidate whose `frontier != latest_known_migration`.
+4. `lf install --preview` on a `0.16.0+rev` build against preview `v0.16.0`
+   downloads nothing and prints `… is not newer than the installed …;
+   keeping it`; `published.rs` contains no candidate inspection.
+5. `install.sh` prints `replacing A with B` for any differing build, with no
+   semver comparison; no `--allow-downgrade` or `source_committed_at`.
+6. Docker smoke (`HOME=/root`) takes the main path (CI).
 
 ## Deferred findings
 
@@ -203,6 +236,21 @@ The next concept-review passes when:
   principle; the private branch prints the `LF_HOME` to use instead.
 - **`LF_INSTALL_DIR=/tmp/x` alone in the real home** is the main Machine with a
   moved entry; the store rule bounds the damage. No heuristic.
+- **Unrebased branch build below the stream tag with its own migration**
+  (concept review counterexample): a branch cut before v0.16.0, promoted to
+  main, on a Machine whose stream is exactly v0.16.0 — the version rule lets
+  v0.16.0 install behind the store. Narrow window until preview moves; would
+  take a candidate check the review deliberately removed.
+- **Dev stream fetching a pre-fix main artifact** after a branch build
+  advanced the store. Closes when this fix's main build goes green.
+- **v0.16.0's `recover-switch` finishing an interrupted switch after
+  `check_candidate` passed.** Needs a switch interrupted at that moment.
+- **Public installer lags by a soak.** loopflow.studio/install.sh serves
+  stable's script, so the private branch reaches `curl … | sh` only when a
+  release carrying it becomes stable. Step left outside the code: cut the
+  release.
+- **Two default private `bin` directories** (`$HOME/.local/bin` vs
+  `$LF_HOME/bin`): review says leave; each is where that variable's user looks.
 - **Store exists, no `lf` installed**: only the candidate's own check and the
   script's two-field check run. Acceptable.
 

@@ -256,15 +256,14 @@ the laptop, and a PR opened during a mini outage links once. Asana uses the
 same path. The existing fixtures all share Wave ids (a fresh hub clone has no
 stored Waves), so this needs a hub that registered the Wave itself.
 
-### Pass 10c: Route tracker commands to the hub.
+### Pass 10c complete (`9491bd36c8`). Tracker status, answers, and exact Task sync reach the hub by repository ID.
 
-- `lf repo tracker`, `lf repo tracker answer` and `lf task sync <id>` on the
-  laptop show and act on the hub's tracker lines over the one-hop SSH path
-  (review finding 2, question 3 a, taken; Q34). The hub line's first sentence
-  says when the hub has no Linear or Asana sign-in for the repository, with the
-  command that fixes it.
-- Demo: show the laptop's name for a new Task before mini returns its LOO-
-  number (review note E), then read and answer a tracker line from the laptop.
+The two-Machine CLI fixture showed the laptop's temporary Task identifier in
+its unsent list, displayed mini's missing Linear sign-in, and answered mini's
+lost lines from the laptop. Task sync returned the same Task as `LOO-42`.
+The outage and replay demo, four command documentation checks, and 16
+served-write, schema, and local tracker checks passed. Live Linear and Asana
+delivery and the stopped-store laptop/mini cutover remain for ship review.
 
 ### Replay verification
 

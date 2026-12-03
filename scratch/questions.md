@@ -71,3 +71,8 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
     Changing the config file while the server is stopped bypasses the command's
     cleanup. In particular, clearing a hub that way can leave an enrollment
     behind until `lf machine hub --clear`.
+
+44. **Tracker status on a spoke.** Read the hub's queue with a bounded SSH
+    command and share one polling result per repository across subscriptions.
+    Use the spoke's retained Task and Project names and its unsent count.
+    A Task sync captures its shared ID before exchange can change its identifier.

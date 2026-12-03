@@ -41,6 +41,9 @@ pub struct Turn {
     /// reports none.
     pub usage: Option<live::TurnUsage>,
     pub items: Vec<TurnItem>,
+    /// A background-task notification woke this turn within the same answer.
+    #[serde(skip)]
+    pub continuation: bool,
     /// What the store keeps of the turn.
     #[serde(skip)]
     pub receipt: Receipt,
@@ -92,7 +95,7 @@ impl Turn {
     }
 
     /// What the agent said and did.
-    pub fn agent(&self) -> impl Iterator<Item = &ConversationItem> {
+    pub fn agent(&self) -> impl DoubleEndedIterator<Item = &ConversationItem> {
         self.items.iter().filter_map(|item| match item {
             TurnItem::Agent(item) => Some(item),
             TurnItem::Request(_) => None,
@@ -604,8 +607,15 @@ struct Turns {
     turns: Vec<Turn>,
     /// What no turn holds yet; the next one to open takes it.
     waiting: Vec<TurnItem>,
-    /// A row that wakes the agent if a model call follows: its id and time.
-    woke: Option<(Option<String>, Option<String>)>,
+    /// A row that wakes the agent if a model call follows.
+    woke: Option<Wake>,
+}
+
+#[derive(Debug, Default)]
+struct Wake {
+    id: Option<String>,
+    at: Option<String>,
+    continuation: bool,
 }
 
 impl Turns {
@@ -615,15 +625,16 @@ impl Turns {
             .filter(|turn| turn.state == live::TurnState::Running)
     }
 
-    fn push(&mut self, id: Option<String>, state: live::TurnState, at: Option<String>) {
+    fn push(&mut self, wake: Wake, state: live::TurnState) {
         self.turns.push(Turn {
-            id,
+            id: wake.id,
             state,
-            started_at: at,
+            started_at: wake.at,
             ended_at: None,
             model: None,
             usage: None,
             items: std::mem::take(&mut self.waiting),
+            continuation: wake.continuation,
             receipt: Receipt::default(),
         });
     }
@@ -635,14 +646,37 @@ impl Turns {
             turn.ended_at = at.clone();
         }
         self.woke = None;
-        self.push(id, live::TurnState::Running, at);
+        self.push(
+            Wake {
+                id,
+                at,
+                continuation: false,
+            },
+            live::TurnState::Running,
+        );
     }
 
     /// A row that is no person's request arrived: with no turn open, it starts
     /// one once the agent answers it.
     fn wake(&mut self, id: Option<String>, at: Option<String>) {
+        self.wake_from(Wake {
+            id,
+            at,
+            continuation: false,
+        });
+    }
+
+    fn wake_continuation(&mut self, id: Option<String>, at: Option<String>) {
+        self.wake_from(Wake {
+            id,
+            at,
+            continuation: true,
+        });
+    }
+
+    fn wake_from(&mut self, wake: Wake) {
         if self.open().is_none() {
-            self.woke = Some((id, at));
+            self.woke = Some(wake);
         }
     }
 
@@ -651,13 +685,13 @@ impl Turns {
     /// before the rows read.
     fn current(&mut self) -> &mut Turn {
         if self.open().is_none() {
-            if let Some((id, at)) = self.woke.take() {
-                self.push(id, live::TurnState::Running, at);
+            if let Some(wake) = self.woke.take() {
+                self.push(wake, live::TurnState::Running);
             } else if let Some(turn) = self.turns.last_mut() {
                 turn.state = live::TurnState::Running;
                 turn.ended_at = None;
             } else {
-                self.push(None, live::TurnState::Running, None);
+                self.push(Wake::default(), live::TurnState::Running);
             }
         }
         self.turns.last_mut().expect("a turn was just ensured")
@@ -742,7 +776,7 @@ impl Turns {
     fn finish(mut self) -> Vec<Turn> {
         if !self.waiting.is_empty() {
             if self.turns.is_empty() {
-                self.push(None, live::TurnState::Ended, None);
+                self.push(Wake::default(), live::TurnState::Ended);
             } else {
                 let waiting = std::mem::take(&mut self.waiting);
                 self.turns

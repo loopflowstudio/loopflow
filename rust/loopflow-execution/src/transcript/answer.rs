@@ -4,7 +4,7 @@
 //! for people, read only when the transcript is gone; routing never reads it.
 
 use anyhow::{anyhow, Context, Result};
-use loopflow_model::chat::types::ConversationItem;
+use loopflow_model::chat::types::{ConversationItem, Lifecycle};
 use loopflow_storage::sqlite::SqliteStore;
 
 use super::{locate, Gap, Located};
@@ -68,7 +68,8 @@ pub fn input_final_answer_for_people(store: &SqliteStore, input: &str) -> Result
 
 /// What the agent said last in turn `turn` of a transcript, one reader per
 /// provider: Codex's own record of the turn's last message, Claude's
-/// structured answer or final message, and the final message of the others.
+/// structured answer or final message across background-task continuations,
+/// and the final message of the others.
 /// `None` when the turn ended without one.
 ///
 /// # Errors
@@ -92,32 +93,49 @@ fn last_assistant_message(
     let turns = read(harness, source)?;
     let found = turns
         .iter()
-        .rev()
-        .find(|candidate| candidate.id.as_deref() == Some(turn))
+        .rposition(|candidate| candidate.id.as_deref() == Some(turn))
         // Pi names its turns differently from what lf records.
-        .or_else(|| turns.last().filter(|_| harness == HarnessKind::Pi))
+        .or_else(|| {
+            (harness == HarnessKind::Pi)
+                .then(|| turns.len().checked_sub(1))
+                .flatten()
+        })
         .ok_or_else(|| anyhow!("it has no turn {turn}"))?;
-    Ok(final_message(found))
+    let continuations = turns[found + 1..]
+        .iter()
+        .take_while(|turn| turn.continuation)
+        .count();
+    Ok(final_answer(&turns[found..=found + continuations]))
 }
 
 /// The agent's last message in `turn`, or the object a structured answer
 /// returned, as JSON: Claude keeps a structured answer as its
 /// `StructuredOutput` tool call.
 pub(crate) fn final_message(turn: &Turn) -> Option<String> {
-    let items: Vec<&ConversationItem> = turn.agent().collect();
-    items.into_iter().rev().find_map(|item| match item {
+    final_answer(std::slice::from_ref(turn))
+}
+
+fn final_answer(turns: &[Turn]) -> Option<String> {
+    let items = || turns.iter().rev().flat_map(|turn| turn.agent().rev());
+    let structured = items().find_map(|item| match item {
         ConversationItem::Tool {
             name,
             input: Some(input),
+            status,
             ..
-        } if name == "StructuredOutput" => Some(input.to_string()),
-        ConversationItem::Message { text, phase, .. }
-            if phase.as_deref().is_none_or(|phase| phase == "final_answer")
-                && !text.trim().is_empty() =>
-        {
-            Some(text.clone())
-        }
+        } if name == "StructuredOutput" && *status != Lifecycle::Failed => Some(input.to_string()),
         _ => None,
+    });
+    structured.or_else(|| {
+        items().find_map(|item| match item {
+            ConversationItem::Message { text, phase, .. }
+                if phase.as_deref().is_none_or(|phase| phase == "final_answer")
+                    && !text.trim().is_empty() =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        })
     })
 }
 
@@ -126,14 +144,15 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{input_final_answer, input_final_answer_for_people, last_assistant_message};
-    use loopflow_harness::transcript::Source;
+    use loopflow_harness::transcript::{json_lines, Source};
     use loopflow_harness::HarnessKind;
+    use serde_json::{json, Value};
 
     fn testdata(name: &str) -> Source {
         Source::File(loopflow_harness::transcript::testdata(name))
     }
 
-    fn transcript(dir: &Path, rows: &[serde_json::Value]) -> Source {
+    fn transcript(dir: &Path, rows: &[Value]) -> Source {
         let path: PathBuf = dir.join("conversation.jsonl");
         let lines: Vec<String> = rows.iter().map(ToString::to_string).collect();
         std::fs::write(&path, lines.join("\n")).unwrap();
@@ -169,8 +188,9 @@ mod tests {
                 user("text-turn"),
                 assistant(serde_json::json!([{"type":"text","text":"Plain answer."}])),
                 user("structured-turn"),
-                assistant(serde_json::json!([{"type":"text","text":"Deciding."},
+                assistant(serde_json::json!([
                     {"type":"tool_use","id":"t1","name":"StructuredOutput","input":decision}])),
+                assistant(serde_json::json!([{"type":"text","text":"Decided."}])),
             ],
         );
         assert_eq!(
@@ -184,6 +204,76 @@ mod tests {
             decision
         );
         assert!(last_assistant_message(HarnessKind::Claude, &source, "other").is_err());
+    }
+
+    #[test]
+    fn a_rejected_structured_output_is_not_an_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rows = vec![
+            json!({"type":"user","uuid":"u1","message":{"content":"<lf:message>Decide.</lf:message>"}}),
+            json!({"type":"assistant","message":{"content":[
+                {"type":"tool_use","id":"t1","name":"StructuredOutput","input":{}}]}}),
+            json!({"type":"user","message":{"content":[
+                {"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Required field missing."}]}}),
+        ];
+        let answer = |rows: &[Value]| {
+            let source = transcript(dir.path(), rows);
+            last_assistant_message(HarnessKind::Claude, &source, "u1").unwrap()
+        };
+        assert_eq!(answer(&rows), None);
+        rows.extend([
+            json!({"type":"assistant","message":{"content":[
+                {"type":"tool_use","id":"t2","name":"StructuredOutput","input":{"decision":"advance"}}]}}),
+            json!({"type":"user","toolEndsTurn":true,"message":{"content":[
+                {"type":"tool_result","tool_use_id":"t2","content":"Structured output received."}]}}),
+        ]);
+        assert_eq!(
+            answer(&rows),
+            Some(json!({"decision":"advance"}).to_string())
+        );
+    }
+
+    #[test]
+    fn claude_answers_with_the_latest_structured_output_before_the_next_steer() {
+        let source = testdata("claude_structured_output.jsonl");
+        let answer = |turn| last_assistant_message(HarnessKind::Claude, &source, turn).unwrap();
+        assert_eq!(
+            answer("u1"),
+            Some(json!({"summary":"Build passed"}).to_string())
+        );
+        assert_eq!(
+            answer("u2"),
+            Some(json!({"summary":"Tests passed"}).to_string())
+        );
+    }
+
+    #[test]
+    fn claude_follows_chained_notifications_to_the_latest_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = testdata("claude_structured_output.jsonl");
+        // The cleanup notification gets an answer in this replay.
+        let mut rows = json_lines(source.path())
+            .filter(|row| row["uuid"] != "u2")
+            .collect::<Vec<_>>();
+        let answer = |rows: &[Value]| {
+            let source = transcript(dir.path(), rows);
+            last_assistant_message(HarnessKind::Claude, &source, "u1").unwrap()
+        };
+        assert_eq!(
+            answer(&rows),
+            Some(json!({"summary":"Tests passed"}).to_string())
+        );
+
+        // If cleanup only produces prose, the build's structured answer still wins.
+        rows.truncate(rows.len() - 2);
+        rows.push(
+            json!({"type":"assistant","message":{"stop_reason":"end_turn","content":[
+            {"type":"text","text":"Cleanup finished."}]}}),
+        );
+        assert_eq!(
+            answer(&rows),
+            Some(json!({"summary":"Build passed"}).to_string())
+        );
     }
 
     #[test]
@@ -228,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_needs_only_the_input_row_and_the_transcript() {
+    fn a_claude_input_resolves_its_structured_answer_without_a_saved_turn() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
         let input = crate::session_record::new_artifact_key();
@@ -270,28 +360,15 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        let at = |offset: i64| {
-            chrono::DateTime::from_timestamp(captured_at + offset, 0)
-                .unwrap()
-                .to_rfc3339()
-        };
         let project =
             loopflow_harness::transcript::live::claude_project(&account, Path::new("/work/repo"));
         std::fs::create_dir_all(&project).unwrap();
-        let row = |kind: &str, at: &str, content: serde_json::Value| {
-            serde_json::json!({"type":kind,"uuid":format!("{kind}-{at}"),"timestamp":at,
-                "message":{"id":at,"role":kind,"stop_reason":"end_turn","content":content}})
-        };
-        let write = |rows: &[serde_json::Value]| {
-            let lines: Vec<String> = rows.iter().map(ToString::to_string).collect();
-            std::fs::write(project.join(format!("{thread}.jsonl")), lines.join("\n")).unwrap();
-        };
-        let text = |text: &str| serde_json::json!([{"type":"text","text":text}]);
+        std::fs::copy(
+            testdata("claude_structured_output.jsonl").path(),
+            project.join(format!("{thread}.jsonl")),
+        )
+        .unwrap();
         // History kept no row for the turn: the input's row names it.
-        write(&[
-            row("user", &at(1), serde_json::json!("go")),
-            row("assistant", &at(5), text("Answer.")),
-        ]);
         assert_eq!(input_final_answer(&store, &input).unwrap(), None);
         let captured = store
             .session(&session.id)
@@ -303,14 +380,14 @@ mod tests {
             .record_answered_turn_end(
                 captured,
                 &thread.into(),
-                &format!("user-{}", at(1)),
-                captured_at + 5,
-                &serde_json::json!({"status":"completed"}),
+                "u1",
+                captured_at + 15,
+                &json!({"status":"completed"}),
             )
             .unwrap();
         assert_eq!(
             input_final_answer(&store, &input).unwrap(),
-            Some("Answer.".into())
+            Some(json!({"summary":"Build passed"}).to_string())
         );
     }
 }

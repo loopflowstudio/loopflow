@@ -299,6 +299,41 @@ mod tests {
     }
 
     #[test]
+    fn claude_structured_output_turns_record_separate_completed_usage() {
+        let (_home, store) = store();
+        let thread = AgentSessionId::from("claude-structured-output");
+        let source = Source::File(fixture("claude_structured_output.jsonl"));
+        let record = || {
+            record(
+                &store,
+                "conversation",
+                HarnessKind::Claude,
+                &thread,
+                &source,
+            )
+        };
+        assert_eq!(record().unwrap(), 3);
+        assert_eq!(record().unwrap(), 0);
+
+        let turns = finished(&store);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|(id, _, turn)| (
+                    id.as_str(),
+                    turn.status.as_deref(),
+                    reading(turn).output_tokens,
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("u1", Some("completed"), Some(30)),
+                ("n1", Some("completed"), Some(120)),
+                ("u2", Some("completed"), Some(160)),
+            ]
+        );
+    }
+
+    #[test]
     fn a_turn_end_writes_ended_turns_once_and_leaves_completions_to_the_stream() {
         let (home, store) = store();
         let thread = AgentSessionId::from("5d1a7f0e-2c41-4f43-9a51-0d3b8f6c9e10");
@@ -522,6 +557,7 @@ mod tests {
             model: None,
             usage: None,
             items: Vec::new(),
+            continuation: false,
             receipt: Default::default(),
         };
         let turns = [

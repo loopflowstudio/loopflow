@@ -6,11 +6,10 @@ use serde_json::{json, Value};
 use super::live::{TurnState, TurnUsage};
 use super::{text_of, RequestSource, Turn, Turns};
 
-/// A turn ends with an assistant message whose `stop_reason` is `end_turn`,
-/// usually followed by a `turn_duration` system row. A turn's id is the `uuid`
-/// of the row that started it. A question the agent asked, or a tool waiting
-/// on a permission prompt, reads as running: Claude writes the call's row
-/// only with its result.
+/// A turn ends on `end_turn` or a tool result marked `toolEndsTurn`. Claude can
+/// resume that turn with a meta nudge. The turn's id is the `uuid` of the row
+/// that started it. A question or tool permission prompt reads as running:
+/// Claude writes the call's row only with its result.
 pub fn read(rows: &[Value]) -> Vec<Turn> {
     let mut turns = Turns::default();
     let mut tally = Tally::default();
@@ -30,7 +29,10 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                     continue;
                 }
                 let text = text_of(content);
-                if row["isMeta"].as_bool() != Some(true) && !text.trim().is_empty() {
+                let meta = row["isMeta"] == true;
+                let notification = row["turnOrigin"] == "task_notification"
+                    || text.contains("<task-notification>");
+                if !meta && !text.trim().is_empty() {
                     turns.request(stamp(), text, RequestSource::Injected);
                 }
                 let mut answered = false;
@@ -46,14 +48,21 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                 }
                 if is_interruption(row) {
                     turns.end(TurnState::Interrupted, stamp());
+                } else if row["toolEndsTurn"] == true {
+                    turns.end(TurnState::Ended, stamp());
                 } else if answered {
                     turns.current();
-                } else {
+                } else if notification {
+                    turns.wake_continuation(request(), stamp());
+                } else if !meta || row["turnOrigin"].is_string() {
                     turns.wake(request(), stamp());
                 }
             }
             Some("assistant") => {
                 let message = &row["message"];
+                if message["model"] == "<synthetic>" && row["isApiErrorMessage"] != true {
+                    continue;
+                }
                 turns.current();
                 for block in content.as_array().into_iter().flatten() {
                     match block["type"].as_str() {
@@ -219,9 +228,11 @@ pub fn is_user_input(row: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::transcript::TurnItem;
+    use super::read;
+    use crate::transcript::live::TurnState;
+    use crate::transcript::{json_lines, testdata, RequestSource, TurnItem};
     use loopflow_model::chat::types::{ConversationItem, Lifecycle};
+    use serde_json::{json, Value};
 
     fn user(uuid: &str, at: &str, content: Value) -> Value {
         serde_json::json!({"type":"user","userType":"external","uuid":uuid,
@@ -348,5 +359,129 @@ mod tests {
             .unwrap()
             .text
             .contains("build finished"));
+        assert!(turns[2].continuation);
+    }
+
+    #[test]
+    fn structured_output_ends_each_turn_and_notifications_can_continue_the_answer() {
+        let rows = json_lines(&testdata("claude_structured_output.jsonl")).collect::<Vec<_>>();
+        let turns = read(&rows);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|turn| (
+                    turn.id.as_deref(),
+                    turn.state,
+                    turn.continuation,
+                    turn.usage.unwrap().output_tokens,
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (Some("u1"), TurnState::Ended, false, 30),
+                (Some("n1"), TurnState::Ended, true, 120),
+                (Some("u2"), TurnState::Ended, false, 160),
+            ]
+        );
+        assert_eq!(turns[0].ended_at.as_deref(), Some("2026-11-10T16:00:04Z"));
+        assert_eq!(turns[1].ended_at.as_deref(), Some("2026-11-10T16:00:15Z"));
+        assert!(turns.iter().flat_map(|turn| turn.agent()).all(|item|
+            !matches!(item, ConversationItem::Message { text, .. } if text == "No response requested.")
+        ));
+    }
+
+    #[test]
+    fn only_meta_rows_with_a_turn_origin_can_wake_a_turn() {
+        let mut nudge = user(
+            "m1",
+            "00:06",
+            "Continue. The last response was cut off.".into(),
+        );
+        nudge["isMeta"] = true.into();
+        let mut peer = user("p1", "00:09", "A message from a peer.".into());
+        peer["isMeta"] = true.into();
+        peer["turnOrigin"] = "peer".into();
+        let rows = [
+            user("u1", "00:00", "Build it.".into()),
+            assistant("a1", "00:05", "end_turn", text("Building.")),
+            nudge,
+            assistant("a2", "00:07", "end_turn", text("Built.")),
+            peer,
+            assistant("a3", "00:10", "end_turn", text("Acknowledged.")),
+        ];
+        let turns = read(&rows);
+        assert_eq!(
+            turns
+                .iter()
+                .map(|turn| (
+                    turn.id.as_deref(),
+                    turn.continuation,
+                    turn.usage.unwrap().output_tokens,
+                ))
+                .collect::<Vec<_>>(),
+            [(Some("u1"), false, 20), (Some("p1"), false, 10)]
+        );
+    }
+
+    #[test]
+    fn a_rejected_structured_output_leaves_the_turn_open() {
+        let rows = [
+            user("u1", "00:00", "Build it.".into()),
+            assistant(
+                "a1",
+                "00:01",
+                "tool_use",
+                json!([
+                    {"type":"tool_use","id":"t1","name":"StructuredOutput","input":{}}
+                ]),
+            ),
+            user(
+                "r1",
+                "00:02",
+                json!([
+                    {"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Required field missing."}
+                ]),
+            ),
+        ];
+        let turns = read(&rows);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].state, TurnState::Running);
+        assert!(matches!(
+            turns[0].agent().next(),
+            Some(ConversationItem::Tool {
+                status: Lifecycle::Failed,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn synthetic_filler_does_not_wake_a_notification_but_api_errors_are_visible() {
+        let mut filler = assistant(
+            "s1",
+            "00:08",
+            "stop_sequence",
+            text("No response requested."),
+        );
+        filler["message"]["model"] = "<synthetic>".into();
+        let mut error = assistant("s2", "00:09", "stop_sequence", text("API error"));
+        error["message"]["model"] = "<synthetic>".into();
+        error["isApiErrorMessage"] = true.into();
+        let rows = [
+            user("u1", "00:00", "Build it.".into()),
+            assistant("a1", "00:05", "end_turn", text("Built.")),
+            user("n1", "00:07", "<task-notification>Cleanup finished.".into()),
+            filler,
+            error,
+        ];
+        let turns = read(&rows[..4]);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].state, TurnState::Ended);
+        assert_eq!(turns[0].agent().count(), 1);
+
+        let turns = read(&rows);
+        assert_eq!(turns.len(), 2);
+        assert_eq!(turns[1].id.as_deref(), Some("n1"));
+        assert!(matches!(turns[1].agent().next(),
+            Some(ConversationItem::Message { text, .. }) if text == "API error"));
     }
 }

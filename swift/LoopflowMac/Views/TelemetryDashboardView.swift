@@ -5,7 +5,8 @@ import SwiftUI
 struct TelemetryDashboardView: View {
     @Environment(\.palette) private var palette
 
-    @State private var usage: [SessionHistory] = []
+    @State private var usage: [SessionHistory]?
+    @State private var usageError: String?
     @State private var doctor: DoctorReport?
     @State private var retention: RetentionSummary?
     @State private var retentionError: String?
@@ -24,7 +25,7 @@ struct TelemetryDashboardView: View {
                         "Session usage · 30 days",
                         subtitle: "Provider-authored cumulative counters. Dashes are unknown; final receipts and evidence gaps remain explicit."
                     ) {
-                        SessionUsageList(history: usage)
+                        SessionUsageList(history: usage ?? [], failure: usageError)
                     }
 
                     card(
@@ -42,8 +43,7 @@ struct TelemetryDashboardView: View {
     }
 
     private var header: some View {
-        let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }
-        return HStack(spacing: Spacing.lg) {
+        HStack(spacing: Spacing.lg) {
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Telemetry")
                     .serif(.title)
@@ -53,9 +53,12 @@ struct TelemetryDashboardView: View {
                     .foregroundStyle(palette.textSecondary)
             }
             Spacer()
-            Text("\(usage.count) Sessions · \(gaps) evidence gaps")
-                .font(Typography.mono)
-                .foregroundStyle(palette.textSecondary)
+            if let usage {
+                let gaps = usage.reduce(0) { $0 + $1.evidenceGaps }
+                Text("\(usage.count) Sessions · \(gaps) evidence gaps")
+                    .font(Typography.mono)
+                    .foregroundStyle(palette.textSecondary)
+            }
             Button {
                 Task { await refresh() }
             } label: {
@@ -125,6 +128,12 @@ struct TelemetryDashboardView: View {
         defer { isLoading = false }
         do {
             usage = try await RegistryQueryLocal.shared.usage()
+            usageError = nil
+        } catch {
+            usage = nil
+            usageError = error.localizedDescription
+        }
+        do {
             doctor = try await RegistryQueryLocal.shared.doctor()
             errorMessage = nil
         } catch {
@@ -152,9 +161,12 @@ struct TelemetryDashboardView: View {
 private struct SessionUsageList: View {
     @Environment(\.palette) private var palette
     let history: [SessionHistory]
+    let failure: String?
 
     var body: some View {
-        if history.isEmpty {
+        if let failure {
+            EmptyCardHint(message: "Session usage unavailable", hint: failure)
+        } else if history.isEmpty {
             EmptyCardHint(message: "No provider usage in this window")
         } else {
             VStack(spacing: 0) {

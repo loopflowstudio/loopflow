@@ -1,0 +1,65 @@
+<h1>LOO-1228 QA: Telemetry without codebase cards, no <code>lf repo tokens</code> / <code>lf wt timing</code></h1>
+
+<p>Branch <code>lf</code> (debug, <code>0.16.0+4c5ea7ec2</code>) on private Machines; an isolated Dev bundle (<code>com.loopflow.mac.qa1228.dev</code>) for Desktop, opened with <code>open -n -g</code> behind the person's windows. Desktop ran against a read-only backup of this laptop's real store: a returning user with 30 days and 33,965 usage rows.</p>
+
+<h2>1. Removed commands</h2>
+<pre>$ lf repo tokens     → exit 2  (error: skill or graph not found: repo tokens …)
+$ lf wt timing       → exit 2
+$ lf repo --help     → tracker, path, release, ci, people
+$ lf wt --help       → create, switch, list, prune, delete
+$ lf task --help | grep -c retire → 0
+$ lf task retire --help → "Run one cleanup pass for a Task, or all pending Tasks on this Machine"</pre>
+
+<h2>2. <code>lf wt list</code> / <code>lf wt prune</code> leave no timing log</h2>
+<p>Three worktrees (one merged). A returning Machine already has <code>$LF_HOME/perf/wt-list.jsonl</code>.</p>
+<pre>$ lf wt list
+* trunk  active
+  feat   active
+  other  active
+$ lf wt prune --all --dry-run
+keep    trunk  …/repo  (current checkout)
+remove  feat   …/repo.feat  (no unfinished Task)
+remove  other  …/repo.other  (no unfinished Task)</pre>
+<p>Text and JSON output match the installed <code>lf 0.16.0+9e35958c5</code> run on the same repository. The old log's md5 was the same before and after. The installed <code>lf</code> created a <code>perf/</code> directory in its fresh home and wrote a sample (<code>"total_ms":1858 … "remote":"unavailable"</code>). The branch created none.</p>
+
+<h2>3. Server no longer serves <code>repo.tokens</code></h2>
+<pre>repo.tokens       → {"type":"error","code":"invalid","message":"this server has no operation `repo.tokens`; update the selected installation"}
+session.retention → {"type":"response",…}</pre>
+<p><code>lf server describe --json</code> lists <code>repo.ci/path/people/release/tracker</code> and no codebase read. The <code>blob_tokens</code> table stays in the migrated copy (1,401 rows), and <code>lf machine doctor</code> reports <code>applied remove_blob_tokens</code>.</p>
+
+<h2>4. Go → Telemetry on a heavy Machine (fixed here)</h2>
+<p>Opened from the Go menu with the hook against the full 30-day copy. Before the fix, the window showed <em>"server message exceeds its carrier limit"</em> as a page error, the header read "0 Sessions · 0 evidence gaps", and ledger health was blank. The 30-day <code>session.usage</code> answer is 55 MB, over the 32 MB <code>MAX_BULK</code> cap. <code>main</code> makes the same call, so the bug was already there, but on <code>main</code> the codebase cards still filled the window. After this branch, Telemetry would have shown only Retention.</p>
+<p>Fix (<code>TelemetryDashboardView.swift</code>): usage and ledger health load independently. The Session usage card shows its own failure, and the header shows no count it doesn't have.</p>
+<lf-diff path="swift/LoopflowMac/Views/TelemetryDashboardView.swift"></lf-diff>
+<lf-component name="before-after">
+  <div slot="before"><img src="qa-shots/live-dark.png" alt="before: error at top, 0 Sessions, no ledger health" width="560"></div>
+  <div slot="after"><img src="qa-shots/fix-light.png" alt="after: ledger health capsules, usage card shows the failure" width="560"></div>
+</lf-component>
+<p>Dark, after the fix:</p>
+<img src="qa-shots/fix-dark.png" alt="after, dark" width="560">
+
+<h2>5. Go → Telemetry with history under the cap</h2>
+<p>A second copy kept the last 3 days of captured inputs (20 MB, 14,444 rows). The window shows ledger health, Session usage with rows from loopflow and manabot (no picker), and Retention. Switching to Loopflow Dark with <code>lf set --global theme</code> reached the open window. The red <code>store</code> capsule comes from trimming the copy: I dropped and recreated a trigger.</p>
+<img src="qa-shots/prod-light-1.png" alt="populated, light" width="560">
+<img src="qa-shots/prod-dark-1.png" alt="populated, dark" width="560">
+
+<h2>What works now</h2>
+<ul>
+<li>Both removed commands are rejected and missing from help; <code>task retire</code> stays hidden and works.</li>
+<li><code>wt list</code> and <code>wt prune</code> behave the same as the released build and write nothing under <code>perf/</code>.</li>
+<li>The server rejects <code>repo.tokens</code> by name and still answers other reads.</li>
+<li>Telemetry shows ledger health, Session usage (every repository) and Retention in both themes, and a usage failure stays inside its card.</li>
+</ul>
+
+<h2>Not reached</h2>
+<ul>
+<li>Refresh button: the hook click landed (<code>clicked Telemetry (1148, 791)</code>), but served reads leave no line in <code>lf.log</code>, so the run has no record that a second read went out.</li>
+<li>In this run, the first production launch's window state changed with no record of who changed it. The Telemetry window vanished, then the app exited with no crash report or log line. Later launches stayed up. Cause unknown.</li>
+</ul>
+
+<h2>Still wrong, worst first</h2>
+<ol>
+<li><strong>Session usage cannot load on this laptop.</strong> The bug was already on <code>main</code>. The card needs a bounded read: a <code>limit</code> on <code>session.usage</code> (<code>recent_conversation_history</code> already takes one) or a summary read. Question 9.</li>
+<li>The header counts usage rows as "Sessions" (14,444 rows here). Question 7, unchanged.</li>
+<li>Asking an updated server for <code>repo.tokens</code> answers "update the selected installation", which points an old client the wrong way. Desktop and <code>lf</code> ship together, so few people will see it.</li>
+</ol>

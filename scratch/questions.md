@@ -11,3 +11,5 @@ Headless choices follow `scratch/concept-review.html`; the plan's **Decisions** 
 7. **Telemetry header count** (review 3, Q1) — prints usage rows (33,945) labelled "Sessions" (22,656 real). Same on main; deferred, not changed here. Recommended: count distinct Sessions (Q1a). Alternatives: relabel as inputs (Q1b); leave (Q1c). The docs sentence that claimed it counts Sessions was rewritten to describe only the card.
 
 8. **Empty remote branch lists** — kept the existing pruning behavior. A GitHub answer with all queried refs absent marks them gone. An empty Git fallback leaves them unknown.
+
+9. **Telemetry Session usage fails on heavy Machines (QA, same on main).** `session.usage` for 30 days is 55 MB (33,965 rows) on the laptop. That is over the 32 MB `MAX_BULK` cap, so the card reads "server message exceeds its carrier limit". QA split the usage failure from ledger health so the other cards still load. The real fix needs a bounded read, either a `limit` on `session.usage` (`recent_conversation_history` exists) or a summary read, and it ties to the header count in question 7. Not filed; a person decides whether to file it.

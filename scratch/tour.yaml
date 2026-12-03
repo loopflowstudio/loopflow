@@ -1,35 +1,33 @@
-at: 4bc1119ec0e71519b20ce08e248446f67f3a9367
+at: a4927bb9370a0a6d89576c7449cd33273c960e0f
 first:
+  - path: docs/dev/delivery.md
+    why: Worktree commands and the delivery choices
   - path: docs/ops.md
-    why: Delivery commands, receipts and GitHub CLI examples
+    why: Delivery receipts and GitHub CLI examples
   - path: docs/work.md
     why: Completing a Task after a manual merge
   - path: rust/loopflow/src/lf/mod.rs
-    why: Three root commands, shared options, waiting default
+    why: Worktree command ownership and the waiting default
+  - path: rust/loopflow/src/lf/navigation.rs
+    why: Short command resolution and captured Graph upgrade checks
+  - path: rust/loopflow-definitions/src/builtins/ops/skill/review-and-publish.md
+    why: Review and sync before publishing
   - path: rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql
-    why: Upgrades captured land steps and retires the identity cache
-  - path: rust/loopflow-execution/src/engine/pr.rs
-    why: How each command delivers the checkout
+    why: Captured delivery steps and identity cache retirement
   - path: rust/loopflow-execution/src/ops/land.rs
-    why: Merge intent and the recorded landing ID
+    why: Hosted publication and exact-head merge intent
   - path: rust/loopflow-execution/src/ops/pr_landing.rs
-    why: Watches the recorded landing and admits CI repairs
+    why: Watches the landing and admits CI repairs
   - path: rust/loopflow-execution/src/ops/task.rs
     why: Reads GitHub before completing published work
   - path: rust/loopflow/src/lf/commands/graph.rs
     why: An unwatched landing finishes its Graph step
   - path: rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md
     why: Repair re-arms the head inside the watcher
-  - path: rust/loopflow/src/lf/commands/write.rs
-    why: Surviving server writes
-  - path: swift/Loopflow/Services/RegistryQuery.swift
-    why: Surviving Desktop requests
   - path: rust/loopflow/tests/land_tests.rs
-    why: Local merge, both landing modes and interrupted delivery
+    why: Watched delivery, manual merge preparation, and scratch cleanup
   - path: rust/loopflow/tests/work/pr_tests.rs
     why: Publication retries and manual merge completion
-  - path: rust/loopflow/src/lf/navigation.rs
-    why: Captured Graph upgrade reaches the landing command
 hide:
   - path: scratch/concept-review.html
     why: Compiled copy of the concept review

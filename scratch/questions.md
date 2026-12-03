@@ -26,7 +26,12 @@ Reversible, taken without asking:
   Older branches with committed notes need `lf scratch clear` before
   `lf publish` to pass the legacy scratch check.
 
-Open, from the review at `1cdeda325d` (not decided here):
+Ship-review chose `wt` as the command owner, kept B–F, and moved the skill cleanup and local landing removal into this Task. See `ship-review-direction.md`.
 
-- Delivery skill names: `pr-publish`/`pr-submit`/`pr-land` keep the retired prefix. Recommended: decide names and whether `pr-land`/`pr-submit` survive in one Task after LOO-1229. Alternatives: rename now (another stored-Graph rewrite for `pr-publish`), or leave them.
-- `lf land --local`: keep if used; otherwise file its removal.
+- The publication skill is named `review-and-publish` because its extra work is reviewing the diff and syncing before calling `lf publish`. Saved Graphs retain the prompt and step IDs they captured.
+- `pr-land` and `pr-submit` leave the builtins. Both invoked the corresponding command after generic review guidance. Review requests are covered in `docs/ops.md`.
+- At the start of this pass, the Machine store had 599 captured skill steps named `pr-publish`. No captured steps named either removed skill or used `land --local`.
+
+Open outside this pass:
+
+- `lf sync <Task ID> --plan` fails: `git rev-list --count LOO-1229..HEAD: unknown revision`. The plan path treats a Task ID as a git revision; the non-plan path resolves it.

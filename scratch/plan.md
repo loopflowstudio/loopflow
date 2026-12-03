@@ -12,9 +12,15 @@ Recorded on the Task (2026-12-03), quoted:
 
 Delivery verbs regroup under `wt`: `commit`, `sync`, `publish`, `submit`, `land` become `WtCommand` subcommands (canonical `lf wt land`), beside `create`/`switch`/`prune`/`delete`. `lf land`, `lf commit`, `lf sync` keep resolving by owner elision, so docs and Graph `cmd:` steps keep the short form. Help, `cli_discovery` tests and canonical command references change. See `scratch/ship-review-direction.md`.
 
+Further ship-review answers (see `scratch/ship-review-direction.md`):
+
+- Q1 B–F stay as built.
+- **Stacked on LOO-1229** (`b68c5601ee`). With branch-added scratch excluded there, fix the delivery skills here: the `pr-publish`/`pr-submit`/`pr-land` skills drop the `pr-` prefix the commands dropped, or go where the command alone does the job. Delete `pr-land`/`pr-submit` if, without the scratch paragraph, they only restate `lf land`/`lf submit`; then `landing_name`'s skill-name branch goes too. Rename `pr-publish` (it reads the diff against the outcome, syncs, resolves conflicts) and rewrite stored Graphs naming it in this Task's migration, the same way `land --wait-and-fix` is rewritten. A skill can't share a command's name.
+- **Delete `lf land --local`**: the flag, its merge path, its tests and help line.
+
 ## Outcome
 
-lf claims delivery, not the pull request. The `pr` group goes; three top-level verbs remain, and everything about the PR as an object is `gh`.
+lf claims delivery, not the pull request. The `pr` group goes. `lf wt` owns worktree delivery and GitHub CLI handles the PR itself.
 
 ```bash
 lf publish            # push, write PR copy from the Task, target the stack parent (always a ready PR)
@@ -32,7 +38,7 @@ gh run view --log-failed                                          # failing chec
 - No draft creation: `lf pr open` and its `--draft` bit go; a draft is `lf publish` then `gh pr ready --undo`.
 - Help and docs describe the verbs by who merges and whether the head is synced, not by what happens to `scratch/` (LOO-1229 removes that distinction).
 - Server protocol: removals only. Drop `pr.request_review`, `pr.reviews`, `pr.checks`, `pr.abandon`, `pr.reconcile`, `pr.open`, `pr.arm`, `repo.people`, and (pass 4) `pr.publish`, `pr.submit`, `pr.land`: nothing sends them — Desktop's `ServedWrite.prPublish/prSubmit/prLand` exist only in `ServerProtocolTests`, the CLI calls `engine::pr` in-process. `REVISION` 11 → 12, `MIN_REVISION` stays 10. The `pr.land` Process label from `engine::pr::carry_land` / `launch::carry` is a Process name, not a wire kind, and stays.
-- Stored Task Graphs migrate: a Task keeps the `CapturedGraph` it took up (`task_graphs.graph`), so this Task's migration drops `--wait-and-fix` from captured `land` arguments and the corresponding saved positions (`land --wait-and-fix --title T` → `land --title T`). QA found that the exact-match first version left a captured `land --wait-and-fix --title …` failing three times and stopping for good. `graph_process_steps` history keeps the old name.
+- Stored Task Graphs migrate off `pr-publish` and `land --wait-and-fix`: a Task keeps the `CapturedGraph` it took up (`task_graphs.graph`), so this Task's migration drops `--wait-and-fix` from captured `land` arguments and the corresponding saved positions (`land --wait-and-fix --title T` → `land --title T`). QA found that the exact-match first version left a captured `land --wait-and-fix --title …` failing three times and stopping for good. The captured `pr-publish` skill and its saved position become `review-and-publish`. `graph_process_steps` history keeps the old names.
 
 ## Choices made for review (headless; recommended direction taken)
 
@@ -91,11 +97,22 @@ keeps the surviving operation arms identical. The 54 focused Rust tests, 28
 Swift tests, migration validation, schema page, and architecture checks passed.
 CI runs the full matrix.
 
+Pass 5 — `a4927bb93` moves delivery under `wt`, keeps the short forms, renames the publication skill, migrates captured Graphs, and removes local landing.
+
+The focused Rust runs covered command ownership, short invocations, captured
+delivery steps, pause and resume, manual merge preparation, watched landing
+through Graph completion, scratch cleanup, documented commands, and prompt
+snapshots. An isolated checkout exercised both commit spellings and produced
+the same sync plan for both spellings. Migration validation, schema and
+architecture checks passed. The one-time migration rewrote 1,000 of 10,000
+synthetic Graphs of about 40 KB each in 3.3 seconds in memory. CI runs the
+full matrix.
+
 ## Review targets
 
 Concept review at `1cdeda325d` (`scratch/concept-review.html`) found all eight met, including target 4 for Tasks already in flight: the migration's pattern matched 587 of 886 stored Graphs read-only, left the 2 skill-prose mentions alone, and moves the one Task standing at `land --wait-and-fix` to `land`. No open target remains; a later review checks that these still hold:
 
-1. `lf pr`, `lf pr publish`, `lf arm`, `lf land --wait-and-fix`, `lf publish --draft`, `lf repo people` exit 2; `lf --help` lists `publish`, `submit`, `land`.
+1. `lf pr`, `lf pr publish`, `lf arm`, `lf land --wait-and-fix`, `lf publish --draft`, `lf repo people` exit 2; `lf wt --help` lists `commit`, `sync`, `publish`, `submit`, and `land`.
 2. Bare `lf land` watches and repairs; `lf land --no-wait` says nothing is watching; ci-fix re-arms with `--no-wait`.
 3. A hand-merged PR completes on the first `lf task complete <ID>`.
 4. `cmd: land` is a landing step for new Tasks and for stored Graphs after the migration.
@@ -104,11 +121,6 @@ Concept review at `1cdeda325d` (`scratch/concept-review.html`) found all eight m
 7. No skill, doc or runbook outside release notes names a retired spelling.
 
 ## Deferred findings
-
-Separate outcomes (`ship-review` decides whether to file):
-
-- **Delivery skills after LOO-1229** (review finding 2, recommended: one Task after LOO-1229). Skills `pr-publish`/`pr-submit`/`pr-land` keep the `pr-` prefix the commands dropped; `landing_name` still counts a skill named `pr-land` as merging. After LOO-1229, `pr-land`/`pr-submit` lose their scratch paragraph, and `publish` vs `submit` differ only by sync and recorded merge intent. 592 stored Graphs name `pr-publish`, so a rename needs another stored-Graph rewrite. Passed over: renaming here (scratch text still true until LOO-1229; a second migration in a removal branch) and leaving the names.
-- **`lf land --local`** merges into the local default branch with no PR — the one other meaning of "land". No doc or builtin Graph uses it; two tests do. Keep if used, else file its removal; the review couldn't tell.
 
 Left alone:
 
@@ -119,6 +131,6 @@ Left alone:
 
 ## Done when
 
-- `lf --help` shows `publish`, `submit`, `land`; `lf pr` is unknown; `lf publish` makes a ready PR without a browser; `lf land` delivers (watch, repair, merge); `lf land --no-wait` arms and says nothing watches; `lf task complete <ID>` settles a hand-merged PR with no reconcile step.
+- `lf wt --help` shows the delivery commands, with short forms still resolving; `lf pr` is unknown; `lf publish` makes a ready PR without a browser; `lf land` delivers (watch, repair, merge); `lf land --no-wait` arms and says nothing watches; `lf task complete <ID>` settles a hand-merged PR with no reconcile step.
 - The 11 removed operations, stored Task Graphs migrated off `--wait-and-fix`, and every `lf pr …` spelling are gone across Rust, Swift, fixtures, Graphs, Skills and docs.
 - `check_migrations.py`, `schema_page.py --check`, `check_architecture.py`, focused Rust suites and `ServerProtocolTests` pass.

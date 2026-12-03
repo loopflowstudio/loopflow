@@ -1,5 +1,5 @@
 //! Saved Graph execution records.
-use crate::graph::CompiledGraph;
+use crate::graph::{CompiledGraph, GraphPosition};
 use loopflow_model::id::LfProcessId;
 
 /// One lf run, as the run and its spawner recorded it: a Graph run or one of
@@ -110,17 +110,14 @@ pub struct TaskCarrier {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphStep {
     pub run: Execution,
-    /// The step's node in the compiled Graph, counted in preorder.
-    pub key: u32,
-    /// Returns taken on each loop edge, per nesting level, outermost first.
-    pub iterations: Vec<Vec<u32>>,
+    pub position: GraphPosition,
 }
 
 impl GraphStep {
     /// The graph label of a recorded step.
     pub fn label(&self, graph: &CompiledGraph) -> String {
         graph
-            .node_at(self.key)
+            .node_at(self.position.key)
             .map(|node| node.label.clone())
             .unwrap_or_default()
     }
@@ -129,8 +126,8 @@ impl GraphStep {
         crate::execution::GraphStepProcess {
             lf_process_id: self.run.id.clone(),
             label: self.label(graph),
-            key: self.key,
-            iterations: self.iterations.clone(),
+            key: self.position.key,
+            iterations: self.position.iterations.clone(),
             started_at: self.run.started_at,
             completed_at: self.run.ended_at,
             outcome: self.run.result().outcome().map(str::to_owned),
@@ -155,13 +152,6 @@ pub enum GraphContinuation<'a> {
     TaskCarrier(&'a LfProcessId),
 }
 
-/// The compiled occurrence where a Graph parked and its loop traversal counts.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GraphBreakpointPosition {
-    pub key: u32,
-    pub iterations: Vec<Vec<u32>>,
-}
-
 /// One Graph run as it recorded itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphExecution {
@@ -175,7 +165,7 @@ pub struct GraphExecution {
     pub name: String,
     pub compiled: CompiledGraph,
     pub parked: bool,
-    pub breakpoint_position: Option<GraphBreakpointPosition>,
+    pub breakpoint_position: Option<GraphPosition>,
     pub continued_by: Option<LfProcessId>,
     /// Steps in launch order. A repeated or corrected step is another entry.
     pub steps: Vec<GraphStep>,
@@ -196,22 +186,20 @@ impl GraphExecution {
         entry: crate::execution::GraphProcessInventoryEntry,
     ) -> crate::execution::GraphProcessDetail {
         let finished = entry.summary.state == crate::session::GraphProcessSummaryState::Completed;
-        let latest = self.latest();
-        let (key, iterations): (u32, &[Vec<u32>]) = match &self.breakpoint_position {
-            Some(position) => (position.key, position.iterations.as_slice()),
-            None => (
-                latest.map_or(0, |step| step.key),
-                latest.map_or(&[], |step| step.iterations.as_slice()),
-            ),
-        };
-        let projection = crate::graph::project_position(&self.compiled, key, iterations, finished);
+        let position = self
+            .breakpoint_position
+            .as_ref()
+            .or_else(|| self.latest().map(|step| &step.position))
+            .cloned()
+            .unwrap_or_default();
+        let projection = crate::graph::project_position(&self.compiled, &position, finished);
         crate::execution::GraphProcessDetail {
             entry,
             compiled: self.compiled.clone(),
             current: projection.current,
             completed: projection.completed,
             returns: projection.returns,
-            iterations: iterations.to_vec(),
+            iterations: position.iterations,
             cwd: self.cwd.as_ref().map(std::path::PathBuf::from),
             steps: self
                 .steps

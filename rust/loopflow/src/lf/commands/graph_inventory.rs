@@ -8,7 +8,7 @@ use loopflow_execution::durable::{GraphProcessDetail, GraphProcessFilter, GraphP
 use loopflow_execution::session::GraphProcessSummaryState;
 use loopflow_execution::store::{open_store, storage_config_from_env};
 
-#[derive(Debug, Default, Args)]
+#[derive(Debug, Default, PartialEq, Eq, Args)]
 pub struct GraphProcessInventoryArgs {
     /// List Graph runs instead of reusable templates
     #[arg(long)]
@@ -26,8 +26,8 @@ pub struct GraphProcessInventoryArgs {
     #[arg(long)]
     pub search: Option<String>,
     /// Filter runs by state. Breakpoint lists those still waiting for continuation
-    #[arg(long, value_parser = ["current", "completed", "breakpoint", "stopped"])]
-    pub state: Option<String>,
+    #[arg(long, value_enum)]
+    pub state: Option<GraphProcessSummaryState>,
     /// Retained Task ID or issue identifier, including completed Tasks
     #[arg(long, conflicts_with = "taskless")]
     pub for_task: Option<String>,
@@ -40,15 +40,7 @@ pub struct GraphProcessInventoryArgs {
 
 impl GraphProcessInventoryArgs {
     pub fn is_empty(&self) -> bool {
-        !self.runs
-            && !self.all
-            && self.limit.is_none()
-            && self.after.is_none()
-            && self.search.is_none()
-            && self.state.is_none()
-            && self.for_task.is_none()
-            && self.for_wave.is_none()
-            && !self.taskless
+        self == &Self::default()
     }
 }
 
@@ -102,12 +94,7 @@ pub fn page(directory: &Path, args: &GraphProcessInventoryArgs) -> Result<GraphP
                         .context("Wave was not found")
                 })
                 .transpose()?,
-            state: args.state.as_deref().map(|state| match state {
-                "completed" => GraphProcessSummaryState::Completed,
-                "breakpoint" => GraphProcessSummaryState::Breakpoint,
-                "stopped" => GraphProcessSummaryState::Stopped,
-                _ => GraphProcessSummaryState::Current,
-            }),
+            state: args.state,
             repo,
             taskless: args.taskless,
             search: args.search.clone(),

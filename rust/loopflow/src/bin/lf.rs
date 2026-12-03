@@ -2762,7 +2762,7 @@ fn dispatch_here(
             },
     }) = &cli.command
     {
-        let continuation = loopflow::lf::commands::graph::GraphContinuation::read(
+        let continuation = loopflow::lf::commands::graph::StandaloneContinuation::read(
             run,
             *decision,
             reason.as_deref(),

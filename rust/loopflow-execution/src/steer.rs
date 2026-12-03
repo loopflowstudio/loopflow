@@ -42,8 +42,14 @@ pub fn claim(
     thread: &str,
     boundary: NativeBoundary<'_>,
 ) -> crate::store::StoreResult<Option<ClaimedSteers>> {
-    claim_with(store, adapter, thread, boundary, |steers, remaining| {
-        render(repo, &adapter.session, steers, remaining)
+    if !store.has_undelivered_steers(&adapter.session)? {
+        return Ok(None);
+    }
+    store.with_provider_context(adapter, thread, boundary, || {
+        let (steers, remaining) = store.claim_session_steers(adapter, thread)?;
+        render_claim(steers, remaining, |steers, remaining| {
+            render(repo, &adapter.session, steers, remaining)
+        })
     })
 }
 
@@ -56,22 +62,6 @@ pub fn claim_work_session_wake(
     store.with_provider_context(adapter, thread, NativeBoundary::Turn, || {
         let (steers, remaining) = store.claim_wake_steers(adapter, Some(thread), false)?;
         render_claim(steers, remaining, |steers, _| Ok(render_complete(steers)))
-    })
-}
-
-fn claim_with(
-    store: &loopflow_storage::sqlite::SqliteStore,
-    adapter: &SteerAdapter,
-    thread: &str,
-    boundary: NativeBoundary<'_>,
-    render: impl FnOnce(&[Steer], usize) -> anyhow::Result<String>,
-) -> crate::store::StoreResult<Option<ClaimedSteers>> {
-    if !store.has_undelivered_steers(&adapter.session)? {
-        return Ok(None);
-    }
-    store.with_provider_context(adapter, thread, boundary, || {
-        let (steers, remaining) = store.claim_session_steers(adapter, thread)?;
-        render_claim(steers, remaining, render)
     })
 }
 

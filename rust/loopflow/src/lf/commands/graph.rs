@@ -5,6 +5,7 @@ use clap::Parser;
 use loopflow_execution::config::environment::EnvVarGuard;
 use loopflow_execution::engine::task::TaskRun;
 use loopflow_execution::graph::compile_graph;
+use loopflow_execution::graph::compiled::{location, GraphPosition};
 use loopflow_execution::graph::output::GraphOutput;
 use loopflow_execution::graph::return_target;
 use loopflow_execution::graph::runner::ExecutionContext;
@@ -30,7 +31,7 @@ use loopflow_execution::store::SharedStore;
 use loopflow_execution::task_graph::CapturedGraph;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
-use loopflow_storage::graph_process::RunOwner;
+use loopflow_storage::graph_process::{GraphContinuation, RunOwner};
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
 use std::path::{Path, PathBuf};
@@ -65,7 +66,7 @@ pub fn run(
         cli,
         repo,
         binding,
-        GraphStart::Fresh,
+        None,
     )
 }
 
@@ -98,7 +99,7 @@ pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> 
         cli,
         repo,
         binding,
-        GraphStart::Task(&carrier.id),
+        Some(GraphContinuation::TaskCarrier(&carrier.id)),
     )
 }
 
@@ -107,17 +108,17 @@ struct GraphCheckpoint {
     graph: CapturedGraph,
     cursor: ExecutionCursor,
     message: Option<String>,
-    position: Option<loopflow_storage::graph_process::GraphBreakpointPosition>,
+    position: Option<GraphPosition>,
 }
 
 #[derive(Debug)]
-pub struct GraphContinuation {
+pub struct StandaloneContinuation {
     pub cwd: PathBuf,
     previous: LfProcessId,
     checkpoint: GraphCheckpoint,
 }
 
-impl GraphContinuation {
+impl StandaloneContinuation {
     /// Validate the requested move before claiming the parked run.
     pub fn read(
         run: &LfProcessId,
@@ -163,7 +164,7 @@ impl GraphContinuation {
             cli,
             &self.cwd,
             binding.as_ref(),
-            GraphStart::Continuation(&self.previous),
+            Some(GraphContinuation::Standalone(&self.previous)),
         )
     }
 }
@@ -642,12 +643,6 @@ pub(crate) fn task_run_args(cli: &Cli, issue: &str, tail: &[&str]) -> Vec<String
     args
 }
 
-enum GraphStart<'a> {
-    Fresh,
-    Task(&'a LfProcessId),
-    Continuation(&'a LfProcessId),
-}
-
 /// Drive the Graph in this process from `start`, bracketed by graph journal events.
 #[allow(clippy::too_many_arguments)]
 fn execute(
@@ -658,13 +653,11 @@ fn execute(
     cli: &Cli,
     repo: &Path,
     binding: Option<&WorkBinding>,
-    source: GraphStart<'_>,
+    continuation: Option<GraphContinuation<'_>>,
 ) -> Result<()> {
-    use loopflow_storage::graph_process::GraphContinuation;
-    let (task_run, continuation) = match source {
-        GraphStart::Fresh => (None, None),
-        GraphStart::Task(carrier) => (Some(carrier), Some(GraphContinuation::TaskCarrier(carrier))),
-        GraphStart::Continuation(previous) => (None, Some(GraphContinuation::Standalone(previous))),
+    let task_run = match continuation {
+        Some(GraphContinuation::TaskCarrier(carrier)) => Some(carrier),
+        _ => None,
     };
     report_outcome(block_on(async {
         let store = open_graph_store().await?;
@@ -957,14 +950,6 @@ enum StepKind {
 }
 
 impl RunningGraph<'_> {
-    /// The node the runner stands on and the returns taken to reach it.
-    fn location(&self) -> (u32, Vec<Vec<u32>>) {
-        let cursor = self.position.lock().expect("Graph position mutex poisoned");
-        loopflow_execution::graph::compiled::location(self.steps, &cursor)
-            .expect("the runner's position selects a captured node")
-    }
-
-    /// The captured step the runner is about to run.
     fn current(&self) -> Option<&ConcreteStep> {
         let position = self.position.lock().expect("Graph position mutex poisoned");
         let (body, leaf) = position.current_body(self.steps);
@@ -974,13 +959,16 @@ impl RunningGraph<'_> {
     /// Reserve the step about to spawn under the id minted for it, so the
     /// step finds its row however fast it ends.
     fn reserve_step(&self, step: &LfProcessId) -> Result<()> {
-        let (key, iterations) = self.location();
+        let position = {
+            let cursor = self.position.lock().expect("Graph position mutex poisoned");
+            location(self.steps, &cursor)?
+        };
         let start = loopflow_storage::graph_process::ExecutionStart::reserved(
             loopflow_storage::rows::now_unix(),
         );
         self.store
             .sqlite
-            .record_graph_step(&self.process, step, key, &iterations, &start)?;
+            .record_graph_step(&self.process, step, &position, &start)?;
         Ok(())
     }
 
@@ -1231,7 +1219,7 @@ impl RunningGraph<'_> {
             );
         }
         eprintln!("{text}");
-        let position = self.breakpoint_position(&cursor)?;
+        let position = location(self.steps, &cursor)?;
         let arrival = loopflow_execution::store::task_work::BreakpointArrival {
             id: carrier.clone(),
             cursor,
@@ -1239,14 +1227,6 @@ impl RunningGraph<'_> {
             position: Some(position),
         };
         Ok((serde_json::to_string(&arrival)?, text))
-    }
-
-    fn breakpoint_position(
-        &self,
-        cursor: &ExecutionCursor,
-    ) -> Result<loopflow_storage::graph_process::GraphBreakpointPosition> {
-        let (key, iterations) = loopflow_execution::graph::compiled::location(self.steps, cursor)?;
-        Ok(loopflow_storage::graph_process::GraphBreakpointPosition { key, iterations })
     }
 
     fn breakpoint_review(&self, name: &str, cursor: &ExecutionCursor) -> Result<String> {
@@ -1541,7 +1521,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             },
             cursor: cursor.clone(),
             message: self.message.map(str::to_owned),
-            position: Some(self.breakpoint_position(cursor)?),
+            position: Some(location(self.steps, cursor)?),
         };
         let review = self.breakpoint_review(&stop.name, cursor)?;
         self.store
@@ -2187,7 +2167,12 @@ mod tests {
         let cmd_proc = LfProcessId::new();
         store
             .sqlite
-            .record_graph_step(&graph_id, &cmd_proc, 0, &[], &ExecutionStart::reserved(10))
+            .record_graph_step(
+                &graph_id,
+                &cmd_proc,
+                &super::GraphPosition::default(),
+                &ExecutionStart::reserved(10),
+            )
             .unwrap();
         store
             .sqlite

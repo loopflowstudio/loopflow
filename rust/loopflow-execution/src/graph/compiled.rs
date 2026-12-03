@@ -21,8 +21,8 @@ use crate::graph::ConcreteStep;
 use crate::task_graph::WorkflowOutline;
 
 pub use loopflow_storage::graph::{
-    project_position, CompiledGraph, CompiledGraphPath, GraphNode, GraphNodeKind, GraphReturn,
-    PositionProjection,
+    project_position, CompiledGraph, CompiledGraphPath, GraphNode, GraphNodeKind, GraphPosition,
+    GraphReturn, PositionProjection,
 };
 
 /// Disclosure structure from the same resolution that supplies the execution graph.
@@ -273,10 +273,7 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
 
 /// Exact occurrence in this compiled graph: its preorder node key, counting
 /// every XOR alternative, and the returns taken at each nesting level.
-pub fn location(
-    steps: &[ConcreteStep],
-    cursor: &ExecutionCursor,
-) -> anyhow::Result<(u32, Vec<Vec<u32>>)> {
+pub fn location(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> anyhow::Result<GraphPosition> {
     fn locate(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> anyhow::Result<usize> {
         let step = steps
             .get(cursor.index)
@@ -298,10 +295,10 @@ pub fn location(
         }
         Ok(index)
     }
-    Ok((
-        u32::try_from(locate(steps, cursor)?)?,
-        graph_iterations(steps, cursor),
-    ))
+    Ok(GraphPosition {
+        key: u32::try_from(locate(steps, cursor)?)?,
+        iterations: graph_iterations(steps, cursor),
+    })
 }
 
 /// Ordered backward-edge traversal counts at each active nesting level, outermost
@@ -528,11 +525,10 @@ mod tests {
 
     /// The projection of the step `cursor` selects, as its Graph process records it.
     fn project(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> PositionProjection {
-        let (key, iterations) = super::location(steps, cursor).unwrap();
+        let position = super::location(steps, cursor).unwrap();
         project_position(
             &crate::graph::compiled::compile("", steps),
-            key,
-            &iterations,
+            &position,
             false,
         )
     }
@@ -889,7 +885,7 @@ mod tests {
         }
         let mut ids = Vec::new();
         for cursor in cursors(&steps) {
-            let id = super::location(&steps, &cursor).unwrap().0;
+            let id = super::location(&steps, &cursor).unwrap().key;
             ids.push(id);
             assert_eq!(project(&steps, &cursor).current, Some(id));
             assert_eq!(compiled.node_at(id).unwrap().key, id);
@@ -943,7 +939,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(5, 0), (6, 0), (8, 0), (9, 0)]
         );
-        let finished = project_position(&compiled, 9, &[vec![0]], true);
+        let finished = project_position(
+            &compiled,
+            &super::GraphPosition {
+                key: 9,
+                iterations: vec![vec![0]],
+            },
+            true,
+        );
         assert_eq!(finished.current, None);
         assert_eq!(finished.completed, [0, 1, 9]);
     }

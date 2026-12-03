@@ -63,6 +63,13 @@ impl CompiledGraph {
     }
 }
 
+/// The occurrence a step or breakpoint reached, including returns at each nesting level.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphPosition {
+    pub key: u32,
+    pub iterations: Vec<Vec<u32>>,
+}
+
 /// Where a recorded step stands inside its compiled Graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionProjection {
@@ -74,13 +81,11 @@ pub struct PositionProjection {
     pub returns: Vec<GraphReturn>,
 }
 
-/// Project the step at `key`, which recorded `iterations` (see
-/// `graph_iterations`), onto `graph`. Deciders outside the step's own path
+/// Project a recorded position onto its Graph. Deciders outside its path
 /// report no traversals.
 pub fn project_position(
     compiled: &CompiledGraph,
-    key: u32,
-    iterations: &[Vec<u32>],
+    position: &GraphPosition,
     finished: bool,
 ) -> PositionProjection {
     fn contains(node: &GraphNode, key: u32) -> bool {
@@ -137,7 +142,13 @@ pub fn project_position(
         completed: Vec::new(),
         returns: Vec::new(),
     };
-    walk(&compiled.steps, key, iterations, true, &mut projection);
+    walk(
+        &compiled.steps,
+        position.key,
+        &position.iterations,
+        true,
+        &mut projection,
+    );
     if finished {
         projection.current = None;
         projection.completed = compiled.steps.iter().map(|node| node.key).collect();

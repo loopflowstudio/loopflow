@@ -932,7 +932,15 @@ mod tests {
             .unwrap();
         let start = loopflow_storage::graph_process::ExecutionStart::reserved(21);
         store
-            .record_graph_step(run, &step, key, &[vec![]], &start)
+            .record_graph_step(
+                run,
+                &step,
+                &loopflow_storage::graph::GraphPosition {
+                    key,
+                    iterations: vec![vec![]],
+                },
+                &start,
+            )
             .unwrap();
         step
     }

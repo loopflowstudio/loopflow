@@ -37,8 +37,8 @@ gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
 The workflow picks the next `vX.Y.Z-rc.N` tag from existing tags (first
 `v0.17.0-rc.1`, then `v0.17.0-rc.2`, and so on), runs the release checks,
 builds all four native `lf` tarballs, signs and notarizes `Loopflow.dmg`,
-uploads `Loopflow-0.17.0-rc.1.dmg` to R2, publishes a GitHub prerelease with
-generated notes since the previous tag, writes `appcast-preview.xml`, and
+publishes a GitHub prerelease with generated notes since the previous tag,
+uploads `Loopflow-0.17.0-rc.1.dmg` to R2, writes `appcast-preview.xml`, and
 verifies public downloads and `install.sh`. `appcast-stable.xml`,
 `Loopflow-latest.dmg`, GitHub's `Latest` marker, and `loopflow.studio` stay
 where they are.
@@ -64,20 +64,23 @@ is no longer used.
 
 ### Failure and retry
 
-`release.yml` moves public pointers last:
+`release.yml` stages and verifies the release before making it public.
 
-1. Upload `Loopflow-<version>.dmg` to R2.
-2. Create the draft GitHub Release, upload all 7 assets (`--clobber`), verify
-   digests, and publish the Release (which creates the Git tag).
-3. Sign and upload `appcast-preview.xml` (and for finals, `appcast-stable.xml`
-   and `Loopflow-latest.dmg`), then read back public URLs, EdDSA signatures,
-   and run a containerized `install.sh` smoke test. The read-back and smoke
-   test are checks: they can turn the run red, but the release is already out.
+1. Create a draft GitHub Release, upload the seven assets, and verify their digests.
+2. Publish the GitHub Release and create its tag.
+3. Upload `Loopflow-<version>.dmg` to R2, then write the signed
+   `appcast-preview.xml` and, for promotions, `appcast-stable.xml` and
+   `Loopflow-latest.dmg`.
+4. Check the public downloads and appcast signatures, then run the containerized
+   `install.sh` smoke test. A check can fail after publication.
 
-Each stream always names a complete, verified release. A run that fails after
-the GitHub Release is public can leave the app's updater one version behind
-`lf install` until it is rerun. Every step is idempotent, so re-running failed
-jobs finishes a partial run:
+If a run fails before publication, a fresh dispatch can use the same version.
+A candidate can pick up a fix on `main`. Promotion still rebuilds the selected
+candidate's commit. The new run replaces a draft whose commit or assets differ.
+
+If publication succeeds and a later step fails, `lf install` can see the
+release while the app's updater is still behind. Re-run the failed jobs to
+finish publishing with the original artifacts.
 
 ```bash
 gh run rerun <run-id> --failed

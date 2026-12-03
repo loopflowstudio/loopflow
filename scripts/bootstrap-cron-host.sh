@@ -3,7 +3,7 @@
 # LaunchAgents on macOS, so they reach the login Keychain, and crontab lines
 # elsewhere. Each schedule runs a generated wrapper around a plain lf command.
 #
-# Run this from the placed Machine after promoting a release `lf`. The script
+# Run this from the placed Machine after installing a release `lf`. The script
 # reconstructs the unattended environment from host-local paths.
 #
 # Usage: scripts/bootstrap-cron-host.sh [wave]
@@ -23,7 +23,7 @@ cd "$repo_root"
 step() { printf '\n== %s ==\n' "$1"; }
 
 step "installed lf"
-# Promotion swaps the binary behind this entry gate; cron pins the gate.
+# An install replaces the binary behind this entry gate, which cron pins.
 lf_bin="$HOME/.lf-machine/install/gates/1/lf"
 if [ ! -x "$lf_bin" ]; then
   printf 'no installed lf at %s; run lf self install first\n' "$lf_bin" >&2

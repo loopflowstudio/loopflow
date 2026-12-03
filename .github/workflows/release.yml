@@ -175,17 +175,14 @@ jobs:
           path: ${{ runner.temp }}/release
       - name: Collect the installer from the release commit
         run: git show "$COMMIT:release/install.sh" > "$RUNNER_TEMP/release/install.sh"
-      - name: Stage the versioned DMG and verify the GitHub draft
+      - name: Stage and verify GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: >-
           uv run --locked python scripts/ci_release.py stage
           --tag "$TAG" --commit "$COMMIT" --previous-tag "$PREVIOUS_TAG"
           --artifacts "$RUNNER_TEMP/release"
-      - name: Publish the release and advance the appcasts
+      - name: Publish the release, then upload the DMG and advance the appcasts
         env:
           GH_TOKEN: ${{ github.token }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

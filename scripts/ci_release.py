@@ -162,12 +162,15 @@ def _checksums(directory: Path) -> dict[str, str]:
     return {**hashes, CHECKSUMS: _sha256(manifest)}
 
 
-def _check_asset_digests(release: dict, hashes: dict[str, str]) -> None:
-    uploaded = {
+def _asset_digests(release: dict) -> dict[str, str | None]:
+    return {
         asset["name"]: asset["digest"] if asset["state"] == "uploaded" else None
         for asset in release["assets"]
     }
-    if uploaded != {name: f"sha256:{digest}" for name, digest in hashes.items()}:
+
+
+def _check_asset_digests(release: dict, hashes: dict[str, str]) -> None:
+    if _asset_digests(release) != {name: f"sha256:{digest}" for name, digest in hashes.items()}:
         raise RuntimeError("GitHub release assets differ from the assembled release")
 
 
@@ -182,15 +185,16 @@ def _check_identity(plan: ReleasePlan, release: dict | None) -> None:
     commit = _tag_commit(plan.tag)
     if commit is not None and commit != plan.commit:
         raise RuntimeError(f"{plan.tag} points to {commit}, expected {plan.commit}")
-    if release is None:
+    if release is None or release["draft"]:
         return
     if release["prerelease"] != plan.prerelease:
         raise RuntimeError(f"{plan.tag} has an unexpected prerelease flag")
-    if release["draft"]:
-        if release["target_commitish"] != plan.commit:
-            raise RuntimeError(f"the draft for {plan.tag} targets a different commit")
-    elif commit is None:
+    if commit is None:
         raise RuntimeError(f"{plan.tag} is public but its Git tag is missing")
+
+
+def _draft_matches_plan(release: dict, plan: ReleasePlan) -> bool:
+    return release["target_commitish"] == plan.commit and release["prerelease"] == plan.prerelease
 
 
 def _r2_client():
@@ -217,8 +221,7 @@ def _upload_dmg(r2, dmg: Path, key: str, digest: str, cache_control: str) -> Non
     )
 
 
-def _upload_versioned_dmg(plan: ReleasePlan, dmg: Path, digest: str) -> None:
-    r2 = _r2_client()
+def _upload_versioned_dmg(r2, plan: ReleasePlan, dmg: Path, digest: str) -> None:
     try:
         current = r2.head_object(Bucket="downloads", Key=plan.dmg_name)
     except ClientError as error:
@@ -239,7 +242,19 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
         _check_asset_digests(release, hashes)
         return
 
-    _upload_versioned_dmg(plan, directory / "Loopflow.dmg", hashes["Loopflow.dmg"])
+    retained = _asset_digests(release) if release else {}
+    if release and (
+        not _draft_matches_plan(release, plan)
+        or any(
+            name not in hashes or digest != f"sha256:{hashes[name]}"
+            for name, digest in retained.items()
+        )
+    ):
+        print(f"Replacing stale draft for {plan.tag}", flush=True)
+        _run("gh", "api", "--method", "DELETE", f"{RELEASES}/{release['id']}")
+        release = None
+        retained = {}
+
     if release is None:
         notes_input = {"tag_name": plan.tag, "target_commitish": plan.commit}
         if plan.previous_tag:
@@ -258,12 +273,7 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
                 "make_latest": "false",
             },
         )
-    retained = {
-        asset["name"]: asset["digest"]
-        for asset in release["assets"]
-        if asset["state"] == "uploaded"
-    }
-    missing = [name for name, digest in hashes.items() if retained.get(name) != f"sha256:{digest}"]
+    missing = [name for name in hashes if name not in retained]
     if missing:
         _run(
             "gh", "release", "upload", plan.tag, "--clobber", *(str(directory / n) for n in missing)
@@ -310,6 +320,8 @@ def _streams(plan: ReleasePlan) -> list[str]:
 def publish_release(plan: ReleasePlan, directory: Path) -> None:
     release = next(item for item in _releases() if item["tag_name"] == plan.tag)
     _check_identity(plan, release)
+    if release["draft"] and not _draft_matches_plan(release, plan):
+        raise RuntimeError(f"the draft for {plan.tag} does not match the release plan")
     hashes = _checksums(directory)
     _check_asset_digests(release, hashes)
     dmg = directory / "Loopflow.dmg"
@@ -332,6 +344,7 @@ def publish_release(plan: ReleasePlan, directory: Path) -> None:
         datetime.fromisoformat(release["published_at"].replace("Z", "+00:00")), True
     )
     r2 = _r2_client()
+    _upload_versioned_dmg(r2, plan, dmg, hashes["Loopflow.dmg"])
     for stream in streams:
         r2.put_object(
             Bucket="downloads",

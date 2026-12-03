@@ -227,12 +227,12 @@ gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 `preview`. `promote=vX.Y.Z-rc.N` rebuilds that candidate's exact commit as
 `vX.Y.Z` for `stable`. The workflow runs `plan` → `test` → `build`
 (`package-build.yml` with `release_tag`) → `sign` (`macos-26`, `signing`
-environment) → `publish` (`release` environment, `contents: write`), moving
-public pointers (`appcast-preview.xml`, and on promotion `appcast-stable.xml`
-and `Loopflow-latest.dmg`) only after the versioned DMG and GitHub Release
-succeed. Concurrency is serialized on `release` without cancellation; every
-publishing step is idempotent so `gh run rerun <id> --failed` finishes a
-partial run. See [`release/README.md`](../release/README.md).
+environment) → `publish` (`release` environment, `contents: write`). It verifies
+all seven draft assets before publishing the GitHub Release. It then uploads
+the versioned DMG and advances `appcast-preview.xml` and, on promotion,
+`appcast-stable.xml` and `Loopflow-latest.dmg`. Release runs are serialized
+without cancellation. Use `gh run rerun <id> --failed` to finish publishing
+with the original artifacts. See [`release/README.md`](../release/README.md).
 
 `.github/workflows/website-deploy.yml` runs on `workflow_run` when a
 promotion completes successfully, or by manual `workflow_dispatch` on

@@ -60,6 +60,7 @@ class ReleaseServices:
         self.metadata = {}
         self.assets = {}
         self.notes = []
+        self.next_release_id = 1
         self.failure = None
         self.smoked = []
 
@@ -139,7 +140,8 @@ class ReleaseServices:
             self.notes.append(data)
             return json.dumps({"name": data["tag_name"], "body": "Generated notes"})
         if path == RELEASES:
-            release = {**data, "id": len(self.releases) + 1, "assets": [], "published_at": None}
+            release = {**data, "id": self.next_release_id, "assets": [], "published_at": None}
+            self.next_release_id += 1
             self.releases.append(release)
             self.interrupt("draft")
             return json.dumps(release)
@@ -150,8 +152,15 @@ class ReleaseServices:
             for release in self.releases
             if path in (f"{RELEASES}/{release['id']}", f"{RELEASES}/tags/{release['tag_name']}")
         )
+        if args[:3] == ("api", "--method", "DELETE"):
+            assert release["draft"]
+            self.releases.remove(release)
+            for asset in release["assets"]:
+                del self.assets[f"{release['tag_name']}/{asset['name']}"]
+            return ""
         if data:
             assert len(release["assets"]) == 7
+            self.interrupt("before public")
             release.update(data)
             release["published_at"] = f"2026-12-03T00:00:{release['id']:02}Z"
             self.git("tag", release["tag_name"], release["target_commitish"])
@@ -308,15 +317,21 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
     candidate = ci_release.plan_release("0.17.0", "")
     _publish(candidate, directory)
     final = ci_release.plan_release("", candidate.tag)
+    previous_preview = services.objects["appcast-preview.xml"]
     services.failure = failure
     with pytest.raises(RuntimeError, match="lost response"):
         _publish(final, directory)
 
     if failure in {final.dmg_name, "draft", "asset", "public"}:
+        assert services.objects["appcast-preview.xml"] == previous_preview
         assert services.objects["Loopflow-latest.dmg"] == b"prior stable dmg"
         assert services.objects["appcast-stable.xml"] == b"prior appcast"
-    if failure in {final.dmg_name, "draft", "asset"}:
+    if failure in {"draft", "asset", "public"}:
+        assert final.dmg_name not in services.objects
+    if failure in {"draft", "asset"}:
         assert services.latest == "v0.16.0"
+    else:
+        assert services.latest == final.tag
     _publish(final, directory)
 
     assert services.latest == final.tag
@@ -324,6 +339,69 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
     assert len(services.notes) == 2
     assert len(services.releases) == 2
     assert len([name for name in services.assets if name.startswith(f"{final.tag}/")]) == 7
+
+
+@pytest.mark.parametrize("promote", [False, True], ids=["candidate", "promotion"])
+def test_fresh_dispatch_replaces_a_failed_draft(publisher, promote):
+    services, directory = publisher
+    candidate = ci_release.plan_release("0.17.0", "")
+    if promote:
+        _publish(candidate, directory)
+    inputs = ("", candidate.tag) if promote else ("0.17.0", "")
+    failed = ci_release.plan_release(*inputs)
+    services.failure = "before public"
+    with pytest.raises(RuntimeError, match="lost response from before public"):
+        _publish(failed, directory)
+
+    draft = services.releases[-1]
+    assert draft["draft"]
+    assert failed.dmg_name not in services.objects
+    assert services.git("tag", "--list", failed.tag) == ""
+
+    services.git("commit", "--allow-empty", "-qm", "fix the failed release")
+    services.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    (directory / "Loopflow.dmg").write_bytes(b"newly signed DMG")
+    retry = ci_release.plan_release(*inputs)
+    assert retry.tag == failed.tag
+    assert retry.commit == (candidate.commit if promote else services.git("rev-parse", "HEAD"))
+    _publish(retry, directory)
+
+    release = services.releases[-1]
+    assert release["id"] != draft["id"]
+    assert not release["draft"]
+    assert len(services.releases) == (2 if promote else 1)
+    assert services.git("rev-parse", retry.tag) == retry.commit
+    assert services.assets[f"{retry.tag}/Loopflow.dmg"] == b"newly signed DMG"
+    assert services.objects[retry.dmg_name] == b"newly signed DMG"
+    assert retry.tag.encode() in services.objects["appcast-preview.xml"]
+
+
+def test_public_release_rejects_changed_artifacts_on_retry(publisher):
+    services, directory = publisher
+    plan = ci_release.plan_release("0.17.0", "")
+    services.failure = "public"
+    with pytest.raises(RuntimeError, match="lost response from public"):
+        _publish(plan, directory)
+
+    original_dmg = services.assets[f"{plan.tag}/Loopflow.dmg"]
+    (directory / "Loopflow.dmg").write_bytes(b"newly signed DMG")
+    with pytest.raises(RuntimeError, match="assets differ"):
+        _publish(plan, directory)
+
+    assert services.assets[f"{plan.tag}/Loopflow.dmg"] == original_dmg
+    assert plan.dmg_name not in services.objects
+    assert "appcast-preview.xml" not in services.objects
+
+
+def test_public_release_rejects_conflicting_versioned_dmg(publisher):
+    services, directory = publisher
+    plan = ci_release.plan_release("0.17.0", "")
+    _publish(plan, directory)
+    services.objects[plan.dmg_name] = b"different DMG"
+    services.metadata[plan.dmg_name] = {"sha256": hashlib.sha256(b"different DMG").hexdigest()}
+    with pytest.raises(RuntimeError, match="immutable DMG.*different bytes"):
+        _publish(plan, directory)
+    assert services.objects[plan.dmg_name] == b"different DMG"
 
 
 def test_old_retry_can_finish_stable_without_resetting_preview(publisher):

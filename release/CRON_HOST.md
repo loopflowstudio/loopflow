@@ -29,9 +29,9 @@ placed on another Machine.
 
 ## Host prerequisites
 
-- Promote an installed release `lf` (`lf install`). The bootstrap and scheduled
+- Install a release `lf` (`lf install`). The bootstrap and scheduled
   job run its entry gate, `~/.lf-machine/install/gates/1/lf`, whatever `lf`
-  comes first on your shell's PATH; promotion replaces the binary behind it.
+  comes first on your shell's PATH. An install replaces the binary behind it.
 - Keep the repository's authoritative checkout on the placed Machine.
 - Sign in with the native Claude or Codex client on the placed Machine.
 - Install `jq` (and any CLI tools used by `telemetry-daily`) on the host path.

@@ -21,7 +21,7 @@ Settled in kickoff and confirmed by the concept review:
 - **Triggers: `workflow_dispatch` on `main` only.** No `push: tags` (the tag is created by the run, not before it), so `signing`, `release` and `website` stay `main`-only; no tag ruleset exists on the repo and none is needed.
 - **Streams under shape A, derived from GitHub flags, no stored pointer.** Candidates: `Loopflow-<version>.dmg`, `appcast-preview.xml`, GitHub prerelease. Real versions: additionally `Loopflow-latest.dmg`, `appcast-stable.xml`, GitHub `Latest`. `lf install --preview` / `install.sh --channel preview` = newest non-draft release including prereleases; `--stable` / default = `releases/latest`. The 7-day soak and `regressed-in:` gate retire: candidates soak on `preview` until promoted; fixes ship forward as the next `-rc.N`.
 - **`CFBundleVersion` / `<sparkle:version>` is numeric**: `((major*1000 + minor)*1000 + patch)*1000 + stage`, `stage` = N for `-rc.N` (1..=998), 999 for a final (`0.17.0-rc.1` → `17000001`, `0.17.0` → `17000999`). Sparkle stops comparing at `-` and Apple requires numeric components. `CFBundleShortVersionString` carries the full version.
-- **Website: `website-deploy.yml` on `workflow_run` (`Release` completed, guarded on `conclusion == success`) + `workflow_dispatch`.** `GITHUB_TOKEN`-created releases don't fire `on: release`. On candidates it sees `/healthz` already at `releases/latest` and exits unchanged.
+- **Website: `website-deploy.yml` on successful promotions via `workflow_run` + `workflow_dispatch`.** `GITHUB_TOKEN`-created releases don't fire `on: release`. The promotion check keeps candidates from deploying an older GitHub Latest during cutover.
 - **Credentials**: GitHub Releases via `GITHUB_TOKEN`; crates.io already retired (#1951, `publish = false`); R2 and Fly have no native GitHub OIDC, so bucket-scoped R2 keys + `SPARKLE_ED_PRIVATE_KEY` live in `release`, an app-scoped `FLY_API_TOKEN` in `website`, Apple in the existing `signing`. All three `main`-only.
 
 Taken from the concept review in this headless run, **for ship-review** (each is the review's recommendation; alternative named):
@@ -146,7 +146,7 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 
 ## Done when
 
-- `release.yml` on `main` with `candidate=` or `promote=` runs test → build → sign → DMG upload → GitHub Release → appcasts → public install smoke, with no release PR and no host.
+- `release.yml` on `main` with `candidate=` or `promote=` runs test → build → sign → verified draft → public GitHub Release → R2 versioned DMG → appcasts → public install smoke, with no release PR and no host.
 - Promotion rebuilds the candidate's commit as the final version, advances `Loopflow-latest.dmg`, `appcast-stable.xml` and GitHub `Latest`, and `website-deploy.yml` deploys that tag with `/healthz` proof and rollback.
 - `--preview` / `--channel preview` install candidates; `--stable` / default install only real versions; Sparkle sees strictly increasing `CFBundleVersion` from 0.15.1/0.16.0 through `-rc.N` to final.
 - Every release credential sits in a `main`-only environment, every action is SHA-pinned, the acceptance check passes, `lf security-review` is clean, and the review targets above hold.

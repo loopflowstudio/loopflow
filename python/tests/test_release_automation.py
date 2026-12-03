@@ -98,9 +98,12 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
         for name, job in jobs.items()
         if name != "publish"
     )
-    commands = "\n".join(step.get("run", "") for step in jobs["publish"]["steps"])
+    steps = jobs["publish"]["steps"]
+    commands = "\n".join(step.get("run", "") for step in steps)
     assert commands.index("ci_release.py stage") < commands.index("ci_release.py publish")
     assert commands.index("ci_release.py publish") < commands.index("ci_release.py verify")
+    stage = next(step for step in steps if "ci_release.py stage" in step.get("run", ""))
+    assert stage["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 
 def test_release_checks_a_candidate_after_another_migration_merges(tmp_path):

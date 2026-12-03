@@ -18,14 +18,16 @@ The source checks and credential paths in the proposed workflows:
   Fly token is passed only to Fly subprocesses within the deploy step.
 - The protected jobs read named environment secrets. Only the publication job
   has release write permission. Checkout does not persist its tokens.
-- Draft publication checks the exact artifact set and GitHub's asset digests.
-  Reruns verify public asset identity before writing any pointers. Appcast
-  signing checks against the packaged commit's public key. Read-back verifies
-  the public bytes and the EdDSA signature, and only the smoke inputs enter
-  the installer container.
+- Draft staging verifies all seven GitHub asset digests and uses only the
+  GitHub token. A fresh dispatch can replace a stale draft. Publication
+  verifies the signature against the packaged commit's public key, makes the
+  GitHub Release public, then uploads the versioned R2 DMG followed by the
+  appcasts and, on promotion, `Loopflow-latest.dmg`. Retries verify GitHub
+  asset identity before writing to R2. Read-back checks the public bytes and
+  EdDSA signature. Only the smoke inputs enter the installer container.
 
 Workflow syntax, action pins, and the workflow secret tests passed locally.
-Publisher fixtures cover invalid inputs, draft and asset interruptions,
-retries after publication, digest and signature mismatches, and a late retry
-after preview moved. Apple notarization, the public installer smoke, and Fly
-are exercised by the first hosted candidate and promotion.
+Publisher fixtures cover invalid inputs, draft and asset interruptions, fresh
+dispatches after a draft fails, retries after publication, digest and signature
+mismatches, and a late retry after preview moved. The first hosted candidate
+and promotion exercise Apple notarization, the public installer smoke, and Fly.

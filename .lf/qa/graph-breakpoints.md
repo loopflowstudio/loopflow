@@ -11,8 +11,10 @@ file exists) to stop a run after a breakpoint and check the retry reruns that st
 
 Read the review a Task conversation gets with `lf session steers <session> --json`
 (`.items[].steer.text`); it names the `lf task run --at-arrival <id>` command.
-That command needs the Task's checkout as cwd, like the conversation it is written
-for. `lf graph list --runs [--state breakpoint]` and `lf graph show <run>` show
+That command finds its Task from the checkout cwd, like the conversation it is
+written for; from anywhere else name it: `lf task run <id> --at-arrival <arrival>`.
+`lf task status <id> --json` shows `.graph.control` (`continue`/`pause`/`done`
+and its label), which the Mac and iPhone workflow bars render as-is. `lf graph list --runs [--state breakpoint]` and `lf graph show <run>` show
 `Breakpoint` (waiting now), `Completed · continued by <id>` and `Stopped`.
 
 To drive a worker verdict, give the stand-in `claude` a `-p` branch that reads the

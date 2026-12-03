@@ -1,117 +1,61 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<title>LOO-1096 QA · Pass 12 and the runner cursor</title>
+<html><head><meta charset="utf-8"><title>LOO-1096 QA · workflow controls derived in Rust (Dec 3)</title>
 <style>
-body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}
-pre{background:#f5f5f2;padding .6rem .8rem;border-radius:6px;overflow-x:auto;font-size:12.5px;line-height:1.4}
-h2{margin-top:2rem;border-bottom:1px solid #ddd}
-.fix{border-left:4px solid #2a7;padding-left:.8rem}
-.bad{border-left:4px solid #c63;padding-left:.8rem}
+body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:1000px;margin:2em auto;padding:0 1em;color:#222}
+pre{background:#f5f2ec;padding:.8em;overflow:auto;font-size:13px}
+img{width:100%;border:1px solid #ddd;margin:.5em 0}
+td,th{border-bottom:1px solid #eee;padding:.3em .6em;text-align:left;vertical-align:top}
+table{border-collapse:collapse}
 </style></head><body>
-<h1>LOO-1096 QA · breakpoint means waiting now, and the runner cursor (Dec 2)</h1>
-<p>Branch <code>lf</code> at <code>0142c7e362</code> (Pass 12 plus the compress commit that hands the runner's cursor
-to each step) on a private Machine in <code>/tmp/lfq12</code>: own HOME and LF_HOME, git planning, bare origin,
-a stand-in <code>claude</code> that logs argv and, when asked, answers a structured loop decision with a real
-transcript file, and an <code>LF_BIN</code> wrapper that can fail <code>help doctor</code> with exit 3.</p>
+<h1>LOO-1096 QA · workflow controls derived in Rust (Dec 3)</h1>
+<p>Branch HEAD <code>54e5c79622</code> (compress: <code>TaskGraphPosition::control</code> decides action and label; Swift bars forward it).
+Branch <code>lf</code> on a private Machine (<code>/tmp/lfq1</code>, git planning, bare origin, stand-in <code>claude</code>), command-only Graph
+<code>help task → breakpoint review → help graph → breakpoint second → help session</code>. Isolated Dev bundle <code>com.loopflow.mac.qa1096.dev</code> in live snapshot mode.</p>
 
-<h2>1 · A Task parks, the conversation gets the review, a reply continues it</h2>
-<pre>$ lf task create 'Check breakpoint run states' --run --json
-$ lf task status 881fc0
-  Graph qa: At breakpoint review.
-  Graph: 17822484…  qa  Breakpoint
-  action: run  (At breakpoint review.)
-$ lf session steers dde77c37… --json   → pending, unread:
-  Breakpoint review
-  help task (acba0e59…) · succeeded (exit 0).
-  Continuing runs help graph.
-  … continue with `lf task run --at-arrival f6cb041b… --reason &lt;their-reply-and-selected-option&gt;`.
-$ (in the Task checkout) lf task run --at-arrival f6cb041b… --reason 'Option 1: keep going'
-$ lf graph list --runs
-17822484…  Completed  qa · continued by 8eacd770…
-8eacd770…  Completed  qa
-$ lf graph list --runs --state breakpoint     → (empty)
-pending steers: 0</pre>
-<p>From the main repository the same <code>--at-arrival</code> command says “No Task selected”. The review is written
-for the Task's conversation, whose cwd is the checkout, so it works where it is used.</p>
+<h2>1 · Park, pause, continue at the arrival</h2>
+<pre>$ lf task status 58ff34 --json   .graph
+control  {action: continue, label: review}
+position {kind: breakpoint, step: review, arrival: dbd00986…}
+sentence At breakpoint review.
 
-<h2>2 · A terminal breakpoint settles at end and reads Completed</h2>
-<pre>Graph last: - cmd: help task / - breakpoint: review
-$ lf task run 4b762f        → Task 4b762f reached the end of its graph
-2afa3b48…  Completed  last</pre>
-<p class="fix">The previous QA run's third rough item (a settled terminal review listed as <code>Breakpoint</code>, the same as
-one still waiting) is gone.</p>
+$ lf task pause 58ff34          → 58ff34 paused
+control  {action: continue, label: review}
+sentence Paused at review. `lf task run` continues it.
+action: no_action  (Task is paused. `lf task run 58ff34` continues it.)
 
-<h2>3 · Standalone chain</h2>
-<pre>$ lf graph twice      → Breakpoint first … Continue with `lf graph continue fbee1349…`.
-$ cd /tmp &amp;&amp; lf graph continue fbee1349… --reason 'keep going'   → Breakpoint second … eb13b400…
-$ lf graph show eb13b400…   → Breakpoint · help graph succeeded · Continue with `lf graph continue eb13b400…`.
-$ lf graph continue eb13b400…
-$ lf graph list --runs
-b1bf2ad1…  Completed  twice
-eb13b400…  Completed  twice · continued by b1bf2ad1…
-fbee1349…  Completed  twice · continued by eb13b400…
-$ lf graph continue eb13b400…   → Error: Graph run eb13b400… has already been continued by b1bf2ad1…</pre>
+$ lf task run --at-arrival dbd00986… --reason 'looks good, option 1'   (from the checkout)
+58ff34 · qa from help graph running as Graph run f0615fd0…
+control  {action: done, label: Done}   At its end.
+5482da68…  Completed  qa · continued by f0615fd0…</pre>
+<p>The review steer named the exact <code>lf task run --at-arrival …</code> command. Continuing from a pause lifted it.</p>
 
-<h2>4 · A step fails after the breakpoint; the retry reruns it</h2>
-<pre>Graph failing: help task / breakpoint review / help doctor / help graph      (wrapper fails help doctor)
-$ lf task run ca98ac
-  Graph failing: Stopped at help doctor. `lf task run` starts it again.
-  5fd852ce…  Stopped   (help doctor failed)
-$ rm fail; lf task run ca98ac
-  4b2178de…  Completed:  help doctor succeeded · help graph succeeded</pre>
-<p>The compress commit writes the cursor back only after a step settles. The checkpoint stayed on <code>help doctor</code>
-and the retry ran it again instead of skipping it.</p>
+<h2>2 · Plain run while paused; stale arrival; wrong place; wrong decision</h2>
+<pre>$ lf task pause f124a2; lf task run f124a2      → reaches `second`, new arrival 2bb66e55…
+$ lf task run --at-arrival cadc2100… (old review)
+Error: Task f124a2 is now at second in qa; that review has ended
+$ lf task run --at-arrival 2bb66e55…   (from main checkout or /tmp)
+Error: No Task selected; name a Task or run from its checkout
+$ lf task run f124a2 --at-arrival 2bb66e55… --decision iterate
+Error: this breakpoint has no loop decision            (position unchanged)
+$ lf task run --at-arrival not-an-id
+error: invalid value 'not-an-id' for '--at-arrival'</pre>
+<p>The consumed <code>review</code> steer was gone from the Session; only <code>second</code>'s remained. Naming the Task finished the run; history chained three runs by <code>continued by</code>.</p>
 
-<h2>5 · Held at the review</h2>
-<pre>$ lf task pause 9dae49
-  Graph qa: Held at review. `lf task run` continues it.
-  latest Graph: Held at review. `lf task run` continues it.
-  action: no_action  (Task is held. `lf task run 9dae49` continues it.)
-$ lf task run 9dae49   → 13599abd…  Completed · continued by edd61be5…; pending steers 0</pre>
-<p>The action and the sentence now give the same reason. The action label is still <code>no_action</code>.</p>
-
-<h2>6 · A reply and a decision reach the worker</h2>
-<pre>Graph agent: help task / breakpoint review / research   (research loops through after-research)
-$ lf task run --at-arrival 0bd9e959… --reason 'Option 2: map only the storage crate'
-  worker prompt: "Decision pass 1 … Previous step feedback or iteration direction:\nOption 2: map only the storage crate"
-stand-in answers {"decision":"blocked","reason":"The storage crate is missing from this checkout"}
-  Graph agent: At breakpoint after-research. Blocked: The storage crate is missing from this checkout
-  action: no_action (…)
-$ lf task run --at-arrival 9b34c5d4… --decision iterate --reason 'Use the git checkout of storage instead'
-  one new research worker; prompt: "Decision pass 2 … Use the git checkout of storage instead"
-stand-in answers advance → review "Mapped the storage crate… / Continuing finishes the Graph."
-$ lf task run b837a5   → reached the end; every run Completed and linked</pre>
-<div class="fix"><p><b>Fixed.</b> The blocked review stated the reason twice, once as the result and again as the
-<code>Blocked:</code> line (a blocked verdict's summary is its reason):</p>
-<pre>Breakpoint after-research
-The storage crate is missing from this checkout
-Blocked: The storage crate is missing from this checkout</pre>
-<p>It now prints the reason once and still resolves the artifacts it names:</p>
-<pre>Breakpoint after-research
-Blocked: The storage crate is missing; see scratch/notes.md
-Missing artifacts: scratch/notes.md
-No artifacts exist under scratch/ yet.</pre>
-<p><code>breakpoint_review_reads_commands_resolves_artifacts_and_handles_missing_sources</code> now checks a blocked verdict
-for the exact text. I rebuilt, restarted the private server and walked a fresh Task through this scenario. Then
-<code>--decision advance</code> finished it.</p></div>
+<h2>3 · Desktop workflow bar, three states</h2>
+<table>
+<tr><th>Task</th><th><code>.graph.control</code></th><th>Bar</th></tr>
+<tr><td>Parked at review</td><td>continue · review</td><td>accent ▶, person marker at review highlighted; sidebar <em>Waiting</em>, “At breakpoint review.”</td></tr>
+<tr><td>Paused at review</td><td>continue · review</td><td>muted ▶, marker still at review; sidebar <em>Idle</em></td></tr>
+<tr><td>Running a held step</td><td>pause · help graph</td><td>⏸, <code>help graph</code> highlighted; sidebar <em>Moving</em></td></tr>
+</table>
+<img src="qa/parked.png" alt="parked at review">
+<img src="qa/paused.png" alt="paused at review">
+<img src="qa/running.png" alt="running help graph">
+<p>Releasing the held step moved that Task to <code>continue · second</code>, “At breakpoint second.”</p>
 
 <h2>Result</h2>
-<p><b>Works:</b> <code>Breakpoint</code> means waiting now, in Task status, <code>graph list --runs</code>, the
-<code>--state breakpoint</code> filter and <code>graph show</code>. Continued runs read <code>Completed · continued by</code> and
-terminal reviews settle as <code>Completed</code>. A standalone chain refuses a second continue. A failed step after a review
-reruns on retry. Held reviews continue and consume their arrival. A reply and <code>--decision iterate|advance</code> reach the next
-worker, and a blocked verdict parks at the worker's review with its reason.</p>
-<p><b>Not reached:</b> a real Claude or Codex turn presenting the review (the stand-in only records it), Desktop and iOS history display.
-Pass 12's headless Swift suites cover those.</p>
-<p><b>Still rough, worst first:</b></p>
-<ul class="bad">
-<li>A Graph stopped by a failed step prints “<code>lf task run</code> starts it again” beside
-<code>action: no_action (… Inspect its history and effects, then launch fresh work)</code>. Both strings come from main.</li>
-<li>At a waiting review, <code>lf graph show &lt;run&gt;</code> lists only the producing step. The breakpoint itself and
-“continued” appear only in <code>graph list --runs</code> and Desktop.</li>
-<li>Held and blocked reviews report <code>action: no_action</code> while their sentence names the command that continues them.
-This is deliberate for blocked (<code>task_actions.rs</code> test).</li>
-<li>The worktree is a shallow clone, so <code>cargo build</code> panics ordering migrations. This run built with the order taken from an
-earlier build's <code>migrations.rs</code> (see <code>.lf/qa/server.md</code>).</li>
-</ul>
+<p><b>Works:</b> the Rust-derived control agrees with the CLI sentence and the Mac bar in parked, paused, running and done states; continuation at an arrival, from a pause and by plain run; stale and malformed input refused without moving the Task.</p>
+<p><b>Not reached:</b> clicking ▶ / ⏸ and the shared Start from menu in the Mac bar (snapshot mode serves no control socket and the run was headless); iPhone overflow menu (covered by Pass 13's Simulator tests, not re-run on this commit); worker verdicts and <code>--decision</code> on a loop breakpoint (needs a stand-in worker; covered on Dec 2).</p>
+<p><b>Still odd, minor:</b> while paused, <code>lf task status</code> prints <code>action: no_action</code> beside a <code>continue</code> control. The first is lf's own next move (it won't resume a paused Task), the second is the person's button — both correct, but the plain-text status shows only the former. No fix made.</p>
+<p>Notes updated: <code>.lf/qa/desktop.md</code> (task links and one capture per launch), <code>.lf/qa/graph-breakpoints.md</code> (naming the Task for <code>--at-arrival</code>, reading <code>.graph.control</code>).</p>
 </body></html>

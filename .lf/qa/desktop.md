@@ -188,7 +188,10 @@ concrete step. Run the wrapper and `lf` through a script that does
   LOOPFLOW_UI_TEST_WIDTH=… "<bundle>" --args --repo <repo>`. Width 760 is
   where the workflow bar keeps only its sentence.
 - Select the Task with `open -g -b <bundle id> 'loopflow://<repo name>/task/<id>'`
-  (from `lf open --task <id> --link`). `lf desktop view 'task:<id>'` opens a
+  (`<repo name>` is the checkout's directory name; `lf open --task <id> --link`
+  prints the title and a command around the URL, not a bare link). One
+  `open -n` launch per Task gives one `LOOPFLOW_UI_TEST_SNAPSHOT_PATH` capture;
+  quit with `osascript` between them. `lf desktop view 'task:<id>'` opens a
   Dashboard named for the expression instead.
 - Test modes serve no Desktop control socket (`LoopflowApp.init` starts
   `DesktopServer` only when `AppTestMode.current()` is nil). To switch the

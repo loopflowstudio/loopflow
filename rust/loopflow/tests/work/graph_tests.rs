@@ -821,6 +821,12 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     );
     assert!(!first.contains("op: graph show repo-proof"), "{first}");
     let first_id = continuation_id(&first);
+    let show = |id: &str| {
+        let output = run_lf(elsewhere.path(), home.path(), &["graph", "show", id], None);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert_eq!(continuation_id(&show(first_id)), first_id);
 
     // A bad request leaves the review available, and edits to the authored
     // Graph cannot move a run's saved cursor.
@@ -851,6 +857,11 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert!(!second.contains("op: graph show code"), "{second}");
     let second_id = continuation_id(&second);
     assert_ne!(first_id, second_id);
+    assert!(
+        show(first_id).contains(&format!("continued by {second_id}.")),
+        "{}",
+        show(first_id)
+    );
 
     let end = run_lf(
         elsewhere.path(),

@@ -140,6 +140,9 @@ pub fn print(detail: &GraphProcessDetail, json: bool) -> Result<()> {
             step.outcome.as_deref().unwrap_or("no recorded exit"),
         );
     }
+    if let Some(line) = crate::lf::commands::graph::parked_line(&summary.id)? {
+        println!("{line}");
+    }
     Ok(())
 }
 

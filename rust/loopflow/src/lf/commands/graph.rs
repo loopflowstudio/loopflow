@@ -166,6 +166,18 @@ impl GraphContinuation {
     }
 }
 
+/// The line `lf graph show` adds for a run that stopped at a breakpoint.
+pub fn parked_line(run: &str) -> Result<Option<String>> {
+    let Ok(run) = run.parse::<LfProcessId>() else {
+        return Ok(None);
+    };
+    let parked = block_on(open_graph_store())?.sqlite.parked_graph(&run)?;
+    Ok(parked.map(|parked| match parked.continued_by {
+        Some(next) => format!("Stopped at a breakpoint; continued by {next}."),
+        None => format!("Stopped at a breakpoint.\nContinue with `lf graph continue {run}`."),
+    }))
+}
+
 /// What `lf graph customize` wrote.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct Customized {

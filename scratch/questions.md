@@ -16,3 +16,4 @@
 - Pass 9 removes `lf task unpause`. Run, Auto and ▶ continue the saved position after cleanup. At a held breakpoint, Continue uses its arrival and consumes the review without queuing another wake.
 - Pass 10 uses the palette's accent fill on Continue and its accent ink on the review chip. Idle uses the muted surface and quieter text colors for the track. Auto outlines only upcoming person icons so past reviews keep their original markers.
 - Compression keeps the authored occurrence intact until its settings have a source address. Expanding released `interactive:` during parsing would shift the address of the following step.
+- QA, LOO-1096, Dec 2: `lf graph show <run>` now says a parked standalone run can be continued (text only). `lf graph list --runs` still shows it as `Completed`; a distinct state would change the wire summary, so it is left as is.

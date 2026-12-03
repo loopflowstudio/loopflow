@@ -79,7 +79,7 @@ them in its start hook. They are not in the step's stdin or `.lf/prompts`.
 With auto off at a landing step, `lf task status` reads `latest Graph: Waiting
 at land: auto is off (Demo). \`lf task auto on <id>\` lands it.` and `action: no_action`;
 `execution.state` is `waiting`. The run's own log (`$LF_HOME/logs/graph-<run>.log`) ends in that sentence
-alone; a parked breakpoint logs its review summary and `--at-arrival` continuation command. What a Task conversation is handed: `lf --task <id> --context
+alone; a parked breakpoint logs its review summary and `--at-arrival` continuation command. The review the primary receives is a steer: `lf session steers <primary> --json` shows it pending, with the `lf task run --at-arrival <id> --reason …` line, while the primary is a `sleep` stand-in; after a continue it is gone (`pending: 0`) and the `--reason` is a Task comment with a `loopflow-breakpoint:<arrival>` marker. A standalone `lf graph <name>` parks with `Continue with \`lf graph continue <run>\``; `lf graph show <run>` repeats that line, or names the run that continued it. What a Task conversation is handed: `lf --task <id> --context
 <skill>` prints its input (the Task brief, no Graph position), and each held
 conversation's `--append-system-prompt-file` is in `ps` under its `lf holder run`.
 An unknown ID answers `no Task exists for …`

@@ -722,19 +722,36 @@ mod landing_tests {
             "../../../loopflow-storage/tests/fixtures/migrations/waiting_land_released.sql"
         ))
         .unwrap();
-        upgrade_from_migration(&conn, released);
-
-        let (graph, step): (String, String) = conn
+        let prose: String = conn
             .query_row(
-                "SELECT g.graph, g.step FROM task_graphs g JOIN tasks t ON t.id=g.task_id
-                 WHERE t.issue_identifier='LAND-1'",
+                "SELECT graph FROM task_graphs WHERE task_id='task_landing_prose'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .unwrap();
+        upgrade_from_migration(&conn, released);
+
+        let saved = |task: &str| -> (String, String) {
+            conn.query_row(
+                "SELECT graph, step FROM task_graphs WHERE task_id=?1",
+                [task],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let (graph, step) = saved("task_landing");
         assert_eq!(step, "land");
         let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
         assert!(graph.landing_step(&step, command_merges).is_some());
+
+        let (graph, step) = saved("task_landing_args");
+        assert_eq!(step, "land --title Ship --body Body");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        for step in [step.as_str(), "land -a claude"] {
+            assert!(graph.landing_step(step, command_merges).is_some(), "{step}");
+        }
+
+        assert_eq!(saved("task_landing_prose").0, prose);
     }
 
     #[test]

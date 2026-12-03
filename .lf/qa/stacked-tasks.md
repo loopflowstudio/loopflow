@@ -43,6 +43,18 @@ read earlier keeps lf blind for five minutes; check `task_prs.github_observation
 To land a parent the way GitHub does, merge or squash it into `main`, push,
 delete its branch, mark the PR merged in the state file.
 
+Bare `lf land` watches until merged: run it in the background, then squash
+the branch into `main` on a clone of `origin.git`, push, delete the branch and
+mark the PR `MERGED` with `merge_commit` and `merged_head`; it prints "Pull
+request merged" within one 15 s check. A PR's `checks` list in the state file
+(`[{"name":"rust-test","conclusion":"FAILURE"}]`) makes the watcher launch a
+`ci-fix` batch. Keep `/opt/homebrew/bin` off the wrapper's `PATH` (link `git`
+alone if needed): with no `claude` the batch falls back to an installed
+`opencode`, whose free tier answers "usage limit" and retries every 5 min.
+A Task conversation started by recovery uses the same fallback. Interrupt with
+SIGINT from a process in its own session (`start_new_session=True`): exit
+130, "merge intent retained", `auto` stays set.
+
 Never pipe `lf sync` into `head`: SIGPIPE kills it after it records a stack
 and before it merges.
 

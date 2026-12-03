@@ -1,9 +1,13 @@
-at: 23928e7594b0b8406fb7c87cd5d7ee5a38508b9f
+at: 3da33a817ba5a699c8fa90cee31e2afe844593fd
 first:
   - path: docs/orchestration.md
     why: Follow workers through Task and standalone reviews.
   - path: docs/work.md
-    why: See when a held Task receives its review.
+    why: Pause and continue from a saved position.
+  - path: rust/loopflow-storage/src/execution.rs
+    why: Place held Idle Tasks in Working.
+  - path: rust/loopflow-execution/src/ops/task/pause.rs
+    why: Check worker cleanup before admitting an explicit run.
   - path: rust/loopflow-definitions/src/builtins/task/graph/feature.yaml
     why: Find the waits in a complete Graph.
   - path: rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql
@@ -27,11 +31,11 @@ first:
   - path: rust/loopflow-definitions/src/builtins/task/skill/task_session.md
     why: Present work and continue the reviewed Task visit.
   - path: rust/loopflow-storage/src/sqlite/task_work.rs
-    why: Park and queue the Task review together.
+    why: Save reviews and lift holds with the run claim.
   - path: rust/loopflow-storage/src/sqlite/steers.rs
     why: Route the current visit to its primary conversation.
   - path: rust/loopflow-storage/src/sqlite/task_pause.rs
-    why: Wake an unread review after unpause.
+    why: Record the hold and its worker cleanup.
   - path: rust/loopflow-execution/src/harness/task_updates.rs
     why: Keep progress updates quiet during a held review.
   - path: rust/loopflow-execution/src/ops/task.rs
@@ -43,11 +47,15 @@ first:
   - path: rust/loopflow-execution/src/ops/task_actions.rs
     why: Decide when a review owns the next action.
   - path: rust/loopflow/src/lf/commands/waves.rs
-    why: Carry the review and its arrival to Roadmap.
+    why: Carry arrivals and hold state to Roadmap.
+  - path: swift/Loopflow/Design/TaskActions.swift
+    why: Offer the same Run and Continue actions while held.
   - path: swift/Loopflow/Design/TaskWorkflowControls.swift
     why: Render stages, breakpoint markers, and the worker's blocker.
   - path: rust/loopflow/tests/work/graph_tests.rs
     why: Exercise continuation through the real CLI.
+  - path: rust/loopflow/tests/work/task_graph_launch_tests.rs
+    why: Run through worker teardown and held reviews.
 hide:
   - path: tests/fixtures/dto/server_schema.json
     why: Generated from the server schema.

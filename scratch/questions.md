@@ -10,12 +10,14 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 6. **Failed run: `lf install` first, app catches up on rerun** (review Q2, recommended). Alternative: feeds first, which offers the app a version whose Release doesn't exist yet.
 7. **Release keeps "candidate"/"promote"; install docs say "downloaded build"/"switch"** (review Q3, recommended). Code rename deferred to its own Task.
 
-8. **Website deploy is gated on a successful promotion.** On 2026-12-03 production reported `v0.16.0` and GitHub Latest reported `v0.15.1`. Triggering the deploy job after a candidate would have sent production backward at the first cut. Manual deploy still selects GitHub Latest.
+8. **Website deploy is gated on a successful promotion** (pass 6: the promotion run calls it with the tag). On 2026-12-03 production reported `v0.16.0` and GitHub Latest reported `v0.15.1`. Triggering the deploy job after a candidate would have sent production backward at the first cut. Manual deploy still selects GitHub Latest.
 9. **One publishing job.** Staging, exposing the GitHub Release, updating R2 pointers, and post-publication verification run in order on one Ubuntu runner. R2 and Sparkle credentials go only to the steps that use them. Failed-job reruns reuse the completed build and sign artifacts.
-10. **Signing stays independent of dev packages.** The release workflow uses the existing Developer ID and notarization steps with release-tag inputs. The dev workflow remains as-is.
+10. **Superseded in pass 6:** the Mac app build moves into `package-build.yml`, used by dev and release (fourth review Q2a, headless). Alternative: two copies, dev workflow untouched.
 
 12. **A failed pre-public attempt keeps its number** (plan decision E, 2026-12-03 review Q3). A new dispatch after a failure publishes as the same `-rc.N`; a stale draft is replaced and the versioned DMG is written only after the flip. Alternative: count drafts and R2 objects so every attempt takes the next number.
 13. **Stable stays at `v0.15.1` until `v0.17.0` is promoted** (plan decision F, review Q2). Alternative: mark `v0.16.0` Latest and hand-write `appcast-stable.xml` before merge. Either way, no hand-started website deploy before the first promotion.
 
 14. **`candidate=X.Y.Z` cuts the newest dev build.** Jack Heart chose "newest dev build" on 2026-12-03. The release uses the commit from the newest successful `Packages (main)` run. The release `test` job and `run_acceptance` input go; the workflow is plan → build → sign → publish. A recent merge becomes eligible when its dev build succeeds.
 15. **R2 DMG copies** (third review Q2, same as 5): still open for ship-review.
+16. **`ref=` cuts a named commit even without a successful dev build** (fourth review Q4a, headless). Alternative: refuse until its dev build succeeds.
+17. **A promotion run ends by deploying the site; a failed deploy turns it red** (fourth review Q1a, headless). Alternative: a separate run triggered by title, as built in pass 5.

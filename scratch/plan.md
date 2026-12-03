@@ -6,13 +6,11 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-All four pass-4 targets held in the 2026-12-03 review of `26892725ab` (only the public tag holds a version; no hand-started deploy goes backward; "promote" means only the release; no host-publisher leftovers). Targets 1–6 of the earlier pass held at `d6d137205b`.
+Pass 5's three targets held in the 2026-12-03 review of `a6256411a0`. Pass 6 takes a recorded steer and the review's two fix-here findings.
 
-Pass 5 implements the decision to cut the newest dev build (`scratch/questions.md` 14).
-
-1. **A candidate is the newest dev build.** `scripts/ci_release.py` selects the newest successful `Packages (main)` run on `main`, matching the `lf install --dev` query in `published.rs`. `plan` has `actions: read` and logs the chosen SHA. The dispatch fixture advances `main` past the dev build and checks the selected SHA and notes base. Promotion follows the published candidate tag.
-2. **The dev build carries the test results.** Release runs `plan → build → sign → publish`. The release-only `test` job, its `origin/main` rewrite, and `package-build.yml`'s `run_acceptance` input are removed. Main CI still checks migrations and inventory; dev packaging still tests revoked-token recovery.
-3. The release README, `.github/CI.md` and the workflow input describe the newest dev build. The release README owns the cadence and flow.
+1. **`ref=` names a candidate's commit.** Steer, quoted from the review: "Add an optional ref input to release.yml for candidate=: when set, cut that commit (validated as an origin/main ancestor), as etude and manabot build the commit they are pointed at; when empty, default to the newest successful Packages (main) run (Q14a). promote= is unchanged. Test both paths in python/tests/test_ci_release.py and note it in release/README.md." A named commit with no successful dev build is cut anyway (review Q4a, taken headless; alternative: refuse until its dev build succeeds). `promote=` with `ref=` fails in the planner beside the other input errors. The README shows `--ref main -f candidate=… -f ref=<sha>` in one line.
+2. **A promotion run ends with the site deployed.** `release.yml` gains a `website` job (`needs: [plan, publish]`, `if: inputs.promote != ''`) calling `website-deploy.yml` via `workflow_call` with the promoted tag; the deploy resolves GitHub Latest only when no tag is given (manual `workflow_dispatch`). `workflow_run`, the `Promote release` title match and the `run-name` comment go; a failed site deploy turns the promotion run red and `gh run rerun <id> --failed` redoes it. README says the promotion ends by deploying. Review Q1a, taken headless (alternative: separate run, as built in pass 5).
+3. **One job builds the Mac app.** `desktop-app` moves into `package-build.yml` after `native-packages`, reading `inputs.revision` and `inputs.release_tag`, with `persist-credentials: false` and `uv run --locked`. `main-packages.yml` is one call; `release.yml` is `plan → build → publish (→ website)`. This revisits `scratch/questions.md` 10 (a headless choice, not a person's); review Q2a, taken headless (alternative: keep two copies). A mistake shows as a failed `Packages (main)` run on merge, before any release can be cut. Workflow-shape assertions in `python/tests/test_release_automation.py` follow all three.
 
 ## Decisions
 
@@ -22,7 +20,7 @@ Settled in kickoff and confirmed by the concept review:
 - **Triggers: `workflow_dispatch` on `main` only.** No `push: tags` (the tag is created by the run, not before it), so `signing`, `release` and `website` stay `main`-only; no tag ruleset exists on the repo and none is needed.
 - **Streams under shape A, derived from GitHub flags, no stored pointer.** Candidates: `Loopflow-<version>.dmg`, `appcast-preview.xml`, GitHub prerelease. Real versions: additionally `Loopflow-latest.dmg`, `appcast-stable.xml`, GitHub `Latest`. `lf install --preview` / `install.sh --channel preview` = newest non-draft release including prereleases; `--stable` / default = `releases/latest`. The 7-day soak and `regressed-in:` gate retire: candidates soak on `preview` until promoted; fixes ship forward as the next `-rc.N`.
 - **`CFBundleVersion` / `<sparkle:version>` is numeric**: `((major*1000 + minor)*1000 + patch)*1000 + stage`, `stage` = N for `-rc.N` (1..=998), 999 for a final (`0.17.0-rc.1` → `17000001`, `0.17.0` → `17000999`). Sparkle stops comparing at `-` and Apple requires numeric components. `CFBundleShortVersionString` carries the full version.
-- **Website: `website-deploy.yml` on successful promotions via `workflow_run` + `workflow_dispatch`.** `GITHUB_TOKEN`-created releases don't fire `on: release`. The promotion check keeps candidates from deploying an older GitHub Latest during cutover.
+- **Website: deployed by the promotion run** (pass 6) through `website-deploy.yml` as a called workflow with the promoted tag; `workflow_dispatch` stays for a hand-started redeploy of GitHub Latest. `GITHUB_TOKEN`-created releases don't fire `on: release`.
 - **Credentials**: GitHub Releases via `GITHUB_TOKEN`; crates.io already retired (#1951, `publish = false`); R2 and Fly have no native GitHub OIDC, so bucket-scoped R2 keys + `SPARKLE_ED_PRIVATE_KEY` live in `release`, an app-scoped `FLY_API_TOKEN` in `website`, Apple in the existing `signing`. All three `main`-only.
 
 Taken from the concept review in this headless run, **for ship-review** (each is the review's recommendation; alternative named):
@@ -48,12 +46,11 @@ Known and accepted: an installed 0.16.0 on `preview` skips prereleases in `lf in
 
 `release.yml`, `concurrency: release` (no cancel), workflow `permissions: {}`, every action pinned to a 40-char SHA, inputs passed via `env:` and validated in Python:
 
-1. `plan` — validate the one input; resolve the newest successful main package run or the published candidate tag; verify the commit is on `origin/main`; compute the tag and previous tag for notes.
-2. `build` — `package-build.yml` with `release_tag` to stamp and smoke-test all four `lf` tarballs.
-3. `sign` — `macos-26`, `signing` env: build, sign, notarize the DMG with the stamped version.
-4. `publish` — `release` env + `contents: write`: create (or replace a stale) draft GitHub Release, upload 7 assets (4 tarballs, `Loopflow.dmg`, `install.sh`, `SHA256SUMS`) with `--clobber`, verify digests, flip public (creates the tag); then upload `Loopflow-<version>.dmg`, sign and write the appcast(s) and, for finals, `Loopflow-latest.dmg`; read back public URLs, EdDSA signatures, container `install.sh` smoke. Each step is idempotent so "Re-run failed jobs" finishes a partial run.
+1. `plan` — validate the inputs; resolve `ref=`, else the newest successful main package run, or the published candidate tag; verify the commit is on `origin/main`; compute the tag and previous tag for notes.
+2. `build` — `package-build.yml` with `release_tag`: stamp and smoke-test all four `lf` tarballs, then build, sign and notarize the DMG (`signing` env) — after pass 6 the same job the dev build uses.
+3. `publish` — `release` env + `contents: write`: create (or replace a stale) draft GitHub Release, upload 7 assets (4 tarballs, `Loopflow.dmg`, `install.sh`, `SHA256SUMS`) with `--clobber`, verify digests, flip public (creates the tag); then upload `Loopflow-<version>.dmg`, sign and write the appcast(s) and, for finals, `Loopflow-latest.dmg`; read back public URLs, EdDSA signatures, container `install.sh` smoke. Each step is idempotent so "Re-run failed jobs" finishes a partial run.
 
-One publishing job keeps this order (questions.md 9).
+One publishing job keeps this order (questions.md 9). 4. `website` (promotions only, pass 6) — calls `website-deploy.yml` with the tag.
 
 ## Passes
 
@@ -112,6 +109,10 @@ cutover steps below. The live settings check still reports the missing `release`
 and `website` environments and repository-level `DEPENDABOT_MERGE_TOKEN`. The
 first hosted candidate and promotion cover native packaging, signing, public
 installation, and Fly deployment.
+
+### Fourth build review (2026-12-03, `a6256411a0`), for pass 6
+
+All pass-5 targets held (`_newest_dev_commit` uses the same filter as `published.rs`; the last 30 `Packages (main)` runs report the commit CI passed). Findings taken into pass 6: the `ref=` steer, the promotion as two runs joined by a title (the biggest mismatch: `gh run watch` ends before the site deploys, and the deploy reads Latest instead of the tag), and the `desktop-app`/`sign` copy (60 lines, differing in four). Notes left as they are: "newest" means newest-started package run (seen 0 times in 30); "Re-run all jobs" on a published candidate cuts the next rc; Apple's reaction to `0.17.0-rc.1` and an eight-digit build number waits for the first candidate. A Task for deleting `lf release` was not found in `lf task list`; filing it is a ship-review step.
 
 ## Docs written up front
 
@@ -176,5 +177,5 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 
 - Promoting an older candidate when a newer one exists, `rc` numbers above 998, artifact retention across a long Apple outage: no design beyond the plan (review: speculative).
 - Rename `CandidateIdentity` and the install code's "candidate"/"promotion" vocabulary (~300 uses under `rust/loopflow/src/lf/commands/install/`) to "downloaded build"/"switch"; mechanical, its own Task. Same Task: `CandidateIdentity.package_version` read once as a fallback (`install.rs:76`), and `rental_cli` asking "is this a published release" twice (`is_release()` and `contains('+')`).
-- Delete the `Promote release` run-title match in `release.yml`/`website-deploy.yml` once the site and `Latest` agree after the first promotion (a candidate deploy is then a no-op): one `if` and two lines.
+- File the follow-up Task that deletes `lf release`, `ops/release.rs`, the `release:` block and the release skills (none found on 2026-12-03); ship-review.
 - Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads. Raised again as the third review's question 2 (recommended: GitHub only, plus a Cloudflare redirect for `Loopflow-latest.dmg`).

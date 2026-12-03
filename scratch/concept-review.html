@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1096 · Concept review at e451c2dd84</title>
+<title>LOO-1096 · Concept review at 94738e3205</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -24,7 +24,6 @@
   main { max-width: 980px; margin: 0 auto; padding: 40px 24px 80px; }
   h1 { font-size: 26px; line-height: 1.25; margin: 0 0 10px; }
   h2 { font-size: 19px; margin: 44px 0 12px; }
-  h3 { font-size: 15px; margin: 0 0 6px; }
   p { margin: 0 0 12px; }
   .soft { color: var(--soft); }
   code, pre { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
@@ -38,128 +37,89 @@
   tr:last-child td { border-bottom: 0; }
   .fit { font-weight: 700; white-space: nowrap; padding: 2px 9px; border-radius: 999px; font-size: 13px; }
   .yes { color: var(--yes); background: var(--yes-bg); }
-  .no { color: var(--no); background: var(--no-bg); }
-  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-bottom: 8px; }
-  .built { color: var(--yes); background: var(--yes-bg); }
-  .proposed { color: var(--new); background: var(--new-bg); }
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 760px) { .pair { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
-  .card.proposal { border-color: var(--new); }
-  ol.walk { margin: 0; padding-left: 20px; }
-  ol.walk li { margin-bottom: 8px; }
-  .q { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-  .q ul { margin: 8px 0 0; padding-left: 20px; }
-  .q li { margin-bottom: 6px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
   .box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-  .box.prop { border-color: var(--new); }
+  .box.now { border-color: var(--yes); }
   .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; margin-bottom: 8px; }
-  .tag.built { background: var(--code); color: var(--soft); }
+  .tag.before { background: var(--code); color: var(--soft); }
+  .tag.built { background: var(--yes-bg); color: var(--yes); }
   .tag.prop { background: var(--new-bg); color: var(--new); }
-  .run { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font: 13px ui-monospace, Menlo, monospace; }
-  .run:last-child { border-bottom: 0; }
-  .hot { color: var(--new); font-weight: 700; }
-  .quiet { color: var(--soft); }
   ol.q > li { margin-bottom: 14px; }
 </style>
 </head>
 <body>
 <main>
-<h1>LOO-1096 · post-build concept review at <code>e451c2dd84</code></h1>
-<p class="soft">Against base <code>7b65de7353</code>. Replaces the page written at <code>528e2fbee2</code>.</p>
+<h1>LOO-1096 · post-build concept review at <code>94738e3205</code></h1>
+<p class="soft">Against checkout base <code>74cd55af77</code>. Replaces the page written at <code>e451c2dd84</code>.</p>
 
-<p><b>Area reviewed:</b> Graph breakpoints as a whole with Pass 11 in: authoring (<code>- breakpoint</code>), the run that stops there, the review in the Task conversation, continuing a Task or a standalone run, holding a Task, and what the CLI, Mac and iPhone show. Taken whole because Pass 11 changed run history and delivery, which every other part reads.</p>
+<p><b>Area reviewed:</b> Graph breakpoints as a whole with Pass 12 in: authoring (<code>- breakpoint</code>), the run that stops there, the review in the Task conversation, continuing a Task or a standalone run, pausing a Task, run history, and what the CLI, Mac and iPhone show. Taken whole because Pass 12 changed what a run's state means, which lists, Task status, Session summaries and Desktop all read.</p>
 
-<p><b>Result:</b> both mismatches from the last page are fixed and were walked on a private Machine (<a href="qa.html">qa.html</a>). One split is left over from the first of them: "Breakpoint" in a run list means two things. <b>Pass 12</b> in <a href="plan.md">plan.md</a> closes it. Nothing below is built yet unless marked built.</p>
+<p><b>Result: nothing to change.</b> The one mismatch on the last page is built and was walked on a private Machine (<a href="qa.html">qa.html</a>). Every row below lines up. Everything on this page is built and committed; only question 3 proposes anything, and it is a wording choice outside this work.</p>
+<p class="soft">How this was checked: reading the code at HEAD, the user docs and the Pass 12 QA run. No tests were run in this review. A real Claude or Codex turn presenting a review, and Desktop and iPhone history on screen, were not exercised since Pass 12; the headless Swift suites cover those views.</p>
 
 <h2>Do the product's concepts and the code's concepts line up?</h2>
 <table>
 <tr><th>What a person knows</th><th>Fit</th><th>What the code has</th></tr>
 <tr><td>A Graph step runs on its own agent; <code>- breakpoint</code> is where a person reviews</td><td><span class="fit yes">yes</span></td><td><code>ConcreteStep::Breakpoint</code>. Skills have two modes. Released <code>interactive:</code> reads as worker + breakpoint until LOO-1100.</td></tr>
-<tr><td>A Task at a breakpoint: the conversation presents the work, I reply, Continue</td><td><span class="fit yes">yes</span></td><td><code>task_graphs.breakpoint</code> holds one arrival; one review steer; <code>lf task run --at-arrival</code> claims it once.</td></tr>
+<tr><td>A Task at a breakpoint: the conversation presents the work, I reply, Continue</td><td><span class="fit yes">yes</span></td><td><code>task_graphs.breakpoint</code> holds one arrival; one review steer; <code>lf task run --at-arrival</code> claims it once. A blocked verdict's reason is printed once.</td></tr>
 <tr><td>What the Task needs from me now (status, Now, sidebar, workflow bar)</td><td><span class="fit yes">yes</span></td><td>One projection: <code>TaskGraphPosition::Breakpoint</code>, <code>SelectionState::Breakpoint</code>, <code>WorkflowStepKind</code>, <code>BreakpointActionEvidence</code>.</td></tr>
-<tr><td>Pause holds the Task; it reads Idle; Run or Auto continues</td><td><span class="fit yes">yes</span></td><td><code>task_pauses</code> row derives Idle and <code>run_control.held</code>. One wording gap: <code>action</code> says "Task is held", <code>next_move</code> says how to continue. Pass 12 writes the sentence once.</td></tr>
-<tr><td>A review I haven't seen is still there when I come back to a held Task</td><td><span class="fit yes">yes</span> <span class="soft">built, Pass 11</span></td><td>The hold check moved from reading the steer to waking a conversation for it (<code>server/wake.rs</code>). The review arrives with the person's next turn.</td></tr>
-<tr><td>A standalone Graph stops at a breakpoint and I continue it later</td><td><span class="fit yes">yes</span></td><td><code>graph_processes.parked</code> and <code>continued_by</code>; <code>lf graph continue &lt;run&gt;</code> claims once. <code>lf graph show</code> says how to continue.</td></tr>
-<tr><td>This run stopped at a breakpoint and is not finished</td><td><span class="fit yes">yes</span> <span class="soft">built, Pass 11</span></td><td>Every park writes <code>parked</code>; the successor writes <code>continued_by</code>; the diagram stands at the breakpoint.</td></tr>
-<tr><td><b>Which runs are waiting for me</b></td><td><span class="fit no">no</span></td><td><b>One name for two ideas.</b> <code>GraphProcessSummaryState::Breakpoint</code> is kept after continuing, so it means "stopped at a breakpoint once". "Waiting now" is a second predicate that only the <code>--state breakpoint</code> SQL knows. The CLI row and Mac's row colour guess it from the state.</td></tr>
+<tr><td>Pause stops the Task; it reads Idle; Run or Auto continues</td><td><span class="fit yes">yes</span></td><td>A <code>task_pauses</code> row derives Idle and <code>run_control.held</code>. The action line and the sentence give the same reason.</td></tr>
+<tr><td>A review I haven't seen is still there when I come back to a paused Task</td><td><span class="fit yes">yes</span></td><td>Only the unsolicited wake checks the hold (<code>server/wake.rs</code>). The review arrives with the next turn.</td></tr>
+<tr><td>A standalone Graph stops at a breakpoint and I continue it later</td><td><span class="fit yes">yes</span></td><td><code>graph_processes.parked</code> and <code>continued_by</code>; <code>lf graph continue &lt;run&gt;</code> claims once and a second try names the successor.</td></tr>
+<tr><td><b>Which runs are waiting for me</b></td><td><span class="fit yes">yes</span> <span class="soft">built, Pass 12</span></td><td>One predicate, <code>WAITING_AT_BREAKPOINT</code>, read as a column of the run's row. <code>GraphProcessSummaryState::of_run(result, waiting)</code> is the only place that says Breakpoint. Lists, the filter, Task history and Session summaries share it.</td></tr>
+<tr><td>Where an old run stopped</td><td><span class="fit yes">yes</span></td><td>The saved position keeps the diagram on the breakpoint; <code>continued_by</code> names what took over.</td></tr>
 <tr><td>Wait for a review</td><td><span class="fit yes">yes</span></td><td><code>lf task wait --until breakpoint</code>.</td></tr>
 </table>
 
-<h2>The mismatch: "Breakpoint" is both history and a call for attention</h2>
-<p>Walk a Task through two reviews, then a Graph whose last step is a breakpoint. You continue each. Then you look at the run list to see what needs you.</p>
-
+<h2>The last mismatch, before and after</h2>
+<p>"Breakpoint" in a run list used to mean both "stopped at a review once" and "waiting for you". It now means waiting.</p>
 <div class="grid">
 <div class="box">
-<span class="tag built">Built at e451c2dd84</span>
+<span class="tag before">Before · e451c2dd84</span>
 <pre><code>$ lf graph list --runs
 54549ca3  Breakpoint  twice
 dbd4b01c  Breakpoint  twice · continued by 54549ca3
 bb99ca8b  Breakpoint  last
-b88b9e32  Completed   qa
-75895208  Breakpoint  qa · continued by b88b9e32
 
 $ lf graph list --runs --state breakpoint
 54549ca3  Breakpoint  twice</code></pre>
-<p>Four rows say Breakpoint. One waits. <code>bb99ca8b</code> was continued to its end, has no successor to name, and reads exactly like the one that waits. The filter named for the state returns one of the four.</p>
-<p>Mac, a Task's runs, collapsed:</p>
-<div class="run"><span>feature</span><span class="hot">breakpoint</span></div>
-<div class="run"><span>feature</span><span class="hot">breakpoint</span></div>
-<div class="run"><span>feature</span><span class="hot">breakpoint</span></div>
-<p class="soft" style="margin-top:8px">Every past review keeps the ink that means "available to you". "Continued by" appears only when a row is expanded.</p>
+<p>Three rows say Breakpoint, one waits.</p>
 </div>
-<div class="box prop">
-<span class="tag prop">Proposed · Pass 12</span>
+<div class="box now">
+<span class="tag built">Built · QA at 0142c7e362</span>
 <pre><code>$ lf graph list --runs
-54549ca3  Breakpoint  twice
-dbd4b01c  Completed   twice · continued by 54549ca3
-bb99ca8b  Completed   last
-b88b9e32  Completed   qa
-75895208  Completed   qa · continued by b88b9e32
+b1bf2ad1  Completed  twice
+eb13b400  Completed  twice · continued by b1bf2ad1
+fbee1349  Completed  twice · continued by eb13b400
 
 $ lf graph list --runs --state breakpoint
-54549ca3  Breakpoint  twice</code></pre>
-<p>Breakpoint means the run is waiting now. The filter returns the rows that say it. A run that was continued did its part: Completed, with the run that took over.</p>
-<p>Mac, the same Task:</p>
-<div class="run"><span>feature</span><span class="hot">breakpoint</span></div>
-<div class="run"><span>feature</span><span class="quiet">completed</span></div>
-<div class="run"><span>feature</span><span class="quiet">completed</span></div>
-<p class="soft" style="margin-top:8px">Expanded, a continued run still shows its diagram standing at the breakpoint, and "Stopped at breakpoint after-explore, continued".</p>
+(empty)</code></pre>
+<p>A terminal review that settles at end reads Completed. While a run waits, its row and the filter both say Breakpoint.</p>
 </div>
 </div>
 
-<h3 style="margin-top:22px">Through the layers</h3>
-<table>
-<tr><th>Layer</th><th>Built</th><th>Proposed</th></tr>
-<tr><td>Record</td><td><code>parked</code>, <code>continued_by</code> on <code>graph_processes</code>; the Task's arrival in <code>task_graphs.breakpoint</code>.</td><td>Unchanged. No migration.</td></tr>
-<tr><td>Derived state</td><td><code>of_run(result, parked)</code>: parked → Breakpoint, forever. Waiting is a separate SQL fragment used only by the filter.</td><td><code>of_run(result, waiting)</code>, where waiting is that one fragment read as a column of the run's row. A passed breakpoint takes its state from the exit: Completed.</td></tr>
-<tr><td>Diagram</td><td><code>finished</code> = state is Completed.</td><td><code>finished</code> = reached end without parking, so a continued run's later steps are not drawn done.</td></tr>
-<tr><td>Wire</td><td><code>state</code>, required nullable <code>continued_by</code>.</td><td>Same shape. Fixture values change where a continued run was shown as <code>breakpoint</code>.</td></tr>
-<tr><td>CLI</td><td><code>print</code> computes its own <code>waiting</code> from state and <code>continued_by</code>.</td><td>Uses the state. That approximation is deleted.</td></tr>
-<tr><td>Mac</td><td>Row ink from state; wrong for passed reviews.</td><td>Row ink unchanged and now right. The expanded line names the breakpoint a completed run stopped at.</td></tr>
-</table>
-
-<p style="margin-top:14px"><b>Tested against:</b> normal (park, continue: predecessor Completed with its successor, new run Breakpoint or Completed). Failure (continue launched and failed to register: the Task's claim keeps the predecessor ID, the run stays Breakpoint until a successor registers or the Task leaves the visit). Recovery (retry writes the link). <b>Counterexamples kept:</b> a standalone run continued twice is refused and names the successor; a Task whose Graph is replaced while parked leaves the old run Completed with no successor, its diagram at the breakpoint; a batch run never parks.</p>
-<p><b>What is given up:</b> the state column alone no longer says a finished run ended at a review. The diagram, <code>continued by</code> and the expanded Mac line still do.</p>
+<p style="margin-top:14px"><b>Walked:</b> normal (park, reply, continue: predecessor Completed and linked). Failure (a step after the review fails: the run reads Stopped, the checkpoint stays on that step, the retry reruns it). Recovery (a paused Task at a review continues with <code>lf task run</code> and consumes its arrival; a blocked verdict parks with its reason and <code>--decision iterate --reason</code> reaches the next worker). <b>Counterexamples that hold:</b> a second <code>lf graph continue</code> is refused; a Task whose Graph is replaced while parked leaves the old run Completed with no successor and its diagram at the breakpoint; a batch run never parks.</p>
 
 <h2>Outside this work</h2>
 <ul>
-<li>A conversation that recovery restarts under a hold takes the held review in its start context, so the steer counts as delivered before anyone types. The person still gets it on their next message. True of any review delivered at a start.</li>
-<li><code>lf task status</code> reads <code>Planning: unstarted</code> while the first run sits at a breakpoint. That line is the tracker's status and predates this work.</li>
+<li>A Graph stopped by a failed step prints "<code>lf task run</code> starts it again" beside an action line that says to inspect its history and launch fresh work. Both strings are on main. Fixing it means choosing one answer for a failed run and writing it once.</li>
+<li>A conversation that recovery restarts under a pause takes the waiting review in its start context, so the steer counts as delivered before anyone types. The person still gets it on their next message.</li>
+<li><code>lf task status</code> reads <code>Planning: unstarted</code> while the first run sits at a breakpoint. That line is the tracker's status.</li>
 <li>LOO-1100 removes the released <code>interactive:</code> readers after release.</li>
 </ul>
 
 <h2>Questions</h2>
 <ol class="q">
-<li><b>After you continue a run that stopped for review, what should its row say?</b> Today it keeps saying Breakpoint, so a list of old runs looks like a list of things waiting for you. Pass 12 is planned as 1a.
-<br><b>1a (chosen for review).</b> Completed, with "continued by" naming the run that took over. Breakpoint appears only on runs waiting now.
-<br><b>1b.</b> Keep Breakpoint as the record of how the run ended, and add a second marker, "waiting", on the ones that still need you. The Mac row is highlighted only when waiting.
-<br><b>1c.</b> Leave it as built; use <code>--state breakpoint</code> to find the waiting ones.</li>
-<li><b>A held Task's status has an <code>action</code> line for agents and a sentence for people. Should agents be told how to continue it?</b> Today the action line says only "Task is held". Pass 12 is planned as 2a.
-<br><b>2a (chosen for review).</b> Both print the same sentence, including <code>lf task run</code>. The action stays "no action", so an operating agent does not lift your hold by itself.
-<br><b>2b.</b> Leave the action line bare so nothing suggests an agent could continue a held Task.</li>
+<li><b>After you continue a run that stopped for review, what should its row say?</b>
+<br><b>1a (built, chosen for review).</b> Completed, with "continued by" naming the run that took over. Breakpoint appears only on runs waiting now.
+<br><b>1b.</b> Keep Breakpoint as the record of how the run ended and add a separate "waiting" marker on the ones that still need you.</li>
+<li><b>A paused Task's status has an <code>action</code> line for agents and a sentence for people. Should agents be told how to continue it?</b>
+<br><b>2a (built, chosen for review).</b> Both give the same sentence, including <code>lf task run</code>. The action stays "no action", so an operating agent does not lift your pause by itself.
+<br><b>2b.</b> Leave the action line bare so nothing suggests an agent could continue a paused Task.</li>
+<li><span class="tag prop">Proposed · not built</span><br><b>You run <code>lf task pause</code> and it answers "paused". The Task then lists as Idle, and at a review its status says "Held at review".</b> Separately, a conversation runs in a "held terminal", which has nothing to do with pausing. Should a paused Task's status use a different word from "held"?
+<br><b>3a.</b> Leave it. Pause is the action, Idle is the state, Held is the reason it is quiet.
+<br><b>3b.</b> Status says "Paused at review", matching the command and its receipt. "Held" then only ever describes terminals. The state stays Idle.</li>
 </ol>
 </main>
 </body>

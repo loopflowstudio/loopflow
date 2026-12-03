@@ -43,7 +43,7 @@ Each came from `scratch/concept-review.html`'s questions. Public command names c
 | F | Rewrite stored `land --wait-and-fix` steps in this Task's migration (concept review finding 1) | Hidden no-op `--wait-and-fix`: also covers Graph files off this Machine, but keeps a second spelling with no removal date and reverses target 1. Leave it: 41 open Tasks here stop at landing with a Clap error and `command_merges` stops seeing their landing step |
 | E | Delete `lf pr reconcile`; `lf task complete` reads fresh | Keep for cron settlement: nothing schedules it |
 
-Cost of B: a repository Graph *file* spelling `land --wait-and-fix` fails until hand-edited (none on this Machine). Stored Task Graphs are the real cost — 589 rows, 41 on open Tasks, read 2026-12-03 from `~/.lf/loopflow.db` — and F migrates them. The one stored `{"command":"pr","args":["land"]}` Graph belongs to LOO-1068, completed; not rewritten. Older lf running during the upgrade reads the rewritten step as bare `land`, which there arms and returns: ordinary install skew, auto-merge still armed on the right head.
+Cost of B: a repository Graph *file* spelling `land --wait-and-fix` fails until hand-edited (none on this Machine). A read of `~/.lf/loopflow.db` on 2026-12-03 found 587 captured Graphs with the old landing command. Two more mention the flag in captured skill text. The one stored `{"command":"pr","args":["land"]}` Graph belongs to completed LOO-1068. Older lf running during the upgrade reads the rewritten step as bare `land`, which there arms auto-merge and returns.
 
 ## Local build order
 
@@ -77,11 +77,15 @@ and docs introductions passed. Hosted CI owns the full matrix.
 
 Concept review at `9b2e937d4a` (`scratch/concept-review.html`): targets 1–7 met for new Tasks; target 4 fails for Tasks that took up their Graph before this branch (finding 1); the three remaining served delivery ops have no sender (finding 2); small leftovers (finding 3).
 
-Pass 4 (next) — makes the branch safe to install and finishes the wire cut:
-- Migration (`scripts/new_migration.py` prints the branch's existing one, beside the `github_people` leaving mark): the `UPDATE task_graphs` rewrite above, scoped `WHERE graph LIKE '%"args":["--wait-and-fix"]%'`. Fixture seeded from a released schema (`rust/loopflow-storage/tests/fixtures/migrations/`) with one stored `land --wait-and-fix` Graph and a Task standing at that step; assert after upgrade that `landing_step("land", command_merges)` finds it and `step == "land"`.
-- Remove `pr.publish`, `pr.submit`, `pr.land` across Rust (`engine/pr.rs` `land`/`spell_land` if only the op used them, protocol, `server_schema.json`), Swift (`ServedWrite` cases, argv, encoders, `ServerProtocolTests`) and `tests/fixtures/dto/`; rename `LandInput.wait_and_fix` to the CLI's sense.
-- Leftovers: `Finalize::AutoMerge` doc (`ops/land.rs:32`) names the watcher, not "later finite checks"; delete `heartbeat_pr_landing` (storage + execution wrapper, test-only callers); `lf land --help` gets one line each for `--local` (merge into main here, no push, no PR) and `--strict` (refuse uncommitted changes).
-- Teaches: whether any other persisted argv (Wave defaults, `.lf` overrides in the store) spells a retired command.
+Pass 4 — `aa0694b259` upgrades the captured command and its saved position, removes the three unused delivery operations and landing heartbeat, and documents `--local` and `--strict` in landing help.
+
+The released-schema fixture finds the upgraded `land` step with the live CLI
+parser. A single scan of 10,000 Graph rows at about 40 KB each took 0.23 s in
+an in-memory SQLite fixture. Wave defaults select a Graph by name. The live
+protocol fixture rejects all eleven removed kinds, and the regenerated schema
+keeps the surviving operation arms identical. The 54 focused Rust tests, 28
+Swift tests, migration validation, schema page, and architecture checks passed.
+CI runs the full matrix.
 
 ## Review targets
 

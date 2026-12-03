@@ -16,3 +16,5 @@ Reversible, taken without asking:
 
 - Keep the retired `pr` group from resolving as a prefix of commands such as
   `prune`. Other command abbreviations keep the same lookup.
+- Match the serialized command step in the migration. The two captured skill
+  texts that mention the old flag stay as captured.

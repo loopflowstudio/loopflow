@@ -1,4 +1,4 @@
-at: 2565cd0887b0aa308ef3cd5bfe44ebafb5a4717a
+at: aa0694b259307c91069f7a8649c80552e09f7eb8
 first:
   - path: docs/ops.md
     why: Delivery commands, receipts, and GitHub CLI examples
@@ -6,6 +6,8 @@ first:
     why: Completing a Task after a manual merge
   - path: rust/loopflow/src/lf/mod.rs
     why: Root verbs and the waiting default
+  - path: rust/loopflow-storage/src/migrations/remove_github_people.sql
+    why: Upgrades captured landing steps and retires the cache
   - path: rust/loopflow-execution/src/engine/pr.rs
     why: Ready publication and exact-head landing
   - path: rust/loopflow-execution/src/ops/task.rs
@@ -15,11 +17,11 @@ first:
   - path: rust/loopflow-definitions/src/builtins/task/skill/ci-fix.md
     why: Repair re-arms the head inside the watcher
   - path: rust/loopflow/src/lf/commands/write.rs
-    why: Remaining wire operations and payloads
+    why: Server writes after removing delivery operations
   - path: swift/Loopflow/Services/RegistryQuery.swift
     why: Swift requests and their CLI equivalents
-  - path: rust/loopflow-storage/src/migrations/remove_github_people.sql
-    why: Marks the unused identity lookup cache for removal
+  - path: rust/loopflow/src/lf/navigation.rs
+    why: Released Graph upgrade keeps the landing step reachable
   - path: rust/loopflow/tests/land_tests.rs
     why: CLI proof of both landing modes and repair
   - path: rust/loopflow/tests/work/local_planning.rs

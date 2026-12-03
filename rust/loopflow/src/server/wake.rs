@@ -1928,12 +1928,16 @@ mod tests {
             loopflow_execution::process::os_process::process_started_at(std::process::id())
                 .unwrap()
                 .unwrap();
+        let graph_started = opened - 1;
+        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(
+            graph_started - 1,
+        ));
         let run = store.test_graph_started(
             "feature",
             "/wake",
             &[("implement", Some("succeeded")), ("gate", None)],
             None,
-            opened - 60,
+            graph_started,
         );
         let prefix = format!(
             "{} · feature ({run})",
@@ -1947,8 +1951,7 @@ mod tests {
         );
 
         // The Machine booted after the run started: its process is gone.
-        let now = loopflow_storage::rows::now_unix();
-        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(now + 10));
+        loopflow_execution::process::os_process::set_test_machine_booted_at(Some(opened + 1));
         watcher.last_wake_pass = None;
         watcher.read(store, None);
         loopflow_execution::process::os_process::set_test_machine_booted_at(None);

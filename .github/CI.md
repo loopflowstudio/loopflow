@@ -193,7 +193,10 @@ and its checksum; nextest moves when that pin does.
 
 ## Main packages
 
-`.github/workflows/main-packages.yml` builds the same native `lf` tarballs as the release workflow for every main commit CI passes, from a full-history checkout so `build.rs` sees origin/main's migration order. Each runner extracts its tarball and runs:
+`.github/workflows/main-packages.yml` calls `package-build.yml` for each
+`main` commit that passes CI. The release workflow calls the same build with
+a version tag. The full-history checkout gives `build.rs` the migration order
+from `origin/main`. Each runner extracts its tarball and runs:
 
 ```bash
 package-smoke/lf --version
@@ -204,8 +207,8 @@ package-smoke/lf list
 Both macOS packages build on Apple Silicon runners. The Intel CLI is
 cross-compiled for `x86_64-apple-darwin` and smoke-tested under Rosetta.
 
-Its `desktop-app` job builds Loopflow.app around the ARM64 package's exact `lf`,
-signs and notarizes the DMG with the secrets in the `signing` environment
+The shared `desktop-app` job builds Loopflow.app around the ARM64 package's
+exact `lf`, signs and notarizes the DMG with the `signing` environment
 ([Signing secrets](#signing-secrets)), and uploads `Loopflow-dmg`.
 `lf install --dev` installs the newest green run with `gh`, app included on a Mac.
 The artifacts expire after 14 days; releases stay the durable channel.
@@ -215,16 +218,17 @@ artifacts expired, `gh run rerun <id>`, or land a commit.
 
 ## Releases and website deploy
 
-Cut a candidate from the newest dev build or promote an existing candidate
-from GitHub Actions.
+Cut a candidate from the newest dev build or name a commit on `origin/main`
+with `-f ref=<sha>`. Promote a published candidate by its tag.
 
 ```bash
 gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
 gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 ```
 
-See the [release guide](../release/README.md) for the workflow, retries, and
-website deployment after promotion.
+The promotion run ends by calling `website-deploy.yml` with the promoted tag.
+Its manual dispatch redeploys GitHub Latest. The release guide covers the
+workflow and retries. [Release guide](../release/README.md)
 
 ### Signing secrets
 
@@ -251,9 +255,13 @@ holds no Actions secrets. GitHub Releases use `GITHUB_TOKEN` (workflow
 
 | Environment | Secrets | Used by |
 |---|---|---|
-| `signing` | `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER` | `desktop-app` (`main-packages.yml`), `notarytool` (`notarization-check.yml`), `sign` (`release.yml`) |
+| `signing` | `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER` | `desktop-app` (`package-build.yml`), `notarytool` (`notarization-check.yml`) |
 | `release` | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SPARKLE_ED_PRIVATE_KEY` | `publish` (`release.yml`) |
 | `website` | `FLY_API_TOKEN` | `deploy` (`website-deploy.yml`) |
+
+Callers of the package and website workflows pass the secret names explicitly.
+The receiving jobs name the environments that supply the values.
+[GitHub reusable workflow secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
 
 ```yaml
 environment:
@@ -285,10 +293,10 @@ environment signing: NOTARY_ISSUER is named by notarization-check.yml and is not
 
 It also names an organization secret shared with the repository, an
 environment a job names that GitHub lacks, and a job that reads a secret
-without naming an environment. An environment that holds no secret is not
-reported. It needs a `gh` login that can read repository settings; a read that
-fails prints `could not read <path>: <reason>` and exits non-zero. Run it after
-creating or changing an environment or secret;
+without naming an environment. It checks same-name arguments to local
+reusable workflows at the jobs that use them. Use a `gh` login that can read
+repository settings. A failed read prints `could not read <path>: <reason>`
+and exits non-zero. Run it after creating or changing an environment or secret.
 `python/tests/test_workflow_secrets.py` fails a PR whose job reads a secret
 without declaring an environment.
 
@@ -330,7 +338,7 @@ environment on first use with no branch policy.
 
 ### Notarization
 
-When Apple rejects an upload or a wait, the `desktop-app` or `sign` log prints
+When Apple rejects an upload or a wait, the `desktop-app` log prints
 notarytool's output above the traceback. The exception carries its first line,
 then what is safe next:
 

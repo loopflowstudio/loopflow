@@ -9,8 +9,8 @@ from scripts.check_actions_secrets import Environment, SecretRead, Settings
 ROOT = Path(__file__).resolve().parents[2]
 SIGNING = frozenset({"NOTARY_KEY", "NOTARY_KEY_ID"})
 READS = [
-    SecretRead("main-packages.yml", "desktop-app", "signing", SIGNING),
     SecretRead("notarization-check.yml", "notarytool", "signing", SIGNING),
+    SecretRead("package-build.yml", "desktop-app", "signing", SIGNING),
 ]
 
 
@@ -51,15 +51,43 @@ def test_packages_sign_only_a_push_to_main_that_passed_ci():
     assert "||" not in packages["if"]
     assert packages["with"]["revision"] == head
 
-    signing = [job for job in workflow["jobs"].values() if "environment" in job]
-    assert signing and all(job["needs"] == "packages" for job in signing)
-    checkouts = [
-        step
-        for job in signing
-        for step in job["steps"]
-        if step.get("uses", "").startswith("actions/checkout@")
+    build = yaml.load(
+        (ROOT / ".github/workflows/package-build.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    secrets = build["on"]["workflow_call"]["secrets"]
+    assert packages["secrets"] == {name: f"${{{{ secrets.{name} }}}}" for name in secrets}
+
+
+@pytest.mark.parametrize("environment", ["signing", None])
+def test_local_workflow_arguments_are_audited_at_the_receiving_job(tmp_path, environment):
+    _write(
+        tmp_path,
+        "caller.yml",
+        {
+            "on": "push",
+            "jobs": {
+                "app": {
+                    "uses": "./.github/workflows/called.yml",
+                    "secrets": {"NOTARY_KEY": "${{ secrets.NOTARY_KEY }}"},
+                }
+            },
+        },
+    )
+    job = {"steps": [{"env": {"KEY": "${{ secrets.NOTARY_KEY }}"}, "run": "true"}]}
+    if environment:
+        job["environment"] = environment
+    _write(
+        tmp_path,
+        "called.yml",
+        {
+            "on": {"workflow_call": {"secrets": {"NOTARY_KEY": {"required": True}}}},
+            "jobs": {"sign": job},
+        },
+    )
+
+    assert check_actions_secrets.secret_reads(tmp_path) == [
+        SecretRead("called.yml", "sign", environment, frozenset({"NOTARY_KEY"}))
     ]
-    assert checkouts and all(step["with"]["ref"] == head for step in checkouts)
 
 
 @pytest.mark.parametrize(
@@ -67,6 +95,10 @@ def test_packages_sign_only_a_push_to_main_that_passed_ci():
     [
         {"env": {"KEY": "${{ secrets.NOTARY_KEY }}"}},
         {"uses": "./.github/workflows/package-build.yml", "secrets": "inherit"},
+        {
+            "uses": "someone/else/.github/workflows/package-build.yml@main",
+            "secrets": {"NOTARY_KEY": "${{ secrets.NOTARY_KEY }}"},
+        },
         {"steps": [{"run": "echo '${{ toJSON(secrets) }}'"}]},
         {"steps": [{"run": "echo ${{ secrets['NOTARY_KEY'] }}"}]},
     ],
@@ -145,8 +177,8 @@ def test_an_open_environment_holding_nothing_is_not_reported():
         ),
         (
             _settings(signing=Environment(frozenset({"main"}), frozenset({"NOTARY_KEY"}))),
-            "environment signing: NOTARY_KEY_ID is named by main-packages.yml, "
-            "notarization-check.yml and is not set",
+            "environment signing: NOTARY_KEY_ID is named by notarization-check.yml, "
+            "package-build.yml and is not set",
         ),
         (
             _settings(others={"dev": Environment(None, frozenset({"WEBHOOK_SECRET"}))}),

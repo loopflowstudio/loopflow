@@ -1,10 +1,14 @@
 name: Website deploy
 
 on:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      FLY_API_TOKEN:
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -16,12 +20,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.display_title == 'Promote release'))
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -31,16 +30,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Resolve the latest stable release
-        id: latest
+      - name: Resolve the stable release to deploy
+        id: release
         env:
+          TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$TAG" ]; then
+            TAG="$(gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name)"
+          fi
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.latest.outputs.tag }}
+          ref: refs/tags/${{ steps.release.outputs.tag }}
           path: site-source
           fetch-depth: 0
           persist-credentials: false
@@ -52,7 +54,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.latest.outputs.tag }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           mkdir "$RUNNER_TEMP/site-cli"
           cd "$RUNNER_TEMP/site-cli"
@@ -63,6 +65,6 @@ jobs:
       - name: Deploy and verify the website
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          TAG: ${{ steps.latest.outputs.tag }}
+          TAG: ${{ steps.release.outputs.tag }}
           LF_BIN: ${{ runner.temp }}/site-cli/lf
         run: python3 scripts/deploy_website.py --tag "$TAG" --repo site-source

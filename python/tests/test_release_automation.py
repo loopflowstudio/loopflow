@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +24,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert main["name"] == "Packages (main)"
     assert main["on"]["workflow_run"]["workflows"] == ["CI"]
     assert main["on"]["workflow_run"]["branches"] == ["main"]
+    assert set(main["jobs"]) == {"packages"}
     packages = main["jobs"]["packages"]
     assert packages["uses"] == "./.github/workflows/package-build.yml"
     assert "workflow_run.conclusion == 'success'" in packages["if"]
@@ -70,36 +72,61 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert "release_acceptance_recovers_from_a_revoked_selected_account" in acceptance_commands
 
 
+def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revision():
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/package-build.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    desktop = workflow["jobs"]["desktop-app"]
+
+    assert desktop["needs"] == "native-packages"
+    assert desktop["environment"]["name"] == "signing"
+    assert desktop["steps"][0]["with"] == {
+        "ref": "${{ inputs.revision }}",
+        "fetch-depth": "0",
+        "persist-credentials": "false",
+    }
+    downloads = [
+        step["with"]
+        for step in desktop["steps"]
+        if step.get("uses", "").startswith("actions/download-artifact@")
+    ]
+    assert downloads == [{"name": "lf-aarch64-apple-darwin", "path": "package"}]
+    commands = "\n".join(step.get("run", "") for step in desktop["steps"])
+    assert 'LF_RELEASE_BINARY="$PWD/package/lf" uv run --locked' in commands
+    assert "xcrun stapler validate swift/dist/Loopflow.dmg" in commands
+    assert any(step.get("with", {}).get("name") == "Loopflow-dmg" for step in desktop["steps"])
+
+
 def test_release_workflow_builds_and_publishes_the_planned_commit():
     release = yaml.load(
         (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
     )
     assert set(release["on"]) == {"workflow_dispatch"}
-    assert set(release["on"]["workflow_dispatch"]["inputs"]) == {"candidate", "promote"}
+    assert set(release["on"]["workflow_dispatch"]["inputs"]) == {"candidate", "ref", "promote"}
     assert release["permissions"] == {}
     assert release["concurrency"] == {"group": "release", "cancel-in-progress": "false"}
 
     jobs = release["jobs"]
-    assert set(jobs) == {"plan", "build", "sign", "publish"}
+    assert set(jobs) == {"plan", "build", "publish", "website"}
     assert jobs["plan"]["if"] == "github.ref == 'refs/heads/main'"
     assert jobs["plan"]["permissions"] == {"actions": "read", "contents": "read"}
+    planner = next(step for step in jobs["plan"]["steps"] if step.get("id") == "plan")
+    assert planner["env"]["RELEASE_REF"] == "${{ inputs.ref }}"
     assert jobs["build"]["needs"] == "plan"
+    assert jobs["build"]["uses"] == "./.github/workflows/package-build.yml"
+    assert jobs["build"]["permissions"] == {"contents": "read"}
+    packages = yaml.load(
+        (ROOT / ".github/workflows/package-build.yml").read_text(), Loader=yaml.BaseLoader
+    )
+    secrets = packages["on"]["workflow_call"]["secrets"]
+    assert jobs["build"]["secrets"] == {name: f"${{{{ secrets.{name} }}}}" for name in secrets}
     assert jobs["build"]["with"] == {
         "release_tag": "${{ needs.plan.outputs.tag }}",
         "revision": "${{ needs.plan.outputs.commit }}",
     }
-    assert jobs["sign"]["needs"] == ["plan", "build"]
-    assert jobs["sign"]["environment"]["name"] == "signing"
-    assert jobs["sign"]["steps"][0]["with"]["ref"] == "${{ needs.plan.outputs.commit }}"
-    assert jobs["sign"]["env"]["LOOPFLOW_RELEASE_TAG"] == "${{ needs.plan.outputs.tag }}"
-    assert jobs["publish"]["needs"] == ["plan", "sign"]
+    assert jobs["publish"]["needs"] == ["plan", "build"]
     assert jobs["publish"]["environment"]["name"] == "release"
     assert jobs["publish"]["permissions"] == {"contents": "write"}
-    assert all(
-        job["permissions"] == {"contents": "read"}
-        for name, job in jobs.items()
-        if name in {"build", "sign"}
-    )
     steps = jobs["publish"]["steps"]
     commands = "\n".join(step.get("run", "") for step in steps)
     assert commands.index("ci_release.py stage") < commands.index("ci_release.py publish")
@@ -108,26 +135,57 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert stage["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 
-def test_website_deploy_waits_for_a_successful_promotion():
+@pytest.mark.parametrize("input_tag", ["v0.17.0", ""], ids=["promotion", "manual"])
+def test_website_deploy_uses_the_promoted_tag_or_github_latest(input_tag, tmp_path):
     release = yaml.load(
         (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
     )
     website = yaml.load(
         (ROOT / ".github/workflows/website-deploy.yml").read_text(), Loader=yaml.BaseLoader
     )
-    assert website["on"]["workflow_run"] == {
-        "workflows": [release["name"]],
-        "types": ["completed"],
-        "branches": ["main"],
+    assert set(website["on"]) == {"workflow_call", "workflow_dispatch"}
+    assert website["on"]["workflow_call"]["inputs"] == {
+        "tag": {"required": "true", "type": "string"}
     }
+    caller = release["jobs"]["website"]
+    assert caller["needs"] == ["plan", "publish"]
+    assert caller["if"] == "inputs.promote != ''"
+    assert caller["uses"] == "./.github/workflows/website-deploy.yml"
+    assert caller["with"] == {"tag": "${{ needs.plan.outputs.tag }}"}
+    assert caller["secrets"] == {"FLY_API_TOKEN": "${{ secrets.FLY_API_TOKEN }}"}
     job = website["jobs"]["deploy"]
-    assert "github.ref == 'refs/heads/main'" in job["if"]
-    assert "github.event.workflow_run.conclusion == 'success'" in job["if"]
-    assert "github.event.workflow_run.display_title == 'Promote release'" in job["if"]
-    assert "inputs.promote != '' && 'Promote release'" in release["run-name"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
     assert job["environment"]["name"] == "website"
-    assert job["steps"][2]["with"]["ref"] == "refs/tags/${{ steps.latest.outputs.tag }}"
+    resolver = job["steps"][1]
+    assert resolver["env"]["TAG"] == "${{ inputs.tag }}"
+    assert job["steps"][2]["with"]["ref"] == "refs/tags/${{ steps.release.outputs.tag }}"
     assert job["steps"][3]["run"] == "git -C site-source merge-base --is-ancestor HEAD origin/main"
+    assert job["steps"][-2]["env"]["TAG"] == "${{ steps.release.outputs.tag }}"
+    assert job["steps"][-1]["env"]["TAG"] == "${{ steps.release.outputs.tag }}"
+
+    gh = tmp_path / "gh"
+    _executable(
+        gh,
+        """test "$*" = 'api repos/{owner}/{repo}/releases/latest --jq .tag_name' || exit 1
+touch "$GH_LOOKUP"
+echo v0.15.1
+""",
+    )
+    lookup = tmp_path / "lookup"
+    output = tmp_path / "output"
+    subprocess.run(
+        ["bash", "-e", "-c", resolver["run"]],
+        check=True,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "TAG": input_tag,
+            "GITHUB_OUTPUT": str(output),
+            "GH_LOOKUP": str(lookup),
+        },
+    )
+    assert output.read_text() == f"tag={input_tag or 'v0.15.1'}\n"
+    assert lookup.exists() == (not input_tag)
 
 
 def test_telemetry_bootstrap_has_no_release_credentials():

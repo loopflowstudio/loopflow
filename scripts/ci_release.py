@@ -102,9 +102,11 @@ def _version_key(version: str) -> tuple[int, int, int, int] | None:
     return int(match[1]), int(match[2]), int(match[3]), int(match[4] or "999")
 
 
-def plan_release(candidate: str, promote: str) -> ReleasePlan:
+def plan_release(candidate: str, promote: str, ref: str = "") -> ReleasePlan:
     if bool(candidate) == bool(promote):
         raise ValueError("pass exactly one of candidate=X.Y.Z or promote=vX.Y.Z-rc.N")
+    if promote and ref:
+        raise ValueError("ref can only be used with candidate")
     version = (candidate or promote).removeprefix("v")
     key = _version_key(version)
     if key is None or (key[3] == 999) != bool(candidate):
@@ -124,7 +126,13 @@ def plan_release(candidate: str, promote: str) -> ReleasePlan:
         if number == 999:
             raise ValueError(f"{final} has used all 998 candidate numbers")
         tag = f"{final}-rc.{number}"
-        commit = _newest_dev_commit()
+        if ref:
+            try:
+                commit = _git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+            except RuntimeError as error:
+                raise ValueError(f"ref {ref!r} does not resolve to a commit") from error
+        else:
+            commit = _newest_dev_commit()
         key = (*key[:3], number)
     else:
         candidate_tag = f"v{version}"
@@ -475,7 +483,11 @@ def main() -> None:
     args = parser.parse_args()
     try:
         if args.operation == "plan":
-            plan = plan_release(os.environ.get("CANDIDATE", ""), os.environ.get("PROMOTE", ""))
+            plan = plan_release(
+                os.environ.get("CANDIDATE", ""),
+                os.environ.get("PROMOTE", ""),
+                os.environ.get("RELEASE_REF", ""),
+            )
             outputs = {"tag": plan.tag, "commit": plan.commit, "previous_tag": plan.previous_tag}
             lines = "".join(f"{key}={value}\n" for key, value in outputs.items())
             if output := os.environ.get("GITHUB_OUTPUT"):

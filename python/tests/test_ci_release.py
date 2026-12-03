@@ -221,20 +221,26 @@ def test_planner_refuses_ambiguous_or_invalid_inputs(candidate, promote):
         ci_release.plan_release(candidate, promote)
 
 
-def test_dispatch_cuts_the_newest_dev_build(publisher, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("named_ref", [False, True], ids=["newest-dev", "named-ref"])
+def test_dispatch_cuts_the_selected_commit(publisher, tmp_path, monkeypatch, capsys, named_ref):
     services, _ = publisher
     services.git("commit", "--allow-empty", "-qm", "main advanced before packages finished")
+    unbuilt_commit = services.git("rev-parse", "HEAD")
+    services.git("commit", "--allow-empty", "-qm", "current main")
     services.git("update-ref", "refs/remotes/origin/main", "HEAD")
     services.git("tag", "v0.17.0-rc.1")
     output = tmp_path / "outputs"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("CANDIDATE", "v0.17.0")
     monkeypatch.delenv("PROMOTE", raising=False)
+    monkeypatch.setenv("RELEASE_REF", unbuilt_commit[:12] if named_ref else "")
+    if named_ref:
+        services.dev_commit = None
     monkeypatch.setattr(sys, "argv", ["ci_release.py", "plan"])
     ci_release.main()
     assert output.read_text().splitlines() == [
         "tag=v0.17.0-rc.2",
-        f"commit={services.dev_commit}",
+        f"commit={unbuilt_commit if named_ref else services.dev_commit}",
         "previous_tag=v0.16.0",
     ]
     assert capsys.readouterr().out == output.read_text()
@@ -245,6 +251,23 @@ def test_candidate_requires_a_successful_dev_build(publisher):
     services.dev_commit = None
     with pytest.raises(ValueError, match=r"no successful Packages \(main\) run"):
         ci_release.plan_release("0.17.0", "")
+
+
+def test_candidate_ref_must_resolve_to_a_commit(release_checkout):
+    with pytest.raises(ValueError, match="does not resolve to a commit"):
+        ci_release.plan_release("0.17.0", "", "--help")
+
+
+def test_candidate_ref_must_be_on_main(release_checkout):
+    release_checkout("switch", "-qc", "unmerged")
+    release_checkout("commit", "--allow-empty", "-qm", "unmerged commit")
+    with pytest.raises(ValueError, match="not an ancestor of origin/main"):
+        ci_release.plan_release("0.17.0", "", "unmerged")
+
+
+def test_promotion_ref_is_an_input_error():
+    with pytest.raises(ValueError, match="ref can only be used with candidate"):
+        ci_release.plan_release("", "v0.17.0-rc.1", "origin/main")
 
 
 def test_candidates_count_tags_and_refuse_a_version_that_already_shipped(publisher):

@@ -1,0 +1,60 @@
+<h1>LOO-1218 QA: <code>lf self sync-skills</code> exports only Loopflow's skills</h1>
+
+<p>Branch <code>lf</code> (debug build of <code data-no-check>b97139873d</code>) driven against throwaway homes and a fixture repository. The real <code>~/.claude/skills</code> and <code>~/.agents/skills</code> were not written (listing hash equal before and after).</p>
+
+<h2>1. Returning user: a copy of this Machine's skill directories</h2>
+<p>Copied <code>~/.claude/{skills,commands}</code>, <code>~/.agents/skills</code>, <code>~/.codex/{skills,prompts}</code>, <code>~/.lf/skills</code> into <code>/tmp/lf-qa-1218/home</code> with <code>cp -a</code>, kept a second copy, then ran the sync from a PTY: declined first, then accepted.</p>
+<pre>Write loopflow-generated skills under ~/.claude/skills, ~/.agents/skills, ~/.gemini/config/skills.json? [y/N]: n
+Error: skill sync cancelled            (tree unchanged)
+
+Write loopflow-generated skills under ~/.claude/skills, ~/.agents/skills, ~/.gemini/config/skills.json? [y/N]: y
+synced skills (31 written, 74 pruned, 0 skipped)
+
+$ lf self sync-skills --yes
+synced skills (0 written, 0 pruned, 0 skipped)</pre>
+<p><code>diff -rq --no-dereference</code> against the copy: 74 paths removed, every one a <code>loopflow: true</code> export (the 28 hashed Cowork copies like <code data-no-check>pdf-0ba5634c</code> and <code data-no-check>artifact-emulator-8a32770f</code>, six <code>system-*</code>, and the cross-copies <code>workos</code>, <code>workos-widgets</code>, <code>gmail-triage</code>, <code>rams</code>). Of the remaining files, 30 builtin or Graph exports were rewritten and one <code>.gemini</code> file was added. The originals under <code>synced/</code>, <code>.codex/skills/.system/</code>, <code>~/.claude/commands</code> and the <code>npx skills</code> symlinks did not change.</p>
+<pre>installed lf list skill:   100 skills, 68 lines naming synced/ or .system/
+                           advance → ~/.codex/skills/advance/SKILL.md, replaces builtin
+branch lf list skill:       66 skills, none under synced/ or .system/
+                           advance → lf skill advance (builtin)</pre>
+
+<h2>2. Fresh home</h2>
+<pre>synced skills (141 written, 0 pruned, 0 skipped)
+synced skills (0 written, 0 pruned, 0 skipped)</pre>
+<p>Next, a third-party <code>~/.claude/skills/plan/SKILL.md</code> replaced the <code>plan</code> Graph export. On the next sync it was skipped and kept, and the Graph stayed in <code>~/.agents/skills/plan</code>:</p>
+<pre>synced skills (0 written, 0 pruned, 1 skipped)
+  plan                       my own planner
+    lf skill plan (/tmp/lf-qa-1218/fresh/.claude/skills/plan/SKILL.md)</pre>
+
+<h2>3. Repository scope, read by the real harnesses</h2>
+<p>The fixture repository had a <code>.lf/skills/qa-probe-lark.md</code> holding a passphrase, a <code>probe-flow</code> Graph, a native <code>.claude/skills/thirdparty</code> and <code>.claude/skills/qa</code>, a hidden <code>.codex/skills/.system/hidden</code>, and a stale <code>loopflow: true</code> copy at <code>.agents/skills/thirdparty</code>.</p>
+<pre>$ lf self sync-skills --repo --yes
+synced skills (4 written, 1 pruned, 0 skipped)
+ D .agents/skills/thirdparty/SKILL.md
+?? .agents/skills/{probe-flow,qa-probe-lark}/   ?? .claude/skills/{probe-flow,qa-probe-lark}/</pre>
+<pre>pi get_commands (--approve):  skill:probe-flow, skill:qa-probe-lark   (no thirdparty)
+agy -p /skills:              probe-flow, qa, qa-probe-lark            (no thirdparty, no hidden)
+agy -p 'what is the QA passphrase?'         → heron-lantern-42
+claude -p --model haiku '… passphrase?'     → heron-lantern-42</pre>
+<p>The home tree was untouched. Then:</p>
+<ul>
+<li>A hand-written file at <code>.agents/skills/qa-probe-lark/SKILL.md</code> → <code>1 skipped</code>, kept byte for byte.</li>
+<li><code>.lf/skills/ext-third.md</code> with <code>extends: thirdparty</code> exported its native base text followed by its own text.</li>
+<li>Deleting the probe skill and Graph → <code>0 written, 3 pruned</code>. The hand-written file and native bundles stayed.</li>
+</ul>
+
+<h2>What works</h2>
+<p>Provider caches and hidden directories are neither listed nor exported. Third-party skills are no longer copied across harnesses. Stale copies are pruned on first sync, repeat syncs are no-ops, and files lf didn't write are never touched. Claude, Pi and Antigravity read the result, and two of them answered from a skill.</p>
+
+<h2>Not reached</h2>
+<ul>
+<li><code>lf install --sync-skills</code> on the live Machine was not run. It would prune about 74 files in the real home, so the count stays an expectation until the next install.</li>
+<li>Codex app-server <code>skills/list</code> and OpenCode were not driven.</li>
+</ul>
+
+<h2>Still wrong or worth a look, worst first</h2>
+<ol>
+<li><strong>Menu and launcher disagree on a repository's own native override</strong> (accepted choice 1a). In the fixture, <code>lf list skill</code> resolves <code>qa</code> to the builtin, while the repository's <code>.claude/skills/qa</code> is what Claude's project menu shows. The listing does not say a native file is hidden (deferred finding 3).</li>
+<li><strong>The confirmation prompt says "Write" but the first run deletes 74 directories.</strong> On a returning home the deletions are the bigger effect. A prompt that named the prune count would set expectations. This wording predates the branch.</li>
+<li><strong>With <code>CLAUDE_CONFIG_DIR</code> set, exports go to <code>$HOME/.claude/skills</code></strong>, which that Claude does not read. This also predates the branch, since the export targets are unchanged from main. Discovery does honor the override, and <code>$CLAUDE_CONFIG_DIR/skills/synced</code> is ignored as intended.</li>
+</ol>

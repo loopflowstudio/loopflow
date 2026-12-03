@@ -2531,6 +2531,12 @@ assert paused.returncode == 0, paused.stderr"#,
         paused["sentence"],
         "Held at review. `lf task run` continues it."
     );
+    let status = task.run(&["task", "status", "INF-123"]);
+    let status = String::from_utf8_lossy(&status.stdout);
+    assert!(
+        status.contains("latest Graph: Held at review. `lf task run` continues it."),
+        "{status}"
+    );
 
     let arrival = paused["position"]["arrival"].as_str().unwrap();
     let rejected = task.run(&[

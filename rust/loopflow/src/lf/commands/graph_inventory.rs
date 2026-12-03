@@ -125,6 +125,12 @@ pub fn print(detail: &GraphProcessDetail, json: bool) -> Result<()> {
             step.outcome.as_deref().unwrap_or("no recorded exit"),
         );
     }
+    let summary = &detail.entry.summary;
+    let waiting =
+        summary.state == GraphProcessSummaryState::Breakpoint && summary.continued_by.is_none();
+    if waiting && summary.task_id.is_none() {
+        println!("Continue with `lf graph continue {}`.", summary.id);
+    }
     Ok(())
 }
 

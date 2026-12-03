@@ -1,77 +1,96 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><title>LOO-1096 QA · after compress</title>
+<html lang="en"><meta charset="utf-8">
+<title>LOO-1096 QA · Pass 11 breakpoint history and quiet holds</title>
 <style>
 body{font:15px/1.5 -apple-system,system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}
-pre{background:#f5f5f2;padding:.75rem;overflow:auto;font-size:13px}
-h2{margin-top:2rem}.ok{color:#176a2e}.fix{color:#8a4b00}
+pre{background:#f5f5f2;padding .6rem .8rem;border-radius:6px;overflow-x:auto;font-size:12.5px;line-height:1.4}
+h2{margin-top:2rem;border-bottom:1px solid #ddd}
+.fix{border-left:4px solid #2a7;padding-left:.8rem}
+.bad{border-left:4px solid #c63;padding-left:.8rem}
 </style>
-<h1>LOO-1096 QA · breakpoints after compress (Dec 2)</h1>
-<p>Branch <code>lf</code> built at <code>aa27330247</code> plus this run's fix, on a private Machine
-(<code>/tmp/lfqa96</code>, own <code>HOME</code>/<code>LF_HOME</code>, bare origin, git planning,
-<code>claude</code>/<code>codex</code> stand-ins that sleep). Command-only Graphs, so every step is real <code>lf</code>.</p>
+<h1>LOO-1096 QA · breakpoint history and quiet holds (Dec 2)</h1>
+<p>Branch <code>lf</code> at <code>70898285d2</code> plus this run's two fixes, on a private Machine
+(<code>/tmp/lfqb96</code>: own HOME/LF_HOME, bare origin, git planning, stand-in <code>claude</code> that logs argv and env then sleeps,
+an <code>LF_BIN</code> wrapper that holds <code>help graph</code> until a go file exists). Command-only Graphs, so every step is real <code>lf</code>.</p>
 
-<h2>1 · Graph display and naming</h2>
-<pre>== qa          cmd: help task / breakpoint: review / cmd: help graph
-== twice       breakpoint: after-help-task … breakpoint: after-help-graph
-== released    cmd: help task / default / breakpoint: after-default / cmd: help graph
-== dup         Error: invalid graph: ambiguous breakpoint name "review"</pre>
-<p class="ok">Bare markers take names from the preceding step; released <code>interactive:</code> compiles to worker + breakpoint; duplicates are refused.</p>
-
-<h2>2 · Task parks, the primary is handed the review, Continue finishes</h2>
-<pre>$ lf task create 'Check the breakpoint review' --run --json
-$ lf task status 5d4297
+<h2>1 · A Task parks; history says Breakpoint, then who continued it</h2>
+<pre>$ lf task create 'Check breakpoint history' --run --json
+$ lf task status 9d0342
   Graph qa: At breakpoint review.
-  latest Graph: Graph qa stopped at breakpoint review; `lf task run 5d4297` continues it
-  action: run  (At breakpoint review.)
-lf task list: section working · working_group active · held false
-steer to primary (pending): "Breakpoint review / help task (…) · succeeded (exit 0). / Log: … /
-  Continuing runs help graph. / … continue with `lf task run --at-arrival 37fc9afa… --reason …`"
-$ (in checkout) lf task run --at-arrival 37fc9afa… --reason 'Option 1: looks good'
-  Graph qa: At its end.   Planning: completed
-replaying the same arrival → "Task 5d4297 is done; `lf task reopen 5d4297` reopens planning…"
-review steer afterwards: pending 0 · reason stored as a Task comment with loopflow-breakpoint marker</pre>
+  latest Graph: Graph qa stopped at breakpoint review; `lf task run 9d0342` continues it
+  Graph: 75895208…  qa  Breakpoint
+$ lf graph list --runs --state breakpoint
+75895208…  Breakpoint  qa
+$ lf task run 9d0342
+$ lf graph list --runs
+75895208…  Breakpoint  qa · continued by b88b9e32…
+b88b9e32…  Completed  qa
+$ lf graph list --runs --state breakpoint
+(empty)</pre>
+<p>The Dec 2 report's two rough items (parked runs listed as <em>Completed</em> in <code>graph list --runs</code> and <code>task status</code>) are gone.</p>
 
-<h2>3 · Two breakpoints: wrong input, plain Run, Auto</h2>
-<pre>bogus --at-arrival → "Task 599ee9 is now at after-help-task in twice; that review has ended"
---decision iterate  → "this breakpoint has no loop decision"
-lf task run 599ee9  → At breakpoint after-help-graph
-lf task auto on     → At its end</pre>
+<h2>2 · A last-step breakpoint settles at end with no successor</h2>
+<pre>Graph last: - cmd: help task / - breakpoint: review
+$ lf task run 902046         → Task 902046 reached the end of its graph
+$ lf graph list --runs --state breakpoint   → (no bb99ca8b)
+$ lf graph list --runs       → bb99ca8b…  Breakpoint  last</pre>
 
-<h2>4 · Jump to a released-spelling breakpoint</h2>
-<pre>lf task run e0f03f released --from after-default → At breakpoint after-default
-lf task run e0f03f                               → At its end</pre>
+<h2>3 · Standalone runs</h2>
+<pre>$ lf graph twice                 → Breakpoint after-help-task … Continue with `lf graph continue dbd4b01c…`.
+$ lf graph list --runs --state breakpoint → dbd4b01c…  Breakpoint  twice
+$ cd /tmp && lf graph continue dbd4b01c… --reason 'keep going' → second review 54549ca3…
+$ lf graph list --runs
+54549ca3…  Breakpoint  twice
+dbd4b01c…  Breakpoint  twice · continued by 54549ca3…</pre>
+<div class="fix"><p><b>Fixed.</b> Pass 11 dropped the line that told someone reading
+<code>lf graph show &lt;run&gt;</code> how to continue a waiting standalone run (added by the previous QA run,
+because once the terminal scrolled away nothing said how to resume). It now prints again:</p>
+<pre>54549ca3…  Breakpoint  twice
+  8b9daccb…  help graph  succeeded
+Continue with `lf graph continue 54549ca3…`.</pre>
+<p>A continued run shows only <code>· continued by …</code>. <code>standalone_graph_continues_its_capture_once_from_another_directory</code>
+asserts both again.</p></div>
 
-<h2>5 · Standalone <code>lf graph</code></h2>
-<pre>$ lf graph twice
-Breakpoint after-help-task
-help task (…) · succeeded (exit 0).
-Continuing runs help graph.
-Continue with `lf graph continue 7f9c179e…`.
-$ cd /tmp && lf graph continue 7f9c179e… --reason 'keep going'   → Breakpoint after-help-graph
-$ lf graph continue 7f9c179e…  → Error: … has already been continued by c8c007aa…
-$ lf -b graph continue c8c007aa… → runs help commit to the end</pre>
-<p class="fix"><b>Fixed:</b> a parked standalone run read only <code>Completed</code> in
-<code>lf graph show &lt;run&gt;</code>; once the terminal output scrolled away, nothing said it could be continued.
-It now prints:</p>
-<pre>93cbd5ca…  Completed  qa
-  23efa66c…  help task  succeeded
-Stopped at a breakpoint.
-Continue with `lf graph continue 93cbd5ca…`.
-(after continuing)  Stopped at a breakpoint; continued by 6e184ac5….</pre>
-<p><code>standalone_graph_continues_its_capture_once_from_another_directory</code> now asserts both lines.</p>
+<h2>4 · A pause drains into the breakpoint; the primary stays quiet</h2>
+<pre>Graph pause: - cmd: help graph (held) / - breakpoint: review / - cmd: help task
+killed the primary stand-in, then: lf task pause 16252d &amp;   touch go
+  16252d pausing (Graph run ad8b1f12… is finishing)
+$ lf task status 16252d
+  16252d  idle
+  Graph pause: Held at review. `lf task run` continues it.
+  Graph: ad8b1f12…  pause  Breakpoint
+task list --json: working · lifecycle idle · run_control.held true · control {continue, Continue}</pre>
+<p>Recovery restarted the dead primary at 19:38 (<code>Conversation: died … starts again</code>). Its argv ended at
+<code>--</code>: no prompt. The review steer stayed <code>delivered_at: null</code>, <code>pending: 1</code>.</p>
+<p>Explicit reopen (<code>lf session resume</code> in a PTY) started the stand-in, again without a prompt. Running the hook
+settings' <code>__context-block --moment start</code> with that process's captured env returned the full
+<code>&lt;lf:steers&gt;</code> Breakpoint review, including the <code>--at-arrival</code> command, and the steer read <code>pending: 0</code>.</p>
+<pre>$ lf task run --at-arrival 6f97dfb9… --reason 'Option 1: continue'
+  Graph pause: At its end.
+  Graph: ad8b1f12…  pause  Breakpoint · continued by 9c202439…
+  Graph: 9c202439…  pause  Completed
+pending steers: 0</pre>
+<div class="fix"><p><b>Fixed.</b> While held at the breakpoint, <code>lf task status</code> said
+<code>latest Graph: Graph pause finished; nothing further is launched</code>, which contradicted the line above it.
+The held case now uses the Graph's own sentence:</p>
+<pre>  Graph pause: Held at review. `lf task run` continues it.
+  latest Graph: Held at review. `lf task run` continues it. · started by QA</pre>
+<p><code>draining_command_before_breakpoint_arrives_under_pause_hold</code> asserts it. Plain <code>lf task run</code> continued that Task to end and linked the runs.</p></div>
 
 <h2>Result</h2>
-<p class="ok">Works: parking, the review steer, Continue by arrival and plain Run, Auto through breakpoints,
-<code>--from</code> to a marker, released spelling, standalone park/continue/once-only/batch.</p>
-<p><b>Not reached:</b> real-provider conversations presenting the review (covered by the Nov 25 QA; this
-run used stand-ins), quit-primary wake in a held terminal, Desktop/iOS workflow bar (Pass 10's headless
-suites covered it; no live Dev-bundle run here).</p>
+<p><b>Works:</b> Breakpoint state and <code>continued_by</code> in Task and standalone history, the waiting filter
+(including a terminal breakpoint settled at end), held reviews that wake nothing and arrive on reopen, continuing a held arrival.</p>
+<p><b>Not reached:</b> a real Claude turn delivering the held review (hook run by hand with the primary's env;
+covered by <code>a_held_task_review_waits_for_its_primarys_next_turn</code>), Desktop and iOS history display (Pass 11's headless suites).</p>
 <p><b>Still rough, worst first:</b></p>
-<ol>
-<li><code>lf graph list --runs</code> still lists a parked standalone run as <code>Completed</code>, indistinguishable
-from a finished one. Changing it means a wire-state change; left alone.</li>
-<li>A wrong <code>--at-arrival</code> while the Task sits at a breakpoint reads "is now at after-help-task … that review
-has ended" — accurate for a stale visit of the same marker, odd when the ID was simply wrong.</li>
-<li><code>lf task status</code> lists the parked run's row as <code>Completed</code> beside "stopped at breakpoint review".</li>
-</ol>
+<div class="bad"><ul>
+<li>A real Claude restarted by recovery under a hold runs its SessionStart hook, which claims the held review into context
+without a turn. The review is marked delivered before the person speaks. That is still quiet, but <code>lf session steers</code> will read 0 pending even
+though nobody has seen the review yet.</li>
+<li><code>lf task status</code> on a held Task prints <code>action: no_action (Task is held)</code> while the JSON control is
+<code>Continue</code> and the sentence says <code>lf task run</code> continues it. This predates Pass 11.</li>
+<li><code>lf graph list --runs</code> shows a terminal breakpoint settled at end (<code>bb99ca8b… Breakpoint last</code>) the same as one still
+waiting. Only <code>--state breakpoint</code> tells them apart.</li>
+<li><code>lf task status</code> reads <code>Planning: unstarted</code> while the Task's first run sits at its breakpoint.</li>
+</ul></div>
 </html>

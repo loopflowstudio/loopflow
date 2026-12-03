@@ -91,9 +91,9 @@ pub(super) async fn snapshot_here(
                     blocked,
                     sentence: graph.sentence.as_str(),
                 };
-                if !held && evidence.owns_execution(execution.state) {
+                if evidence.owns_execution(execution.state) {
                     // A run that parked ended its carrier; the Graph itself goes on.
-                    execution.reason = if blocked {
+                    execution.reason = if blocked || held {
                         graph.sentence.clone()
                     } else {
                         format!(
@@ -101,7 +101,9 @@ pub(super) async fn snapshot_here(
                             graph.name, task.identifier
                         )
                     };
-                    breakpoint_evidence = Some(evidence);
+                    if !held {
+                        breakpoint_evidence = Some(evidence);
+                    }
                 }
             }
             _ if execution.state == crate::ops::task_execution::TaskExecutionState::Idle => {

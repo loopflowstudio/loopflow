@@ -827,6 +827,7 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
     assert!(show(first_id).contains("Breakpoint"));
+    assert_eq!(continuation_id(&show(first_id)), first_id);
     let detail = lf_json(
         repo.path(),
         home.path(),
@@ -874,11 +875,12 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert!(!second.contains("op: graph show code"), "{second}");
     let second_id = continuation_id(&second);
     assert_ne!(first_id, second_id);
+    let shown = show(first_id);
     assert!(
-        show(first_id).contains(&format!("continued by {second_id}")),
-        "{}",
-        show(first_id)
+        shown.contains(&format!("continued by {second_id}")),
+        "{shown}"
     );
+    assert!(!shown.contains("Continue with"), "{shown}");
     assert_eq!(
         lf_json(
             repo.path(),

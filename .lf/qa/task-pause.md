@@ -112,6 +112,16 @@ When a command drains into a breakpoint during pause, check that the primary
 stays quiet. Open its conversation and send a prompt. The review arrives on
 that turn and the workflow still shows the hold.
 
+To see what a held review hands the conversation without a provider login,
+have the stand-in `claude` write `env | grep '^LF_\|^CLAUDE_CONFIG'` and its
+argv to files before `exec sleep 900` (macOS hides a platform binary's
+environment from `ps eww`). A held-terminal restart or reopen then shows no
+prompt after `--`. Run the hook settings' `__context-block --moment start`
+command from the checkout under `env -i` plus that captured environment,
+with `{"session_id":…,"hook_event_name":"SessionStart","source":"startup","cwd":…}`
+on stdin: its `<lf:steers>` block carries the review, and
+`lf session steers <session> --json` then reads `pending: 0`.
+
 To stop the private home from zsh, put the PIDs in an array (`P=(…); kill -STOP $P`).
 A scalar `P="1 2"` is one word in zsh and `kill` answers "illegal pid".
 

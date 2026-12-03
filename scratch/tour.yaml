@@ -1,7 +1,15 @@
-at: e893e771b160603d65e8162df04aaf4a102f589f
+at: 558beade35e77b39bdcb4ce671d8544148ff8d41
 first:
   - path: docs/orchestration.md
     why: Follow a Task or standalone Graph through review.
+  - path: rust/loopflow-storage/src/sqlite/graph_inventory.rs
+    why: Read waiting runs, saved positions and successors.
+  - path: rust/loopflow-storage/src/session.rs
+    why: See how waiting and exit shape history.
+  - path: rust/loopflow-storage/src/graph_process.rs
+    why: Draw the recorded stop after a review settles.
+  - path: swift/Loopflow/Models/Graph.swift
+    why: Read the breakpoint name in completed history.
   - path: rust/loopflow-definitions/src/builtins/task/graph/feature.yaml
     why: See where the feature Graph stops for review.
   - path: docs/work.md
@@ -10,8 +18,6 @@ first:
     why: Read the workflow controls for review and Idle.
   - path: rust/loopflow-storage/src/graph.rs
     why: Locate steps and breakpoints on the same compiled Graph.
-  - path: rust/loopflow-storage/src/graph_process.rs
-    why: See what a run records about its progress.
   - path: rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql
     why: Find the saved arrival and continuation link.
   - path: rust/loopflow-execution/src/graph/mod.rs
@@ -24,8 +30,6 @@ first:
     why: Carry the reply into the next step or pass.
   - path: rust/loopflow/src/lf/commands/graph.rs
     why: Present artifacts and launch the continuation.
-  - path: rust/loopflow-storage/src/sqlite/graph_inventory.rs
-    why: Read recorded steps, waiting runs and successors.
   - path: rust/loopflow-execution/src/ops/task.rs
     why: Claim the Task’s next position.
   - path: rust/loopflow-execution/src/task_graph/legacy.rs

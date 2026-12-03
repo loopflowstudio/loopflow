@@ -282,33 +282,27 @@ server protocol. Two optional display diagnostics were skipped.
 
 ## Pass 12 · Breakpoint means waiting now
 
-Post-build concept review at `e451c2dd84` ([concept-review.html](concept-review.html)). Pass 11's two fixes hold. One split is left from it, and this pass closes it.
+Built in `558beade35`.
 
-### What is wrong
+Graph inventory, Task history and Session summaries share the indexed waiting
+predicate. A settled, successful run reads `Completed` and carries its successor
+when one registered. The diagram keeps the previous run’s saved position.
+Desktop names that breakpoint and says “continued” when there is a successor.
+The held Task action and next move share the same reason.
 
-A run list uses `Breakpoint` for two ideas: "this run stopped at a breakpoint" (history, kept after continuing) and "this run is waiting for someone" (now). Three places answer the second with different predicates:
+On a private Machine, the branch CLI showed the waiting run in the breakpoint
+filter, then the same ID as `Completed · continued by …`. The filter emptied
+and `graph show --json` kept the first run's saved position and completed step.
 
-- `--state breakpoint` uses `WAITING_AT_BREAKPOINT` in [graph_inventory.rs](../rust/loopflow-storage/src/sqlite/graph_inventory.rs), the true one: parked, not continued, and for a Task run the Task still stands at that visit. It returns fewer rows than the list prints as `Breakpoint`.
-- `lf graph list --runs` prints `Breakpoint` for a last-step review already settled at end, and for a parked run whose Task moved on, exactly as for one still waiting (QA run 2: `bb99ca8b… Breakpoint last`).
-- Mac's run row in [TaskWorkView.swift](../swift/LoopflowMac/Views/TaskWorkView.swift) inks every `.breakpoint` run as available, so a Task that passed three reviews shows three rows in the colour that means "needs you". `Continued by` is only inside the expanded row.
+The 10,000-Task, 20,001-run SQLite probe used the partial index for the waiting
+list and the Task primary key for each parked visit. It took 1.10 ms median
+with 41 waiting runs and 1,000 superseded parks. A Task-scoped read took
+1.8 µs. These timings cover only the waiting projection, in memory.
 
-### Model to build
-
-`GraphProcessSummaryState::Breakpoint` means the run is waiting at a breakpoint now, and nothing else. This replaces the Pass 11 choice (1a) with the page's 1b; the choice is recorded in [questions.md](questions.md).
-
-- One predicate. `entry_in` reads `WAITING_AT_BREAKPOINT` as a column of the run's row and passes it to `GraphProcessSummaryState::of_run(result, waiting)`. A run that parked and is no longer waiting takes its state from its exit, which is `Completed`. The `--state breakpoint` branches in `graph_inventory` keep their indexed query and now select exactly the rows the list prints as `Breakpoint`.
-- `continued_by` stays on the wire, required and nullable, as the history link. A row reads `Completed · continued by <run>`. A last-step review settled at end reads `Completed`.
-- The diagram still stands where the run stopped. `GraphExecution::detail` decides `finished` from "reached end without parking" (`!self.parked` and Completed), never from the state alone, so a continued run's later steps are not drawn as done.
-- CLI: `graph_inventory::print` drops its own `waiting` approximation and uses `state == Breakpoint` for the `lf graph continue` hint. `lf task status`'s `Graph:` lines follow the same state.
-- Swift: `GraphProcessDetail.presentation` for `.completed` says `Stopped at breakpoint <name>, continued` when `current` is a breakpoint node, else `Completed`. The row tone needs no change once the state is right. No DTO shape change; fixtures change values only where a continued run is shown as `breakpoint`.
-- Docs: the `Breakpoint` doc comment in [session.rs](../rust/loopflow-storage/src/session.rs), `docs/orchestration.md`, the `--state` help in [graph_inventory.rs](../rust/loopflow/src/lf/commands/graph_inventory.rs), and `.lf/qa/task-pause.md` say "waiting", not "keeps this state after continuing".
-- Same pass, one sentence: a held Task's `action` reason in [task_actions.rs](../rust/loopflow-execution/src/ops/task_actions.rs) is `Task is held` while `next_move` says ``Task is held. `lf task run <id>` continues it.`` Write the sentence once and print it in both. The action stays `no_action`, since automation must not lift a hold.
-
-### First slice and checks
-
-Start with `of_run` and `entry_in`, then run the three CLI fixtures that already walk these rows: `graph_tests::standalone_graph_continues_its_capture_once_from_another_directory`, the Task breakpoint history fixture from Pass 11, and `task_graph_launch_tests::auto_on_at_the_last_breakpoint_completes_without_another_graph_run`. Each should show: waiting run `Breakpoint`; after continue the predecessor `Completed · continued by …`; a last-step review settled at end `Completed`; `--state breakpoint` equal to the rows printed `Breakpoint`. Then `dto_fixtures::`, `server::schema::tests::`, `query_plans::`, and the headless `DTOFixtureTests` and `TaskGraphProofTests`.
-
-Counterexamples to keep passing: a standalone run continued twice is refused and names its successor; a Task whose Graph is replaced while parked leaves the old run `Completed` with no successor and its diagram at the breakpoint; a batch run that crosses a breakpoint never parks.
+The 92 focused Rust checks passed across CLI continuation, replacement,
+final review, batch, Session metadata, remote holds, DTOs, schema and query
+plans. Headless Desktop selected 89 Graph, DTO and protocol tests, with two
+display diagnostics skipped. Formatting and Swift platform checks passed.
 
 ### Outside this work
 
@@ -318,4 +312,4 @@ Counterexamples to keep passing: a standalone run continued twice is refused and
 
 ## Remaining
 
-Pass 12, then ship-review and delivery of PR #2042.
+Ship-review and delivery of PR #2042.

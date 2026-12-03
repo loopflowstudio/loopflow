@@ -206,19 +206,7 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 8c complete (`86f7bd9a6a`). `rental.place` and `rental.end` run on the hub; `lf machine login <provider> <rental>` goes to the hub over SSH. The three-Machine fixture rents with a real `lf task run --rent` from the laptop (hub clones its checkout onto the rental and starts the Task once), gives back a hub-held rental from the laptop, and keeps cross-Wave delivery, the laptop outage and the final drain.
 
-Findings for 8d: `lf task run --rent` through a hub returns once the rental starts the Task, and the laptop's `--graph`, `--from` and `--agent` are not carried yet (Q26). A relayed login failure quoted the rental's route, lease token included (`machine "ssh://<token>@…": unreachable`); the login error path names a Machine by route.
-
-### Pass 8d. Reach a hub-held rental from the laptop through SSH ProxyJump.
-
-In `lf/commands/work_route.rs` and `lf/commands/ssh.rs`, make `lf resume --task`
-(and the follow-on `lf task run` dispatch) reach an owning rental this Machine
-has not added. Ask the hub (`rental.route`) for the route; the hub authorizes
-the laptop's public key on the rental and returns the rental's host key, since
-the laptop's SSH checks host keys strictly. Machine routes are destination
-strings passed to 13 `bounded_ssh_args` callers; carry the jump without a
-second route format. Carry `--graph`, `--from` and `--agent` in `rental.place`.
-Keep the lease token out of relayed errors. Extend the three-Machine fixture
-with a resume through mini.
+### Pass 8d complete (`9e8cf1751a`). The three-Machine fixture checked Graph selection, the requested starting step, Session preparation and follow-on Task dispatch through mini, lease-token redaction in the login probe, and final drain. Real OpenSSH reached a loopback rental through the jump and refused a changed host key. Schema, dispatch, direct-resume, and documented-command checks passed.
 
 ### Pass 9: Exchange when a held connection announces changes.
 

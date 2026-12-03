@@ -212,51 +212,65 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10a complete (`694ae05ef7`). The Task's current published PR is a protocol 1 field (Q32) and travels through the existing full-plan exchange. The two-Machine CLI test saw it open, then merged after reconnecting. The PR backfill retained all three phases and skipped historical and unpublished PRs. Rust schema, DTO, replay and index checks and the Swift roadmap decoder passed. At 10,000 Tasks, the 100-Task link read took 134 µs and the prior-publication lookup took 2 µs, both using primary keys.
 
-### Pass 10b: Have the hub own tracker exchange. First-read cutover needs realignment.
+### Pass 10b: The PR line is never cleared, then the hub owns tracker exchange.
 
-The concept review at `3895339e8b` found that `enqueue_pr_link` left the PR
-action on the spoke even after a full-plan exchange. The hub now has a field
-it can use to derive that action. Move tracker authority and remove the spoke's
-queue, drain and tracker reads together.
+The first attempt (after `694ae05ef7`) built only the Linear reuse path
+(`9c73c9e1ba`: a first Merged send with no local link receipt reuses the
+attachment and updates the managed comment; six focused Linear tests passed)
+and stopped on a counterexample. A storage probe admitted one Linear issue on
+two Machines, published PR #7 on the laptop, then ran the first exchange:
+mini's `TaskPullRequest(None)` replaced the laptop's line and the first read
+cleared its unsent record. On a Linear repository both Machines hold every Task
+(`TaskId::from_issue`), so once the tracker split goes, naming mini blanks every
+PR line on the laptop on the first day.
 
-**First-read counterexample.** Pass 10a's two-Machine CLI check paired the
-Machines before publishing on the hub. A focused storage probe admitted the
-same Linear issue independently on two Machines, published PR #7 through
-`insert_task_pr` on the laptop, then ran the first full exchange. Mini's
-`TaskPullRequest(None)` replaced the laptop's shared PR, and the first read
-cleared its unsent record. Both shared PR fields were empty and the unsent count
-was zero. The original publication still existed in the laptop's `task_prs`.
-There was no PR field on mini from which to queue a link.
+The concept review at `db44ebca10` traced it to `null` meaning both "hub never
+knew" and "cleared on purpose" (`children.rs:723` abandon, `children.rs:1095`
+next PR). Taken for review (Q37 a, Q38 a):
 
-Before turning off the spoke's tracker queue, decide how the first full read
-inherits a known GitHub publication when the hub learned the Task from the
-tracker. A null PR can also be an intentional clear after starting the next
-unpublished PR, so taking any non-null field would bring old PRs back. Start
-with `sqlite/plan_carriers.rs` (`apply_plan_page`) and `sqlite/children.rs`
-(`write_published_pr`). Cover the existing-publication case and an intentional
-clear before rerunning the Linear and Asana cutover demos.
+1. **The field is the last PR the Task published.** `TaskPullRequest` carries
+   `PublishedPullRequest` with no `Option`; a Task that never published has no
+   such field in its record. Delete both clear sites. The next publication
+   replaces it; `update_task_pr`'s `publication_changed` comparison stays so a
+   CI/head update cannot overwrite a newer phase from the hub. `docs/dev/wire.md:59`
+   ("A null value clears…") and "current pull requests" in `docs/work.md` change.
+   *Passed over:* keep the clear and have the first read rewrite each Task's PR
+   from local `task_prs` (smaller diff, but keeps a null a hosted hub must carry
+   and a fourth sync site).
+2. **First read sends what the hub lacks at field size too.** In
+   `apply_plan_page` (`plan_carriers.rs:796-810`), a Task whose arriving record
+   has no PR while this Machine holds one keeps `task_pull_request` unsent; the
+   next page sends it. Test: existing publication survives naming a hub and
+   reaches mini; a later publication replaces it on both.
+3. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
+   the reset at `plan_carriers.rs:330-340`; the migration resets
+   `bootstrapped`/`seen_seq` on rows paired under the Waves-and-memory scope so
+   their Tasks travel through a first read.
+4. **Hub takes tracker authority.** The hub derives actions from applied
+   records (ranks order; a Task new to the hub without a tracker id is a create)
+   and drains under one rate budget (`ops/tracker/drain.rs`); tracker events
+   return on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
+   The PR link comes from `TaskPullRequest` in `sqlite/tracker_actions.rs`,
+   replacing `enqueue_pr_link` at `ops/task.rs:3513`. **A link is queued only
+   when a PR arrives open, or when it changes a PR the hub already holds**
+   (Q38 a): settled PRs first learned at cutover are not re-sent (about six
+   requests each through the reuse path). Kept counterexample: a PR opened and
+   merged entirely while mini was unreachable gets no link from lf.
+5. **Delete the split.** `CarrierScope`, `plan_carriers.scope`, the "tracker
+   owns that record" refusal (`plan_carriers.rs:761`), the rental's Linear
+   sign-in and `lf wave plan connect` in rental setup (`rental.rs:933-952`), and
+   the docs sentences in `docs/work.md` / `docs/dev/wire.md` that the hub carries
+   only Waves and memory beside a tracker; drop "without a tracker" from the PR
+   line sentence in `docs/work.md`. Add them to "What goes". `hub.is_local()` is
+   at seventeen sites; end below fourteen.
+6. Same-field conflicts between a spoke edit and a Linear edit end in hub order
+   (Q33). A Machine that is its own hub keeps today's lost-line answer.
 
-- The hub derives tracker actions from applied records (ranks give order; a Task
-  new to the hub with no tracker id is a create; the PR field gives the link) and
-  drains under one rate budget from `ops/tracker/drain.rs`; tracker events return
-  on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
-- Derive the PR link from `TaskPullRequest` in `sqlite/tracker_actions.rs` and
-  replace the direct enqueue in `ops/task.rs`. Commit `9c73c9e1ba` covers the
-  Linear sender. With no previous local link receipt, the first Merged send
-  reused the existing attachment and updated its managed Open comment.
-  All six focused Linear action tests passed.
-- Delete `CarrierScope`, `plan_carriers.scope`, the "tracker owns that record"
-  refusal, the rental's Linear sign-in and `lf wave plan connect` in rental setup
-  (`rental.rs:933-952`), and the docs sentences in `docs/work.md` and
-  `docs/dev/wire.md` that the hub carries only Waves and memory beside a tracker.
-  Add them to "What goes". End with fewer than fourteen `hub.is_local()` sites
-  (review note D).
-- Same-field conflicts between a spoke edit and a Linear edit end in hub order
-  (review question 2 a, taken; Q33). A Machine that is its own hub keeps today's
-  lost-line answer for its own edits.
-- Demo: a spoke edit reaches Linear from mini, a Linear edit reaches the laptop,
-  and a PR opened during a mini outage arrives once. The Asana fixture uses the
-  same hub-owned path.
+Demo: name mini on a laptop holding published PRs for Linear Tasks; the lines
+stay on the laptop and appear on mini, and Linear receives no link requests for
+settled PRs. Then a spoke edit reaches Linear from mini, a Linear edit reaches
+the laptop, and a PR opened during a mini outage links once. Asana uses the same
+path.
 
 ### Pass 10c: Route tracker commands to the hub.
 
@@ -265,6 +279,10 @@ clear before rerunning the Linear and Asana cutover demos.
   (review finding 2, question 3 a, taken; Q34). The hub line's first sentence
   says when the hub has no Linear or Asana sign-in for the repository, with the
   command that fixes it.
+- Rental hints and keys (target 4) are independent of the cutover and can land
+  in this pass or earlier: the rent receipt at `lf/commands/rental.rs:309-322`
+  prints plain `lf machine login` / `lf machine end`; a missing provider key on
+  mini (`loopflow-storage/src/rental.rs:196`) is looked up as `forward.env` does.
 - Demo: show the laptop's name for a new Task before mini returns its LOO-
   number (review note E), then read and answer a tracker line from the laptop.
 
@@ -278,27 +296,29 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-The concept review at `3895339e8b` found the Pass 8b targets met: every rental
-verb, placement, exchange, resume and give-back goes through the hub, and
-`plan.replica` carries the spoke's page, sequence and receipt. The next review
-checks:
+The concept review at `db44ebca10` found target 1 half met (the PR is a plan
+field and travels on trackerless repositories) and targets 2-4 untouched. The
+next review checks:
 
-1. **The plan carries what a tracker is told.** No spoke holds a tracker queue
+1. **A published PR survives naming a hub.** A laptop holding PR lines for
+   Tasks mini learned from Linear keeps them after `lf machine hub mini`, and
+   mini shows them; the wire never carries a null PR; starting a new unpublished
+   PR or abandoning keeps the last published line (Q37 a).
+2. **The plan carries what a tracker is told.** No spoke holds a tracker queue
    when a remote hub is selected; a PR opened or merged on a rental shows on the
-   laptop's `lf task list` with or without a tracker, and reaches Linear once,
-   from mini. (Q32: a, the PR is a plan field.)
-2. **The hub carries the whole plan.** `CarrierScope`, the tracker-owned refusal
-   and the rental Linear connect step are gone; the hub clone's config decides
-   the tracker and a hub behind on that file says so on its hub line.
-3. **Tracker commands act on the hub.** `lf repo tracker`, its `answer` and
-   `lf task sync <id>` typed on the laptop read and act on mini's queue; the hub
-   line says first when mini lacks a tracker sign-in.
-4. **Rental hints and keys name the hub.** The line printed after renting says
-   plain `lf machine login` / `lf machine end`, not `lf --machine mini`
-   (review finding 3). A missing provider key on mini is looked up the way
-   `forward.env` does (environment, else Doppler) and the laptop's error names
-   mini and the secret (review finding 4, question 4 a, taken; Q35). Check
-   whether mini's installed server can reach Doppler.
+   laptop's `lf task list` with or without a tracker and reaches Linear once,
+   from mini; settled PRs learned at cutover send nothing to Linear (Q38 a).
+3. **The hub carries the whole plan.** `CarrierScope`, the tracker-owned
+   refusal and the rental Linear connect step are gone; repositories paired
+   under the old scope restart from a first read; the hub clone's config decides
+   the tracker.
+4. **Tracker commands act on the hub.** `lf repo tracker`, its `answer` and
+   `lf task sync <id>` on the laptop read and act on mini's queue; the hub line
+   says first when mini lacks a tracker sign-in.
+5. **Rental hints and keys name the hub.** Plain `lf machine login` /
+   `lf machine end` in the rent receipt; a missing provider key on mini is
+   looked up in the environment, else Doppler, and the laptop's error names mini
+   and the secret (Q35).
 
 `scratch/security-review.md` names the self-reported `sender_machine` that ship review added (note N).
 
@@ -320,6 +340,15 @@ checks:
 - **Two roads to the hub for rental commands** (note B): SSH `lf` for templates and sign-in, server operations for rent/place/end/route. Tracker commands take the SSH road.
 - **`plan.replica` is the exchange turned around** (note C): `docs/dev/wire.md` could say only `plan.apply`, `plan.changes` and `plan.watch` are the carrier interface a hosted hub speaks.
 - **`task_prs` history does not travel** (review counterexample): stacked PRs, CI readings and merge bookkeeping stay on the Machine that ran the Task; the PR field is the current PR's line only.
+- **Two PR shapes on a Task snapshot** (review note A): `pr` (this Machine's PR
+  work, null where the Task did not run, `PrPhase`) beside
+  `reference.pull_request` (the shared line, `PublishedPrPhase`). Honest
+  difference; LOO-1206 should read the shared line in Desktop.
+- **Both Machines published a different PR for one Task before ever
+  exchanging**: the hub's stands at first read. Speculative; no fix.
+- **Edits queued for Linear on the laptop at the moment mini takes over** take
+  the hub's copy at the first read (review note D). Needs Linear unreachable at
+  that minute.
 - **Unnaming then renaming a hub** reopens the first-read window: unsent fields are recorded only while a hub has been read (`plan_carriers.rs:176-181`).
 
 ## Done when

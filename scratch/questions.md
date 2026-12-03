@@ -1,4 +1,4 @@
 # Open questions (LOO-1220)
 
 - Q5: Which repository cuts the first maintenance release? Settles whether 3a (commands from the running checkout) holds up against drift, and whether regression coverage by ancestry (N1) is needed.
-- Headless choices taken from the concept review, each reversible before ship: flag-only (no config key), `stable` unchanged, no `repo.release` wire field. See `scratch/plan.md` → Review decisions.
+- Headless choices taken from the concept reviews, each reversible before ship: flag-only (no config key), `stable` unchanged, no `repo.release` wire field; release PR head carries the branch only off the default branch (1a, not uniform 1b); exact `X.Y.Z` below the last tag refused (2a); `status` prints `Last release: <tag> on <branch>` everywhere, `main` included (3a). See `scratch/plan.md` → Model.

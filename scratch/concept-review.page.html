@@ -1,0 +1,250 @@
+<h1>LOO-1221 concept review: what a Claude turn is</h1>
+
+<p><strong>Area taken:</strong> how Loopflow reads a Claude turn out of the native transcript
+(<code>loopflow-harness/src/transcript</code>) and everything that reads those turns: a Graph step's
+answer, the <code>completed</code>/<code>interrupted</code> row in history, live turn state. The use it
+serves: a headless <code>claude -p --json-schema</code> Graph step on one Machine, sometimes with a
+background task still running when the first answer lands, sometimes steered afterwards.</p>
+
+<p><strong>State:</strong> nothing is built. The branch holds only <code>scratch/plan.md</code>; this
+reviews the plan before its single pass. There is no <code>## Review targets</code> section in the plan.</p>
+
+<p><strong>Verdict:</strong> the plan fixes the right four failures and its diagnosis is correct. Its
+turn-boundary rules are larger than the transcript requires: Claude already writes where a turn starts
+and where a structured answer ends it. Reading those two fields removes the <code>promptId</code>
+tracking, the <code>same_prompt</code> ladder, <code>has_pending_wake</code>, the immediate re-open, and
+the change to <code>Turns::resolve</code>. One flag on <code>Turn</code> stays.</p>
+
+<h2>The walk</h2>
+
+<p>A person writes a Graph whose step declares an output schema and runs it. They never see a turn.
+What they see today: the step gets a retry steer it did not need, or the Graph stops with
+<code>read the final answer of &lt;input&gt; from &lt;file&gt;: it has no turn &lt;uuid&gt;</code>, and
+<code>lf history show</code> lists every structured step as <code>interrupted</code>. After the change
+they should see nothing: the step's JSON routes the Graph on the first pass.</p>
+
+<p>Underneath, two readers each decide what a turn is, and the store joins them by turn id:</p>
+
+<ul>
+  <li>the live decoder (<code>claude_decode.rs</code>) names a turn by the request row's uuid and
+  closes it at the <code>result</code> line, holding it open while background tasks run;</li>
+  <li>the transcript reader (<code>transcript/claude.rs</code>) starts a turn at whatever row the model
+  answered next and closes it at <code>stop_reason: end_turn</code>.</li>
+</ul>
+
+<p>Every failure in the Task is a place where the second reader's guess disagrees with the first:
+a meta row splits one turn in two, a tool result re-opens a finished turn so the next steer's uuid
+never becomes a turn, a background-task turn carries the answer the decoder filed under the request.</p>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What exists in the domain</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A step's answer: the JSON the agent returned for this request</td>
+      <td><code>answer::input_final_answer</code> → <code>last_assistant_message</code> → <code>final_message(turn)</code></td>
+      <td>no</td>
+      <td>Looked up as "the turn whose id equals the recorded id". The recorded id comes from the decoder,
+      whose turn can span several transcript turns. The plan closes this with the <code>continuation</code>
+      span. Right fix.</td>
+    </tr>
+    <tr>
+      <td>Where Claude says a turn starts</td>
+      <td><code>Turns::wake</code> on any non-tool-result user row, then <code>is_user_input</code></td>
+      <td>no</td>
+      <td>Claude writes <code>turnOrigin</code> on the row that starts a turn. The reader ignores it and
+      infers a start from "a row arrived and the model spoke". The plan adds a second inference
+      (<code>promptId</code> equality) on top instead of reading the field. Biggest mismatch, below.</td>
+    </tr>
+    <tr>
+      <td>Where Claude says a structured answer ends the turn</td>
+      <td>nothing; a tool result calls <code>turns.current()</code>, which re-opens an ended turn</td>
+      <td>no</td>
+      <td>Claude writes <code>toolEndsTurn: true</code>. The plan reads it, and also matches the tool's
+      name through a changed <code>resolve</code>. The name match is not needed.</td>
+    </tr>
+    <tr>
+      <td>A nudge inside a turn (schema enforcement, cut-off retry, stop-hook feedback)</td>
+      <td>a wake row: starts a new <code>Turn</code> under the nudge's uuid</td>
+      <td>no</td>
+      <td>One turn under two ids. Fixed by the plan.</td>
+    </tr>
+    <tr>
+      <td>A turn Claude started itself because a background task finished</td>
+      <td>an ordinary <code>Turn</code>, indistinguishable from a steer</td>
+      <td>no</td>
+      <td>The plan's <code>continuation: bool</code>. The concept is real and the flag belongs on the
+      turn, not on its first request (the unanswered-notification case in the plan shows why).</td>
+    </tr>
+    <tr>
+      <td>Resume filler (<code>"No response requested."</code>)</td>
+      <td>an assistant message that re-opens the turn and becomes its last text</td>
+      <td>no</td>
+      <td>A row the person never sees treated as an answer. Fixed by the plan; skipping on
+      <code>isApiErrorMessage != true</code> rather than on the text is the right test.</td>
+    </tr>
+    <tr>
+      <td>A finished turn in history</td>
+      <td><code>facts::record</code> writing <code>completed</code> / <code>interrupted</code> from <code>TurnState</code></td>
+      <td>yes</td>
+      <td>Correct once the reader ends the turn; no change to <code>facts.rs</code> beyond tests.</td>
+    </tr>
+    <tr>
+      <td>Codex, Pi, OpenCode, Antigravity turns</td>
+      <td>their own readers</td>
+      <td>yes</td>
+      <td>Untouched, as the plan says.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: the reader infers what Claude states</h2>
+
+<p>Scan of every Claude transcript on this Machine modified in the last 30 days (12,456 files):</p>
+
+<table>
+  <thead><tr><th>Question</th><th>Count</th></tr></thead>
+  <tbody>
+    <tr><td>Files with user rows and no <code>turnOrigin</code> anywhere</td><td>4 of 12,456</td></tr>
+    <tr><td>Turn-starting rows by <code>turnOrigin</code> (14 days)</td><td><code>sdk</code> 5,636 · <code>peer</code> 2,254 · <code>human</code> 1,792 · <code>task_notification</code> 674 · <code>scheduled</code> 3</td></tr>
+    <tr><td>Rows without <code>turnOrigin</code> that the model answered after an ended turn</td><td>all <code>isMeta: true</code> nudges (enforce 185, stop-hook and goal check-ins ~135, cut-off 40); 0 non-meta</td></tr>
+    <tr><td>Successful <code>StructuredOutput</code> results carrying <code>toolEndsTurn: true</code></td><td>3,323 of 3,323</td></tr>
+    <tr><td>Failed <code>StructuredOutput</code> results carrying it</td><td>0 of 4</td></tr>
+    <tr><td>Other tools carrying it</td><td>0</td></tr>
+    <tr><td>Time from <code>end_turn</code> to the enforcement row</td><td>median 15 ms, max 326 ms (185 rows)</td></tr>
+  </tbody>
+</table>
+
+<p>So the two facts the reader needs are already in the rows. The current start rule, for reference:</p>
+
+<lf-file path="rust/loopflow-harness/src/transcript/claude.rs" lines="32-53"></lf-file>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <p><strong>The plan's rules for a user row</strong></p>
+    <ul>
+      <li>Track <code>prompt_id</code> for the active or pending turn; update it on person input and on
+      a waking row when no turn is open.</li>
+      <li>End on <code>toolEndsTurn</code> <em>or</em> on a non-error result whose tool is named
+      <code>StructuredOutput</code>; <code>Turns::resolve</code> returns the tool name to allow that.</li>
+      <li><code>isMeta</code> with <code>turnOrigin</code> and a different <code>promptId</code>: wake.</li>
+      <li><code>isMeta</code>, same <code>promptId</code>, no turn open, no pending wake, at least one
+      turn: re-open the last turn now (needs <code>has_pending_wake</code>).</li>
+      <li>Any other <code>isMeta</code>: nothing.</li>
+      <li>Non-meta: wake, or <code>wake_continuation</code> for a task notification.</li>
+    </ul>
+  </slot>
+  <slot name="after">
+    <p><strong>Proposed: read what Claude wrote</strong></p>
+    <pre>if is_interruption(row) {
+    turns.end(TurnState::Interrupted, stamp());
+} else if row["toolEndsTurn"] == true {
+    turns.end(TurnState::Ended, stamp());
+} else if answered {
+    turns.current();
+} else if is_task_notification(row, &amp;text) {
+    turns.wake_continuation(request(), stamp());
+} else if row["isMeta"] != true || row["turnOrigin"].is_string() {
+    turns.wake(request(), stamp());
+}
+// a meta row with no turnOrigin is inside the turn it follows</pre>
+    <p>No <code>prompt_id</code>, no <code>same_prompt</code>, no <code>has_pending_wake</code>,
+    <code>resolve</code> keeps its signature. A nudge after <code>end_turn</code> wakes nothing, so the
+    next assistant row re-opens the same turn through <code>Turns::current</code>, which already does
+    exactly that.</p>
+  </slot>
+</lf-component>
+
+<p>The re-open path the proposal leans on, unchanged:</p>
+
+<lf-file path="rust/loopflow-harness/src/transcript/mod.rs" lines="649-664"></lf-file>
+
+<p><strong>Tested on the normal path:</strong> prose <code>end_turn</code> → enforce (meta, no origin: nothing)
+→ assistant <code>StructuredOutput</code> (re-opens the same turn) → result with <code>toolEndsTurn</code>
+(ends it) → <code>&lt;lf:message&gt;</code> steer (<code>sdk</code>: wakes, own uuid). Same turns as the plan.</p>
+
+<p><strong>Tested on the likely failure:</strong> schema-rejected <code>StructuredOutput</code> carries no
+<code>toolEndsTurn</code>, so the turn stays open for the retry. Same as the plan.</p>
+
+<p><strong>What changes on purpose:</strong> between a nudge row and the model's first row after it, live
+state reads <code>Ended</code> rather than <code>Running</code>. That window already exists before the
+nudge row is written, and today the same rows show nothing until the model speaks, so nothing a person
+sees gets worse. See question 1.</p>
+
+<p><strong>Counterexample kept:</strong> existing fixtures and the 4 old transcripts have no
+<code>turnOrigin</code>. Non-meta rows still wake without it, so
+<code>a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends</code> stands. Only a
+meta row needs the field to start a turn, which is what stops caveats and reminders from starting one.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Start a turn from turnOrigin; drop promptId tracking and the immediate re-open" recommendation="Fix here">
+  <p>This work. Replaces plan Design §2 step 4 and design choice 2. A meta row starts a turn only when it
+  carries <code>turnOrigin</code>; every other meta row is inside the turn it follows. Passed over: the
+  plan's <code>promptId</code> equality, which exists to tell an in-turn nudge from a caveat so the turn
+  can be re-opened a few seconds early. Reversible either way; no wire or schema change.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="End a structured turn on toolEndsTurn alone" recommendation="Fix here">
+  <p>This work. 3,323 of 3,323 successful <code>StructuredOutput</code> results carry the flag and
+  nothing else does, so the name match and the new return value on <code>Turns::resolve</code> add a
+  second way to know the same thing. Passed over: keeping the name match as a fallback for a Claude
+  version that drops the flag; no such version is in 30 days of transcripts, and a turn that failed to
+  end would show up as <code>interrupted</code> in history, which is how this Task was found.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Keep the flag on Turn; the answer walk is the right shape" recommendation="Fix here">
+  <p>This work, as planned. Folding background-task turns into the request's turn would be the smaller
+  model, and it fails: in an interactive Session the first turn's usage is written at its end, minutes
+  before the background task re-opens it. Reading the answer straight from rows between two request
+  uuids (as the Codex branch does) would make a second Claude row reader beside
+  <code>claude::read</code>. The plan's choice holds. One edit: <code>final_message</code> keeps a single
+  reverse scan per turn; only the span walk in <code>last_assistant_message</code> needs
+  structured-before-text across turns, so the split into two public-in-crate helpers can stay private to
+  that function.</p>
+</lf-component>
+
+<lf-file path="rust/loopflow-execution/src/transcript/answer.rs" lines="92-121"></lf-file>
+
+<lf-component name="decision" id="f4" title="Who typed it: is_user_input and turnOrigin are two answers to one question" recommendation="File Task">
+  <p>Separate outcome. <code>is_user_input</code> is a twelve-marker text deny-list deciding whether a
+  person typed a row; Claude now writes <code>turnOrigin: "human"</code>. They do not agree today (801
+  <code>human</code> rows begin with <code>&lt;</code>, slash commands among them), so replacing one with
+  the other changes what <code>RequestSource::Person</code> means in conversation logs and history. It
+  would take a comparison over real rows and a decision about slash commands. Not needed for this Task.</p>
+</lf-component>
+
+<h3>Notes (speculative, no fix asked)</h3>
+<ul>
+  <li>A Claude release that renames <code>turnOrigin</code> or <code>toolEndsTurn</code> would bring back
+  today's behavior for peer messages and structured turns. Nothing here detects that; the symptom is
+  the <code>interrupted</code> rows this Task started from.</li>
+  <li>One row in 30 days had a real assistant row directly after a <code>toolEndsTurn</code> result. It
+  re-opens the ended turn under the same id, which is the correct reading.</li>
+  <li>The plan's acceptance check carries a 20-line script to rebuild the migration order. It is checkout
+  housekeeping and already documented in <code>AGENTS.md</code>; the plan could name the variable and stop.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Session shown as working during a nudge">
+  <p>1. When Claude nudges the agent inside a turn (schema enforcement, a stop hook, a goal check-in),
+  there are a few seconds, sometimes longer while the model thinks, before it writes anything. During
+  that time should <code>lf session list</code> show the Session as working, or as finished until the
+  agent's next line appears? Showing it as working is what costs the extra tracking in the plan. Today
+  it shows as finished, so the simpler option changes nothing a person sees.</p>
+  <button data-value="a">1a. Finished until the agent speaks (simpler, recommended)</button>
+  <button data-value="b">1b. Working at once (keep the plan's promptId tracking)</button>
+</div>
+
+<div data-choice="q2" data-label="2. Fallback if Claude stops marking structured answers">
+  <p>2. Every successful structured answer in 30 days carries Claude's own "this ends the turn" mark.
+  If a future Claude drops the mark, structured steps would again be recorded as interrupted and
+  follow-up steers would fail to find their turn. Keep a second check by tool name now, or rely on the
+  mark and fix it when it breaks?</p>
+  <button data-value="a">2a. Rely on the mark (recommended)</button>
+  <button data-value="b">2b. Also match the tool name</button>
+</div>

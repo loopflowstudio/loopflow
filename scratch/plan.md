@@ -16,14 +16,9 @@ The brief's second bullet also names "non-error `StructuredOutput` tool results"
 
 ## Review targets
 
-The concept review after pass 3 (`ed05e45612`, `scratch/concept-review.page.html`) found every pass-3 target met: the Stop-hook-then-exit replay keeps `{"summary":"Build passed"}` and 30 output tokens on `u1`, `n1` and `u2` keep their own completed rows, a second full read writes nothing, and storage `sqlite::turns::` (7), execution `transcript::` (31) and harness `transcript::` (27) passed at `6ad7df5f0e`.
+All met. The concept review after pass 4 (`0acbb8bd0e`, `scratch/concept-review.html`) found `write_completion_in` back to its base behavior (a turn keeps its first end; a different second completion is a conflict), the later-completion test gone, the module comment saying only usage and the answer advance, and storage `sqlite::turns::` passing (6) at `d96ba6c84c`. Execution `transcript::` (31) last ran at `ae29194c87`; only `scratch/` moved since. Pass 4 measured the primary-key plan on 100,000 seeded turns; the function is the base's, unchanged.
 
-It also found that pass 3's rule allowing a later completion to replace a kept one never runs. Every production caller checks that the turn has no end before writing. With a panic on that branch, 289 tests across execution `transcript::`, `store::`, `harness::fact_writer` and `session_record::` still passed. Pass 4 restored the first-end rule:
-
-- `write_completion_in` (`rust/loopflow-storage/src/sqlite/turns.rs`) is back to its base (`5ab9d6c64f`) behavior: a turn keeps its first end; a second, different completion is a recording-gap conflict. `turn_in` stays for `write_usage_in`.
-- `completion_advances_to_a_later_end_and_conflicts_at_the_same_end` is gone; the module comment says only usage and the answer advance.
-- Storage `sqlite::turns::` (6) and execution `transcript::` (31) passed, including the usage check and Stop-hook replay. The recovered-completion and Claude recency tests also passed.
-- On 100,000 seeded turns, SQLite used the integer primary key for both the restored completion lookup and its update.
+No target is open. The pass-4 review's new finding (a background job's wake as the turn it follows) is under Deferred findings for ship-review: Done when holds without it, and each review since pass 2 has raised a new target, so a fifth pass would continue that pattern.
 
 ## Row facts (scans of `~/.claude/projects/`, 2026-12-02/03)
 
@@ -87,7 +82,7 @@ A. **Start a turn from `turnOrigin`, not `promptId` equality** (concept review f
 
 B. **End a structured turn on `toolEndsTurn` alone** (finding 2, question 2 → 2a). Passed over: also matching the tool name, which needed `Turns::resolve` to return the name. If a Claude release drops the flag, structured steps show up `interrupted` in history again — how this Task was found.
 
-C. **Background-task turns stay separate `Turn`s flagged `continuation`** (finding 3). Folding them into the request's turn breaks interactive usage recording (the first turn's usage is written at its end, minutes before the notification); reading rows between request UUIDs would be a second Claude row reader. Flag on `Turn`, not inferred from its first request, because of the unanswered-notification case.
+C. **Background-task turns stay separate `Turn`s flagged `continuation`** (finding 3; challenged by the pass-4 review, see Deferred findings). Folding them into the request's turn breaks interactive usage recording (the first turn's usage is written at its end, minutes before the notification); reading rows between request UUIDs would be a second Claude row reader. Flag on `Turn`, not inferred from its first request, because of the unanswered-notification case.
 
 D. **Skip synthetic rows on `isApiErrorMessage != true`, not on the text.**
 
@@ -119,6 +114,8 @@ Out of scope: `ClaudeDecoder`, `history.turns` schema (pass 3 changes write rule
 The two focused suites, with the `2cfdbe8a` replay test showing every step's latest `StructuredOutput` resolved and every finished turn `completed`.
 
 ## Deferred findings
+
+- **Read a background job's wake as the turn it follows** (concept review after pass 4, finding 1 and question 1; reviewer recommends fixing here, decision for ship-review). `ClaudeDecoder` treats the wake as the same turn; the reader opens `n1` flagged `continuation`, and `final_answer` walks across it. Usage and status are not joined: `n1` keeps its own tokens and prints `running` for good in `lf session history` (`rust/loopflow/src/lf/commands/session.rs:283-290`). On this Machine, 293 never-ended Claude turns in 14 days (1.1M output tokens) started on a notification; that split predates this branch (base test `a_turn_starts_at_what_woke_the_agent_and_holds_input_queued_before_it_ends` asserts it). Choice C's reason (first usage reading kept) stopped holding when pass 3 let usage advance. Proposal: notifications wake nothing, `Turns::current` re-opens the prior turn and takes `waiting`; delete `Turn.continuation`, `Wake.continuation`, `wake_continuation`, `wake_from`; `final_answer(turn)` scans one turn; `facts::usage` takes the turn. Cost: changes that base test; a chat's woken turn shows `running` with its original start for the seconds of the wake; the Stop hook may leave a long chat's woken turn to the exit read. 1a (one turn) vs 1b (two turns as built, fix `n1`'s status separately). One pass if taken.
 
 - **One reading, two store calls** (concept review after pass 3, finding 2): `facts::usage` writes usage (later end wins) and the answer (last arrival wins) in separate write transactions per ended turn per Stop hook. One `record_turn_reading(turn, ended, usage, answer)` would give both one rule and take the write lock once, and would close the speculative case of a slower, older read putting an older answer back. The two-call shape predates this branch; measure how often it writes nothing before reshaping. Separate Task.
 - **`write_usage_in` writes `model` from the reading** even when the reading has none, where the base kept the old model. Speculative: a later Claude reading without a model would blank it.

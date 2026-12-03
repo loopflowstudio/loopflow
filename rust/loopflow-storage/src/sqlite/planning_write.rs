@@ -201,15 +201,14 @@ fn read_record(
     decode(rows.next()?.ok_or(StoreError::NotFound)?)
 }
 
-/// `queue`: whether a `Local` write's changes are actions. A record created in
-/// this write is not edited by it: its tracker learns it through `create`.
+/// A tracker learns the fields of a new record from its creation action.
 fn write_record(
     conn: &Connection,
     table: &str,
     id: &str,
     fields: &[&WorkValue],
     origin: WriteOrigin,
-    queue: bool,
+    created: bool,
 ) -> StoreResult<bool> {
     let before = read(conn, table, id)?;
     let mut columns = BTreeMap::new();
@@ -285,14 +284,14 @@ fn write_record(
             previous_identifier.as_deref(),
         )?;
     }
-    if changed || !queue {
-        if table == "work_memories" && queue {
+    if changed || created {
+        if table == "work_memories" && !created {
             conn.prepare_cached(
                 "UPDATE work_memories SET updated_at=MAX(created_at,unixepoch()) WHERE id=?1",
             )?
             .execute([id])?;
         }
-        super::plan_carriers::changed(conn, table, id, &changes, origin, !queue)?;
+        super::plan_carriers::changed(conn, table, id, &changes, origin, created)?;
     }
     for change in changes {
         match (origin, change) {
@@ -307,10 +306,10 @@ fn write_record(
                 };
                 super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
             }
-            (WriteOrigin::Local, _) if queue => {
+            (WriteOrigin::Local, _) if !created => {
                 super::tracker_actions::enqueue_local(conn, table, id, change)?;
             }
-            (WriteOrigin::Spoke(Some(tracker)), _) if queue => {
+            (WriteOrigin::Spoke(Some(tracker)), _) if !created => {
                 super::tracker_actions::enqueue_spoke(conn, table, id, change, tracker)?;
             }
             _ => {}
@@ -425,7 +424,9 @@ fn ensure_record(
     Ok(true)
 }
 
-pub(crate) fn grouped(edits: &[WorkEdit]) -> BTreeMap<(&str, &str), Vec<&WorkValue>> {
+pub(super) type RecordFields<'a> = BTreeMap<(&'a str, &'a str), Vec<&'a WorkValue>>;
+
+pub(crate) fn grouped(edits: &[WorkEdit]) -> RecordFields<'_> {
     let mut records = BTreeMap::<_, Vec<_>>::new();
     for edit in edits {
         records
@@ -448,7 +449,7 @@ pub(crate) fn write(
     let edits = canonicalized(edits)?;
     let mut changed = false;
     for ((table, id), values) in grouped(&edits) {
-        changed |= write_record(conn, table, id, &values, origin, true)?;
+        changed |= write_record(conn, table, id, &values, origin, false)?;
     }
     Ok(changed)
 }
@@ -472,12 +473,21 @@ pub(crate) fn create(
     origin: WriteOrigin,
 ) -> StoreResult<()> {
     let edits = canonicalized(edits)?;
-    let records = grouped(&edits);
+    create_records(conn, repo, &grouped(&edits), origin)
+}
+
+/// Imported edits have already been canonicalized and grouped for Wave adoption.
+pub(super) fn create_records(
+    conn: &Connection,
+    repo: &str,
+    records: &RecordFields<'_>,
+    origin: WriteOrigin,
+) -> StoreResult<()> {
     // Foreign-key parents exist before children even when the caller's edits
     // arrive in a different order. Fields still go through the common writer.
     let mut created = BTreeSet::new();
     for table in WORK_TABLES {
-        for (&(record_table, id), values) in &records {
+        for (&(record_table, id), values) in records {
             if record_table == table && ensure_record(conn, repo, table, id, values)? {
                 created.insert((table, id));
                 // A new comment is a change to its Task, though the insert
@@ -500,19 +510,10 @@ pub(crate) fn create(
             }
         }
     }
-    for (&(table, id), values) in &records {
-        write_record(
-            conn,
-            table,
-            id,
-            values,
-            origin,
-            !created.contains(&(table, id)),
-        )?;
-        if matches!(origin, WriteOrigin::Spoke(_))
-            && table == "tasks"
-            && created.contains(&(table, id))
-        {
+    for (&(table, id), values) in records {
+        let is_new = created.contains(&(table, id));
+        write_record(conn, table, id, values, origin, is_new)?;
+        if is_new && table == "tasks" && matches!(origin, WriteOrigin::Spoke(_)) {
             conn.prepare_cached(
                 "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
                  SELECT id,project_id,COALESCE(issue_title,issue_identifier),COALESCE(issue_description,''),planning_due_date,repository_id,parent_task_id

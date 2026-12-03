@@ -1402,9 +1402,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Delete { issue } => {
             let (identifier, pending) = loopflow_execution::ops::task::task_delete(repo, issue)?;
             println!("{identifier}: removed locally; execution history retained");
-            if let Some(provider) = loopflow_execution::config::load_config_or_default(Some(repo))
-                .planning_transport()
-                .map(|tracker| tracker.name())
+            if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
+                .map(|tracker| tracker.display_name())
                 .filter(|_| pending)
             {
                 println!("Pending {provider} sync");

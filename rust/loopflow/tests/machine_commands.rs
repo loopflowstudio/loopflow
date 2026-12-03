@@ -1716,12 +1716,16 @@ impl SharedPlan {
         );
     }
 
-    fn to_local(&self) {
-        self.exchange();
-    }
-
-    fn to_remote(&self) {
-        self.exchange();
+    // The owner can be reached by Task ID before it learns the tracker link.
+    fn link_tracker_on_laptop(&self, task: &loopflow_execution::durable::TaskId) {
+        loopflow_storage::test_fixture::edit(
+            &self.local,
+            task.as_str(),
+            &[loopflow_model::plan::WorkValue::TaskLinearId(Some(
+                "1200000000000042".into(), // Asana assigns its own GID.
+            ))],
+        )
+        .unwrap();
     }
 
     fn task(&self) -> loopflow_execution::durable::TaskId {
@@ -2603,7 +2607,7 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
     git(&plan.local_path, &["remote", "remove", "origin"]);
     let task = plan.local_task();
     loopflow_execution::store::ownership::claim_task(&plan.local, &task).unwrap();
-    plan.to_remote();
+    plan.exchange();
     let comment = TaskComment {
         id: uuid::Uuid::new_v4().to_string(),
         body: "Read this steer from the hub".into(),
@@ -2880,7 +2884,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     let fixture = preview_machines();
     let plan = SharedPlan::new(&fixture);
     let task = plan.task();
-    plan.to_local();
+    plan.exchange();
     plan.local.forget_carrier().unwrap();
     let flags = fixture.root.path().join("ssh-flags");
     hub_ssh(&fixture, &flags);
@@ -3490,7 +3494,7 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
     loopflow_execution::store::ownership::claim_task(&plan.remote, &task)
         .unwrap()
         .unwrap();
-    plan.to_local();
+    plan.exchange();
     // The laptop follows the claim; it routes to the owner, never allocating here.
     let route =
         loopflow_execution::store::ownership::task_execution_route(&plan.local, &task).unwrap();
@@ -3524,7 +3528,7 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
         kinds(&plan.remote),
         [OwnershipKind::Claim, OwnershipKind::Claim]
     );
-    plan.to_local();
+    plan.exchange();
     assert_eq!(
         loopflow_execution::store::ownership::task_execution_route(&plan.local, &task)
             .unwrap()
@@ -3542,7 +3546,7 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
         "--json",
     ]);
     assert!(unassigned["owner"].is_null());
-    plan.to_remote();
+    plan.exchange();
     for store in [&plan.local, &plan.remote] {
         let ownership = loopflow_execution::store::ownership::task_ownership(store, &task).unwrap();
         assert!(ownership.owner.is_none());
@@ -3564,7 +3568,7 @@ fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     let fixture = preview_machines();
     let plan = SharedPlan::new(&fixture);
     let task = plan.task();
-    plan.to_local();
+    plan.exchange();
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
         .unwrap()
         .id;
@@ -3925,7 +3929,7 @@ fn placed_task(
     branch: &str,
 ) -> (loopflow_execution::durable::TaskId, std::path::PathBuf) {
     let task = plan.task();
-    plan.to_local();
+    plan.exchange();
     let worktree = place(plan, &task, branch);
     (task, worktree)
 }
@@ -4810,7 +4814,7 @@ fn a_machine_without_the_checkout_shows_no_path_for_it() {
     let fixture = preview_machines();
     let plan = SharedPlan::new(&fixture);
     let (task, worktree) = placed_task(&plan, "laptop-only");
-    plan.to_remote();
+    plan.exchange();
     let output = fixture
         .command(&["--machine", "mini", "task", "status", task.as_str()])
         .current_dir(&plan.local_path)
@@ -6914,7 +6918,7 @@ fn server_routed_task_workspace() {
         // Mini has released the checkout. The laptop still subscribes there
         // until its plan learns the move.
         assert!(workspace_machine(available_reading(&mut watches, &pane_id)).is_null());
-        other.to_local();
+        other.exchange();
         assert_eq!(
             workspace_machine(available_reading(&mut watches, &pane_id)),
             laptop.id.as_str()
@@ -6982,7 +6986,7 @@ fn server_routed_task_workspace() {
                 );
             }
         }
-        other.to_remote();
+        other.exchange();
         fs::remove_file(&offline).unwrap();
         assert_eq!(
             workspace_machine(available_reading(&mut watches, &pane_id)),
@@ -7473,7 +7477,7 @@ fn task_on_mini(fixture: &Machines) -> (SharedPlan, loopflow_execution::durable:
     loopflow_execution::store::ownership::claim_task(&plan.remote, &task)
         .unwrap()
         .unwrap();
-    plan.to_local();
+    plan.exchange();
     (plan, task)
 }
 
@@ -7571,7 +7575,7 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
     let task = plan.local_task();
-    plan.to_remote();
+    plan.exchange();
     assert_success(&fixture.run(&["pool", "add", "lab"]));
     assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
     let ssh = fixture.root.path().join("bin/ssh");
@@ -7785,6 +7789,7 @@ fn a_status_read_and_steer_for_unowned_work_ignore_wave_placement() {
 fn a_status_read_for_a_task_mini_runs_shows_a_rename_made_there() {
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
+    plan.link_tracker_on_laptop(&task);
     let current = plan.remote.task(&task).unwrap().unwrap();
     plan.remote
         .edit_task(
@@ -7974,6 +7979,7 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     };
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
+    plan.link_tracker_on_laptop(&task);
     let _mini = served_mini(&fixture);
     let flags = fixture.root.path().join("flags");
     hub_ssh(&fixture, &flags);

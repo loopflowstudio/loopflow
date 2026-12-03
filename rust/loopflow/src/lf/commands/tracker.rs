@@ -7,7 +7,7 @@ use anyhow::{anyhow, Result};
 
 use crate::lf::RepoTrackerCommand;
 use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
-use loopflow_execution::ops::plan_hub;
+use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
 use loopflow_execution::ops::{planning_sync, task};
 use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
@@ -31,7 +31,7 @@ pub fn run(cmd: Option<&RepoTrackerCommand>, json: bool, subscribe: bool) -> Res
         return answer(&directory, id, *keep_theirs, *json);
     }
     let repo = status_repository(&directory)?;
-    if cmd.is_none() && subscribe {
+    if subscribe {
         return subscribe_status(&repo, loopflow_execution::read_stream::Transport::Stdio)
             .map(drop);
     }
@@ -77,17 +77,12 @@ fn remote_hub(store: &Store) -> Result<Option<Machine>> {
     if hub.is_local() {
         return Ok(None);
     }
-    require_direct_hub(&hub)?;
-    Ok(Some(hub))
-}
-
-fn require_direct_hub(hub: &Machine) -> Result<()> {
     anyhow::ensure!(
         std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_none(),
         "this Machine uses {} as its plan hub; address the plan hub directly",
         hub.name()
     );
-    Ok(())
+    Ok(Some(hub))
 }
 
 fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
@@ -258,14 +253,6 @@ fn owner_name(store: &Store, action: &TrackerActionStatus) -> Result<String> {
     })
 }
 
-fn configured_tracker(repo: &str) -> Result<Option<TrackerKind>> {
-    Ok(
-        loopflow_execution::config::load_planning_transport(Path::new(repo))?
-            .map(|tracker| TrackerKind::parse(&tracker.name().to_ascii_lowercase()))
-            .transpose()?,
-    )
-}
-
 /// What `lf --cwd <directory> repo tracker --json` prints.
 pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
     let repo = status_repository(directory)?;
@@ -276,7 +263,8 @@ pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
     let Some(store) = store else {
         return Ok(TrackerStatus {
-            tracker: configured_tracker(repo)?.map(|tracker| tracker.as_str().to_owned()),
+            tracker: configured_tracker(Path::new(repo))?
+                .map(|tracker| tracker.as_str().to_owned()),
             hub: None,
             actions: Vec::new(),
         });
@@ -329,7 +317,7 @@ fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
 }
 
 pub(crate) fn local_tracker_reading(store: &SqliteStore, repo: &str) -> Result<TrackerReading> {
-    let Some(tracker) = configured_tracker(repo)? else {
+    let Some(tracker) = configured_tracker(Path::new(repo))? else {
         return Ok(empty_tracker_reading());
     };
     let provider: Provider = tracker.as_str().parse()?;
@@ -353,23 +341,16 @@ fn saved_tracker_reading(
     repo: &str,
     carrier: &mut HubCarrier,
 ) -> Result<TrackerReading> {
-    let expected = configured_tracker(repo)?;
+    let expected = configured_tracker(Path::new(repo))?;
     let saved = store.hub_tracker_reading(repo, &carrier.machine_id)?;
-    let (reading, at) = match saved {
-        Some(saved) => {
-            if let Some(error) = saved.error {
-                add_hub_detail(
-                    carrier,
-                    format!("Could not read the hub's tracker queue. {error}"),
-                );
-            }
-            saved.saved.map_or_else(
-                || (empty_tracker_reading(), None),
-                |(reading, at)| (reading, Some(at)),
-            )
-        }
-        None => (empty_tracker_reading(), None),
-    };
+    if let Some(error) = saved.as_ref().and_then(|saved| saved.error.as_deref()) {
+        add_hub_detail(
+            carrier,
+            format!("Could not read the hub's tracker queue. {error}"),
+        );
+    }
+    let (reading, at) = saved.and_then(|saved| saved.saved).unzip();
+    let reading = reading.unwrap_or_else(empty_tracker_reading);
     if expected.is_some() || reading.tracker.is_some() {
         carrier.line.push(' ');
         carrier.line.push_str(&at.map_or_else(
@@ -417,7 +398,6 @@ pub(crate) fn hub_status(store: &Store, repo: &str) -> Result<HubCarrier> {
 }
 
 fn read_hub_status(store: &Store, repo: &str, hub: &Machine) -> Result<HubCarrier> {
-    let local = hub.is_local();
     let mut status = HubCarrier {
         machine: plan_hub::name(hub),
         machine_id: hub.id.clone(),
@@ -428,7 +408,7 @@ fn read_hub_status(store: &Store, repo: &str, hub: &Machine) -> Result<HubCarrie
         failing_since: None,
         not_taken: None,
     };
-    if !local {
+    if !hub.is_local() {
         let peer = status.machine_id.as_str();
         if let Some(held) = store
             .sqlite

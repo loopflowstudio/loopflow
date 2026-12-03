@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-use super::planning_write;
+use super::planning_write::{self, WriteOrigin};
 use super::SqliteStore;
 use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
@@ -12,7 +12,8 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId, WorkRef};
 use loopflow_model::id::WaveId;
 use loopflow_model::plan::{
-    NotTakenRecord, PlanApplyRequest, PlanRecord, PlanRecordKind, WorkValue, PLAN_PROTOCOL_VERSION,
+    NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanRecord, PlanRecordKind, WorkValue,
+    PLAN_PROTOCOL_VERSION,
 };
 use PlanRecordKind::{Comment, Memory, Project, Task, Wave};
 
@@ -98,16 +99,6 @@ impl NotTaken {
     }
 }
 
-/// Whole records changed after a hub cursor.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlanPage {
-    pub records: Vec<PlanRecord>,
-    /// The cursor after this page.
-    pub seq: i64,
-    /// More changed records follow `seq`.
-    pub more: bool,
-}
-
 /// What a carrier has yet to take.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsent {
@@ -138,7 +129,7 @@ pub(crate) fn changed(
     table: &str,
     id: &str,
     fields: &[&WorkValue],
-    origin: planning_write::WriteOrigin,
+    origin: WriteOrigin,
     created: bool,
 ) -> StoreResult<()> {
     let Some(repo) = owner_repo(conn, table, id)? else {
@@ -148,7 +139,7 @@ pub(crate) fn changed(
         "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,?2,?3)",
     )?
     .execute(params![repo, table, id])?;
-    if origin == planning_write::WriteOrigin::Local {
+    if origin == WriteOrigin::Local {
         let mut insert = conn.prepare_cached(
             "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
              SELECT ?1,?2,?3,?4 WHERE EXISTS(
@@ -396,7 +387,7 @@ impl SqliteStore {
         &self,
         repo: &str,
         repository: &RepositoryId,
-        hub: &PlanCarrier,
+        hub: &str,
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(PlanApplyRequest, Option<PendingCursor>)>> {
@@ -421,14 +412,14 @@ impl SqliteStore {
         &self,
         repo: &str,
         repository: &RepositoryId,
-        hub: &PlanCarrier,
+        hub: &str,
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
         if let Some(upload) = staged_upload(
             &self.conn.lock().expect("store mutex poisoned"),
             repository,
-            &hub.peer,
+            hub,
         )? {
             return Ok(Some(upload));
         }
@@ -445,11 +436,11 @@ impl SqliteStore {
                  WHERE plan_outgoing.hub_id<>excluded.hub_id OR plan_outgoing.page IS NULL
                  RETURNING seq",
             )?
-            .query_row(params![repository.as_str(), hub.peer, encoded], |row| row.get(0))
+            .query_row(params![repository.as_str(), hub, encoded], |row| row.get(0))
             .optional()?;
         match seq {
             Some(seq) => Ok(Some((seq, page))),
-            None => staged_upload(&conn, repository, &hub.peer),
+            None => staged_upload(&conn, repository, hub),
         }
     }
 
@@ -489,10 +480,14 @@ impl SqliteStore {
         })
     }
 
+    /// Clear only the accepted values from the frozen page. Both a spoke
+    /// and a hub calling back into a rental acknowledge the same sequence.
     pub fn acknowledge_plan_upload(
         &self,
         repo: &str,
-        request: &PlanApplyRequest,
+        repository: &RepositoryId,
+        hub: &str,
+        sequence: i64,
         skipped: &[NotTakenRecord],
     ) -> StoreResult<()> {
         let skipped: BTreeSet<_> = skipped
@@ -500,10 +495,16 @@ impl SqliteStore {
             .map(|r| (table(r.kind), r.id.as_str()))
             .collect();
         let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let Some((_, page)) =
+            staged_upload(&conn, repository, hub)?.filter(|(seq, _)| *seq == sequence)
+        else {
+            return Ok(());
+        };
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another exchange may have acknowledged this page since we read it.
         if tx.execute(
-            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND seq=?2 AND page IS NOT NULL",
-            params![request.repository.as_str(), request.sender_seq],
+            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND hub_id=?2 AND seq=?3 AND page IS NOT NULL",
+            params![repository.as_str(), hub, sequence],
         )? == 0 {
             return Ok(());
         }
@@ -511,7 +512,7 @@ impl SqliteStore {
             let mut clear = tx.prepare_cached(
                 "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3 AND field=?4",
             )?;
-            for record in &request.records {
+            for record in &page.records {
                 let table = table(record.kind);
                 if skipped.contains(&(table, record.id.as_str())) {
                     continue;
@@ -625,14 +626,15 @@ impl SqliteStore {
         repo: &str,
         since: i64,
         budget: usize,
-    ) -> StoreResult<PlanPage> {
+    ) -> StoreResult<PlanChangesResponse> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(
             "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2 ORDER BY seq",
         )?;
         let mut rows = query.query(params![repo, since])?;
-        let mut page = PlanPage {
+        let mut page = PlanChangesResponse {
+            protocol_version: PLAN_PROTOCOL_VERSION,
             records: Vec::new(),
             seq: since,
             more: false,
@@ -651,18 +653,18 @@ impl SqliteStore {
         Ok(page)
     }
 
-    /// The hub orders incoming edits. A spoke keeps its unsent fields while
-    /// importing, except on the first read, when the hub’s whole copy stands.
-    pub fn apply_plan_records(
+    /// Import a complete reading on a spoke, saving the cursor with its fields.
+    pub fn import_hub_records(
         &self,
         repo: &str,
         records: &[PlanRecord],
-        from: Option<i64>,
+        seq: i64,
         names: &MachineNames,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let skipped = apply_plan_page(&mut tx, repo, records, from, names, None, true)?;
+        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        let skipped = import_hub_page(&mut tx, repo, &held, records, seq, true, names)?;
         tx.commit()?;
         Ok(skipped)
     }
@@ -672,7 +674,7 @@ impl SqliteStore {
     pub fn apply_replica_page(
         &self,
         repo: &str,
-        page: &loopflow_model::plan::PlanChangesResponse,
+        page: &PlanChangesResponse,
         names: &MachineNames,
         hub: &str,
     ) -> StoreResult<Vec<NotTakenRecord>> {
@@ -687,50 +689,19 @@ impl SqliteStore {
         {
             return Ok(Vec::new());
         }
-        let skipped = apply_plan_page(
+        let skipped = import_hub_page(
             &mut tx,
             repo,
+            &held,
             &page.records,
-            Some(page.seq),
-            names,
-            None,
+            page.seq,
             !page.more,
+            names,
         )?;
         if skipped.is_empty() {
             tx.commit()?;
         }
         Ok(skipped)
-    }
-
-    /// A receipt names the page already saved on this Machine. Re-read that
-    /// page to clear only the fields it actually sent.
-    pub fn acknowledge_replica_page(
-        &self,
-        repo: &str,
-        repository: &RepositoryId,
-        hub: &str,
-        sequence: i64,
-        skipped: &[NotTakenRecord],
-    ) -> StoreResult<()> {
-        let staged = staged_upload(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repository,
-            hub,
-        )?;
-        if let Some((seq, page)) = staged.filter(|(seq, _)| *seq == sequence) {
-            self.acknowledge_plan_upload(
-                repo,
-                &PlanApplyRequest {
-                    protocol_version: PLAN_PROTOCOL_VERSION,
-                    repository: repository.clone(),
-                    sender_machine: self.saved_local_machine()?.id,
-                    sender_seq: seq,
-                    records: page.records,
-                },
-                skipped,
-            )?;
-        }
-        Ok(())
     }
 
     /// Apply a spoke's upload once and keep its latest receipt in the same transaction.
@@ -764,7 +735,14 @@ impl SqliteStore {
                 Ok(Vec::new())
             };
         }
-        let skipped = apply_plan_page(&mut tx, repo, &request.records, None, names, tracker, true)?;
+        let skipped = apply_changes(
+            &mut tx,
+            repo,
+            &request.records,
+            ImportFields::All,
+            WriteOrigin::Spoke(tracker),
+            names,
+        )?;
         tx.prepare_cached(
             "INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,?2,?3,?4)
              ON CONFLICT(repository_id,sender_machine) DO UPDATE SET seq=excluded.seq,not_taken=excluded.not_taken",
@@ -775,24 +753,21 @@ impl SqliteStore {
     }
 }
 
-fn apply_plan_page(
+fn import_hub_page(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
+    held: &PlanCarrier,
     records: &[PlanRecord],
-    from: Option<i64>,
-    names: &MachineNames,
-    tracker: Option<TrackerKind>,
+    seq: i64,
     final_page: bool,
+    names: &MachineNames,
 ) -> StoreResult<Vec<NotTakenRecord>> {
-    let records: Vec<_> = records.iter().collect();
-    let first_read = from
-        .map(|_| carrier_in(tx, repo)?.ok_or(StoreError::NotFound))
-        .transpose()?
-        .filter(|held| !held.bootstrapped);
-    if first_read
-        .as_ref()
-        .is_some_and(|held| held.seen_seq.is_none())
-    {
+    let fields = if held.bootstrapped {
+        ImportFields::KeepUnsent
+    } else if held.seen_seq.is_some() {
+        ImportFields::FirstRead
+    } else {
+        // At the first cursor, offer whole local records until the hub supplies its copy.
         tx.execute(
             "UPDATE plan_outgoing SET page=NULL WHERE repository_id=(
                      SELECT id FROM repository_plans WHERE repo=?1 AND selected=1
@@ -805,16 +780,10 @@ fn apply_plan_page(
                  SELECT repo,owner_table,owner_id,'' FROM plan_changes WHERE repo=?1",
             [repo],
         )?;
-    }
-    let arriving = new_comments(tx, &records)?;
-    let fields = match (from, &first_read) {
-        (None, _) => ImportFields::All,
-        (Some(_), Some(held)) if held.seen_seq.is_some() => ImportFields::FirstRead,
-        (Some(_), Some(_)) => ImportFields::All,
-        (Some(_), None) => ImportFields::KeepUnsent,
+        ImportFields::All
     };
-    let (written, skipped) = apply_each(tx, repo, &records, fields, from.is_some(), tracker)?;
-    if first_read.is_some() {
+    let skipped = apply_changes(tx, repo, records, fields, WriteOrigin::Hub, names)?;
+    if !held.bootstrapped {
         let refused: BTreeSet<_> = skipped
             .iter()
             .map(|r| (table(r.kind), r.id.as_str()))
@@ -827,30 +796,49 @@ fn apply_plan_page(
              SELECT ?1,'tasks',id,'task_pull_request' FROM tasks
              WHERE id=?2 AND planning_pull_request IS NOT NULL",
         )?;
-        for record in &records {
+        for record in records {
             let table = table(record.kind);
-            if !refused.contains(&(table, record.id.as_str())) {
-                let cleared = clear.execute(params![repo, table, record.id])?;
-                if cleared != 0
-                    && record.kind == Task
-                    && !record
-                        .fields
-                        .iter()
-                        .any(|field| matches!(field, WorkValue::TaskPullRequest(_)))
-                {
-                    preserve_publication.execute(params![repo, record.id])?;
-                }
+            if refused.contains(&(table, record.id.as_str())) {
+                continue;
+            }
+            let cleared = clear.execute(params![repo, table, record.id])?;
+            if cleared != 0
+                && record.kind == Task
+                && !record
+                    .fields
+                    .iter()
+                    .any(|field| matches!(field, WorkValue::TaskPullRequest(_)))
+            {
+                preserve_publication.execute(params![repo, record.id])?;
             }
         }
     }
-    comments_arrived(tx, &written, &arriving, names, tracker.is_some())?;
-    if let Some(seen_seq) = from {
-        tx.execute(
-                "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
-                 WHERE repo=?1 AND carrier='hub'",
-                params![repo,seen_seq,skipped.is_empty(),final_page],
-            )?;
-    }
+    tx.execute(
+        "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
+         WHERE repo=?1 AND carrier='hub'",
+        params![repo, seq, skipped.is_empty(), final_page],
+    )?;
+    Ok(skipped)
+}
+
+fn apply_changes(
+    tx: &mut rusqlite::Transaction<'_>,
+    repo: &str,
+    records: &[PlanRecord],
+    fields: ImportFields,
+    origin: WriteOrigin,
+    names: &MachineNames,
+) -> StoreResult<Vec<NotTakenRecord>> {
+    let arriving = new_comments(tx, records)?;
+    let records: Vec<_> = records.iter().collect();
+    let (written, skipped) = apply_each(tx, repo, &records, fields, origin)?;
+    comments_arrived(
+        tx,
+        &written,
+        &arriving,
+        names,
+        matches!(origin, WriteOrigin::Spoke(Some(_))),
+    )?;
     Ok(skipped)
 }
 
@@ -899,13 +887,11 @@ enum ImportFields {
     KeepUnsent,
 }
 
-fn apply_records(
+fn incoming_edits(
     conn: &Connection,
     repo: &str,
     records: &[&PlanRecord],
     import: ImportFields,
-    from_hub: bool,
-    tracker: Option<TrackerKind>,
 ) -> StoreResult<Vec<WorkEdit>> {
     let mut edits = Vec::new();
     for record in records {
@@ -950,43 +936,59 @@ fn apply_records(
             }
         }
     }
-    if from_hub {
-        let groups = planning_write::grouped(&edits);
-        for record in waves_before_children(records) {
-            let Some(fields) = groups.get(&("waves", record.id.as_str())) else {
-                continue;
-            };
-            let name = fields.iter().find_map(|field| match field {
-                WorkValue::WaveName(name) => Some(name.as_str()),
-                _ => None,
-            });
-            let parent = fields.iter().find_map(|field| match field {
-                WorkValue::WaveParent(parent) => Some(parent.as_deref()),
-                _ => None,
-            });
-            if let (Some(name), Some(parent), true) = (
+    Ok(edits)
+}
+
+fn adopt_hub_waves(
+    conn: &Connection,
+    repo: &str,
+    records: &[&PlanRecord],
+    groups: &planning_write::RecordFields<'_>,
+) -> StoreResult<()> {
+    for record in waves_before_children(records) {
+        let Some(fields) = groups.get(&("waves", record.id.as_str())) else {
+            continue;
+        };
+        let name = fields.iter().find_map(|field| match field {
+            WorkValue::WaveName(name) => Some(name.as_str()),
+            _ => None,
+        });
+        let parent = fields.iter().find_map(|field| match field {
+            WorkValue::WaveParent(parent) => Some(parent.as_deref()),
+            _ => None,
+        });
+        if let (Some(name), Some(parent), true) = (
+            name,
+            parent,
+            fields.contains(&&WorkValue::WaveRetired(None)),
+        ) {
+            super::wave_definitions::adopt_wave_in(
+                conn,
+                repo,
+                &WaveId::parse(&record.id)
+                    .map_err(|error| StoreError::InvalidData(error.to_string()))?,
                 name,
                 parent,
-                fields.contains(&&WorkValue::WaveRetired(None)),
-            ) {
-                super::wave_definitions::adopt_wave_in(
-                    conn,
-                    repo,
-                    &WaveId::parse(&record.id)
-                        .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-                    name,
-                    parent,
-                    planning_write::WriteOrigin::Hub,
-                )?;
-            }
+                WriteOrigin::Hub,
+            )?;
         }
     }
-    let origin = if from_hub {
-        planning_write::WriteOrigin::Hub
-    } else {
-        planning_write::WriteOrigin::Spoke(tracker)
-    };
-    let rank_changes = if tracker.is_some() {
+    Ok(())
+}
+
+fn apply_records(
+    conn: &Connection,
+    repo: &str,
+    records: &[&PlanRecord],
+    import: ImportFields,
+    origin: WriteOrigin,
+) -> StoreResult<Vec<WorkEdit>> {
+    let edits = incoming_edits(conn, repo, records, import)?;
+    let fields = planning_write::grouped(&edits);
+    if origin == WriteOrigin::Hub {
+        adopt_hub_waves(conn, repo, records, &fields)?;
+    }
+    let rank_changes = if matches!(origin, WriteOrigin::Spoke(Some(_))) {
         let mut current = conn.prepare_cached("SELECT planning_rank FROM tasks WHERE id=?1")?;
         let mut changed = BTreeSet::new();
         for edit in &edits {
@@ -1004,7 +1006,7 @@ fn apply_records(
     } else {
         BTreeSet::new()
     };
-    planning_write::create(conn, repo, &edits, origin)?;
+    planning_write::create_records(conn, repo, &fields, origin)?;
     if !rank_changes.is_empty() {
         let mut project = conn.prepare_cached("SELECT project_id FROM tasks WHERE id=?1")?;
         let mut projects = BTreeSet::new();
@@ -1057,11 +1059,10 @@ fn apply_each(
     repo: &str,
     records: &[&PlanRecord],
     fields: ImportFields,
-    from_hub: bool,
-    tracker: Option<TrackerKind>,
+    origin: WriteOrigin,
 ) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
     let together = tx.savepoint()?;
-    if let Ok(written) = apply_records(&together, repo, records, fields, from_hub, tracker) {
+    if let Ok(written) = apply_records(&together, repo, records, fields, origin) {
         together.commit()?;
         return Ok((written, Vec::new()));
     }
@@ -1093,7 +1094,7 @@ fn apply_each(
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for unit in units {
         let one = tx.savepoint()?;
-        match apply_records(&one, repo, &unit, fields, from_hub, tracker) {
+        match apply_records(&one, repo, &unit, fields, origin) {
             Ok(edits) => {
                 one.commit()?;
                 written.extend(edits);
@@ -1116,7 +1117,7 @@ fn apply_each(
 }
 
 /// The comments in `records` this Machine does not have yet.
-fn new_comments(conn: &Connection, records: &[&PlanRecord]) -> StoreResult<BTreeSet<String>> {
+fn new_comments(conn: &Connection, records: &[PlanRecord]) -> StoreResult<BTreeSet<String>> {
     let mut exists =
         conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM task_comments WHERE id=?1)")?;
     let mut new = BTreeSet::new();
@@ -1190,7 +1191,7 @@ mod tests {
     use crate::work::wave::Wave;
     use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::id::WaveId;
-    use loopflow_model::plan::{PlanChangesResponse, WorkValue, PLAN_PROTOCOL_VERSION};
+    use loopflow_model::plan::{PlanChangesResponse, WorkValue};
 
     const REPO: &str = "/repo";
 
@@ -1310,21 +1311,29 @@ mod tests {
             let repository = laptop.repository_id(REPO).unwrap().unwrap();
             let held = laptop.select_carrier(REPO, "hub").unwrap();
             laptop
-                .apply_plan_records(REPO, &[], Some(0), &Default::default())
+                .import_hub_records(REPO, &[], 0, &Default::default())
                 .unwrap();
 
             let (_, task) = task(&laptop, "Offline task");
             let upload = || {
                 assert!(laptop.unconfirmed_tracker_actions(REPO).unwrap().is_empty());
                 let (request, _) = laptop
-                    .stage_plan_upload(REPO, &repository, &held, None, usize::MAX)
+                    .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
                     .unwrap()
                     .unwrap();
                 assert!(hub
                     .receive_plan_upload(REPO, &request, &Default::default(), Some(tracker))
                     .unwrap()
                     .is_empty());
-                laptop.acknowledge_plan_upload(REPO, &request, &[]).unwrap();
+                laptop
+                    .acknowledge_plan_upload(
+                        REPO,
+                        &request.repository,
+                        &held.peer,
+                        request.sender_seq,
+                        &[],
+                    )
+                    .unwrap();
             };
             let publish = |number, phase| {
                 crate::test_fixture::edit(
@@ -1452,20 +1461,13 @@ mod tests {
         let held = hub.task(&parent).unwrap().unwrap();
         let hub_id = hub.saved_local_machine().unwrap().id;
         rental.select_carrier(REPO, hub_id.as_str()).unwrap();
-        let import = |page: super::PlanPage, more| {
-            let response = PlanChangesResponse {
-                protocol_version: PLAN_PROTOCOL_VERSION,
-                seq: page.seq,
-                more,
-                records: page.records,
-            };
+        let import = |page: &PlanChangesResponse| {
             assert!(rental
-                .apply_replica_page(REPO, &response, &Default::default(), hub_id.as_str())
+                .apply_replica_page(REPO, page, &Default::default(), hub_id.as_str())
                 .unwrap()
                 .is_empty());
-            response
         };
-        let first = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let mut first = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
         // Split the initial read after the parent. The child page repeats it.
         let child = hub
             .create_task(&NewTask {
@@ -1478,13 +1480,11 @@ mod tests {
                 due_date: None,
             })
             .unwrap();
-        let first = import(first, true);
+        first.more = true;
+        import(&first);
         assert!(!rental.plan_carrier(REPO).unwrap().unwrap().bootstrapped);
         retitle(&rental, &parent, "edited on rental");
-        import(
-            hub.plan_records_since(REPO, first.seq, usize::MAX).unwrap(),
-            false,
-        );
+        import(&hub.plan_records_since(REPO, first.seq, usize::MAX).unwrap());
         assert!(rental.task(&child.id).unwrap().is_some());
         assert!(rental.plan_carrier(REPO).unwrap().unwrap().bootstrapped);
         assert_eq!(title(&rental, &parent), "edited on rental");
@@ -1558,7 +1558,7 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         let refused = rental
-            .apply_plan_records(REPO, &without_parent, Some(page.seq), &Default::default())
+            .import_hub_records(REPO, &without_parent, page.seq, &Default::default())
             .unwrap();
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].id, child.as_str());
@@ -1567,7 +1567,7 @@ mod tests {
         assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
 
         let refused = rental
-            .apply_plan_records(REPO, &page.records, Some(page.seq), &Default::default())
+            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
             .unwrap();
         assert!(refused.is_empty());
         let received = rental.task(&child).unwrap().unwrap();
@@ -1727,8 +1727,7 @@ mod tests {
         let (_, task) = task(&laptop, "stale");
         // The hub got the Task some other way, then changed it.
         let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        hub.apply_plan_records(REPO, &page.records, None, &Default::default())
-            .unwrap();
+        crate::test_fixture::upload(&hub, REPO, page.records).unwrap();
         retitle(&hub, &task, "newer");
         exchange(&laptop, &hub);
         assert_eq!(title(&laptop, &task), "newer");
@@ -1770,6 +1769,14 @@ mod tests {
         assert_eq!(title(&laptop, &task), "after the first delivery");
         assert_eq!(title(&hub, &task), "after the first delivery");
         retitle(&laptop, &task, "a later upload");
+        let later = stage_upload(&laptop);
+        // A late receipt cannot release the next page or one staged for another hub.
+        for (peer, sequence) in [("hub", retry.sender_seq), ("another hub", later.sender_seq)] {
+            laptop
+                .acknowledge_plan_upload(REPO, &later.repository, peer, sequence, &[])
+                .unwrap();
+            assert_eq!(stage_upload(&laptop), later);
+        }
         exchange(&laptop, &hub);
         assert!(apply(&retry).is_empty());
         assert_eq!(title(&hub, &task), "a later upload");
@@ -1779,7 +1786,7 @@ mod tests {
         let held = store.plan_carrier(REPO).unwrap().unwrap();
         let repository = store.repository_id(REPO).unwrap().unwrap();
         store
-            .stage_plan_upload(REPO, &repository, &held, None, usize::MAX)
+            .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
             .unwrap()
             .unwrap()
             .0
@@ -1804,7 +1811,7 @@ mod tests {
         assert!(hub.task(&mine).unwrap().is_none());
 
         laptop
-            .acknowledge_plan_upload(REPO, &sent, &refused)
+            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &refused)
             .unwrap();
         assert_eq!(unsent(&laptop), 3);
         exchange(&laptop, &hub);
@@ -1836,7 +1843,9 @@ mod tests {
             .is_empty());
         retitle(&laptop, &task, "edited again");
         assert_eq!(stage_upload(&laptop), sent);
-        laptop.acknowledge_plan_upload(REPO, &sent, &[]).unwrap();
+        laptop
+            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &[])
+            .unwrap();
         assert_eq!(unsent(&laptop), 1);
         let seen = laptop
             .plan_carrier(REPO)
@@ -1846,7 +1855,7 @@ mod tests {
             .unwrap();
         let page = hub.plan_records_since(REPO, seen, usize::MAX).unwrap();
         laptop
-            .apply_plan_records(REPO, &page.records, Some(page.seq), &Default::default())
+            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
             .unwrap();
         assert_eq!(title(&laptop, &task), "edited again");
         exchange(&laptop, &hub);
@@ -1891,9 +1900,7 @@ mod tests {
             WorkRef::Repository(foreign),
             WorkRef::Wave(foreign_wave.id().clone()),
         ] {
-            let rejected = store
-                .apply_plan_records(REPO, &[record(owner)], None, &Default::default())
-                .unwrap();
+            let rejected = crate::test_fixture::upload(&store, REPO, vec![record(owner)]).unwrap();
             assert_eq!(rejected.len(), 1);
             assert!(
                 rejected[0].reason.contains("another repository"),
@@ -1901,10 +1908,11 @@ mod tests {
             );
         }
         let record = record(WorkRef::Repository(alternate));
-        assert!(store
-            .apply_plan_records(REPO, &[record.clone()], None, &Default::default())
-            .unwrap()
-            .is_empty());
+        assert!(
+            crate::test_fixture::upload(&store, REPO, vec![record.clone()])
+                .unwrap()
+                .is_empty()
+        );
         let page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
         let saved = page.records.iter().find(|r| r.id == record.id).unwrap();
         assert!(saved
@@ -1913,9 +1921,7 @@ mod tests {
                 store.repository_id(REPO).unwrap().unwrap()
             ))));
         let rev = store.revisions().unwrap();
-        store
-            .apply_plan_records(REPO, &[record], None, &Default::default())
-            .unwrap();
+        crate::test_fixture::upload(&store, REPO, vec![record]).unwrap();
         assert_eq!(store.revisions().unwrap(), rev);
     }
 
@@ -1938,18 +1944,16 @@ mod tests {
                 "would create a cycle",
             ),
         ] {
-            let rejected = store
-                .apply_plan_records(
-                    REPO,
-                    &[PlanRecord {
-                        kind: PlanRecordKind::Wave,
-                        id: parent.to_string(),
-                        fields: vec![field],
-                    }],
-                    None,
-                    &Default::default(),
-                )
-                .unwrap();
+            let rejected = crate::test_fixture::upload(
+                &store,
+                REPO,
+                vec![PlanRecord {
+                    kind: PlanRecordKind::Wave,
+                    id: parent.to_string(),
+                    fields: vec![field],
+                }],
+            )
+            .unwrap();
             assert_eq!(rejected.len(), 1);
             assert!(rejected[0].reason.contains(reason), "{rejected:?}");
             assert_eq!(page(), before);
@@ -1966,8 +1970,7 @@ mod tests {
         loop {
             // One changed record a page.
             let page = laptop.plan_records_since(REPO, since, 1).unwrap();
-            hub.apply_plan_records(REPO, &page.records, None, &Default::default())
-                .unwrap();
+            crate::test_fixture::upload(&hub, REPO, page.records).unwrap();
             since = page.seq;
             if !page.more {
                 break;
@@ -2048,17 +2051,7 @@ mod tests {
         assert_eq!(wave_page.records.len(), 1);
         assert_eq!(wave_page.records[0].id, shared.as_str());
         assert!(laptop
-            .apply_replica_page(
-                REPO,
-                &PlanChangesResponse {
-                    protocol_version: PLAN_PROTOCOL_VERSION,
-                    records: wave_page.records,
-                    seq: wave_page.seq,
-                    more: true,
-                },
-                &Default::default(),
-                "hub",
-            )
+            .apply_replica_page(REPO, &wave_page, &Default::default(), "hub",)
             .unwrap()
             .is_empty());
         drop(laptop);

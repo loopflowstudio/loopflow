@@ -1,89 +1,53 @@
-at: 7b4ddea884a58e5afe9e171c1dac8b3299bf544a
+at: f6192790f9047af06ed513eca2d9bc0eb2adcf5e
 first:
-  - path: scratch/plan.md
-    why: Records the manual cutover and operating checks.
   - path: docs/work.md
-    why: Shows the shared plan and tracker authority.
-  - path: docs/dev/planning.md
-    why: Explains the carrier and tracker queue.
-  - path: docs/ops.md
-    why: Shows renting and provider credentials through the hub.
+    why: Shows plan sharing and tracker behavior during outages.
   - path: docs/dev/wire.md
-    why: Defines the plan, run receipts and live execution.
-  - path: docs/dev/machines.md
-    why: Shows rental exchange and the give-back sequence.
+    why: Defines Work identity and the hub protocol.
+  - path: docs/dev/planning.md
+    why: Explains field ordering and tracker delivery.
+  - path: docs/ops.md
+    why: Describes rental placement and credentials.
   - path: release/unreleased/DECISIONS.md
-    why: Gives the Git-ref rollout and stopped-store cutover.
+    why: Lists the stopped-store cutover steps.
   - path: scripts/rekey_linear_tasks.py
-    why: Rekeys Tasks and resets hub cursors with backups.
+    why: Rekeys existing Linear Tasks and their references.
   - path: rust/loopflow-model/src/durable.rs
-    why: Defines Work references shared by memory and status.
+    why: Defines the shared Work reference.
   - path: rust/loopflow-model/src/plan.rs
-    why: Defines sequenced uploads and the published PR field.
-  - path: rust/loopflow-storage/src/planning_sync.rs
-    why: Defines the hub's tracker reading and queue entries.
+    why: Defines plan records, uploads, receipts and change pages.
   - path: rust/loopflow-execution/src/machine/wire.rs
-    why: Defines watch and tracker requests for held connections.
-  - path: rust/loopflow-execution/src/machine/task.rs
-    why: Routes execution with the shared Task ID.
-  - path: rust/loopflow-execution/src/machine/client.rs
-    why: Reads notifications alongside other replies on one connection.
+    why: Defines watches, rental callbacks and Machine requests.
   - path: rust/loopflow-storage/src/work/ancestry.rs
     why: Resolves Work references for inherited memory.
   - path: rust/loopflow-storage/src/migrations/work_plan_carrier.sql
-    why: Stores receipts, publications and the last tracker reading.
-  - path: rust/loopflow-storage/src/sqlite/children.rs
-    why: Commits PR publication and its plan field together.
-  - path: rust/loopflow-storage/src/sqlite/task_details.rs
-    why: Loads shared PR lines in the Task list read.
-  - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
-    why: Moves Work and retires the former Wave.
+    why: Stores pending fields, frozen pages and replay receipts.
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Accepts uploads, records receipts and saves tracker readings.
+    why: Imports hub pages and acknowledges each frozen upload.
   - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Derives tracker actions from accepted Work.
-  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
-    why: Queues creation and publication and reconciles tracker edits.
-  - path: rust/loopflow-storage/src/sqlite/planning_order.rs
-    why: Turns uploaded ranks into tracker order.
-  - path: rust/loopflow-execution/src/work/wave/bootstrap.rs
-    why: Registers a shared ID from the checkout.
+    why: Queues tracker actions for accepted changes.
+  - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
+    why: Adopts a shared Wave and moves its Work.
   - path: rust/loopflow-execution/src/ops/plan_hub.rs
-    why: Selects the hub and enrolls its checkouts.
+    why: Selects the hub and enrolls repositories.
   - path: rust/loopflow/src/server/plan_sync.rs
-    why: Drives cursor exchanges and reads the hub's tracker queue.
+    why: Runs spoke and rental exchanges across held connections.
+  - path: rust/loopflow-execution/src/ops/tracker.rs
+    why: Resolves the tracker and its owning Machine.
   - path: rust/loopflow/src/lf/commands/tracker.rs
-    why: Reads tracker status from SQLite and routes tracker writes.
-  - path: rust/loopflow/src/lf/commands/write.rs
-    why: Shares tracker answer and Task sync with served writes.
-  - path: rust/loopflow/src/server/service.rs
-    why: Admits watches on same-user Machine connections.
-  - path: rust/loopflow/src/lf/commands/machine.rs
-    why: Selects the hub and marks it in Machine listings.
-  - path: rust/loopflow-execution/src/repository/location.rs
-    why: Shares checkout preparation between hub sync and Task moves.
-  - path: rust/loopflow/src/lf/commands/rental.rs
-    why: Places Tasks and authorizes spoke access.
-  - path: rust/loopflow-storage/src/sqlite/task_ownership.rs
-    why: Uses the hub's claim to resolve execution.
+    why: Shows delivery progress and routes tracker commands.
+  - path: rust/loopflow/src/server/README.md
+    why: Describes how requests reach the Task owner.
   - path: rust/loopflow/src/lf/commands/work_route.rs
-    why: Asks the hub for an unregistered rental.
-  - path: rust/loopflow-execution/src/machine_route.rs
-    why: Pins the rental host key and configures ProxyJump.
-  - path: rust/loopflow-execution/src/rental/sandbox.rs
-    why: Resolves provider credentials on the rental owner.
+    why: Resolves execution owners for a shared Task.
+  - path: rust/loopflow/src/lf/commands/rental.rs
+    why: Places Tasks through the hub.
   - path: rust/loopflow-execution/src/rental/recovery.rs
-    why: Copies history and drains plan writes before return.
-  - path: rust/loopflow/src/lf/commands/memory.rs
-    why: Carries hub delivery status alongside memory notes.
+    why: Finishes history and plan exchange before rental return.
   - path: swift/Loopflow/Models/RepositoryPlan.swift
-    why: Decodes the same status line for Desktop.
-  - path: swift/Loopflow/Models/WorkMemory.swift
-    why: Decodes memory ownership and shared hub status.
-  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
-    why: Admits the same Task during overlapping uploads.
+    why: Reads the hub line shown by Desktop.
   - path: rust/loopflow/tests/machine_commands.rs
-    why: Exercises offline tracker reads, routing, adoption and rentals.
+    why: Exercises pairing, outages, rentals and cross-Machine Task routing.
 hide:
   - path: tests/fixtures/dto/server_schema.json
     why: Generated by the server describe command.

@@ -55,8 +55,8 @@ pub fn set_hub(store: &SqliteStore, hub: Option<&MachineId>) -> Result<()> {
         hub.map(|id| id.as_str().into()),
     )?;
     if let Some(hub) = hub {
-        for repo in store.plan_sync_repositories()?.into_keys() {
-            store.select_carrier(&repo, hub.as_str())?;
+        for repo in store.repository_paths()? {
+            store.select_carrier(&repo.to_string_lossy(), hub.as_str())?;
         }
     } else {
         store.forget_carrier()?;

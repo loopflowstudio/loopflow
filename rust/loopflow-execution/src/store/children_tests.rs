@@ -433,8 +433,7 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
     assert!(!page.more);
     let target_repo = local_repository_path(&peer);
     for _ in 0..2 {
-        peer.apply_plan_records(&target_repo, &page.records, None, &Default::default())
-            .unwrap();
+        loopflow_storage::test_fixture::upload(&peer, &target_repo, page.records.clone()).unwrap();
         let imported = peer.task(&task.id).unwrap().unwrap();
         assert_eq!(imported.id, saved.id);
         assert_eq!(imported.project_id, saved.project_id);

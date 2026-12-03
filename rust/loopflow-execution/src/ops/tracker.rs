@@ -84,13 +84,17 @@ fn transport(repo: &Path) -> Option<TrackerConfig> {
     crate::config::load_planning_transport(repo).ok().flatten()
 }
 
-/// The tracker that sends through the action queue: Linear or Asana.
-pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
-    match transport(repo)? {
-        TrackerConfig::Linear { .. } => Some(TrackerKind::Linear),
-        TrackerConfig::Asana { .. } => Some(TrackerKind::Asana),
+/// The tracker configured to receive this repository's queued changes.
+pub fn configured_tracker(repo: &Path) -> Result<Option<TrackerKind>, crate::error::LoadError> {
+    Ok(match crate::config::load_planning_transport(repo)? {
+        Some(TrackerConfig::Linear { .. }) => Some(TrackerKind::Linear),
+        Some(TrackerConfig::Asana { .. }) => Some(TrackerKind::Asana),
         _ => None,
-    }
+    })
+}
+
+pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
+    configured_tracker(repo).ok().flatten()
 }
 
 pub fn connected(repo: &str) -> bool {
@@ -104,9 +108,8 @@ pub fn local_tracker(
 ) -> Option<TrackerKind> {
     let tracker = queued_tracker(repo)?;
     super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
-        .ok()
-        .filter(|local| *local)
-        .map(|_| tracker)
+        .ok()?
+        .then_some(tracker)
 }
 
 pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {

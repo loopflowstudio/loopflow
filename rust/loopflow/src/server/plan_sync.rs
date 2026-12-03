@@ -102,15 +102,15 @@ async fn watch_trackers(sequence: watch::Receiver<Option<i64>>) {
                 let Some(store) = store::open_existing_store().await? else {
                     return Ok::<_, anyhow::Error>(());
                 };
-                for repo in store.sqlite.plan_sync_repositories()?.into_keys() {
-                    if loopflow_execution::ops::tracker::local_tracker(
-                        &store.sqlite,
-                        Path::new(&repo),
-                    )
-                    .is_some()
+                for repo in store.sqlite.repository_paths()? {
+                    if loopflow_execution::ops::tracker::local_tracker(&store.sqlite, &repo)
+                        .is_some()
                     {
-                        loopflow_execution::ops::tracker_events::sync_repository(&store, &repo)
-                            .await;
+                        loopflow_execution::ops::tracker_events::sync_repository(
+                            &store,
+                            &repo.to_string_lossy(),
+                        )
+                        .await;
                     }
                 }
                 Ok(())
@@ -245,7 +245,7 @@ impl Worker {
         let repo = loopflow_execution::repository::discover(directory)?.to_string();
         client.retry_connection();
         self.hub_retry = Retry::default();
-        let result = exchange(store, &repo, &client.machine.clone(), client);
+        let result = exchange(store, &repo, &client.machine.id.clone(), client);
         self.hub_retry.finish(client.disconnected());
         let retry = self.repositories.entry(repo).or_default();
         *retry = Retry::default();
@@ -271,7 +271,7 @@ impl Worker {
             return Ok(self.due);
         }
         client.retry_connection();
-        let hub = client.machine.clone();
+        let hub = client.machine.id.clone();
         let repos = store.plan_sync_repositories()?;
         self.repositories.retain(|repo, _| repos.contains_key(repo));
         for (repo, unsent) in repos {
@@ -669,13 +669,13 @@ fn require_version(hub: u32, client: u32) -> Result<()> {
 fn exchange(
     store: &SqliteStore,
     repo: &str,
-    hub: &Machine,
+    hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<()> {
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    let held = store.select_carrier(repo, hub.id.as_str())?;
+    let held = store.select_carrier(repo, hub.as_str())?;
     let result = (|| {
         // Leave local edits coalescible while the hub is unreachable.
         client.connect()?;
@@ -696,10 +696,8 @@ fn exchange(
             store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;
             let reading = client.tracker(&repository);
             let saved = match &reading {
-                Ok(reading) => store.record_tracker_reading(repo, &hub.id, Ok(reading)),
-                Err(error) => {
-                    store.record_tracker_reading(repo, &hub.id, Err(&format!("{error:#}")))
-                }
+                Ok(reading) => store.record_tracker_reading(repo, hub, Ok(reading)),
+                Err(error) => store.record_tracker_reading(repo, hub, Err(&format!("{error:#}"))),
             };
             if let Err(error) = saved {
                 tracing::debug!(%repo, %error, "could not save hub tracker reading");
@@ -722,15 +720,15 @@ fn exchange_pages(
 ) -> Result<Vec<NotTakenRecord>> {
     if !held.bootstrapped {
         // Establish the hub’s copy before offering any local records.
-        pull(store, client, repo, repository, held)?;
+        pull(store, client, repo, repository, held.seen_seq)?;
     }
-    let mut skipped = send(store, client, repo, repository, held)?;
+    let mut skipped = send(store, client, repo, repository, &held.peer)?;
     skipped.extend(pull(
         store,
         client,
         repo,
         repository,
-        &carrier(store, repo)?,
+        carrier(store, repo)?.seen_seq,
     )?);
     Ok(skipped)
 }
@@ -757,9 +755,8 @@ fn pull(
     client: &mut impl PlanCarrierClient,
     repo: &str,
     repository: &RepositoryId,
-    held: &PlanCarrier,
+    mut since: Option<i64>,
 ) -> Result<Vec<NotTakenRecord>> {
-    let mut since = held.seen_seq;
     let mut records = Vec::new();
     let mut positions = HashMap::new();
     let seq = loop {
@@ -783,10 +780,10 @@ fn pull(
             break page.seq;
         }
     };
-    Ok(store.apply_plan_records(
+    Ok(store.import_hub_records(
         repo,
         &records,
-        Some(seq),
+        seq,
         &store::ownership::machine_names(store)?,
     )?)
 }
@@ -796,15 +793,16 @@ fn send(
     client: &mut impl PlanCarrierClient,
     repo: &str,
     repository: &RepositoryId,
-    held: &PlanCarrier,
+    hub: &str,
 ) -> Result<Vec<NotTakenRecord>> {
     let mut cursor = None;
     let mut skipped = Vec::new();
     while let Some((request, next)) =
-        store.stage_plan_upload(repo, repository, held, cursor.as_ref(), BUDGET)?
+        store.stage_plan_upload(repo, repository, hub, cursor.as_ref(), BUDGET)?
     {
-        let applied = client.apply(request.clone())?;
-        store.acknowledge_plan_upload(repo, &request, &applied.not_taken)?;
+        let sequence = request.sender_seq;
+        let applied = client.apply(request)?;
+        store.acknowledge_plan_upload(repo, repository, hub, sequence, &applied.not_taken)?;
         skipped.extend(applied.not_taken);
         cursor = next;
         if cursor.is_none() {
@@ -840,13 +838,7 @@ pub(super) fn changes_here(
 ) -> Result<PlanChangesResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = checkout(store, &request.repository)?;
-    let page = store.plan_records_since(&repo, request.since.unwrap_or(0), BUDGET)?;
-    Ok(PlanChangesResponse {
-        protocol_version: PLAN_PROTOCOL_VERSION,
-        records: page.records,
-        seq: page.seq,
-        more: page.more,
-    })
+    Ok(store.plan_records_since(&repo, request.since.unwrap_or(0), BUDGET)?)
 }
 
 pub(super) fn tracker_here(
@@ -910,7 +902,7 @@ pub(super) fn replica_here(
                 held.peer == hub.as_str() && held.bootstrapped,
                 "the replica has not read this hub's plan"
             );
-            let upload = store.stage_plan_upload(&repo, &repository, &held, None, BUDGET)?;
+            let upload = store.stage_plan_upload(&repo, &repository, hub.as_str(), None, BUDGET)?;
             PlanReplicaAnswer::Staged {
                 upload: upload.map(|(request, _)| request),
             }
@@ -922,7 +914,7 @@ pub(super) fn replica_here(
         } => {
             require_version(receipt.protocol_version, PLAN_PROTOCOL_VERSION)?;
             let repo = checkout(store, &repository)?;
-            store.acknowledge_replica_page(
+            store.acknowledge_plan_upload(
                 &repo,
                 &repository,
                 hub.as_str(),
@@ -1163,7 +1155,7 @@ mod tests {
         .unwrap();
 
         let machine = loopflow_execution::store::machines::local_machine(&hub).unwrap();
-        exchange(&spoke, spoke_repo, &machine, &mut TestHub(&hub)).unwrap();
+        exchange(&spoke, spoke_repo, &machine.id, &mut TestHub(&hub)).unwrap();
         assert_eq!(spoke.task(&task).unwrap().unwrap().title, "from hub");
     }
 

@@ -93,3 +93,7 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
     Alternative b: ask mini on every run (as built under Q44), current but
     waits up to 10 s when mini is unreachable. Reversible; supersedes Q44's
     read path.
+
+47. Acknowledgments identify the frozen upload by repository, hub and sender
+    sequence. The spoke and rental can both recover its fields from the saved
+    page. The receipt and stored page formats stay at version 1.

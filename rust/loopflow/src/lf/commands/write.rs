@@ -1609,7 +1609,7 @@ pub(super) fn steer_task(
     sender: Option<&Sender>,
     steering: Option<SteerDeliveryContext<'_>>,
 ) -> anyhow::Result<SteerReceipt> {
-    use super::work_route::{peer_issue, TaskPeer};
+    use super::work_route::TaskPeer;
     use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
 
@@ -1656,7 +1656,7 @@ pub(super) fn steer_task(
     // Once transmitted, the owner may have saved it even if the reply is lost.
     let change = Write::TaskSteer {
         directory: repo.to_owned(),
-        issue: peer_issue(&task),
+        issue: task.id.to_string(),
         message: message.to_owned(),
     };
     let mut receipt: SteerReceipt = connection

@@ -882,13 +882,15 @@ mod tests {
             assert!(laptop.unconfirmed_tracker_actions(repo).unwrap().is_empty());
             let held = laptop.plan_carrier(repo).unwrap().unwrap();
             let (page, _) = laptop
-                .stage_plan_upload(repo, &request.repository, &held, None, usize::MAX)
+                .stage_plan_upload(repo, &request.repository, &held.peer, None, usize::MAX)
                 .unwrap()
                 .unwrap();
             receive(&page);
             // Losing the receipt and retrying cannot queue another action.
             receive(&page);
-            laptop.acknowledge_plan_upload(repo, &page, &[]).unwrap();
+            laptop
+                .acknowledge_plan_upload(repo, &page.repository, &held.peer, page.sender_seq, &[])
+                .unwrap();
         };
         // The manual pages claimed sequence 1 and 2 for this sender.
         {

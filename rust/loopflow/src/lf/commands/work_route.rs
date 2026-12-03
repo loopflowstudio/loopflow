@@ -84,14 +84,6 @@ pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
     ))
 }
 
-/// Tracker peers can retain different local Task IDs for the same issue.
-pub(super) fn peer_issue(task: &Task) -> String {
-    task.tracker_id
-        .as_ref()
-        .map_or(task.id.as_str(), |id| id.as_str())
-        .to_owned()
-}
-
 pub fn identity(
     bind: Option<&RepositoryId>,
     relocate: Option<&RepositoryId>,

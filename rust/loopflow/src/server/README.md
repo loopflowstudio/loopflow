@@ -217,11 +217,9 @@ sends it there and answers with that Machine's result:
 | `session.continue`, `.attach` with a `task`, a `machine`, or a Session this store records elsewhere | `session.start`, whose `argv`, `cwd` and `env` are the caller's |
 | `task.shell.start`, `.attach`, `.close` | |
 
-A request a peer sent is never sent on. The forwarded Task is named by its
-tracker ID (else its identifier, else its local ID for a trackerless plan),
-since two Machines can hold different local IDs for one Linear issue; the peer
-resolves it in its checkout of `sender.repository`. `task.save` sends no
-`forward.env` secrets and no `forward.files`.
+A peer handles the request locally in its checkout of `sender.repository`. The sender
+addresses the Task by its shared Task ID, including for status, subscriptions
+and steering. `task.save` sends no `forward.env` secrets and no `forward.files`.
 
 `peers.rs` keeps up to four idle `lf server connect` connections per Machine
 and route, closes them after 60 s idle, and opens a fresh one when the route

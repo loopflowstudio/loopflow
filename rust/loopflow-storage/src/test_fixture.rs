@@ -76,12 +76,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
             .plan_records_since(hub_repo, since.unwrap_or(0), usize::MAX)
             .unwrap();
         local
-            .apply_plan_records(
-                local_repo,
-                &page.records,
-                Some(page.seq),
-                &Default::default(),
-            )
+            .import_hub_records(local_repo, &page.records, page.seq, &Default::default())
             .unwrap()
     };
     if !held.bootstrapped {
@@ -90,14 +85,20 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     let mut skipped = Vec::new();
     let repository = local.repository_id(local_repo).unwrap().unwrap();
     if let Some((request, _)) = local
-        .stage_plan_upload(local_repo, &repository, &held, None, usize::MAX)
+        .stage_plan_upload(local_repo, &repository, &held.peer, None, usize::MAX)
         .unwrap()
     {
         skipped = hub
             .receive_plan_upload(hub_repo, &request, &Default::default(), None)
             .unwrap();
         local
-            .acknowledge_plan_upload(local_repo, &request, &skipped)
+            .acknowledge_plan_upload(
+                local_repo,
+                &request.repository,
+                &held.peer,
+                request.sender_seq,
+                &skipped,
+            )
             .unwrap();
     }
     let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
@@ -107,7 +108,29 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         .unwrap();
 }
 
-/// Take `edits` in as arriving hub writes.
+/// Deliver a page from a fresh sender through the hub's receipt path.
+pub fn upload(
+    store: &SqliteStore,
+    repo: &str,
+    records: Vec<loopflow_model::plan::PlanRecord>,
+) -> StoreResult<Vec<loopflow_model::plan::NotTakenRecord>> {
+    store.receive_plan_upload(
+        repo,
+        &loopflow_model::plan::PlanApplyRequest {
+            protocol_version: loopflow_model::plan::PLAN_PROTOCOL_VERSION,
+            repository: store
+                .repository_id(repo)?
+                .ok_or(crate::StoreError::NotFound)?,
+            sender_machine: loopflow_model::durable::MachineId::new(),
+            sender_seq: 1,
+            records,
+        },
+        &Default::default(),
+        None,
+    )
+}
+
+/// Apply a spoke’s edits on the hub.
 pub fn arrive(
     store: &SqliteStore,
     repo: &str,
@@ -123,9 +146,7 @@ pub fn arrive(
             fields: edits.into_iter().cloned().collect(),
         })
         .collect();
-    store
-        .apply_plan_records(repo, &records, None, &Default::default())
-        .map(drop)
+    upload(store, repo, records).map(drop)
 }
 
 /// Register saved Wave facts without authored configuration or discovery.

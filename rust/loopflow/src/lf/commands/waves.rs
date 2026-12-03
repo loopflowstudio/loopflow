@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 
-use super::work_route::{peer_issue, TaskPeer};
+use super::work_route::TaskPeer;
 use crate::lf::commands::session::SessionFacts;
 use crate::lf::commands::session_history::format_tokens;
 use crate::lf::commands::task_row::{
@@ -976,7 +976,7 @@ pub fn subscribe_task_status(
 fn peer_status(repo: &Path, task: &Task) -> super::read::Read {
     super::read::Read::TaskStatus {
         directory: repo.to_owned(),
-        issue: peer_issue(task),
+        issue: task.id.to_string(),
     }
 }
 

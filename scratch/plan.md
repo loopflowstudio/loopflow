@@ -17,7 +17,7 @@ The release line is named only by `--branch` (long-only; `-b` is `--batch`). Omi
 
 Pass 1 stopped before code: a release PR head is `<author>/release-<target>-v<version>`, and `find_release_pr` finds it by that head alone. `release_version` arms an open match (`arm_resumed_release`, `rust/loopflow-execution/src/ops/release.rs:1734`) before any merge commit exists, so `run patch --branch release/v0.5` would arm an interrupted `0.5.3` PR against `main` and GitHub would merge it there. A local bare-origin probe showed it: both runs picked `jack/release-default-v0-5-3`, and ancestry refused only after `origin/main` advanced. A pushed head with no PR is reused the same way by `create_named_worktree`.
 
-Fix (review Q1 → 1a): `release_worktree_name` (`:1233`) takes the line and appends the sanitized branch off the default branch only — `jack/release-default-v0-5-3-on-release-v0-5`. `main`'s heads stay as today, so an in-flight release survives the `lf` upgrade and no fixture literal moves. Everything downstream (`release_branch_name`, `find_release_pr`, worktree, cleanup) keys on that name. No `baseRefName`, no second guard; the one ancestry check covers merged PR, candidate and tag again. Passed over: 1b (uniform naming; an in-flight release on `main` would get a second PR) and 1c (observed-base refusal; needs a second guard and makes the person clean up a stray PR first).
+Fix (review Q1 → 1a): `release_worktree_name` (`release.rs:1343`) takes the line and appends the sanitized branch off the default branch only, plus eight hex characters of the branch's SHA-256 (third review Q2 → 2a; pass 3) — `jack/release-default-v0-5-3-on-release-v0-5-<8 hex>`. The digest settles punctuation twins (`release/v0.5` vs `release-v0.5` both flatten to `release-v0-5`; security review) before the format ships; changing it once a maintenance release is in flight would give that release a second PR. `main`'s heads stay as today, so an in-flight release survives the `lf` upgrade and no fixture literal moves. Everything downstream (`release_branch_name`, `find_release_pr`, worktree, cleanup) keys on that name. No `baseRefName`, no second guard; the one ancestry check covers merged PR, candidate and tag again. Passed over: 1b (uniform naming; an in-flight release on `main` would get a second PR) and 1c (observed-base refusal; needs a second guard and makes the person clean up a stray PR first).
 
 ## Demo
 
@@ -60,7 +60,7 @@ cargo test -p loopflow-definitions release_run_names_its_durable_restart_contrac
 - **Lock**: `ReleaseLock` stays per target (publisher fd inheritance verifies `release-<sha256(target)>.lock`).
 - **Land**: `LandOptions.base_branch: Option<String>` (`ops/land.rs:187-217` use it over `get_default_branch`); release sets it from the line, every other caller passes `None`.
 - **Manifests**: auto-detection moves from `build_release_target` into `bump_manifest_versions`, so it reads the tree being released.
-- **Commands from main's config** (review Q3, option 3a): `verify`/`prepare`/publisher come from the checkout `lf` runs in, executed in the line's files. A script renamed on `main` after the line was cut fails with "not found"; the fix is a backport or a conditional in the hook.
+- **Commands from the main checkout's config** (review Q3 → 3a; third review Q1 → 1a, pass 3): `verify`/`prepare`/publisher come from the main checkout's `.lf/config.yaml`, as before this branch and as `publish`/`tag`/`bump`/`stable`/`promote` already read it, executed in the line's files. One resolver: `resolve_release_line` = `resolve_repo_and_target` + `ReleaseLine::resolve`. Passed over (1b): every release command reads the invoking checkout, which would let a `release/v0.5` checkout carry its own hooks but lets an unmerged Task-worktree edit drive a real release. Pass 1 built the invoking-checkout reading for `run`/`check`/`notes`/`status` only, splitting one run across two sources. A script renamed on `main` after the line was cut fails with "not found"; the fix is a backport or a conditional in the hook.
 
 ## Changes
 
@@ -99,41 +99,29 @@ cargo test -p loopflow-definitions release_run_names_its_durable_restart_contrac
 ## Passes
 
 1. **Branch-scoped release end to end** — built in `fcf8cb0565`. The maintenance CLI fixture and 14 focused release regressions passed.
-2. **Docs, skill, security review** — docs and skill committed in `77a274745a`. Documented-command, prompt golden, release skill contract, and CLI parser checks passed. Security review found a release PR head collision to resolve before shipping.
+2. **Docs, skill, security review** — `77a274745a`. Documented-command, prompt golden, release skill contract and CLI parser checks passed. Security review (`scratch/security-review.md`) found the head-name collision; concept review 3 (`scratch/concept-review.html`, against HEAD) met every earlier target and raised F1–F3.
+3. **Settle the shipped shapes** (next) — three small changes, no new fixture:
+   - F1: `resolve_release_line` calls `resolve_repo_and_target` and adds the line; its own `load_config_or_default(discover_repo_root(...))` goes. `docs/config.md:524` and `release-run.md:48` say "the main checkout's `.lf/config.yaml`".
+   - F3: digest suffix in `release_worktree_name`; unit test beside `release_worktree_names_are_flat` (`release.rs:5299`) that `release/v0.5` and `release-v0.5` give different names; the fixture literal at `release_tests.rs:1204` moves. The security review's two-branch CLI fixture is passed over: the unit test fails if the digest goes, which is the feature.
+   - F2: `docs/ops.md` `### Maintenance branches` opens with the two steps before release — `git push origin v0.5.2:refs/heads/release/v0.5` once, then the fix PR with `gh pr create --base release/v0.5`, merged on GitHub — and warns that `lf land` lands on the default branch and retargets an open PR to it. Mirror the warning in `release-run.md`.
+   - Checks: `cargo test -p loopflow-execution --lib ops::release::`, `cargo test -p loopflow --test release_tests maintenance_branch`, `cargo test -p loopflow-definitions release_run_names_its_durable_restart_contract`, `documented_commands`.
 
 This shallow checkout ran the focused Rust tests with `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1220-migration-order.txt`, generated from first-parent history and checked against the packaged order and all 49 slugs.
 
-## Resolve before shipping
-
-`release/v0.5` and `release-v0.5` are valid branches that produce the same release PR head for the same version. The open-PR resume path can arm a PR against the other branch before the ancestry check runs. Include a digest of the normalized branch in the generated head for branches other than the default branch, then extend the CLI fixture to assert that the colliding branch and its open PR stay untouched. See `scratch/security-review.md`.
-
 ## Review targets
 
-The next concept review passes when (checked against code, not the plan):
+Every pass-1/2 target was met at `9d67556fce` (concept review 3). The next review passes when:
 
-- `--branch` is the only way to name a branch; no config key, `explicit` field or wire field exists.
-- Every release command, bare `status` included, reads the last tag as newest reachable from `origin/<branch>`.
-- A release PR head off the default branch carries the branch; default-branch heads are unchanged. `GhReleasePr` has no `baseRefName` and there is no observed-base guard.
-- One ancestry check (in `release_version` and `resume_existing_release`) is the only cross-branch refusal after version resolution.
-- `resolve_version` refuses an exact version below the branch's last tag unless the tag exists; keywords `minor`/`major` are refused off the default branch.
-- `status` prints `Last release: <tag> on <branch>`; no `Preview:` label remains.
-- Hooks get `LF_RELEASE_BRANCH` and nothing else new; the type is `ReleaseLine`.
-- `cargo test -p loopflow --test release_tests maintenance_branch` drives the six acceptance points through the CLI.
+- One function loads release config for every `lf repo release` command, from the main checkout; no `discover_repo_root` config read remains in `ops/release.rs`. Docs and the skill say "main checkout".
+- A release PR head off the default branch ends in eight hex characters of the branch's SHA-256; default-branch heads are unchanged; a unit test shows `release/v0.5` and `release-v0.5` give different heads.
+- `docs/ops.md` `### Maintenance branches` shows creating the branch from the last tag and merging a fix into it before `check`, and says `lf land` cannot land a PR on a non-default branch.
+- `maintenance_branch` and the focused release tests still pass.
 
 ## Review decisions (headless; recommended options taken, reversible)
 
-From `scratch/concept-review.html` (pre-implementation, reviewed the plan):
-
-- F1/Q1: config `branch:` key dropped — `branch: develop` would read as a permanent home yet be treated as maintenance. Alternative 1b (keep the key) passed over; the Task's "or configured release line" is met by the flag.
-- F2/Q2: no `advance_stable` skip — it is redundant with version ordering, and its `check` exemption goes with it. Alternative 2b (stable only from the default line) needs stable to learn about lines.
-- F3: one tag-discovery definition; status fixtures move instead of keeping "newest anywhere".
-- F4: env var only; `{branch}` placeholder and its allowlist gone.
-- F5/F6: three guards → one ancestry invariant.
-- F7/Q4: wire and Swift work cut.
-- F8: Clap flags fold into Pass 1 so it carries the demo.
-- Q3: commands from the running checkout (3a); 3b (line's own `.lf/config.yaml`) waits for a repository that needs it.
-
-- Second review (implementation finding): Q1 → 1a, Q2 → 2a, Q3 → 3a, all recommended and reversible before ship; see Model.
+- Review 1 (plan): flag only, no config `branch:` key; `stable` unchanged (version ordering already protects `Latest`); one tag-discovery definition; `LF_RELEASE_BRANCH` env var only; one ancestry invariant; no wire/Swift field.
+- Review 2 (pre-implementation): branch in the release PR head off the default branch (1a), exact-version floor (2a), `Last release: <tag> on <branch>` everywhere (3a).
+- Review 3 (built code): config from the main checkout (1a over 1b, invoking checkout); digest in the head (2a over 2b, readable-only). Both mark for `ship-review`.
 
 ## Deferred findings
 
@@ -141,3 +129,5 @@ From `scratch/concept-review.html` (pre-implementation, reviewed the plan):
 - **Q5 — first adopter unknown.** Loopflow has no `release/*` branch; whichever repository cuts the first line settles whether Q3's drift and N1 bite.
 - **N2 — both branches at the same last tag.** Cutting `release/v0.5` before `main` releases again means `patch` on each names the same version; F1 keeps the PRs apart and the first tag wins, ancestry refuses the other. Nobody patches both at one version.
 - **N3** — `tag` / `bump` / `publish` take no `--branch` and need none (they act on a checkout or an existing tag).
+- **Tasks whose PR targets a non-default branch** (review 3, F2 separate outcome). `lf land` lands on and retargets to the default branch, so a fix for `release/v0.5` is merged on GitHub. Would take the Task recording its base and `git::integration_base` reading it so sync, restart and land follow; `LandOptions.base_branch` would then come from that base. Separate Task if a maintenance line sees use.
+- **`restart_landed_branch` gated on mode, not base** (review 3, N1). `ops/land.rs:69-72` now skips it for every already-integrated land, `lf pr` recovery included, though the reason is the base. Harmless as read; goes away with the item above. Mention in the PR.

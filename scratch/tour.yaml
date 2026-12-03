@@ -1,28 +1,20 @@
-at: 3adcf2c1c96cb1a16ae075951574f80fab56aac8
+at: ff506652fba21dc82f179d6bc0e1e381314bfe52
 first:
-  - path: scratch/plan.md
-    why: Configurable scratch direction and remaining implementation
-  - path: docs/ops.md
-    why: Draft user docs pending the directory change
-  - path: rust/loopflow-definitions/src/builtins/ops/skill/pr-publish.md
-    why: Publishing creates a draft PR
-  - path: .github/workflows/ci.yml
-    why: Draft PRs defer the matrix
-  - path: rust/loopflow-execution/src/ops/human_session/moves.rs
-    why: Checkout wire shape and the send and receive paths
+  - path: docs/config.md
+    why: Default directory, repository override, and Git behavior
   - path: rust/loopflow-execution/src/git/scratch.rs
-    why: Snapshot and replace untracked notes around tracked files
-  - path: rust/loopflow-execution/src/ops/task/remote.rs
-    why: Seed the destination checkout before a remote run
-  - path: rust/loopflow-execution/src/machine/forward.rs
-    why: Stream launch notes over SSH stdin
+    why: Resolved directory, ignore marker, and snapshot
+  - path: rust/loopflow-execution/src/context_block.rs
+    why: Scratch location and plan in live context
+  - path: rust/loopflow-execution/src/ops/task/directory.rs
+    why: Browse notes through ignored parent directories
+  - path: rust/loopflow-execution/src/ops/human_session/moves.rs
+    why: Relative scratch paths in Machine moves
   - path: rust/loopflow-execution/src/rental/recovery.rs
-    why: Give-back waits for notes to reach local checkouts
-  - path: rust/loopflow-execution/src/machine_records.rs
-    why: Carry checkout snapshots alongside the final Session export
+    why: Final scratch copy during rental give-back
   - path: rust/loopflow-execution/src/git/worktrees.rs
-    why: Count recent note edits when pruning
+    why: Scratch edit time and source rescue during prune
   - path: rust/loopflow/tests/machine_commands.rs
-    why: Two-Machine round trip and rental give-back
+    why: Configured Move round trip and rental fixtures
   - path: tests/fixtures/dto/move.json
-    why: Shared payload fixture
+    why: Shared checkout transfer payload

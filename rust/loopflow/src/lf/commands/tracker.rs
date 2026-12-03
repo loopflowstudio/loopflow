@@ -383,6 +383,10 @@ fn saved_tracker_reading(
 fn add_hub_detail(carrier: &mut HubCarrier, detail: String) {
     match &mut carrier.error {
         Some(error) => {
+            // Transport errors end without a full stop; keep two sentences apart.
+            if !error.ends_with(['.', '!', '?']) {
+                error.push('.');
+            }
             error.push(' ');
             error.push_str(&detail);
         }

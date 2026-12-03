@@ -65,6 +65,14 @@ rewrites the connection handshake. A fresh hub with no bound checkout shows
 the `lf config repo --bind` step on the hub line; run it in mini's clone.
 A third Machine written by the installed `lf` (it pushes
 `refs/loopflow/plan/*`) joins the same way after `lf machine add mini`.
+A held `plan.watch` connection (`lf-branch server connect`, a child of the
+spoke's server) outlives the `down-<host>` flag: edits keep crossing through
+it. To cut the hub, set the flag and kill that child by its PID. A hub with no
+checkout clones the origin into `~/src/<origin name>` on the first exchange.
+With a tracker set, the spoke's `lf repo tracker` reads mini's saved queue:
+a new Task reaches mini at once and its queue in about 3 s, but shows in the
+spoke's reading only after the next poll (about 15 s). `lf task sync <id>`
+on the spoke runs on mini over SSH; mini's refusal prints as `on mini: …`.
 A spoke without tracker configuration can create and edit Tasks in the
 shared plan. The hub's checkout chooses the tracker and the hub sends the
 changes.

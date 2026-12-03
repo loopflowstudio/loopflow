@@ -113,12 +113,13 @@ pub async fn request_at(
     if matches!(output.status.code(), Some(255) | None) {
         return Err(super::connection::transport_failure(route, said.trim()));
     }
+    // `lf` ran there and refused: say where, in its own words.
     anyhow::ensure!(
         output.status.success(),
-        "Machine command unavailable: {}",
+        "on {route}: {}",
         match said.trim() {
-            "" => format!("ssh {}", output.status),
-            said => said.to_owned(),
+            "" => format!("lf {}", output.status),
+            said => said.strip_prefix("Error: ").unwrap_or(said).to_owned(),
         }
     );
     Ok(output.stdout)

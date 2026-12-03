@@ -17,7 +17,9 @@ QA homes under a short path such as `/tmp/lf-qa-*`: macOS
 `$TMPDIR` can exceed the Desktop Unix socket path limit even though the shared
 server uses a short hashed socket. Use that built
 binary for every command below. Unset inherited
-`LF_*`; close CLI stdin. A private Machine initializes through ordinary commands:
+`LF_*`; close CLI stdin. A private Machine initializes through ordinary commands (a `lf server run`
+on a home no command has opened logs "Custom home is gone; server exiting"
+to `logs/lf.log` and exits; `lf machine list` is enough):
 `lf task create --title 'Recover a report' --request-id qa-report --json`.
 Run `lf server run` in the foreground and read its socket from `lf server status`;
 the socket is hashed under `/tmp`, not inside `LF_HOME`. Speak the documented

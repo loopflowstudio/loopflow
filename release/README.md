@@ -8,6 +8,9 @@ gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 The first command cuts the next `v0.17.0-rc.N` from the newest successful
 `Packages (main)` run, the build selected by `lf install --dev`. The second
 promotes the named candidate by rebuilding its exact commit as `v0.17.0`.
+For the first candidate after cutover, wait for `Packages (main)` to finish
+successfully on the workflow's merge commit or a later commit. Those builds
+support stamping the release tag as the version.
 
 ## Cutting and promoting a release
 

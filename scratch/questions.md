@@ -14,3 +14,4 @@
 - Standalone continuation keeps the captured Graph, cursor, directory, and original message. Launch flags such as `-b` and `-a` apply to the invocation that supplies them. A claim is recorded when the next Graph registers so validation or registration errors leave the checkpoint available.
 - The sync keeps main’s named chat wakes and bounded Antigravity launch input. Direct inbox wakes for work sessions carry the complete breakpoint review.
 - Pass 9 removes `lf task unpause`. Run, Auto and ▶ continue the saved position after cleanup. At a held breakpoint, Continue uses its arrival and consumes the review without queuing another wake.
+- Pass 10 uses the palette's accent fill on Continue and its accent ink on the review chip. Idle uses the muted surface and quieter text colors for the track. Auto outlines only upcoming person icons so past reviews keep their original markers.

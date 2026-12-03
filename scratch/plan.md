@@ -224,14 +224,33 @@ generated fixture. The seven headless Desktop suites passed 143 checks,
 including the shared DTOs, guarded Continue, and Now suppression. The iOS
 changes parsed and passed the shared platform boundary check.
 
+## Pass 10 · Workflow bar and breakpoint spelling
+
+Workflow bar in `ca39736431`, naming in `9f94a12536`.
+
+The Task workflow gives active review the accent-filled ▶ and tint on its
+current chip. An Idle track recedes using the theme's muted surface and
+quieter text. While running, the controls are blue with Auto off and green
+with Auto on. With Auto on, upcoming person icons show as outlines. Blocked
+reviews still show the worker's reason beside the track.
+
+Graph YAML spells the marker `- breakpoint` or `- breakpoint: <name>`, as
+settled in [direction.md](direction.md). The CLI shows `breakpoint:` in
+`lf graph show` and `[breakpoint]` in the context preview. Existing Tasks keep
+the identities in their captures. Released `interactive:` remains readable
+until LOO-1100. CLI wait remains `lf task wait --until breakpoint`.
+
+The branch includes `origin/main` at `85124e7b6c`, confirmed against the remote.
+The generated server schema matched the checked-in fixture byte for byte.
+Rust and Swift DTO checks passed without fixture edits.
+
+The rebuilt CLI showed `breakpoint:` and `[breakpoint]` in display and preview.
+A command Graph parked at a named review and continued from another directory,
+running the saved suffix. The 171 focused Rust checks, 123 headless Desktop
+checks, five website checks, and the Swift platform boundary check passed.
+CI owns Clippy and the full test matrices.
+
 ## Remaining
 
-### Pass 10 · Workflow bar, sync, ship-review
-
-- [TaskWorkflowControls.swift](../swift/Loopflow/Design/TaskWorkflowControls.swift), [WorkflowLine.swift](../swift/Loopflow/Design/WorkflowLine.swift), `TaskActions.swift` (“i like vision 1 but i like the green running state on vision 2”):
-  - Waiting at a breakpoint: accent-filled ▶ and accent `👤 ⌄` chip, the loudest state in the bar.
-  - Running with Auto off: blue ⏸ and stage chip. With Auto on: green (already from main's `ink`), and upcoming `👤` markers muted/outlined.
-  - Idle, including after ⏸: the track recedes around the quiet ▶. `ink` already paints held and Idle in `palette.text`; the amber `resume` case went with Pass 9, so only the track's recession remains.
-  - Blocked: unchanged from Pass 7.
-  - Today `ink` treats `.continue` like Idle (`default: palette.text`, unfilled). The breakpoint case and the Auto-muted 👤 markers are the work.
-- Sync onto `origin/main` (0 commits behind on December 2 after `219a9cf9b5`; recheck before delivery), regenerate DTO fixtures and `server_schema.json`, run the focused Rust, Swift and website suites named in Pass 8's checks, then `ship-review` and delivery of PR #2042. LOO-1100 stays separate.
+Ship-review and delivery of PR #2042 follow this implementation step.
+LOO-1100 stays separate.

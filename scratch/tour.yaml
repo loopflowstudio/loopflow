@@ -1,21 +1,23 @@
-at: 3da33a817ba5a699c8fa90cee31e2afe844593fd
+at: ca39736431e149375d909c845c297047f1745ad7
 first:
   - path: docs/orchestration.md
     why: Follow workers through Task and standalone reviews.
   - path: docs/work.md
     why: Pause and continue from a saved position.
+  - path: swift/README.md
+    why: See how the workflow bar signals review and Idle.
+  - path: rust/loopflow-definitions/src/builtins/task/graph/feature.yaml
+    why: Find the breakpoints in a complete Graph.
   - path: rust/loopflow-storage/src/execution.rs
     why: Place held Idle Tasks in Working.
   - path: rust/loopflow-execution/src/ops/task/pause.rs
     why: Check worker cleanup before admitting an explicit run.
-  - path: rust/loopflow-definitions/src/builtins/task/graph/feature.yaml
-    why: Find the waits in a complete Graph.
   - path: rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql
     why: See what both kinds of review save.
   - path: rust/loopflow/src/lf/mod.rs
     why: Read the standalone continuation command and options.
   - path: rust/loopflow-execution/src/graph/mod.rs
-    why: Compile waits and traverse occurrences across XOR paths.
+    why: Compile breakpoints and find them across XOR paths.
   - path: rust/loopflow-execution/src/task_graph.rs
     why: Read workflow stages, stops, and the current visit.
   - path: rust/loopflow-execution/src/graph/runner.rs
@@ -51,7 +53,11 @@ first:
   - path: swift/Loopflow/Design/TaskActions.swift
     why: Offer the same Run and Continue actions while held.
   - path: swift/Loopflow/Design/TaskWorkflowControls.swift
-    why: Render stages, breakpoint markers, and the worker's blocker.
+    why: Highlight active review and quiet the Idle track.
+  - path: swift/Loopflow/Design/WorkflowLine.swift
+    why: Draw filled or outlined breakpoint icons.
+  - path: swift/LoopflowTests/TaskActionsTests.swift
+    why: Check the workflow bar across review and execution states.
   - path: rust/loopflow/tests/work/graph_tests.rs
     why: Exercise continuation through the real CLI.
   - path: rust/loopflow/tests/work/task_graph_launch_tests.rs

@@ -409,16 +409,17 @@ lf self sync-skills --yes     # export Loopflow skills and Graphs to harness men
 agy -p "/skills" | cut -f1    # implement, kickoff, code, … beside Antigravity's own
 ```
 
-Loopflow resolves its own skills first: **repository (`.lf/skills`) > personal
-(`~/.lf/skills`) > builtins**. Native skills in `.claude/skills`,
+Loopflow looks for a skill in **repository `.lf/skills`, personal
+`~/.lf/skills`, then builtins**. Native skills in `.claude/skills`,
 `.claude/commands`, `.agents/skills`, `.codex/skills`, and `.codex/prompts`
-(repository, then home; single `.md` files and `<name>/SKILL.md` bundles) also
-run by name (`lf <name>`) when Loopflow has no skill of that name. Native
-skills add names and never replace a Loopflow skill or builtin—to extend or
-replace a builtin, run `lf skill customize <name>` or put a file in
-`.lf/skills`. Hidden directories (such as `.codex/skills/.system` or `.git`)
-and nested provider-managed cache folders under `.claude/skills` (such as
-`~/.claude/skills/synced/`) are ignored.
+add names you can run with `lf <name>`. Loopflow checks those directories in
+order within the repository, then within the home directory. Each directory
+supports `<name>/SKILL.md` bundles. `.lf/skills`, `.claude/commands`, and
+`.codex/prompts` also accept `<name>.md` files.
+To extend or replace a builtin, run `lf skill customize <name>` or put a file
+in `.lf/skills`. Discovery skips hidden files and directories such as
+`.codex/skills/.system`. It also skips Claude Desktop's `.claude/skills/synced/`
+cache when that directory has no `SKILL.md` of its own.
 
 `lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
 into each harness's skill menu. Third-party and provider-managed skills stay

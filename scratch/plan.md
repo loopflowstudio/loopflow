@@ -22,24 +22,24 @@ Read-only audit of this Machine's home directories shows the concrete fallout:
 **2. A name Loopflow has always means Loopflow's skill (concept review, question 1 → 1a; reverses the kickoff's "do not change `SkillCatalog` precedence").** Collection order becomes repository `.lf/skills` > `~/.lf/skills` > builtins > repository native roots > home native roots. Native skills add names; they never replace one. Replacing a builtin stays `lf skill customize` / a file in `.lf/skills`. This makes `/advance` in a harness menu and `lf advance` / Graph steps the same text, removes the planned second collector `loopflow_sources`, and makes `docs/config.md`'s "repository > personal > builtins" true as written. On this Machine a September `~/.codex/skills/advance/SKILL.md` (old "Flow Session" text) currently runs as `lf advance`; after this it stays on disk (Loopflow deletes only files it wrote) and shows only in Codex's own menu.
    - Alternatives for ship-review: **1b** builtins beat home native but a repository's own `.claude/skills/<name>` still beats builtins (fixes `advance`, but the rule carries an exception); **1c** today's order (menu and launcher disagree on a name). Counterexample kept: a repository shipping `.claude/skills/qa/SKILL.md` and relying on `lf qa` running it now gets the builtin. The kickoff's fence was an agent choice, not recorded direction, so the headless run took the review's recommendation; it is reversible by reordering `walk`.
 
-**3. A Claude `skills` root is read one level deep (concept review finding 2), if the check confirms Claude Code does the same.** `<claude>/skills/<name>/SKILL.md` is a skill; deeper paths are not. `synced/<org>_<user>/*` drops out with no vendor folder named in code. Hidden children (`.system`, `.git`, `.DS_Store`, `.workos-skill-version`) are skipped in every root. Evidence so far: this Machine's Claude Code menu lists flat exports and plugin skills but nothing from `~/.claude/skills/synced/<acct>/<skill>`, and `~/.claude/skills` has no other nested skill. That does not rule out Claude Code skipping `synced` by name, so the build step checks first: a throwaway project with `.claude/skills/team/audit/SKILL.md` and `.claude/skills/flat/SKILL.md`, then ask `claude -p` which skills it has. If nested skills load, fall back to the kickoff rule (skip a child named `synced` without its own `SKILL.md`). Either way, `namespaces_and_symlink_cycles_terminate_without_exposing_assets` and the `team/ship` fixture move nested Claude skills to `.lf/skills` or a Codex root if the one-level rule lands; namespaces under `.lf/skills` and Claude `commands` stay.
+**3. Keep nested Claude skills.** Claude Code 2.1.335 advertised a flat bundle, a nested bundle, and a nested `synced/` fixture in a disposable project's request to a local stand-in. Use the planned fallback: exclude the top-level Claude `skills/synced/` namespace when it has no `SKILL.md` of its own. Skip hidden entries in every root. Keep other Claude skill namespaces and the symlink-cycle fixture.
 
-**4. `export_name`'s 64-character branch goes (concept review finding 3).** #1591 added it only for `synced/<uuid>_<uuid>/…` names, which no longer reach export. No planned test for a 65-character `.lf/skills` name. Collision handling in `project_names` (`team/check` beside `team-check`) stays. Alternative: keep the guard for Pi's 64-character limit at ~5 lines; passed over because no Loopflow skill name comes close.
+**4. Keep portable names within 64 characters.** Installed Pi validates exported names against this limit. A Loopflow skill under a long namespace still needs the existing shortening rule, even after excluding synced provider skills. Keep collision handling in `project_names` (`team/check` beside `team-check`).
 
 ## The change
 
 `rust/loopflow-execution/src/skills/catalog.rs`
 - `walk`: collect Loopflow roots (repo, then home), then builtins, then native roots (repo, then home, each in today's order: `.claude/skills`, `.claude/commands`, `.agents/skills`, `.codex/skills`, `.codex/prompts`). `CLAUDE_CONFIG_DIR` / `CODEX_HOME` overrides apply to home native roots as today.
-- `collect`: skip children whose name starts with `.`; Claude `skills` roots read one level deep (or the `synced` fallback, per choice 3).
+- `collect`: skip children whose name starts with `.`; Skip the Claude `skills/synced/` namespace when it has no bundle of its own.
 - `precedence_bundles_and_generated_exports_share_one_selection` changes to assert the new order: repo `.lf` > home `.lf` > builtin > repo native > home native.
 
 `rust/loopflow-execution/src/skills/mod.rs`
 - `sync_skills` exports `catalog.entries().filter(|s| s.dialect == SkillDialect::Loopflow)` for the active scope (repo `.lf/skills` with `--repo`; home `.lf/skills` + builtins otherwise) plus Graphs. It keeps the full catalog for `extends:` chains onto native skills, Graph compilation, and Graph export-name reservation against every skill (`portable_graph_export_yields_to_third_party_skills_in_any_scope`).
-- Delete: the non-Loopflow frontmatter-forwarding branch in `render_skill` and its `declarations`; the repo path post-filter in `sync_skills`; `export_name`'s length branch; `portable_exports_shorten_synced_names_and_preserve_resources`.
+- Delete: the non-Loopflow frontmatter-forwarding branch in `render_skill` and its `declarations`; the repo path post-filter in `sync_skills`; `portable_exports_shorten_synced_names_and_preserve_resources`.
 - Pruning is unchanged: stale `loopflow: true` copies (flat `pdf-0ba5634c`, `system-openai-docs`, `workos`, `gmail-triage`, and nested `synced/<acct>/…`, `.system/…`) are no longer in `exports`, so `prune` removes them and empty parents; non-generated files are never touched.
-- Tests: `chat_recipes_preserve_native_user_only_controls` and `sync_skills_preserves_third_party_collisions_and_original_bundles` assert third-party skills are left in place and not copied; one LOO-1218 regression test covers `synced/<acct>/<skill>` and `.codex/skills/.system/<skill>` (not discovered, not exported, stale copies pruned) and a third-party `advance` not displacing the builtin.
+- Tests: `sync_skills_preserves_third_party_collisions_and_original_bundles` asserts native bundles are left in place. The prune and CLI fixtures cover `synced/<acct>/<skill>` and `.codex/skills/.system/<skill>` (not discovered, not exported, stale copies pruned) and a third-party `advance` not displacing the builtin.
 
-`docs/config.md` (*Skill and Graph discovery*) — written in place: documents the Loopflow-first precedence (`repository .lf/skills > personal ~/.lf/skills > builtins`), native skills adding non-colliding names, ignored hidden directories and nested `.claude/skills` cache folders (tighten to any nested `.claude/skills` directory if choice 3 confirms one-level-deep), Loopflow-only `lf self sync-skills` exports, and pruning of previously generated third-party/provider-managed copies while keeping originals.
+`docs/config.md` (*Skill and Graph discovery*) — written in place: documents the Loopflow-first precedence (`repository .lf/skills > personal ~/.lf/skills > builtins`), native skills adding non-colliding names, ignored hidden directories and the `.claude/skills/synced/` cache, Loopflow-only `lf self sync-skills` exports, and pruning of previously generated third-party/provider-managed copies while keeping originals.
 
 Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf install --sync-skills`; the `lf list skill` wire DTO; `Derived::SkillCatalog` key (it stops watching provider caches, so Claude Desktop manifest updates stop invalidating it). `every_harness_reads_a_synced_skill` covers all five harnesses. No auth, telemetry or outbound change; symlink and `loopflow: true` ownership checks stay.
 
@@ -47,7 +47,7 @@ Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf 
 
 - `lf advance`, a Graph step `advance`, and the exported `/advance` resolve to the builtin when `~/.codex/skills/advance/SKILL.md` exists; `lf workos` still runs the native skill.
 - `lf list skill` in a home with `~/.claude/skills/synced/<acct>/pdf` and `~/.codex/skills/.system/openai-docs` lists neither.
-- `lf self sync-skills --yes` writes only Loopflow skills and Graphs, prunes the five stale copies in the acceptance home below, and a repeat run prints `0 written, 0 pruned, 0 skipped`.
+- `lf self sync-skills --yes` writes only Loopflow skills and Graphs, prunes the five stale copies in the acceptance home below, and a repeat run prints `0 written, 0 pruned` with the same skip count. The builtin skill `research` already reserves the builtin Graph's export name.
 - The catalog has one collector (no `loopflow_sources`), and `render_skill` has no native-dialect branch.
 - `docs/config.md` states the order the code follows.
 
@@ -61,7 +61,7 @@ Unchanged surfaces: CLI flags and summary format of `lf self sync-skills` / `lf 
 
 ## Pass
 
-One end-to-end pass: choice-3 check, catalog order and collection rules, export filter and deletions, tests, docs, then the acceptance check below. It teaches whether the one-level Claude rule holds and how many fixtures lean on native-over-builtin precedence.
+The end-to-end pass is built. The skills and harness checks passed (45 tests), as did the CLI acceptance, discovery and documented-command checks (18 tests). The CLI fixture used a disposable home, pruned five stale copies, kept the originals, and made no writes or prunes on repeat.
 
 ## Demo and acceptance check
 
@@ -69,7 +69,7 @@ One end-to-end pass: choice-3 check, catalog order and collection rules, export 
 ```bash
 cargo test -p loopflow-execution --lib skills::
 cargo test -p loopflow-execution --lib every_harness_reads_a_synced_skill
-cargo test -p loopflow --test global_commands global_skill_sync_summarizes_native_exports_and_skips
+cargo test -p loopflow --test global_commands global_skill_sync_exports_loopflow_and_prunes_native_copies
 cargo test -p loopflow --test discovery_tests
 ```
 
@@ -105,7 +105,7 @@ env -u LF_HOME -u CLAUDE_CONFIG_DIR -u CODEX_HOME HOME="$tmp" cargo run -p loopf
 ```
 
 Expected result:
-- `synced skills (... written, 5 pruned, 0 skipped)` (all 5 stale generated copies removed; repeat run prints `0 written, 0 pruned, 0 skipped`).
+- `synced skills (... written, 5 pruned, ... skipped)`. Repeat prints `0 written, 0 pruned` with the same skip count.
 - `$tmp/.claude/skills/mine/SKILL.md` and `$tmp/.agents/skills/mine/SKILL.md` exist (plus builtins and builtin Graphs).
 - No `pdf-*`, `system-openai-docs`, or `$tmp/.agents/skills/workos` exists.
 - Originals under `$tmp/.claude/skills/synced/`, `$tmp/.codex/skills/.system/`, and `$tmp/.claude/skills/workos/SKILL.md` are intact.

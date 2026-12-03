@@ -4,4 +4,5 @@
 - **Loopflow names win (concept review Q1 → 1a).** Order becomes repo `.lf/skills` > `~/.lf/skills` > builtins > repo native > home native, reversing the kickoff's "do not change `SkillCatalog` precedence" (an agent choice, not recorded direction). Alternatives 1b (repo native still beats builtins) and 1c (today) are in `scratch/plan.md`. Counterexample: a repo relying on `.claude/skills/qa` replacing builtin `qa` via `lf qa`.
 - **Stale `~/.codex/skills/advance/SKILL.md` on this Machine (Q2).** Left on disk; with 1a it shows only in Codex's menu. Delete by hand if unwanted.
 - **Rename to `lf self export-skills` (Q3).** Deferred, not filed; listed under Deferred findings.
-- **Claude `skills` read one level deep** pending the build-step check; fallback is skipping `synced/` by name.
+- **Keep nested Claude skills.** Claude Code 2.1.335 advertised both flat and nested project skills in a request captured by a local stand-in. Use the planned `synced/` exclusion for a top-level namespace without its own `SKILL.md`.
+- **Keep portable names within 64 characters.** Installed Pi validates the full flattened name. A long Loopflow namespace still needs the existing shortening rule.

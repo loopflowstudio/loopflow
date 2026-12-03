@@ -98,7 +98,7 @@ pub fn installed_skill_registries() -> Vec<&'static str> {
         .collect()
 }
 
-/// Export global or repository definitions without replacing third-party bundles.
+/// Export Loopflow's skills and Graphs into the harnesses' skill directories.
 pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadError> {
     let home = options.global_home.clone().or_else(dirs::home_dir);
     let base = options
@@ -118,25 +118,36 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
             .map(str::to_string)
             .collect(),
     };
-    let repo = options.repo.as_ref().map(std::path::absolute).transpose()?;
+    let repo_skills = options
+        .repo
+        .as_ref()
+        .map(|repo| std::path::absolute(repo.join(".lf/skills")))
+        .transpose()?;
     let mut compiled_graphs = BTreeMap::new();
     let mut targets = Vec::new();
     let mut report = SkillSyncReport::default();
     // Resolve and validate the entire export set before touching any directory.
     // A skill renders the same everywhere; a Graph recipe names its input files
     // under the directory it lands in, so Graphs render per directory.
-    let skills = project_names(catalog.entries().map(|skill| skill.name.as_str()));
+    let skills = project_names(
+        catalog
+            .entries()
+            .filter(|skill| {
+                skill.dialect == SkillDialect::Loopflow
+                    && repo_skills.as_ref().is_none_or(|root| {
+                        skill
+                            .path
+                            .as_ref()
+                            .is_some_and(|path| path.starts_with(root))
+                    })
+            })
+            .map(|skill| skill.name.as_str()),
+    );
+    // Skills in any scope still take priority over Graphs with the same menu name.
+    let reserved = project_names(catalog.entries().map(|skill| skill.name.as_str()));
     let mut skill_exports = BTreeMap::new();
     for (name, source) in &skills {
         let skill = catalog.exact(source).expect("projected source exists");
-        if repo.as_ref().is_some_and(|repo| {
-            !skill
-                .path
-                .as_ref()
-                .is_some_and(|path| path.starts_with(repo))
-        }) {
-            continue;
-        }
         skill_exports.insert(
             name.clone(),
             Export {
@@ -150,7 +161,7 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
         let mut exports = skill_exports.clone();
         let mut sources = skills.clone();
         for (name, graph) in project_names(graphs.iter().map(String::as_str)) {
-            if skills.contains_key(&name) {
+            if reserved.contains_key(&name) || skills.contains_key(&name) {
                 let path = root.join(&name).join(SKILL_FILE_NAME);
                 tracing::debug!(%graph, path = %path.display(), "skill owns the Graph export name");
                 report.skipped.push(path);
@@ -317,6 +328,7 @@ fn export_name(name: &str) -> String {
             .join("-")
     };
     let portable = slug(name);
+    // Pi checks the full exported name, including flattened namespaces.
     if !portable.is_empty() && portable.len() <= 64 {
         return portable;
     }
@@ -512,7 +524,7 @@ fn render_skill(
     catalog: &SkillCatalog,
 ) -> Result<String, LoadError> {
     let content = catalog.read_source(skill)?;
-    let (original_frontmatter, body) = split_frontmatter(&content).unwrap_or(("", &content));
+    let body = split_frontmatter(&content).map_or(content.as_str(), |(_, body)| body);
     let description = skill_description(&content)
         .unwrap_or_else(|| format!("Run the loopflow {} skill.", skill.name));
     let source = skill.path.as_ref().map_or_else(String::new, |path| {
@@ -521,41 +533,11 @@ fn render_skill(
             path.parent().expect("skill source has a parent").display()
         )
     });
-    let mut declarations = String::new();
-    let mut frontmatter = Vec::new();
-    frontmatter.push(format!("name: {}", yaml_string(name)));
-    frontmatter.push(format!("description: {}", yaml_string(&description)));
-    frontmatter.push(LOOPFLOW_MARKER.to_string());
-    frontmatter.push("loopflow-kind: skill".into());
-    frontmatter.push(format!("loopflow-skill: {}", yaml_string(&skill.name)));
-
-    if skill.dialect != SkillDialect::Loopflow {
-        // Preserve authored declarations; the destination provider decides which it supports.
-        if let Ok(serde_yaml_ng::Value::Mapping(mut metadata)) =
-            serde_yaml_ng::from_str(original_frontmatter)
-        {
-            for field in [
-                "name",
-                "description",
-                "loopflow",
-                "loopflow-skill",
-                "loopflow-kind",
-            ] {
-                metadata.remove(serde_yaml_ng::Value::String(field.into()));
-            }
-            if !metadata.is_empty() {
-                frontmatter.push(
-                    serde_yaml_ng::to_string(&metadata)
-                        .map_err(|error| LoadError::InvalidSkill(error.to_string()))?,
-                );
-            }
-        } else if !original_frontmatter.is_empty() {
-            declarations = format!("Original native declarations (not translated):\n```yaml\n{original_frontmatter}\n```\n\n");
-        }
-    }
     Ok(format!(
-        "---\n{}\n---\n{source}{declarations}{body}",
-        frontmatter.join("\n")
+        "---\nname: {}\ndescription: {}\n{LOOPFLOW_MARKER}\nloopflow-kind: skill\nloopflow-skill: {}\n---\n{source}{body}",
+        yaml_string(name),
+        yaml_string(&description),
+        yaml_string(&skill.name),
     ))
 }
 
@@ -1020,20 +1002,6 @@ mod tests {
     }
 
     #[test]
-    fn chat_recipes_preserve_native_user_only_controls() {
-        let home = TempDir::new().unwrap();
-        let source = home.path().join(".claude/skills/restricted/SKILL.md");
-        fs::create_dir_all(source.parent().unwrap()).unwrap();
-        let body = "---\nname: restricted\ndisable-model-invocation: true\n---\nOnly on request.\n";
-        fs::write(&source, body).unwrap();
-        sync_skills(&options_for(&home)).unwrap();
-        assert_eq!(fs::read_to_string(source).unwrap(), body);
-        let exported =
-            fs::read_to_string(home.path().join(".agents/skills/restricted/SKILL.md")).unwrap();
-        assert!(exported.contains("disable-model-invocation: true"));
-    }
-
-    #[test]
     fn portable_exports_preserve_colliding_skills_and_graphs() {
         let home = TempDir::new().unwrap();
         let repo = TempDir::new().unwrap();
@@ -1128,71 +1096,99 @@ mod tests {
     }
 
     #[test]
-    fn portable_exports_shorten_synced_names_and_preserve_resources() {
+    fn sync_skills_prunes_legacy_provider_exports_and_keeps_originals() {
         let home = TempDir::new().unwrap();
-        let names = [
-            "synced/0c06be3a-1d03-4ec8-ac23-9f803fe9cc63_41c12349-be37-44e0-ae4b-793d9715af6f/pdf",
-            "synced/451254b4-1dec-42d0-94cb-93056f841a15_7e00561f-1060-4bc9-9606-8d1fb3afb92c/pdf",
-            "UPPER_--Case",
+        let originals = [
+            ".claude/skills/synced/account/pdf/SKILL.md",
+            ".codex/skills/.system/openai-docs/SKILL.md",
+            ".claude/skills/vendor/SKILL.md",
+            ".claude/commands/vendor-command.md",
         ];
-        for name in names {
-            let source = home
-                .path()
-                .join(".codex/skills")
-                .join(name)
-                .join(SKILL_FILE_NAME);
-            fs::create_dir_all(source.parent().unwrap()).unwrap();
-            fs::write(&source, "---\nname: original\ndescription: Read a document\nallowed-tools: Read\n---\nRead rules.md.\n").unwrap();
-            fs::write(source.parent().unwrap().join("rules.md"), "Original rules").unwrap();
-            let old = home
-                .path()
-                .join(".agents/skills")
-                .join(name)
-                .join(SKILL_FILE_NAME);
-            fs::create_dir_all(old.parent().unwrap()).unwrap();
-            fs::write(old, "---\nloopflow: true\n---\nOld export").unwrap();
-        }
-        let report = sync_skills(&options_for(&home)).unwrap();
-        assert_eq!(report.pruned.len(), 3);
-        let files = super::generated_skill_files(&home.path().join(".agents/skills")).unwrap();
-        for source in names {
-            let content = files
-                .iter()
-                .map(|path| fs::read_to_string(path).unwrap())
-                .find(|content| content.contains(&format!("loopflow-skill: {source}\n")))
-                .unwrap();
-            let metadata: serde_yaml_ng::Value =
-                serde_yaml_ng::from_str(split_frontmatter(&content).unwrap().0).unwrap();
-            let name = metadata["name"].as_str().unwrap();
-            assert!(name.len() <= 64 && !name.is_empty());
-            assert!(name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'));
-            assert!(!name.starts_with('-') && !name.ends_with('-') && !name.contains("--"));
-            if source.starts_with("synced/") {
-                assert!(name.starts_with("pdf-") && name.len() < 20);
+        let stale = [
+            ".agents/skills/synced/account/pdf/SKILL.md",
+            ".claude/skills/.system/openai-docs/SKILL.md",
+            ".claude/skills/pdf-0ba5634c/SKILL.md",
+            ".agents/skills/system-openai-docs/SKILL.md",
+            ".agents/skills/vendor/SKILL.md",
+            ".claude/skills/vendor-command/SKILL.md",
+        ];
+        let original = "---\nname: original\nallowed-tools: Read\ndisable-model-invocation: true\n---\nOriginal instructions.\n";
+        for (paths, body) in [
+            (originals.as_slice(), original),
+            (stale.as_slice(), "---\nloopflow: true\n---\nOld export"),
+        ] {
+            for path in paths {
+                let path = home.path().join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, body).unwrap();
             }
-            assert!(content.contains("allowed-tools: Read"));
-            assert!(content.contains(
-                &home
-                    .path()
-                    .join(".codex/skills")
-                    .join(source)
-                    .display()
-                    .to_string()
-            ));
-            assert!(content.contains("Read rules.md."));
-            let claude = fs::read_to_string(
-                home.path()
-                    .join(".claude/skills")
-                    .join(name)
-                    .join(SKILL_FILE_NAME),
-            )
-            .unwrap();
-            assert_eq!(content, claude);
         }
+        let extension = home.path().join(".lf/skills/extended.md");
+        fs::create_dir_all(extension.parent().unwrap()).unwrap();
+        fs::write(
+            &extension,
+            "---\nextends: vendor\n---\nLoopflow instructions.\n",
+        )
+        .unwrap();
+
+        let report = sync_skills(&options_for(&home)).unwrap();
+
+        let mut expected = stale.map(|path| home.path().join(path));
+        expected.sort();
+        assert_eq!(report.pruned, expected);
+        for path in expected {
+            assert!(!path.exists());
+        }
+        for path in originals {
+            assert_eq!(
+                fs::read_to_string(home.path().join(path)).unwrap(),
+                original
+            );
+        }
+        for root in [".agents/skills", ".claude/skills"] {
+            let root = home.path().join(root);
+            let exported = fs::read_to_string(root.join("extended/SKILL.md")).unwrap();
+            assert!(exported.contains("Original instructions.\n\nLoopflow instructions."));
+            assert!(!exported.contains("allowed-tools"));
+            assert!(!exported.contains("disable-model-invocation"));
+            assert!(!root.join("synced-account-pdf/SKILL.md").exists());
+            assert!(!root.join("system-openai-docs/SKILL.md").exists());
+            assert!(!root.join("vendor-command/SKILL.md").exists());
+        }
+        assert!(!home.path().join(".agents/skills/vendor/SKILL.md").exists());
         let again = sync_skills(&options_for(&home)).unwrap();
         assert!(again.written.is_empty() && again.pruned.is_empty());
+    }
+
+    #[test]
+    fn portable_exports_keep_long_loopflow_skill_names_within_harness_limits() {
+        let home = TempDir::new().unwrap();
+        let skills = home.path().join(".lf/skills");
+        let namespace = "a".repeat(64);
+        fs::create_dir_all(skills.join(&namespace)).unwrap();
+        fs::write(skills.join(&namespace).join("check.md"), "Local check.").unwrap();
+
+        let report = sync_skills(&options_for(&home)).unwrap();
+
+        let exports = report
+            .written
+            .iter()
+            .filter(|path| {
+                path.ends_with(SKILL_FILE_NAME)
+                    && fs::read_to_string(path).unwrap().contains("Local check.")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(exports.len(), 2);
+        for path in exports {
+            let name = path
+                .parent()
+                .unwrap()
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert!(name.starts_with("check-") && name.len() <= 64, "{name}");
+        }
     }
 
     #[test]
@@ -1221,13 +1217,12 @@ mod tests {
         );
         assert!(!report.written.contains(&original));
         assert!(!report.written.contains(&collision));
-        let export = fs::read_to_string(home.path().join(".agents/skills/audit/SKILL.md")).unwrap();
-        assert!(export.contains(&original.parent().unwrap().display().to_string()));
-        assert!(export.contains("allowed-tools: Read"));
-        assert!(!home
-            .path()
-            .join(".agents/skills/audit/rules/SKILL.md")
-            .exists());
+        assert!(report.skipped.contains(&collision));
+        assert_eq!(
+            fs::read_to_string(original.parent().unwrap().join("rules.md")).unwrap(),
+            "rules"
+        );
+        assert!(!home.path().join(".agents/skills/audit").exists());
         assert!(sync_skills(&options_for(&home)).unwrap().written.is_empty());
     }
 

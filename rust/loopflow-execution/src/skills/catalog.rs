@@ -243,11 +243,8 @@ impl SkillCatalog {
             repo: repo.map(Path::to_path_buf),
             sources: BTreeMap::new(),
         };
-        if let Some(repo) = repo {
-            catalog.collect_scope(repo, None, None)?;
-        }
-        if let Some(home) = home {
-            catalog.collect_scope(home, claude, codex)?;
+        for base in repo.into_iter().chain(home) {
+            catalog.collect_root(&base.join(".lf/skills"), SkillDialect::Loopflow, true)?;
         }
         for name in builtins::builtin_skill_names() {
             catalog
@@ -258,6 +255,12 @@ impl SkillCatalog {
                     path: None,
                     dialect: SkillDialect::Loopflow,
                 });
+        }
+        if let Some(repo) = repo {
+            catalog.collect_native(repo, None, None)?;
+        }
+        if let Some(home) = home {
+            catalog.collect_native(home, claude, codex)?;
         }
         Ok(catalog)
     }
@@ -491,7 +494,7 @@ impl SkillCatalog {
             }))
     }
 
-    fn collect_scope(
+    fn collect_native(
         &mut self,
         base: &Path,
         claude: Option<&Path>,
@@ -500,21 +503,30 @@ impl SkillCatalog {
         let claude = claude.map_or_else(|| base.join(".claude"), Path::to_path_buf);
         let codex = codex.map_or_else(|| base.join(".codex"), Path::to_path_buf);
         for (root, dialect, files) in [
-            (base.join(".lf/skills"), SkillDialect::Loopflow, true),
             (claude.join("skills"), SkillDialect::Claude, false),
             (claude.join("commands"), SkillDialect::Claude, true),
             (base.join(".agents/skills"), SkillDialect::Codex, false),
             (codex.join("skills"), SkillDialect::Codex, false),
             (codex.join("prompts"), SkillDialect::Codex, true),
         ] {
-            let mut scope = Self {
-                repo: self.repo.clone(),
-                sources: BTreeMap::new(),
-            };
-            scope.collect(&root, &root, dialect, files, &mut HashSet::new())?;
-            for (key, source) in scope.sources {
-                self.sources.entry(key).or_insert(source);
-            }
+            self.collect_root(&root, dialect, files)?;
+        }
+        Ok(())
+    }
+
+    fn collect_root(
+        &mut self,
+        root: &Path,
+        dialect: SkillDialect,
+        files: bool,
+    ) -> Result<(), LoadError> {
+        let mut scope = Self {
+            repo: None,
+            sources: BTreeMap::new(),
+        };
+        scope.collect(root, root, dialect, files, &mut HashSet::new())?;
+        for (key, source) in scope.sources {
+            self.sources.entry(key).or_insert(source);
         }
         Ok(())
     }
@@ -540,11 +552,24 @@ impl SkillCatalog {
         } else {
             let paths = crate::observe::read_dir(dir)?;
             for path in paths {
+                let name = path.file_name().expect("directory entry has a name");
+                if name.to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                // Claude Desktop stores account-scoped bundles in this namespace.
+                if dir == root
+                    && dialect == SkillDialect::Claude
+                    && !files
+                    && name == "synced"
+                    && !crate::observe::is_file(&path.join("SKILL.md"))
+                {
+                    continue;
+                }
                 if crate::observe::is_dir(&path) {
                     self.collect(root, &path, dialect, files, ancestors)?;
                 } else if files
                     && path.extension().is_some_and(|extension| extension == "md")
-                    && path.file_name().is_some_and(|name| name != "SKILL.md")
+                    && name != "SKILL.md"
                 {
                     self.insert(root, path, dialect, false)?;
                 }
@@ -1249,13 +1274,31 @@ mod tests {
             ".agents/skills/implement/SKILL.md",
             "---\nloopflow: true\n---\nStale",
         );
-        for path in sources {
+        for root in [repo.path(), home.path()] {
+            write(root, ".claude/skills/advance/SKILL.md", "Native advance");
+            write(root, ".lf/skills/advance.md", "Loopflow advance");
+        }
+        for root in [Some(repo.path()), Some(home.path()), None] {
+            let catalog = SkillCatalog::load(Some(repo.path()), Some(home.path()), false).unwrap();
+            let advance = catalog.resolve("advance").unwrap().unwrap();
+            assert_eq!(advance.dialect, SkillDialect::Loopflow);
+            assert_eq!(
+                advance.path,
+                root.map(|root| root.join(".lf/skills/advance.md"))
+            );
+            if let Some(path) = &advance.path {
+                fs::remove_file(path).unwrap();
+            }
+        }
+        fs::remove_file(home.path().join(sources[0])).unwrap();
+        for (root, path) in sources
+            .into_iter()
+            .map(|path| (repo.path(), path))
+            .chain(sources[1..].iter().map(|path| (home.path(), *path)))
+        {
             let catalog = SkillCatalog::load(Some(repo.path()), Some(home.path()), false).unwrap();
             let selected = catalog.resolve("audit").unwrap().unwrap();
-            assert_eq!(
-                selected.path.as_deref(),
-                Some(repo.path().join(path).as_path())
-            );
+            assert_eq!(selected.path, Some(root.join(path)));
             assert_eq!(catalog.read_source(selected).unwrap(), path);
             assert!(!catalog.entries().any(|entry| entry.name.contains("guide")));
             assert!(catalog
@@ -1264,17 +1307,8 @@ mod tests {
                 .unwrap()
                 .path
                 .is_none());
-            fs::remove_file(repo.path().join(path)).unwrap();
+            fs::remove_file(root.join(path)).unwrap();
         }
-        assert_eq!(
-            SkillCatalog::load(Some(repo.path()), Some(home.path()), false)
-                .unwrap()
-                .resolve("audit")
-                .unwrap()
-                .unwrap()
-                .path,
-            Some(home.path().join(".lf/skills/audit.md"))
-        );
     }
 
     #[test]
@@ -1366,6 +1400,36 @@ mod tests {
                 .unwrap(),
             "Override"
         );
+    }
+
+    #[test]
+    fn claude_home_override_skips_the_synced_namespace() {
+        let home = TempDir::new().unwrap();
+        let provider = TempDir::new().unwrap();
+        let _lock = crate::journal::test_env_lock();
+        let _environment =
+            crate::test_ambient::EnvGuard::clear(&["CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
+        std::env::set_var("CLAUDE_CONFIG_DIR", provider.path());
+        write(
+            provider.path(),
+            "skills/synced/account/pdf/SKILL.md",
+            "Cloud PDF",
+        );
+        write(provider.path(), "skills/team/audit/SKILL.md", "Local audit");
+        let load = || SkillCatalog::load(None, Some(home.path()), true).unwrap();
+        let catalog = load();
+        assert!(catalog.exact("synced/account/pdf").is_none());
+        assert_eq!(
+            catalog.load_skill("team/audit").unwrap().content.as_deref(),
+            Some("Local audit")
+        );
+        write(provider.path(), "skills/synced/SKILL.md", "Local skill");
+        let catalog = load();
+        assert_eq!(
+            catalog.load_skill("synced").unwrap().content.as_deref(),
+            Some("Local skill")
+        );
+        assert!(catalog.exact("synced/account/pdf").is_none());
     }
 
     #[test]

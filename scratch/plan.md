@@ -93,7 +93,6 @@ Tracker acceptance uses mini as hub for a Linear repository. Edit a Task from th
 | Hub newly named on a Machine already holding the plan | First exchange reads the hub's changes first. The spoke sends missing records and any PR publication the hub lacks. |
 | Hub lacks checkout for `repository` | The spoke prepares the checkout through the Machine connection, then retries the exchange. Clone failures and identity conflicts show on the hub line and only that repository backs off. Without an origin, the hub line gives the manual bind step. |
 | Plan protocol version mismatch | Hub rejects with `ErrorCode::Incompatible` (and client validates response version too): `hub speaks plan protocol vH, client speaks vC; upgrade the hub` (if `C > H`) or `upgrade this Machine` (if `C < H`). No partial writes. |
-| Same Wave path, different ids on spoke and hub | (Pass 10b step 1, not built) The spoke retires its row in favour of the hub's id and moves its Tasks and notes there; nothing is refused. Today it is refused as `not_taken` with a rename hint, which goes. |
 | Local server stopped during `lf task sync` with a remote hub | Command fails with `only the Machine server syncs with a hub: Loopflow server unavailable; check lf server status …: Connection refused`. Ordinary local writes and reads work while the server is stopped. |
 | Dropped `plan.apply` reply after hub commit | The spoke retries the staged page at its original sender sequence. The hub returns the saved refusals and leaves intervening edits in place. |
 | Unregistered repo / missing store on `lf memory list` | Returns empty list (`selected: null`, `entries: []`) without creating a store or provisioning a `RepositoryId`; explicit `--wave`/`--task` errors with `No Work is registered in this checkout`. |
@@ -213,56 +212,12 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10a complete (`694ae05ef7`). The Task's current published PR is a protocol 1 field (Q32) and travels through the existing full-plan exchange. The two-Machine CLI test saw it open, then merged after reconnecting. The PR backfill retained all three phases and skipped historical and unpublished PRs. Rust schema, DTO, replay and index checks and the Swift roadmap decoder passed. At 10,000 Tasks, the 100-Task link read took 134 µs and the prior-publication lookup took 2 µs, both using primary keys.
 
-### Pass 10b: A Wave at the same path is the same Wave; then the hub takes tracker authority.
+### Before the tracker cutover
 
-Done in this pass's first half: the last published PR has no null wire value,
-survives a new draft, and travels when the hub has none (`ab66c04bb3`, Q37);
-the migration backfills the latest published PR even with an unpublished draft
-active. Rental keys resolve on the Machine that owns the rental (`c0ae0f46e5`,
-`8b08af783a`, Q39). The storage regression, both two-Machine PR tests and the
-rental fixture (Daytona key from mini's Doppler project, Modal from mini's
-environment) passed. At 10,000 Tasks the backfill took 33 ms and the first-read
-PR lookup used the Task primary key at 9 µs per record.
+- The last published PR survives first exchange and a new draft (`ab66c04bb3`, Q37). Rental keys resolve on the Machine that owns the rental (`c0ae0f46e5`, `8b08af783a`, Q39).
+- Same-path Wave adoption (`872088b1ac`, Q40 a, for ship review). A replica reopened mid-read kept its running Graph attached to its Task and resolved it under the hub's Wave. The previously conflicting tracker Project link, Tasks, child Wave, and notes converged. The two-Machine CLI passed with independently registered Wave IDs. Moving and queuing 100 of 10,000 Tasks took about 10 ms using indexed lookups.
 
-**What stopped the cutover.** A storage probe connected two Waves on two
-Machines to one Linear Project; the first read refused the hub's Wave and
-Project with `UNIQUE constraint failed: projects.external_project_id`, then
-each Linear Task with `Task Project must belong to its repository`, and the
-cursor never advanced. The concept review (`d1accd5295`) found the general
-cause, already reachable at HEAD with no Linear and equal names: a Wave is
-matched across Machines only by its random `WaveId`. Two Machines share it only
-when `.lf/wave/<name>/config.yaml` carried a committed `id:` before the second
-Machine registered the Wave (this repository's `flow` has none). Today the
-first exchange refuses the other side's Wave and every note under it
-(`why_not_taken`, `plan_carriers.rs:953-966`) and asks for a rename of a Wave
-the person holds once. `ProjectId::for_wave` and `TaskId::from_issue` already
-give every Machine the same id; the Wave is the one record still made at random.
-
-**Step 1 — same path, hub's id (Q40 a, taken headless; mark for ship-review).**
-A Wave arriving from the hub at a path (repository, parent, name) this Machine
-holds under another id is that Wave. In the same transaction as the page that
-brings it: retire the local row with `superseded_by_wave_id` = the hub's id,
-move its Tasks and memory notes to the hub's Wave and
-`ProjectId::for_wave(hub id)`, reparent child Waves, and record the moved
-records' fields unsent like any local edit so a cut-off first read carries on.
-Sessions, steers and recorded events keep the old id, which now names a
-retired Wave with a successor. `bootstrap.rs:101-116` already writes the live
-id when `config.yaml` names a retired Wave; its "already registered with
-another id" refusal (`bootstrap.rs:106-109`) becomes the mirror case: the
-checkout's id is the shared one and the local Wave gives way to it.
-Prove first: a Graph run in progress in a Task of that Wave finds its Wave
-through the Task after the move. Delete with it: the rename branch of
-`why_not_taken`, the "Wave name collision" section of `docs/work.md:518-529`,
-the `not_taken` Wave row in the error table above, and its docs/wire mention.
-*Passed over:* rewriting the id in place (every table, including recorded
-Session events, changes on first exchange); keeping both ids and translating
-at the wire (two names forever, a table a hosted hub must learn); deriving the
-Wave id from repository and path at creation (right going forward, does
-nothing for Waves already in two stores; could follow in LOO-1199). No wire
-change, so reversible after release; the retirement on a store is hard to undo
-by hand.
-
-**Step 2 — the tracker cutover, unchanged otherwise:**
+### Pass 10b: The hub takes tracker authority.
 
 1. **Reset cursors when the split goes.** Deleting `plan_carriers.scope` deletes
    the reset at `plan_carriers.rs:330-340`; the migration resets

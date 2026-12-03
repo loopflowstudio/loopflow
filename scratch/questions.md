@@ -27,3 +27,4 @@ Each is taken in `scratch/plan.md` (Choices made for review); `ship-review` conf
 17. **Order for the added rental work.** Resolve the default hub before routing rentals through it. Verify hub-owned, scoped exchange with ordinary cursor reads before adding held connections and nudges.
 18. **Hub identity in readings.** Keep the display name, add the Machine ID, and carry the CLI's formatted hub line to Desktop. A local hub line reads `Hub this Machine.` with zero unsent work.
 19. **Order for LOO-1215.** Build tracker delivery after hub-owned rentals and held connections. Use the ordinary plan cursor for tracker events.
+20. **By-hand rental location.** `lf ondemand rent` pins the selected hub's Machine ID before sending the paid request. On-demand templates and explicit give-back stay on the Machine that holds the rental. A local hub continues to rent with the invoking shell's credentials.

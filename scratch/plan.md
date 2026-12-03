@@ -190,21 +190,27 @@ The rollout from Git refs is in `release/unreleased/DECISIONS.md`.
 
 ### Pass 7 complete (`e392b2b75d`). The CLI demo covered local sync with no server, exchange with mini and clearing back to the local hub. Tracker and memory carry the same hub ID and status line. All 68 selected Rust checks and five Swift checks passed. Full matrices stay with CI.
 
-### Pass 8: Create and exchange rentals through the hub.
+### Pass 8a complete (`7a2d1bbe38`). A three-Machine fixture with a stand-in provider proved hub-owned by-hand creation, cap and deadline delivery, and a receipt without the SSH route. Rental recovery, Rust protocol and 28 Swift protocol checks passed.
 
-Follow `lf/commands/rental.rs` through provider creation, Machine registration,
-Task placement and rental recovery. Route the request from the spoke's server
-to the hub's server. Keep the route, provider credentials, per-rental cost cap
-and deadline guardian on the hub. Use `rental/recovery.rs` to collect history
-during the rental and finish the copy before give-back.
-The hub initiates plan exchange with the rental, including reads of the
-rental's unsent writes. Validate the placed Wave on the hub when applying
-rental records and return out-of-Wave records as not taken. Reuse the existing
-dispatch and cursor exchange, with no reverse dialing from a rental. Route
-live Session attachment from the spoke to the owner's SSH endpoint using
-ProxyJump through the hub. Drive provider creation, Task delivery, scope
-refusal, `lf resume --task <id>`, laptop outage, and final history collection
-through the three-Machine fixture.
+### Pass 8b: Place a Task on a hub-owned rental and exchange its Wave.
+
+Start in `lf/commands/rental.rs` at `place` and `server/plan_sync.rs`.
+Extend the hub's rental request to place a Task from the hub's copy of its
+repository, and record the placed Wave on the hub. The hub drives both
+directions of exchange. Pull the rental's staged unsent pages and acknowledge
+their receipts. The rental's change cursor includes imports as well as local
+saves. Use the placed Wave to limit what the hub sends and to refuse
+out-of-Wave records as not taken when it applies a rental page. Reuse
+`WorkAncestry` and the existing replay transaction. Rent and exchange with
+the laptop server stopped after placement. Use `rental/recovery.rs` for
+history collection and the final copy before give-back.
+
+Finish Pass 8 with `lf resume --task <id>` through SSH ProxyJump to the
+owning rental. Bootstrap authorizes the hub's SSH key on key-based providers,
+and Daytona puts a lease access token in the SSH destination. Provide access
+for the spoke's final SSH hop without including the hub's route or credentials
+in plan records. Keep Task delivery, scope refusal, laptop outage, and the
+final history copy in the three-Machine acceptance check.
 
 ### Pass 9: Exchange when a held connection announces changes.
 

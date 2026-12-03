@@ -1,9 +1,8 @@
 # Open review items for LOO-1223
 
-Reversible choices made in headless kickoff (captured in `scratch/plan.md` for review):
+Choices taken headless from the concept review's recommendations; each is in `scratch/plan.md` under Decisions A–D.
 
-1. **Daily cron candidate cadence (`schedule: '0 17 * * *'`)**: Kept an unattended daily schedule cutting `-rc.N` candidates when new commits land on green `main` (never cutting real versions unattended). Easy to remove if manual-only candidates are preferred.
-2. **`workflow_dispatch` + `schedule` on `main` (no `push: tags: ['v*']`)**: Keeps tag + GitHub Release creation strictly last and keeps `signing`, `release`, and `website` environments `main`-only without requiring a new GitHub tag ruleset. If pushing a `v*` tag directly is desired later, add a GitHub tag ruleset for `v*` first.
-3. **`website-deploy.yml` triggered by `workflow_run` (`Release`) + `workflow_dispatch`**: Works with `GITHUB_TOKEN`-created releases (which suppress `on: release: [published]`) and keeps `website` `main`-only.
-4. **Numeric `CFBundleVersion` formula**: `((major * 1000 + minor) * 1000 + patch) * 1000 + stage` (`rc.N` -> `N`, final -> `999`) so Sparkle and Apple notarization handle `-rc.N` → final monotonically while staying above existing `0.15.1` / `0.16.0` installs.
-5. **Retiring 7-day soak and `regressed-in:` gate under shape A**: Candidates soak on `preview` until explicitly promoted; real versions become `Latest` immediately on publish.
+1. **Host publisher and schedule removed in this change** (A). `lf release run` stops publishing at merge either way. Alternative: leave them broken until the follow-up deletes `lf release`. Needs the host crontab line removed *before* merge.
+2. **No direct final** (B): every stable version is a promoted candidate (`candidate=` / `promote=` inputs). Alternative: a direct path for urgent fixes. Hard to change once scripted against — the one irreversible-ish choice here.
+3. **Generated notes, edited on GitHub** (C). Alternative: a real version takes a notes file.
+4. **No daily candidate timer** (D). Alternative: keep `schedule:` cutting `-rc.N`.

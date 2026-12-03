@@ -1,7 +1,7 @@
 //! A conversation's per-turn usage and completion, written to `history.turns`
 //! from its transcript. The transcript is the only writer of a turn's usage:
 //! its tokens and model, written when the turn ends and again when the
-//! provider exits. A turn that has a reading keeps it.
+//! provider exits. A reading with a later turn end replaces earlier usage.
 //!
 //! At exit a last turn the transcript leaves open was cut off: its usage is
 //! written as it stands, and it is completed as `interrupted` at the
@@ -300,10 +300,45 @@ mod tests {
     }
 
     #[test]
-    fn claude_structured_output_turns_record_separate_completed_usage() {
-        let (_home, store) = store();
+    fn claude_exit_replaces_the_stop_hooks_provisional_answer_and_usage() {
+        let (home, store) = store();
         let thread = AgentSessionId::from("claude-structured-output");
-        let source = Source::File(fixture("claude_structured_output.jsonl"));
+        let replay = std::fs::read_to_string(fixture("claude_structured_output.jsonl")).unwrap();
+        let path = home.path().join("transcript.jsonl");
+        let source = Source::File(path.clone());
+        let answer = |id: i64| -> String {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT final_message FROM history.turns WHERE id=?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+
+        // The Stop hook reads through the enforce row, before Claude resumes.
+        let provisional = replay.lines().take(3).collect::<Vec<_>>().join("\n");
+        std::fs::write(&path, format!("{provisional}\n")).unwrap();
+        assert_eq!(
+            record_ended(
+                &store,
+                "conversation",
+                HarnessKind::Claude,
+                &thread,
+                &source
+            )
+            .unwrap(),
+            1
+        );
+        let early = &usage(&store)[0].2;
+        assert_eq!(early.turn, "u1");
+        assert_eq!(reading(early).output_tokens, Some(10));
+        assert_eq!(answer(early.id), "The build is running.");
+
+        std::fs::write(&path, &replay).unwrap();
         let record = || {
             record(
                 &store,
@@ -314,7 +349,21 @@ mod tests {
             )
         };
         assert_eq!(record().unwrap(), 3);
+        let export_position = || -> i64 {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT position FROM history.session_export_changes WHERE session_id=?1",
+                    ["conversation"],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        let position = export_position();
         assert_eq!(record().unwrap(), 0);
+        assert_eq!(export_position(), position);
 
         let turns = finished(&store);
         assert_eq!(
@@ -332,17 +381,11 @@ mod tests {
                 ("u2", Some("completed"), Some(160)),
             ]
         );
-        let answer: String = store
-            .conn
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT final_message FROM history.turns WHERE id=?1",
-                [turns[0].2.id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(answer, json!({"summary":"Build passed"}).to_string());
+        assert_eq!(turns[0].2.id, early.id);
+        assert_eq!(
+            answer(early.id),
+            json!({"summary":"Build passed"}).to_string()
+        );
     }
 
     #[test]

@@ -1,7 +1,11 @@
-at: 694ae05ef7a3153e5bb7ddac2e5b8a9ad1ad5e7d
+at: 9c73c9e1ba1927937c7397bbeb75ebc75fb14fd5
 first:
   - path: scratch/plan.md
-    why: Describes acceptance and the tracker pass.
+    why: Describes the first-read cutover failure and acceptance.
+  - path: rust/loopflow-execution/src/linear/actions.rs
+    why: Exercises updating an existing PR link through Linear.
+  - path: rust/loopflow-execution/src/linear/mod.rs
+    why: Checks comment and issue identity before updating.
   - path: docs/work.md
     why: Shows the default hub, selection, clear and status.
   - path: docs/ops.md
@@ -57,6 +61,7 @@ first:
   - path: swift/Loopflow/Models/RepositoryPlan.swift
     why: Decodes the same status line for Desktop.
   - path: swift/Loopflow/Models/WorkMemory.swift
+    why: Decodes memory ownership and shared hub status.
   - path: rust/loopflow/tests/machine_commands.rs
     why: Exercises PR delivery, held connections, replay and give-back.
 hide:

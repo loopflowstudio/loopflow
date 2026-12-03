@@ -212,23 +212,39 @@ in 2.1 µs per read. Full suites stay with CI.
 
 ### Pass 10a complete (`694ae05ef7`). The Task's current published PR is a protocol 1 field (Q32) and travels through the existing full-plan exchange. The two-Machine CLI test saw it open, then merged after reconnecting. The PR backfill retained all three phases and skipped historical and unpublished PRs. Rust schema, DTO, replay and index checks and the Swift roadmap decoder passed. At 10,000 Tasks, the 100-Task link read took 134 µs and the prior-publication lookup took 2 µs, both using primary keys.
 
-### Pass 10b: Have the hub own tracker exchange.
+### Pass 10b: Have the hub own tracker exchange. First-read cutover needs realignment.
 
 The concept review at `3895339e8b` found that `enqueue_pr_link` left the PR
 action on the spoke even after a full-plan exchange. The hub now has a field
 it can use to derive that action. Move tracker authority and remove the spoke's
 queue, drain and tracker reads together.
 
+**First-read counterexample.** Pass 10a's two-Machine CLI check paired the
+Machines before publishing on the hub. A focused storage probe admitted the
+same Linear issue independently on two Machines, published PR #7 through
+`insert_task_pr` on the laptop, then ran the first full exchange. Mini's
+`TaskPullRequest(None)` replaced the laptop's shared PR, and the first read
+cleared its unsent record. Both shared PR fields were empty and the unsent count
+was zero. The original publication still existed in the laptop's `task_prs`.
+There was no PR field on mini from which to queue a link.
+
+Before turning off the spoke's tracker queue, decide how the first full read
+inherits a known GitHub publication when the hub learned the Task from the
+tracker. A null PR can also be an intentional clear after starting the next
+unpublished PR, so taking any non-null field would bring old PRs back. Start
+with `sqlite/plan_carriers.rs` (`apply_plan_page`) and `sqlite/children.rs`
+(`write_published_pr`). Cover the existing-publication case and an intentional
+clear before rerunning the Linear and Asana cutover demos.
+
 - The hub derives tracker actions from applied records (ranks give order; a Task
   new to the hub with no tracker id is a create; the PR field gives the link) and
   drains under one rate budget from `ops/tracker/drain.rs`; tracker events return
   on the plan cursor (`ops/tracker_events.rs`, `server/plan_sync.rs`).
 - Derive the PR link from `TaskPullRequest` in `sqlite/tracker_actions.rs` and
-  replace the direct enqueue in `ops/task.rs`. Reuse the issue's attachment and
-  managed comment on first exchange. `linear/actions.rs` computes deterministic
-  comment IDs, but `sync_comment` confirms only the same body after a refused
-  create. Check an existing Open comment followed by a Merged write from a
-  newly selected hub.
+  replace the direct enqueue in `ops/task.rs`. Commit `9c73c9e1ba` covers the
+  Linear sender. With no previous local link receipt, the first Merged send
+  reused the existing attachment and updated its managed Open comment.
+  All six focused Linear action tests passed.
 - Delete `CarrierScope`, `plan_carriers.scope`, the "tracker owns that record"
   refusal, the rental's Linear sign-in and `lf wave plan connect` in rental setup
   (`rental.rs:933-952`), and the docs sentences in `docs/work.md` and

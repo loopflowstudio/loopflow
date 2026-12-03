@@ -1,24 +1,20 @@
 <h1>Concept review: patch releases from a maintenance branch (LOO-1220)</h1>
 
-<p><strong>Area taken:</strong> all of <code>lf repo release</code> with the built branch in it, against its base, plus the two things a person does around it: getting a fix onto the old branch before the release, and landing the release PR. <strong>Use served:</strong> one repository whose <code>main</code> is on 0.6 while <code>release/v0.5</code> still gets an occasional fix, shipped by one person from one Machine.</p>
+<p><strong>Area taken:</strong> all of <code>lf repo release</code> with the built branch in it, against its base, plus what a person does around it: creating the old branch, getting a fix onto it, and what the release hands to the repository's own publisher. <strong>Use served:</strong> one repository whose <code>main</code> is on 0.6 while <code>release/v0.5</code> still gets an occasional fix, shipped by one person (or their agent) from one Machine.</p>
 
-<p><strong>Where the branch stands:</strong> built and committed. <code>--branch</code> on <code>check</code>, <code>notes</code>, <code>status</code> and <code>run</code>; last tag by reachability; branch in the release PR head off the default branch; one ancestry check; the version floor; <code>Last release: … on …</code>; docs and the skill. Open in the plan: the head-name collision from the security review.</p>
+<p><strong>Where the branch stands:</strong> built and committed through pass 3. <code>--branch</code> on <code>check</code>, <code>notes</code>, <code>status</code> and <code>run</code>; last tag by reachability; one ancestry check; the version floor; <code>Last release: … on …</code>; one config loader reading the main checkout; a digest in maintenance PR heads; docs that start from creating the branch.</p>
 
-<p><strong>Verdict:</strong> the release model is right and the code matches it. Three things do not line up, none in the release state machine: the release now reads its commands from a different checkout than the rest of <code>lf repo release</code> does (F1, new on this branch); the docs start after the two steps a person does first (F2); and the head-name collision the plan holds shipping for is a three-line change, not a fixture project (F3).</p>
+<p><strong>Verdict:</strong> every review target holds, and the release model lines up with what a person knows. Nothing found changes the release code. One sentence is missing from the docs (F1). The one real mismatch left is outside <code>lf repo release</code>: the fix itself cannot be landed with <code>lf land</code> (F2), which the docs now say and which is a Task of its own.</p>
 
 <h2>Review targets from the plan</h2>
 
 <table>
-<thead><tr><th>Target</th><th>Met?</th><th>What was seen in code</th></tr></thead>
+<thead><tr><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td><code>--branch</code> is the only way to name a branch; no config key, <code>explicit</code> field or wire field</td><td>Yes</td><td>Four Clap flags, long-only. <code>ReleaseTargetConfig</code> untouched. <code>carry_release</code> takes the branch from the CLI only.</td></tr>
-<tr><td>Every release command, bare <code>status</code> included, reads the last tag as newest reachable from <code>origin/&lt;branch&gt;</code></td><td>Yes</td><td><code>newest_reachable_tag</code> (<code>git tag --merged</code>) is the one definition; <code>check</code>, <code>notes</code>, <code>status</code>, <code>run</code> and the minor-notes baseline all go through it.</td></tr>
-<tr><td>Release PR head carries the branch off the default branch; default heads unchanged; no <code>baseRefName</code>, no observed-base guard</td><td>Yes</td><td><code>release_worktree_name</code> appends <code>-on-&lt;branch&gt;</code> when <code>!is_default</code>. <code>GhReleasePr</code> still has four fields.</td></tr>
-<tr><td>One ancestry check is the only cross-branch refusal after version resolution</td><td>Yes, better placed</td><td><code>ReleaseLine::require_reachable</code>, called once in <code>finish_candidate</code>, which both the fresh and the resumed path end in. (Notes preview also calls it for an existing tag.)</td></tr>
-<tr><td><code>resolve_version</code> refuses an exact version below the last tag unless the tag exists; <code>minor</code>/<code>major</code> refused off the default branch</td><td>Yes</td><td>Both in <code>resolve_version</code>, before the publisher check and hooks.</td></tr>
-<tr><td><code>status</code> prints <code>Last release: &lt;tag&gt; on &lt;branch&gt;</code>; no <code>Preview:</code> label</td><td>Yes</td><td><code>last_tag</code> / <code>last_published_at</code>; no <code>Preview:</code> left in source or docs.</td></tr>
-<tr><td>Hooks get <code>LF_RELEASE_BRANCH</code> and nothing else new; the type is <code>ReleaseLine</code></td><td>Yes</td><td>Set on <code>verify</code>, <code>prepare</code>, publisher <code>check</code>/<code>prepare</code>/<code>publish</code>.</td></tr>
-<tr><td><code>maintenance_branch</code> drives the six acceptance points through the CLI</td><td>Yes</td><td>One CLI test; also covers <code>run 0.6.0 --branch release/v0.5</code> refused by ancestry.</td></tr>
+<tr><td>One function loads release config for every <code>lf repo release</code> command, from the main checkout; no <code>discover_repo_root</code> config read remains; docs and skill say "main checkout"</td><td>Yes</td><td><code>load_release_config</code> is the only <code>load_config_or_default</code> call in the file; <code>resolve_release_line</code> is <code>resolve_repo_and_target</code> plus the line. The one <code>discover_repo_root</code> left (in <code>release_notes</code>) picks where <code>RELEASE_NOTES.md</code> is written, as it did on the base. <code>docs/config.md</code> and the skill both say "main checkout".</td></tr>
+<tr><td>Maintenance PR heads end in eight hex characters of the branch's SHA-256; default heads unchanged; a unit test separates <code>release/v0.5</code> from <code>release-v0.5</code></td><td>Yes</td><td><code>release_worktree_name</code>; <code>maintenance_release_worktree_names_keep_distinct_branches</code> pins both names.</td></tr>
+<tr><td><code>docs/ops.md</code> shows creating the branch from the last tag and merging a fix before <code>check</code>, and says <code>lf land</code> cannot land on a non-default branch</td><td>Yes</td><td>See the excerpt under F2. The skill's guardrails repeat the warning.</td></tr>
+<tr><td><code>maintenance_branch</code> and the focused release tests still pass</td><td>Taken from the plan, not re-run</td><td>The plan records them passing at the pass-3 commit; the commit after it touches only <code>scratch/</code>.</td></tr>
 </tbody>
 </table>
 
@@ -27,99 +23,93 @@
 <table>
 <thead><tr><th>What a person knows</th><th>Code at HEAD</th><th>Lines up?</th></tr></thead>
 <tbody>
-<tr><td><strong>The old branch exists and has my fix on it</strong></td><td>Nothing. <code>lf land</code> lands on the default branch, and retargets an open PR to it.</td><td><strong>No.</strong> The first two steps of the walk are by hand and the docs skip them (F2)</td></tr>
-<tr><td><strong>The branch a release is cut from</strong></td><td><code>--branch</code> → <code>ReleaseLine { branch, is_default }</code></td><td>Yes</td></tr>
-<tr><td><strong>The last release on this branch</strong></td><td><code>newest_reachable_tag</code></td><td>Yes</td></tr>
-<tr><td><strong>The version I'm releasing</strong>: the next one on this branch</td><td><code>resolve_version</code>: keyword bump, or exact with a floor</td><td>Yes</td></tr>
-<tr><td><strong>The release PR</strong>: this version, landing on this branch</td><td>head <code>&lt;author&gt;/release-&lt;target&gt;-v&lt;version&gt;[-on-&lt;branch&gt;]</code>, base from the line</td><td>Yes for any real pair of branches; the name flattens punctuation (F3)</td></tr>
-<tr><td><strong>The PR's base branch</strong></td><td><code>LandOptions.base_branch</code>, used for PR create, retarget and local finalize. Sync, restart and integration still mean the default branch.</td><td>Half. True only on the one entry release uses (<code>finish_arm_after_sync</code>, where release has already integrated). See F2's separate outcome</td></tr>
-<tr><td><strong>Re-running picks up where it stopped</strong></td><td>PR by head, candidate by tag, tag by name, then one reachability check</td><td>Yes</td></tr>
-<tr><td><strong>How this repository releases</strong> (verify, prepare, publisher, workflow)</td><td><code>run</code>/<code>check</code>/<code>notes</code>/<code>status</code>: the invoking checkout's <code>.lf/config.yaml</code>. <code>publish</code>/<code>tag</code>/<code>bump</code>/<code>stable</code>/<code>promote</code>: the main checkout's.</td><td><strong>No.</strong> One idea, two sources, inside a single run (F1, biggest mismatch)</td></tr>
-<tr><td><strong>stable</strong>: what most people should be on</td><td><code>StableStream</code>, ordered by version</td><td>Yes</td></tr>
+<tr><td><strong>The old branch exists</strong></td><td>Nothing; one <code>git push</code>, shown in the docs</td><td>Yes. Nothing to own</td></tr>
+<tr><td><strong>My fix is on the old branch</strong></td><td><code>lf land</code> syncs with the default branch and moves the PR's base to it. The docs say to merge on GitHub.</td><td><strong>No.</strong> The everyday landing action does the wrong thing here, and only prose says so (F2, biggest mismatch, separate Task)</td></tr>
+<tr><td><strong>The branch a release is cut from</strong></td><td><code>--branch</code> → <code>ReleaseLine { branch, is_default }</code></td><td>Yes. "Line" appears only in code; every message and doc says "branch"</td></tr>
+<tr><td><strong>The last release on this branch</strong></td><td><code>newest_reachable_tag</code>, one definition for all four commands</td><td>Yes</td></tr>
+<tr><td><strong>The version I'm releasing</strong></td><td><code>resolve_version</code>: <code>patch</code>, or exact with a floor; <code>minor</code>/<code>major</code> only on the default branch</td><td>Yes</td></tr>
+<tr><td><strong>The release PR</strong>: this version, landing on this branch</td><td>head <code>&lt;author&gt;/release-&lt;target&gt;-v&lt;version&gt;[-on-&lt;branch&gt;-&lt;8 hex&gt;]</code>, base from the line</td><td>Yes</td></tr>
+<tr><td><strong>Re-running picks up where it stopped</strong></td><td>PR by head, candidate by tag, tag by name, then <code>require_reachable</code></td><td>Yes</td></tr>
+<tr><td><strong>How this repository releases</strong> (verify, prepare, publisher, workflow)</td><td><code>load_release_config</code>: the main checkout's <code>.lf/config.yaml</code>, every command; commands run in the branch's files</td><td>Yes</td></tr>
+<tr><td><strong>Where my own publisher points "latest"</strong> (npm dist-tag, Docker <code>latest</code>, a download link)</td><td><code>LF_RELEASE_BRANCH</code> is passed; the docs name it and stop</td><td><strong>Half.</strong> The signal exists; nothing says what to do with it (F1)</td></tr>
+<tr><td><strong>stable / GitHub Latest</strong></td><td><code>StableStream</code>, ordered by version; <code>--latest=false</code> on publish</td><td>Yes</td></tr>
 <tr><td><strong>status</strong></td><td><code>Last release: v0.5.3 on release/v0.5</code> above <code>Stable: v0.6.0</code></td><td>Yes</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: one run reads its release commands from two checkouts</h2>
+<h2>Biggest mismatch: the fix cannot take the road every other change takes</h2>
 
-<p>Before this branch every release command read the main checkout's config. The branch added a second resolver beside the first:</p>
-<lf-file path="rust/loopflow-execution/src/ops/release.rs" lines="3181-3206"></lf-file>
+<p>A person here lands everything with <code>lf land</code>, and so do their agents. For the one PR this whole feature exists to ship, that command merges the default branch into the fix and moves the PR to <code>main</code>. The branch as built answers with a warning:</p>
 
-<p>Inside one <code>run</code>, the target (hooks, workflow, publisher) now comes from the directory the command was typed in, and the publisher script's own <code>lf repo release publish</code> and the closing <code>stable</code> advance read the main checkout. Typed in the main checkout these agree, and that is the only place the fixture runs. Typed in a Task worktree, an unmerged edit to <code>.lf/config.yaml</code> there supplies the commands that run with the release host's access, for <code>main</code> releases too. The plan says "commands from the checkout <code>lf</code> runs in" under a heading that says "main's config"; the code took the first reading and the docs followed.</p>
+<lf-diff path="docs/ops.md" lines="167-185"></lf-diff>
+
+<p>The release itself already lands on the right branch, through a field only the release sets:</p>
+
+<lf-diff path="rust/loopflow-execution/src/ops/land.rs" lines="187-196"></lf-diff>
 
 <lf-component name="before-after">
 <slot name="before">
 <p><strong>At HEAD</strong></p>
-<pre>resolve_release_line     (run, check, notes, status)
-  config ← invoking checkout
-resolve_repo_and_target  (publish, tag, bump, stable, promote)
-  config ← main checkout
+<pre>fix for release/v0.5
+  gh pr create --base release/v0.5
+  merge on GitHub          (lf land would move it to main)
 
-docs/config.md: "Loopflow reads the commands from
-the invoking checkout's .lf/config.yaml"</pre>
+release
+  lf repo release run patch --branch release/v0.5
+
+LandOptions.base_branch: set by release only;
+sync, restart and retarget still mean "default branch"</pre>
 </slot>
 <slot name="after">
-<p><strong>Proposed: one resolver, the source it had before</strong></p>
-<pre>resolve_release_line
-  = resolve_repo_and_target + ReleaseLine::resolve
-  config ← main checkout, every command
+<p><strong>Proposed, as its own Task</strong></p>
+<pre>fix for release/v0.5
+  a Task whose PR base is release/v0.5
+  lf land                  (syncs with and lands on that base)
 
-docs/config.md, release-run skill:
-"the main checkout's .lf/config.yaml"
+release
+  lf repo release run patch --branch release/v0.5
 
-No behavior change for releases on main.</pre>
+The Task records its base; git::integration_base reads it;
+LandOptions.base_branch comes from there, release included.
+The docs warning and the skill guardrail go.</pre>
 </slot>
 </lf-component>
 
-<p><strong>Normal path:</strong> unchanged; people release from the main checkout. <strong>Likely failure it removes:</strong> an agent in a Task worktree runs <code>lf repo release run</code> or the <code>release-run</code> skill, as agents do, and a half-edited release config drives a real release. <strong>Counterexample kept:</strong> "invoking checkout" would let a person check out <code>release/v0.5</code> and release with that branch's own hooks, which is the cheap answer to hook drift (the plan's 3b). That is a real use nobody has yet (Q3). If it arrives, it should be every command reading the invoking checkout, still one resolver, decided on purpose.</p>
+<p><strong>Normal path:</strong> the fix lands the way every change does. <strong>Likely failure it removes:</strong> an agent finishing a backport Task runs <code>lf land</code> out of habit. Once <code>release/v0.5</code> carries its own release commits (manifests at 0.5.3, archived notes), syncing with <code>main</code> conflicts on exactly those files, and whatever comes out is headed for the wrong branch. <strong>Why it is not this work:</strong> it changes what a Task's base is across sync, restart, land and the PR surfaces, none of which <code>lf repo release</code> owns, and the release is complete and correct without it. <strong>Why file it now and not "if a maintenance branch sees use":</strong> it is step two of every use of this feature, so the first use meets it.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="F1 · One source for the release config" recommendation="Fix here">
-<p>This work; the split is new on this branch. <code>resolve_release_line</code> calls <code>resolve_repo_and_target</code> and adds the line; the second <code>load_config_or_default</code> goes. Docs and skill say "main checkout". Q1 asks whether the worktree reading was wanted.</p>
+<lf-component name="decision" id="f1" title="F1 · Say what LF_RELEASE_BRANCH is for" recommendation="Fix here">
+<p>This work, prose only. Loopflow keeps GitHub's Latest on <code>v0.6.0</code>. It cannot do the same for pointers the repository's own publisher moves: <code>npm publish</code> tags <code>latest</code> unless told otherwise, and a script that pushes <code>:latest</code> or rewrites a download link does it for <code>v0.5.3</code> as readily as for <code>v0.6.1</code>. The variable is the publisher's only way to tell, and the docs introduce it without saying so:</p>
+<lf-diff path="docs/config.md" lines="521-527"></lf-diff>
+<p>Proposed sentence, not yet written, after "…with the selected branch name": <em>A publisher that moves a pointer of its own (an npm dist-tag, a Docker <code>latest</code>, a download link) checks it and leaves that pointer alone when the branch isn't the default one.</em> The same clause belongs in the skill beside "All of those commands receive <code>LF_RELEASE_BRANCH</code>".</p>
+<p>Passed over: a second variable that says "this is the newest version" so scripts need not know the default branch's name. Loopflow has the answer, but one string comparison in a script does the job and the plan already dropped <code>LF_RELEASE_DEFAULT_BRANCH</code>. Loopflow's own publisher is safe as it stands: <code>Loopflow-latest.dmg</code> follows the stable pointer, which is ordered by version.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="F2 · The docs start two steps in" recommendation="Fix here">
-<p>This work, prose only. The section opens with the branch already on <code>origin</code> and the fix already merged into it:</p>
-<lf-diff path="docs/ops.md" lines="167-176"></lf-diff>
-<p>Someone who has never cut a maintenance branch needs the two commands before these, and one warning. Proposed addition, not yet written:</p>
-<pre>git push origin v0.5.2:refs/heads/release/v0.5     # once: the branch starts at the last 0.5 tag
-gh pr create --base release/v0.5 …                 # the fix; merge it on GitHub</pre>
-<p>The warning: <code>lf land</code> lands on the default branch and moves an open PR's base to it (<code>retarget_open_pr</code>), so the fix PR is merged on GitHub, not with <code>lf land</code>. <code>check</code> lists the fix either way; commits are the truth and PRs only add to it.</p>
-<p><strong>Separate outcome, not this work:</strong> a Task whose PR targets a branch other than the default. It would take the Task recording its base and <code>git::integration_base</code> reading it, so sync, restart and land all follow. <code>LandOptions.base_branch</code> would then be that base instead of a field only release may set.</p>
+<lf-component name="decision" id="f2" title="F2 · Land a Task on a branch other than the default" recommendation="File Task">
+<p>Separate outcome; described above. What it takes: the Task records its PR base; <code>git::integration_base</code> reads it, so sync, restart and land follow; <code>retarget_open_pr</code> keeps an open PR on that base; <code>LandOptions.base_branch</code> is filled from it. Then the N1 gate below, the <code>docs/ops.md</code> warning and the skill guardrail are removed in the same change. Already listed under the plan's deferred findings; this review only moves it from "if used" to "file now".</p>
 <button data-lf='{"kind":"task.create","title":"Land a Task on a branch other than the default (backport a fix to a maintenance branch)"}'>File this Task</button>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="F3 · Head-name collision: take the three lines, not the fixture" recommendation="Fix here">
-<p>This work. The plan holds shipping for this and asks for a digest plus an extended CLI fixture with two colliding branches.</p>
-<lf-file path="rust/loopflow-execution/src/ops/release.rs" lines="1343-1352"></lf-file>
-<p>The case needs two maintenance branches that differ only in punctuation (<code>release/v0.5</code>, <code>release-v0.5</code>) releasing the same version. Nobody in the use served has that, and target names are flattened the same way today. What tips it: the head format for other branches has never shipped, and once a maintenance release is in flight, changing it means that release gets a second PR. So settle the name now, at the cost of the name: append eight hex characters of the branch's SHA-256 after the readable part (<code data-no-check>…-on-release-v0-5-3f9a1c2b</code>), with a unit test beside <code>release_worktree_names_are_flat</code> that the two names differ. The fixture's one literal moves.</p>
-<p>Passed over: the CLI fixture extension (a second fake-<code>gh</code> scenario for a case nobody meets; the name test fails if the digest is removed, which is the feature). Also passed over: dropping it. That is defensible on likelihood, but it leaves a name that is awkward to change later.</p>
 </lf-component>
 
 <h3>Notes (not fixes)</h3>
 <ul>
-<li><strong>N1 · <code>restart_landed_branch</code> is now skipped for every "already integrated" land</strong>, including <code>lf pr</code>'s own recovery paths (<code>engine/pr.rs</code>), not only release. The reason is the base (it compares against the default branch), and the gate is on the mode. Harmless as far as read; worth a line in the commit or a look in code review. It goes away with F2's separate outcome.</li>
-<lf-file path="rust/loopflow-execution/src/ops/land.rs" lines="69-72"></lf-file>
-<li><strong>N2 · Three words in code for one thing:</strong> <code>ReleaseLine</code>, its <code>branch</code>, and <code>base_branch</code> in land and PR listing. People only meet "branch". Settled last review; left alone.</li>
-<li><strong>N3 · Carried, unchanged:</strong> regressions cover by version, not ancestry; both branches at the same last tag; <code>tag</code>/<code>bump</code>/<code>publish</code> take no branch.</li>
+<li><strong>N1 · <code>restart_landed_branch</code> is gated on the land mode, though the reason is the base.</strong> Carried from the last review; harmless as read, goes away with F2, worth a line in the PR.
+<lf-file path="rust/loopflow-execution/src/ops/land.rs" lines="69-72"></lf-file></li>
+<li><strong>N2 · The receipt and <code>status</code> say the branch two ways:</strong> <code>status</code> prints <code>Last release: v0.5.3 on release/v0.5</code>; the receipt prints <code>Released v0.5.3 (default)</code> and a separate <code>Branch:</code> line, on <code>main</code> too. Cosmetic.</li>
+<li><strong>N3 · An exact version has a floor and no ceiling.</strong> <code>run 0.6.1 --branch release/v0.5</code> is accepted and would tag <code>v0.6.1</code> on the old branch; <code>main</code>'s next <code>patch</code> then names a version it cannot use and needs an explicit <code>0.6.2</code>. Speculative (a typo), and a ceiling would refuse the legitimate case of a <code>release/v1</code> branch shipping <code>1.4.0</code> while <code>main</code> is on 2.x. Left alone.</li>
+<li><strong>N4 · <code>notes --branch</code> without <code>--preview</code></strong> writes <code>RELEASE_NOTES.md</code> for the named branch into whatever checkout the command ran in. Documented, and the same as on the base; with <code>--branch</code> the useful form is <code>--preview</code>.</li>
+<li><strong>N5 · Carried, unchanged:</strong> regressions cover by version, not ancestry; both branches at the same last tag; <code>tag</code>/<code>bump</code>/<code>publish</code> take no branch; in code the one idea is spelled <code>ReleaseLine</code>, <code>branch</code> and <code>base_branch</code>.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1 · Whose release config runs">
-<p><strong>1.</strong> You (or an agent) run <code>lf repo release run</code> from a Task worktree whose <code>.lf/config.yaml</code> has unmerged edits to the release commands. Which commands run?</p>
-<button data-value="a">1a · The main checkout's, as before this branch. Where you type the command doesn't matter (recommended)</button>
-<button data-value="b">1b · The worktree's, for every release command. A checkout of release/v0.5 can then carry its own hooks; an unmerged edit can also drive a real release</button>
+<div data-choice="q1" data-label="1 · Landing the fix on the old branch">
+<p><strong>1.</strong> You have a fix that belongs on <code>release/v0.5</code>. Today you open its PR against that branch and press merge on GitHub; <code>lf land</code> would send it to <code>main</code>. Should a Task be able to target the old branch, so <code>lf land</code> works there too?</p>
+<button data-value="a">1a · Yes, file it now as its own Task; this PR ships with the docs warning (recommended)</button>
+<button data-value="b">1b · Not yet; merging on GitHub is fine until a maintenance branch is in real use</button>
 </div>
 
-<div data-choice="q2" data-label="2 · Release PR branch names off main">
-<p><strong>2.</strong> A maintenance release PR's branch is named <code>jack/release-default-v0-5-3-on-release-v0-5</code>. Two branches spelled <code>release/v0.5</code> and <code>release-v0.5</code> would share that name. Hard to change after the first maintenance release is in flight.</p>
-<button data-value="a">2a · Add a short hash: …-on-release-v0-5-3f9a1c2b. Names can never be shared (recommended)</button>
-<button data-value="b">2b · Keep the readable name; accept that punctuation twins collide</button>
-</div>
-
-<div data-question="q3" data-label="3 · First user">
-<p><strong>3.</strong> Carried from both earlier reviews: which repository cuts the first maintenance release? Loopflow has no <code>release/*</code> branch. It settles whether <code>main</code>'s release commands hold up inside an old branch's files (and so whether 1b is needed), and whether regression coverage by ancestry matters.</p>
+<div data-question="q2" data-label="2 · First user">
+<p><strong>2.</strong> Carried from every earlier review: which repository cuts the first maintenance release? Loopflow has no <code>release/*</code> branch. It settles whether <code>main</code>'s release commands hold up inside an old branch's files, whether its publisher moves a "latest" of its own (F1), and whether regression coverage by ancestry matters.</p>
 <textarea></textarea>
 </div>

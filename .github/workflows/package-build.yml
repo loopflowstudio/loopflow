@@ -6,9 +6,6 @@ on:
       release_tag:
         required: false
         type: string
-      run_acceptance:
-        type: boolean
-        default: true
       # The main commit to package; empty packages the triggering ref.
       revision:
         required: false
@@ -20,7 +17,7 @@ env:
 
 jobs:
   release-acceptance:
-    if: inputs.run_acceptance
+    if: inputs.release_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

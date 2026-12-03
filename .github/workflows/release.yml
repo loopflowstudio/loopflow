@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: Cut the next candidate for X.Y.Z from main
+        description: Cut the next candidate for X.Y.Z from the newest dev build
         type: string
       promote:
         description: Promote vX.Y.Z-rc.N from its exact commit
@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
@@ -43,42 +44,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uv run --locked python scripts/ci_release.py plan
 
-  test:
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.plan.outputs.commit }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - name: Check migrations and third-party inventory
-        run: |
-          # The planner checked this commit is on main. Run the pre-merge
-          # migration checker against main as it stood at this release commit.
-          git update-ref refs/remotes/origin/main HEAD
-          LOOPFLOW_REQUIRE_ORIGIN_MAIN=1 uv run --locked python scripts/check_migrations.py
-          uv run --locked python scripts/third_party.py check
-      - name: Exercise revoked-token recovery
-        run: >-
-          cargo test -p loopflow --test agent_tests
-          release_acceptance_recovers_from_a_revoked_selected_account -- --exact
-
   build:
-    needs: [plan, test]
+    needs: plan
     permissions:
       contents: read
     uses: ./.github/workflows/package-build.yml
     with:
       release_tag: ${{ needs.plan.outputs.tag }}
       revision: ${{ needs.plan.outputs.commit }}
-      run_acceptance: false
 
   sign:
     needs: [plan, build]

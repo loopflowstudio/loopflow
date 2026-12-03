@@ -51,6 +51,7 @@ def release_checkout(tmp_path, monkeypatch):
 class ReleaseServices:
     def __init__(self, git):
         self.git = git
+        self.dev_commit = git("rev-parse", "HEAD")
         self.releases = []
         self.latest = "v0.16.0"
         self.objects = {
@@ -134,6 +135,12 @@ class ReleaseServices:
             return ""
 
         path = args[3] if data else args[-1]
+        if path == (
+            "repos/{owner}/{repo}/actions/workflows/main-packages.yml/runs"
+            "?branch=main&status=success&per_page=1"
+        ):
+            runs = [{"head_sha": self.dev_commit}] if self.dev_commit else []
+            return json.dumps({"workflow_runs": runs})
         if path == f"{RELEASES}?per_page=100":
             return json.dumps([self.releases])
         if path == f"{RELEASES}/generate-notes":
@@ -214,27 +221,35 @@ def test_planner_refuses_ambiguous_or_invalid_inputs(candidate, promote):
         ci_release.plan_release(candidate, promote)
 
 
-def test_dispatch_writes_the_selected_tag_and_commit(release_checkout, tmp_path, monkeypatch):
-    scripts = Path(__file__).resolve().parents[2] / "scripts"
-    local = tmp_path / "scripts"
-    local.mkdir()
-    for name in ("ci_release.py", "bundle_version.py"):
-        shutil.copyfile(scripts / name, local / name)
+def test_dispatch_cuts_the_newest_dev_build(publisher, tmp_path, monkeypatch, capsys):
+    services, _ = publisher
+    services.git("commit", "--allow-empty", "-qm", "main advanced before packages finished")
+    services.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    services.git("tag", "v0.17.0-rc.1")
     output = tmp_path / "outputs"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("CANDIDATE", "v0.17.0")
     monkeypatch.delenv("PROMOTE", raising=False)
-    subprocess.run([sys.executable, str(local / "ci_release.py"), "plan"], check=True)
-    commit = release_checkout("rev-parse", "HEAD")
+    monkeypatch.setattr(sys, "argv", ["ci_release.py", "plan"])
+    ci_release.main()
     assert output.read_text().splitlines() == [
-        "tag=v0.17.0-rc.1",
-        f"commit={commit}",
+        "tag=v0.17.0-rc.2",
+        f"commit={services.dev_commit}",
         "previous_tag=v0.16.0",
     ]
+    assert capsys.readouterr().out == output.read_text()
 
 
-def test_candidates_count_tags_and_refuse_a_version_that_already_shipped(release_checkout):
-    git = release_checkout
+def test_candidate_requires_a_successful_dev_build(publisher):
+    services, _ = publisher
+    services.dev_commit = None
+    with pytest.raises(ValueError, match=r"no successful Packages \(main\) run"):
+        ci_release.plan_release("0.17.0", "")
+
+
+def test_candidates_count_tags_and_refuse_a_version_that_already_shipped(publisher):
+    services, _ = publisher
+    git = services.git
     git("tag", "v0.17.0-rc.2")
     git("tag", "v0.17.0-rc.999")
     plan = ci_release.plan_release("v0.17.0", "")
@@ -360,6 +375,7 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, promote):
 
     services.git("commit", "--allow-empty", "-qm", "fix the failed release")
     services.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    services.dev_commit = services.git("rev-parse", "HEAD")
     (directory / "Loopflow.dmg").write_bytes(b"newly signed DMG")
     retry = ci_release.plan_release(*inputs)
     assert retry.tag == failed.tag

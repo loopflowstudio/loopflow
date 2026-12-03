@@ -39,6 +39,7 @@ CHECKSUMS = "SHA256SUMS"
 DOWNLOADS_URL = "https://downloads.loopflow.studio"
 SPARKLE_NAMESPACE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 RELEASES = "repos/{owner}/{repo}/releases"
+MAIN_PACKAGE_RUNS = "repos/{owner}/{repo}/actions/workflows/main-packages.yml/runs"
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,14 @@ def _releases() -> list[dict]:
     return [release for page in pages for release in page]
 
 
+def _newest_dev_commit() -> str:
+    # Match main_run in the dev installer: newest successful package run on main.
+    runs = _api(f"{MAIN_PACKAGE_RUNS}?branch=main&status=success&per_page=1")["workflow_runs"]
+    if not runs:
+        raise ValueError("no successful Packages (main) run yet")
+    return runs[0]["head_sha"]
+
+
 def _version_key(version: str) -> tuple[int, int, int, int] | None:
     match = VERSION.fullmatch(version)
     if match is None or match[4] == "999":
@@ -115,7 +124,7 @@ def plan_release(candidate: str, promote: str) -> ReleasePlan:
         if number == 999:
             raise ValueError(f"{final} has used all 998 candidate numbers")
         tag = f"{final}-rc.{number}"
-        commit = _git("rev-parse", "HEAD")
+        commit = _newest_dev_commit()
         key = (*key[:3], number)
     else:
         candidate_tag = f"v{version}"

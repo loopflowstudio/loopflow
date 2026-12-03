@@ -215,31 +215,16 @@ artifacts expired, `gh run rerun <id>`, or land a commit.
 
 ## Releases and website deploy
 
-`.github/workflows/release.yml` builds, signs, and publishes releases from
-`main` via manual `workflow_dispatch` with one of two inputs:
+Cut a candidate from the newest dev build or promote an existing candidate
+from GitHub Actions.
 
 ```bash
 gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
 gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 ```
 
-`candidate=X.Y.Z` cuts `main`'s head as the next `vX.Y.Z-rc.N` prerelease for
-`preview`. `promote=vX.Y.Z-rc.N` rebuilds that candidate's exact commit as
-`vX.Y.Z` for `stable`. The workflow runs `plan` → `test` → `build`
-(`package-build.yml` with `release_tag`) → `sign` (`macos-26`, `signing`
-environment) → `publish` (`release` environment, `contents: write`). It verifies
-all seven draft assets before publishing the GitHub Release. It then uploads
-the versioned DMG and advances `appcast-preview.xml` and, on promotion,
-`appcast-stable.xml` and `Loopflow-latest.dmg`. Release runs are serialized
-without cancellation. Use `gh run rerun <id> --failed` to finish publishing
-with the original artifacts. See [`release/README.md`](../release/README.md).
-
-`.github/workflows/website-deploy.yml` runs on `workflow_run` when a
-promotion completes successfully, or by manual `workflow_dispatch` on
-`main` (since `GITHUB_TOKEN`-created releases do not trigger `on: release`).
-Using `FLY_API_TOKEN` from the `website` environment, it deploys
-`loopflow.studio` from GitHub's `releases/latest` tag, verifies `/healthz`,
-and rolls back on failure. Only promotion runs trigger an automatic deploy.
+See the [release guide](../release/README.md) for the workflow, retries, and
+website deployment after promotion.
 
 ### Signing secrets
 

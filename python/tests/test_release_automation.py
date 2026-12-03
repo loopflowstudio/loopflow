@@ -29,6 +29,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert "head_sha" in packages["with"]["revision"]
     assert workflow["name"] == "Package build"
     assert set(workflow["on"]) == {"workflow_call"}
+    assert set(workflow["on"]["workflow_call"]["inputs"]) == {"release_tag", "revision"}
     assert "inputs.release_tag" in workflow["env"]["LOOPFLOW_BUILD_PROVENANCE"]
     assert "development" in workflow["env"]["LOOPFLOW_BUILD_PROVENANCE"]
     checkout = workflow["jobs"]["native-packages"]["steps"][0]
@@ -64,6 +65,7 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     assert not any(term in commands for term in forbidden)
 
     acceptance = workflow["jobs"]["release-acceptance"]
+    assert acceptance["if"] == "inputs.release_tag == ''"
     acceptance_commands = "\n".join(step.get("run", "") for step in acceptance["steps"])
     assert "release_acceptance_recovers_from_a_revoked_selected_account" in acceptance_commands
 
@@ -78,13 +80,13 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert release["concurrency"] == {"group": "release", "cancel-in-progress": "false"}
 
     jobs = release["jobs"]
+    assert set(jobs) == {"plan", "build", "sign", "publish"}
     assert jobs["plan"]["if"] == "github.ref == 'refs/heads/main'"
-    assert jobs["test"]["needs"] == "plan"
-    assert jobs["build"]["needs"] == ["plan", "test"]
+    assert jobs["plan"]["permissions"] == {"actions": "read", "contents": "read"}
+    assert jobs["build"]["needs"] == "plan"
     assert jobs["build"]["with"] == {
         "release_tag": "${{ needs.plan.outputs.tag }}",
         "revision": "${{ needs.plan.outputs.commit }}",
-        "run_acceptance": "false",
     }
     assert jobs["sign"]["needs"] == ["plan", "build"]
     assert jobs["sign"]["environment"]["name"] == "signing"
@@ -96,7 +98,7 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert all(
         job["permissions"] == {"contents": "read"}
         for name, job in jobs.items()
-        if name != "publish"
+        if name in {"build", "sign"}
     )
     steps = jobs["publish"]["steps"]
     commands = "\n".join(step.get("run", "") for step in steps)
@@ -104,49 +106,6 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert commands.index("ci_release.py publish") < commands.index("ci_release.py verify")
     stage = next(step for step in steps if "ci_release.py stage" in step.get("run", ""))
     assert stage["env"] == {"GH_TOKEN": "${{ github.token }}"}
-
-
-def test_release_checks_a_candidate_after_another_migration_merges(tmp_path):
-    release = yaml.load(
-        (ROOT / ".github/workflows/release.yml").read_text(), Loader=yaml.BaseLoader
-    )
-    checks = next(
-        step["run"]
-        for step in release["jobs"]["test"]["steps"]
-        if step.get("name") == "Check migrations and third-party inventory"
-    )
-
-    def git(*args):
-        return subprocess.check_output(
-            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
-            cwd=tmp_path,
-            text=True,
-        ).strip()
-
-    migrations = tmp_path / "rust/loopflow-storage/src/migrations"
-    migrations.mkdir(parents=True)
-    scripts = tmp_path / "scripts"
-    scripts.mkdir()
-    shutil.copyfile(ROOT / "scripts/check_migrations.py", scripts / "check_migrations.py")
-    (scripts / "third_party.py").write_text("pass\n")
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0.0.0"\n')
-    subprocess.run(["uv", "lock", "--offline"], cwd=tmp_path, check=True, capture_output=True)
-    git("init", "-q", "-b", "main")
-    (migrations / "first.sql").write_text("CREATE TABLE first(id INTEGER PRIMARY KEY);\n")
-    git("add", ".")
-    git("commit", "-qm", "candidate")
-    candidate = git("rev-parse", "HEAD")
-    (migrations / "second.sql").write_text("CREATE TABLE second(id INTEGER PRIMARY KEY);\n")
-    git("add", ".")
-    git("commit", "-qm", "new migration on main")
-    git("update-ref", "refs/remotes/origin/main", "HEAD")
-    git("checkout", "--detach", candidate)
-
-    result = subprocess.run(
-        ["bash", "-ec", checks], cwd=tmp_path, text=True, capture_output=True, check=True
-    )
-
-    assert "no unmerged migration" in result.stdout
 
 
 def test_website_deploy_waits_for_a_successful_promotion():

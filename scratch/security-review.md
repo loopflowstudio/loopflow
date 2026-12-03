@@ -10,8 +10,9 @@ Retire the old release schedule on the host before merge.
 The source checks and credential paths in the proposed workflows:
 
 - The release planner receives dispatch strings through the environment. It
-  parses the tag grammar and resolves the selected commit on `origin/main`.
-  The signing job and artifact builds consume the same planned SHA.
+  parses the tag grammar and checks the selected commit against `origin/main`.
+  It has `actions: read` to find the newest successful `Packages (main)` run
+  for a candidate. The signing job and artifact builds consume the planned SHA.
 - A successful promotion can start the website deploy. The deploy takes the
   current stable tag, checks its commit against `origin/main`, and verifies
   the exact Linux CLI archive before generating the command reference. The

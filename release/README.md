@@ -28,14 +28,15 @@ archives end at `v0.16.0`.
 Every real version starts as a candidate on `preview`, then promotes by
 rebuilding that exact commit with the final version.
 
-**Cut a candidate** from `main`'s head with a bare `X.Y.Z` version:
+**Cut a candidate** from the newest dev build with a bare `X.Y.Z` version:
 
 ```bash
 gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
 ```
 
-The workflow picks the next `vX.Y.Z-rc.N` tag from existing tags (first
-`v0.17.0-rc.1`, then `v0.17.0-rc.2`, and so on), runs the release checks,
+The workflow uses the commit from the newest successful `Packages (main)` run,
+the same build `lf install --dev` selects. Wait for that run to succeed if you
+want to include a recent merge. The release picks the next `vX.Y.Z-rc.N` tag,
 builds all four native `lf` tarballs, signs and notarizes `Loopflow.dmg`,
 publishes a GitHub prerelease with generated notes since the previous tag,
 uploads `Loopflow-0.17.0-rc.1.dmg` to R2, writes `appcast-preview.xml`, and
@@ -214,7 +215,7 @@ updater does not execute cleanup. See
 | Cadence | Workflow / command | What it does | Ships? |
 |---------|--------------------|--------------|--------|
 | Green `main` | `Packages (main)` | Builds all four native `lf` tarballs and signs/notarizes `Loopflow.dmg` bundling ARM64 `lf` | `lf install --dev` installs it; artifacts expire after 14 days |
-| Manual (`main`) | `Release` (`release.yml`) | Runs tests, builds packages, signs/notarizes `Loopflow.dmg`, publishes GitHub Release, R2 DMG, and appcast(s) | Yes (`candidate=` → `preview`, `promote=` → `stable`) |
+| Manual (`main`) | `Release` (`release.yml`) | Plans the release, builds packages, signs/notarizes `Loopflow.dmg`, publishes GitHub Release, R2 DMG, and appcast(s) | Yes (`candidate=` → `preview`, `promote=` → `stable`) |
 | After promotion | `Website deploy` (`website-deploy.yml`) | Deploys `loopflow.studio` to Fly from the latest real version, proves `/healthz`, rolls back on failure | Yes, on real versions |
 | Daily (13:17 UTC) | `Notarization check` (`notarization-check.yml`) | Checks Apple notarization credentials before a package build hits them | No |
 | Local | `scripts/install.py local` | Builds `lf` and `Loopflow.app` into `local-bin/` | No |
@@ -222,8 +223,7 @@ updater does not execute cleanup. See
 
 All signing, publishing, and website credentials sit in `main`-only GitHub
 Actions environments (`signing`, `release`, `website`); see
-[Signing secrets](../.github/CI.md#signing-secrets) and
-[`release/SCHEDULE.md`](SCHEDULE.md).
+[Signing secrets](../.github/CI.md#signing-secrets).
 
 ## What we took from other projects
 
@@ -232,7 +232,7 @@ LOO-1223.
 
 | Practice | Seen in | Here |
 |----------|---------|------|
-| Cut every release from `main`; no paired minor/patch snapshot | Docker, opencode, Codex alphas, Ghostty tip | Adopted: candidates cut from `main`; promotion rebuilds the candidate's commit |
+| Cut every release from `main`; no paired minor/patch snapshot | Docker, opencode, Codex alphas, Ghostty tip | Adopted: candidates cut the newest dev build; promotion rebuilds the candidate's commit |
 | Sign and publish in CI behind protected environments | Codex, OpenCode, t3code | Adopted: `signing`, `release`, and `website` are `main`-only GitHub Actions environments |
 | Skip bad builds instead of yanking them | Claude Code, Rust | Adopted: candidates soak on `preview` until promoted; fixes ship forward as the next `-rc.N` |
 | One appcast per stream, chosen by a setting | Ghostty | Adopted: `appcast-preview.xml` and `appcast-stable.xml` |

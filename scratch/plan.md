@@ -8,13 +8,11 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 All four pass-4 targets held in the 2026-12-03 review of `26892725ab` (only the public tag holds a version; no hand-started deploy goes backward; "promote" means only the release; no host-publisher leftovers). Targets 1–6 of the earlier pass held at `d6d137205b`.
 
-**Open decision before another pass (blocks the loop):** which commit `candidate=X.Y.Z` cuts. See "Third build review" below and `scratch/questions.md` 14. If (a) is chosen, the next pass's targets are:
+Pass 5 implements the decision to cut the newest dev build (`scratch/questions.md` 14).
 
-1. **A candidate is the newest dev build.** `plan_release` (`scripts/ci_release.py:113-119`) takes the commit of the newest successful `Packages (main)` run on `main` (the same query as `published.rs:268` `main_run`), not `HEAD`; the `plan` job gains `actions: read`; the run log names the commit. One fixture in `python/tests/test_ci_release.py`: `main`'s head is newer than the newest dev build, and the plan names the dev build's commit. Promotion is unchanged.
-2. **One idea of "tested".** The `test` job, the `origin/main` rewrite and `package-build.yml`'s `run_acceptance` input are gone; `third_party.py check` runs in CI (or one step in `plan`). This drops the brief's literal "test →" stage, so it needs the decision.
-3. README, `.github/CI.md` and the workflow input description say "newest dev build" where they say "main's head".
-
-If (b) is chosen, no pass is needed for this finding; the loop advances to ship-review.
+1. **A candidate is the newest dev build.** `scripts/ci_release.py` selects the newest successful `Packages (main)` run on `main`, matching the `lf install --dev` query in `published.rs`. `plan` has `actions: read` and logs the chosen SHA. The dispatch fixture advances `main` past the dev build and checks the selected SHA and notes base. Promotion follows the published candidate tag.
+2. **The dev build carries the test results.** Release runs `plan → build → sign → publish`. The release-only `test` job, its `origin/main` rewrite, and `package-build.yml`'s `run_acceptance` input are removed. Main CI still checks migrations and inventory; dev packaging still tests revoked-token recovery.
+3. The release README, `.github/CI.md` and the workflow input describe the newest dev build. The release README owns the cadence and flow.
 
 ## Decisions
 
@@ -50,11 +48,10 @@ Known and accepted: an installed 0.16.0 on `preview` skips prereleases in `lf in
 
 `release.yml`, `concurrency: release` (no cancel), workflow `permissions: {}`, every action pinned to a 40-char SHA, inputs passed via `env:` and validated in Python:
 
-1. `plan` — validate the one input; resolve commit (`main` head, or the candidate tag's commit, checked as an `origin/main` ancestor); compute version, tag, `prerelease`, previous tag for notes.
-2. `test` — acceptance, `check_migrations.py`, `third_party.py check`.
-3. `build` — `package-build.yml` with `release_tag` (four `lf` tarballs; `run_acceptance: false`).
-4. `sign` — `macos-26`, `signing` env: build, sign, notarize the DMG with the stamped version.
-5. `publish` — `release` env + `contents: write`: create (or replace a stale) draft GitHub Release, upload 7 assets (4 tarballs, `Loopflow.dmg`, `install.sh`, `SHA256SUMS`) with `--clobber`, verify digests, flip public (creates the tag); then upload `Loopflow-<version>.dmg`, sign and write the appcast(s) and, for finals, `Loopflow-latest.dmg`; read back public URLs, EdDSA signatures, container `install.sh` smoke. Each step is idempotent so "Re-run failed jobs" finishes a partial run.
+1. `plan` — validate the one input; resolve the newest successful main package run or the published candidate tag; verify the commit is on `origin/main`; compute the tag and previous tag for notes.
+2. `build` — `package-build.yml` with `release_tag` to stamp and smoke-test all four `lf` tarballs.
+3. `sign` — `macos-26`, `signing` env: build, sign, notarize the DMG with the stamped version.
+4. `publish` — `release` env + `contents: write`: create (or replace a stale) draft GitHub Release, upload 7 assets (4 tarballs, `Loopflow.dmg`, `install.sh`, `SHA256SUMS`) with `--clobber`, verify digests, flip public (creates the tag); then upload `Loopflow-<version>.dmg`, sign and write the appcast(s) and, for finals, `Loopflow-latest.dmg`; read back public URLs, EdDSA signatures, container `install.sh` smoke. Each step is idempotent so "Re-run failed jobs" finishes a partial run.
 
 One publishing job keeps this order (questions.md 9).
 
@@ -82,9 +79,9 @@ Notes the review raised and left: candidates are cut from `main`'s head whether 
 
 All four targets held. One model mismatch, raised as the review's question 1: the streams read as a ladder (dev → preview → stable), but a candidate is `main`'s head at dispatch, green or not, not a dev build. On 2026-12-03 one of the last 20 `main` pushes failed CI, and the newest had passed CI with its `Packages (main)` run still queued. The release's `test` job is a second, thinner "tested" (migration check against a rewritten `origin/main`, third-party inventory, one cargo test), and this branch added `run_acceptance` to `package-build.yml` to avoid running acceptance twice. Recommended: cut from the newest dev build and delete the `test` job. Passed over by the review: refusing a non-green head (a refusal people work around), and a `commit=` input (nobody asked).
 
-Not taken headless: the brief's outcome names the shape "test → build → sign → publish", and the change redefines what `candidate=` selects, the input people script against. This is also the third review in a row that settled its targets and raised a new model finding. The loop stops for a person (`scratch/questions.md` 14).
+The review paused because this changes the brief's literal "test → build → sign → publish" shape and the meaning of `candidate=`. The decision was "newest dev build" (`scratch/questions.md` 14).
 
-Other findings from this review, below the bar: `release/SCHEDULE.md` duplicates the README (deferred below). Notes left as notes: "Re-run all jobs" on a published candidate cuts `rc.2` (README names "Re-run failed jobs"); until `v0.17.0` is promoted, candidates reach only Macs whose app follows preview via Sparkle, or an install by exact version.
+Other findings from this review: `release/SCHEDULE.md` duplicated the README. "Re-run all jobs" on a published candidate cuts `rc.2` (README names "Re-run failed jobs"); until `v0.17.0` is promoted, candidates reach only Macs whose app follows preview via Sparkle, or an install by exact version.
 
 ### Passes 2 and 3 — Publisher and workflow
 
@@ -109,7 +106,6 @@ Built in `a95a749292`. Fresh dispatches replace stale drafts and retain the same
 
 - `release/README.md`
 - `.github/CI.md`
-- `release/SCHEDULE.md`
 - `release/CRON_HOST.md`
 - `docs/getting-started.md`
 - `README.md`
@@ -126,7 +122,8 @@ grep -rn 'CARGO_PKG_VERSION' rust --include='*.rs' | grep -v '/tests/'      # on
 
 ## Demo
 
-After the `release` and `website` environments exist:
+After the `release` and `website` environments exist and `Packages (main)` has
+successfully built the merged release workflow commit or a newer one:
 
 ```bash
 gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
@@ -143,7 +140,7 @@ gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
 Before merge:
 1. Remove the host's `release-run` LaunchAgent (`loopflow.cron.infrastructure.release-run`) or crontab line; keep `telemetry-daily`.
 2. Create `release` (`main`-only) with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SPARKLE_ED_PRIVATE_KEY` piped from Doppler `loopflow`/`prd`.
-3. Do not start `Website deploy` by hand before `v0.17.0` is promoted: it deploys GitHub `Latest` (`v0.15.1`) over production's `v0.16.0`.
+3. Carry the cutover warning into the PR body. Do not start `Website deploy` by hand before `v0.17.0` is promoted: it deploys GitHub `Latest` (`v0.15.1`) over production's `v0.16.0`.
 4. Create `website` (`main`-only) with `FLY_API_TOKEN` from `fly tokens create deploy -a loopflow-website`.
 5. Delete repository secret `DEPENDABOT_MERGE_TOKEN`; `uv run python scripts/check_actions_secrets.py` exits 0.
 
@@ -157,7 +154,7 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 
 ## Done when
 
-- `release.yml` on `main` with `candidate=` or `promote=` runs test → build → sign → verified draft → public GitHub Release → R2 versioned DMG → appcasts → public install smoke, with no release PR and no host.
+- `release.yml` on `main` with `candidate=` or `promote=` runs plan → build → sign → verified draft → public GitHub Release → R2 versioned DMG → appcasts → public install smoke, with no release PR and no host.
 - Promotion rebuilds the candidate's commit as the final version, advances `Loopflow-latest.dmg`, `appcast-stable.xml` and GitHub `Latest`, and `website-deploy.yml` deploys that tag with `/healthz` proof and rollback.
 - `--preview` / `--channel preview` install candidates; `--stable` / default install only real versions; Sparkle sees strictly increasing `CFBundleVersion` from 0.15.1/0.16.0 through `-rc.N` to final.
 - Every release credential sits in a `main`-only environment, every action is SHA-pinned, the acceptance check passes, `lf security-review` is clean, and the review targets above hold.
@@ -168,4 +165,3 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 - Rename `CandidateIdentity` and the install code's "candidate"/"promotion" vocabulary (~300 uses under `rust/loopflow/src/lf/commands/install/`) to "downloaded build"/"switch"; mechanical, its own Task. Same Task: `CandidateIdentity.package_version` read once as a fallback (`install.rs:76`), and `rental_cli` asking "is this a published release" twice (`is_release()` and `contains('+')`).
 - Delete the `Promote release` run-title match in `release.yml`/`website-deploy.yml` once the site and `Latest` agree after the first promotion (a candidate deploy is then a no-op): one `if` and two lines.
 - Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads. Raised again as the third review's question 2 (recommended: GitHub only, plus a Cloudflare redirect for `Loopflow-latest.dmg`).
-- **One page for how releases work** (third review, finding 2, recommended fix here). `release/SCHEDULE.md` is a "schedule contract" whose first paragraph says there is no schedule; its cadence table restates README "Automation rhythm" and only the README links it. Delete it (keep the file map in the README if it earns its place; the "no deploy before the first promotion" warning goes in the PR body), and shrink `.github/CI.md` "Releases and website deploy" to the two commands, a link and the credentials table. Small; fold into the next pass if one runs, otherwise ship-review decides.

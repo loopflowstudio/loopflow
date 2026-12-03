@@ -6,9 +6,7 @@ The host path (`lf release run` on the cron host + `scripts/publish_release.py`)
 
 ## Review targets
 
-Pass 7's two targets held in the 2026-12-03 review of `7fc0b44541`. Pass 8 takes that review's finding 1, and only that; after it, a review raising only findings below the bar advances.
-
-1. **Only a `promote=` run moves stable in this repository.** `.lf/config.yaml`'s `release.targets.default.completion` is `workflow`, not `github-release`, so `lf release promote` (and `--dry-run`) stop at `resolve_stable_target`'s existing "release target default has no stable stream" message and change nothing. The rest of the `release:` block stays (it stops a stray `lf release run` falling back to the default target that tags `main`). `python/tests/test_release_automation.py`, beside its assertion that the publisher is gone (~line 173), asserts the target does not complete on a GitHub Release. Run `lf repo release promote --dry-run` once from the branch build and record the refusal. No Rust changes. Review Q1a, taken headless (alternatives: as built, where one `lf release promote` marks `v0.16.0` Latest while `appcast-stable.xml` and `Loopflow-latest.dmg` stay `0.15.1`; or land LOO-1224 with this change, which crosses the brief's fence).
+None open. Pass 8's target held in the seventh review (2026-12-03, `abddc9c506`): `.lf/config.yaml` completes on `workflow`, `lf release promote` refuses, and live state matches decision F (Latest and `appcast-stable.xml` `v0.15.1`, preview and `/healthz` `v0.16.0`). That review found the model holds; its findings are below the bar and wait under Deferred findings for ship-review.
 
 ## Decisions
 
@@ -151,6 +149,10 @@ build's `lf repo release promote --dry-run` exited 1 with
 The check used a temporary Git repository with the branch config because
 `lf repo release` reads configuration from the main checkout.
 
+### Seventh build review (2026-12-03, `abddc9c506`)
+
+Pass 8's target held; every concept row matches except two already open for ship-review. Biggest mismatch left: in this repository the only release skill an agent is offered is the builtin `release-run`, which runs `lf repo release run`; after merge that bumps manifests off `0.0.0`, restores `RELEASE_NOTES.md`, lands a version PR on `main`, then fails at dispatch with nothing published. The review recommends a repo override `.lf/skills/release-run.md` (two dispatches, each followed by `gh run watch <id> --exit-status`) and asks it as question 1. Not taken here: pass 8 was scoped to one finding, the release itself works, and the previous review sent the skill to LOO-1224. Deferred below for ship-review to decide (questions.md 23).
+
 ## Docs written up front
 
 (`release/README.md` failure promise and install wording corrected in the build-review realign.)
@@ -214,6 +216,7 @@ After the first CI release: remove the host-local `loopflow-release-publisher`; 
 - Promoting an older candidate when a newer one exists, `rc` numbers above 998, artifact retention across a long Apple outage: no design beyond the plan (review: speculative).
 - Rename `CandidateIdentity` and the install code's "candidate"/"promotion" vocabulary (~300 uses under `rust/loopflow/src/lf/commands/install/`) to "downloaded build"/"switch"; mechanical, its own Task. Same Task: `CandidateIdentity.package_version` read once as a fallback (`install.rs:76`), and `rental_cli` asking "is this a published release" twice (`is_release()` and `contains('+')`).
 - LOO-1224 exists and should own, per the sixth review: the builtin `release-run` skill an agent picks for "cut a release" (it runs `lf repo release run`, which ends at a dispatch `release.yml` refuses); `docs/ops.md:155-173` and `README.md:126`; the rest of the `release:` block; a dispatch-and-wait front door; what LOO-1173 and LOO-524 keep for other repositories. Ship-review checks its brief.
+- **Repo `release-run` override** (seventh review Q1, recommended a): `.lf/skills/release-run.md` with the two `gh workflow run release.yml` dispatches and a wait on each run's id, saying `lf repo release run` does not release this repository. One file, no Rust; without it an agent told "cut 0.17.0" after merge lands a manifest-bump PR before failing. Alternative: leave it to LOO-1224, whose brief is only its title today — then ship-review writes the skill, `docs/ops.md:155-173`, `README.md:126`, the `release:` block and the front door onto that Task.
 - `run-name` can carry the version: `format('Promote {0}', inputs.promote)` / `format('Cut {0} candidate', inputs.candidate)` (`release.yml:3`). Nothing matches on the title since pass 6. One line; the sixth review recommended fixing here, but it is a nicer shape, below the bar.
 - A dispatch-and-wait front door (`gh run watch` without an id needs a terminal) belongs with the `lf release` removal Task.
 - Dropping the R2 DMG copies (see Build review): a later deletion if ship-review picks GitHub-only downloads. Raised again as the third review's question 2 (recommended: GitHub only, plus a Cloudflare redirect for `Loopflow-latest.dmg`).

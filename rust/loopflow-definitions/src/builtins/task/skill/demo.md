@@ -30,15 +30,15 @@ When a question helps, make it specific and number it so "2b" is a complete
 answer: "does the shortcut or the menu feel more natural?", "was the result
 where you expected it?". Never "does this look good?".
 
-A page helps when there's something to compare. Write `scratch/demo.page.html`
+A page helps when there's something to compare. Write `<scratch>/demo.page.html`
 following `lf help page` with `<lf-component name="before-after">` or variants
 side by side and numbered questions, compile with
-`lf page build scratch/demo.page.html`, and present with
-`lf page open scratch/demo.html`.
+`lf page build "<scratch>/demo.page.html"`, and present with
+`lf page open "<scratch>/demo.html"`.
 
 ## Capture what mattered
 
-Write the substantive reactions and design direction under `scratch/`, along
+Write the substantive reactions and design direction in the scratch directory, along
 with what they did that surprised you, keeping their words apart from your
 reading of them. Skip casual nods; shape real reactions into design changes
 with them, and save the changes they asked for in the design.

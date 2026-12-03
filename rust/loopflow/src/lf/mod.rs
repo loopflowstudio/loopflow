@@ -473,12 +473,6 @@ impl Cli {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ScratchCommand {
-    /// Untrack scratch files added in this branch's diff, keeping them on disk.
-    Clear,
-}
-
-#[derive(Subcommand, Debug)]
 pub enum Commands {
     /// Concrete work and Task lifecycle
     Task {
@@ -524,7 +518,7 @@ pub enum Commands {
     Open(commands::open::OpenArgs),
     /// Build and open interactive review pages
     #[command(
-        after_help = "Authoring contract (scratch/<name>.page.html → scratch/<name>.html):\n\n  Source files contain body HTML only (no <html>, <head>, <style>, or <script>).\n  Compile with `lf page build <source> [--base <rev>]` and present with\n  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly\n  when headless).\n\nTags and controls:\n  <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine\n    <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line\n    <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line\n  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code\n  <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">\n                                         Finding card (Fix here / File Task / Drop)\n  <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">\n  <div data-choice=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Single-select choice queued for ⌘↩\n  <div data-multiselect=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Multi-select choice queued for ⌘↩\n  <div data-question=\"q1\" data-label=\"…\"><textarea></textarea></div>\n                                         Free-text answer queued for ⌘↩\n  `data-label` names the item in the ⌘↩ reply and renders as its heading on a\n  bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller\n  selectable prompt while keeping `data-label` concise.\n  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>\n                                         Immediate confirmed Machine Operation (in-place receipt;\n                                         partial JSON is expanded and validated at build time)\n\nBuild checks (fail naming element and line):\n  Missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent\n  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid\n  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.\n\nWriting rules:\n  Show real code, diffs, and command output over commentary. Mark proposed work\n  apart from existing code. Number questions so short replies like \"2b\" answer\n  unambiguously. Omit passing test counts, routine CI status, and filler choices.\n  Customize styling with `.lf/theme.css` and components with `.lf/components/<name>/`."
+        after_help = "Authoring contract (<name>.page.html → <name>.html in the scratch directory):\n\n  Source files contain body HTML only (no <html>, <head>, <style>, or <script>).\n  Compile with `lf page build <source> [--base <rev>]` and present with\n  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly\n  when headless).\n\nTags and controls:\n  <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine\n    <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line\n    <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line\n  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code\n  <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">\n                                         Finding card (Fix here / File Task / Drop)\n  <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">\n  <div data-choice=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Single-select choice queued for ⌘↩\n  <div data-multiselect=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Multi-select choice queued for ⌘↩\n  <div data-question=\"q1\" data-label=\"…\"><textarea></textarea></div>\n                                         Free-text answer queued for ⌘↩\n  `data-label` names the item in the ⌘↩ reply and renders as its heading on a\n  bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller\n  selectable prompt while keeping `data-label` concise.\n  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>\n                                         Immediate confirmed Machine Operation (in-place receipt;\n                                         partial JSON is expanded and validated at build time)\n\nBuild checks (fail naming element and line):\n  Missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent\n  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid\n  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.\n\nWriting rules:\n  Show real code, diffs, and command output over commentary. Mark proposed work\n  apart from existing code. Number questions so short replies like \"2b\" answer\n  unambiguously. Omit passing test counts, routine CI status, and filler choices.\n  Customize styling with `.lf/theme.css` and components with `.lf/components/<name>/`."
     )]
     Page {
         #[command(subcommand)]
@@ -658,11 +652,6 @@ pub enum Commands {
         /// Inspect a Task's checkout and Wave context
         #[arg(long)]
         task: Option<String>,
-    },
-    /// Manage working notes
-    Scratch {
-        #[command(subcommand)]
-        cmd: ScratchCommand,
     },
     /// Internal provider turn-boundary hook: context at startup and compaction,
     /// steers at tool and prompt boundaries, Linear fetch at turn end.
@@ -1138,11 +1127,9 @@ impl Commands {
             | Self::Docs { .. }
             | Self::Context { .. }
             | Self::Page { .. } => false,
-            Self::Open(_)
-            | Self::Inline { .. }
-            | Self::Scratch { .. }
-            | Self::ContextBlock { .. }
-            | Self::External(_) => true,
+            Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
+                true
+            }
         }
     }
 }
@@ -1366,7 +1353,7 @@ pub enum HolderCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum PageCommand {
-    /// Compile a body-only page fragment (`scratch/<name>.page.html`) into a self-contained page
+    /// Compile a body-only page fragment in the scratch directory into a self-contained page
     Build {
         /// Path to the `.page.html` fragment to compile
         source: PathBuf,
@@ -2792,7 +2779,7 @@ pub enum PrCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Prepare a PR to land: sync, clear committed scratch additions and mark ready.
+    /// Prepare a PR to land: integrate, push, and mark ready.
     /// Leave it for manual merge without changing reviewers or assignees.
     Submit {
         #[arg(long)]
@@ -3410,7 +3397,7 @@ pub enum WtCommand {
     #[command(
         after_help = "Removes checkouts whose PR merged or closed, whose Task finished, or that \
                       have no Task or PR and sat untouched for a week, and names why each other \
-                      checkout is kept. Changes under scratch/ and .lf/ never keep a checkout. \
+                      checkout is kept. Recent working notes also keep a checkout. \
                       Unpushed commits and source changes are saved under \
                       refs/lf/pruned/<branch>/ before removal."
     )]

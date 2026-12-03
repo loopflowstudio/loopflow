@@ -21,4 +21,4 @@ unrelated work out.
 
 In a persistent document workspace, commit the documents first with
 `lf commit -m "<change>" <path>...`. That leaves other staged and unstaged work
-alone and keeps `scratch/` local.
+alone and keeps the scratch directory local.

@@ -25,7 +25,7 @@ they make the failure impossible.
 Before finishing, look back: which questions did you skip, which branches are
 unexplored?
 
-Update the existing incident note, or write one under `scratch/`:
+Update the existing incident note, or write one in the scratch directory:
 
 - What failed, who it affected, and whether it is fixed now.
 - The causal chain, with what backs each link, and anything that contradicts

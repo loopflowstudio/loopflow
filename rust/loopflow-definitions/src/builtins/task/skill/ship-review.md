@@ -10,18 +10,18 @@ whether the change is right. This is not a code review and not a go/no-go.
 
 **Gather what exists before writing anything.**
 
-- `scratch/plan.md`: what was to be built, what remains, choices agents made,
+- `<scratch>/plan.md`: what was to be built, what remains, choices agents made,
   and `## Deferred findings` written by `realign`.
-- `scratch/concept-review.html`: the review page behind those findings.
+- `<scratch>/concept-review.html`: the review page behind those findings.
 - What `qa` used and saw, and what it says is still wrong.
 - `git log` against the base: each step's commit says what that step changed.
-- `scratch/questions.md`: what was left open.
+- `<scratch>/questions.md`: what was left open.
 - The PR and its checks.
 
-**Write the reading order.** When `scratch/tour.yaml` is missing or behind,
+**Write the reading order.** When `<scratch>/tour.yaml` is missing or behind,
 write it as `lf help tour` describes.
 
-**Write `scratch/ship-review.page.html` following `lf help page`**, in this
+**Write `<scratch>/ship-review.page.html` following `lf help page`**, in this
 order:
 
 1. **What was built**, in the person's terms: what they will do differently and
@@ -43,8 +43,8 @@ order:
 6. **Numbered questions**, so "2b" is a complete answer.
 
 Omit passing test counts and routine CI checks (`land --wait-and-fix` handles
-routine failures). Compile with `lf page build scratch/ship-review.page.html`
-and present with `lf page open scratch/ship-review.html`.
+routine failures). Compile with `lf page build "<scratch>/ship-review.page.html"`
+and present with `lf page open "<scratch>/ship-review.html"`.
 
 **Hold a high bar for a Task.** File one only for what is clearly important
 and too big or too scope-expanding to fix here. A small thing is fixed here
@@ -57,7 +57,7 @@ PR; then it is this work. File Tasks once they have said which. Don't change
 the code or the plan until they say what they want.
 
 **Record real direction.** When they give substantive direction or change what
-ships, record it in a note under `scratch/` apart from your reading of it.
+ships, record it in a note in the scratch directory apart from your reading of it.
 Don't log casual nods ("lgtm", "looks fine") as design notes, and never treat
 going quiet or closing the window as approval.
 

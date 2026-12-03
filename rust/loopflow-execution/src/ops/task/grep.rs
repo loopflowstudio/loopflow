@@ -207,6 +207,7 @@ mod tests {
         repo.create_file("scratch/catalog.md", "shared phrase\n");
 
         let inventory = TaskFileInventory::scan(repo.path()).unwrap();
+        assert_eq!(inventory.scratch_directory, "work/field notes");
         assert_eq!(inventory.scratch, ["work/field notes/nested/plan.md"]);
         assert_eq!(
             inventory.latest_scratch_page.as_deref(),
@@ -244,6 +245,7 @@ mod tests {
                 .map(String::from)
                 .into(),
             scratch: vec![],
+            scratch_directory: ".lf/scratch".into(),
             latest_scratch_page: None,
             truncated: false,
         };

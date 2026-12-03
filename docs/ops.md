@@ -57,35 +57,31 @@ lf reviews                                    # each review and the exact commit
 lf checks --required                          # required checks only (exits 8 while pending; --logs for failures)
 ```
 
-### Working notes (`scratch/`) and CI
+### Working notes and CI
 
 ```bash
 lf task checkout LOO-12
-printf '# Plan\n' > scratch/plan.md
-git add -A && git commit -m "retry budget"  # scratch/plan.md stays out of the commit
-lf task files LOO-12 scratch                # still lists scratch/plan.md
-lf pr publish                               # draft PR; no notes in the diff, full CI deferred
-lf pr submit                                # syncs, marks ready for review, starts full CI
+printf '# Plan\n' > .lf/scratch/plan.md
+git add -A && git commit -m "retry budget"  # working notes stay local
+lf task files LOO-12 .lf/scratch            # lists .lf/scratch/plan.md
+lf pr publish                              # draft PR, full CI deferred
+lf pr submit                               # push and mark ready for review
 ```
 
-```text
-$ lf task files LOO-12 scratch
-scratch/plan.md
+The scratch directory defaults to `.lf/scratch/`. Set `scratch: work/notes`
+in `.lf/config.yaml` to use another repository-relative directory reserved for
+working notes. Loopflow writes a `.gitignore` with a `*` rule inside that
+directory. Git keeps tracking existing files. Paths outside the configured
+directory, including top-level `scratch/` by default, are ordinary project files.
 
-$ lf pr publish
-created #1984 draft https://github.com/acme/repo/pull/1984
+`lf task files`, `lf task find`, `lf task grep`, and Desktop's Open & Scratch
+rail still show the working notes. Recent edits postpone stale checkout pruning.
+Task moves, Session send and receive with a checkout, and rented runs carry
+untracked notes, including binary files and deletions.
 
-$ lf pr submit
-Ready to land — click merge on the PR once checks pass.
-```
-
-Loopflow puts `/scratch/` in the repository's common `.git/info/exclude` (covering the main checkout and every linked worktree) without touching `.gitignore`. New working notes under top-level `scratch/` — plans, `questions.md`, review pages, screenshots — never enter branch commits or PR diffs, even under raw `git add -A`.
-
-- **What stays tracked:** files already tracked under `scratch/` on the base branch (and edits to them) and nested directories such as `sub/scratch/` remain ordinary tracked files.
-- **What still sees your notes:** `lf task files`, `lf task find`, `lf task grep`, Desktop's file browser, `lf page open`, `lf sync`, and `lf wt prune` all read and keep `scratch/` notes even though Git ignores them.
-- **Notes travel with the conversation:** neither is part of the PR diff, and both move together. `lf task move LOO-12 --machine mini`, `lf session send`/`receive`, and rented runs carry untracked `scratch/` files (including nested folders, binary files, and deletions) alongside the Session, without writing side refs to `origin`.
-- **Checkpoint vs. ready PRs:** `lf pr publish` and `lf pr open` create a draft PR (or keep an already-ready PR ready), so repositories that defer full CI on draft PRs stay quiet during `ship-review`. `lf pr submit`, `lf pr arm`, and `lf land` sync with the base branch, push once, and mark the PR ready so full CI starts immediately.
-- **Older branches with committed notes:** if a branch already committed files under `scratch/` before `/scratch/` was excluded, `lf pr submit`, `lf pr arm`, `lf land`, and `lf scratch clear` untrack those branch-added files from the branch while leaving them on disk; pre-existing tracked files, edits to them, and `.gitkeep` stay tracked. If untracking leaves no authored changes, delivery stops before pushing. During a merge conflict, `scratch/` stays on disk for `sync-conflicts`, and `lf sync --abort` leaves the branch and notes untouched.
+`lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
+`lf pr submit`, `lf pr arm`, and `lf land` integrate, push, and mark the PR
+ready so repositories that defer CI for drafts can start it.
 
 ## Checkouts and stacked PRs
 
@@ -207,7 +203,7 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 lf machine add mini                              # register an SSH host; offers to install lf
 lf machine login codex mini                      # approve here; mini keeps its own login
 lf --machine mini task list                      # run any lf command on mini
-lf task move LOO-12 --machine mini               # move a Task, its Session, and scratch/ notes to mini
+lf task move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
 lf --wave product set machine mini               # default new Tasks in `product` to mini
 lf machine hub mini                              # exchange this Machine's plan with mini, live
 ```
@@ -220,7 +216,7 @@ A Task that runs on mini needs no `--machine` to inspect or edit:
 `lf task status`, `lf task files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. Moving a Task carries
-its untracked `scratch/` notes into the target worktree alongside its Session
+its untracked scratch notes into the target worktree alongside its Session
 (leaving `git status` clean and nothing extra on `origin`); a fresh checkout on
 a Machine the Task never moved to does not have those notes. `lf machine remove mini` forgets the connection without stopping work running
 there. Machines that clone the same repository share its plan through Git; a
@@ -286,9 +282,9 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Search the collected text with `lf session history search <text> --task <id>`.
   Read the last collected transcript with `lf session history show <id> --transcript`
   and its token and cost totals with `lf session usage --session <id>`.
-- Task rentals start with the Task's local `scratch/` notes and return 15
+- Task rentals start with the Task's local scratch notes and return 15
   minutes after their last Task finishes. Give-back makes a final copy of
-  Session history and `scratch/` notes back into your local worktree. Unpushed
+  Session history and scratch notes back into your local worktree. Unpushed
   work or uncopied notes block return unless you pass `--force`, including when
   SSH cannot reach a sandbox that is still running. If a preempted rental ends
   before copying back, notes written since the last copy are lost and the step
@@ -344,7 +340,6 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 |---|---|
 | `lf land [--wait-and-fix]` | Enable auto-merge; with `--wait-and-fix`, watch and repair CI until merged |
 | `lf pr publish` / `open` / `submit` / `arm` / `abandon` | PR lifecycle at each commitment level |
-| `lf scratch clear` | Untrack branch-added files under `scratch/` from an older branch while keeping them on disk |
 | `lf pr reconcile` | Settle recorded landings once; recover a Task's missing PR |
 | `lf task auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |

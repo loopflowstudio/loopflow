@@ -8,7 +8,7 @@ This assumes the shape is right. If the core data structures or APIs are
 what's wrong, stop and say so: that is `reduce`'s job, and cleaning code a
 redesign will replace is wasted.
 
-Read `scratch/` first. Your area is whatever the request names: a
+Read the scratch directory first. Your area is whatever the request names: a
 subsystem, a surface, a directory, recent work. In a Wave with no request, it
 is what the Wave's goal says it owns. Otherwise it is the whole codebase.
 
@@ -28,7 +28,7 @@ area you took.
    test-only callers. Flag: nothing in production calls it; only tests use
    it; a parameter no caller overrides, or every caller passes the same way;
    a field no reader uses; a wrapper that only forwards; two definitions
-   doing one job. Keep the script and the table in `scratch/`. The worklist
+   doing one job. Keep the script and the table in the scratch directory. The worklist
    is where the work starts, not a finding.
 3. **Decide each flag:** delete, inline, merge, or keep. A whole module can
    go. A parameter every caller leaves alone becomes the behavior.

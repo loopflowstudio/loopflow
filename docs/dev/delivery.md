@@ -64,7 +64,7 @@ they do not edit product files in substitute worktrees.
 A dependent change that must begin before its parent merges uses another Task:
 
 ```bash
-lf checkout INF-124 --stack-on INF-123 --design scratch/child-design.md
+lf checkout INF-124 --stack-on INF-123 --design .lf/scratch/child-design.md
 lf task run INF-124
 ```
 
@@ -86,7 +86,7 @@ self-contained child-specific design and transfer it with
 `--design`; its receipt retains source Task, commit and content hash. Identical
 retries do not reset the child; changed content at an occupied destination is a
 handoff conflict, with both versions retained.
-Parent working notes stay untracked under `/scratch/`, so the child starts with only tracked files and any `--design` handoff; parent updates merge normally without scratch cleanup commits.
+A stacked checkout starts with the parent's tracked files and any `--design` handoff. The parent's scratch directory stays with its checkout.
 After the parent merges, `lf sync` merges current main using the recorded fork
 as the comparison base. Child edits and original commit identities survive squash
 landing without replay.
@@ -121,9 +121,7 @@ still cannot form a PR. Root Tasks save the resolved base; stacked Tasks retain
 their integration fork until explicit sync so squash-parent comparison preserves
 child edits.
 
-`submit`, `arm` and `land` merge current main when needed, untrack any committed
-`scratch/` additions on older branches (leaving them on disk), mark the PR
-ready, verify once, and push the exact head. Branch commits and merge
+`submit`, `arm` and `land` merge current main when needed, verify and push the integrated head, and mark the PR ready. Branch commits and merge
 resolutions retain their identities.
 GitHub applies the repository’s allowed merge method or merge queue policy. `arm` and `land` request
 GitHub auto-merge, record the landing, and return. Success means handoff;

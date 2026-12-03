@@ -1,10 +1,10 @@
 ---
 requires: none
-produces: scratch/polish-priorities.md and unstarted Tasks for the top priorities
+produces: <scratch>/polish-priorities.md and unstarted Tasks for the top priorities
 ---
 Survey the rough edges of the area you are given. What would make it feel more finished?
 
-Read `scratch/` first. Your area is whatever the request names: a
+Read the scratch directory first. Your area is whatever the request names: a
 subsystem, a surface, a directory, recent work. In a Wave with no request, it
 is what the Wave's goal says it owns. Otherwise it is the whole codebase.
 
@@ -21,7 +21,7 @@ area you took.
 3. Scan for inconsistencies in naming, patterns and structure.
 4. For each rough edge, write down where it happens, what someone using it
    sees, and what the fix involves.
-5. Write `scratch/polish-priorities.md`, most important first.
+5. Write `<scratch>/polish-priorities.md`, most important first.
 
 ## What to look for
 

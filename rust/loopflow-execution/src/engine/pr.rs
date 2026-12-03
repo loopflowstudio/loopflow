@@ -145,7 +145,7 @@ pub fn publish(
     })
 }
 
-/// `pr.submit`: sync, clear committed scratch additions and mark the PR
+/// `pr.submit`: integrate, push and mark the PR
 /// ready for a teammate's merge, as `lf pr submit` does.
 pub fn submit(directory: &Path, input: &LandInput, progress: &impl Progress) -> Result<Prepared> {
     let repo = repo_root(directory)?;

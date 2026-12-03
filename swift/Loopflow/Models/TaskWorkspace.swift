@@ -70,11 +70,13 @@ public struct TaskGrepResults: Decodable, Sendable {
 public struct TaskFileInventory: Decodable, Sendable {
     public let paths: [String]
     public let scratch: [String]
+    public let scratchDirectory: String
     public let latestScratchPage: String?
     public let truncated: Bool
 
     enum CodingKeys: String, CodingKey {
         case paths, scratch, truncated
+        case scratchDirectory = "scratch_directory"
         case latestScratchPage = "latest_scratch_page"
     }
 
@@ -82,6 +84,7 @@ public struct TaskFileInventory: Decodable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         paths = try values.decode([String].self, forKey: .paths)
         scratch = try values.decode([String].self, forKey: .scratch)
+        scratchDirectory = try values.decode(String.self, forKey: .scratchDirectory)
         latestScratchPage = try values.decode(String?.self, forKey: .latestScratchPage)
         truncated = try values.decode(Bool.self, forKey: .truncated)
     }
@@ -268,9 +271,9 @@ public struct TaskFileSnapshot: Decodable, Sendable, Hashable {
     }
 }
 
-/// One eligible Markdown or HTML page under `scratch/` with a metadata stamp
+/// A scratch page or the review tour with a metadata stamp
 /// derived from modification time and byte length.
-public struct TaskScratchPage: Decodable, Sendable, Equatable {
+public struct TaskScratchFile: Decodable, Sendable, Equatable {
     public let path: String
     public let stamp: String
 
@@ -282,7 +285,7 @@ public struct TaskScratchPage: Decodable, Sendable, Equatable {
 
 /// One `task.files.watch` reading: the Machine running the Task, its checkout
 /// there, an opaque revision for working-tree/Git changes, and stamped
-/// `scratch/` pages tracked independently so ignored scratch writes skip `git diff`.
+/// scratch files tracked independently of the diff.
 public struct TaskFilesRevision: Decodable, Sendable, Equatable {
     public let taskID: String
     public let machineID: String
@@ -290,14 +293,14 @@ public struct TaskFilesRevision: Decodable, Sendable, Equatable {
     public let machineLabel: String?
     public let checkout: String?
     public let revision: String?
-    public let scratchPages: [TaskScratchPage]
+    public let scratchFiles: [TaskScratchFile]
 
     public var notStarted: Bool { checkout == nil }
 
     enum CodingKeys: String, CodingKey {
         case checkout, revision
         case taskID = "task_id", machineID = "machine_id", machineLabel = "machine_label"
-        case scratchPages = "scratch_pages"
+        case scratchFiles = "scratch_files"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -307,6 +310,6 @@ public struct TaskFilesRevision: Decodable, Sendable, Equatable {
         machineLabel = try values.decode(String?.self, forKey: .machineLabel)
         checkout = try values.decode(String?.self, forKey: .checkout)
         revision = try values.decode(String?.self, forKey: .revision)
-        scratchPages = try values.decode([TaskScratchPage].self, forKey: .scratchPages)
+        scratchFiles = try values.decode([TaskScratchFile].self, forKey: .scratchFiles)
     }
 }

@@ -1536,11 +1536,6 @@ pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Git
         .collect())
 }
 
-/// Install the root scratch rule in the Git directory shared by linked worktrees.
-pub fn ensure_scratch_excluded(repo: &Path) -> std::io::Result<()> {
-    exclude(repo, "/scratch/")
-}
-
 /// Ignore untracked files through the repository's common `info/exclude`.
 ///
 /// # Errors
@@ -1580,7 +1575,7 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
-    fn linked_worktrees_share_scratch_exclusion_with_concurrent_writers() {
+    fn linked_worktrees_share_exclusions_with_concurrent_writers() {
         let repo = loopflow_test_support::TestRepo::new();
         let linked = repo.create_named_worktree("linked");
         let exclude_file = worktrees::git_common_dir(repo.path())
@@ -1590,8 +1585,8 @@ mod tests {
         let barrier = std::sync::Barrier::new(4);
         thread::scope(|scope| {
             for (checkout, entry) in [
-                (repo.path(), "/scratch/"),
-                (linked.as_path(), "/scratch/"),
+                (repo.path(), ".lf/journal/"),
+                (linked.as_path(), ".lf/journal/"),
                 (repo.path(), ".lf/tmp/"),
                 (linked.as_path(), ".lf/prompts/"),
             ] {
@@ -1604,7 +1599,7 @@ mod tests {
         });
         let contents = fs::read_to_string(exclude_file).unwrap();
         assert!(contents.starts_with("# local rules\n/local/\n"));
-        for entry in ["/scratch/", ".lf/tmp/", ".lf/prompts/"] {
+        for entry in [".lf/journal/", ".lf/tmp/", ".lf/prompts/"] {
             assert_eq!(contents.lines().filter(|line| *line == entry).count(), 1);
         }
     }

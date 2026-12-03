@@ -91,10 +91,7 @@ def test_unavailable_github_keeps_full_matrix(
     [
         ("", {}, 0),
         ("", {"PYTHON_TEST": "skipped"}, 1),
-        ("", {"SCRATCH_CLEAR": "failure"}, 1),
-        ("", {"SCRATCH_CLEAR": "cancelled"}, 1),
         ("https://github.com/owner/repo/actions/runs/42", {"PYTHON_TEST": "skipped"}, 0),
-        ("https://github.com/owner/repo/actions/runs/42", {"SCRATCH_CLEAR": "failure"}, 1),
         ("https://github.com/owner/repo/actions/runs/42", {"RUST_TEST": "failure"}, 1),
         ("https://github.com/owner/repo/actions/runs/42", {"MACOS": "cancelled"}, 1),
         ("", {"MACOS": "skipped", "MACOS_INPUTS": "false"}, 0),
@@ -117,72 +114,27 @@ def test_actual_workflow_gate_requires_proof_and_successful_warming(
     assert result.returncode == expected, result.stdout
 
 
-@pytest.mark.parametrize("event", ["pull_request", "merge_group", "push"])
-@pytest.mark.parametrize("scratch", ["clear", "notes", "nested", "missing"])
-@pytest.mark.parametrize("draft", ["true", "false"])
-def test_drafts_defer_proof_but_candidates_require_clear_scratch(
-    _ci_jobs: dict[str, dict], tmp_path: Path, event: str, scratch: str, draft: str
-) -> None:
-    if scratch != "missing":
-        (tmp_path / "scratch").mkdir()
-        (tmp_path / "scratch/.gitkeep").touch()
-    if scratch == "notes":
-        (tmp_path / "scratch/design.md").write_text("Work in progress")
-    if scratch == "nested":
-        (tmp_path / "scratch/proofs").mkdir()
-        (tmp_path / "scratch/proofs/.hidden").touch()
-    step = _ci_jobs["scratch-clear"]["steps"][1]
-    output = tmp_path / "output"
-    summary = tmp_path / "summary"
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
-        cwd=tmp_path,
-        env={
-            **os.environ,
-            "EVENT_NAME": event,
-            "DRAFT": draft,
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_STEP_SUMMARY": str(summary),
-        },
-        capture_output=True,
-        text=True,
-    )
-    if event == "pull_request" and draft == "true":
-        assert result.returncode == 0, result.stdout
-        assert output.read_text() == "candidate=false\n"
-        assert "hosted proof is deferred" in summary.read_text()
-    elif scratch == "clear":
-        assert result.returncode == 0, result.stdout
-        assert output.read_text() == "candidate=true\n"
-    else:
-        assert result.returncode == 1, result.stdout
-        assert not output.exists()
-
-
 def test_matrix_only_runs_for_candidates_and_queue_cannot_skip_aggregate(
     _ci_jobs: dict[str, dict],
 ) -> None:
     jobs = _ci_jobs
-    classifiers = {"merge-proof", "scratch-clear", "macos-inputs"}
+    classifiers = {"merge-proof", "macos-inputs"}
     matrix = set(jobs) - classifiers - {"tests-result", "cancel-superseded"}
     assert set(jobs["tests-result"]["needs"]) == matrix | classifiers
     for name in matrix - {"macos"}:
-        assert {"merge-proof", "scratch-clear"} <= set(jobs[name]["needs"])
-    for name in matrix:
-        assert "needs.scratch-clear.outputs.candidate == 'true'" in jobs[name]["if"]
+        assert "merge-proof" in jobs[name]["needs"]
+    candidate = "(github.event_name != 'pull_request' || github.event.pull_request.draft == false)"
+    for name in matrix - {"macos"}:
+        assert candidate in jobs[name]["if"]
     # macOS runs once, before the queue. Only an explicit "false" skips a macOS
     # job; a failed classifier still runs them.
     macos = jobs["macos"]
     assert macos["uses"] == "./.github/workflows/macos.yml"
-    assert "github.event_name == 'pull_request'" in macos["if"]
+    assert "github.event_name == 'pull_request' && github.event.pull_request.draft == false" in macos["if"]
     assert "needs.macos-inputs.outputs.any != 'false'" in macos["if"]
     for name, value in macos["with"].items():
         assert value == f"${{{{ needs.macos-inputs.outputs.{name} != 'false' }}}}"
-    assert jobs["tests-result"]["if"] == (
-        "${{ always() && (github.event_name != 'pull_request' || "
-        "needs.scratch-clear.result != 'success' || "
-        "needs.scratch-clear.outputs.candidate != 'false') }}"
-    )
+    assert jobs["tests-result"]["if"] == f"${{{{ always() && {candidate} }}}}"
 
 
 def test_ready_for_review_starts_ci_for_an_unchanged_head() -> None:

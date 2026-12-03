@@ -17,7 +17,7 @@ lf capture-tasks                             # talk through an idea; the agent f
 
 Each Task gets its own sibling worktree (`../<repo>.<task>`), its own branch,
 and at most one open pull request. Every agent working on a Task starts from
-the same shared context: the Task's title, notes, thread, checkout, `scratch/`,
+the same shared context: the Task's title, notes, thread, checkout, the scratch directory,
 [work memory](#memory), and (when in a Wave) the Wave's goal.
 
 A new Task branches from `origin/<default>` as of the

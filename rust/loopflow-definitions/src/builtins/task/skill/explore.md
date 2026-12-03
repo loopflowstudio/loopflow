@@ -5,7 +5,7 @@ action_style: exploratory
 ---
 Show several distinct visions of the outcome so the choice can be "this one, build it."
 
-Read the Task, `scratch/` and what people have already said. Read enough of
+Read the Task, the scratch directory and what people have already said. Read enough of
 the system to make each vision concrete and to know what it costs.
 
 ## Dream the visions
@@ -27,9 +27,9 @@ and spends the time on its open question.
 
 ## Make them tangible
 
-**Show the thing, not a description of it.** Write `scratch/explore.page.html`
-following `lf help page`, compile it with `lf page build scratch/explore.page.html`,
-and present it with `lf page open scratch/explore.html`. Lead with the decision
+**Show the thing, not a description of it.** Write `<scratch>/explore.page.html`
+following `lf help page`, compile it with `lf page build "<scratch>/explore.page.html"`,
+and present it with `lf page open "<scratch>/explore.html"`. Lead with the decision
 needed and include a panel per vision: for anything people see or touch,
 real-looking content and the key interaction; for other work, CLI transcripts,
 data-model sketches, a day in the life of the system, or the failure each
@@ -51,4 +51,4 @@ chosen direction there for planning and link the latest page.
 ## Headless
 
 Produce the visions and the page, recommend one, and leave the choice open in
-`scratch/questions.md`.
+`<scratch>/questions.md`.

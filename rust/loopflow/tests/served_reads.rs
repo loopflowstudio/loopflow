@@ -1156,6 +1156,7 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     };
     let inventory = cli(&[]);
     assert_eq!(inventory["truncated"], false);
+    assert_eq!(inventory["scratch_directory"], ".lf/scratch");
     assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
     assert_eq!(
         inventory["scratch"],

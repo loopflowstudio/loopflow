@@ -367,8 +367,8 @@ record, return.
 
 ```bash
 lf checkout INF-123
-lf --task INF-123 research "write scratch/runtime.md"
-lf --task INF-123 research "write scratch/prompts.md"
+lf --task INF-123 research "write .lf/scratch/runtime.md"
+lf --task INF-123 research "write .lf/scratch/prompts.md"
 lf commit -m "Reconcile Task research"
 lf pr publish
 lf pr submit

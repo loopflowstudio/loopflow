@@ -180,15 +180,8 @@ final class DiffReviewState {
         let generation = reviewGeneration
         let target = comparison
         guard changes != nil else { return }
-        let tour = await readTour()
-        let age = await readTourAge(tour)
+        await refreshTour(readNewlyShownFiles: false)
         guard !Task.isCancelled, generation == reviewGeneration, comparison == target, let changes else { return }
-        if tourWriting.isUnderway, tour != diffTour {
-            tourWriting = .idle
-            orderingChoice = .tour
-        }
-        diffTour = tour
-        tourAge = age
         let known = Dictionary((review?.files ?? []).map { ($0.path, $0) }) { first, _ in first }
         let paths = Set(reviewReading.filesByPath.keys)
         let commits = [changes.baseCommit, changes.headCommit]
@@ -333,10 +326,8 @@ final class DiffReviewState {
         let source: String?
     }
 
-    /// The `diff_hidden` setting as `lf` resolved it, every layer added. Until
-    /// the Diff has read it and when that read fails, this copy of its catalog
-    /// default (`diff_hidden` in `rust/loopflow-execution/src/config/catalog.rs`).
-    var hidden = [HiddenPattern(pattern: "scratch/", source: "Default")] { didSet { arrange(); readShown() } }
+    /// The hidden patterns resolved by the repository settings.
+    var hidden: [HiddenPattern] = [] { didSet { arrange(); readShown() } }
     /// The `diff_groups` setting as `lf` resolved it.
     var diffGroups = DiffGroupSetting.unread { didSet { arrange() } }
 
@@ -377,7 +368,7 @@ final class DiffReviewState {
     var showsHidden = false { didSet { arrange(); readShown() } }
     /// Narrows the stream to paths containing this text.
     var reviewFilter = "" { didSet { arrange(); readShown() } }
-    /// The checkout's `scratch/tour.yaml`, when it has one.
+    /// The checkout's `tour.yaml`, when it has one.
     private(set) var diffTour: DiffTour? { didSet { if diffTour != oldValue { arrange() } } }
     /// The order you chose; until then the tour when there is one.
     var orderingChoice: ReviewOrdering? { didSet { arrange() } }
@@ -424,10 +415,35 @@ final class DiffReviewState {
         refreshTopPath()
     }
 
-    private func readTour() async -> DiffTour? {
-        guard let file = try? await query.taskFile(issue: issue, path: DiffTour.path),
-              file.state == .text, let content = file.content else { return nil }
-        return DiffTour.parse(content)
+    var scratchDirectory: String?
+    var tourPath: String? { scratchDirectory.map { $0 + "/tour.yaml" } }
+    private var tourGeneration = 0
+
+    func refreshTour(readNewlyShownFiles: Bool = true) async {
+        tourGeneration += 1
+        let generation = tourGeneration
+        let target = comparison
+        let checkout = cwd
+        let owner = machine
+        let current = { !Task.isCancelled && generation == self.tourGeneration
+            && target == self.comparison && checkout == self.cwd && owner == self.machine }
+        if scratchDirectory == nil {
+            let inventory = try? await query.taskFind(issue: issue, limit: 1)
+            guard current() else { return }
+            if scratchDirectory == nil { scratchDirectory = inventory?.scratchDirectory }
+        }
+        let path = tourPath
+        let file: TaskFileSnapshot? = if let path { try? await query.taskFile(issue: issue, path: path) } else { nil }
+        let tour = file?.state == .text ? file?.content.map(DiffTour.parse) : nil
+        let age = await readTourAge(tour)
+        guard current(), path == tourPath else { return }
+        if tourWriting.isUnderway, tour != diffTour {
+            tourWriting = .idle
+            orderingChoice = .tour
+        }
+        diffTour = tour
+        tourAge = age
+        if readNewlyShownFiles { readShown() }
     }
 
     // MARK: Tour
@@ -436,7 +452,7 @@ final class DiffReviewState {
     struct TourAge: Equatable {
         /// The commit the tour names; nil when it names none.
         let at: String?
-        /// Files outside `scratch/` that commits since `at` changed; nil when
+        /// Files that commits since `at` changed; nil when
         /// that could not be read.
         let changedFiles: Int?
     }
@@ -463,9 +479,7 @@ final class DiffReviewState {
     }
     private(set) var tourWriting = TourWriting.idle
 
-    /// A tour is behind when it names no commit, or when a commit after the one
-    /// it names changed a file outside `scratch/`. Committing the tour itself
-    /// leaves it current.
+    /// A tour is behind when it names no commit or the committed tree changed.
     private func readTourAge(_ tour: DiffTour?) async -> TourAge? {
         guard let tour, let head = changes?.headCommit else { return nil }
         guard let at = tour.at else { return TourAge(at: nil, changedFiles: nil) }
@@ -473,7 +487,7 @@ final class DiffReviewState {
         guard let since = try? await query.taskChanges(issue: issue, base: at, head: head) else {
             return TourAge(at: at, changedFiles: nil)
         }
-        let changed = since.files.filter { !$0.path.hasPrefix("scratch/") }.count
+        let changed = since.files.count
         return changed == 0 ? nil : TourAge(at: at, changedFiles: changed)
     }
 

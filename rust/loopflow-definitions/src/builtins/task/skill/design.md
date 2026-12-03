@@ -1,6 +1,6 @@
 ---
 requires: none
-produces: scratch/plan.md
+produces: <scratch>/plan.md
 action_style: exploratory
 ---
 Dream big, detail the idea, then shape it into one exact design.
@@ -10,10 +10,10 @@ solutions before choosing one, and keep four things apart: what you observed,
 mechanisms you propose, real constraints, and what people said. Keep the
 original problem when the solution changes.
 
-Read `scratch/` and the agent guide, and continue an existing design rather
-than restarting. Write the design to `scratch/plan.md` as you go,
+Read the scratch directory and the agent guide, and continue an existing design rather
+than restarting. Write the design to `<scratch>/plan.md` as you go,
 so a crashed Session loses no decisions, and open questions to
-`scratch/questions.md`. Record the considered direction that anchors intent,
+`<scratch>/questions.md`. Record the considered direction that anchors intent,
 without inflating casual nods into decisions.
 
 With someone here, work in the conversation: find out what they want to build

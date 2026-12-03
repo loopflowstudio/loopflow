@@ -486,7 +486,7 @@ or behind-the-checkout reading stays readable but loses its colors, and merged
 never reads as a finished Task.
 
 The files read in the tour's order when the checkout has
-`scratch/tour.yaml`, which the `tour` skill writes (`lf help tour`):
+`tour.yaml` in its scratch directory (`.lf/scratch/` by default). The `tour` skill writes it:
 
 ```yaml
 at: 81d3fa5973e63a4394a25357502e635a3baf5d5b
@@ -528,8 +528,7 @@ A pattern matches `/` followed by the file's path, ignoring case: anywhere in
 it, or at its end when the pattern starts with `*`. That is the default, a
 little shortened; `lf config catalog` prints it whole.
 
-`at` is the commit the tour was written at. Once a later commit changes a file
-outside `scratch/`, the stream says so ("The tour was written at 81d3fa5 · 3
+`at` is the commit the tour was written at. When the committed tree changes, the stream says so ("The tour was written at 81d3fa5 · 3
 files changed since") and the toolbar offers **Update tour**; with no tour it
 offers **Write tour**. Either runs the `tour` skill headless in the Task's
 checkout and reads in Tour when the new file lands. Until then the stream
@@ -543,8 +542,7 @@ file to bring it to the top. The stream draws about 1,500 rows from where it
 starts, more as you scroll down, so a jump lands at once however far it goes:
 a jump past that starts the stream at its file, with **N files above · Show**
 over it. Under them, **Always hidden** is the `diff_hidden`
-setting, patterns matched the same way. Every layer adds to it (`scratch/` by
-default; `[]` clears the layers below), and each pattern is named by the layer
+setting, patterns matched the same way. Every layer adds to it (`[]` clears the layers below), and each pattern is named by the layer
 that added it. Only yours can be removed or added there; they are saved in the
 repository's `.lf/config.local.yaml`. Hidden files stay in the count: "4 of
 9 changed files". Below 620 pt the sidebar opens over the stream from

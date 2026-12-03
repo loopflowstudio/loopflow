@@ -3426,13 +3426,6 @@ fn execute_command(
             loopflow::lf::commands::waves::show(wave.as_deref(), task.as_deref(), *json, *all, true)
         }
         Some(Commands::Wave { cmd }) => in_repo_runtime(args, |repo| run_wave_command(repo, cmd)),
-        Some(Commands::Scratch {
-            cmd: loopflow::lf::ScratchCommand::Clear,
-        }) => in_repo_runtime(args, |repo| {
-            let count = loopflow_execution::ops::scratch::clear(repo)?;
-            println!("Cleared {count} added scratch files.");
-            Ok(())
-        }),
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {

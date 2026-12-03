@@ -1,6 +1,6 @@
 ---
 requires: a reported failure or unexpected behavior that needs restoring and fixing
-produces: working behavior, the underlying cause fixed, and an incident note in scratch/
+produces: working behavior, the underlying cause fixed, and an incident note in the scratch directory
 action_style: procedural
 ---
 Get the broken thing working again, then find and fix the underlying cause.
@@ -25,7 +25,7 @@ straight to reproducing and fixing the cause.
    failing check and the real workflow to confirm it works end to end. A green
    unit test alone doesn't prove the workflow recovered.
 
-Write or update an incident note under `scratch/` (e.g. `scratch/incident.md`)
+Write or update an incident note in the scratch directory (e.g. `<scratch>/incident.md`)
 so later steps (`5whys`, `launch-plan`) can continue without rediscovering what
 happened:
 

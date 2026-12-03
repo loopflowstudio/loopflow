@@ -27,7 +27,6 @@ mod release;
 mod release_lock;
 mod run;
 pub use run::WORK_DECLARATION_ENV;
-pub mod scratch;
 mod sync;
 pub(crate) mod sync_execution;
 pub use sync::landed_at;

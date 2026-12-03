@@ -106,6 +106,12 @@ Earlier question (2026-11-26):
 > yes
 > lets do all of that here actually
 
+> i would think either we use a different word in yaml or we rename lf task wait
+
+> i think maybe wait in the yaml should change. breakpoint is the best option?
+
+> breakpoint it is
+
 ## Reference history
 
 - Previous `interactive:`-handoff branch commits (Passes 1–5) are preserved at commit `13c443c955` (`origin/jack-heart/ba45eb-interactive-step-should`), including:

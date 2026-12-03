@@ -58,9 +58,14 @@ Whether `publish` is one job holding both R2 secrets and `contents: write`, or s
 ## Passes
 
 ### Pass 1 — The tag is the version
-Stamp `LOOPFLOW_RELEASE_TAG` (`vX.Y.Z` or `vX.Y.Z-rc.N`) independent of Cargo; untagged builds take `git describe`'s tag; every product read goes through build identity (target 1); workspace and `pyproject.toml` to `0.0.0` (and `bundle_version.py`'s Cargo fallback goes); numeric `CFBundleVersion` in `scripts/bundle_version.py` only, `has_release_app` compares the short version (target 6); `preview` includes prereleases in `published.rs` and `install.sh`; `rental_cli` uses the build version; `package-build.yml` guard; `release_install_smoke.py` handles x86_64 and aarch64.
-- **Shows**: `LOOPFLOW_BUILD_PROVENANCE=release LOOPFLOW_RELEASE_TAG=v0.17.0-rc.1` builds `lf 0.17.0-rc.1` whose `rental_cli` targets that tag; Codex sees the same version; `bundle_version` orders `0.16.0`'s installed value < `17000001` < `17000002` < `17000999`; `install.sh --channel preview` picks the rc.
-- **Teaches**: whether anything else (Swift, scripts, tests) silently depended on Cargo's version.
+
+Built in `67cd70fdce`. Both preview installers choose by GitHub's `published_at`. The pinned Sparkle 2.10.1 comparator ordered `0.15.1 < 0.16.0 < 17000001 < 17000002 < 17000999`.
+
+### Review before Pass 2
+
+Target 7 and the failure promise in `release/README.md` conflict with the planned publication order. The CLI and shell preview checks install a candidate as soon as its GitHub Release is public. If the next R2 appcast write fails, the CLI can already have installed the candidate while Sparkle still offers the previous release. On promotion the same window exists for stable, and a failed write can split the R2 pointers too. Resolve the promised behavior before building the publisher. The existing order can keep every pointer on a complete, verified release and resume at the failed write. Across GitHub and R2, pointer movement is observable between writes.
+
+Hosted signing still needs to exercise the candidate plist. The pinned Sparkle comparison passed locally. Apple's bundle reference specifies three integer components for the short version and digit limits for the build version. The planned candidate short version and single numeric build value differ from those formats. The effect on Developer ID notarization remains unverified. [Apple bundle version keys](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html#//apple_ref/doc/uid/TP40009251-SW6)
 
 ### Pass 2 — `scripts/ci_release.py` from the moved publisher
 Move `publish_release.py`'s R2/appcast/checksum/verify functions into `ci_release.py` (`plan`, `stage`, `publish`, `verify`); delete `publish_release.py`, its host-only stages and tests; `plan` implements the `candidate`/`promote` inputs (targets 2, 3); notes are one `generate-notes` call (target 5); ordering per target 7. Tests mock only `gh`, R2 and Docker.

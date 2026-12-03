@@ -1,0 +1,23 @@
+at: 67cd70fdcec18cb90a795d269aa10731c2b7b735
+first:
+  - path: release/README.md
+    why: Candidate and promotion commands, update streams, and retry contract.
+  - path: scratch/plan.md
+    why: Publication failure found while implementing preview selection.
+  - path: rust/loopflow/build.rs
+    why: Stamps builds from release tags and Git history.
+  - path: scripts/bundle_version.py
+    why: Stamps Desktop's display version and Sparkle build number.
+  - path: rust/loopflow/src/lf/commands/install/published.rs
+    why: Selects preview candidates and downloads matching rental CLIs.
+  - path: release/install.sh
+    why: Selects preview candidates during a fresh install.
+  - path: python/tests/test_build_provenance.py
+    why: Builds a candidate and promotion from one checkout.
+hide:
+  - path: Cargo.lock
+    why: Workspace package versions follow Cargo.toml.
+  - path: uv.lock
+    why: The local package version follows pyproject.toml.
+  - path: swift/LoopflowMac/ThirdPartyNotices/inventory.json
+    why: Generated fingerprint follows the Cargo.lock edit.

@@ -51,3 +51,20 @@ conversation has no saved claude transcript…"). The provider thread is `agent_
 `loopflow.db` (Python `sqlite3` with `?mode=ro`; the sqlite3 CLI couldn't
 open it here). `ps eww -o command= -p <claude pid>` shows the environment lf
 handed the provider; walk the PTY child's descendants to find it.
+
+# Structured-output steps on real Claude
+
+A real `--json-schema` step needs no Task: in a fresh repository with
+`default_agent: claude:haiku`, a private `LF_HOME` with its own
+`lf server run`, the real `HOME` and `LF_*`/`REX_*`/`CLAUDE_CODE*` stripped,
+`lf -b graph <name>` runs an `xor:` Graph whose router is a skill in
+`.lf/skills/`. A router told to start `sleep 15; echo ALPHA` with Bash
+`run_in_background` and end its turn waiting produces, in about 25 s, the
+whole hard case: `end_turn`, a `[structured-output-enforce]` meta row, a
+`task_notification` wake, then `StructuredOutput` with `toolEndsTurn`. The
+released `lf` fails that step with `it has no turn <uuid>`, so the same repo
+copied beside a release-built home is the before/after. Read the result with
+`lf session history <session>` (turn rows), `lf session history show
+<session> --final` and `--transcript`; the Session ID is
+`agent_sessions.id` in the private `loopflow.db`. `lf session history` with
+no ID lists nothing for Taskless batches, on the release too.

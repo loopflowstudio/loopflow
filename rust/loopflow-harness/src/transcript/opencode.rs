@@ -125,7 +125,7 @@ pub fn read(messages: &[Value]) -> Vec<Turn> {
                     }
                 }
             }
-            Some("synthetic") => turns.wake(Some(id.to_owned()), time("created")),
+            Some("synthetic") => turns.wake(Some(id.to_owned()), time("created"), false),
             Some("assistant") => {
                 turns.current();
                 parts(&mut turns, id, &message["content"]);

@@ -24,7 +24,7 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
         match (entry["type"].as_str(), message["role"].as_str()) {
             (Some("custom_message"), _) => {
                 turns.request(stamp(), text_of(&entry["content"]), RequestSource::Injected);
-                turns.wake(Some(id.to_owned()), stamp());
+                turns.wake(Some(id.to_owned()), stamp(), false);
             }
             (Some("message"), Some("user")) => {
                 let text = text_of(&message["content"]);

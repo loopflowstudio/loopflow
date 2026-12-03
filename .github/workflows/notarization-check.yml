@@ -33,9 +33,12 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -u
+          umask 077
           title="Notarization is failing"
           key="$RUNNER_TEMP/notary.p8"
+          trap 'rm -f "$key"' EXIT
           printf '%s' "$NOTARY_KEY" > "$key"
+          chmod 600 "$key"
           status=0
           xcrun notarytool history --key "$key" --key-id "$NOTARY_KEY_ID" \
             --issuer "$NOTARY_ISSUER" --output-format json \

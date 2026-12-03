@@ -474,7 +474,7 @@ impl Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum ScratchCommand {
-    /// Remove scratch files added in this branch's diff, keeping existing files and edits
+    /// Untrack scratch files added in this branch's diff, keeping them on disk.
     Clear,
 }
 
@@ -2782,8 +2782,8 @@ pub enum PrCommand {
         json: bool,
     },
 
-    /// Publish a ready PR headlessly: push, create or refresh, print state + URL.
-    /// Opens no review surface.
+    /// Push the branch and publish a draft PR, or refresh an existing PR at its current readiness.
+    /// Print the state and URL without opening a review surface.
     Publish {
         #[arg(long = "title")]
         title: Option<String>,

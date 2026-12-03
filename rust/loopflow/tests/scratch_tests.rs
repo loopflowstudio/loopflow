@@ -49,7 +49,18 @@ fn clear_uses_the_diff_and_preserves_unrelated_index_and_working_edits() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("Cleared 1 added scratch files."));
-    assert!(!repo.path().join("scratch/new [notes].md").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("scratch/new [notes].md")).unwrap(),
+        "temporary\n"
+    );
+    assert_eq!(
+        git(&repo, &["ls-files", "--", "scratch/new [notes].md"]),
+        ""
+    );
+    assert_eq!(
+        git(&repo, &["check-ignore", "--", "scratch/new [notes].md"]),
+        "scratch/new [notes].md\n"
+    );
     assert_eq!(
         git(&repo, &["show", "HEAD:scratch/research.md"]),
         "existing\n"
@@ -100,5 +111,6 @@ fn clear_preserves_existing_files_moved_into_scratch() {
         git(&repo, &["show", "HEAD:scratch/renamed.md"]),
         "existing plan\n"
     );
-    assert!(!repo.path().join("scratch/new.md").exists());
+    assert!(repo.path().join("scratch/new.md").exists());
+    assert_eq!(git(&repo, &["ls-files", "--", "scratch/new.md"]), "");
 }

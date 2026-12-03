@@ -50,7 +50,6 @@ fn remove_and_commit(repo: &Path, paths: &[String]) -> OpsResult<usize> {
     if paths.is_empty() {
         return Ok(0);
     }
-    crate::git::scratch::remove(repo, paths)?;
-    crate::ops::commit_selected(repo, paths, Some("Clear added scratch files"))?;
+    super::commit::untrack_scratch(repo, paths)?;
     Ok(paths.len())
 }

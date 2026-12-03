@@ -131,7 +131,7 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
     let worktrees: serde_json::Value =
         serde_json::from_slice(&run(&["wt", "list", "--json"])).unwrap();
     assert_eq!(worktrees.as_array().unwrap().len(), 1);
-    for (verb, expected) in [("open", "draft"), ("publish", "open")] {
+    for verb in ["publish", "open"] {
         run(&[
             "pr",
             verb,
@@ -140,7 +140,7 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
             "--body",
             "No Task required.",
         ]);
-        assert_eq!(fs::read_to_string(&state).unwrap(), expected);
+        assert_eq!(fs::read_to_string(&state).unwrap(), "draft");
         let status = String::from_utf8(run(&["pr"])).unwrap();
         assert!(status.contains("#1") && status.contains("https://example.com/pr/1"));
     }
@@ -163,7 +163,7 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
 }
 
 #[test]
-fn draft_open_stays_draft_until_publish() {
+fn publish_and_open_keep_existing_pr_readiness() {
     {
         let home = tempfile::TempDir::new().unwrap();
         let state = home.path().join("pr-state");
@@ -183,9 +183,13 @@ fn draft_open_stays_draft_until_publish() {
         for (command, expected) in [
             ("open", "draft"),
             ("open", "draft"),
+            ("publish", "draft"),
             ("publish", "open"),
             ("open", "open"),
         ] {
+            if command == "publish" && expected == "open" {
+                fs::write(&state, "open").unwrap();
+            }
             let args = [
                 command,
                 "--title",

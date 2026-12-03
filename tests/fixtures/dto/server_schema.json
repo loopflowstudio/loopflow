@@ -19447,7 +19447,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr publish [--title] [--body] --json`: push and\ncreate or refresh the checkout's ready PR.",
+          "description": "`lf [--agent <agent>] pr publish [--title] [--body] --json`: push and\ncreate a draft PR or refresh an existing PR at its current readiness.",
           "examples": [
             {
               "agent": null,

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
 
 # A new PR head supersedes its old proof. Main and merge-group runs each keep
@@ -83,8 +84,7 @@ jobs:
       - name: Verify the architecture map
         run: uv run --managed-python python scripts/check_architecture.py
 
-  # Scratch belongs to work in progress. Delivery clears it before publishing
-  # a landing candidate; queue/main runs must never accept that exemption.
+  # Draft PRs are checkpoints. Queue and main still enforce cleanup for older branches.
   scratch-clear:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -92,11 +92,18 @@ jobs:
       candidate: ${{ steps.scratch.outputs.candidate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Select landing candidates and enforce queue scratch cleanup
+      - name: Select ready PRs and check for committed scratch notes
         id: scratch
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$DRAFT" = "true" ]; then
+            echo "Draft PR: hosted proof is deferred until ready for review." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "candidate=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [ ! -d scratch ]; then
             echo "scratch/ is missing"
             exit 1
@@ -104,11 +111,6 @@ jobs:
 
           EXTRA=$(find scratch -mindepth 1 ! -path 'scratch/.gitkeep' -print)
           if [ -n "$EXTRA" ]; then
-            if [ "$EVENT_NAME" = "pull_request" ]; then
-              echo "Checkpoint: hosted proof is deferred until scratch/ is clear." | tee -a "$GITHUB_STEP_SUMMARY"
-              echo "candidate=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
             echo "scratch/ must be clear before landing"
             echo "$EXTRA"
             exit 1

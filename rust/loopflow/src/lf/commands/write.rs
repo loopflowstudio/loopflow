@@ -752,7 +752,7 @@ writes! {
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
     /// `lf [--agent <agent>] pr publish [--title] [--body] --json`: push and
-    /// create or refresh the checkout's ready PR.
+    /// create a draft PR or refresh an existing PR at its current readiness.
     #[serde(rename = "pr.publish")]
     PrPublish {
         directory: PathBuf,

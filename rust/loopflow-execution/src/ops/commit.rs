@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -48,7 +49,22 @@ impl<'a> CommitOptions<'a> {
 /// Commit an explicit document selection using an independent index. The real
 /// index retains unrelated staged work, and scratch remains on disk.
 pub fn commit_selected(repo: &Path, paths: &[String], message: Option<&str>) -> OpsResult<()> {
-    commit_selected_with(repo, paths, message, &|_| {})
+    commit_selected_with(repo, paths, message, &|_| {}, Selection::Stage)
+}
+
+enum Selection {
+    Stage,
+    UntrackScratch,
+}
+
+pub(super) fn untrack_scratch(repo: &Path, paths: &[String]) -> OpsResult<()> {
+    commit_selected_with(
+        repo,
+        paths,
+        Some("Untrack added scratch files"),
+        &|_| {},
+        Selection::UntrackScratch,
+    )
 }
 
 fn commit_selected_with(
@@ -56,6 +72,7 @@ fn commit_selected_with(
     paths: &[String],
     message: Option<&str>,
     inherit_git: &impl Fn(&mut Command),
+    selection: Selection,
 ) -> OpsResult<()> {
     let message =
         message.ok_or_else(|| OpsError::Message("selected-path commits require -m".into()))?;
@@ -69,14 +86,32 @@ fn commit_selected_with(
     };
     let run = |args: &[&str]| git_stdout_inheriting(repo, args, &inherit_index);
     run(&["read-tree", "HEAD"])?;
-    let selected = paths
-        .iter()
-        .map(|path| format!(":(literal){path}"))
-        .collect::<Vec<_>>();
+    let paths: Vec<_> = paths.iter().map(String::as_str).collect();
     if !paths.is_empty() {
-        let mut args = vec!["add", "-A", "--"];
-        args.extend(selected.iter().map(String::as_str));
-        run(&args)?;
+        match selection {
+            Selection::UntrackScratch => {
+                crate::git::scratch::untrack(repo, &paths, &inherit_index)?;
+            }
+            Selection::Stage => {
+                crate::git::ensure_scratch_excluded(repo)?;
+                let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+                args.extend_from_slice(&paths);
+                let tracked = run(&args)?;
+                let tracked: HashSet<_> = tracked.split_terminator('\0').collect();
+                let (tracked, untracked): (Vec<_>, Vec<_>) = paths
+                    .iter()
+                    .copied()
+                    .partition(|path| tracked.contains(path));
+                // Git's add -A refuses even tracked selections inside an ignored directory.
+                for (flag, paths) in [("-u", tracked), ("-A", untracked)] {
+                    if !paths.is_empty() {
+                        let mut args = vec!["--literal-pathspecs", "add", flag, "--"];
+                        args.extend(paths);
+                        run(&args)?;
+                    }
+                }
+            }
+        }
     }
     if !has_staged_changes(repo, &inherit_index)? {
         return Err(OpsError::Message(
@@ -84,8 +119,8 @@ fn commit_selected_with(
         ));
     }
     commit(repo, message, &inherit_index)?;
-    let mut reset = vec!["reset", "-q", "HEAD", "--"];
-    reset.extend(selected.iter().map(String::as_str));
+    let mut reset = vec!["--literal-pathspecs", "reset", "-q", "HEAD", "--"];
+    reset.extend(paths);
     git_stdout_inheriting(repo, &reset, inherit_git).map_err(|error| {
         OpsError::Message(format!("commit saved; index refresh failed: {error}"))
     })?;
@@ -130,18 +165,22 @@ pub fn commit_workflow(
         Ok(CommitResult { committed, pushed })
     };
     if !options.paths.is_empty() {
-        commit_selected_with(repo, options.paths, options.message, inherit_git)?;
+        commit_selected_with(
+            repo,
+            options.paths,
+            options.message,
+            inherit_git,
+            Selection::Stage,
+        )?;
         return finish(true);
     }
 
     restart_landed_persistent(repo)?;
     if options.add {
-        if is_clean(repo)? {
-            progress.status("Nothing to commit");
-            return finish(false);
-        }
         progress.status("Staging changes...");
         stage_all(repo, inherit_git)?;
+    } else {
+        crate::git::ensure_scratch_excluded(repo)?;
     }
 
     if !has_staged_changes(repo, inherit_git)? {

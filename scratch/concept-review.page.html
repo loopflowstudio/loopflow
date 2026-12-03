@@ -1,29 +1,41 @@
-<h1>LOO-1187 concept review: the hub after it took on rentals and trackers</h1>
+<h1>LOO-1187 concept review: the hub before it takes the tracker</h1>
 
-<p><strong>Area taken:</strong> how one person's plan and rented Machines hang together across a
-laptop, an always-on hub and rentals: naming the hub, renting, what an agent on a rental can file,
-what the laptop sees, and where Linear or Asana sits. <strong>Use served:</strong> one person, a
-laptop, mini as hub, occasional rentals, some repositories in Linear. No teammates on the hub, no
-hosted service. The Task grew at ship review (rentals, held connections, tracker), so this page
-reviews the whole branch against that wider direction, and the three passes still to build.</p>
+<p><strong>Area taken:</strong> everything one person's hub does for them: carrying the plan between
+a laptop, mini and rentals, owning rentals, and (still to build) being the only Machine that talks to
+Linear or Asana. <strong>Use served:</strong> one person, a laptop, mini as always-on hub, occasional
+rentals, some repositories in Linear. No teammates, nothing hosted. The branch is reviewed whole
+against its base, with the open Pass 10 design in it, because Pass 10 stopped to re-plan and its
+answer shapes protocol version 1.</p>
 
-<p><strong>Built and committed</strong> (through <code>5b200afc35</code>): Passes 1 to 7 (one Work
-identity, hub-ordered exchange owned by the Machine server, automatic repository pairing, every
-Machine resolving a hub) and Pass 8a (<code>lf ondemand rent</code> on the laptop creates the rental
-on mini). <strong>Planned, not built:</strong> Pass 8b (Task placement through the hub, the rental's
-plan exchange and scope, resume by ProxyJump), Pass 9 (held connections), Pass 10 (hub-owned tracker
-exchange). The last page reviewed <code>852dde5ad3</code>; this one replaces it. It read code, tests,
-docs and the plan; it ran nothing.</p>
+<p><strong>Built and committed</strong> (through <code>fa4351a9ab</code>): Passes 1 to 7 (Work
+identity, hub-ordered exchange owned by the Machine server, automatic pairing, every Machine resolves
+a hub), 8a to 8d (rentals created, placed, resumed and given back through the hub), 9 (held
+connections and nudges). <strong>Not built:</strong> Pass 10, hub-owned tracker exchange. The last
+page reviewed <code>5b200afc35</code>; this one replaces it. It read code, docs and the plan; it ran
+nothing.</p>
 
-<h2>Review target</h2>
+<h2>Review targets</h2>
 
 <table>
 <thead><tr><th>Target</th><th>At HEAD</th></tr></thead>
 <tbody>
-<tr><td>1. <code>lf repo tracker --json</code> and the memory reading carry <code>hub</code> directly</td>
-<td>Met. <code>PlanCarriers</code> has no match left in Rust, Swift, fixtures or docs.
-<code>TrackerStatus.hub</code> carries <code>machine</code>, <code>machine_id</code> and the one
-formatted <code>line</code> both surfaces print.</td></tr>
+<tr><td>1. Every rental verb goes to the hub</td>
+<td>Met, with one leftover. <code>lf ondemand add|list|max|remove</code> and <code>lf machine login
+&lt;provider&gt; &lt;rental&gt;</code> run on the hub over SSH; <code>rent</code>, <code>--rent</code>
+placement, <code>lf machine end</code> and the resume route are hub server operations. The laptop
+keeps no rental row. Leftover: the line printed after renting still teaches <code>lf --machine
+mini</code> (finding 3).</td></tr>
+<tr><td>2. Placement, exchange, resume and give-back through the hub</td>
+<td>Met. <code>rental.place</code>, <code>rental.route</code>, <code>rental.end</code>; give-back
+drains the plan and the history copy under one per-rental lock.</td></tr>
+<tr><td>3. Rental exchange uses the spoke's page, sequence and receipt</td>
+<td>Met. <code>plan.replica</code> carries the same <code>PlanChangesResponse</code>,
+<code>PlanApplyRequest</code> and <code>PlanApplyResponse</code>, and the hub applies a rental's page
+with the function it uses for a spoke's (<code>apply_here</code>).</td></tr>
+<tr><td>Pass 10: the hub carries the whole plan for every repository</td>
+<td>Not built. <code>CarrierScope</code>, the "tracker owns that record" refusal and the rental's
+Linear connect step are all still there. The re-plan it is waiting on is the biggest mismatch
+below.</td></tr>
 </tbody>
 </table>
 
@@ -36,250 +48,262 @@ formatted <code>line</code> both surfaces print.</td></tr>
 <td><code>WorkRef</code>, one walker <code>WorkAncestry</code></td>
 <td>yes</td><td></td></tr>
 <tr><td>"My hub"</td>
-<td><code>plan_hub::hub</code> always answers a <code>Machine</code>; this Machine by default</td>
+<td><code>plan_hub::hub</code> always answers a Machine</td>
 <td>yes, with a note</td>
-<td>About a dozen call sites still ask <code>hub.is_local()</code> and branch. The idea becomes one rule only
-when the local hub does hub work (rentals, tracker). Note A.</td></tr>
+<td>Fourteen sites branch on <code>hub.is_local()</code>, six of them in rental commands. Note D.</td></tr>
 <tr><td>"These two clones are the same repository"</td>
-<td>The spoke's server asks the hub to clone and bind (<code>repo.checkout</code>) on the first
-refused exchange</td>
-<td>yes</td><td>Last page's biggest mismatch; built in Pass 6.</td></tr>
-<tr><td>"I rented a Machine"</td>
-<td>By hand: created on the hub, which keeps the record, route and credentials. For a Task
-(<code>lf task run --rent</code>): still created on the laptop with the laptop's credentials</td>
-<td>no</td>
-<td>One action, two owners, until Pass 8b. And after renting, only <code>rent</code> goes to the hub:
-listing, signing in and giving back need <code>lf --machine mini</code>. Finding 2.</td></tr>
-<tr><td>"What the agent on my rental may change"</td>
-<td>Planned: a write scope named "the Wave the rental was placed for", recorded on the hub</td>
-<td>no</td>
-<td>A rental is placed for a Task, or for nothing. Tasks exist without a Wave. A follow-up can sit
-under a parent in another Wave. And the refusal arrives after the agent was told yes. Biggest
-mismatch, finding 1.</td></tr>
-<tr><td>"What my rental knows about the plan"</td>
-<td>Planned: a read scope, undecided</td>
-<td>no</td>
-<td>The importer needs parents; the page builder pulls them in whole. The rental already holds the
-clone. Finding 1.</td></tr>
+<td><code>repo.checkout</code> on the first refused exchange</td>
+<td>yes</td><td></td></tr>
+<tr><td>"Rentals live with my hub"</td>
+<td>Rental rows, templates, credentials, deadline and route on the hub; four <code>rental.*</code>
+operations</td>
+<td>yes</td>
+<td>Was no on the last page. One stale hint (finding 3) and a first-contact gap on the hub's
+provider keys (finding 4).</td></tr>
 <tr><td>"My rental's edits get home"</td>
-<td>Planned: the hub dials the rental and drives both directions</td>
+<td>The hub dials; <code>plan.replica</code> mirrors the spoke exchange</td>
 <td>yes, with a note</td>
-<td>A second shape of the exchange beside the spoke's. Note B.</td></tr>
-<tr><td>"This repository's Tasks live in Linear"</td>
-<td><code>CarrierScope</code>: the hub carries everything, or only Waves and memory. Planned: the hub
-alone talks to Linear and Asana</td>
+<td>Four mirrored actions exist because the dialed side cannot ask. Note C.</td></tr>
+<tr><td>"A Task ends in a pull request"</td>
+<td><code>task_prs</code>, local to the Machine that ran the Task. No plan field. The tracker learns
+of it through a queued <code>link</code> action</td>
+<td>no</td>
+<td>The one fact about a Task every surface wants is the one fact the plan does not carry. Your
+laptop learns a rental-run Task's PR from Linear, or not at all. Biggest mismatch.</td></tr>
+<tr><td>"This repository's Tasks are in Linear"</td>
+<td>Today each Machine queues and sends its own <code>tracker_actions</code>. Planned: the hub
+alone sends; open: how a spoke's "tracker intent" reaches it</td>
+<td>no</td>
+<td>A spoke would still think in tracker actions for a tracker it no longer talks to. Finding 1.</td></tr>
+<tr><td>"Did my edit reach Linear?" / "answer a lost line"</td>
+<td><code>lf repo tracker</code>, <code>lf repo tracker answer</code>, <code>lf task sync
+&lt;id&gt;</code> read the local queue</td>
 <td>no, after Pass 10</td>
-<td>Once tracker edits and events travel as plan records, the hub carries the whole plan either way.
-The split, its stored copy and the rental's Linear token have nothing left to do, and the plan does
-not list them under what goes. Finding 3.</td></tr>
-<tr><td>"Is my plan getting through?"</td>
-<td>The hub line in <code>lf repo tracker</code>; <code>Hub this Machine.</code> by default</td>
-<td>yes, with a note</td>
-<td>A person with one Machine now reads "hub". Note A.</td></tr>
+<td>The queue will be on mini. The plan says where errors show, not where a person answers them or
+signs mini in. Finding 2.</td></tr>
 <tr><td>"Two edits end in the hub's order"; "nothing I run waits on the hub"</td>
 <td><code>plan_changes.seq</code>, <code>plan_received</code>, one server worker</td>
-<td>yes</td><td>Unchanged since the last page.</td></tr>
+<td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the rental's scope is named for something a rental does not have</h2>
+<h2>Biggest mismatch: the plan has no pull request, so Pass 10 is about to ship "tracker intents"</h2>
 
-<p>The brief says the hub "takes only writes inside the rental's placed Wave and returns other writes
-as not taken". The Pass 8b probe already found two cases that do not fit, and the plan stopped to
-re-plan:</p>
+<p>Pass 10 stopped here:</p>
 
-<lf-file path="scratch/plan.md" lines="197-219"></lf-file>
+<lf-file path="scratch/plan.md" lines="213-236"></lf-file>
 
-<p>Walk it from the front door. A person rents in one of two ways: <code>lf task run LOO-12 --rent
-gpu</code>, or <code>lf ondemand rent gpu</code> by hand. Neither names a Wave. The first names a
-Task, which may be in no Wave. The second names nothing. So "placed Wave" has to be worked out from
-something else, stored on the hub, and kept right as Tasks move on and off the rental.</p>
+<p>The question as the plan frames it is how to carry a tracker operation inside the plan upload.
+Step back from it. Every other thing a tracker is told already comes from a field of the Work:</p>
 
-<p>Then walk the failure the fence produces. An agent on the rental finishes its Task and files a
-follow-up, the most common plan write an agent makes:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="66-85"></lf-file>
 
-<pre>rental$ lf task create "Round tax lines before summing"      # no --wave, or another Wave
-Created a81c3e                                                 # local save, answered at once
-…seconds later, on a hub line nobody is reading on the rental…
-Hub mini, 1 not taken.</pre>
+<p>Title, description, assignee, Project, parent, state, comment, delete: each is a
+<code>WorkValue</code>, each travels in a plan record, and a tracker action is worked out from the
+change. The PR link is the exception only because the PR is not a field. It is written straight
+into the tracker queue:</p>
 
-<p>Local saves never wait on the hub; that is this Task's own rule. So a fence at the hub can only
-refuse after the command returned. The agent has reported the Task as filed. The record lives on a
-Machine that is deleted 15 minutes after its last Task finishes. A person meets this as a Task that
-was promised and is not there.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/tracker_actions.rs" lines="1090-1102"></lf-file>
 
-<p>What the fence protects, in the use served: an agent on a rental changing Work outside its Wave.
-The same agent on the laptop or on mini can do that today. On a Linear repository the rental can do
-it today with a workspace token:</p>
-
-<lf-file path="rust/loopflow/src/lf/commands/rental.rs" lines="933-952"></lf-file>
-
-<p>The brief's own exclusions list "per-Work access". A per-Wave write fence for one kind of Machine
-is per-Work access, built once for rentals ahead of the general answer.</p>
+<p>From the front door, a person does not think "tell Linear about the PR". They think "LOO-12 has a
+PR, and it merged". With mini as hub and a Task run on a rental, that fact is on the rental, then in
+mini's copied history, and reaches the laptop's Task list only if the repository happens to use
+Linear and the laptop reads the attachment back. On a repository with no tracker, nothing carries
+it.</p>
 
 <lf-component name="before-after">
 <slot name="before">
-<p><strong>As planned (not built)</strong></p>
+<p><strong>As the re-plan frames it (not built)</strong></p>
 <ul>
-<li>The hub records a placement scope per rental.</li>
-<li>Reads are filtered to it, plus whichever parents the importer needs.</li>
-<li>Writes outside it come back not taken, after the agent's command succeeded.</li>
-<li>Open: standalone Tasks, by-hand rentals, cross-Wave parents, several Tasks on one rental.</li>
+<li>A spoke keeps <code>tracker_actions</code> for a tracker it never calls.</li>
+<li>The plan upload gains a second cargo beside records: tracker intents, with their own replay and
+cutover rules.</li>
+<li>Protocol version 1 then describes a tracker queue, and a hosted hub must speak it.</li>
+<li>The laptop still cannot show the PR of a Task that ran elsewhere.</li>
 </ul>
 </slot>
 <slot name="after">
-<p><strong>Recommended</strong></p>
+<p><strong>Recommended (proposed, not built)</strong></p>
 <ul>
-<li>In the plan, a rental is a spoke whose hub dials it. It reads the repository's plan and its
-writes are ordered like anyone's.</li>
-<li>Nothing is recorded at placement. No refusal path, no filtered pages.</li>
-<li>What makes a rental different stays: it holds no provider credentials, no tracker token (finding
-3) and no address for the hub.</li>
-<li>Give-back waits for one last exchange, as it waits for the history copy.</li>
+<li>One new Task field: its pull request (URL, number, Open / Merged / Abandoned). It travels like
+the title does.</li>
+<li>A spoke sends facts about Work and knows nothing of trackers. No tracker queue on a spoke.</li>
+<li>The hub works out tracker actions from the records it applies, the way a local save does today.
+Order comes from the ranks in the page; creation from a Task new to the hub with no tracker id; the
+PR link from the PR field.</li>
+<li>Your laptop shows the PR line for a Task that ran on mini or a rental, tracker or not.</li>
 </ul>
 </slot>
 </lf-component>
 
-<p><strong>Normal path.</strong> The agent files a Task anywhere in the repository. The hub orders
-it. It is on the laptop within seconds of the next exchange.</p>
+<p>The code already names the three kinds of writer; the hub's side of this is one of them changing
+meaning on a hub with a tracker:</p>
 
-<p><strong>Likely failure.</strong> <code>lf machine end</code> or the deadline arrives with a Task
-unsent. Give-back already refuses over uncommitted or unpushed work; an unsent plan record joins that
-list, under either option.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/planning_write.rs" lines="10-17"></lf-file>
 
-<p><strong>What must survive.</strong> The hub owns credentials, cost cap and deadline. No connection
-is opened from the rental. Hub order.</p>
+<p><strong>Normal path.</strong> A rental pushes a branch and opens a PR. The Task's PR field
+changes; the rental's next page carries it; mini orders it, queues one <code>link</code> for Linear
+and sends it; the laptop's <code>lf task list</code> shows the PR within seconds. Merge is the same
+field changing to Merged.</p>
 
-<p><strong>Counterexample kept.</strong> A rental's store is read by whoever runs the sandbox
-provider: Wave names, Task titles and memory notes for the repository. It already holds the
-repository's source and an agent login, so the plan adds little. If a repository's plan is more
-private than its code, this is wrong for it, and the answer is the general per-Work access, not a
-Wave filter that leaks parents anyway (<code>push_record</code> sends each required record whole;
-see <code>a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine</code>).</p>
+<p><strong>Likely failure.</strong> Mini is off when the PR opens. The field sits in the laptop's or
+rental's unsent set like any edit and goes out once when mini returns: the plan's own "PR link queued
+during the outage arrives once" check, with no new replay rule. A lost reply replays the frozen
+page; the hub's saved sequence already makes that harmless.</p>
 
-<p>If the fence is a deliberate rule and stays, the version that fits the domain is in finding 1.
-Either way this revisits a sentence in the brief and its "An out-of-Wave write is not taken" check,
-so it is question 1.</p>
+<p><strong>What must survive.</strong> The Linear attachment and managed comment are updated in
+place, not duplicated: their ids (<code>linear_attachment_id</code>, <code>linear_comment_id</code>)
+become the hub's bookkeeping. A push with nothing new queues nothing (same value, no field change).
+A Machine that is its own hub behaves as today, by the same path: it is the hub.</p>
+
+<p><strong>What changes on purpose.</strong> An edit made on the laptop and an edit made in Linear to
+the same field end in the hub's order, like two Machines, where today the laptop's send comes back
+"conflicted" and waits for an answer. Question 2.</p>
+
+<p><strong>Counterexamples kept.</strong></p>
+<ul>
+<li><em>PRs already linked from the laptop.</em> On the first exchange after naming mini, the hub
+sees a PR field with no link action of its own and would post a second comment. The first exchange
+needs the existing attachment and comment ids to come along once, or the hub looks for the managed
+comment before creating one. This is the one piece of new care the design needs.</li>
+<li><em>Edits queued for Linear on the laptop at the moment mini is named.</em> Until that command
+the laptop is its own hub and still drains. Naming the hub can drain first; what is left takes the
+hub's copy at the first read, the rule choice 5 already made. Speculative: it needs Linear
+unreachable at that minute.</li>
+<li><em>Stacked PRs and history.</em> <code>task_prs</code> keeps a sequence, parents, CI readings
+and merge bookkeeping. None of that travels; the field is the current PR's line only. A Task with a
+second PR after an abandoned one shows the latest. If the laptop should ever show CI for a rental's
+PR, that is a larger field and a separate outcome.</li>
+</ul>
+
+<p>This revisits the plan's sentence "deliver the existing tracker intent through the same frozen
+upload", and it adds one field to protocol version 1, which is hard to change after it ships.
+Question 1.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Drop the rental's plan scope; a rental is a spoke its hub dials" recommendation="Fix here">
-<p>This work: Pass 8b is waiting on it. Recommended above. It removes the placement scope record,
-the read filter, the refusal path and four open cases, and Pass 8b becomes: place a Task through the
-hub, exchange with the rental, resume by ProxyJump, finish the exchange and the history copy before
-give-back.</p>
-<p>Passed over, and the fallback if the fence is deliberate: scope by placed Work, not by Wave. The
-hub hands each Task to the rental, so it already knows what it placed. A write is inside when its
-record's ancestry (<code>WorkAncestry</code>) reaches a Task the hub placed there, or that Task's
-Wave when it has one. A standalone Task is its own scope. A by-hand rental takes nothing until a Task
-is moved to it. A new Task inside the scope may name a parent outside it; editing that parent is
-refused. Reads stay whole. This version also needs two things the plan lacks: the refusal shown on
-the hub line a person reads (the laptop's), naming the rental; and not-taken records copied home
-before give-back. That is more machinery for a case the use served does not meet.</p>
-<p>Cannot be undone cheaply in one direction: once agents rely on filing anywhere from a rental,
-adding a fence later breaks them. Adding one later for a hosted hub is the general access work
-anyway.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. Every rental verb goes to the hub, not only rent" recommendation="Fix here">
-<p>This work; Pass 8b touches the same code. At HEAD, renting by hand from the laptop ends with
-instructions that teach a prefix:</p>
-<lf-file path="rust/loopflow/src/lf/commands/rental.rs" lines="266-300"></lf-file>
-<p>After it, on the laptop: <code>lf ondemand list</code> shows no rental (it reads the laptop's
-store), <code>lf machine end modal-1</code> finds no Machine, and <code>lf ondemand rent gpu</code>
-looks for <code>gpu</code> among mini's templates, so a template added on the laptop yesterday
-answers <code>no on-demand gpu</code> the moment mini is named as hub. Renting for a Task still
-happens on the laptop with the laptop's credentials:</p>
-<lf-file path="rust/loopflow/src/lf/commands/rental.rs" lines="770-773"></lf-file>
-<p>The person's idea is one thing: rentals live with my hub. Recommended: <code>lf ondemand
-add|list|rent|max</code>, <code>lf machine end</code> and <code>lf machine login</code> for a rental,
-and <code>--rent</code> placement all run on the hub when one is selected, the way <code>rent</code>
-does now. Templates are the hub's. The laptop then needs no copy of the rental at all, and
-<code>lf resume --task</code> asks the hub where the Task's Machine is when it opens the ProxyJump.
-Passed over: copying rental rows to the spoke, which is a second record to keep true. Templates
-already on a laptop are re-added on the hub by hand; the error should say so.</p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. Pass 10 ends with one answer to 'what does the hub carry': the plan" recommendation="Fix here">
-<p>This work: it is what Pass 10 deletes, and the plan's "What goes" does not name it. Today the hub
-carries less for a tracker repository:</p>
+<lf-component name="decision" id="f1" title="1. Spokes send facts; only the hub knows a tracker exists" recommendation="Fix here">
+<p>This work: it is the answer Pass 10 is waiting for. Add the Task's pull request as a
+<code>WorkValue</code>, have the hub queue tracker actions from the records it applies, and delete
+the spoke's queue, drain and tracker reads when a remote hub is selected. With it,
+<code>CarrierScope</code> goes as the plan already says:</p>
 <lf-file path="rust/loopflow-execution/src/ops/plan_hub.rs" lines="12-19"></lf-file>
-<p>When spokes stop calling Linear and Asana, their Task and Project edits reach the hub as plan
-records and tracker events come back the same way. The hub then carries the full plan for every
-repository, and the tracker is something the hub keeps in step. That removes
-<code>CarrierScope</code>, <code>plan_carriers.scope</code> and the reset it triggers (deferred note
-"scope stored and derived"), the "this repository's tracker owns that record" refusal QA met when two
-clones disagreed, the Linear token and <code>lf wave plan connect</code> step in rental setup, and
-the docs sentence that the hub carries only Waves and memory beside a tracker. A Machine that is its
-own hub follows the same rule with no special case: it is the hub, so it talks to the tracker.</p>
-<p>What changes on purpose: which clone's <code>.lf/config.yaml</code> decides the tracker. It
-becomes the hub's. A hub clone behind on that file mirrors nothing until it pulls; the hub line
-should say so. Note C.</p>
+<p>Passed over: a tracker-intent record kind in the upload. It fixes the stranded link and nothing
+else, keeps two cargoes with two cutover stories, and writes a provider queue into the interface the
+hosted hub will speak.</p>
+<p>Passed over: leaving PR links to whichever Machine opened the PR, with that Machine's own Linear
+token. It breaks "one rate budget, one writer" and a rental would need a Linear sign-in again.</p>
+<p>Hard to undo: the field's name and shape, once version 1 is released.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. What the hub owns, you ask the hub: tracker lines, lost answers and sign-in" recommendation="Fix here">
+<p>This work; Pass 10 moves the queue and nothing in the plan moves the commands. Rentals set the
+pattern on this branch: type the command on the laptop, it acts on mini. After Pass 10 the same is
+true of the tracker, and today's docs teach the local form:</p>
+<lf-file path="docs/work.md" lines="589-600"></lf-file>
+<p>With mini as hub, those lines are mini's. Recommended: <code>lf repo tracker</code> on the laptop
+shows the hub's tracker lines under the hub line, <code>lf repo tracker answer</code> and <code>lf
+task sync &lt;id&gt;</code> act on the hub the way <code>lf machine end</code> does, and the hub line
+says in one sentence when mini has no Linear or Asana sign-in for the repository, with the command
+that gives it one. First contact matters here: a person whose laptop is signed in to Linear runs
+<code>lf machine hub mini</code> and, as planned, their edits stop reaching Linear until mini is
+signed in. That must be the first thing the hub line says.</p>
+<p>Passed over: leaving these on <code>lf --machine mini …</code>. It is the prefix finding 2 of the
+last review removed for rentals.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The rent receipt still teaches the prefix the branch removed" recommendation="Fix here">
+<lf-file path="rust/loopflow/src/lf/commands/rental.rs" lines="309-322"></lf-file>
+<p>Since Pass 8c, <code>lf machine login &lt;provider&gt; &lt;label&gt;</code> and <code>lf machine
+end &lt;label&gt;</code> typed on the laptop reach the hub, and <code>docs/ops.md</code> says so. The
+hint can print plain <code>lf</code> in both cases, which deletes one <code>is_local</code> branch.
+<code>docs/work.md</code> also still says a Linear rental has its Wave connected on the rental; that
+sentence goes with Pass 10's target.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The hub's provider keys have no front door" recommendation="Fix here">
+<p>This work: the branch moved rental credentials to mini's server, and the only instruction is one
+sentence in <code>docs/ops.md</code>, "Give the hub's Machine server access to the provider
+credentials." The error a laptop receives from mini is written for a shell:</p>
+<lf-file path="rust/loopflow-storage/src/rental.rs" lines="194-198"></lf-file>
+<p>On the laptop, <code>doppler run -- lf ondemand rent gpu</code> changes nothing: the key is read
+by a launchd or systemd job on another Machine. Recommended: the hub's server looks a missing
+provider key up the way <code>forward.env</code> already does (this Machine's environment, else
+Doppler), and the message names the hub and the secret. Not checked here: whether mini's server
+process can reach Doppler as installed. Passed over: documenting how to edit the service's
+environment by hand, which puts a secret in a plist.</p>
 </lf-component>
 
 <h3>Notes (not fixes)</h3>
 <ul>
-<li><strong>A. "Hub this Machine."</strong> Someone with one Machine and no plan to add another now
-meets the word hub in <code>lf repo tracker</code> and <code>lf machine list</code>. The brief asks
-for it, and it pays once the local hub owns rentals and the tracker. Until then the code spells "no
-remote hub" as <code>hub.is_local()</code> at about a dozen sites; Passes 8b and 10 should leave fewer, not
-more.</li>
-<li><strong>B. Two shapes of one exchange.</strong> A spoke calls <code>plan.apply</code> and
-<code>plan.changes</code> on its hub. The plan has the hub "pull the rental's staged pages and
-acknowledge their receipts", which is the mirror image and needs its own operations on the rental.
-The rule to hold: the rental's page, sequence and receipt are the ones a spoke uses, applied by the
-same hub transaction, and the rental's unsent fields survive an import as they do on a spoke.
-Smaller, if the Machine connection can carry a request from the dialed side: the hub opens the
-connection and the rental runs the ordinary exchange over it, and Pass 9's nudge is the only new
-message. Not checked here. Worth settling before the mirrored operations join protocol version
-1.</li>
-<li><strong>C. The tracker setting is per clone, and the hub's clone will decide.</strong> Speculative
-beyond the one case QA met.</li>
-<li><strong>D. Protocol version 1 is still open.</strong> Tracker events as plan records add fields
-or kinds, and unknown fields fail decoding. Landing Passes 8b to 10 in this branch keeps one version;
-splitting them out later would need version 2 and an upgrade order. A reason for the fold-in, stated
-once.</li>
-<li><strong>E. A rental needs the plan drained before it is deleted.</strong> Covered in finding 1;
-it holds under any scope answer and is not in the plan's Pass 8b text, which names only the history
-copy.</li>
+<li><strong>A. <code>lf task run --rent</code> returns at two different moments.</strong> With a
+remote hub it returns once the Task starts; with this Machine as hub it carries on as before
+(choice 26). One command, two endings, decided by a setting on another screen. Fine for now; say it
+in the command's output.</li>
+<li><strong>B. Two roads to the hub for rental commands.</strong> Templates and rental sign-in run
+<code>lf</code> on the hub over SSH from the CLI; rent, place, end and route are server operations
+through the laptop's server. Both work. Finding 2's tracker commands should pick one, and the SSH
+road is the smaller.</li>
+<li><strong>C. <code>plan.replica</code> is the exchange turned around.</strong> Cursor, import,
+stage, acknowledge exist because the hub dials and a rental cannot ask. A hosted hub never dials, so
+<code>docs/dev/wire.md</code> could say that only <code>plan.apply</code>, <code>plan.changes</code>
+and <code>plan.watch</code> are the carrier interface.</li>
+<li><strong>D. "A Machine that is its own hub keeps its existing tracker behavior"</strong> should
+come out of finding 1 as the same code path, not a kept second one. Pass 10 should end with fewer
+<code>hub.is_local()</code> sites than fourteen.</li>
+<li><strong>E. Task numbers on a Linear repository.</strong> With mini as hub, a Task filed on the
+laptop gets its LOO- number after mini has told Linear and the answer has come back, or when mini
+returns from an outage. Not checked here what a Task is called on the laptop in between. Worth one
+line in the Pass 10 demo.</li>
+<li><strong>F. Wire docs lag.</strong> <code>docs/dev/wire.md</code> and <code>docs/work.md</code>
+still say the hub carries only Waves and memory beside a tracker. True at HEAD, gone with Pass
+10.</li>
 <li><strong>Still standing from the plan's deferred list:</strong> a page below the hub's saved
 sequence is answered "all taken"; <code>sender_machine</code> is self-reported; hub tables key a
 repository two ways; four parent field names on the wire (LOO-1199); mini's server exited once
-without a log line during QA.</li>
+without a log line during QA; hub standing is shown per repository.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. What an agent on a rental may write">
-<p><strong>1. An agent on your rental files a follow-up Task outside the Wave it is working
-in.</strong> With a, the Task appears on your laptop like any other; a rental can change anything in
-that repository's plan, as your laptop and mini can. With b, the hub refuses it: you see a line on
-your laptop naming the rental and the Task, and the Task stays off the plan until you file it
-yourself; the agent was already told it was created. Inside "its Work" means the Task you sent there,
-that Task's Wave, and anything under them. With c, the brief as written: refused by Wave, with
-Tasks that have no Wave and rentals made by hand left to decide. Recommended: a. This changes a
-sentence in the brief and one acceptance check.</p>
-<button data-value="a">a. No fence: a rental writes like any of your Machines</button>
-<button data-value="b">b. Fence by the Work you placed there, refusals shown on your laptop</button>
-<button data-value="c">c. Fence by Wave, as the brief says</button>
+<div data-choice="q1" data-label="1. How a Task's pull request reaches the hub">
+<p><strong>1. A Task run on a rental opens a PR.</strong> With a, the PR is part of the Task
+everywhere: <code>lf task list</code> on your laptop shows it and its Open or Merged state whether
+or not the repository uses Linear, and mini posts it to Linear because the Task changed. With b, the
+PR stays known only to the Machine that ran the Task; that Machine passes mini a note saying "link
+this PR in Linear", and your laptop sees the PR only by reading Linear. Recommended: a. It adds one
+field to the plan format, which is hard to rename after release.</p>
+<button data-value="a">a. The PR is a fact of the Task and travels with it</button>
+<button data-value="b">b. Pass the tracker instruction along; the plan stays without PRs</button>
 </div>
 
-<div data-choice="q2" data-label="2. Where rental commands run when mini is your hub">
-<p><strong>2. You rent from the laptop with mini as hub.</strong> With a, <code>lf ondemand
-list</code>, <code>lf machine end modal-1</code> and <code>lf task run --rent gpu</code> on the laptop
-all act on mini's rentals and mini's templates; you never type mini's name, and templates you had
-added on the laptop are added once on mini. With b, as built: renting goes to mini, and to list, sign
-in or give back you run <code>lf --machine mini …</code>. Recommended: a.</p>
-<button data-value="a">a. All rental commands go to the hub</button>
-<button data-value="b">b. Only renting does</button>
+<div data-choice="q2" data-label="2. Your laptop and Linear change the same field">
+<p><strong>2. Mini is your hub. You rename a Task on the laptop while offline; meanwhile someone
+renames it in Linear.</strong> With a, whichever change reaches mini last stands, on every Machine
+and in Linear, the same rule as two of your Machines editing one note. Nothing asks you. With b, as
+today on one Machine: Linear's name stands, <code>lf repo tracker</code> shows your rename as lost,
+and you answer keep-theirs or use-mine. Under b that line appears on the hub's tracker lines, so
+finding 2 is needed for you to answer it from the laptop. Recommended: a for edits arriving from
+another Machine; a Machine that is its own hub keeps b.</p>
+<button data-value="a">a. Hub order decides; no lost line</button>
+<button data-value="b">b. Linear wins and I am asked, wherever I edited</button>
 </div>
 
-<div data-choice="q3" data-label="3. A Linear or Asana repository with mini as hub">
-<p><strong>3. Once mini alone talks to Linear.</strong> With a, your laptop gets Tasks and Projects
-for that repository from mini, the same as for a repository without a tracker, and a rental needs no
-Linear sign-in. Which tracker a repository uses is read from mini's clone. With b, the hub keeps
-carrying only Waves and memory for tracker repositories and Tasks reach the laptop some other way
-that Pass 10 would have to add. Recommended: a.</p>
-<button data-value="a">a. The hub carries the whole plan; the tracker is mini's to keep in step</button>
-<button data-value="b">b. Keep the split</button>
+<div data-choice="q3" data-label="3. Tracker commands when mini is your hub">
+<p><strong>3. Mini alone talks to Linear.</strong> With a, <code>lf repo tracker</code> and its
+answer command typed on the laptop show and act on mini's queue, and the hub line tells you when
+mini needs a Linear sign-in. With b, the laptop shows only "Hub mini" and whether your edits reached
+mini; for anything about Linear you run <code>lf --machine mini repo tracker</code>. Recommended:
+a.</p>
+<button data-value="a">a. Tracker commands go to the hub, like rental commands</button>
+<button data-value="b">b. Only the hub line; use the prefix for the rest</button>
+</div>
+
+<div data-choice="q4" data-label="4. Where mini gets its cloud provider keys">
+<p><strong>4. You rent from the laptop and mini has no Daytona or RunPod key.</strong> With a, mini's
+server reads the key from Doppler when its own environment has none, and the error on your laptop
+names mini and the missing secret. With b, you set the key in mini's service environment yourself
+and the docs say how. Recommended: a.</p>
+<button data-value="a">a. Mini looks it up in Doppler</button>
+<button data-value="b">b. I set it on mini by hand</button>
 </div>

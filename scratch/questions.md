@@ -1,17 +1,13 @@
-# Reviewable choices made during kickoff (LOO-1225)
+# LOO-1225: choices to confirm at ship-review
 
-1. **Delete `lf pr reconcile` and switch `lf task complete` to `PrReadFreshness::Fresh` when `pr.phase() != PrPhase::Merged`.**
-   - `reconcile_repository` has zero automated callers (`lf server`, Desktop, Graphs, Skills never invoke it).
-   - Alternative passed over: keeping `lf pr reconcile` for manual/cron settlement.
+Public command names — hard to reverse once docs and other repositories' Graphs follow them. Taken headless on the concept review's recommendation; see `## Choices made for review` in `plan.md`.
 
-2. **Collapse `lf pr open` into `lf pr publish --draft` and delete `ops/present.rs`.**
-   - `lf pr open` differed from `publish` only by `draft: true` plus `open_url_checked` (which server `pr.open` skipped anyway). Browser opening moves to `gh pr view --web`.
-   - Alternative passed over: removing draft PR creation entirely, or keeping `lf pr open` as a browser-launching verb.
+1. **No `pr` group** — `lf publish`, `lf submit`, `lf land` are the only spellings; `lf pr …` is unknown. Alternative: keep `lf pr` with three verbs.
+2. **Bare `lf land` delivers** (watch, ci-fix, merge); `lf land --no-wait` arms and returns; `--wait-and-fix` is removed and builtin Graphs say `cmd: land`. Alternative: bare arms and returns, `--wait-and-fix` waits — but nothing observes a bare landing once reconcile goes.
+3. **No `--draft`.** Alternative: `lf publish --draft`.
+4. **Wire keeps `pr.publish` / `pr.submit` / `pr.land`** (removals only, `REVISION` 12, `MIN_REVISION` 10). Alternative: rename ops to match the CLI.
+5. **Delete `lf pr reconcile`**; `lf task complete` reads GitHub fresh.
 
-3. **Collapse `lf pr arm` into bare `lf pr land` (`lf land`), keeping bare `lf land` alongside `lf land --wait-and-fix`.**
-   - `lf pr arm` was identical to bare `lf pr land`. Bare `lf land` remains necessary so `ci-fix` (launched inside `--wait-and-fix`) can re-arm exact-head auto-merge and update `requested_head_sha` without spawning a second watcher.
-   - Alternative passed over: making `lf land` always wait-and-fix (would require another non-watching command for `ci-fix`).
+Reversible, taken without asking:
 
-4. **Bump server protocol `REVISION` from `11` to `12`, keeping `MIN_REVISION = 10`.**
-   - 8 operations are removed and `pr.publish` gains required `draft: bool`; Desktop/iOS never invoke any of them, so keeping `MIN_REVISION = 10` avoids forcing a simultaneous client upgrade while advertising the new schema.
-   - Alternative passed over: bumping `MIN_REVISION` to `12`.
+- Delete the Graph runner's non-waiting-land handoff (`graph.rs:1472-1498`, `pending_landing_at`) instead of keeping a `Waiting` outcome nothing resumes.

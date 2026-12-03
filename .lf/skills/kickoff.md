@@ -12,11 +12,12 @@ peers across providers, harnesses, trackers or hosts. For Session behavior,
 include how the Session was launched (a chat or a work session, for example).
 Cover each applicable path or say why it differs.
 
-**A replacement keeps what the old code covered.** When swapping an engine,
-list its languages, formats and cases and keep each one.
+When replacing an engine, keep its supported languages, formats and cases.
 
-**Flag security-relevant work up front.** Changes touching credential
-forwarding to Modal or Daytona, telemetry or outbound data, mobile or Tailscale
-server auth, or install and release publishing need a **Security and privacy**
-note in the plan and a call on whether to run `lf security-review` before
-delivery.
+For sync, include a lost reply in the acceptance check. One Machine saves an
+edit, its reply is lost, and someone edits the same field before the sender
+retries. Both Machines must finish with the newer value.
+
+Cover Modal and Daytona credential forwarding, telemetry and outbound data,
+mobile and Tailscale server auth, and install and release publishing in the
+plan's **Security and privacy** note when they change.

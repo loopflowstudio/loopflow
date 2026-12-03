@@ -55,8 +55,12 @@ spokes. The rental keeps its pending fields and staged page through reconnects.
 If the hub has no checkout registered for the repository, it answers
 `not_found` with the repository ID in `data.repository`. The spoke can then
 ask the Machine server to prepare a checkout over SSH using `repo.checkout`
-with the repository ID and Git origin. This is a Machine operation alongside
-the versioned plan exchange.
+with the repository ID and Git origin.
+
+`plan.tracker`, `plan.replica` and `repo.checkout` are Machine operations
+alongside the versioned exchange: they carry no plan protocol version, and
+`plan.tracker` answers with storage status types. A hosted hub speaks
+`plan.apply`, `plan.changes` and `plan.watch`.
 
 Each record has a `kind`, an `id`, and typed `fields`. Field names and values
 are shared with local writes and tracker ingestion. Comments and memory each

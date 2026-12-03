@@ -271,11 +271,15 @@ and averaged about 2 µs with 10,000 rows in each table.
 
 ## Review targets
 
-Met at `644b956e68` (concept review, as read, no tests run): one Linear issue
-is one Task on every Machine; the plan carries what a tracker is told; the hub
-carries the whole plan (`CarrierScope` and the tracker-owned refusal gone);
-tracker commands act on the hub. `docs/dev/data.md:34` no longer says a tracker
-owns records (fixed in realign).
+All four met at `adca384e51` (concept review, as read, no tests run): one
+Linear issue is one Task on every Machine (code; the hand cutover on the real
+pair is still ahead); the plan carries what a tracker is told; the hub carries
+the whole plan; tracker commands act on the hub, with the reading served from
+SQLite. No target for the next pass: the review raised nothing that blocks
+"Done when". `docs/dev/wire.md` now says `plan.tracker`, `plan.replica` and
+`repo.checkout` are Machine operations outside the versioned exchange, and a
+hosted hub speaks `plan.apply`, `plan.changes` and `plan.watch` (review
+finding 3, fixed in realign).
 
 ### Pass 10e complete (`7b4ddea884`). The CLI and Desktop subscription read mini's saved tracker queue during an outage, explain config mismatches, and leave tracker answers and exact Task sync on SSH.
 
@@ -351,6 +355,25 @@ the full suites remain for CI and ship review.
   that minute.
 - **Unnaming then renaming a hub** reopens the first-read window: unsent fields are recorded only while a hub has been read (`plan_carriers.rs:176-181`).
 
+- **Bare `lf machine hub` prints only the name** (review finding 2): with
+  mini down it still says `Hub mini.`. It could sum `plan_carriers` from
+  SQLite ("Hub mini, failing since …, 7 unsent in 2 repositories"). Earlier
+  deferred to LOO-1206 as Desktop; the review calls the CLI line this work's
+  front door. Would take one read over `plan_carriers` and a CLI test; for
+  ship review to take here or file.
+- **The tracker hub line always carries its age** (finding 4,
+  `lf/commands/tracker.rs:373-386`): "Tracker queue read less than a minute
+  ago." on every healthy reading. Would take: print the age only when the hub
+  is failing, the refresh failed or the reading is several polls old.
+- **Which tracker a repository uses lives in mini's working tree** (note A):
+  the mismatch notice asks for a `git pull` on mini. Moves to a plan field with
+  LOO-1199's protocol bump.
+- **`plan.tracker` runs and writes the carrier row after every exchange**
+  (note D): one request and one small write per repository per poll.
+- **"Send now" has two names** (note B): bare `lf task sync`, and `lf wave
+  sync` on a trackerless repository; the bare form is new on this branch, so
+  the name is free until release. Q9/Q12 for ship review.
+
 - **"My hub" is two records** (review note A): `plan_hub::carries_tracker`
   reads the config key and the `plan_carriers` row because a rental has no
   config. Writing the hub into a rental's config at placement would leave one
@@ -361,7 +384,8 @@ the full suites remain for CI and ship review.
 - **An Asana item keeps the id of a locally made Task** (note C,
   `linear_events.rs:662-665`). Safe while only the hub reads Asana; no Asana
   rows in either store.
-- **`hub.is_local()` on 25 non-test lines** (note D); target 1 removes three.
+- **`hub.is_local()` on 25 non-test lines** (note E).
+- **"Carrier" is a code word with one value** (note C): `plan_carriers.carrier` is `hub` on every live row; folds into LOO-1199's storage collapse.
 
 ## Done when
 

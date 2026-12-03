@@ -190,35 +190,6 @@ impl Provider {
         }
     }
 
-    /// Why this lf process cannot reach the provider's account, if it cannot.
-    pub fn missing_credentials(self) -> Option<String> {
-        let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty());
-        let doppler = |names: &str| format!("{names} not set; run with `doppler run -- lf …`");
-        match self {
-            Self::Daytona if !set("DAYTONA_API_KEY") => Some(doppler("DAYTONA_API_KEY is")),
-            Self::Modal
-                if !set("MODAL_TOKEN_ID")
-                    && !dirs::home_dir().is_some_and(|home| home.join(".modal.toml").is_file()) =>
-            {
-                Some(
-                    "no Modal token: set MODAL_TOKEN_ID and MODAL_TOKEN_SECRET, or `uvx modal token new`"
-                        .to_string(),
-                )
-            }
-            Self::Runpod if !set("RUNPOD_API_KEY") => Some(doppler("RUNPOD_API_KEY is")),
-            Self::Aws
-                if !set("AWS_ACCESS_KEY_ID")
-                    || !set("AWS_SECRET_ACCESS_KEY")
-                    || !(set("AWS_REGION") || set("AWS_DEFAULT_REGION")) =>
-            {
-                Some(doppler(
-                    "AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION are not all",
-                ))
-            }
-            _ => None,
-        }
-    }
-
     /// What this provider rents for the hardware, at its published price.
     /// Where it sells fixed shapes (RunPod CPU flavors, EC2 instance types),
     /// the smallest one holding the hardware.

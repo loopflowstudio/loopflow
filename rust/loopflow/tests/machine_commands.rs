@@ -1871,6 +1871,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let by_hand = root.join("rental-by-hand");
     let rental = root.join("rental");
     let provider_request = mini.join("created");
+    let provider_available = mini.join("provider-available");
     let deleted_by_hand = mini.join("deleted-by-hand");
     let deleted = mini.join("deleted");
     let pause_plan = mini.join("pause-plan");
@@ -1918,7 +1919,16 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     executable(
         &mini_lf,
         &format!(
-            "#!/bin/sh\nexport DAYTONA_API_KEY=provider-fixture MODAL_TOKEN_ID=modal-fixture CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
+            "#!/bin/sh\nunset DAYTONA_API_KEY\nexport CLAUDE_CODE_OAUTH_TOKEN=fixture-agent-token LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
+        ),
+    );
+    executable(
+        &mini_bin.join("doppler"),
+        &format!(
+            "#!/bin/sh\n[ \"$PWD\" = '{home}' ] && [ -f '{available}' ] && \
+             [ \"$*\" = 'secrets get DAYTONA_API_KEY --plain' ] || exit 1\nprintf '%s\\n' provider-fixture\n",
+            home = mini_home.display(),
+            available = provider_available.display(),
         ),
     );
     let hub_path = format!("{}:/usr/bin:/bin", mini_bin.display());
@@ -2053,6 +2063,14 @@ esac
         ErrorCode::Invalid
     );
     assert!(!provider_request.exists());
+
+    let missing = fixture.run(&["ondemand", "rent", "code"]);
+    assert!(!missing.status.success());
+    let error = String::from_utf8_lossy(&missing.stderr);
+    assert!(error.contains("rent from code on mini"), "{error}");
+    assert!(error.contains("DAYTONA_API_KEY"), "{error}");
+    assert!(!provider_request.exists());
+    fs::write(&provider_available, "").unwrap();
 
     let receipt = fixture.json(&[
         "ondemand",
@@ -8556,6 +8574,7 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
     let ended = fixture
         .command(&["machine", "end", "mini"])
         .env("MODAL_TOKEN_ID", "fixture")
+        .env("MODAL_TOKEN_SECRET", "fixture")
         .output()
         .unwrap();
     assert_success(&ended);
@@ -8730,7 +8749,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     )
     .unwrap();
 
-    let _env = support::ambient::EnvGuard::clear(&["PATH", "MODAL_TOKEN_ID"]);
+    let _env = support::ambient::EnvGuard::clear(&["PATH", "MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"]);
     std::env::set_var(
         "PATH",
         format!("{}:/usr/bin:/bin", root.join("bin").display()),
@@ -8949,6 +8968,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     let ended = fixture
         .command(&["machine", "end", "mini"])
         .env("MODAL_TOKEN_ID", "fixture")
+        .env("MODAL_TOKEN_SECRET", "fixture")
         .output()
         .unwrap();
     assert_success(&ended);

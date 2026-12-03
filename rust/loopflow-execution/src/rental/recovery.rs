@@ -42,7 +42,7 @@ pub fn refresh_all(sqlite: &SqliteStore) -> Vec<String> {
         Err(error) => return vec![format!("{error:#}")],
     };
     for rental in rentals {
-        let result = Sandboxes::from_env(rental.provider)
+        let result = Sandboxes::for_machine(sqlite, rental.provider)
             .and_then(|api| refresh(sqlite, &api, &rental).map(|_| ()));
         if let Err(error) = result {
             unreached.push(format!("{}: {error:#}", rental.provider_name));
@@ -366,7 +366,7 @@ pub fn settle(machine: &MachineId, drain: DrainPlan) {
         if !rental.state.is_live() {
             return Ok(());
         }
-        let api = Sandboxes::from_env(rental.provider)
+        let api = Sandboxes::for_machine(sqlite, rental.provider)
             .context("`lf machine end` gives it back once its provider can be reached")?;
         reconcile(sqlite, &api, &rental, drain)
     })();
@@ -399,7 +399,7 @@ pub fn check(drain: DrainPlan) -> anyhow::Result<()> {
         if let Err(error) = collect_running(sqlite, &rental) {
             tracing::warn!(rental=%rental.id, "rental history collection: {error:#}");
         }
-        let api = match Sandboxes::from_env(rental.provider) {
+        let api = match Sandboxes::for_machine(sqlite, rental.provider) {
             Ok(api) => api,
             Err(error) => {
                 if now() >= rental.soft_deadline() {

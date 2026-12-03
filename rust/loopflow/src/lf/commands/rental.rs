@@ -307,18 +307,10 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyh
                     clock(rental.deadline)
                 );
                 if !batch {
-                    let command = if hub.is_local() {
-                        "lf".to_owned()
-                    } else {
-                        format!(
-                            "lf --machine {}",
-                            loopflow_execution::machine::ssh::sh_quote(&hub.name())
-                        )
-                    };
                     println!(
-                        "Next: `{command} machine login <provider> {label}` for each login it needs; \
+                        "Next: `lf machine login <provider> {label}` for each login it needs; \
                          launches carry `forward`; \
-                         `{command} machine end {label}` gives it back"
+                         `lf machine end {label}` gives it back"
                     );
                 }
             }
@@ -436,7 +428,7 @@ fn rent(
     by_hand: bool,
 ) -> anyhow::Result<(Rental, Machine)> {
     let ondemand = require_ondemand(sqlite, name)?;
-    let api = Sandboxes::from_env(ondemand.provider)?;
+    let api = Sandboxes::for_machine(sqlite, ondemand.provider)?;
     let public_key = public_key()?;
     let linux_lf = linux_lf()?;
     let rental =
@@ -918,7 +910,7 @@ pub fn place(
             let rental = sqlite
                 .rental_for_machine(&machine.id)?
                 .expect("a rented Machine has its rental");
-            let api = Sandboxes::from_env(rental.provider)?;
+            let api = Sandboxes::for_machine(sqlite, rental.provider)?;
             give_back(
                 sqlite,
                 &api,
@@ -964,7 +956,7 @@ fn rent_for_task(
     })();
     if let Err(error) = prepared {
         // Nothing ran on it yet, so nothing is lost by giving it back now.
-        let cleanup = Sandboxes::from_env(rental.provider)
+        let cleanup = Sandboxes::for_machine(sqlite, rental.provider)
             .and_then(|api| delete_sandbox(sqlite, &api, &rental));
         if let Err(cleanup) = cleanup {
             eprintln!("{}: {cleanup:#}", machine.name());
@@ -1389,7 +1381,7 @@ pub(crate) fn end_here(sqlite: &SqliteStore, label: &str, force: bool) -> anyhow
         println!("{label} was already given back ({})", rental.state);
         return Ok(());
     }
-    let api = Sandboxes::from_env(rental.provider)?;
+    let api = Sandboxes::for_machine(sqlite, rental.provider)?;
     end_rental(
         sqlite,
         &api,

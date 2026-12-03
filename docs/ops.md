@@ -249,7 +249,9 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-  `AWS_REGION`). Pass keys via `doppler run -- lf …`.
+  `AWS_REGION`). The Machine that rents checks its environment first and
+  then the Doppler project configured for its Loopflow home (normally `~/.lf`).
+  A local shell can also pass keys with `doppler run -- lf …`.
 - With a remote hub, run `lf ondemand` commands, `lf task run --rent`,
   `lf machine login <provider> <rental>` and `lf machine end <rental>` from
   your current Machine. They use the hub's templates and rentals. Give the

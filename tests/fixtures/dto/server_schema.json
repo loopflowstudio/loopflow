@@ -3559,6 +3559,57 @@
       ],
       "type": "string"
     },
+    "Hardware": {
+      "additionalProperties": false,
+      "description": "What an on-demand rents and a rental was granted.",
+      "properties": {
+        "disk_gb": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gpu": {
+          "description": "One GPU, by its `--gpu` name; absent from hardware stored without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_gb": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modal_sizing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModalSizing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent on historical rentals, which had no explicit limits."
+        },
+        "spot": {
+          "description": "Interruptible capacity (AWS spot, RunPod interruptible pods), bid at\nthe admitted price; the provider may end it before its deadline.",
+          "type": "boolean"
+        },
+        "vcpus": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vcpus",
+        "memory_gb",
+        "disk_gb",
+        "gpu",
+        "spot"
+      ],
+      "type": "object"
+    },
     "HarnessRetention": {
       "properties": {
         "facts": {
@@ -4621,6 +4672,14 @@
         "id"
       ],
       "type": "object"
+    },
+    "ModalSizing": {
+      "description": "Explicit request and limit pairs for a Modal sandbox.",
+      "enum": [
+        "burst",
+        "reserved"
+      ],
+      "type": "string"
     },
     "MoveReport": {
       "properties": {
@@ -6112,6 +6171,15 @@
         "unbound"
       ],
       "type": "object"
+    },
+    "Provider": {
+      "enum": [
+        "daytona",
+        "modal",
+        "runpod",
+        "aws"
+      ],
+      "type": "string"
     },
     "ProviderHistory": {
       "description": "An exact native turn, or an older provider observation with unknown native\nidentity. References identify evidence; they confer no process/settlement API.",
@@ -8213,6 +8281,173 @@
         "started"
       ],
       "type": "object"
+    },
+    "Rental": {
+      "description": "Uptime at the recorded hourly rate. Only an explicitly limited sandbox\nhas a compute ceiling; older Modal sandboxes could exceed the request.",
+      "oneOf": [
+        {
+          "properties": {
+            "cost_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cost_usd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "ceiling_estimate_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "ceiling_estimate_usd"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "by_hand": {
+          "description": "Lasts until its deadline, its cap or an explicit end; otherwise it ends\nwhen its work drains.",
+          "type": "boolean"
+        },
+        "cap_usd": {
+          "$ref": "#/$defs/Usd"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "deadline": {
+          "type": "string"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hardware": {
+          "$ref": "#/$defs/Hardware"
+        },
+        "id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ondemand": {
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/Provider"
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RentalState"
+        },
+        "usd_per_hour": {
+          "$ref": "#/$defs/Usd"
+        }
+      },
+      "required": [
+        "id",
+        "ondemand",
+        "provider",
+        "provider_name",
+        "provider_id",
+        "machine_id",
+        "by_hand",
+        "hardware",
+        "usd_per_hour",
+        "cap_usd",
+        "deadline",
+        "state",
+        "created_at",
+        "ended_at"
+      ],
+      "type": "object"
+    },
+    "RentalRented": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "rental": {
+          "$ref": "#/$defs/Rental"
+        }
+      },
+      "required": [
+        "label",
+        "rental"
+      ],
+      "type": "object"
+    },
+    "RentalState": {
+      "oneOf": [
+        {
+          "enum": [
+            "ended"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "requested",
+          "description": "Written before the create; no reply yet.",
+          "type": "string"
+        },
+        {
+          "const": "unconfirmed",
+          "description": "The create's reply was lost; the provider name finds it.",
+          "type": "string"
+        },
+        {
+          "const": "booting",
+          "description": "The provider confirmed the sandbox; not reachable yet.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Added as a Machine.",
+          "type": "string"
+        },
+        {
+          "const": "ending",
+          "description": "Giving back has begun.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "Never found under its name after the create's deadline.",
+          "type": "string"
+        }
+      ]
     },
     "RepoPerson": {
       "description": "A Task owner: their claim's email and name, and who they are on GitHub.",
@@ -10462,6 +10697,85 @@
           "x-result": {
             "additionalProperties": false,
             "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nrequest_id because this operation cannot be replayed.",
+          "examples": [
+            {
+              "hours": 2.0,
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.rent",
+              "max_usd": "0.25",
+              "name": "code"
+            }
+          ],
+          "properties": {
+            "hours": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.rent",
+              "type": "string"
+            },
+            "max_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "name",
+            "hours",
+            "max_usd"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RentalRented"
+          },
+          "x-result-example": {
+            "label": "code-1",
+            "rental": {
+              "by_hand": true,
+              "cap_usd": "0.25",
+              "cost_usd": null,
+              "created_at": "2026-12-02T16:00:00Z",
+              "deadline": "2026-12-02T17:00:00Z",
+              "ended_at": null,
+              "hardware": {
+                "disk_gb": 10,
+                "gpu": null,
+                "memory_gb": 8,
+                "spot": false,
+                "vcpus": 4
+              },
+              "id": "rent_11111111111111111111111111111111",
+              "machine_id": "home_22222222222222222222222222222222",
+              "ondemand": "code",
+              "provider": "daytona",
+              "provider_id": "sandbox-1",
+              "provider_name": "lf-rent_11111111111111111111111111111111",
+              "state": "running",
+              "usd_per_hour": "0.25"
+            }
           }
         },
         {
@@ -16411,6 +16725,10 @@
     },
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
+    },
+    "Usd": {
+      "description": "US dollars in millionths, so prices like $0.03 per vCPU-hour stay exact.",
+      "type": "string"
     },
     "ViewContent": {
       "properties": {

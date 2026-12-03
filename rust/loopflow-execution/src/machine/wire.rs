@@ -363,11 +363,30 @@ pub enum ServerOperation {
         repository: loopflow_model::durable::RepositoryId,
         origin: String,
     },
+    /// Rent from a template on the selected hub. Uses the hub's provider account
+    /// and returns the rental receipt without its SSH destination. Send a null
+    /// request_id because this operation cannot be replayed.
+    #[serde(rename = "rental.rent")]
+    #[schemars(extend("x-result" = generator.subschema_for::<RentalRented>()))]
+    RentalRent {
+        hub: loopflow_model::durable::MachineId,
+        name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        hours: Option<f64>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        max_usd: Option<loopflow_storage::rental::Usd>,
+    },
     /// Live runtime counters for the serving process: OS threads, cumulative
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]
     #[schemars(extend("x-result" = generator.subschema_for::<ServerDiagnostics>()))]
     ServerDiagnostics,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RentalRented {
+    pub label: String,
+    pub rental: loopflow_storage::rental::Rental,
 }
 
 /// What `server.diagnostics` answers: live counters for the serving process.

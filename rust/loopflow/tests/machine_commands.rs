@@ -1789,8 +1789,8 @@ def up():
         if not line:
             break
         message = json.loads(line)
-        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout"):
-            assert message.get("sender") is None, "plan exchange sent a launch profile"
+        if message.get("operation", {{}}).get("kind") in ("plan.apply", "plan.changes", "repo.checkout", "rental.rent"):
+            assert message.get("sender") is None, "Machine operation sent a launch profile"
         for operation, flag in drops.items():
             if operation in line and os.path.exists(os.path.join(flags, flag)):
                 dropping.append(os.path.join(flags, flag))
@@ -1818,6 +1818,169 @@ sys.exit(child.wait())
             remote = remote.to_str().unwrap(),
         ),
     );
+}
+
+#[test]
+fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+    use loopflow_execution::store::open_sqlite;
+    use loopflow_test_support::MachineServer;
+
+    let fixture = preview_machines();
+    let root = fixture.root.path();
+    let mini = root.join("remote");
+    let mini_home = mini.join("store");
+    let mini_bin = mini.join("bin");
+    let rental = root.join("rental");
+    let provider_request = mini.join("created");
+    let route = "ssh://fixture-lease-token@rental.invalid";
+    let lf = env!("CARGO_BIN_EXE_lf");
+    support::seed_store(&rental);
+    let rental_store = open_sqlite(&rental.join("loopflow.db")).unwrap();
+    let rented_id = rental_store.saved_local_machine().unwrap().id;
+    let _rental_server = MachineServer::start(lf, &rental);
+
+    // The laptop has neither the template nor the provider key. Its SSH only
+    // reaches mini. The provider and the rental bootstrap answer only mini.
+    let hub_ssh_flags = root.join("ssh-flags");
+    hub_ssh(&fixture, &hub_ssh_flags);
+    fs::create_dir_all(mini_home.join(".ssh")).unwrap();
+    fs::write(
+        mini_home.join(".ssh/id_ed25519.pub"),
+        "ssh-ed25519 fixture-public-key mini",
+    )
+    .unwrap();
+    let mini_lf = mini_bin.join("lf-for-rental");
+    executable(
+        &mini_lf,
+        &format!(
+            "#!/bin/sh\nexport DAYTONA_API_KEY=provider-fixture LF_BIN='{lf}' LF_RENT_LINUX_BIN='{lf}'\nexec '{lf}' \"$@\"\n"
+        ),
+    );
+    let hub_path = format!("{}:/usr/bin:/bin", mini_bin.display());
+    let mini_command = |args: &[&str]| {
+        Command::new(&mini_lf)
+            .env_clear()
+            .env("HOME", &mini_home)
+            .env("LF_HOME", &mini_home)
+            .env("PATH", &hub_path)
+            .current_dir(&mini_home)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    assert_success(&mini_command(&[
+        "ondemand",
+        "add",
+        "code",
+        "--provider",
+        "daytona",
+        "--vcpus",
+        "4",
+        "--memory-gb",
+        "8",
+        "--max",
+        "1",
+        "--max-usd-per-hour",
+        "1",
+    ]));
+    executable(
+        &mini_bin.join("uv"),
+        &format!(
+            r#"#!/bin/sh
+[ "$DAYTONA_API_KEY" = provider-fixture ] || exit 90
+for op do :; done
+case "$op" in
+  create)
+    [ ! -e '{created}' ] || exit 91
+    cat > '{created}'
+    printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":"{route}"}}'
+    ;;
+  get) cat >/dev/null; printf '%s\n' '{{"id":"sandbox-1","gone":false,"route":null}}' ;;
+  *) exit 92 ;;
+esac
+"#,
+            created = provider_request.display()
+        ),
+    );
+    executable(&mini_bin.join("ssh-keygen"), "#!/bin/sh\nexit 0\n");
+    executable(
+        &mini_bin.join("ssh"),
+        &format!(
+            r#"#!/bin/sh
+while [ "$1" != "--" ]; do [ "$#" -gt 0 ] || exit 93; shift; done
+shift
+[ "$1" = '{route}' ] || exit 255
+export HOME='{home}' LF_HOME='{home}' LF_BIN='{lf}'
+case "$2" in
+  "uname -m") echo x86_64 ;;
+  *'candidate=$(mktemp'*) cat >/dev/null ;;
+  *'lf install server --profile-stdin'*) cat >/dev/null; exec '{lf}' server status ;;
+  *'lf --version && lf machine id'*) '{lf}' --version && exec '{lf}' machine id ;;
+  *'lf server connect'*) exec '{lf}' server connect ;;
+  *) exit 94 ;;
+esac
+"#,
+            home = rental.display()
+        ),
+    );
+    let _hub = MachineServer::start_with_path(mini_lf.to_str().unwrap(), &mini_home, &hub_path);
+    let _laptop = MachineServer::start_with_path(
+        lf,
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let hub = open_sqlite(&mini_home.join("loopflow.db")).unwrap();
+    let replay = Connection::open()
+        .unwrap()
+        .request_with_id(
+            ServerOperation::RentalRent {
+                hub: hub.saved_local_machine().unwrap().id,
+                name: "code".into(),
+                hours: None,
+                max_usd: None,
+            },
+            "replayable-rent",
+        )
+        .unwrap_err();
+    assert_eq!(
+        replay.downcast_ref::<Error>().unwrap().code,
+        ErrorCode::Invalid
+    );
+    assert!(!provider_request.exists());
+
+    let receipt = fixture.json(&[
+        "ondemand",
+        "rent",
+        "code",
+        "--hours",
+        "2",
+        "--max-usd",
+        "0.25",
+        "--json",
+    ]);
+    assert_eq!(receipt["machine_id"], rented_id.as_str());
+    assert_eq!(receipt["state"], "running");
+    assert_eq!(receipt["cap_usd"], "0.25");
+    assert!(!receipt.to_string().contains("fixture-lease-token"));
+    let request: Value = serde_json::from_slice(&fs::read(provider_request).unwrap()).unwrap();
+    assert_eq!(request["max_usd"], "0.25");
+    assert_eq!(request["public_key"], "ssh-ed25519 fixture-public-key mini");
+    assert!((1..=120).contains(&request["lifetime_minutes"].as_u64().unwrap()));
+    assert!(request["guardian"].as_str().unwrap().contains("deadline"));
+
+    let local = open_sqlite(&root.join("local/loopflow.db")).unwrap();
+    assert!(local.rentals(None).unwrap().is_empty());
+    assert!(local.saved_machine(&rented_id).unwrap().is_none());
+    let registered = loopflow_execution::store::machines::machine_by_id(&hub, &rented_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(registered.route, route);
+    let recorded = hub.rental_for_machine(&rented_id).unwrap().unwrap();
+    assert_eq!(serde_json::to_value(recorded).unwrap(), receipt);
 }
 
 /// The only copy of the new comment is on the hub. The owner has no Git

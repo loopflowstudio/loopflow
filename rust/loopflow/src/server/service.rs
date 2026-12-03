@@ -846,7 +846,7 @@ impl Start {
             )
         )
     }
-    fn carries_plan(&self) -> bool {
+    fn uses_resident_settings(&self) -> bool {
         matches!(
             self,
             Self::Request(
@@ -854,6 +854,7 @@ impl Start {
                     ServerOperation::PlanApply(_)
                         | ServerOperation::PlanChanges(_)
                         | ServerOperation::RepoCheckout { .. }
+                        | ServerOperation::RentalRent { .. }
                 ),
                 ..,
             )
@@ -870,8 +871,8 @@ enum Origin {
     /// Another Machine's `lf`: every operation runs here and is never sent
     /// on, in this Machine's checkout of the sender's repository.
     Machine(Box<Sender>),
-    /// A peer's plan operation contains its repository and needs no launch profile.
-    PlanCarrier,
+    /// A peer's Machine operation uses this Machine's settings and credentials.
+    ResidentPeer,
 }
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
@@ -1030,7 +1031,7 @@ pub(super) async fn session<C: Carrier>(
         }
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
-            (true, None) if start.carries_plan() => Some(Origin::PlanCarrier),
+            (true, None) if start.uses_resident_settings() => Some(Origin::ResidentPeer),
             // A held terminal is named by its Session; it needs no repository.
             (true, None) if start.names_a_terminal() => None,
             (true, None) => {
@@ -1367,7 +1368,7 @@ pub(super) async fn session<C: Carrier>(
                 let peer = match origin.expect("only terminal requests run without an origin") {
                     Origin::Machine(sender) => Some(sender.repository),
                     Origin::Local(_) => None,
-                    Origin::PlanCarrier => unreachable!("a plan carrier sends only requests"),
+                    Origin::ResidentPeer => unreachable!("a resident peer sends only requests"),
                 };
                 let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
                 let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
@@ -1622,7 +1623,7 @@ async fn task_shell(
     let placed = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         use loopflow_execution::machine::task::{remote_task, task_on};
         Ok(match placing {
-            Origin::PlanCarrier => unreachable!("a plan carrier does not name a shell"),
+            Origin::ResidentPeer => unreachable!("a resident peer does not name a shell"),
             Origin::Machine(sender) => (
                 crate::lf::commands::work_route::peer_task_id(&sender.repository, &issue)?,
                 None,
@@ -2230,6 +2231,17 @@ async fn operate(
     local_authority: Option<LocalAuthority>,
     terminals: Option<Arc<Registry>>,
 ) -> Answer {
+    if request_id.is_some()
+        && matches!(
+            operation,
+            Operation::Server(ServerOperation::RentalRent { .. })
+        )
+    {
+        return Answer::read(Err(Error::new(
+            ErrorCode::Invalid,
+            "Rentals require a null request_id",
+        )));
+    }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
         .clone()
@@ -2259,8 +2271,8 @@ async fn operate(
                                 peers.save(machine, sender, write, request_id)
                             })?,
                         Origin::Machine(sender) => change.run_here(&sender, steering)?,
-                        Origin::PlanCarrier => {
-                            unreachable!("a plan carrier does not send command writes")
+                        Origin::ResidentPeer => {
+                            unreachable!("a resident peer does not send command writes")
                         }
                     })?)
                 },
@@ -2346,8 +2358,8 @@ async fn served(
                 let query = match &origin {
                     Origin::Local(_) => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
-                    Origin::PlanCarrier => {
-                        unreachable!("a plan carrier does not send command reads")
+                    Origin::ResidentPeer => {
+                        unreachable!("a resident peer does not send command reads")
                     }
                 };
                 measured_result(measured, || {
@@ -2357,7 +2369,7 @@ async fn served(
                                 &|| requester.strong_count() == 0,
                                 |machine, sender, read| peers.query(machine, sender, read),
                             ),
-                            Origin::Machine(_) | Origin::PlanCarrier => {
+                            Origin::Machine(_) | Origin::ResidentPeer => {
                                 query.read_here_until(&|| requester.strong_count() == 0)
                             }
                         })
@@ -2440,7 +2452,7 @@ async fn served(
             repository,
             origin: url,
         }) => {
-            if local_authority.is_none() || !matches!(origin, Origin::PlanCarrier) {
+            if local_authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
                 return Err(Error::new(
                     ErrorCode::Invalid,
                     "Request a checkout through the Machine connection over SSH",
@@ -2454,6 +2466,38 @@ async fn served(
                 )
                 .map_err(|error| anyhow::anyhow!("{error:#}"))?;
                 Ok(serde_json::json!({}))
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::RentalRent {
+            hub,
+            name,
+            hours,
+            max_usd,
+        }) => {
+            if local_authority.is_none() || matches!(origin, Origin::Machine(_)) {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Request a rental through the Machine connection or the local socket",
+                ));
+            }
+            with_machine_store(reservation, move |store| {
+                if store.saved_local_machine()?.id == hub {
+                    return Ok(serde_json::to_value(
+                        crate::lf::commands::rental::rent_here(store, &name, hours, max_usd)?,
+                    )?);
+                }
+                anyhow::ensure!(
+                    matches!(origin, Origin::Local(_)),
+                    "rental request reached the wrong Machine"
+                );
+                let target = loopflow_execution::store::machines::machine_by_id(store, &hub)?
+                    .with_context(|| format!("rental hub {hub} is no longer registered"))?;
+                let mut connection =
+                    loopflow_execution::machine::client::Connection::open_peer(&target, None)?;
+                Ok(serde_json::to_value(
+                    connection.rent(&hub, &name, hours, max_usd)?,
+                )?)
             })
             .await
         }

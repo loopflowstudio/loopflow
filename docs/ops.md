@@ -250,6 +250,10 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
   `AWS_REGION`). Pass keys via `doppler run -- lf …`.
+- With a remote hub, `lf ondemand rent <name>` uses the hub's on-demand
+  template. Give the hub's Machine server access to the provider credentials.
+  The hub records the deadline and spending cap and collects Session history.
+  Manage the template and give back the rental on the hub.
 - **Options:** `--gpu` requests a GPU (RunPod, AWS, Modal); `--spot` rents
   interruptible capacity (AWS, RunPod); `--reserved` (Modal only) pins the CPU
   and memory floor to `--vcpus` and `--memory-gb` instead of bursting.

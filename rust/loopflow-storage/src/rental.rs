@@ -525,7 +525,7 @@ pub struct Ownership {
     pub expires_at: Option<OffsetDateTime>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RentalState {
@@ -584,7 +584,7 @@ impl fmt::Display for RentalState {
 
 /// Uptime at the recorded hourly rate. Only an explicitly limited sandbox
 /// has a compute ceiling; older Modal sandboxes could exceed the request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RentalCost {
     CostUsd(Option<Usd>),
@@ -601,13 +601,15 @@ impl fmt::Display for RentalCost {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rental {
     pub id: RentalId,
     pub ondemand: String,
     pub provider: Provider,
     pub provider_name: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub provider_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub machine_id: Option<MachineId>,
     /// Lasts until its deadline, its cap or an explicit end; otherwise it ends
     /// when its work drains.
@@ -615,11 +617,14 @@ pub struct Rental {
     pub hardware: Hardware,
     pub usd_per_hour: Usd,
     pub cap_usd: Usd,
+    #[schemars(with = "String")]
     #[serde(with = "time::serde::rfc3339")]
     pub deadline: OffsetDateTime,
     pub state: RentalState,
+    #[schemars(with = "String")]
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    #[schemars(with = "Option<String>")]
     #[serde(with = "time::serde::rfc3339::option")]
     pub ended_at: Option<OffsetDateTime>,
     #[serde(flatten)]

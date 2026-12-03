@@ -77,6 +77,7 @@ fn add_examples(schema: &mut Value) {
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_add.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_edit.json"),
@@ -138,6 +139,11 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "rental_rented",
+        "rental.rent",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rented.json"),
+    ),
     (
         "memory_reading",
         "memory.list",

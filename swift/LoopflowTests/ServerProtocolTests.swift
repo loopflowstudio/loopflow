@@ -551,9 +551,9 @@ struct ServerProtocolTests {
             let name = url.deletingPathExtension().lastPathComponent
             let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             let type = try #require(object["type"] as? String)
-            // The CLI exposes mobile setup and hub sync. Only another Machine
-            // sends a `sender`. Swift has no encoder for these requests.
-            if ["mobile_status_request", "configure_remote", "machine_request", "plan_sync"].contains(name) { continue }
+            // The CLI exposes mobile setup, hub sync and rentals. Only another
+            // Machine sends a `sender`. Swift has no encoder for these requests.
+            if ["mobile_status_request", "configure_remote", "machine_request", "plan_sync", "rental_rent"].contains(name) { continue }
             if client[type] == Set(object.keys).subtracting(["type"]) {
                 let encodedHere = tests.contains("\"\(name)\"")
                 #expect(encodedHere, "No test here encodes the client fixture \(name)")

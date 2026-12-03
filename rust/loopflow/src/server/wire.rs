@@ -23,7 +23,9 @@ impl Operation {
     pub(super) fn is_write(&self) -> bool {
         matches!(
             self,
-            Self::Write(_) | Self::Measured(MeasuredOperation::Write { .. })
+            Self::Write(_)
+                | Self::Measured(MeasuredOperation::Write { .. })
+                | Self::Server(ServerOperation::RentalRent { .. })
         )
     }
 }

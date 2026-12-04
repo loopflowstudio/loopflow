@@ -336,7 +336,7 @@ fn fixture(
         parent_task_id: None,
         repository_id: crate::repository::location::ensure_repository(&store.sqlite, wave.repo())
             .unwrap(),
-        id: TaskId::new(),
+        id: TaskId::from_issue("source-issue"),
 
         tracker_id: Some(LinearIssueId::new("source-issue").unwrap()),
         revision: 0,

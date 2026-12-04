@@ -21,6 +21,7 @@ use time::OffsetDateTime;
 
 const PREVIOUS_RELEASE_TASK_PR_FIXTURE: &str = include_str!("../fixtures/store_0_12_8_task_pr.sql");
 const PERSISTED_TASK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
+const PRD_52_ISSUE_ID: &str = "40fbeeaa-dfbc-a536-7aa7-391432ae84ff";
 
 /// A machine home holding one Wave.
 fn seed(home: &Path, wave_name: &str) -> Wave {
@@ -168,8 +169,6 @@ fn prepend_test_bin(command: &mut Command, home: &Path) {
 }
 
 fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture {
-    const STALE_TASK_WORK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
-
     let wave = seed(home, "product");
     let repo = home.join("repo");
     std::fs::create_dir_all(&repo).expect("repo");
@@ -204,12 +203,12 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::parse(STALE_TASK_WORK_ID).expect("recorded Task Work id"),
+        id: TaskId::parse(PERSISTED_TASK_ID).expect("recorded Task Work id"),
 
         revision: 0,
         tracker_id: Some(
             LinearIssueId::new(if current_task {
-                "task-prd-52"
+                PRD_52_ISSUE_ID
             } else {
                 "linear-task-w2-127"
             })
@@ -284,7 +283,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
         },
         "items": [
             {
-                "id": "task-prd-52",
+                "id": PRD_52_ISSUE_ID,
                 "identifier": "PRD-52",
                 "url": "https://linear.app/loopflow/issue/PRD-52",
                 "name": "Expose one fleet snapshot from Wave to raw trace",
@@ -316,10 +315,10 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         .execute(
             "UPDATE tasks SET
                 project_id=(SELECT id FROM projects WHERE project_slug='auditability'),
-                external_issue_id='task-prd-52', issue_identifier='PRD-52',
+                external_issue_id=?2, issue_identifier='PRD-52',
                 issue_title='Expose one fleet snapshot from Wave to raw trace'
              WHERE id=?1",
-            [PERSISTED_TASK_ID],
+            [PERSISTED_TASK_ID, PRD_52_ISSUE_ID],
         )
         .expect("move persisted Task into the current PM Project");
     connection.execute(
@@ -599,7 +598,7 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
                     .unwrap()
                     .remove("tracker_state");
                 assert_eq!(content, previous_content);
-                if payload.is_some() && task["task"]["tracker_id"] == "task-prd-52" {
+                if payload.is_some() && task["task"]["tracker_id"] == PRD_52_ISSUE_ID {
                     assert_eq!(
                         task["task"]["tracker_state"],
                         serde_json::json!({

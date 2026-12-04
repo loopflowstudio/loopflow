@@ -3628,12 +3628,8 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
         &root.join("remote/store"),
     );
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
-    let _spoke = loopflow_test_support::MachineServer::start_with_path(
-        env!("CARGO_BIN_EXE_lf"),
-        &root.join("local"),
-        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
-    );
     let task = plan.task();
+    plan.exchange();
     let grace = |args: &[&str]| {
         let output = fixture
             .command(args)
@@ -3644,14 +3640,10 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
         assert_success(&output);
     };
     let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
-    grace(&["task", "sync", &identifier]);
-
     loopflow_execution::store::ownership::claim_task(&plan.remote, &task)
         .unwrap()
         .unwrap();
-    fs::write(flags.join("down"), "").unwrap();
     grace(&["task", "claim", &identifier]);
-    fs::remove_file(flags.join("down")).unwrap();
     let owner = |store: &loopflow_execution::store::sqlite::SqliteStore| {
         loopflow_execution::store::ownership::task_ownership(store, &task)
             .unwrap()
@@ -3660,6 +3652,11 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
     };
     assert_eq!(owner(&plan.local).as_deref(), Some("grace@test.com"));
 
+    let _spoke = loopflow_test_support::MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
     grace(&["task", "sync", &identifier]);
     assert_eq!(owner(&plan.remote).as_deref(), Some("ada@test.com"));
     assert_eq!(owner(&plan.local).as_deref(), Some("ada@test.com"));
@@ -5374,10 +5371,7 @@ fn task_move_to_a_mini_without_the_repository_takes_it_in_from_planning() {
     assert!(stderr.contains("Arrived on mini"), "{stderr}");
 
     let remote = loopflow_execution::store::open_sqlite(&remote_home.join("loopflow.db")).unwrap();
-    assert!(
-        remote.task(&task).unwrap().is_some(),
-        "mini never took the Task in"
-    );
+    let arrived = remote.task(&task).unwrap().expect("mini took the Task in");
     assert_eq!(
         loopflow_execution::store::ownership::task_ownership(&remote, &task)
             .unwrap()
@@ -5391,17 +5385,13 @@ fn task_move_to_a_mini_without_the_repository_takes_it_in_from_planning() {
                 .id
         )
     );
-    assert!(
-        fixture
-            .root
-            .path()
-            .join("remote/src")
-            .read_dir()
-            .unwrap()
-            .next()
-            .is_some(),
-        "mini has no clone"
-    );
+    let checkout = remote
+        .repository_path(&arrived.repository_id)
+        .unwrap()
+        .expect("mini cloned the repository");
+    let checkout = Path::new(&checkout).canonicalize().unwrap();
+    assert_ne!(checkout, repo.path().canonicalize().unwrap());
+    assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), repo.head_sha());
 }
 
 /// The laptop's run turned auto on, and it travels with the Task's Graph.
@@ -8116,11 +8106,11 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
 
     // A sibling that never registered mini reads the same way, without SSH.
     fs::remove_file(flags.join("down")).unwrap();
-    assert_success(&fixture.run(&["machine", "remove", "mini"]));
+    forget_mini_route(&fixture, &owner);
     let sibling = status();
     assert_eq!(
         sibling["reading"]["reason"],
-        format!("{} is not registered here", owner.as_str()),
+        format!("machine {owner} is not added; run `lf machine add {owner}` first"),
         "{sibling}"
     );
     assert_eq!(sibling["task"]["runs_on"]["machine"]["id"], owner.as_str());
@@ -8321,7 +8311,8 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
             .contains("unreachable"),
         "{receipt}"
     );
-    assert_success(&fixture.run(&["machine", "remove", "mini"]));
+    assert_success(&fixture.run(&["machine", "hub", "--clear"]));
+    forget_mini_route(&fixture, &owner);
     let steer = |message: &str| {
         let output = fixture
             .command(&["steer", task.as_str(), message, "--json"])
@@ -8337,7 +8328,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     assert!(receipt["delivery"]["sentence"]
         .as_str()
         .unwrap()
-        .contains("not registered here"));
+        .contains("is not added"));
     let receipt = steer("Keep for later");
     assert_eq!(receipt["delivery"]["reached"], "here", "{receipt}");
     assert!(plan
@@ -8346,6 +8337,19 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
         .unwrap()
         .iter()
         .any(|s| s.id.as_str() == receipt["steer_id"].as_str().unwrap()));
+}
+
+fn forget_mini_route(fixture: &Machines, owner: &loopflow_model::durable::MachineId) {
+    assert_success(&fixture.run(&["machine", "remove", "mini"]));
+    let config = fixture.root.path().join("local/config.yaml");
+    loopflow_execution::config::files::update(&config, |document| {
+        document["connections"]
+            .as_mapping_mut()
+            .unwrap()
+            .remove(owner.as_str());
+        Ok(())
+    })
+    .unwrap();
 }
 
 /// A served `task.status` for a Task mini runs, asked on the laptop's socket,
@@ -8363,14 +8367,7 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
         &plan.local_path,
         &["config", "user.email", "reader@example.test"],
     );
-    let issue = "shared-tracker-issue";
-    rusqlite::Connection::open(fixture.root.path().join("local/loopflow.db"))
-        .unwrap()
-        .execute(
-            "UPDATE tasks SET external_issue_id=?1 WHERE id=?2",
-            [issue, task.as_str()],
-        )
-        .unwrap();
+    plan.link_tracker_on_laptop(&task);
     let mut answer: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/dto/task_detail.json")).unwrap();
     answer["parent"] = answer["task"].clone();
@@ -8420,7 +8417,7 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
         "{read}"
     );
     let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["issue"], issue);
+    assert_eq!(request["operation"]["issue"], task.as_str());
     assert_eq!(request["operation"]["kind"], "task.status");
     assert_eq!(request["sender"]["repository"], plan.repository.as_str());
 }

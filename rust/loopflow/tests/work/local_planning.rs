@@ -2474,13 +2474,16 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     )
     .unwrap();
     let db = rusqlite::Connection::open(&path).unwrap();
+    let issue_id = uuid::Uuid::parse_str(id.as_str().strip_prefix("task_").unwrap())
+        .unwrap()
+        .to_string();
     db.execute(
-        "UPDATE tasks SET external_issue_id='provider-task',issue_identifier='FIX-1' WHERE id=?1",
-        [id.as_str()],
+        "UPDATE tasks SET external_issue_id=?2,issue_identifier='FIX-1' WHERE id=?1",
+        [id.as_str(), &issue_id],
     )
     .unwrap();
     let record: IssueFixture = serde_json::from_value(json!({
-        "item":{"id":"provider-task","identifier":"FIX-1","name":"Original", "description":"Provider prose",
+        "item":{"id":issue_id,"identifier":"FIX-1","name":"Original", "description":"Provider prose",
             "rank":0,"completed":false,"state":"unstarted","project_id":"provider-project", "project":project.slug,
             "team_id":"team","due_date":"2026-10-11", "assignee":null, "url":null},
         "project":observed,"observed_at":17
@@ -2563,9 +2566,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     // A pending membership save explains the difference without replacing content.
     db.execute("INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker) VALUES('00000000-0000-4000-8000-0000000000aa',?1,'task_project','field',?2,'queued','linear')", rusqlite::params![id.as_str(),serde_json::to_string(&WorkValue::TaskProject(saved.project_id.as_ref().map(ToString::to_string))).unwrap()]).unwrap();
     assert_eq!(read()["tracker_state"]["state"], "available");
-    store
-        .record_tracker_event("provider-task", None, true)
-        .unwrap();
+    store.record_tracker_event(&issue_id, None, true).unwrap();
     let removed = read();
     assert_eq!(removed["tracker_state"]["state"], "removed");
     assert_eq!(removed["tracker_state"]["synced_at"], 17);

@@ -87,7 +87,10 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
     let status: Value =
         serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
-    assert_eq!(status["hub"]["line"], "Hub this Machine.");
+    assert_eq!(
+        status["hub"]["line"],
+        "Hub this Machine needs a sign-in for Linear."
+    );
     for retired in ["connect", "use", "select", "associate", "key", "journal"] {
         assert!(!invoke(repo.path(), home.path(), &[retired])
             .status

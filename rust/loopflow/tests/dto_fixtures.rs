@@ -692,10 +692,10 @@ fn subscribe_frames_carry_each_reads_json_result() {
                 );
                 assert_eq!(body["hub"]["unsent"], 1);
                 assert_eq!(body["hub"]["not_taken"]["count"], 3);
-                assert!(body["hub"]["not_taken"]["reason"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("wave design "));
+                assert_eq!(
+                    body["hub"]["not_taken"]["reason"],
+                    "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository"
+                );
             }
             other => panic!("unknown subscription {other}"),
         }

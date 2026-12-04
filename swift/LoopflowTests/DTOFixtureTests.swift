@@ -789,7 +789,7 @@ struct DTOFixtureTests {
         #expect(plan.hub?.records == ["3e1c9a07"])
         #expect(plan.line.hasPrefix("Hub mini, failing since "))
         #expect(plan.line.hasSuffix(", 1 unsent, 3 not taken."))
-        #expect(plan.hub?.notTaken?.reason.hasPrefix("wave design ") == true)
+        #expect(plan.hub?.notTaken?.reason == "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository")
         let linear = #"{"tracker":"linear","hub":null,"actions":[]}"#
         #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(linear.utf8)).line == "Tracker: linear.")
         let here = #"{"tracker":null,"hub":{"machine":"this Machine","machine_id":"home_22222222222222222222222222222222","line":"Hub this Machine.","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#

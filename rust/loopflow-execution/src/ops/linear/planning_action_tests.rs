@@ -173,6 +173,8 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         let store =
             Store::from_sqlite_for_test(loopflow_storage::test_fixture::open(&database).unwrap());
         let arrived_id = creation_id(arrived.as_str()).unwrap();
+        let [moving_id, moved_id, retry_id] =
+            [&moving, &moved, &retry].map(|id| creation_id(id.as_str()).unwrap());
         {
             let mut linear = runtime.block_on(state.lock());
             linear.extra_projects.extend(
@@ -181,9 +183,9 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
             );
             for (index, (id, project)) in [
                 (arrived_id.as_str(), "november"),
-                ("moving", "november"),
-                ("moved", "november"),
-                ("retry", "refunds"),
+                (moving_id.as_str(), "november"),
+                (moved_id.as_str(), "november"),
+                (retry_id.as_str(), "refunds"),
             ]
             .into_iter()
             .enumerate()
@@ -221,9 +223,9 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         for (id, project) in [
             (creation_id(queued.as_str()).unwrap(), "december"),
             (arrived_id, "november"),
-            ("moving".into(), "refunds"),
-            ("moved".into(), "november"),
-            ("retry".into(), "december"),
+            (moving_id, "refunds"),
+            (moved_id, "november"),
+            (retry_id, "december"),
         ] {
             let issue = linear
                 .issues

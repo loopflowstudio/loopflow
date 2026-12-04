@@ -609,7 +609,12 @@ fn changing_the_tracker_keeps_hub_status_in_an_open_watch() {
     assert_eq!(here["hub"]["line"], "Hub this Machine.");
     std::fs::write(&config, "planning: {provider: linear}\n").unwrap();
     let linear = read(&|body| body["tracker"] == "linear");
-    assert_eq!(linear.get("hub"), here.get("hub"));
+    assert_eq!(linear["hub"]["machine_id"], here["hub"]["machine_id"]);
+    assert_eq!(linear["hub"]["unsent"], here["hub"]["unsent"]);
+    assert_eq!(
+        linear["hub"]["line"],
+        "Hub this Machine needs a sign-in for Linear."
+    );
     // The released `provider: git` reads as no tracker.
     std::fs::write(&config, released_config).unwrap();
     let released = read(&|body| body["tracker"].is_null());

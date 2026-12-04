@@ -6,7 +6,7 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 2. **Settled at ship-review (Q1b):** a direct `final=` input for urgent fixes. Still open, see 25.
 3. **Generated notes, edited on GitHub** (C). Alternative: a real version takes a notes file.
 4. **No daily candidate timer** (D). Alternative: keep `schedule:` cutting `-rc.N`.
-5. **R2 DMG copies kept** (concept review Q1, recommended dropping them). Downloads stay on `downloads.loopflow.studio` because the brief lists "R2 uploads". Alternative: appcast and website download from the GitHub Release, one upload and one moment; needs a Cloudflare redirect for `Loopflow-latest.dmg`. Decide at ship-review; dropping later is a small deletion.
+5. **Settled at ship-review (Q2b):** see 15.
 6. **Failed run: `lf install` first, app catches up on rerun** (review Q2, recommended). Alternative: feeds first, which offers the app a version whose Release doesn't exist yet.
 7. **Release keeps "candidate"/"promote"; install docs say "downloaded build"/"switch"** (review Q3, recommended). Code rename deferred to its own Task.
 

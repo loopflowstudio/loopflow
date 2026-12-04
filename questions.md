@@ -56,3 +56,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Preserve an existing WorkLink's provider and URL when the tracker observation is unavailable. Relinking tombstones the old link. The first link retains the deterministic `link_<legacy Project ID>` used in the upgrade, and a new link can coexist with that ID's tombstone.
 - Hub v1 still carries released Project fields. When switching to v2, carry the link owner move and any tombstones, including when two Machines made separate link IDs before a Wave supersede. Keep tracker action destination IDs through the schema transition.
 - The link read, write and unlink used indexed lookups with 10,000 linked Projects and 77 repository roots. In-memory edit transactions measured 49 µs median with a retained observation and 92 µs without one, with zero foreign-key violations.
+
+## Hub protocol 2
+
+- Repository memory travels with the bound root Work ID. Two registrations at the same checkout path retain distinct roots and exchanges accept only the selected repository identity.
+- Incoming Work applies parent placement before links and notes. The released board mirrors the parent's nearest Project while its readers move to Work. Section and tracker destination reads still need their own pass.
+- A replacement link can arrive before the old link's tombstone. The receiving Machine retires the previous active binding in the same transaction. Fresh Work and links can carry observed tracker fields without queuing edits to write those observations back.
+- The initial wire contract carries saved settings grouped on Work. Check conflict granularity when Pass 3 adds settings writes so a later whole-Work reading can incorporate edits to distinct settings keys.

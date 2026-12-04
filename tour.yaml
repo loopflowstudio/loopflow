@@ -1,23 +1,17 @@
-at: 2f9343904b9997a34d1a6c9f98834a58421797d5
+at: 85390956e70a27cc12f785fabeb243f19dd3cc52
 first:
-  - path: docs/dev/planning.md
-    why: Describes Work content and its tracker link
+  - path: docs/dev/wire.md
+    why: What the Hub exchanges in protocol 2
+  - path: rust/loopflow-model/src/plan.rs
+    why: Work records, conflict fields and link identity
   - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Extends Task rows and keeps open names reserved
-  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Saves Project content and bindings through Work
-  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
-    why: Retains link history when a Project moves
-  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
-    why: Reads providers and delivery baselines from links
-  - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
-    why: Moves open children and attachments during identity replacement
+    why: Conversion of pending fields and saved cursors
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Shows the remaining Hub exchange to convert
-  - path: rust/loopflow-storage/src/migration_runner.rs
-    why: Exercises populated upgrades and released writers
-  - path: rust/loopflow/tests/work/local_planning.rs
-    why: Checks CLI URLs after tracker observations disappear
+    why: Paging, receipts and transaction boundaries
+  - path: rust/loopflow-storage/src/sqlite/work_records.rs
+    why: Work storage and tracker delivery during exchange
+  - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
+    why: Moving children, notes and links to the winner
 hide:
-  - path: rust/loopflow-storage/SCHEMA.md
-    why: Generated from the migration and architecture map
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated from the Rust wire types

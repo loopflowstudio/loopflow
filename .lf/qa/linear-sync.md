@@ -4,9 +4,9 @@ Read when the change touches Linear sync or planning export.
 
 The shipped binary has no Linear stand-in endpoint, so Linear sync is checked
 on the Machine's own store and Linear. First compare `schema_migrations` in
-`~/.lf/loopflow.db` with `rust/loopflow/src/store/migrations/`: only with
-identical sets can the branch `lf` open the real store without making the
-installed one refuse it. Find held Tasks with a read-only query
+`~/.lf/loopflow.db` with the migration files under `migrations/` and
+`rust/loopflow-storage/src/migrations/`. Use the Machine's store only when the
+branch and installed binaries can both open it. Find held Tasks with a read-only query
 (`task_changes.error`, `tasks.completion_error`, `tracker_writeback` in
 `lf task show <issue> --json`). Run the installed `lf task sync <issue>` once to
 see the failure, then the branch binary, from `~/src/loopflow` with `LF_*`
@@ -23,15 +23,8 @@ on real Linear instead. Build with `LOOPFLOW_MIGRATION_ORDER` (see
 `server.md`), make `$LF_HOME`, run `lf machine list` there, and start
 `lf server run` for it. Clone the repository with `git clone --depth 1
 file://…`, then `git remote set-url origin` to the real GitHub URL so it
-resolves to the same Team. Hand the home the live access token only: decrypt
-`provider_tokens` (provider `linear`, AES-256-GCM, base64 nonce‖ciphertext)
-with the Keychain key `security find-generic-password -s
-loopflow.provider-token-key -a default -w`, ask Linear `{ viewer { id } }`
-for the login, and pipe `{"provider":"linear","login":…,"access_token":…,
-"expires_at":…}` into `LF_HOME=<private> lf machine credentials receive`.
-The refresh grant stays on the live Machine. The home works until that
-token expires (check `expires_at`). Do it in one Python process (`uv run
---no-project --with cryptography python -I`), so the token never prints.
+resolves to the same Team. Run `lf machine login linear` with the branch
+binary and the private `LF_HOME` to sign that Home in.
 
 `lf task create '<words>'` there makes a real issue, and its first
 delta imports the Team's recently updated issues. `lf wave plan connect
@@ -47,9 +40,9 @@ after `hello` with `client.kind: desktop`. The inventory reruns only when
 `tracker_wave_sync.synced_at` is over an hour old. Backdate that stamp to
 force it. `HTTPS_PROXY=http://127.0.0.1:9` gives a refused network.
 A local listener that accepts and never answers gives a hung one. Both
-reach the CLI's own requests, not the server's. A real conflict needs the
-local edit queued while offline (hung proxy), a direct `issueUpdate` to Linear,
-then `lf task sync <id>` online.
+affect the CLI's own requests. To reproduce a real conflict, use the hung
+proxy to leave a local edit sent with an unknown reply. Change the same field
+in Linear, then reconnect and run `lf task sync <id>`.
 
 ## Rate limits and the drain
 

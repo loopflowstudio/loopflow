@@ -324,33 +324,38 @@ impl LinearClient {
             }
             let desired =
                 loopflow_storage::sqlite::planning_order::include_members(&desired, &observed);
-            let Some((source, input, after)) = next_move(&issues, &observed, &desired)? else {
+            let Some((source, destination, input)) = next_move(&issues, &observed, &desired)?
+            else {
                 return Ok(Sent::acknowledged(None, Some(external)));
             };
-            let moved = &mut issues[source];
-            let issue = match self.issue_update(&moved.item.id, input).await {
+            let id = issues[source].item.id.clone();
+            let issue = match self.issue_update(&id, input).await {
                 Ok((issue, _)) => issue,
                 Err(error) => return Ok(Sent::failed(error)),
             };
-            // An acknowledged no-op leaves the same move at the head of the
-            // order. Keep its old baseline for the next readback.
-            if moved.priority_sort_order == issue.priority_sort_order
-                && moved.sort_order == issue.sort_order
-            {
-                return Ok(Sent::Unknown(
-                    "Linear returned unchanged sort keys for the move".into(),
-                ));
-            }
-            store
-                .sqlite
-                .rebase_tracker_action(&action.id, &json!({"value": after}))
-                .map_err(message)?;
-            *moved = issue;
+            issues[source] = issue;
             issues.sort_by(|a, b| {
                 a.priority_sort_order
                     .total_cmp(&b.priority_sort_order)
                     .then(a.sort_order.total_cmp(&b.sort_order))
             });
+            let actual = issues
+                .iter()
+                .position(|issue| issue.item.id == id)
+                .expect("the mutation reply has the moved issue's ID");
+            if actual != source {
+                let moved = observed.remove(source);
+                observed.insert(actual, moved);
+                store
+                    .sqlite
+                    .rebase_tracker_action(&action.id, &json!({"value": observed}))
+                    .map_err(message)?;
+            }
+            if actual != destination {
+                return Ok(Sent::Unknown(
+                    "Linear did not move the issue to the requested position".into(),
+                ));
+            }
         }
     }
 
@@ -719,13 +724,12 @@ fn move_input(issues: &[&OrderedIssue], position: usize) -> Option<Value> {
         .map(|s| json!({"prioritySortOrder":primary,"sortOrder":s}))
 }
 
-/// The next single move toward `desired`: the issue, its sort-key input and
-/// the order it leaves.
+/// The next single move toward `desired`: the source, destination and sort keys.
 fn next_move(
     issues: &[OrderedIssue],
     observed: &[String],
     desired: &[String],
-) -> OpsResult<Option<(usize, Value, Vec<String>)>> {
+) -> OpsResult<Option<(usize, usize, Value)>> {
     let Some(position) = observed.iter().zip(desired).position(|(a, b)| a != b) else {
         return Ok(None);
     };
@@ -763,10 +767,7 @@ fn next_move(
         })?;
         (position, end, input)
     };
-    let mut after = observed.to_vec();
-    let moved = after.remove(source);
-    after.insert(position, moved);
-    Ok(Some((source, input, after)))
+    Ok(Some((source, position, input)))
 }
 
 #[cfg(test)]

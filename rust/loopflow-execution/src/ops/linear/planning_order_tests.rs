@@ -216,14 +216,18 @@ fn a_saved_reorder_reaches_linear_and_resolves() {
 }
 
 #[test]
-fn an_acknowledged_order_move_with_unchanged_keys_waits_for_readback() {
+fn a_partial_order_move_waits_for_readback_and_retries_without_a_retirement() {
     with_order(|runtime, fixture, repo, tasks, state| {
         runtime.block_on(async {
             reorder(&fixture.store, &tasks[3], 0);
             let project = tasks[0].project_id.as_ref().unwrap();
-            state.lock().await.ignore_next_sort_move = true;
+            state.lock().await.next_sort_keys = Some((5.0, 10.0));
             deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
             assert_eq!(state.lock().await.field_writes, 1);
+            assert_eq!(
+                remote_order(&state).await,
+                ["issue-1", "issue-2", "issue-4", "issue-3"]
+            );
             assert_eq!(
                 order_action(&fixture.store, project).unwrap().phase,
                 ActionPhase::Sent
@@ -235,6 +239,7 @@ fn an_acknowledged_order_move_with_unchanged_keys_waits_for_readback() {
                 local_order(&fixture.store, &tasks),
                 remote_order(&state).await
             );
+            assert_no_retired_sends(fixture);
         });
     });
 }

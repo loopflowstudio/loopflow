@@ -376,7 +376,9 @@ pub(crate) fn push_with_upstream_if_needed(
     // publication remains a no-op and preserves the request.
     let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
     crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false, inherit_git)?;
-    push_with_upstream_if_needed_locked(repo, inherit_git)
+    push_with_upstream_if_needed_locked(repo, inherit_git)?;
+    crate::git::scratch::back_up(repo);
+    Ok(())
 }
 
 fn push_with_upstream_if_needed_locked(

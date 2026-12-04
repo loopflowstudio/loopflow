@@ -469,11 +469,10 @@ pub fn directory(home: &Path) -> Result<PathBuf> {
     let home = home.canonicalize()?;
     let digest = hex::encode(Sha256::digest(home.as_os_str().as_encoded_bytes()));
     // SAFETY: geteuid has no preconditions.
-    Ok(Path::new("/tmp").canonicalize()?.join(format!(
-        "lf-{}-{}",
-        unsafe { libc::geteuid() },
-        &digest[..16]
-    )))
+    let euid = unsafe { libc::geteuid() };
+    Ok(Path::new("/tmp")
+        .canonicalize()?
+        .join(format!("lf-{euid}-{}", &digest[..16])))
 }
 
 pub(crate) fn private_directory() -> Result<PathBuf> {
@@ -484,9 +483,10 @@ pub(crate) fn private_directory() -> Result<PathBuf> {
             use std::os::unix::fs::MetadataExt;
             let metadata = std::fs::symlink_metadata(&dir)?;
             // SAFETY: geteuid has no preconditions.
+            let euid = unsafe { libc::geteuid() };
             anyhow::ensure!(
                 metadata.is_dir()
-                    && metadata.uid() == unsafe { libc::geteuid() }
+                    && metadata.uid() == euid
                     && metadata.permissions().mode() & 0o077 == 0,
                 "Transport directory is not private"
             );
@@ -1316,6 +1316,7 @@ pub(crate) fn tty_name(fd: RawFd) -> Option<String> {
     let mut name = [0; libc::PATH_MAX as usize];
     // SAFETY: ttyname_r writes a NUL-terminated name into the supplied buffer.
     (unsafe { libc::ttyname_r(fd, name.as_mut_ptr(), name.len()) } == 0).then(|| {
+        // SAFETY: ttyname_r succeeded and NUL-terminated `name`.
         unsafe { CStr::from_ptr(name.as_ptr()) }
             .to_string_lossy()
             .into_owned()

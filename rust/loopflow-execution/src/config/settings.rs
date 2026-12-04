@@ -1501,6 +1501,7 @@ mod tests {
             "claude: {model: [], future: true}",
             "context: {diff: perhaps, docs: [README.md]}",
             "yolo: null\nclaude: {model: null}",
+            "context.docs: [README.md]\nscratch.backup: true",
         ] {
             let resolved = resolve_layers(
                 &[layer(ConfigSource::Personal, SettingScope::Global, values)],

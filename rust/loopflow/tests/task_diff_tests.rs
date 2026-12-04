@@ -62,18 +62,16 @@ fn diff_displays_the_task_comparison_through_git_tools_or_a_pipe() {
     let mut master = -1;
     let mut slave = -1;
     // SAFETY: valid output pointers; null selects default terminal settings.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: openpty returned two fresh, independently owned descriptors.
     let (_master, slave) = unsafe { (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave)) };
     let output = Command::new(env!("CARGO_BIN_EXE_lf"))

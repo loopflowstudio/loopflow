@@ -1884,6 +1884,19 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     ))
     .unwrap()["task"]
         .clone();
+    let task_id = task["id"].as_str().unwrap();
+    let task_list = || {
+        success(
+            command(
+                target_home.path(),
+                target.path(),
+                &["task", "list", "--json"],
+            )
+            .output()
+            .unwrap(),
+        )
+    };
+    assert!(task_list().contains(task_id));
     let other = loopflow_execution::durable::RepositoryId::new();
     let rebound = command(
         target_home.path(),
@@ -1894,6 +1907,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     .unwrap();
     assert_eq!(success(rebound).trim(), other.as_str());
     assert_eq!(store.repository_id(&repo).unwrap(), Some(other));
+    assert!(!task_list().contains(task_id));
     let prior = loopflow_execution::durable::RepositoryId::parse(&id).unwrap();
     assert_eq!(store.repository_path(&prior).unwrap(), Some(repo.clone()));
     let through_prior: loopflow_execution::durable::RepositoryIdentity =
@@ -1923,7 +1937,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
                 &id,
                 "task",
                 "run",
-                task["id"].as_str().unwrap(),
+                task_id,
                 "--explain",
                 "--json",
             ],
@@ -1931,7 +1945,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         .output()
         .unwrap(),
     );
-    assert!(explained.contains(task["id"].as_str().unwrap()));
+    assert!(explained.contains(task_id));
     assert!(explained.contains(through_prior.id.as_str()));
     assert!(store.plan_carrier(&repo).unwrap().is_none());
 }

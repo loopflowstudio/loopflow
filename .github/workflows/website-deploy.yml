@@ -6,6 +6,9 @@ on:
       tag:
         type: string
         required: true
+      only_if_latest:
+        type: boolean
+        default: false
     secrets:
       FLY_API_TOKEN:
         required: true
@@ -46,18 +49,29 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
       - name: Get the tagged CLI for the generated command reference
+        id: cli
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          ONLY_IF_LATEST: ${{ inputs.only_if_latest }}
           TAG: ${{ inputs.tag }}
         run: |
+          if [ "$ONLY_IF_LATEST" = true ]; then
+            latest=$(gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name)
+            if [ "$TAG" != "$latest" ]; then
+              echo "::notice::Skipping website deployment for $TAG because $latest is Latest"
+              exit 0
+            fi
+          fi
           mkdir "$RUNNER_TEMP/site-cli"
           cd "$RUNNER_TEMP/site-cli"
           asset=lf-x86_64-unknown-linux-gnu.tar.gz
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
           awk -v name="$asset" '$2 == name' SHA256SUMS | sha256sum --check -
           tar -xzf "$asset" lf
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Deploy and verify the website
+        if: steps.cli.outputs.ready == 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           TAG: ${{ inputs.tag }}

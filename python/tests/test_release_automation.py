@@ -148,7 +148,8 @@ def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
     website = _workflow("website-deploy")
     assert set(website["on"]) == {"workflow_call", "workflow_dispatch"}
     assert website["on"]["workflow_call"]["inputs"] == {
-        "tag": {"required": "true", "type": "string"}
+        "tag": {"required": "true", "type": "string"},
+        "only_if_latest": {"type": "boolean", "default": "false"},
     }
     dispatch_inputs = website["on"]["workflow_dispatch"]["inputs"]
     assert set(dispatch_inputs) == {"tag"}
@@ -158,7 +159,7 @@ def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
     assert caller["needs"] == ["plan", "publish"]
     assert caller["if"] == "${{ !contains(needs.plan.outputs.tag, '-rc.') }}"
     assert caller["uses"] == "./.github/workflows/website-deploy.yml"
-    assert caller["with"] == {"tag": "${{ needs.plan.outputs.tag }}"}
+    assert caller["with"] == {"tag": "${{ needs.plan.outputs.tag }}", "only_if_latest": "true"}
     assert caller["secrets"] == {"FLY_API_TOKEN": "${{ secrets.FLY_API_TOKEN }}"}
     job = website["jobs"]["deploy"]
     assert job["if"] == "github.ref == 'refs/heads/main'"
@@ -167,6 +168,8 @@ def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
     assert job["steps"][2]["run"] == "git -C site-source merge-base --is-ancestor HEAD origin/main"
     assert job["steps"][-2]["env"]["TAG"] == "${{ inputs.tag }}"
     assert job["steps"][-1]["env"]["TAG"] == "${{ inputs.tag }}"
+    assert job["steps"][-2]["env"]["ONLY_IF_LATEST"] == "${{ inputs.only_if_latest }}"
+    assert job["steps"][-1]["if"] == "steps.cli.outputs.ready == 'true'"
 
 
 def test_telemetry_bootstrap_has_no_release_credentials():

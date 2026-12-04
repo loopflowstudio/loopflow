@@ -26,6 +26,7 @@ ships by promoting the newest one. `final` skips the candidate.
 For an urgent fix, cut a final in one run. Both `candidate` and `final` use
 the newest dev build by default. Pass the fix's SHA on `origin/main` to
 include it before its dev build finishes.
+Every final must be newer than all published finals.
 
 ```bash
 gh workflow run release.yml --ref main -f final=0.17.1 -f ref=SHA
@@ -69,7 +70,7 @@ commit or assets differ.
 If publication succeeds and a later step fails, `lf install` can see the
 release while the app's updater is still behind. Re-run the failed jobs to
 finish publishing with the original artifacts. If only the site deploy fails,
-the same command retries that job with the final tag.
+the same command retries it while the final is still GitHub Latest.
 
 ```bash
 gh run rerun <run-id> --failed

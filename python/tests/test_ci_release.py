@@ -380,6 +380,35 @@ def test_final_publishes_without_a_candidate_and_uses_notes_since_the_previous_f
         ci_release.plan_release(final="0.17.0")
 
 
+def test_final_and_promotion_must_advance_past_published_finals(publisher):
+    services, directory = publisher
+    candidate = ci_release.plan_release(candidate="0.17.0")
+    _publish(candidate, directory)
+    _publish(ci_release.plan_release(final="0.18.0"), directory)
+    # Before cutover, GitHub Latest was behind the newest published final.
+    services.latest = "v0.16.0"
+
+    with pytest.raises(ValueError, match=r"v0\.17\.0 must be newer than .*v0\.18\.0"):
+        ci_release.plan_release(final="0.17.0")
+    with pytest.raises(ValueError, match=r"v0\.17\.0 must be newer than .*v0\.18\.0"):
+        ci_release.plan_release(promote=candidate.tag)
+
+
+def test_old_draft_cannot_move_stable_back_on_retry(publisher):
+    services, directory = publisher
+    older = ci_release.plan_release(final="0.17.0")
+    ci_release.stage_release(older, directory)
+    newer = ci_release.plan_release(final="0.18.0")
+    _publish(newer, directory)
+
+    with pytest.raises(ValueError, match=r"v0\.17\.0 must be newer than .*v0\.18\.0"):
+        ci_release.publish_release(older, directory)
+
+    assert services.latest == newer.tag
+    assert services.releases[0]["draft"]
+    _assert_feed(services, "stable", newer.tag, "18000999")
+
+
 @pytest.mark.parametrize(
     "failure",
     [

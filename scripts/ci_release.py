@@ -82,11 +82,6 @@ def _releases() -> list[dict]:
     return [release for page in pages for release in page]
 
 
-def _release_by_tag(tag: str) -> dict | None:
-    # The list includes drafts, which may not have a Git tag yet.
-    return next((release for release in _releases() if release["tag_name"] == tag), None)
-
-
 def _resolve_cut_commit(ref: str) -> str:
     if ref:
         try:
@@ -105,6 +100,24 @@ def _version_key(version: str) -> tuple[int, int, int, int] | None:
     if match is None or match[4] == "999":
         return None
     return int(match[1]), int(match[2]), int(match[3]), int(match[4] or "999")
+
+
+def _check_new_final(tag: str, releases: list[dict]) -> None:
+    key = _version_key(tag.removeprefix("v"))
+    if key is None:
+        raise ValueError(f"invalid final tag {tag}")
+    newest = max(
+        (
+            (version, release["tag_name"])
+            for release in releases
+            if not release["draft"]
+            and not release["prerelease"]
+            and (version := _version_key(release["tag_name"].removeprefix("v"))) is not None
+        ),
+        default=None,
+    )
+    if newest is not None and key <= newest[0]:
+        raise ValueError(f"{tag} must be newer than the published final {newest[1]}")
 
 
 def plan_release(
@@ -138,9 +151,10 @@ def plan_release(
         candidate_tag = f"v{version}"
         if candidate_tag not in tags:
             raise ValueError(f"candidate {candidate_tag} does not exist")
+        releases = _releases()
         if not any(
             release["tag_name"] == candidate_tag and release["prerelease"] and not release["draft"]
-            for release in _releases()
+            for release in releases
         ):
             raise ValueError(f"{candidate_tag} has no published candidate release")
         commit = _git("rev-parse", f"refs/tags/{candidate_tag}^{{commit}}")
@@ -151,6 +165,8 @@ def plan_release(
         ["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT, check=False
     ).returncode:
         raise ValueError(f"{commit} is not an ancestor of origin/main")
+    if not candidate:
+        _check_new_final(final_tag, releases if promote else _releases())
     # The next candidate follows every existing tag on its version line. Finals skip candidates.
     reachable = _git("tag", "--merged", commit).splitlines()
     previous = max(
@@ -248,7 +264,8 @@ def _create_draft(plan: ReleasePlan) -> dict:
 
 def stage_release(plan: ReleasePlan, directory: Path) -> None:
     expected = _write_checksums(directory)
-    release = _release_by_tag(plan.tag)
+    # The list includes drafts, which may not have a Git tag yet.
+    release = next((release for release in _releases() if release["tag_name"] == plan.tag), None)
     _check_identity(plan, release)
     if release and not release["draft"]:
         _check_asset_digests(release, expected)
@@ -319,7 +336,8 @@ def _streams(plan: ReleasePlan) -> list[str]:
 
 
 def publish_release(plan: ReleasePlan, directory: Path) -> None:
-    release = _release_by_tag(plan.tag)
+    releases = _releases()
+    release = next((release for release in releases if release["tag_name"] == plan.tag), None)
     if release is None:
         raise RuntimeError(f"no staged release for {plan.tag}")
     _check_identity(plan, release)
@@ -334,6 +352,8 @@ def publish_release(plan: ReleasePlan, directory: Path) -> None:
     del dmg_bytes
 
     if release["draft"]:
+        if not plan.prerelease:
+            _check_new_final(plan.tag, releases)
         release = _api(
             f"{RELEASES}/{release['id']}",
             method="PATCH",

@@ -132,5 +132,6 @@ jobs:
     uses: ./.github/workflows/website-deploy.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}
+      only_if_latest: true
     secrets:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

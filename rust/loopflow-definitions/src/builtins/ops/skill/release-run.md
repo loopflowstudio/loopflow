@@ -31,7 +31,9 @@ if it has one. Check that the range the notes skill reports ends at the
 chosen source commit before landing the notes.
 
 Write or update `release/vX.Y.Z/NOTES.md` on a branch from the remote default
-branch. Keep existing edits and confirm that any existing notes cover the
+branch, in a separate checkout from `lf wt create` so the checkout the
+request came from keeps its branch and edits; remove that checkout once the
+notes land. Keep existing edits to the notes and confirm that any existing notes cover the
 selected commit. For a new release, make any changes `release/README.md`
 calls for in a release commit, such as updating a manifest version or
 regenerating a file. Commit those changes with the notes and any inbox

@@ -1,40 +1,24 @@
 # CI
 
-## Scratch, cancellation and macOS path filters
-
-Publish checkpoints with working notes in `scratch/`; hosted CI defers the full
-matrix until scratch is clear. `lf pr publish` keeps those notes in place while
-`ship-review` is open.
-
-`lf pr submit`, `lf pr arm`, and `lf land` (and `lf pr land`) sync first, clear
-branch-added `scratch/` files once against the integration target on the head
-they are about to push, and push that clean head once so the full test matrix
-starts immediately. Real code conflicts keep `scratch/` on disk for
-`sync-conflicts` and clear before pushing once resolved; pure stacked-scratch
-conflicts drop automatically. Scratch-free PRs run the full test matrix in
-parallel. Implement/compress only build changed code and run its focused test;
-CI runs the suites and `lf land --wait-and-fix` (`ci-fix`) repairs failures;
-see the verification cadence in [AGENTS.md](../AGENTS.md#when-to-run-what).
-Required checks run unattended; defer unavailable checks to capable CI and
-leave people's judgment to demo/review. Neither blocks earlier Graph steps.
-
-For checkpoint PRs, `scratch-clear` reports deferred tests and `tests-result`
-and the matrix jobs skip. That is not a passing test result, though
-`lf pr checks` exits 0 for it: read the lines. The required merge
-queue always rejects scratch artifacts and runs the Linux suite before merging.
-Missing scratch, classifier failures, and unexpected skipped candidate jobs
-still fail the aggregate. Restoring scratch on a later PR head defers its tests.
-
-To trigger full CI on a manual `lf pr publish` without submitting or arming
-auto-merge, run `lf scratch clear` first. CI checks the tree with:
+## Draft PRs, cancellation and macOS path filters
 
 ```bash
-test -d scratch && test -z "$(find scratch -mindepth 1 ! -path 'scratch/.gitkeep' -print)"
+lf pr publish        # draft PR; hosted CI defers the full matrix
+lf pr submit         # syncs, pushes once, and marks ready so full CI starts
 ```
 
-The repository owns the `scratch-clear` classifier; the native CLI does not exempt
-a failing required check by name. Delivery cleanup keeps existing scratch
-content, so repositories retaining it must define their own candidate policy.
+`lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
+The matrix and `tests-result` skip draft pull requests. Ready PRs, merge
+groups, and pushes to `main` report the required check.
+
+`lf pr submit`, `lf pr arm`, and `lf land` integrate when needed, push once,
+and mark the PR ready. The `ready_for_review` event starts the full matrix.
+Run `lf pr submit` to start CI and leave the merge click to the reviewer.
+Converting a PR back to draft defers proof on later heads.
+
+Local implementation checks build changed code and run focused tests. CI
+runs the suites, and `lf land --wait-and-fix` repairs failures. See the
+verification cadence in [AGENTS.md](../AGENTS.md#when-to-run-what).
 
 A new PR update cancels the previous CI run for that PR. Main and merge-group
 runs remain independent, except that a merge-queue entry's earlier runs are
@@ -121,7 +105,6 @@ Rust partitions wait for one shared build; the other suites run independently.
 | Job | Runner | Command |
 |-----|--------|---------|
 | `architecture-check` | ubuntu-latest | map every durable owner, public boundary, provider edge, and named shim; reject stale control vocabulary |
-| `scratch-clear` | ubuntu-latest | defer checkpoint PR tests; reject scratch artifacts on queue/main |
 | `rust-lint` | ubuntu-latest | `cargo fmt`, `cargo clippy --all-targets -- -D warnings` |
 | `rust-build` | ubuntu-latest | compile and archive Rust tests once |
 | `rust-test` | ubuntu-latest | five library and three integration partitions; partition zero proves quietness and checkout refresh |

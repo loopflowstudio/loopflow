@@ -14,6 +14,7 @@ pub fn socket_path() -> anyhow::Result<PathBuf> {
 }
 
 pub mod credentials;
+pub mod files;
 pub mod forward;
 pub mod login;
 

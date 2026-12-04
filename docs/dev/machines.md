@@ -335,7 +335,9 @@ when a rental ends and its Tasks come back to the laptop, their conversations
 resume on the laptop.
 
 **A running step starts over from the checkpoint.** The Task's primary Session
-travels with its transcript. A headless step that was mid-run, such as
+travels with its transcript, and the checkout's untracked scratch notes
+travel with the Move (replacing untracked notes on mini while leaving tracked
+files and `git status` clean). A headless step that was mid-run, such as
 `implement`, is stopped, and mini runs that step again from the commit the move
 pushed: the step's edits arrive, its conversation does not. Steps the run had
 already finished are not repeated. Programs the agent

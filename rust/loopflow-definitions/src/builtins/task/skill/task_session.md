@@ -31,7 +31,7 @@ sends the change back to `build` or on to delivery.
 **End a turn when the Task has its disposition.** Merge alone is not done.
 
 **Write direction down.** Keep the working plan in the Task's brief or
-`scratch/`. Read `lf memory list --task <ID>` and save decisions and observations
+the scratch directory. Read `lf memory list --task <ID>` and save decisions and observations
 that still matter after the Task with `lf memory add --task <ID> <text>`.
 Use `lf memory promote <id>` when that lesson applies to the parent work.
 An idea that is other work becomes its own Task: `lf help capture-tasks`.

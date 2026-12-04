@@ -97,3 +97,16 @@ with `sed`, or to one that exits 101 to check each failure the sender names.
 Refresh a copied binary with `cp` to a new name, then `mv`: `cp` over a
 binary a running server uses invalidates its signature and macOS kills every
 later exec with status 137.
+
+Working notes in `.lf/scratch/` ride in the move itself, not on the branch.
+Before moving, give the checkout a modified note, a binary one in a
+subdirectory and one to delete on the far side; after it, compare both
+checkouts' `.lf/scratch/` and check that the `Move <task> to <machine>`
+commit (`git show --stat origin/<branch>`) lists only project files and
+`git ls-remote` shows no scratch refs. The stand-in `ssh` can pick the home
+from the host argument (`mini` or `laptop`) and run the last argument with
+`/bin/sh -c` under that home's `HOME`, `LF_HOME`, `LF_BIN` and `PATH`.
+As of 2026-12-03 every move from mini onto the laptop in this fixture fails
+on arrival ("Task … is owned on Machine <mini>"), on main as well; Task
+ec0066 tracks it. Until it is fixed, check notes arriving with a
+laptop→mini move.

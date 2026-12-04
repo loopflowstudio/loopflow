@@ -323,29 +323,11 @@ fn diagnose_private_file(path: &Path) -> Result<()> {
 
 pub(crate) fn protect_private_file(path: &Path) -> Result<()> {
     diagnose_private_file(path)?;
-    let repo = private_root(path)?;
-    let output = git(
-        repo,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    crate::git::replace_exclude(
+        private_root(path)?,
+        Some(&format!("/{FORMER_PRIVATE_FILE}")),
+        &format!("/{PRIVATE_FILE}"),
     )?;
-    if !output.status.success() {
-        return Ok(());
-    }
-    let exclude = PathBuf::from(String::from_utf8(output.stdout)?.trim()).join("info/exclude");
-    let _lock = lock(&exclude)?;
-    let before = read_text(&exclude)?;
-    // The former path's rule goes when this one is written.
-    let mut text: String = before
-        .lines()
-        .filter(|line| *line != format!("/{FORMER_PRIVATE_FILE}"))
-        .map(|line| format!("{line}\n"))
-        .collect();
-    if !text.lines().any(|line| line == format!("/{PRIVATE_FILE}")) {
-        text.push_str(&format!("/{PRIVATE_FILE}\n"));
-    }
-    if text != before {
-        atomic_write(&exclude, &text)?;
-    }
     Ok(())
 }
 
@@ -447,13 +429,13 @@ fn parse_document(text: &str, path: &Path) -> Result<Value> {
     }
 }
 
-pub(crate) fn atomic_write(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn atomic_write(path: &Path, bytes: &(impl AsRef<[u8]> + ?Sized)) -> Result<()> {
     let parent = path.parent().context("configuration has a parent")?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     if let Ok(metadata) = fs::metadata(path) {
         file.as_file().set_permissions(metadata.permissions())?;
     }
-    file.write_all(text.as_bytes())?;
+    file.write_all(bytes.as_ref())?;
     file.as_file().sync_all()?;
     file.persist(path)?;
     crate::observe::invalidate_path(path);
@@ -866,37 +848,35 @@ mod tests {
         use crate::config::environment::EnvVarGuard;
         use std::os::unix::fs::PermissionsExt;
 
-        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        // Only the polling process gets a PATH without a working Git.
+        const CHILD: &str = "LOOPFLOW_TEST_SETTINGS_POLLING";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            return;
+        }
         let home = tempfile::tempdir().unwrap();
         let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
         let repo = loopflow_test_support::TestRepo::new();
-        let linked = home.path().join("linked");
-        assert!(std::process::Command::new("/usr/bin/git")
-            .arg("-C")
-            .arg(repo.path())
-            .args(["worktree", "add", "-b", "linked"])
-            .arg(&linked)
-            .output()
-            .unwrap()
-            .status
-            .success());
+        let linked = repo.create_named_worktree("linked");
         let private = repo.path().join(super::PRIVATE_FILE);
         std::fs::create_dir_all(private.parent().unwrap()).unwrap();
-        std::fs::write(&private, "agent: codex\n").unwrap();
-        let bin = home.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
+        let git = home.path().join("git");
         let log = home.path().join("git-calls");
-        std::fs::write(bin.join("git"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$LOOPFLOW_TEST_GIT_LOG\"\nexec /usr/bin/git \"$@\"\n").unwrap();
-        std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            &git,
+            "#!/bin/sh\necho git >> \"$LOOPFLOW_TEST_GIT_LOG\"\nexit 1\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _log = EnvVarGuard::set("LOOPFLOW_TEST_GIT_LOG", log.to_str().unwrap());
-        let _path = EnvVarGuard::set(
-            "PATH",
-            &format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
-        );
+        let _path = EnvVarGuard::set("PATH", home.path().to_str().unwrap());
         for checkout in [repo.path(), linked.as_path()] {
-            std::fs::write(&log, "").unwrap();
-            for n in 0..10 {
-                let agent = if n % 2 == 0 { "claude" } else { "codex" };
+            for agent in ["claude", "codex"] {
                 std::fs::write(&private, format!("agent: {agent}\n")).unwrap();
                 assert_eq!(
                     crate::config::load_config(Some(checkout))
@@ -907,19 +887,8 @@ mod tests {
                     agent
                 );
             }
-            let calls = std::fs::read_to_string(&log).unwrap();
-            eprintln!(
-                "settings polling {}: {} Git children",
-                checkout.display(),
-                calls.lines().count()
-            );
-            // A linked checkout finds its main checkout from Git's own files.
-            assert_eq!(calls.lines().count(), 0, "{calls}");
-            assert!(
-                !calls.contains("ls-files") && !calls.contains("check-ignore"),
-                "{calls}"
-            );
         }
+        assert!(!log.exists(), "settings polling launched Git");
     }
 
     #[test]
@@ -950,11 +919,13 @@ mod tests {
 
     #[test]
     fn a_private_file_left_in_the_checkout_root_moves_under_lf_already_ignored() {
-        // The polling fixtures temporarily replace PATH to detect Git subprocesses.
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(super::FORMER_PRIVATE_FILE, "agent: codex # mine\n");
-        repo.create_file(".git/info/exclude", "/lf.config.local.yaml\n/keep\n");
+        repo.create_file(
+            ".git/info/exclude",
+            "/lf.config.local.yaml\r\n/keep\r\n/.lf/scratch/",
+        );
         let path = private_path(repo.path()).unwrap();
         assert!(path.ends_with(super::PRIVATE_FILE));
         assert_eq!(
@@ -964,7 +935,7 @@ mod tests {
         assert!(!repo.path().join(super::FORMER_PRIVATE_FILE).exists());
         assert_eq!(
             std::fs::read_to_string(repo.path().join(".git/info/exclude")).unwrap(),
-            "/keep\n/.lf/config.local.yaml\n"
+            "/keep\r\n/.lf/scratch/\n/.lf/config.local.yaml\n"
         );
         assert!(std::process::Command::new("git")
             .arg("-C")
@@ -977,7 +948,7 @@ mod tests {
     }
 
     #[test]
-    fn polling_settings_needs_no_git_and_sees_edits_while_writes_check_tracking() {
+    fn writing_tracked_private_settings_leaves_the_file_intact() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
         let _home =
@@ -986,31 +957,6 @@ mod tests {
         let path = repo.path().join(super::PRIVATE_FILE);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "agent: codex\n").unwrap();
-        {
-            // Missing Git makes any subprocess attempt fail. Ordinary reads
-            // still resolve private preferences, including a subsequent edit.
-            let _path =
-                crate::config::environment::EnvVarGuard::set("PATH", home.path().to_str().unwrap());
-            for _ in 0..60 {
-                assert_eq!(
-                    crate::config::load_config(Some(repo.path()))
-                        .unwrap()
-                        .unwrap()
-                        .agent()
-                        .unwrap(),
-                    "codex"
-                );
-            }
-            std::fs::write(&path, "agent: claude\n").unwrap();
-            assert_eq!(
-                crate::config::load_config(Some(repo.path()))
-                    .unwrap()
-                    .unwrap()
-                    .agent()
-                    .unwrap(),
-                "claude"
-            );
-        }
         assert!(std::process::Command::new("git")
             .arg("-C")
             .arg(repo.path())

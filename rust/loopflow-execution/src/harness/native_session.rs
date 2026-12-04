@@ -37,6 +37,7 @@ impl NativeClient {
             .clone()
             .map(Ok)
             .unwrap_or_else(std::env::current_dir)?;
+        super::common::prepare_scratch(&cwd);
         let mut process = Command::new(launch.harness.kind().as_str());
         crate::agent::remove_caller_session_env(&mut process);
         process

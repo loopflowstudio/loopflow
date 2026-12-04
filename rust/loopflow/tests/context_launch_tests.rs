@@ -508,8 +508,8 @@ fn terminal_context_refreshes_and_lists_inline_and_referenced_memory() {
     );
     repo.create_file(".lf/skills/probe.md", "Saved active skill.");
     let large = "UNCHANGED_LARGE_FILE".repeat(12_000);
-    repo.create_file("scratch/large.md", &large);
-    repo.create_file("scratch/small.md", "CURRENT_SCRATCH");
+    repo.create_file(".lf/scratch/large.md", &large);
+    repo.create_file(".lf/scratch/small.md", "CURRENT_SCRATCH");
     let harness = "claude";
     let home = tempfile::tempdir().unwrap();
     let _server = loopflow_test_support::MachineServer::start(
@@ -688,7 +688,7 @@ exit 23
     assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));
-    assert!(first.contains("source=\"scratch/large.md\" excerpt=\"start\""));
+    assert!(first.contains("source=\".lf/scratch/large.md\" excerpt=\"start\""));
     assert!(!first.contains(&large));
     assert!(first.len() <= 10_000);
     let entries = manifest(&first)["memory"].clone();
@@ -696,7 +696,7 @@ exit 23
     assert_eq!(entries[0]["id"], note["id"]);
     assert_eq!(entries[0]["owner_name"], "fixture");
     assert_eq!(entries[1]["id"], inherited["id"]);
-    repo.create_file("scratch/small.md", "FRESH_SCRATCH");
+    repo.create_file(".lf/scratch/small.md", "FRESH_SCRATCH");
     let overflow = "雪 $native ".repeat(760);
     assert!(overflow.len() < 10_000);
     memory(&["edit", note_id, &overflow]);
@@ -716,10 +716,10 @@ exit 23
     assert_eq!(listed, edited);
     assert_eq!(listed["body"], overflow);
     assert_eq!(
-        fs::read_to_string(repo.path().join("scratch/large.md")).unwrap(),
+        fs::read_to_string(repo.path().join(".lf/scratch/large.md")).unwrap(),
         large
     );
-    repo.create_file("scratch/small.md", "CURRENT_SCRATCH");
+    repo.create_file(".lf/scratch/small.md", "CURRENT_SCRATCH");
     let db = rusqlite::Connection::open(home.path().join("machine/loopflow.db")).unwrap();
     let sessions: i64 = db
         .query_row("SELECT count(*) FROM agent_sessions", [], |row| row.get(0))
@@ -739,7 +739,10 @@ fn headless_codex_keeps_large_first_turn_separate_from_additive_instructions() {
         ".lf/config.yaml",
         "diff: false\ndiff_files: false\npaste: false\n",
     );
-    repo.create_file("scratch/thread-context.md", "ONLY_THREAD_FIXTURE_CONTEXT");
+    repo.create_file(
+        ".lf/scratch/thread-context.md",
+        "ONLY_THREAD_FIXTURE_CONTEXT",
+    );
     repo.stage_all();
     repo.commit("Define the probe skill and its context");
     let provider = bin.join("codex");

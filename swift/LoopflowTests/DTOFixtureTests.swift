@@ -623,6 +623,44 @@ struct DTOFixtureTests {
         #expect(try JSONDecoder().decode(SessionRecord.self, from: JSONEncoder().encode(session)) == session)
     }
 
+    @Test func movedCheckoutCarriesNotesAndAcceptsNull() throws {
+        struct Move: Decodable {
+            struct Checkout: Decodable {
+                struct Note: Decodable {
+                    var path: String
+                    var content: Data
+                }
+
+                var scratch: [Note]?
+
+                init(from decoder: Decoder) throws {
+                    let container = try decoder.container(keyedBy: CodingKeys.self)
+                    scratch = try container.decode([Note]?.self, forKey: .scratch)
+                }
+
+                private enum CodingKeys: String, CodingKey { case scratch }
+            }
+
+            var checkout: Checkout
+        }
+
+        let data = try loadFixtureData("move.json")
+        let scratch = try #require(JSONDecoder().decode(Move.self, from: data).checkout.scratch)
+        #expect(scratch.count == 1)
+        #expect(scratch[0].path == "plan.md")
+        #expect(scratch[0].content == Data("# Plan\n".utf8))
+        var wire = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var checkout = try #require(wire["checkout"] as? [String: Any])
+        checkout["scratch"] = NSNull()
+        wire["checkout"] = checkout
+        #expect(try JSONDecoder().decode(Move.self, from: JSONSerialization.data(withJSONObject: wire)).checkout.scratch == nil)
+        checkout.removeValue(forKey: "scratch")
+        wire["checkout"] = checkout
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(Move.self, from: JSONSerialization.data(withJSONObject: wire))
+        }
+    }
+
     @Test("Sessions fixture preserves the unresolved Session projection")
     func sessionsFixtureRoundTrips() throws {
         let sessions = try JSONDecoder().decode(

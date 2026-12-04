@@ -1348,19 +1348,19 @@ mod tests {
         let inventory = || super::checkout_files(repo.path()).unwrap();
         let (first, dependencies) = cache.capture(inventory);
         assert!(first.latest_scratch_page.is_none());
-        repo.create_file(".gitignore", "scratch/\nwork/\n");
+        repo.create_file(".gitignore", ".lf/scratch/\nwork/\n");
         repo.create_file("work/ignored", "");
-        repo.create_file("scratch/live.md", "");
+        repo.create_file(".lf/scratch/live.md", "");
         cache.refresh_all();
         let updated = cache.capture(inventory).0;
         assert!(dependencies.changed());
         assert_eq!(
             updated.latest_scratch_page.as_deref(),
-            Some("scratch/live.md")
+            Some(".lf/scratch/live.md")
         );
         assert!(!updated.paths.iter().any(|path| path == "work/ignored"));
-        repo.create_file(".gitignore", "scratch/\n");
-        std::fs::remove_file(repo.path().join("scratch/live.md")).unwrap();
+        repo.create_file(".gitignore", ".lf/scratch/\n");
+        std::fs::remove_file(repo.path().join(".lf/scratch/live.md")).unwrap();
         cache.refresh_all();
         let updated = cache.capture(inventory).0;
         assert!(updated.latest_scratch_page.is_none());

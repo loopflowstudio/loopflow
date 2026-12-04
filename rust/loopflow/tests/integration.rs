@@ -28,7 +28,6 @@ mod portfolio_cli_tests;
 mod pr_review_tests;
 mod release_lock_tests;
 mod repo_commands;
-mod scratch_tests;
 mod session_cli_tests;
 mod session_list_subscribe;
 mod session_steers;

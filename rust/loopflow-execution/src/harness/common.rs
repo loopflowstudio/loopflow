@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -10,6 +11,14 @@ use super::Recording;
 use crate::agent::AgentConfig;
 use loopflow_harness::fact::Decoded;
 use loopflow_model::chat::types::ConversationEvent;
+
+pub(super) fn prepare_scratch(cwd: &Path) {
+    if let Ok(root) = crate::git::worktree_root(cwd) {
+        if let Err(error) = crate::git::scratch::ensure(&root) {
+            tracing::warn!(%error, path = %root.display(), "could not prepare scratch");
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct TurnInProgressGuard {

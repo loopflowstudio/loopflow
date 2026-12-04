@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -46,7 +47,7 @@ impl<'a> CommitOptions<'a> {
 }
 
 /// Commit an explicit document selection using an independent index. The real
-/// index retains unrelated staged work, and scratch remains on disk.
+/// index retains unrelated staged work.
 pub fn commit_selected(repo: &Path, paths: &[String], message: Option<&str>) -> OpsResult<()> {
     commit_selected_with(repo, paths, message, &|_| {})
 }
@@ -61,6 +62,7 @@ fn commit_selected_with(
         message.ok_or_else(|| OpsError::Message("selected-path commits require -m".into()))?;
     let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
     restart_landed_persistent(repo)?;
+    crate::git::scratch::exclude(repo)?;
     let directory = tempfile::tempdir()?;
     let index = directory.path().join("index");
     let inherit_index = |command: &mut Command| {
@@ -69,14 +71,24 @@ fn commit_selected_with(
     };
     let run = |args: &[&str]| git_stdout_inheriting(repo, args, &inherit_index);
     run(&["read-tree", "HEAD"])?;
-    let selected = paths
-        .iter()
-        .map(|path| format!(":(literal){path}"))
-        .collect::<Vec<_>>();
+    let paths: Vec<_> = paths.iter().map(String::as_str).collect();
     if !paths.is_empty() {
-        let mut args = vec!["add", "-A", "--"];
-        args.extend(selected.iter().map(String::as_str));
-        run(&args)?;
+        let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+        args.extend_from_slice(&paths);
+        let tracked = run(&args)?;
+        let tracked: HashSet<_> = tracked.split_terminator('\0').collect();
+        let (tracked, untracked): (Vec<_>, Vec<_>) = paths
+            .iter()
+            .copied()
+            .partition(|path| tracked.contains(path));
+        // Git's add -A refuses even tracked selections inside an ignored directory.
+        for (flag, paths) in [("-u", tracked), ("-A", untracked)] {
+            if !paths.is_empty() {
+                let mut args = vec!["--literal-pathspecs", "add", flag, "--"];
+                args.extend(paths);
+                run(&args)?;
+            }
+        }
     }
     if !has_staged_changes(repo, &inherit_index)? {
         return Err(OpsError::Message(
@@ -84,8 +96,8 @@ fn commit_selected_with(
         ));
     }
     commit(repo, message, &inherit_index)?;
-    let mut reset = vec!["reset", "-q", "HEAD", "--"];
-    reset.extend(selected.iter().map(String::as_str));
+    let mut reset = vec!["--literal-pathspecs", "reset", "-q", "HEAD", "--"];
+    reset.extend(paths);
     git_stdout_inheriting(repo, &reset, inherit_git).map_err(|error| {
         OpsError::Message(format!("commit saved; index refresh failed: {error}"))
     })?;
@@ -136,10 +148,6 @@ pub fn commit_workflow(
 
     restart_landed_persistent(repo)?;
     if options.add {
-        if is_clean(repo)? {
-            progress.status("Nothing to commit");
-            return finish(false);
-        }
         progress.status("Staging changes...");
         stage_all(repo, inherit_git)?;
     }
@@ -209,6 +217,11 @@ pub fn commit_step(
     agent: Option<&str>,
     progress: &impl Progress,
 ) -> OpsResult<bool> {
+    // A skill can finish beside a paused merge. Staging here would resolve
+    // its conflicts with whatever bytes the resolver currently has on disk.
+    if crate::git::intervention_state(repo)? == Some("merge") {
+        return Ok(false);
+    }
     stage_all(repo, &|_| {})?;
     // The index can change while the agent writes. commit_workflow reads it again.
     let written = if has_staged_changes(repo, &|_| {})? {

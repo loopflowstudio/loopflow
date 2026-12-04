@@ -2625,7 +2625,6 @@ fn ordinary_scratch_changes_are_authored_work() {
     let plan = plan_sync(repo.path(), None, None).unwrap();
     assert_eq!(plan.class, SyncClass::CleanAuthored);
     assert_eq!(plan.strategy, SyncStrategy::MergeTarget);
-    assert!(!plan.scratch_stashed);
 }
 
 #[test]

@@ -118,8 +118,7 @@ impl LandInput {
     }
 }
 
-/// `pr.publish`: push and create or refresh a ready PR, as `lf pr publish`
-/// does; no review surface opens.
+/// Push the branch and create a draft PR or refresh an existing PR at its current readiness.
 pub fn publish(
     directory: &Path,
     title: Option<&str>,
@@ -127,34 +126,11 @@ pub fn publish(
     agent: Option<&str>,
     progress: &impl Progress,
 ) -> Result<Published> {
-    prepare(directory, title, body, agent, false, progress)
-}
-
-/// `pr.open`: push and create or refresh a draft PR, as `lf pr open` does;
-/// an existing ready PR stays ready. The CLI then presents it for review.
-pub fn open(
-    directory: &Path,
-    title: Option<&str>,
-    body: Option<&str>,
-    agent: Option<&str>,
-    progress: &impl Progress,
-) -> Result<Published> {
-    prepare(directory, title, body, agent, true, progress)
-}
-
-fn prepare(
-    directory: &Path,
-    title: Option<&str>,
-    body: Option<&str>,
-    agent: Option<&str>,
-    draft: bool,
-    progress: &impl Progress,
-) -> Result<Published> {
     let repo = repo_root(directory)?;
     let result = crate::ops::create_or_update_pr(
         &repo,
         &crate::ops::PrOptions {
-            draft,
+            draft: true,
             title: title.map(str::to_owned),
             body: body.map(str::to_owned),
             agent: agent.map(str::to_owned),
@@ -169,7 +145,7 @@ fn prepare(
     })
 }
 
-/// `pr.submit`: sync, clear committed scratch additions and mark the PR
+/// `pr.submit`: integrate, push and mark the PR
 /// ready for a teammate's merge, as `lf pr submit` does.
 pub fn submit(directory: &Path, input: &LandInput, progress: &impl Progress) -> Result<Prepared> {
     let repo = repo_root(directory)?;

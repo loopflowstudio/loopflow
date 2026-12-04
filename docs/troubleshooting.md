@@ -224,7 +224,7 @@ lf session usage --context --task <ID>       # breakdown by source against budge
 ```
 
 Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
-entries with `lf memory retire <id>`, or trim `scratch/`.
+entries with `lf memory retire <id>`, or trim the scratch directory.
 
 ## Disk filling up, stale worktrees, and branches
 

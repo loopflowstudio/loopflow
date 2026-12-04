@@ -2363,7 +2363,7 @@ fn pi_public_headless_skill_delivers_context() {
         );
         fixture
             .repo
-            .create_file("scratch/pi-context.md", "Pi context sentinel.");
+            .create_file(".lf/scratch/pi-context.md", "Pi context sentinel.");
         // Pi keeps its conversation under its own home; the stand-in writes
         // it in the checkout, which is no edit of the skill's.
         fixture

@@ -110,11 +110,13 @@ continue remaining steps with `lf task run INF-123`.
 
 ## Ship
 
-Pick the commitment level that matches the state of the work:
+Working notes live in the directory named by the context manifest's `scratch`
+field. Git ignores new files there, so agents can commit the project changes
+and publish the branch while keeping their notes with the checkout.
 
 ```bash
-lf pr publish    # ready PR, headless; the agent default
-lf pr submit     # synced, scratch cleared, ready for a person's merge click
+lf pr publish    # draft PR, headless (keeps an already-ready PR ready); defers full CI
+lf pr submit     # synced, marked ready for review and a person's merge click
 lf land          # request auto-merge (add --wait-and-fix to repair CI until merged)
 ```
 

@@ -66,10 +66,10 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 
 ```yaml
 # .lf/graphs/ship-api.yaml
-- interactive: design       # stops for you; writes scratch/plan.md
+- interactive: design       # stops for you; writes .lf/scratch/plan.md
 - implement                 # commits its work on the branch
 - audit                     # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix  # syncs, clears scratch, and merges when CI passes
+- cmd: land --wait-and-fix  # syncs, marks ready, and merges when CI passes
 ```
 
 ```bash
@@ -176,7 +176,7 @@ Each page picks up where the previous one leaves off:
   theme.css               # Optional CSS custom properties for review pages
   qa/                     # Repo QA playbooks, updated by `qa`
   wave/<name>/            # Wave GOAL.md and config.yaml
-scratch/                  # Temporary working notes (added files cleared on submit/land)
+.lf/scratch/              # Working notes (excluded from Git; carried across Machines)
 ~/.lf/                    # Global config, skills, and local SQLite stores
   loopflow.db             # Active state: Tasks, work memory, Sessions, running Processes
   history.db              # Turns (kept) and Session history (90 days)
@@ -185,7 +185,7 @@ scratch/                  # Temporary working notes (added files cleared on subm
 ## Context at a glance
 
 Providers load `AGENTS.md` natively; Loopflow adds `LOOPFLOW.md` (the operating
-contract), `scratch/`, work memory, and `.lf/wave/` goals automatically. Pull in more context when
+contract), the scratch directory, work memory, and `.lf/wave/` goals automatically. Pull in more context when
 you need it:
 
 ```bash

@@ -21,7 +21,8 @@ binary for every command below. Unset inherited
 on a home no command has opened logs "Custom home is gone; server exiting"
 to `logs/lf.log` and exits; `lf machine list` is enough):
 `lf task create --title 'Recover a report' --request-id qa-report --json`.
-Run `lf server run` in the foreground and read its socket from `lf server status`;
+Create `$LF_HOME` first: in a missing home `lf server run` exits at once and
+`lf server status` says only "No such file or directory". Run `lf server run` in the foreground and read its socket from `lf server status`;
 the socket is hashed under `/tmp`, not inside `LF_HOME`. Speak the documented
 newline JSON protocol, disconnect before an answer, then look up
 `lf server receipt qa-report --json` before retrying identical content.
@@ -86,7 +87,7 @@ Run `lf server run` as a child with closed stdin; get its socket from
 encoding with the built `Loopflow` library's `ServerClientMessage` and
 `ServerOperation`; this checks live interoperability, not Desktop UI behavior.
 After building Desktop, compile a standalone probe importing `Loopflow` with
-`swiftc -I swift/.build/debug/Modules scratch/probe.swift swift/.build/debug/Loopflow.build/*.swift.o -o scratch/probe`.
+`swiftc -I swift/.build/debug/Modules .lf/scratch/probe.swift swift/.build/debug/Loopflow.build/*.swift.o -o .lf/scratch/probe`.
 Send its encoded messages to the private socket and decode the live results
 with the production DTOs. Plan reads take a positional Wave:
 `lf plan board <wave> --all --json`; global `--wave` is context that `--all` ignores.

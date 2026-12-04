@@ -423,7 +423,8 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             let mut input = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
             let moved: loopflow_execution::ops::human_session::moves::Move =
-                serde_json::from_str(&input).context("read the moved Session")?;
+                loopflow_execution::ops::human_session::moves::Move::decode(input.as_bytes())
+                    .context("read the moved Session")?;
             let store = open_shared_store().await?;
             let task = moved.task.as_ref().map(|task| task.identifier.clone());
             let session =

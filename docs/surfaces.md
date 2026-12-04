@@ -54,20 +54,20 @@ own settings.
 ## Review pages
 
 Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) compile
-a self-contained HTML page under `scratch/` that you can annotate and answer
+a self-contained HTML page under the scratch directory that you can annotate and answer
 from any host:
 
 ```bash
-lf page open scratch/ship-review.html                  # opens in your browser or Desktop Files
-lf page open scratch/ship-review.html --print          # print the local URL without opening a window
-lf page open scratch/ship-review.html --host browser   # force browser (or --host desktop)
+lf page open .lf/scratch/ship-review.html                  # opens in your browser or Desktop Files
+lf page open .lf/scratch/ship-review.html --print          # print the local URL without opening a window
+lf page open .lf/scratch/ship-review.html --host browser   # force browser (or --host desktop)
 ```
 
 | Where you work | `lf page open` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `task.steer` (Task pages) or `session.steer` (Wave, standalone Session, repo) through `lf server`; the dock prints the server's delivery line |
 | Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`) | Notes, choices, and answers join **Diff** line comments in Desktop's shared comments strip and insert into the conversation input |
-| Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's `scratch/` watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
+| Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's file watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
 On the page:
@@ -87,7 +87,7 @@ On the page:
   fields. Every selection queues into one reply.
 - **Send once (`⌘↩`).** All queued notes, line ranges, choices, and answers
   format onto one line identically across hosts:
-  ``(1) `scratch/ship-review.html` § <section> › "<quote>" <words> (2) …``
+  ``(1) `.lf/scratch/ship-review.html` § <section> › "<quote>" <words> (2) …``
   In a browser, the bottom composer dock shows each queued item as a removable
   chip (click to jump, `×` to remove), an optional overall direction input, a
   toggleable steer preview, and the server's delivery sentence, clearing the
@@ -114,7 +114,7 @@ page is open in a browser (or a stale URL fails to reconnect), the page shows a
 banner (`Loopflow server disconnected — run lf page open <path>`) and `⌘↩`
 falls back to copying. Browser loopback serves checkouts
 on this Machine; for peer-owned Tasks, open the page in Desktop. Hand-written
-`scratch/*.html` files without the page kit keep opening as plain pages with no
+`.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
 dock. Passing a raw `*.page.html` source to `lf page open` exits with the
 `lf page build` command instead of serving uncompiled tags.
 
@@ -141,7 +141,7 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
   in-file find, **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
   history, line and review-page comments shared with **Diff** (⌘↩), and quiet
-  update notices for `scratch/` writes.
+  update notices for writes in the scratch directory.
 - **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
   tile is headed by the Task's sidebar row, with the sentence saying where its
   workflow stands.

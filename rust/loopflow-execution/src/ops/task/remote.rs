@@ -1,12 +1,13 @@
 //! Portable code requirements for one SSH invocation; no execution state travels.
 /// Pushed code requirements for one remote Task invocation.
 pub const TASK_SOURCE_ENV: &str = "LF_TASK_SOURCE";
+pub(crate) const TASK_SCRATCH_ENV: &str = "LF_TASK_SCRATCH";
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::git::{is_ancestor, is_clean, ref_exists, rev_parse};
+use crate::git::{is_ancestor, ref_exists, rev_parse};
 use crate::ops::{OpsError, OpsResult};
 use crate::store::Store;
 use loopflow_storage::work::task::Task;
@@ -34,7 +35,8 @@ impl TaskSource {
         let Some(worktree) = task.worktree.as_deref() else {
             return Ok(None);
         };
-        if !is_clean(worktree)? {
+        crate::git::scratch::exclude(worktree)?;
+        if !crate::git::is_clean(worktree)? {
             return Err(task_error(format!("Task {} has uncommitted work on branch {}; commit and push it before running it on another machine", task.identifier, task.branch)));
         }
         let commit = rev_parse(worktree, "HEAD")?;
@@ -62,6 +64,29 @@ impl TaskSource {
     }
 }
 
+/// A remote launch needs the sender's scratch only when its checkout has some.
+pub fn launch_scratch(
+    route: &crate::durable::TaskExecutionRoute,
+) -> anyhow::Result<Vec<crate::machine::files::MovedFile>> {
+    let Some(store) = crate::store::read_existing_registry()? else {
+        return Ok(Vec::new());
+    };
+    if store
+        .sqlite
+        .task_move_arrived_on(&route.task_id, &route.machine_id)?
+    {
+        return Ok(Vec::new());
+    }
+    route
+        .checkout
+        .as_deref()
+        .map(Path::new)
+        .filter(|path| path.join(".git").exists())
+        .map(crate::git::scratch::read_scratch)
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
 pub(crate) fn source_for_task(issue: &str) -> OpsResult<Option<TaskSource>> {
     if crate::journal::request::active() {
         return Ok(None);
@@ -78,10 +103,40 @@ pub(crate) fn source_for_task(issue: &str) -> OpsResult<Option<TaskSource>> {
     )
 }
 
+pub(super) fn install_launch_scratch(worktree: &Path, already_placed: bool) -> OpsResult<()> {
+    let Some(path) = std::env::var_os(TASK_SCRATCH_ENV) else {
+        return Ok(());
+    };
+    let pending = crate::git::absolute_git_dir(worktree)?.join("lf-launch-scratch-pending");
+    let _lock = crate::config::files::lock(&pending).map_err(task_error)?;
+    if !already_placed || pending.try_exists()? {
+        // A checkout can already exist on retry after note installation failed.
+        std::fs::write(&pending, [])?;
+        let file = std::fs::File::open(&path)?;
+        let scratch: Vec<crate::machine::files::MovedFile> =
+            serde_json::from_reader(std::io::BufReader::new(file)).map_err(task_error)?;
+        crate::git::scratch::write_scratch(worktree, &scratch).map_err(task_error)?;
+        std::fs::remove_file(pending)?;
+    }
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
 fn require_pushed_code(repo: &Path, issue: &str, branch: &str, commit: &str) -> OpsResult<()> {
     fetch_task_refs(repo)?;
     let remote = format!("refs/remotes/origin/{}", branch);
     if !ref_exists(repo, &remote)? {
+        // A checkout with only scratch may still sit on the published base.
+        let base = format!(
+            "refs/remotes/origin/{}",
+            crate::git::get_default_branch(repo)?
+        );
+        if crate::git::commit_exists(repo, commit)?
+            && ref_exists(repo, &base)?
+            && is_ancestor(repo, commit, &base)?
+        {
+            return Ok(());
+        }
         return Err(task_error(format!(
             "Task {} branch {} is missing on origin; push it from the source machine first",
             issue, branch

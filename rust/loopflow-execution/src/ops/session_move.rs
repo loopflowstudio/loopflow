@@ -64,7 +64,7 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
                 None,
             )
             .await?;
-            serde_json::from_slice(&bytes).context("read the moved Session")?
+            Move::decode(&bytes).context("read the moved Session")?
         }
         None => moves::send(store, &id, &target.id).await?,
     };
@@ -381,7 +381,7 @@ async fn send_task(
         return moves::send_task(store, task.id.as_str(), to, conversation).await;
     }
     let bytes = send_from(source, repository, task, to, conversation).await?;
-    serde_json::from_slice(&bytes).context("read the moved Task")
+    Move::decode(&bytes).context("read the moved Task")
 }
 
 /// `lf session send --task <task> --to <to> [last]` on `source`, over SSH.

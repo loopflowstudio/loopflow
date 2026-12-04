@@ -45,6 +45,9 @@ fn missing_remote_branch_or_commit_is_named_without_creating_a_task() {
     );
     let branch = "test/unpushed";
     repo.create_branch(branch);
+    repo.create_file("branch.txt", "unpublished branch work");
+    repo.stage_all();
+    repo.commit("Work on the unpublished branch");
     let initial = repo.head_sha();
     std::env::set_var("LF_TASK_SOURCE", source(branch, &initial));
     let missing =

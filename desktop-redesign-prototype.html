@@ -1,0 +1,3466 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="loopflow-light" data-layout="split" data-view="cockpit" data-annotations="on" data-motion="normal">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loopflow Desktop — Previous vs. Redesigned Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=JetBrains+Mono:wght@400&family=Lato:wght@400;700&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* ══════════════════════════════════════════════════════════════
+     DESIGN SYSTEM TOKENS — UPDATED (DESIGN.md + Precision Instrument)
+     ══════════════════════════════════════════════════════════════ */
+  :root {
+    --font-display: 'Old Standard TT', Georgia, serif;
+    --font-ui: 'Atkinson Hyperlegible Next', -apple-system, sans-serif;
+    --font-mono: 'Spline Sans Mono', monospace;
+
+    /* Previous Desktop fonts (DesignSystem.swift) */
+    --old-serif: 'Cormorant Garamond', Georgia, serif;
+    --old-sans: 'Lato', -apple-system, sans-serif;
+    --old-mono: 'JetBrains Mono', monospace;
+    --old-sys-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+    --old-sys-sans: -apple-system, BlinkMacSystemFont, sans-serif;
+
+    /* 4pt grid + milled radii */
+    --sp-xxs: 2px;
+    --sp-xs: 4px;
+    --sp-sm: 8px;
+    --sp-md: 12px;
+    --sp-lg: 16px;
+    --sp-xl: 20px;
+    --sp-xxl: 24px;
+
+    --r-sm: 2px;
+    --r-md: 4px;
+    --r-lg: 6px;
+  }
+
+  /* ── Theme 1: Loopflow Light ── */
+  [data-theme="loopflow-light"] {
+    /* Updated tokens */
+    --bg: #F1EFEA;
+    --surface: #F9F8F5;
+    --surface-2: #E5E2DB;
+    --bar: #E4E1DA;
+    --ink: #1A1B1D;
+    --ink-2: #525458;
+    --ink-3: #6C6E73;
+    --rule: #D6D3CB;
+    --rule-strong: #B4B0A6;
+    --highlight: rgba(255, 255, 255, 0.72);
+    --recess: rgba(26, 27, 29, 0.075);
+    --accent: #8C1F2F;
+    --accent-hover: #731825;
+    --accent-ink: #FAF9F6;
+    --accent-soft: rgba(140, 31, 47, 0.09);
+    --focus: #225682;
+    --work-sel-bg: #DFDCD4;
+    --work-sel-ink: #1A1B1D;
+    --work-sel-ink2: #4A4C50;
+    --working: #225682;
+    --working-soft: rgba(34, 86, 130, 0.10);
+    --waiting: #8F5E08;
+    --waiting-soft: rgba(143, 94, 8, 0.10);
+    --success: #226344;
+    --success-soft: rgba(34, 99, 68, 0.11);
+    --failure: #B02639;
+    --failure-soft: rgba(176, 38, 57, 0.10);
+    --term-bg: #18191B;
+    --term-fg: #ECECE8;
+    --term-muted: #929498;
+    --term-hi: #F08A95;
+    --term-ok: #79C79B;
+    --term-wait: #E5B567;
+    --term-bar: #202225;
+
+    /* Exact Previous Desktop Theme (swift/Loopflow/Themes/Catalogue/Loopflow Light) */
+    --old-titlebar: #722F37;
+    --old-titlebar-fg: #FFFFFF;
+    --old-titlebar-fg2: rgba(255, 255, 255, 0.72);
+    --old-bg: #FAF8F5;
+    --old-surface: #FFFDF9;
+    --old-surface-muted: #F3EEE7;
+    --old-surface-el: #ECE6DD;
+    --old-border: #E6DFD6;
+    --old-border-strong: #D6CCC0;
+    --old-border-active: #C2B5A6;
+    --old-text: #2A2624;
+    --old-text-2: #5F5752;
+    --old-text-3: #685F58;
+    --old-emphasis: #722F37;
+    --old-accent: #722F37;
+    --old-accent-text: #FAF8F5;
+    --old-sel-fill: #E1D9CE;
+    --old-sel-edge: #5F5752;
+    --old-working: #3269AA;
+    --old-working-fill: #EAEDF0;
+    --old-warning: #87601B;
+    --old-warning-fill: #F4EEE4;
+    --old-available: #5D3539;
+    --old-failure: #B0443B;
+    --old-failure-fill: #F5EAE6;
+    --old-success: #3B734C;
+    --old-success-fill: #EBEFE8;
+    --old-term-bg: #FAF8F5;
+    --old-term-fg: #2A2624;
+    --old-term-muted: #685F58;
+    --old-term-hi: #722F37;
+    --old-term-ok: #31633E;
+    --old-term-wait: #79520D;
+    --old-raw-green: #28CD41;
+    --old-raw-red: #FF3B30;
+  }
+
+  /* ── Theme 2: Loopflow Dark ── */
+  [data-theme="loopflow-dark"] {
+    --bg: #161719;
+    --surface: #1E2023;
+    --surface-2: #272A2E;
+    --bar: #23262A;
+    --ink: #EEEEEB;
+    --ink-2: #A5A7AC;
+    --ink-3: #83868C;
+    --rule: #303339;
+    --rule-strong: #464A52;
+    --highlight: rgba(255, 255, 255, 0.055);
+    --recess: rgba(0, 0, 0, 0.35);
+    --accent: #E85D6F;
+    --accent-hover: #F07787;
+    --accent-ink: #161719;
+    --accent-soft: rgba(232, 93, 111, 0.15);
+    --focus: #6FAEE0;
+    --work-sel-bg: #2E3238;
+    --work-sel-ink: #EEEEEB;
+    --work-sel-ink2: #B6B8BD;
+    --working: #6FAEE0;
+    --working-soft: rgba(111, 174, 224, 0.14);
+    --waiting: #E0AE4F;
+    --waiting-soft: rgba(224, 174, 79, 0.14);
+    --success: #6EC497;
+    --success-soft: rgba(110, 196, 151, 0.14);
+    --failure: #EB707F;
+    --failure-soft: rgba(235, 112, 127, 0.14);
+    --term-bg: #111214;
+    --term-fg: #EEEEEB;
+    --term-muted: #83868C;
+    --term-hi: #F08A95;
+    --term-ok: #6EC497;
+    --term-wait: #E0AE4F;
+    --term-bar: #1A1C1F;
+
+    /* Exact Previous Desktop Theme (swift/Loopflow/Themes/Catalogue/Loopflow Dark) */
+    --old-titlebar: #443036;
+    --old-titlebar-fg: #FFFFFF;
+    --old-titlebar-fg2: rgba(255, 255, 255, 0.72);
+    --old-bg: #2B3036;
+    --old-surface: #343B44;
+    --old-surface-muted: #3C4550;
+    --old-surface-el: #444E59;
+    --old-border: #46505B;
+    --old-border-strong: #56606B;
+    --old-border-active: #6B7683;
+    --old-text: #F5F1EA;
+    --old-text-2: #C8C1B8;
+    --old-text-3: #C7BFB7;
+    --old-emphasis: #CEBFA9;
+    --old-accent: #722F37;
+    --old-accent-text: #FAF8F5;
+    --old-sel-fill: #515A65;
+    --old-sel-edge: #C8C1B8;
+    --old-working: #A5C0E1;
+    --old-working-fill: #2C3541;
+    --old-warning: #D3BB8E;
+    --old-warning-fill: #353634;
+    --old-available: #C8B9C1;
+    --old-failure: #E3B2AE;
+    --old-failure-fill: #373237;
+    --old-success: #A7C5AF;
+    --old-success-fill: #2D3739;
+    --old-term-bg: #2B3036;
+    --old-term-fg: #F5F1EA;
+    --old-term-muted: #9E968E;
+    --old-term-hi: #C69BB3;
+    --old-term-ok: #ABB97B;
+    --old-term-wait: #E8C594;
+    --old-raw-green: #30D158;
+    --old-raw-red: #FF453A;
+  }
+
+  /* ── Theme 3: Tokyo Night ── */
+  [data-theme="tokyo-night"] {
+    --bg: #1A1B26;
+    --surface: #202230;
+    --surface-2: #292C3E;
+    --bar: #242736;
+    --ink: #D5DCF4;
+    --ink-2: #9AA3C2;
+    --ink-3: #7A82A3;
+    --rule: #32364C;
+    --rule-strong: #494F6D;
+    --highlight: rgba(213, 220, 244, 0.055);
+    --recess: rgba(10, 11, 18, 0.42);
+    --accent: #7AA2F7;
+    --accent-hover: #93B4FA;
+    --accent-ink: #151722;
+    --accent-soft: rgba(122, 162, 247, 0.14);
+    --focus: #BB9AF7;
+    --work-sel-bg: #2E334A;
+    --work-sel-ink: #D5DCF4;
+    --work-sel-ink2: #A6B0D2;
+    --working: #7DCFFF;
+    --working-soft: rgba(125, 207, 255, 0.13);
+    --waiting: #E0AF68;
+    --waiting-soft: rgba(224, 175, 104, 0.14);
+    --success: #9ECE6A;
+    --success-soft: rgba(158, 206, 106, 0.14);
+    --failure: #F7768E;
+    --failure-soft: rgba(247, 118, 142, 0.14);
+    --term-bg: #14151F;
+    --term-fg: #C0CAF5;
+    --term-muted: #7A82A3;
+    --term-hi: #7AA2F7;
+    --term-ok: #9ECE6A;
+    --term-wait: #E0AF68;
+    --term-bar: #1B1D2B;
+
+    /* Previous Tokyo-Night-style mapping */
+    --old-titlebar: #3B4A73;
+    --old-titlebar-fg: #FFFFFF;
+    --old-titlebar-fg2: rgba(255, 255, 255, 0.72);
+    --old-bg: #1A1B26;
+    --old-surface: #222434;
+    --old-surface-muted: #272A3D;
+    --old-surface-el: #31354C;
+    --old-border: #363B54;
+    --old-border-strong: #494F6D;
+    --old-border-active: #5D658A;
+    --old-text: #D5DCF4;
+    --old-text-2: #9AA3C2;
+    --old-text-3: #838CAD;
+    --old-emphasis: #7AA2F7;
+    --old-accent: #7AA2F7;
+    --old-accent-text: #151722;
+    --old-sel-fill: #343A56;
+    --old-sel-edge: #9AA3C2;
+    --old-working: #7DCFFF;
+    --old-working-fill: #232B3E;
+    --old-warning: #E0AF68;
+    --old-warning-fill: #2E2B2B;
+    --old-available: #BB9AF7;
+    --old-failure: #F7768E;
+    --old-failure-fill: #342330;
+    --old-success: #9ECE6A;
+    --old-success-fill: #252E2A;
+    --old-term-bg: #1A1B26;
+    --old-term-fg: #C0CAF5;
+    --old-term-muted: #7A82A3;
+    --old-term-hi: #7AA2F7;
+    --old-term-ok: #9ECE6A;
+    --old-term-wait: #E0AF68;
+    --old-raw-green: #30D158;
+    --old-raw-red: #FF453A;
+  }
+
+  /* ── Theme 4: Gruvbox Dark ── */
+  [data-theme="gruvbox"] {
+    --bg: #22201E;
+    --surface: #2B2826;
+    --surface-2: #36322F;
+    --bar: #302C29;
+    --ink: #EBDBB2;
+    --ink-2: #BBAE93;
+    --ink-3: #968A74;
+    --rule: #423D38;
+    --rule-strong: #5B534C;
+    --highlight: rgba(235, 219, 178, 0.05);
+    --recess: rgba(0, 0, 0, 0.35);
+    --accent: #FE8019;
+    --accent-hover: #FF9640;
+    --accent-ink: #1D1B19;
+    --accent-soft: rgba(254, 128, 25, 0.14);
+    --focus: #83A598;
+    --work-sel-bg: #3D3834;
+    --work-sel-ink: #EBDBB2;
+    --work-sel-ink2: #C5B99E;
+    --working: #83A598;
+    --working-soft: rgba(131, 165, 152, 0.14);
+    --waiting: #FABD2F;
+    --waiting-soft: rgba(250, 189, 47, 0.14);
+    --success: #B8BB26;
+    --success-soft: rgba(184, 187, 38, 0.14);
+    --failure: #FB4934;
+    --failure-soft: rgba(251, 73, 52, 0.14);
+    --term-bg: #1B1918;
+    --term-fg: #EBDBB2;
+    --term-muted: #968A74;
+    --term-hi: #FE8019;
+    --term-ok: #B8BB26;
+    --term-wait: #FABD2F;
+    --term-bar: #24211F;
+
+    --old-titlebar: #6E4120;
+    --old-titlebar-fg: #FFFFFF;
+    --old-titlebar-fg2: rgba(255, 255, 255, 0.72);
+    --old-bg: #282828;
+    --old-surface: #32302F;
+    --old-surface-muted: #3C3836;
+    --old-surface-el: #504945;
+    --old-border: #504945;
+    --old-border-strong: #665C54;
+    --old-border-active: #7C6F64;
+    --old-text: #EBDBB2;
+    --old-text-2: #BDAE93;
+    --old-text-3: #A89984;
+    --old-emphasis: #FE8019;
+    --old-accent: #D65D0E;
+    --old-accent-text: #FBF1C7;
+    --old-sel-fill: #504945;
+    --old-sel-edge: #BDAE93;
+    --old-working: #83A598;
+    --old-working-fill: #2E3432;
+    --old-warning: #FABD2F;
+    --old-warning-fill: #3B3529;
+    --old-available: #D3869B;
+    --old-failure: #FB4934;
+    --old-failure-fill: #3C2826;
+    --old-success: #B8BB26;
+    --old-success-fill: #333526;
+    --old-term-bg: #282828;
+    --old-term-fg: #EBDBB2;
+    --old-term-muted: #A89984;
+    --old-term-hi: #FE8019;
+    --old-term-ok: #B8BB26;
+    --old-term-wait: #FABD2F;
+    --old-raw-green: #30D158;
+    --old-raw-red: #FF453A;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+  button:focus-visible, input:focus-visible, [tabindex="0"]:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     WORKBENCH CHROME (Sticky Comparison Controller)
+     ══════════════════════════════════════════════════════════════ */
+  .workbench-bar {
+    position: sticky;
+    top: 0;
+    z-index: 200;
+    background: var(--bar);
+    border-bottom: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .workbench-inner {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 7px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .wb-brand {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .wb-brand h1 {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 400;
+    margin: 0;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .wb-brand span {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .wb-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .seg-group {
+    display: inline-flex;
+    background: var(--recess);
+    padding: 2px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--rule-strong);
+    gap: 2px;
+  }
+  .seg-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    min-height: 26px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--ink); }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    font-weight: 600;
+  }
+  .seg-btn .k {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+  .wb-toggle {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 10px;
+    min-height: 28px;
+    border-radius: var(--r-md);
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .wb-toggle[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     STAGE LAYOUT (Side-by-Side / Updated Focus / Previous Focus)
+     ══════════════════════════════════════════════════════════════ */
+  .stage {
+    max-width: 1720px;
+    margin: 0 auto;
+    padding: 16px 20px 64px;
+  }
+
+  /* Active Annotation Banner */
+  .callout-banner {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-md);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    flex-wrap: wrap;
+  }
+  .callout-banner-main {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .callout-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .callout-title { font-weight: 600; color: var(--ink); }
+  .callout-diff { color: var(--ink-2); }
+  .callout-diff code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: var(--r-sm);
+    color: var(--ink);
+  }
+  .callout-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .callout-nav button {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    padding: 2px 9px;
+    min-height: 24px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+  }
+  .callout-nav button:hover { background: var(--surface-2); }
+
+  .compare-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  [data-layout="new"] .compare-grid { grid-template-columns: 1fr; }
+  [data-layout="new"] .col-old { display: none; }
+  [data-layout="old"] .compare-grid { grid-template-columns: 1fr; }
+  [data-layout="old"] .col-new { display: none; }
+
+  @media (max-width: 1240px) {
+    [data-layout="split"] .compare-grid { grid-template-columns: 1fr; }
+  }
+
+  .pane-caption {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 8px;
+    padding: 0 2px;
+    gap: 10px;
+    min-height: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .pane-caption strong {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .pane-caption span {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     ANNOTATION PINS (Toggleable)
+     ══════════════════════════════════════════════════════════════ */
+  .ann-anchor { position: relative; }
+  .pin {
+    position: absolute;
+    z-index: 40;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid var(--surface);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    font-variant-numeric: tabular-nums;
+    transition: transform 100ms ease-out;
+  }
+  .pin:hover { transform: scale(1.14); }
+  .pin.old-pin {
+    background: #6B5B53;
+    color: #FFFDF9;
+    border-color: #FFFDF9;
+  }
+  .pin.active {
+    transform: scale(1.2);
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  [data-annotations="off"] .pin { display: none; }
+
+  .ann-highlight {
+    outline: 2px solid var(--accent) !important;
+    outline-offset: 1px;
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     COMMON WINDOW FRAME
+     ══════════════════════════════════════════════════════════════ */
+  .mac-window {
+    border-radius: 10px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    height: 700px;
+    position: relative;
+  }
+  .traffic-lights {
+    display: inline-flex;
+    gap: 6px;
+    margin-right: 10px;
+    flex-shrink: 0;
+  }
+  .tl { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .tl-r { background: #ED6A5E; }
+  .tl-y { background: #F4BF4F; }
+  .tl-g { background: #61C554; }
+
+  /* ══════════════════════════════════════════════════════════════
+     LEFT: PREVIOUS DESKTOP APP (Faithful to swift/LoopflowMac/)
+     ══════════════════════════════════════════════════════════════ */
+  .old-win {
+    background: var(--old-bg);
+    color: var(--old-text);
+    font-family: var(--old-sans);
+    font-size: 13px;
+    border: 1px solid var(--old-border-strong);
+    box-shadow: 0 14px 38px rgba(0,0,0,0.12);
+  }
+  .old-titlebar {
+    height: 38px;
+    background: var(--old-titlebar);
+    color: var(--old-titlebar-fg);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--old-sans);
+    font-weight: 700;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .old-tb-icon {
+    color: var(--old-titlebar-fg);
+    opacity: 0.9;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+  }
+  .old-tb-icon.dim { opacity: 0.42; }
+  .old-crumb-sep { opacity: 0.7; font-size: 10px; font-weight: 600; padding: 0 2px; }
+  .old-crumb-id { font-family: var(--old-sys-mono); font-weight: 400; font-size: 12.5px; }
+  .old-crumb-state { color: var(--old-titlebar-fg2); font-weight: 400; font-size: 12.5px; }
+  .old-crumb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 210px; }
+  .old-tb-machine {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--old-titlebar-fg2);
+    white-space: nowrap;
+  }
+
+  .old-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* Previous Sidebar (WorkNavigator.swift) */
+  .old-sidebar {
+    width: 226px;
+    flex-shrink: 0;
+    background: var(--old-surface-muted);
+    border-right: 1px solid var(--old-border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .old-sb-top {
+    padding: 8px 8px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .old-sb-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .old-wave-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 6px; /* off-scale radius in real app */
+    font-size: 13px;
+    color: var(--old-text);
+    cursor: pointer;
+    border: 1px solid transparent;
+  }
+  .old-wave-row.containing { background: var(--old-surface); }
+  .old-wave-row.shown {
+    background: var(--old-sel-fill);
+    border-color: var(--old-sel-edge);
+  }
+  .old-wave-row .cnt {
+    margin-left: auto;
+    font-family: var(--old-mono);
+    font-size: 10px; /* sub-11pt in real app */
+    color: var(--old-text-2);
+  }
+  .old-new-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--old-text-2);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .old-new-row:hover { background: var(--old-surface-el); }
+  .old-new-row .hint { margin-left: auto; font-family: var(--old-mono); font-size: 10px; }
+
+  /* Previous Task Row — with left stripe + 6px border + 10pt mono metadata */
+  .old-task-row {
+    position: relative;
+    padding: 10px 10px 10px 12px;
+    border-radius: 6px; /* off-scale */
+    cursor: pointer;
+    border: 1px solid transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .old-task-row::before {
+    /* WorkNavigator.swift:292 left stripe */
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 10px;
+    bottom: 10px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--stripe, var(--old-border-active));
+  }
+  .old-task-row.selected {
+    background: var(--old-sel-fill);
+    border-color: var(--old-sel-edge);
+  }
+  .old-task-title {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--old-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .old-task-row.quiet .old-task-title { color: var(--old-text-2); }
+  .old-task-preview {
+    font-family: var(--old-mono); /* decorative mono for prose in real app */
+    font-size: 11px;
+    color: var(--old-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .old-task-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--old-mono);
+    font-size: 10px; /* sub-11pt in real app */
+    color: var(--old-text-2);
+  }
+  .old-task-meta .age { margin-left: auto; }
+  .old-sb-sec-head {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 10px 2px;
+    font-weight: 700;
+    font-size: 12px;
+    color: var(--old-text-2);
+  }
+  .old-sb-sec-head span:last-child { font-family: var(--old-mono); font-size: 10px; font-weight: 400; }
+  .old-sb-waves {
+    border-top: 1px solid var(--old-border);
+    padding: 6px 8px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  /* Previous Main Column */
+  .old-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--old-surface-muted);
+  }
+
+  /* Previous TaskWorkflowBar (TaskWorkView.swift:284) */
+  .old-wfbar {
+    background: var(--old-bg);
+    border-bottom: 1px solid var(--old-border);
+    padding: 0 14px;
+    display: flex;
+    flex-direction: column;
+  }
+  .old-wfbar-row {
+    height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .old-wfbar-name { font-weight: 600; color: var(--old-text); } /* synthesized semibold on Lato */
+  .old-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: none;
+    border: none;
+    padding: 2px 4px;
+    cursor: pointer;
+  }
+  .old-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .old-dot.passed { background: var(--old-text-3); }
+  .old-dot.here { width: 9px; height: 9px; background: var(--old-text); }
+  .old-dot.going { width: 9px; height: 9px; background: var(--old-working); }
+  .old-dot.ahead { border: 1px solid var(--old-border-strong); background: transparent; }
+  .old-wfbar-live {
+    color: var(--old-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+  .old-ship-btn {
+    background: var(--old-success); /* green action button in real app */
+    color: var(--old-surface);
+    border: none;
+    border-radius: 6px; /* off-scale */
+    padding: 4px 10px;
+    font-family: var(--old-sans);
+    font-size: 12px;
+    font-weight: 600; /* synthesized */
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .old-wf-cells {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+  .old-wf-cell {
+    background: var(--old-surface);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .old-wf-cell.cur { background: var(--old-surface-el); }
+  .old-wf-cell .who { font-size: 10px; color: var(--old-text-3); } /* sub-11pt */
+  .old-wf-cell .nm { font-weight: 600; }
+  .old-wf-cell .nt { color: var(--old-text-2); font-size: 11.5px; }
+
+  /* Previous Split Panes (WorkspacePanesView.swift) */
+  .old-panes {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1.08fr 1fr;
+    gap: 6px; /* PaneGeometry.spacing = 6 (off 4pt grid) */
+    padding: 6px 10px 10px;
+    min-height: 0;
+  }
+  .old-pane {
+    background: var(--old-term-bg);
+    border: 1px solid var(--old-border);
+    border-radius: 8px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08); /* border + shadow combo */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .old-pane.focused { border-color: var(--old-border-strong); }
+  .old-pane-strip {
+    height: 28px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--old-border);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    background: var(--old-bg);
+    flex-shrink: 0;
+  }
+  .old-pane-strip strong { font-weight: 600; } /* synthesized */
+  .old-pane-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--old-working); }
+  .old-pane-ctx { font-family: var(--old-mono); font-size: 11px; color: var(--old-text-2); margin-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .old-term-body {
+    flex: 1;
+    padding: 10px 12px;
+    font-family: var(--old-mono);
+    font-size: 11.5px;
+    line-height: 1.62;
+    color: var(--old-term-fg);
+    background: var(--old-term-bg);
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+
+  /* Previous PR / Companion Pane (TaskFilesView + TaskPullRequestView) */
+  .old-browser-tabs {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--old-border);
+    background: var(--old-bg);
+    font-family: var(--old-sys-sans); /* raw .font(.caption) */
+    font-size: 11px;
+    color: var(--old-text-2);
+  }
+  .old-browser-tabs button {
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer;
+  }
+  .old-browser-tabs button.active { color: var(--old-text); font-weight: 600; }
+  .old-pr-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    background: var(--old-bg);
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .old-pr-pill {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--old-surface-muted);
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .old-pr-title { font-weight: 700; font-size: 18px; line-height: 1.25; margin: 4px 0; }
+  .old-pr-branch { font-family: var(--old-mono); font-size: 10px; color: var(--old-text-2); } /* sub-11pt */
+  .old-pr-stats { display: flex; gap: 10px; font-family: var(--old-mono); font-size: 12px; }
+  .old-pr-add { color: var(--old-raw-green); } /* raw SwiftUI .green */
+  .old-pr-del { color: var(--old-raw-red); } /* raw SwiftUI .red */
+  .old-hr { border: none; border-top: 1px solid var(--old-border); margin: 0; }
+  .old-diff-box {
+    background: var(--old-surface-muted);
+    border-radius: 6px; /* off-scale */
+    padding: 8px;
+    font-family: var(--old-mono);
+    font-size: 10px; /* sub-11pt */
+    line-height: 1.55;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  /* Previous Wave Standup & Detail (WaveStandupBoard + WaveDetailPane) */
+  .old-wave-board {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    background: var(--old-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .old-wb-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .old-wb-head h2 {
+    margin: 0;
+    font-family: var(--old-sans);
+    font-weight: 700;
+    font-size: 24px; /* bypassed serif display */
+  }
+  .old-wb-head .obj {
+    color: var(--old-text-2);
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .old-seg-picker {
+    display: inline-flex;
+    background: var(--old-surface-muted);
+    border: 1px solid var(--old-border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+    align-self: flex-start;
+  }
+  .old-seg-picker span {
+    padding: 3px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    border-radius: 5px;
+    color: var(--old-text-2);
+  }
+  .old-seg-picker span.active {
+    background: var(--old-surface);
+    color: var(--old-text);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+  .old-panel-card {
+    background: var(--old-surface);
+    border: 1px solid var(--old-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .old-metric-head {
+    display: grid;
+    grid-template-columns: 1.3fr 72px 90px 56px 74px;
+    gap: 8px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--old-border);
+    font-size: 10.5px; /* sub-11pt ALL CAPS */
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--old-text-3);
+  }
+  .old-metric-row {
+    display: grid;
+    grid-template-columns: 1.3fr 72px 90px 56px 74px;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--old-border);
+    align-items: center;
+    font-size: 12px;
+  }
+  .old-chip {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .old-warn-stripe {
+    position: relative;
+    padding: 8px 12px;
+    background: rgba(135, 96, 27, 0.10);
+    border-radius: 10px; /* off-scale + left stripe */
+    overflow: hidden;
+    font-size: 11px;
+  }
+  .old-warn-stripe::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0; width: 2px;
+    background: var(--old-warning);
+  }
+  /* Nested Roadmap card stack */
+  .old-nested-card {
+    background: var(--old-surface);
+    border: 1px solid var(--old-border);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .old-nested-row {
+    background: var(--old-bg);
+    border: 1px solid var(--old-border);
+    border-radius: 4px;
+    padding: 8px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .old-nested-row.sel { border-color: var(--old-sel-edge); }
+
+  /* Previous New Task Modal (NewTaskSheet.swift) */
+  .old-modal-scrim {
+    position: absolute;
+    inset: 38px 0 0 0;
+    background: rgba(0, 0, 0, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 20;
+  }
+  .old-sheet {
+    width: 480px;
+    max-width: 100%;
+    background: var(--old-surface);
+    border-radius: 12px;
+    border: 1px solid var(--old-border-strong);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.28);
+    overflow: hidden;
+  }
+  .old-sheet-body { padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  .old-sheet h3 {
+    margin: 0;
+    font-family: var(--old-serif);
+    font-size: 28px;
+    font-weight: 500;
+    color: var(--old-emphasis);
+    line-height: 1.1;
+  }
+  .old-sheet-input {
+    width: 100%;
+    min-height: 74px;
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--old-accent);
+    background: var(--old-bg);
+    color: var(--old-text);
+    font-family: var(--old-sans);
+    font-size: 15px;
+    resize: none;
+  }
+  .old-sheet-steps {
+    display: flex;
+    align-items: flex-start;
+    padding: 4px 6px 0;
+  }
+  .old-step-col { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .old-step-c { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--old-border-active); background: var(--old-surface); }
+  .old-step-c.you { width: 11px; height: 11px; background: var(--old-accent); border-color: transparent; }
+  .old-step-lbl { font-family: var(--old-serif); font-size: 15px; color: var(--old-emphasis); } /* serif at 15pt! */
+  .old-step-line { flex: 1; height: 1px; background: var(--old-border-strong); margin-top: 5px; }
+  .old-sheet-foot {
+    padding: 12px 22px;
+    border-top: 1px solid var(--old-border);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+  }
+  .old-pill-cta {
+    background: var(--old-accent);
+    color: var(--old-accent-text);
+    border: none;
+    border-radius: 999px; /* mismatched capsule pill */
+    padding: 7px 15px;
+    font-family: var(--old-sans);
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  /* ══════════════════════════════════════════════════════════════
+     RIGHT: UPDATED DESKTOP APP (Religiously adhering to DESIGN.md)
+     ══════════════════════════════════════════════════════════════ */
+  .new-win {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    border: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+
+  /* Updated Titlebar: Anodized Instrument Bar + Jump Crumbs + Milled Slot Rail */
+  .new-titlebar {
+    height: 38px;
+    background: var(--bar);
+    color: var(--ink);
+    border-bottom: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .new-tb-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    width: 24px;
+    height: 24px; /* HitTarget.minimum = 24x24 */
+    border-radius: var(--r-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+  }
+  .new-tb-btn:hover { background: var(--surface-2); color: var(--ink); }
+  .new-tb-btn.disabled { opacity: 0.35; cursor: default; }
+  .new-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    min-width: 0;
+    margin-left: 4px;
+  }
+  .new-crumb {
+    color: var(--ink-2);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .new-crumb.cur {
+    color: var(--ink);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .new-crumb-id {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .new-sep { color: var(--ink-3); font-size: 12px; }
+
+  /* Milled Slot Rail in Titlebar */
+  .new-slot-rail {
+    margin-left: auto;
+    display: inline-flex;
+    background: var(--recess);
+    padding: 2px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--rule);
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .new-slot {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 400;
+    padding: 0 7px;
+    height: 22px;
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .new-slot:hover { color: var(--ink); }
+  .new-slot[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    font-weight: 500;
+  }
+
+  /* Recessed Optical Wave Lens (Signature Element #2) */
+  .lens {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    position: relative;
+    flex-shrink: 0;
+    display: inline-block;
+    box-shadow: inset 0 1px 1.5px rgba(0,0,0,0.48), 0 0.5px 0 var(--highlight);
+  }
+  .lens::after {
+    content: "";
+    position: absolute;
+    top: 1.5px;
+    left: 2px;
+    width: 2.5px;
+    height: 2.5px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.68);
+  }
+  .lens.sm { width: 7px; height: 7px; }
+  .lens.sm::after { top: 1px; left: 1.5px; width: 2px; height: 2px; }
+  .lens.working { background: var(--working); }
+  .lens.waiting { background: var(--waiting); }
+  .lens.blocked { background: var(--failure); }
+  .lens.done { background: var(--success); }
+  .lens.idle { background: var(--rule-strong); }
+
+  .new-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* Updated Sidebar: Ruled Ledger, Zero Left Stripes, >=11pt Floor */
+  .new-sidebar {
+    width: 232px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--rule-strong);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .new-sb-top {
+    padding: 8px;
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .new-scope-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    min-height: 30px;
+    border-radius: var(--r-md);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: transparent;
+    width: 100%;
+    text-align: left;
+  }
+  .new-scope-row:hover { background: var(--surface-2); }
+  .new-scope-row.containing {
+    background: var(--bg);
+    border-color: var(--rule);
+  }
+  .new-scope-row.shown {
+    background: var(--work-sel-bg);
+    color: var(--work-sel-ink);
+    font-weight: 600;
+  }
+  .new-scope-row .cnt {
+    margin-left: auto;
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .new-sb-scroll {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .new-task-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    min-height: 34px;
+    border: none;
+    border-bottom: 1px solid var(--rule);
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    width: 100%;
+    text-align: left;
+  }
+  .new-task-btn:hover { background: var(--bg); color: var(--ink); }
+  .new-task-btn .kbd {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+
+  /* Updated Task Row: Clean Ruled Row, Optical Lens, No Left Stripe */
+  .new-task-row {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: transparent;
+    transition: background 100ms ease-out;
+  }
+  .new-task-row:hover { background: var(--bg); }
+  .new-task-row.selected {
+    background: var(--work-sel-bg);
+    color: var(--work-sel-ink);
+  }
+  .new-task-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .new-task-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+  .new-task-row.selected .new-task-title { font-weight: 600; }
+  .new-task-row.quiet .new-task-title { color: var(--ink-2); font-weight: 400; }
+  .new-task-preview {
+    font-family: var(--font-ui); /* UI sans for prose, never decorative mono */
+    font-size: 12px;
+    color: var(--ink-2);
+    padding-left: 17px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .new-task-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: 17px;
+    font-size: 11px; /* >= 11pt floor */
+    color: var(--ink-3);
+  }
+  .new-task-meta .id {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .new-task-meta .st {
+    font-weight: 600;
+  }
+  .new-task-meta .st.waiting { color: var(--waiting); }
+  .new-task-meta .st.working { color: var(--working); }
+  .new-task-meta .st.blocked { color: var(--failure); }
+  .new-task-meta .st.done { color: var(--success); }
+  .new-task-meta .age {
+    margin-left: auto;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .new-sb-sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 12px 12px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-3);
+    border-bottom: 1px solid var(--rule);
+    background: var(--bg);
+  }
+  .new-sb-waves {
+    border-top: 1px solid var(--rule-strong);
+    padding: 6px 8px 8px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  /* Updated Main Workspace */
+  .new-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--bg);
+  }
+
+  /* Updated Workflow Bar: Milled Workflow Score (Signature Element #1) */
+  .new-wfbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--rule-strong);
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .new-wfbar-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    flex-wrap: nowrap;
+  }
+  .new-wf-name {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink);
+    flex-shrink: 0;
+  }
+  .score-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+  }
+  .step-tile {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink-2);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    white-space: nowrap;
+    position: relative;
+    cursor: pointer;
+  }
+  .step-tile.done { color: var(--ink); }
+  .step-tile.human {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: 500;
+  }
+  .step-tile.human::before {
+    content: "";
+    position: absolute;
+    top: -1px; left: 4px; right: 4px;
+    height: 2px;
+    background: var(--accent);
+  }
+  .step-tile.running {
+    border-color: var(--working);
+    color: var(--working);
+    font-weight: 500;
+    overflow: hidden;
+  }
+  .step-tile.running::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(111, 174, 224, 0.24), transparent);
+    animation: lf-shimmer 2.4s ease-in-out infinite;
+  }
+  [data-motion="reduce"] .step-tile.running::after { animation: none; opacity: 0.35; }
+  @media (prefers-reduced-motion: reduce) {
+    .step-tile.running::after { animation: none; opacity: 0.35; }
+  }
+  @keyframes lf-shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+  .step-tile.stopped {
+    border-style: dashed;
+    color: var(--ink-3);
+    box-shadow: none;
+  }
+  .step-edge {
+    width: 7px;
+    height: 1px;
+    background: var(--rule-strong);
+    flex-shrink: 0;
+  }
+  .new-wf-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .new-btn-neutral {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 0 10px;
+    height: 26px;
+    border-radius: var(--r-md);
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 var(--highlight);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .new-btn-neutral:hover { background: var(--surface-2); }
+  .new-btn-signal {
+    appearance: none;
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0 12px;
+    height: 26px;
+    border-radius: var(--r-md);
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .new-btn-signal:hover { background: var(--accent-hover); }
+
+  .new-wf-detail {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+    border-top: 1px solid var(--rule);
+    font-size: 12px;
+    color: var(--ink-2);
+    gap: 12px;
+  }
+  .new-wf-detail strong { color: var(--ink); font-weight: 600; }
+
+  /* Updated Split Panes: 4pt Grid (8px gap), Crisp 1px Edges, Zero Shadow */
+  .new-panes {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1.08fr 1fr;
+    gap: 8px; /* Spacing.sm */
+    padding: 8px;
+    min-height: 0;
+  }
+  .new-pane {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  .new-pane.focused {
+    border-color: var(--rule-strong);
+  }
+  .new-pane.term-pane {
+    background: var(--term-bg);
+  }
+  .new-pane-strip {
+    height: 32px; /* HitTarget.comfortable */
+    padding: 0 8px 0 10px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--bar);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .new-pane.term-pane .new-pane-strip {
+    background: var(--term-bar);
+    border-bottom-color: rgba(255,255,255,0.10);
+    color: var(--term-fg);
+  }
+  .new-pane-title {
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .new-pane-ctx {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .new-pane.term-pane .new-pane-ctx { color: var(--term-muted); }
+  .new-pane-tools {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .new-pane-tool {
+    width: 24px;
+    height: 24px;
+    border: none;
+    background: transparent;
+    color: var(--term-muted);
+    border-radius: var(--r-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .new-pane-tool:hover { background: rgba(255,255,255,0.08); color: var(--term-fg); }
+
+  .new-term-body {
+    flex: 1;
+    padding: 12px 14px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.65;
+    color: var(--term-fg);
+    background: var(--term-bg);
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .t-m { color: var(--term-muted); }
+  .t-h { color: var(--term-hi); font-weight: 500; }
+  .t-ok { color: var(--term-ok); }
+  .t-w { color: var(--term-wait); }
+
+  /* Updated Companion Pane (PR / Changes / Brief) */
+  .new-tabbar {
+    height: 32px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface);
+    display: flex;
+    align-items: stretch;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .new-tab {
+    appearance: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 0 2px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .new-tab:hover { color: var(--ink); }
+  .new-tab[aria-selected="true"] {
+    color: var(--ink);
+    font-weight: 600;
+    border-bottom-color: var(--accent);
+  }
+  .new-pr-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .new-pr-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .new-pr-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    color: var(--success);
+  }
+  .new-pr-num {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .new-pr-title {
+    font-family: var(--font-display);
+    font-size: 24px; /* >= 24pt Display Serif threshold */
+    font-weight: 400;
+    line-height: 1.15;
+    margin: 2px 0 4px;
+    color: var(--ink);
+  }
+  .new-pr-branch {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .new-pr-stats {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    margin-top: 4px;
+  }
+  .stat-add { color: var(--success); font-weight: 500; }
+  .stat-del { color: var(--failure); font-weight: 500; }
+
+  .new-sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-3);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 8px;
+  }
+  .new-check-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .new-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--rule);
+    font-size: 12.5px;
+  }
+  .new-check-row:last-child { border-bottom: none; }
+  .new-check-row .dur {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-3);
+  }
+  .new-diff {
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.6;
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .d-add { color: var(--success); background: var(--success-soft); display: block; margin: 0 -12px; padding: 0 12px; }
+  .d-del { color: var(--failure); background: var(--failure-soft); display: block; margin: 0 -12px; padding: 0 12px; }
+  .d-hunk { color: var(--ink-3); }
+
+  /* Updated Wave Standup View */
+  .new-wave-board {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 24px 32px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .new-wave-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .new-wave-head h2 {
+    font-family: var(--font-display);
+    font-size: 34px; /* Typography.display */
+    font-weight: 400;
+    line-height: 1.05;
+    margin: 0;
+    letter-spacing: -0.015em;
+  }
+  .new-wave-lede {
+    font-size: 17px; /* Typography.lede */
+    font-weight: 400;
+    color: var(--ink-2);
+    margin: 4px 0 0;
+    max-width: 58ch;
+    line-height: 1.45;
+  }
+  .lens-well {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 10px;
+    background: var(--recess);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .lens-pair { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* Ruled Ledger Table (Signature Element #4) */
+  .ruled-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .ruled-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-3);
+    padding: 0 8px 8px;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .ruled-table th:first-child, .ruled-table td:first-child { padding-left: 4px; }
+  .ruled-table th:last-child, .ruled-table td:last-child { padding-right: 4px; }
+  .ruled-table td {
+    padding: 9px 8px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: middle;
+  }
+  .ruled-table tbody tr { cursor: pointer; }
+  .ruled-table tbody tr:hover { background: var(--surface); }
+  .ruled-table tbody tr.selected { background: var(--work-sel-bg); }
+  .mini-score {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 6px;
+    background: var(--recess);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-sm);
+  }
+  .ms-pip { width: 11px; height: 3.5px; border-radius: 1px; background: var(--rule-strong); display: inline-block; }
+  .ms-pip.done { background: var(--ink-2); }
+  .ms-pip.human { width: 6px; height: 6px; border-radius: 1px; transform: rotate(45deg); background: var(--accent); margin: 0 2px; }
+  .ms-pip.running { background: var(--working); }
+
+  /* Updated Contract Alert: Zero Left Stripe, Adjacent Recovery Action */
+  .new-alert {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--failure-soft);
+    border: 1px solid var(--failure);
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+  }
+  .new-alert-text { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+  .new-alert-text strong { color: var(--failure); font-weight: 600; }
+
+  /* Updated New Task Composer Modal (Signature Element #3) */
+  .new-modal-scrim {
+    position: absolute;
+    inset: 38px 0 0 0;
+    background: rgba(22, 23, 25, 0.36);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 20;
+  }
+  .new-sheet {
+    width: 492px;
+    max-width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-lg);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    overflow: hidden;
+  }
+  .new-sheet-body {
+    padding: 20px; /* Spacing.xl */
+    display: flex;
+    flex-direction: column;
+    gap: 16px; /* Spacing.lg */
+  }
+  .new-sheet h3 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 26px; /* Typography.title */
+    font-weight: 400;
+    color: var(--ink);
+    line-height: 1.1;
+  }
+  .new-sheet-input {
+    width: 100%;
+    min-height: 76px;
+    padding: 12px; /* Spacing.md */
+    border-radius: var(--r-md);
+    border: 1px solid var(--rule-strong);
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14.5px;
+    line-height: 1.5;
+    box-shadow: inset 0 1px 2px var(--recess);
+    resize: none;
+  }
+  .new-sheet-input:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .new-composer-line {
+    font-size: 13.5px;
+    color: var(--ink-2);
+    margin: 0;
+    line-height: 1.8;
+  }
+  .tok-btn {
+    appearance: none;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink);
+    background: var(--surface-2);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-sm);
+    padding: 2px 7px;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .tok-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .new-composer-preview {
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+  }
+  .new-composer-preview .score-row {
+    display: flex;
+    width: 100%;
+  }
+  .new-composer-preview .step-tile {
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+  .new-composer-preview .step-edge {
+    flex: 1;
+    min-width: 10px;
+    width: auto;
+  }
+  .new-sheet-foot {
+    padding: 12px 20px;
+    border-top: 1px solid var(--rule);
+    background: var(--bar);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .new-sheet-foot .kbd-hint {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+
+  /* View visibility toggles */
+  .v-cockpit, .v-wave, .v-composer { display: none; }
+  [data-view="cockpit"] .v-cockpit { display: flex; }
+  [data-view="cockpit"] .v-cockpit-grid { display: grid; }
+  [data-view="wave"] .v-wave { display: flex; }
+  [data-view="composer"] .v-cockpit { display: flex; }
+  [data-view="composer"] .v-cockpit-grid { display: grid; }
+  [data-view="composer"] .v-composer { display: flex; }
+
+  /* ══════════════════════════════════════════════════════════════
+     ANNOTATED CHANGELOG & PRINCIPLES AUDIT (Below Side-by-Side)
+     ══════════════════════════════════════════════════════════════ */
+  .audit-section {
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule-strong);
+  }
+  .audit-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .audit-head h2 {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: 400;
+    margin: 0;
+  }
+  .audit-head span {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
+  .delta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  @media (max-width: 1100px) { .delta-grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 720px) { .delta-grid { grid-template-columns: 1fr; } }
+
+  .delta-item {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-md);
+    padding: 12px 14px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+    color: inherit;
+    font-family: inherit;
+  }
+  .delta-item:hover { border-color: var(--rule-strong); }
+  .delta-item.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .delta-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .delta-num {
+    min-width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .delta-top strong { font-size: 13px; font-weight: 600; color: var(--ink); }
+  .delta-view-tag {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+  .delta-rows {
+    font-size: 12px;
+    color: var(--ink-2);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    line-height: 1.45;
+  }
+  .delta-rows b { font-weight: 600; color: var(--ink); }
+  .delta-src {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-top: auto;
+    padding-top: 4px;
+    border-top: 1px solid var(--rule);
+  }
+
+  /* Token Comparison Table */
+  .token-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .token-table th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-3);
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule-strong);
+    background: var(--bar);
+  }
+  .token-table td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  .token-table tr:last-child td { border-bottom: none; }
+  .token-table code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--bg);
+    padding: 1px 5px;
+    border-radius: var(--r-sm);
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════
+     WORKBENCH CONTROLLER
+     ══════════════════════════════════════════════════════════════ -->
+<header class="workbench-bar">
+  <div class="workbench-inner">
+    <div class="wb-brand">
+      <h1>Loopflow Desktop</h1>
+      <span>Previous vs. Redesigned</span>
+    </div>
+
+    <div class="wb-controls">
+      <!-- View Switcher -->
+      <div class="seg-group" role="group" aria-label="Desktop View">
+        <button class="seg-btn" data-view-btn="cockpit" aria-pressed="true">Task Cockpit</button>
+        <button class="seg-btn" data-view-btn="wave" aria-pressed="false">Wave Standup</button>
+        <button class="seg-btn" data-view-btn="composer" aria-pressed="false">New Task <span class="k">⌘N</span></button>
+      </div>
+
+      <!-- Layout Switcher -->
+      <div class="seg-group" role="group" aria-label="Comparison Layout">
+        <button class="seg-btn" data-layout-btn="split" aria-pressed="true">Side by Side</button>
+        <button class="seg-btn" data-layout-btn="new" aria-pressed="false">Redesigned</button>
+        <button class="seg-btn" data-layout-btn="old" aria-pressed="false">Previous</button>
+      </div>
+
+      <!-- Theme Switcher -->
+      <div class="seg-group" role="group" aria-label="Theme">
+        <button class="seg-btn" data-theme-btn="loopflow-light" aria-pressed="true"><span class="k">1</span> Light</button>
+        <button class="seg-btn" data-theme-btn="loopflow-dark" aria-pressed="false"><span class="k">2</span> Dark</button>
+        <button class="seg-btn" data-theme-btn="tokyo-night" aria-pressed="false"><span class="k">3</span> Tokyo</button>
+        <button class="seg-btn" data-theme-btn="gruvbox" aria-pressed="false"><span class="k">4</span> Gruvbox</button>
+      </div>
+
+      <button class="wb-toggle" id="btnAnnotations" aria-pressed="true" type="button">Annotations [A]</button>
+      <button class="wb-toggle" id="btnMotion" aria-pressed="false" type="button">Reduce Motion [R]</button>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+  <!-- Live Selected Callout Strip -->
+  <div class="callout-banner" id="calloutBanner">
+    <div class="callout-banner-main">
+      <span class="callout-pill" id="calloutNum">1</span>
+      <span class="callout-title" id="calloutTitle">Titlebar: Full burgundy slab → anodized instrument bar + slot rail</span>
+      <span class="callout-diff" id="calloutDesc">Reserves signal accent strictly for human stops and emphasized CTAs; exposes stable <code>⌘1–4</code> hardware slots without hover discovery.</span>
+    </div>
+    <div class="callout-nav">
+      <button type="button" id="prevPin" aria-label="Previous annotation">← Prev</button>
+      <button type="button" id="nextPin" aria-label="Next annotation">Next →</button>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SIDE-BY-SIDE DESKTOP WINDOWS
+       ══════════════════════════════════════════════════════════════ -->
+  <div class="compare-grid">
+
+    <!-- ────────────────────────────────────────────────────────────
+         LEFT COLUMN: PREVIOUS DESKTOP APP (swift/LoopflowMac/)
+         ──────────────────────────────────────────────────────────── -->
+    <section class="col-old" aria-label="Previous Desktop App">
+      <div class="pane-caption">
+        <strong>Previous Desktop</strong>
+        <span>Cormorant · Lato · JetBrains Mono · #FAF8F5 / #2B3036</span>
+      </div>
+
+      <div class="mac-window old-win">
+        <!-- Old Titlebar (RepoView.swift + WorkBreadcrumbs) -->
+        <div class="old-titlebar ann-anchor" data-ann="1">
+          <button class="pin old-pin" data-pin="1" style="top:9px;right:88px" title="Annotation 1: Titlebar">1</button>
+          <span class="traffic-lights" aria-hidden="true"><i class="tl tl-r"></i><i class="tl tl-y"></i><i class="tl tl-g"></i></span>
+          <button class="old-tb-icon" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" stroke-width="1.3"/><line x1="5.5" y1="2.5" x2="5.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg>
+          </button>
+          <button class="old-tb-icon dim" aria-label="Back">‹</button>
+          <button class="old-tb-icon dim" aria-label="Forward">›</button>
+          <span>etude</span>
+          <span class="old-crumb-sep">›</span>
+          <span>Runs</span>
+          <span class="old-crumb-sep">›</span>
+          <span class="old-crumb-id" data-bind="id">ETU-14</span>
+          <span class="old-crumb-title" data-bind="title">Compare two runs’ reward curves</span>
+          <span class="old-crumb-state" data-bind="oldState">Working</span>
+          <span class="old-tb-machine">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5" stroke="currentColor" stroke-width="1.3"/><line x1="5.5" y1="13.5" x2="10.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg>
+            This Mac
+          </span>
+        </div>
+
+        <div class="old-body">
+          <!-- Old Sidebar (WorkNavigator.swift) -->
+          <aside class="old-sidebar ann-anchor" data-ann="2">
+            <button class="pin old-pin" data-pin="2" style="top:138px;right:8px" title="Annotation 2: Sidebar rows">2</button>
+            <div class="old-sb-top">
+              <div class="old-wave-row" data-jump-view="cockpit">
+                <span>etude</span>
+                <span class="cnt">5</span>
+              </div>
+              <div class="old-wave-row containing" data-jump-view="wave">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M1.5 6.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0M1.5 10.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                <span>Runs</span>
+                <span class="cnt">4</span>
+              </div>
+            </div>
+
+            <div class="old-sb-scroll">
+              <div class="old-new-row" data-jump-view="composer">
+                <span>+</span>
+                <span>New Task</span>
+                <span class="hint">⌘N</span>
+              </div>
+
+              <!-- Task rows with left stripe, 6px border, mono prose, 10pt metadata -->
+              <div class="old-task-row selected" data-task="ETU-14" style="--stripe: var(--old-warning)">
+                <div class="old-task-title">Compare two runs’ reward curves</div>
+                <div class="old-task-preview">Ready to demo DuckDB comparison?</div>
+                <div class="old-task-meta">
+                  <span>ETU-14</span>
+                  <span style="color:var(--old-available)">Available</span>
+                  <span>#14</span>
+                  <span>Jack</span>
+                  <span class="age">2m</span>
+                </div>
+              </div>
+
+              <div class="old-task-row" data-task="ETU-19" style="--stripe: var(--old-working)">
+                <div class="old-task-title">Rent CPU pods for non-GPU templates</div>
+                <div class="old-task-preview">Running pytest tests/test_pods.py…</div>
+                <div class="old-task-meta">
+                  <span>ETU-19</span>
+                  <span style="color:var(--old-working)">Working</span>
+                  <span>#19</span>
+                  <span>Jack</span>
+                  <span class="age">now</span>
+                </div>
+              </div>
+
+              <div class="old-task-row" data-task="ETU-21" style="--stripe: var(--old-failure)">
+                <div class="old-task-title">Resume run after machine preemption</div>
+                <div class="old-task-preview">Permission dialog open on mini</div>
+                <div class="old-task-meta">
+                  <span>ETU-21</span>
+                  <span style="color:var(--old-failure)">Blocked</span>
+                  <span>#21</span>
+                  <span>Ana</span>
+                  <span class="age">14m</span>
+                </div>
+              </div>
+
+              <div class="old-task-row" data-task="ETU-22" style="--stripe: var(--old-working)">
+                <div class="old-task-title">Query benchmarks through DuckDB</div>
+                <div class="old-task-preview">kickoff → design</div>
+                <div class="old-task-meta">
+                  <span>ETU-22</span>
+                  <span style="color:var(--old-working)">Working</span>
+                  <span>Jack</span>
+                  <span class="age">1m</span>
+                </div>
+              </div>
+
+              <div class="old-sb-sec-head">
+                <span>Autonomous</span>
+                <span>1</span>
+              </div>
+              <div class="old-task-row quiet" data-task="ETU-10" style="--stripe: var(--old-success)">
+                <div class="old-task-title">Retain launch logs through startup</div>
+                <div class="old-task-preview">Shipping · waiting for CI merge</div>
+                <div class="old-task-meta">
+                  <span>ETU-10</span>
+                  <span style="color:var(--old-success)">Done</span>
+                  <span>#10</span>
+                  <span>Theo</span>
+                  <span class="age">8m</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="old-sb-waves">
+              <div class="old-wave-row" data-jump-view="wave">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M1.5 6.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0M1.5 10.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                <span>Machines</span>
+                <span class="cnt">1</span>
+              </div>
+              <div class="old-new-row">
+                <span>+</span>
+                <span>New Wave</span>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Old Main Content -->
+          <div class="old-main">
+
+            <!-- VIEW 1: TASK COCKPIT -->
+            <div class="v-cockpit" style="flex-direction:column;flex:1;min-height:0">
+              <!-- Old TaskWorkflowBar -->
+              <div class="old-wfbar ann-anchor" data-ann="3">
+                <button class="pin old-pin" data-pin="3" style="top:7px;right:96px" title="Annotation 3: Workflow bar & green Auto-Ship">3</button>
+                <div class="old-wfbar-row">
+                  <span class="old-wfbar-name">feature</span>
+                  <button class="old-dots" id="oldDotsToggle" type="button" title="Toggle interactive steps">
+                    <i class="old-dot passed"></i>
+                    <i class="old-dot going"></i>
+                    <i class="old-dot ahead"></i>
+                    <span style="font-size:9px;color:var(--old-text-3)">▾</span>
+                  </button>
+                  <span class="old-wfbar-live" data-bind="oldLive">design → demo · implement running</span>
+                  <button class="old-ship-btn" type="button">Auto-Ship</button>
+                </div>
+                <div class="old-wf-cells" id="oldWfCells">
+                  <div class="old-wf-cell">
+                    <div class="who">you</div>
+                    <div class="nm">design</div>
+                    <div class="nt">passed</div>
+                  </div>
+                  <div class="old-wf-cell cur">
+                    <div class="who">you</div>
+                    <div class="nm">demo</div>
+                    <div class="nt">on the way</div>
+                  </div>
+                  <div class="old-wf-cell">
+                    <div class="who">&nbsp;</div>
+                    <div class="nm">end</div>
+                    <div class="nt">ahead</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Old Split Panes -->
+              <div class="old-panes v-cockpit-grid">
+                <!-- Left Pane: Terminal -->
+                <div class="old-pane focused ann-anchor" data-ann="4">
+                  <button class="pin old-pin" data-pin="4" style="top:4px;right:8px" title="Annotation 4: Pane chrome & spacing">4</button>
+                  <div class="old-pane-strip">
+                    <span class="old-pane-dot"></span>
+                    <strong>Claude</strong>
+                    <span class="old-pane-ctx">etude.etu-14</span>
+                  </div>
+                  <div class="old-term-body"><span style="color:var(--old-term-muted)">claude · opus · feature → demo</span>
+
+<span style="color:var(--old-term-muted)">↳ steer from Ana, read before this step:</span>
+<span style="color:var(--old-term-muted)">  "fall back to a GPU pod when no CPU pod is free"</span>
+
+<span style="color:var(--old-term-hi)">● Read</span> sql/reward_curves.sql
+<span style="color:var(--old-term-hi)">● Bash</span> uv run pytest tests/test_curves.py
+<span style="color:var(--old-term-ok)">  14 passed in 1.82s</span>
+
+Comparing reward curves for run-41 and run-44:
+<span style="color:var(--old-term-ok)">+ run-44 converges 14% faster across 40k steps</span>
+  plateau starts at step 38,200 (loss 0.412)
+  fallback selects a10g-spot when cpu pool empty
+
+<span style="color:var(--old-term-wait)">? Ready to open demo in browser, or inspect SQL?</span>
+<span style="color:var(--old-term-muted)">❯ </span></div>
+                </div>
+
+                <!-- Right Pane: PR / Changes -->
+                <div class="old-pane ann-anchor" data-ann="5">
+                  <button class="pin old-pin" data-pin="5" style="top:38px;right:10px" title="Annotation 5: Raw SwiftUI .green/.red & sub-11pt PR view">5</button>
+                  <div class="old-browser-tabs">
+                    <button type="button" data-subtab="brief">Brief</button>
+                    <button type="button" data-subtab="changes">Changes</button>
+                    <button type="button" class="active" data-subtab="pr">Pull request</button>
+                  </div>
+                  <div class="old-pr-body" data-old-panel="pr">
+                    <div>
+                      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                        <span class="old-pr-pill">Open</span>
+                        <span style="color:var(--old-text-2)">#14</span>
+                      </div>
+                      <div class="old-pr-title" data-bind="title">Compare two runs’ reward curves</div>
+                      <div class="old-pr-branch">jack/etu-14-reward-curves → main</div>
+                      <div class="old-pr-stats" style="margin-top:6px">
+                        <span>6 files</span>
+                        <span class="old-pr-add">+184</span>
+                        <span class="old-pr-del">−42</span>
+                      </div>
+                    </div>
+                    <hr class="old-hr" />
+                    <div>
+                      <div style="font-weight:700;font-size:13px;margin-bottom:6px">Checks</div>
+                      <div style="display:flex;flex-direction:column;gap:5px;font-size:11.5px">
+                        <div><span style="color:var(--old-raw-green)">✓</span> pytest / duckdb-curves <span style="font-size:10px;color:var(--old-text-2)">Success</span></div>
+                        <div><span style="color:var(--old-raw-green)">✓</span> clippy / workspace <span style="font-size:10px;color:var(--old-text-2)">Success</span></div>
+                        <div><span style="color:var(--old-raw-red)">✕</span> bench / cold-cache <span style="font-size:10px;color:var(--old-text-2)">Failed</span></div>
+                      </div>
+                    </div>
+                    <hr class="old-hr" />
+                    <div>
+                      <div style="font-size:11px;font-family:var(--old-mono);margin-bottom:5px">python/etude/curves.py</div>
+                      <div class="old-diff-box"><span style="color:var(--old-text-2)">@@ -41,4 +41,6 @@ def align_steps(a, b):</span>
+   joined = duckdb.sql(QUERY)
+<span class="old-pr-del">-  return joined.fetchall()</span>
+<span class="old-pr-add">+  return joined.fetch_arrow_table()</span>
+<span class="old-pr-add">+  # 4.2x faster on 40k checkpoints</span></div>
+                      <div style="font-size:10px;color:var(--old-text-2);margin-top:8px">⚠ Parent commit moved 2 commits ahead</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 2: WAVE STANDUP & PLAN (Old WaveStandupBoard + WaveDetailPane) -->
+            <div class="v-wave old-wave-board ann-anchor" data-ann="6">
+              <button class="pin old-pin" data-pin="6" style="top:16px;right:18px" title="Annotation 6: Wave title & truncated objective">6</button>
+              <div class="old-wb-head">
+                <h2>Runs</h2>
+                <span style="color:var(--old-text-2);font-size:14px">Running</span>
+                <span class="obj">Launch training runs anywhere, and keep what they record across restarts.</span>
+              </div>
+
+              <!-- Old Metrics Card with 10.5pt ALL-CAPS + left-stripe warning card -->
+              <div class="ann-anchor" data-ann="7" style="display:flex;flex-direction:column;gap:8px">
+                <button class="pin old-pin" data-pin="7" style="top:6px;right:10px" title="Annotation 7: Left-stripe warning & sub-11pt ALL-CAPS metrics">7</button>
+                <div class="old-panel-card">
+                  <div class="old-metric-head">
+                    <span>Measure</span><span>Value</span><span>Target</span><span>Window</span><span>State</span>
+                  </div>
+                  <div class="old-metric-row">
+                    <div><strong>startup_p95</strong></div>
+                    <div style="font-family:var(--old-mono)">18.4 s</div>
+                    <div style="font-family:var(--old-mono);color:var(--old-text-2)">≤ 30 s</div>
+                    <div style="font-family:var(--old-mono);color:var(--old-text-2)">7d</div>
+                    <div><span class="old-chip" style="background:var(--old-success-fill);color:var(--old-success)">Met</span></div>
+                  </div>
+                  <div class="old-metric-row">
+                    <div><strong>resume_rate</strong></div>
+                    <div style="font-family:var(--old-mono)">86.2%</div>
+                    <div style="font-family:var(--old-mono);color:var(--old-text-2)">≥ 95%</div>
+                    <div style="font-family:var(--old-mono);color:var(--old-text-2)">7d</div>
+                    <div><span class="old-chip" style="background:var(--old-failure-fill);color:var(--old-failure)">Missed</span></div>
+                  </div>
+                </div>
+                <div class="old-warn-stripe">
+                  <strong style="color:var(--old-warning)">⚠ 1 contract issue</strong>
+                  <div style="margin-top:2px;color:var(--old-text)">runs/gpu_idle declares pod_telemetry_v2, but pod_telemetry_v1 is registered.</div>
+                </div>
+              </div>
+
+              <!-- Old Segmented Picker + Nested Roadmap Card Stack -->
+              <div class="ann-anchor" data-ann="8" style="display:flex;flex-direction:column;gap:10px">
+                <button class="pin old-pin" data-pin="8" style="top:4px;right:10px" title="Annotation 8: Nested cards (cardocalypse) & tiny 10pt text">8</button>
+                <div class="old-seg-picker">
+                  <span class="active">Working · 4</span>
+                  <span>Backlog · 2</span>
+                  <span>Autonomous · 1</span>
+                  <span>Done · 3</span>
+                </div>
+
+                <div class="old-nested-card">
+                  <div class="old-nested-row sel">
+                    <span style="width:9px;height:9px;border-radius:50%;background:var(--old-warning);margin-top:3px;flex-shrink:0"></span>
+                    <div>
+                      <div style="display:flex;gap:6px;align-items:baseline">
+                        <span style="font-size:10px;color:var(--old-text-2)">ETU-14</span>
+                        <span style="font-size:12px">Compare two runs’ reward curves</span>
+                      </div>
+                      <div style="font-size:10px;color:var(--old-text-2)">Working · Jack · next: human</div>
+                    </div>
+                  </div>
+                  <div class="old-nested-row">
+                    <span style="width:9px;height:9px;border-radius:50%;background:var(--old-working);margin-top:3px;flex-shrink:0"></span>
+                    <div>
+                      <div style="display:flex;gap:6px;align-items:baseline">
+                        <span style="font-size:10px;color:var(--old-text-2)">ETU-19</span>
+                        <span style="font-size:12px">Rent CPU pods for non-GPU templates</span>
+                      </div>
+                      <div style="font-size:10px;color:var(--old-text-2)">Working · Jack · next: agent</div>
+                    </div>
+                  </div>
+                  <div class="old-nested-row">
+                    <span style="width:9px;height:9px;border-radius:50%;background:var(--old-failure);margin-top:3px;flex-shrink:0"></span>
+                    <div>
+                      <div style="display:flex;gap:6px;align-items:baseline">
+                        <span style="font-size:10px;color:var(--old-text-2)">ETU-21</span>
+                        <span style="font-size:12px">Resume run after machine preemption</span>
+                      </div>
+                      <div style="font-size:10px;color:var(--old-text-2)">Blocked · Ana · next: human</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- VIEW 3 OVERLAY: OLD NEW TASK SHEET -->
+        <div class="v-composer old-modal-scrim">
+          <div class="old-sheet ann-anchor" data-ann="9">
+            <button class="pin old-pin" data-pin="9" style="top:14px;right:14px" title="Annotation 9: Old NewTaskSheet (15pt serif labels, 12px/22px off-grid, pill CTA)">9</button>
+            <div class="old-sheet-body">
+              <h3>What do you want?</h3>
+              <textarea class="old-sheet-input" aria-label="Previous task input">Compare checkpoint reward curves side by side in DuckDB</textarea>
+              <div style="font-size:13.5px">
+                In <strong>Runs ⌄</strong>, running <strong>feature ⌄</strong> <span style="color:var(--old-text-2)">· Runs’s default</span>
+              </div>
+              <div class="old-sheet-steps">
+                <div class="old-step-col"><span class="old-step-c"></span><span class="old-step-lbl">&nbsp;</span></div>
+                <span class="old-step-line"></span>
+                <div class="old-step-col"><span class="old-step-c you"></span><span class="old-step-lbl">design</span></div>
+                <span class="old-step-line"></span>
+                <div class="old-step-col"><span class="old-step-c"></span><span class="old-step-lbl">&nbsp;</span></div>
+                <span class="old-step-line"></span>
+                <div class="old-step-col"><span class="old-step-c you"></span><span class="old-step-lbl">demo</span></div>
+                <span class="old-step-line"></span>
+                <div class="old-step-col"><span class="old-step-c"></span><span class="old-step-lbl">&nbsp;</span></div>
+              </div>
+            </div>
+            <div class="old-sheet-foot">
+              <button type="button" style="border:none;background:none;color:var(--old-text-2);font:inherit;cursor:pointer" data-jump-view="cockpit">Cancel</button>
+              <button type="button" class="old-pill-cta" data-jump-view="cockpit">Start &nbsp;⌘↩</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ────────────────────────────────────────────────────────────
+         RIGHT COLUMN: REDESIGNED DESKTOP APP (DESIGN.md)
+         ──────────────────────────────────────────────────────────── -->
+    <section class="col-new" aria-label="Redesigned Desktop App">
+      <div class="pane-caption">
+        <strong>Redesigned Desktop</strong>
+        <span>Old Standard TT · Atkinson Next · Spline Sans Mono</span>
+      </div>
+
+      <div class="mac-window new-win">
+        <!-- Updated Titlebar: Anodized Instrument Bar + Jump Crumbs + Slot Rail -->
+        <div class="new-titlebar ann-anchor" data-ann="1">
+          <button class="pin" data-pin="1" style="top:9px;right:290px" title="Annotation 1: Instrument titlebar & ⌘1–4 slot rail">1</button>
+          <span class="traffic-lights" aria-hidden="true"><i class="tl tl-r"></i><i class="tl tl-y"></i><i class="tl tl-g"></i></span>
+          <button class="new-tb-btn" aria-label="Toggle sidebar" title="Toggle sidebar (⌘\)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" stroke-width="1.3"/><line x1="5.5" y1="2.5" x2="5.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg>
+          </button>
+          <button class="new-tb-btn disabled" aria-label="Back" title="Back">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5L4 6l3.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="new-tb-btn disabled" aria-label="Forward" title="Forward">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+
+          <nav class="new-crumbs" aria-label="Breadcrumb">
+            <span class="new-crumb">etude</span>
+            <span class="new-sep">›</span>
+            <span class="new-crumb">Runs</span>
+            <span class="new-sep">›</span>
+            <span class="new-crumb-id" data-bind="id">ETU-14</span>
+          </nav>
+
+          <!-- Milled Hardware Slot Rail (Signature Element #5) -->
+          <div class="new-slot-rail" role="tablist" aria-label="Pinned Task Slots">
+            <button class="new-slot" role="tab" data-slot="ETU-14" aria-selected="true"><span class="lens sm waiting"></span>⌘1 ETU-14</button>
+            <button class="new-slot" role="tab" data-slot="ETU-19" aria-selected="false"><span class="lens sm working"></span>⌘2 ETU-19</button>
+            <button class="new-slot" role="tab" data-slot="ETU-21" aria-selected="false"><span class="lens sm blocked"></span>⌘3 ETU-21</button>
+          </div>
+        </div>
+
+        <div class="new-body">
+          <!-- Updated Sidebar: Ruled Ledger, Optical Wave Lens, Zero Left Stripes -->
+          <aside class="new-sidebar ann-anchor" data-ann="2">
+            <button class="pin" data-pin="2" style="top:138px;right:8px" title="Annotation 2: Ruled sidebar, optical lens, >=11pt floor">2</button>
+            <div class="new-sb-top">
+              <button class="new-scope-row" type="button" data-jump-view="cockpit">
+                <span>etude</span>
+                <span class="cnt">5</span>
+              </button>
+              <button class="new-scope-row containing" type="button" data-jump-view="wave">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 6.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0M1.5 10.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                <span>Runs</span>
+                <span class="cnt">4</span>
+              </button>
+            </div>
+
+            <div class="new-sb-scroll">
+              <button class="new-task-btn" type="button" data-jump-view="composer">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                <span>New Task</span>
+                <span class="kbd">⌘N</span>
+              </button>
+
+              <div class="new-task-row selected" tabindex="0" data-task="ETU-14">
+                <div class="new-task-top">
+                  <span class="lens waiting" title="Waiting on you"></span>
+                  <span class="new-task-title">Compare two runs’ reward curves</span>
+                </div>
+                <div class="new-task-preview">Ready to demo DuckDB comparison?</div>
+                <div class="new-task-meta tabular">
+                  <span class="id">ETU-14</span>
+                  <span class="st waiting">Waiting</span>
+                  <span class="id">#14</span>
+                  <span class="age">2m</span>
+                </div>
+              </div>
+
+              <div class="new-task-row" tabindex="0" data-task="ETU-19">
+                <div class="new-task-top">
+                  <span class="lens working" title="Agent running"></span>
+                  <span class="new-task-title">Rent CPU pods for non-GPU templates</span>
+                </div>
+                <div class="new-task-preview">Running pytest on pod allocator…</div>
+                <div class="new-task-meta tabular">
+                  <span class="id">ETU-19</span>
+                  <span class="st working">Working</span>
+                  <span class="id">#19</span>
+                  <span class="age">now</span>
+                </div>
+              </div>
+
+              <div class="new-task-row" tabindex="0" data-task="ETU-21">
+                <div class="new-task-top">
+                  <span class="lens blocked" title="Blocked"></span>
+                  <span class="new-task-title">Resume run after machine preemption</span>
+                </div>
+                <div class="new-task-preview">Permission dialog open on mini</div>
+                <div class="new-task-meta tabular">
+                  <span class="id">ETU-21</span>
+                  <span class="st blocked">Blocked</span>
+                  <span class="id">#21</span>
+                  <span class="age">14m</span>
+                </div>
+              </div>
+
+              <div class="new-task-row" tabindex="0" data-task="ETU-22">
+                <div class="new-task-top">
+                  <span class="lens working" title="Agent running"></span>
+                  <span class="new-task-title">Query benchmarks through DuckDB</span>
+                </div>
+                <div class="new-task-preview">Drafting benchmark query plan</div>
+                <div class="new-task-meta tabular">
+                  <span class="id">ETU-22</span>
+                  <span class="st working">Working</span>
+                  <span class="age">1m</span>
+                </div>
+              </div>
+
+              <div class="new-sb-sec-head tabular">
+                <span>Autonomous</span>
+                <span>1</span>
+              </div>
+              <div class="new-task-row quiet" tabindex="0" data-task="ETU-10">
+                <div class="new-task-top">
+                  <span class="lens done" title="Shipping"></span>
+                  <span class="new-task-title">Retain launch logs through startup</span>
+                </div>
+                <div class="new-task-preview">Waiting for CI merge on #10</div>
+                <div class="new-task-meta tabular">
+                  <span class="id">ETU-10</span>
+                  <span class="st done">Landed</span>
+                  <span class="id">#10</span>
+                  <span class="age">8m</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="new-sb-waves">
+              <button class="new-scope-row" type="button" data-jump-view="wave">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M1.5 6.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0M1.5 10.5c1.5-1.5 3-1.5 4.5 0s3 1.5 4.5 0 3-1.5 4 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+                <span>Machines</span>
+                <span class="cnt">1</span>
+              </button>
+              <button class="new-scope-row" type="button" style="color:var(--ink-2)">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 2v8M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                <span>New Wave</span>
+              </button>
+            </div>
+          </aside>
+
+          <!-- Updated Main Workspace -->
+          <div class="new-main">
+
+            <!-- VIEW 1: TASK COCKPIT -->
+            <div class="v-cockpit" style="flex-direction:column;flex:1;min-height:0">
+              <!-- Updated Workflow Bar: Milled Workflow Score + Signal Accent CTA -->
+              <div class="new-wfbar ann-anchor" data-ann="3">
+                <button class="pin" data-pin="3" style="bottom:6px;right:164px" title="Annotation 3: Milled Workflow Score & accent-role CTA">3</button>
+                <div class="new-wfbar-top">
+                  <span class="new-wf-name">feature</span>
+                  <div class="score-row" id="newScoreRow" role="list" aria-label="Workflow steps">
+                    <span class="step-tile done" role="listitem" title="Completed autonomous step">kickoff</span>
+                    <span class="step-edge"></span>
+                    <span class="step-tile done" role="listitem" title="Completed human stop">design</span>
+                    <span class="step-edge"></span>
+                    <span class="step-tile running" role="listitem" title="Running step — single purposeful shimmer">implement</span>
+                    <span class="step-edge"></span>
+                    <span class="step-tile human" role="listitem" title="Your next interactive stop">demo</span>
+                    <span class="step-edge"></span>
+                    <span class="step-tile stopped" role="listitem" title="Pending final step">ship</span>
+                  </div>
+                  <div class="new-wf-actions">
+                    <button class="new-btn-neutral" type="button" title="Run from a step">Steps</button>
+                    <button class="new-btn-signal" type="button" title="Run remaining steps and land">Auto-Ship</button>
+                  </div>
+                </div>
+                <div class="new-wf-detail">
+                  <span data-bind="newLive"><strong>implement</strong> running · next human stop: <strong>demo</strong></span>
+                  <span class="tabular" style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3)">This Mac · step 3/5</span>
+                </div>
+              </div>
+
+              <!-- Updated Split Panes: 8px 4pt-grid gap, 4px milled corners, zero shadow -->
+              <div class="new-panes v-cockpit-grid">
+                <!-- Left Pane: Live Agent Terminal -->
+                <div class="new-pane term-pane focused ann-anchor" data-ann="4">
+                  <button class="pin" data-pin="4" style="top:42px;right:10px" title="Annotation 4: 4pt-grid milled pane chrome, zero shadow">4</button>
+                  <div class="new-pane-strip">
+                    <span class="lens sm working"></span>
+                    <span class="new-pane-title">Claude</span>
+                    <span class="new-pane-ctx">opus · etude.etu-14</span>
+                    <div class="new-pane-tools">
+                      <button class="new-pane-tool" type="button" aria-label="Reconnect session" title="Reconnect session">
+                        <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v3h-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button class="new-pane-tool" type="button" aria-label="Zoom pane" title="Zoom pane (⌘⇧↩)">
+                        <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5L9 7M2.5 13.5L7 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="new-term-body"><span class="t-m">claude · opus · feature → demo</span>
+
+<span class="t-m">↳ steer from Ana, read before this step:</span>
+<span class="t-m">  “fall back to a GPU pod when no CPU pod is free”</span>
+
+<span class="t-h">● Read</span> sql/reward_curves.sql
+<span class="t-h">● Bash</span> uv run pytest tests/test_curves.py
+<span class="t-ok">  14 passed in 1.82s</span>
+
+Comparing reward curves for run-41 and run-44:
+<span class="t-ok">+ run-44 converges 14% faster across 40k steps</span>
+  plateau starts at step 38,200 (loss 0.412)
+  fallback selects a10g-spot when cpu pool empty
+
+<span class="t-w">? Ready to open demo in browser, or inspect SQL?</span>
+<span class="t-m">❯ </span></div>
+                </div>
+
+                <!-- Right Pane: Pull Request / Changes / Brief -->
+                <div class="new-pane ann-anchor" data-ann="5">
+                  <button class="pin" data-pin="5" style="top:42px;right:12px" title="Annotation 5: Semantic PR palette, Old Standard title, tabular stats, recovery affordance">5</button>
+                  <div class="new-tabbar" role="tablist">
+                    <button class="new-tab" role="tab" aria-selected="false" data-newtab="brief">Brief</button>
+                    <button class="new-tab" role="tab" aria-selected="false" data-newtab="changes">Changes</button>
+                    <button class="new-tab" role="tab" aria-selected="true" data-newtab="pr">Pull request</button>
+                  </div>
+                  <div class="new-pr-body">
+                    <div>
+                      <div class="new-pr-meta tabular">
+                        <span class="new-pr-state"><span class="lens sm done"></span>Open</span>
+                        <span class="new-pr-num">#14</span>
+                        <span>·</span>
+                        <span>Updated 2m ago</span>
+                      </div>
+                      <h3 class="new-pr-title" data-bind="title">Compare two runs’ reward curves</h3>
+                      <div class="new-pr-branch">jack/etu-14-reward-curves → main</div>
+                      <div class="new-pr-stats tabular">
+                        <span style="color:var(--ink-2)">6 files</span>
+                        <span class="stat-add">+184</span>
+                        <span class="stat-del">−42</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div class="new-sec-head tabular">
+                        <span>Checks</span>
+                        <span>2 passed · 1 failed</span>
+                      </div>
+                      <div class="new-check-list">
+                        <div class="new-check-row">
+                          <span class="lens sm done"></span>
+                          <span>pytest / duckdb-curves</span>
+                          <span class="dur tabular">18s</span>
+                        </div>
+                        <div class="new-check-row">
+                          <span class="lens sm done"></span>
+                          <span>clippy / workspace</span>
+                          <span class="dur tabular">42s</span>
+                        </div>
+                        <div class="new-check-row">
+                          <span class="lens sm blocked"></span>
+                          <span style="color:var(--failure);font-weight:500">bench / cold-cache</span>
+                          <button class="new-btn-neutral" type="button" style="margin-left:auto;height:24px;font-size:11.5px">Re-run</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div class="new-sec-head">
+                        <span style="font-family:var(--font-mono);color:var(--ink)">python/etude/curves.py</span>
+                        <span class="tabular" style="font-family:var(--font-mono)"><span class="stat-add">+12</span> <span class="stat-del">−3</span></span>
+                      </div>
+                      <div class="new-diff"><span class="d-hunk">@@ -41,4 +41,6 @@ def align_steps(a, b):</span>
+  joined = duckdb.sql(QUERY)
+<span class="d-del">- return joined.fetchall()</span><span class="d-add">+ return joined.fetch_arrow_table()</span><span class="d-add">+ # 4.2x faster on 40k checkpoints</span></div>
+                    </div>
+
+                    <div class="new-alert" style="background:var(--waiting-soft);border-color:var(--waiting)">
+                      <span class="new-alert-text">
+                        <span class="lens sm waiting"></span>
+                        <span>Parent branch is 2 commits ahead.</span>
+                      </span>
+                      <button class="new-btn-neutral" type="button" style="height:24px;font-size:11.5px">Sync branch</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VIEW 2: WAVE STANDUP & PLAN (Updated WaveStandupBoard) -->
+            <div class="v-wave new-wave-board ann-anchor" data-ann="6">
+              <button class="pin" data-pin="6" style="top:24px;right:152px" title="Annotation 6: Old Standard 34pt display title + 17pt lede + Wave Lens Well">6</button>
+              <div>
+                <div class="new-wave-head">
+                  <h2>Runs</h2>
+                  <div class="lens-well tabular" aria-label="Wave activity summary">
+                    <span class="lens-pair"><span class="lens working"></span>2</span>
+                    <span class="lens-pair"><span class="lens waiting"></span>1</span>
+                    <span class="lens-pair"><span class="lens blocked"></span>1</span>
+                  </div>
+                </div>
+                <p class="new-wave-lede">Launch training runs anywhere, and keep what they record across restarts.</p>
+              </div>
+
+              <!-- Ruled Metrics Ledger + Zero Left-Stripe Alert with Recovery Action -->
+              <div class="ann-anchor" data-ann="7" style="display:flex;flex-direction:column;gap:12px">
+                <button class="pin" data-pin="7" style="top:-6px;right:48px" title="Annotation 7: Ruled metrics table + affordance-first contract error">7</button>
+                <table class="ruled-table tabular">
+                  <thead>
+                    <tr>
+                      <th>Measure</th>
+                      <th>Value</th>
+                      <th>Target</th>
+                      <th>Window</th>
+                      <th style="text-align:right">State</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style="font-weight:600">startup_p95</td>
+                      <td style="font-family:var(--font-mono);font-size:12px">18.4 s</td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2)">≤ 30 s</td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2)">7d</td>
+                      <td style="text-align:right;font-weight:600;color:var(--success)">Met</td>
+                    </tr>
+                    <tr>
+                      <td style="font-weight:600">resume_rate</td>
+                      <td style="font-family:var(--font-mono);font-size:12px">86.2%</td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2)">≥ 95%</td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2)">7d</td>
+                      <td style="text-align:right;font-weight:600;color:var(--failure)">Missed</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div class="new-alert">
+                  <div class="new-alert-text">
+                    <span class="lens sm blocked"></span>
+                    <span><strong>Contract mismatch:</strong> <code style="font-family:var(--font-mono);font-size:11.5px">runs/gpu_idle</code> expects <code style="font-family:var(--font-mono);font-size:11.5px">pod_telemetry_v2</code>, registered <code style="font-family:var(--font-mono);font-size:11.5px">v1</code>.</span>
+                  </div>
+                  <button class="new-btn-neutral" type="button" style="flex-shrink:0">Inspect contract</button>
+                </div>
+              </div>
+
+              <!-- Ruled Task Ledger (Zero Nested Cards + Inline Score Strip) -->
+              <div class="ann-anchor" data-ann="8" style="display:flex;flex-direction:column;gap:12px">
+                <button class="pin" data-pin="8" style="top:2px;right:6px" title="Annotation 8: Ruled Task Ledger with compressed inline score strip">8</button>
+                <div class="seg-group tabular" role="tablist" style="align-self:flex-start">
+                  <button class="seg-btn" aria-pressed="true" type="button">Working · 4</button>
+                  <button class="seg-btn" aria-pressed="false" type="button">Backlog · 2</button>
+                  <button class="seg-btn" aria-pressed="false" type="button">Autonomous · 1</button>
+                  <button class="seg-btn" aria-pressed="false" type="button">Done · 3</button>
+                </div>
+
+                <table class="ruled-table tabular">
+                  <thead>
+                    <tr>
+                      <th style="width:24px"></th>
+                      <th style="width:66px">Task</th>
+                      <th>Outcome</th>
+                      <th style="width:104px">Score</th>
+                      <th style="text-align:right">State</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr class="selected" tabindex="0" data-task="ETU-14">
+                      <td><span class="lens waiting"></span></td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2);white-space:nowrap">ETU-14</td>
+                      <td style="font-weight:600">Compare two runs’ reward curves</td>
+                      <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip"></i></span></td>
+                      <td style="text-align:right;font-family:var(--font-mono);font-size:11.5px;color:var(--accent);font-weight:500;white-space:nowrap">waiting · demo</td>
+                    </tr>
+                    <tr tabindex="0" data-task="ETU-19">
+                      <td><span class="lens working"></span></td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2);white-space:nowrap">ETU-19</td>
+                      <td style="font-weight:500">Rent CPU pods for non-GPU templates</td>
+                      <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip running"></i><i class="ms-pip human"></i><i class="ms-pip"></i></span></td>
+                      <td style="text-align:right;font-family:var(--font-mono);font-size:11.5px;color:var(--working);white-space:nowrap">running · implement</td>
+                    </tr>
+                    <tr tabindex="0" data-task="ETU-21">
+                      <td><span class="lens blocked"></span></td>
+                      <td style="font-family:var(--font-mono);font-size:12px;color:var(--ink-2);white-space:nowrap">ETU-21</td>
+                      <td style="font-weight:500">Resume run after machine preemption</td>
+                      <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip"></i></span></td>
+                      <td style="text-align:right;font-family:var(--font-mono);font-size:11.5px;color:var(--failure);font-weight:500;white-space:nowrap">blocked · dialog</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- VIEW 3 OVERLAY: UPDATED NEW TASK COMPOSER -->
+        <div class="v-composer new-modal-scrim">
+          <div class="new-sheet ann-anchor" data-ann="9">
+            <button class="pin" data-pin="9" style="top:14px;right:14px" title="Annotation 9: Updated NewTaskSheet — interactive tokens + Milled Workflow Score">9</button>
+            <div class="new-sheet-body">
+              <h3>What do you want?</h3>
+              <textarea class="new-sheet-input" aria-label="Task outcome">Compare checkpoint reward curves side by side in DuckDB</textarea>
+              <p class="new-composer-line">
+                In <button class="tok-btn" id="tokScope" type="button" title="Click to cycle Wave/Repo">Runs</button>,
+                running <button class="tok-btn" id="tokGraph" type="button" title="Click to cycle Workflow">feature</button>
+                · <span id="tokStops">stops at design and demo</span>.
+              </p>
+              <div class="new-composer-preview">
+                <div class="score-row" id="composerScore"></div>
+              </div>
+            </div>
+            <div class="new-sheet-foot">
+              <span class="kbd-hint">⌘↵ create and run</span>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="new-btn-neutral" type="button" data-jump-view="cockpit">Cancel</button>
+                <button class="new-btn-signal" type="button" data-jump-view="cockpit">Start</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       ANNOTATED CHANGELOG (Click any card to spotlight both apps)
+       ══════════════════════════════════════════════════════════════ -->
+  <section class="audit-section" aria-label="Annotated Changes">
+    <div class="audit-head">
+      <h2>What Changed — Annotated Against DESIGN.md</h2>
+      <span>Click any card or numbered pin to spotlight both windows</span>
+    </div>
+
+    <div class="delta-grid" id="deltaGrid"></div>
+
+    <div class="audit-head" style="margin-top:8px">
+      <h2>Token &amp; Typography Delta</h2>
+      <span>Zero magic numbers · bundled weights only · WCAG AA verified</span>
+    </div>
+
+    <table class="token-table tabular">
+      <thead>
+        <tr>
+          <th style="width:170px">Dimension</th>
+          <th>Previous Desktop (<code>DesignSystem.swift</code>)</th>
+          <th>Redesigned Desktop (<code>DESIGN.md</code>)</th>
+          <th style="width:260px">Principle Enforced</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Display Serif</strong></td>
+          <td><code>Cormorant Garamond 500/600</code> (also used at <code>15pt</code> in <code>NewTaskSheet</code> &amp; <code>17pt</code> lede)</td>
+          <td><code>Old Standard TT 400/700</code> strictly <code>≥ 24pt</code> (<code>34pt</code> Wave, <code>26pt</code> Task, <code>24pt</code> PR)</td>
+          <td>Sharp Didone hairlines at display scale only; zero mushy small serifs</td>
+        </tr>
+        <tr>
+          <td><strong>UI &amp; Reading Sans</strong></td>
+          <td><code>Lato 400/700</code> + 81 raw system fonts + synthesized <code>.semibold</code></td>
+          <td><code>Atkinson Hyperlegible Next 400/500/600/700</code> (bundled weights only; <code>17pt</code> lede)</td>
+          <td>No synthesized weights; hyperlegible scanning across dense ledgers</td>
+        </tr>
+        <tr>
+          <td><strong>Monospace</strong></td>
+          <td><code>JetBrains Mono 400</code> + <code>SF Mono</code> fallbacks + used on prose previews &amp; <code>10pt</code> counts</td>
+          <td><code>Spline Sans Mono 400/500</code> strictly for code, IDs, branches, workflow steps &amp; <code>⌘1–9</code></td>
+          <td>Reserve monospace for machine truth; never decorative</td>
+        </tr>
+        <tr>
+          <td><strong>Type Floor &amp; Digits</strong></td>
+          <td><code>9–10.5pt</code> in sidebar metadata, workflow cells, PR branch, metrics headers; uneven digits</td>
+          <td>Strict <code>11pt</code> floor everywhere; <code>tabular-nums</code> on every count, diff, PR#, duration</td>
+          <td>Legible floor + stable numeric alignment across live updates</td>
+        </tr>
+        <tr>
+          <td><strong>Surface &amp; Radii</strong></td>
+          <td>Cream <code>#FAF8F5</code> + burgundy titlebar slab; off-scale radii (<code>6</code>, <code>10</code>) + border+shadow combo</td>
+          <td>Matte Bone <code>#F1EFEA</code> / Anodized Graphite <code>#161719</code>; milled <code>2/4/6px</code> corners + <code>1px</code> top lip, zero shadow</td>
+          <td>Coherence across 24 Ghostty themes; edge or elevation, never both</td>
+        </tr>
+        <tr>
+          <td><strong>Status &amp; Signal</strong></td>
+          <td><code>2px</code> left-stripe bars on every sidebar row + warning cards; green <code>Auto-Ship</code>; raw <code>.green</code>/<code>.red</code></td>
+          <td>Recessed optical Wave Lens + words; accent strictly for human stops &amp; primary CTA; calibrated semantic roles</td>
+          <td>Semantic roles over raw values; zero left-stripe accent cards</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+  const ANNOTATIONS = [
+    {
+      id: 1,
+      view: "cockpit",
+      title: "Titlebar: Full burgundy slab → anodized instrument bar + ⌘1–9 slot rail",
+      before: "Solid #722F37 burgundy toolbar (BrandColors.swift), SF Mono fallback on task ID (TaskHeading), shortcuts hidden until hover/⌘.",
+      after: "Neutral milled bar (--bar) with 1px top lip, Spline Sans Mono task ID, 24×24pt icon hit targets, and always-visible ⌘1–3 hardware slot rail.",
+      source: "RepoView.swift · WorkNavigator.swift · DESIGN.md §2, §3"
+    },
+    {
+      id: 2,
+      view: "cockpit",
+      title: "Sidebar rows: Left-stripe 6px cards + 10pt mono → ruled rows + Wave Lens",
+      before: "2px colored left stripe on every row (WorkNavigator.swift:292), off-scale 6px radius, 10pt mono counts/IDs, monospace used for English preview text.",
+      after: "Ruled ledger rows with Recessed Optical Wave Lens (zero pulsing), Atkinson 12pt prose previews, ≥11pt floor, tabular timestamps, and independent selection vs. focus.",
+      source: "WorkNavigator.swift · TaskRowMetadata.swift · Anti-Slop Rules"
+    },
+    {
+      id: 3,
+      view: "cockpit",
+      title: "Workflow Bar: Ambiguous 7px dots + green Auto-Ship → Milled Workflow Score",
+      before: "Tiny 7–9px circles, 10pt expanded labels, synthesized Lato .semibold, and green success-colored Auto-Ship button (WorkShipButtonStyle).",
+      after: "Milled step tiles showing autonomous vs. top-notched human stops (demo), single reduceMotion-aware shimmer on running step, and semantic accent CTA.",
+      source: "TaskWorkView.swift · WorkStyle.swift · Signature Element #1"
+    },
+    {
+      id: 4,
+      view: "cockpit",
+      title: "Workspace Panes: 6px off-grid gap + border+shadow → 8px milled chrome",
+      before: "PaneGeometry.spacing = 6 (off 4pt grid), 1px border combined with drop shadow, 28pt strip with synthesized semibold Lato.",
+      after: "8px (Spacing.sm) gap, crisp 1px border with zero diffused shadow, 32pt comfortable header strip, 24×24pt icon buttons, dark terminal surface.",
+      source: "WorkspacePanesView.swift · DESIGN.md Spacing & Anti-Slop"
+    },
+    {
+      id: 5,
+      view: "cockpit",
+      title: "Pull Request Pane: Hardcoded .green/.red + .caption2 → calibrated tokens + recovery",
+      before: "Raw SwiftUI .green/.red on +184/−42 and checks, system .caption/.caption2 (9–10pt), 10pt mono branch, raw Unicode '⚠ ' warning without action.",
+      after: "Calibrated --success/--failure tokens, Old Standard TT 24pt PR title, tabular counts, ≥11.5pt diff, and adjacent recovery buttons (Re-run, Sync branch).",
+      source: "TaskPullRequestView.swift · TaskFilesView.swift · Principle #10"
+    },
+    {
+      id: 6,
+      view: "wave",
+      title: "Wave Header: Bold sans + 1-line clipped objective → 34pt serif + 17pt lede",
+      before: "Lato-Bold 24pt title (ignored display serif), objective squeezed inline and truncated to 1 line (WaveStandupBoard.swift:190).",
+      after: "Old Standard TT 34pt Wave title, Atkinson 17pt readable objective lede (58ch measure), and recessed Wave Lens Well summarizing live counts.",
+      source: "WaveStandupBoard.swift · DESIGN.md Workspace Ramp"
+    },
+    {
+      id: 7,
+      view: "wave",
+      title: "Metrics & Contract Alert: Left-stripe warning + 10.5pt caps → ruled table + action",
+      before: "10.5pt tracked ALL-CAPS table headers, 10.5pt chip pills, and a 2px left-stripe 10px-radius warning card with no recovery button.",
+      after: "Sentence-case 11pt table headers, tabular values, and a full-bordered failure banner paired directly with an adjacent 'Inspect contract' affordance.",
+      source: "WaveDetailPane.swift:364-412 · Anti-Slop & Principle #10"
+    },
+    {
+      id: 8,
+      view: "wave",
+      title: "Wave Tasks: Nested cardocalypse + 10pt IDs → flat Ruled Ledger + inline score",
+      before: "Rounded cards stacked inside a rounded WaveCard container, 10pt task IDs and status lines, no workflow progress visibility.",
+      after: "Zero nested cards: flat ruled table with Optical Lens, 12pt mono Task ID, compressed 16px inline Workflow Score strip, and right-aligned semantic state.",
+      source: "WaveDetailPane.swift · RoadmapView.swift · Signature Element #4"
+    },
+    {
+      id: 9,
+      view: "composer",
+      title: "New Task (⌘N): 15pt serif steps + capsule pill → interactive milled composer",
+      before: "Cormorant 15pt step labels (thin hairlines blur below 24pt), off-grid 14/22px spacing, mismatched Capsule() CTA button.",
+      after: "Old Standard TT 26pt heading, 4pt-grid spacing (16/20px), clickable milled tokens (Runs / feature) that live-update the Milled Workflow Score, consistent 4px CTA.",
+      source: "NewTaskSheet.swift · Signature Element #3"
+    }
+  ];
+
+  const TASKS = {
+    "ETU-14": {
+      id: "ETU-14",
+      title: "Compare two runs’ reward curves",
+      oldState: "Working",
+      oldLive: "design → demo · implement running",
+      newLive: "<strong>implement</strong> running · next human stop: <strong>demo</strong>",
+      steps: [["kickoff","done"],["design","done"],["implement","running"],["demo","human"],["ship","stopped"]]
+    },
+    "ETU-19": {
+      id: "ETU-19",
+      title: "Rent CPU pods for non-GPU templates",
+      oldState: "Working",
+      oldLive: "kickoff → demo · running tests",
+      newLive: "<strong>implement</strong> running pytest · next human stop: <strong>demo</strong>",
+      steps: [["kickoff","done"],["design","done"],["implement","running"],["demo","human"],["ship","stopped"]]
+    },
+    "ETU-21": {
+      id: "ETU-21",
+      title: "Resume run after machine preemption",
+      oldState: "Blocked",
+      oldLive: "Stopped at design · permission dialog open",
+      newLive: "<strong style='color:var(--failure)'>blocked</strong> at <strong>design</strong> · dialog open on mini",
+      steps: [["kickoff","done"],["design","human"],["implement","stopped"],["demo","stopped"],["ship","stopped"]]
+    },
+    "ETU-22": {
+      id: "ETU-22",
+      title: "Query benchmarks through DuckDB",
+      oldState: "Working",
+      oldLive: "start → design · kickoff running",
+      newLive: "<strong>kickoff</strong> running · next human stop: <strong>design</strong>",
+      steps: [["kickoff","running"],["design","human"],["implement","stopped"],["demo","stopped"],["ship","stopped"]]
+    },
+    "ETU-10": {
+      id: "ETU-10",
+      title: "Retain launch logs through startup",
+      oldState: "Shipping",
+      oldLive: "Shipping · waiting for CI merge",
+      newLive: "<strong>ship</strong> autonomous · waiting for CI merge on #10",
+      steps: [["kickoff","done"],["design","done"],["implement","done"],["demo","done"],["ship","running"]]
+    }
+  };
+
+  const root = document.documentElement;
+  let activePin = 1;
+
+  // Render Delta Cards
+  const deltaGrid = document.getElementById("deltaGrid");
+  ANNOTATIONS.forEach(a => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "delta-item";
+    btn.dataset.cardPin = a.id;
+    btn.innerHTML = `
+      <div class="delta-top">
+        <span class="delta-num">${a.id}</span>
+        <strong>${a.title.split(":")[0]}</strong>
+        <span class="delta-view-tag">${a.view}</span>
+      </div>
+      <div class="delta-rows">
+        <div><b>Before:</b> ${a.before}</div>
+        <div><b>After:</b> ${a.after}</div>
+      </div>
+      <div class="delta-src">${a.source}</div>
+    `;
+    btn.addEventListener("click", () => selectAnnotation(a.id, true));
+    deltaGrid.appendChild(btn);
+  });
+
+  function setView(v) {
+    root.dataset.view = v;
+    document.querySelectorAll("[data-view-btn]").forEach(b =>
+      b.setAttribute("aria-pressed", String(b.dataset.viewBtn === v))
+    );
+    // Sync sidebar scope highlight
+    document.querySelectorAll(".old-wave-row, .new-scope-row").forEach(r => r.classList.remove("shown"));
+    if (v === "wave") {
+      document.querySelectorAll('[data-jump-view="wave"].containing').forEach(r => r.classList.add("shown"));
+    }
+  }
+
+  function setLayout(l) {
+    root.dataset.layout = l;
+    document.querySelectorAll("[data-layout-btn]").forEach(b =>
+      b.setAttribute("aria-pressed", String(b.dataset.layoutBtn === l))
+    );
+  }
+
+  function setTheme(t) {
+    root.dataset.theme = t;
+    document.querySelectorAll("[data-theme-btn]").forEach(b =>
+      b.setAttribute("aria-pressed", String(b.dataset.themeBtn === t))
+    );
+  }
+
+  function selectAnnotation(id, switchViewIfNeeded = false) {
+    activePin = id;
+    const ann = ANNOTATIONS.find(a => a.id === id) || ANNOTATIONS[0];
+    if (switchViewIfNeeded && root.dataset.view !== ann.view) {
+      setView(ann.view);
+    }
+    document.getElementById("calloutNum").textContent = ann.id;
+    document.getElementById("calloutTitle").textContent = ann.title;
+    document.getElementById("calloutDesc").innerHTML = `<strong>After:</strong> ${ann.after}`;
+
+    document.querySelectorAll(".pin").forEach(p =>
+      p.classList.toggle("active", Number(p.dataset.pin) === id)
+    );
+    document.querySelectorAll("[data-card-pin]").forEach(c =>
+      c.classList.toggle("active", Number(c.dataset.cardPin) === id)
+    );
+    document.querySelectorAll("[data-ann]").forEach(el =>
+      el.classList.toggle("ann-highlight", Number(el.dataset.ann) === id && root.dataset.annotations === "on")
+    );
+  }
+
+  function selectTask(taskId) {
+    const t = TASKS[taskId];
+    if (!t) return;
+    document.querySelectorAll("[data-task]").forEach(el =>
+      el.classList.toggle("selected", el.dataset.task === taskId)
+    );
+    document.querySelectorAll("[data-slot]").forEach(el =>
+      el.setAttribute("aria-selected", String(el.dataset.slot === taskId))
+    );
+    document.querySelectorAll('[data-bind="id"]').forEach(el => el.textContent = t.id);
+    document.querySelectorAll('[data-bind="title"]').forEach(el => el.textContent = t.title);
+    document.querySelectorAll('[data-bind="oldState"]').forEach(el => el.textContent = t.oldState);
+    document.querySelectorAll('[data-bind="oldLive"]').forEach(el => el.textContent = t.oldLive);
+    document.querySelectorAll('[data-bind="newLive"]').forEach(el => el.innerHTML = t.newLive);
+
+    const scoreRow = document.getElementById("newScoreRow");
+    scoreRow.innerHTML = t.steps.map(([name, cls], i) =>
+      `<span class="step-tile ${cls}" role="listitem">${name}</span>` +
+      (i < t.steps.length - 1 ? `<span class="step-edge"></span>` : "")
+    ).join("");
+  }
+
+  // Controls wiring
+  document.querySelectorAll("[data-view-btn]").forEach(b =>
+    b.addEventListener("click", () => setView(b.dataset.viewBtn))
+  );
+  document.querySelectorAll("[data-layout-btn]").forEach(b =>
+    b.addEventListener("click", () => setLayout(b.dataset.layoutBtn))
+  );
+  document.querySelectorAll("[data-theme-btn]").forEach(b =>
+    b.addEventListener("click", () => setTheme(b.dataset.themeBtn))
+  );
+  document.querySelectorAll("[data-jump-view]").forEach(el =>
+    el.addEventListener("click", () => setView(el.dataset.jumpView))
+  );
+  document.querySelectorAll("[data-task]").forEach(el =>
+    el.addEventListener("click", () => {
+      selectTask(el.dataset.task);
+      if (root.dataset.view === "composer") setView("cockpit");
+    })
+  );
+  document.querySelectorAll("[data-slot]").forEach(el =>
+    el.addEventListener("click", () => {
+      selectTask(el.dataset.slot);
+      setView("cockpit");
+    })
+  );
+  document.querySelectorAll(".pin").forEach(p =>
+    p.addEventListener("click", e => {
+      e.stopPropagation();
+      selectAnnotation(Number(p.dataset.pin), false);
+    })
+  );
+
+  // Old workflow dots toggle
+  document.getElementById("oldDotsToggle").addEventListener("click", () => {
+    const cells = document.getElementById("oldWfCells");
+    cells.style.display = cells.style.display === "none" ? "grid" : "none";
+  });
+
+  // Annotations & Reduce Motion toggles
+  const btnAnn = document.getElementById("btnAnnotations");
+  function toggleAnnotations() {
+    const on = root.dataset.annotations === "on";
+    root.dataset.annotations = on ? "off" : "on";
+    btnAnn.setAttribute("aria-pressed", String(!on));
+    document.getElementById("calloutBanner").style.display = on ? "none" : "flex";
+    selectAnnotation(activePin, false);
+  }
+  btnAnn.addEventListener("click", toggleAnnotations);
+
+  const btnMotion = document.getElementById("btnMotion");
+  function toggleMotion() {
+    const red = root.dataset.motion === "reduce";
+    root.dataset.motion = red ? "normal" : "reduce";
+    btnMotion.setAttribute("aria-pressed", String(!red));
+  }
+  btnMotion.addEventListener("click", toggleMotion);
+
+  document.getElementById("prevPin").addEventListener("click", () => {
+    const next = activePin <= 1 ? ANNOTATIONS.length : activePin - 1;
+    selectAnnotation(next, true);
+  });
+  document.getElementById("nextPin").addEventListener("click", () => {
+    const next = activePin >= ANNOTATIONS.length ? 1 : activePin + 1;
+    selectAnnotation(next, true);
+  });
+
+  // Interactive Composer Tokens (Updated NewTaskSheet)
+  const SCOPES = ["Runs", "Machines", "etude"];
+  const GRAPHS = [
+    { name: "feature", stops: "stops at design and demo", nodes: [["kickoff",""],["design","human"],["implement",""],["demo","human"],["ship",""]] },
+    { name: "code", stops: "stops at demo", nodes: [["pursue",""],["demo","human"],["ship",""]] },
+    { name: "research", stops: "stops at findings (no PR)", nodes: [["research",""],["findings","human"]] }
+  ];
+  let scopeIdx = 0, graphIdx = 0;
+  const tokScope = document.getElementById("tokScope");
+  const tokGraph = document.getElementById("tokGraph");
+  const tokStops = document.getElementById("tokStops");
+  const composerScore = document.getElementById("composerScore");
+
+  function renderComposer() {
+    const g = GRAPHS[graphIdx];
+    tokGraph.textContent = g.name;
+    tokStops.textContent = g.stops;
+    composerScore.innerHTML = g.nodes.map(([name, cls], i) =>
+      `<span class="step-tile ${cls}">${name}</span>` +
+      (i < g.nodes.length - 1 ? `<span class="step-edge"></span>` : "")
+    ).join("");
+  }
+  tokScope.addEventListener("click", () => {
+    scopeIdx = (scopeIdx + 1) % SCOPES.length;
+    tokScope.textContent = SCOPES[scopeIdx];
+  });
+  tokGraph.addEventListener("click", () => {
+    graphIdx = (graphIdx + 1) % GRAPHS.length;
+    renderComposer();
+  });
+  renderComposer();
+
+  // Keyboard shortcuts
+  const THEME_KEYS = ["loopflow-light", "loopflow-dark", "tokyo-night", "gruvbox"];
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+    if (e.key >= "1" && e.key <= "4") setTheme(THEME_KEYS[Number(e.key) - 1]);
+    if (e.key.toLowerCase() === "a") toggleAnnotations();
+    if (e.key.toLowerCase() === "r") toggleMotion();
+  });
+
+  // URL query initialization (?view=wave&theme=loopflow-dark&layout=split)
+  const params = new URLSearchParams(location.search);
+  if (params.get("theme")) setTheme(params.get("theme"));
+  if (params.get("layout")) setLayout(params.get("layout"));
+  if (params.get("view")) setView(params.get("view"));
+  const initialPin = params.get("view") === "wave" ? 6 : params.get("view") === "composer" ? 9 : 1;
+  selectAnnotation(initialPin, false);
+</script>
+</body>
+</html>

@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="fine-press" data-mode="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loopflow — Design Language Explorations</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Source+Sans+3:wght@400;600&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* ── Default / Direction 1: Fine Press / Musical Score ── */
+  :root,
+  [data-lang="fine-press"][data-mode="light"] {
+    --bg: #FAF7F2;
+    --surface: #FFFDF9;
+    --surface-2: #F2ECE2;
+    --ink: #1B1817;
+    --ink-2: #5D5550;
+    --ink-3: #7A716B;
+    --rule: #E2DACD;
+    --rule-strong: #C9BEB0;
+    --accent: #722F37;
+    --accent-hover: #8B3D47;
+    --accent-ink: #FAF7F2;
+    --accent-soft: rgba(114, 47, 55, 0.09);
+    --working: #2A5C82;
+    --waiting: #8F6319;
+    --success: #286147;
+    --failure: #A6342A;
+    --term-bg: #1C1718;
+    --term-fg: #EFE9E6;
+    --term-muted: #9D9290;
+    --term-hi: #F2A7BD;
+    --term-ok: #7BC99F;
+    --font-display: 'Newsreader', 'Cormorant Garamond', Georgia, serif;
+    --font-ui: 'Source Sans 3', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 500;
+    --display-tracking: -0.015em;
+    --radius-sm: 3px;
+    --radius-md: 6px;
+    --radius-lg: 10px;
+    --chrome-bar-bg: #722F37;
+    --chrome-bar-fg: #FAF7F2;
+    --chrome-bar-muted: rgba(250, 247, 242, 0.72);
+    --pane-border: 1px solid var(--rule);
+    --pane-shadow: none;
+    --lens-rim: rgba(27, 24, 23, 0.22);
+  }
+  [data-lang="fine-press"][data-mode="dark"] {
+    --bg: #191615;
+    --surface: #211D1C;
+    --surface-2: #2A2422;
+    --ink: #F2ECE4;
+    --ink-2: #B8AEA5;
+    --ink-3: #938880;
+    --rule: #352E2B;
+    --rule-strong: #4A403C;
+    --accent: #D67A87;
+    --accent-hover: #E3929D;
+    --accent-ink: #191615;
+    --accent-soft: rgba(214, 122, 135, 0.14);
+    --working: #7AB3DB;
+    --waiting: #DEB05B;
+    --success: #7BC99F;
+    --failure: #E88278;
+    --term-bg: #120F0F;
+    --term-fg: #EFE9E6;
+    --term-muted: #938885;
+    --term-hi: #F2A7BD;
+    --term-ok: #7BC99F;
+    --chrome-bar-bg: #3D1A20;
+    --chrome-bar-fg: #F5ECE9;
+    --chrome-bar-muted: rgba(245, 236, 233, 0.68);
+    --lens-rim: rgba(242, 236, 228, 0.22);
+  }
+
+  /* ── Direction 2: Dieter Rams / Precision Instrument ── */
+  [data-lang="rams"][data-mode="light"] {
+    --bg: #F1EFEA;
+    --surface: #F8F7F4;
+    --surface-2: #E6E3DC;
+    --ink: #1A1B1D;
+    --ink-2: #525458;
+    --ink-3: #6C6E73;
+    --rule: #D6D3CB;
+    --rule-strong: #B6B2A8;
+    --accent: #B8293D;
+    --accent-hover: #9E2133;
+    --accent-ink: #F8F7F4;
+    --accent-soft: rgba(184, 41, 61, 0.1);
+    --working: #245B8A;
+    --waiting: #9A6608;
+    --success: #246A49;
+    --failure: #B8293D;
+    --term-bg: #1B1C1E;
+    --term-fg: #ECECE9;
+    --term-muted: #929498;
+    --term-hi: #F08A95;
+    --term-ok: #79C79B;
+    --font-display: 'Instrument Sans', -apple-system, sans-serif;
+    --font-ui: 'Instrument Sans', -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+    --display-weight: 600;
+    --display-tracking: -0.025em;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 4px;
+    --chrome-bar-bg: #E6E3DC;
+    --chrome-bar-fg: #1A1B1D;
+    --chrome-bar-muted: #525458;
+    --pane-border: 1px solid var(--rule-strong);
+    --pane-shadow: inset 0 1px 0 rgba(255,255,255,0.65);
+    --lens-rim: rgba(26, 27, 29, 0.32);
+  }
+  [data-lang="rams"][data-mode="dark"] {
+    --bg: #17181A;
+    --surface: #1F2124;
+    --surface-2: #282B2F;
+    --ink: #EEEEEB;
+    --ink-2: #A6A8AD;
+    --ink-3: #84878D;
+    --rule: #32353A;
+    --rule-strong: #474B52;
+    --accent: #E85D6F;
+    --accent-hover: #F07A89;
+    --accent-ink: #17181A;
+    --accent-soft: rgba(232, 93, 111, 0.14);
+    --working: #6FAEE0;
+    --waiting: #E0AE4F;
+    --success: #6EC497;
+    --failure: #EB707F;
+    --term-bg: #121315;
+    --term-fg: #EEEEEB;
+    --term-muted: #84878D;
+    --term-hi: #F08A95;
+    --term-ok: #6EC497;
+    --chrome-bar-bg: #26292D;
+    --chrome-bar-fg: #EEEEEB;
+    --chrome-bar-muted: #A6A8AD;
+    --pane-border: 1px solid var(--rule-strong);
+    --pane-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+    --lens-rim: rgba(238, 238, 235, 0.28);
+  }
+
+  /* ── Direction 3: Swiss Timetable / Architectural Folio ── */
+  [data-lang="swiss"][data-mode="light"] {
+    --bg: #F6F6F3;
+    --surface: #FFFFFF;
+    --surface-2: #ECECE7;
+    --ink: #121314;
+    --ink-2: #4C4F52;
+    --ink-3: #686B70;
+    --rule: #D4D5D0;
+    --rule-strong: #121314;
+    --accent: #7A1F2B;
+    --accent-hover: #962837;
+    --accent-ink: #FFFFFF;
+    --accent-soft: rgba(122, 31, 43, 0.08);
+    --working: #1E5485;
+    --waiting: #8C5E0B;
+    --success: #1F6342;
+    --failure: #A82820;
+    --term-bg: #141619;
+    --term-fg: #E9ECEF;
+    --term-muted: #8C929A;
+    --term-hi: #E5909B;
+    --term-ok: #78C89C;
+    --font-display: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --display-weight: 600;
+    --display-tracking: -0.02em;
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --chrome-bar-bg: #121314;
+    --chrome-bar-fg: #F6F6F3;
+    --chrome-bar-muted: #A6AAB0;
+    --pane-border: 1px solid var(--rule);
+    --pane-shadow: none;
+    --lens-rim: rgba(18, 19, 20, 0.35);
+  }
+  [data-lang="swiss"][data-mode="dark"] {
+    --bg: #131518;
+    --surface: #1A1D21;
+    --surface-2: #22262B;
+    --ink: #F1F3F4;
+    --ink-2: #A4A9B0;
+    --ink-3: #838992;
+    --rule: #2D3238;
+    --rule-strong: #6A717B;
+    --accent: #DE6F7E;
+    --accent-hover: #EB8896;
+    --accent-ink: #131518;
+    --accent-soft: rgba(222, 111, 126, 0.14);
+    --working: #73B2E6;
+    --waiting: #E0B253;
+    --success: #70C79B;
+    --failure: #EB7B73;
+    --term-bg: #0D0F12;
+    --term-fg: #E9ECEF;
+    --term-muted: #838992;
+    --term-hi: #E5909B;
+    --term-ok: #78C89C;
+    --chrome-bar-bg: #1F2329;
+    --chrome-bar-fg: #F1F3F4;
+    --chrome-bar-muted: #A4A9B0;
+    --pane-border: 1px solid var(--rule);
+    --pane-shadow: none;
+    --lens-rim: rgba(241, 243, 244, 0.28);
+  }
+
+  /* ── Direction 4: Luthier's Bench / Studio Console ── */
+  [data-lang="luthier"][data-mode="light"] {
+    --bg: #F3ECE0;
+    --surface: #FAF5EC;
+    --surface-2: #E8DEC9;
+    --ink: #221A16;
+    --ink-2: #5F5046;
+    --ink-3: #7A695E;
+    --rule: #D9CCB7;
+    --rule-strong: #BBA98F;
+    --accent: #6E2631;
+    --accent-hover: #85323E;
+    --accent-ink: #FAF5EC;
+    --accent-soft: rgba(110, 38, 49, 0.1);
+    --working: #2D5A70;
+    --waiting: #946818;
+    --success: #2C6143;
+    --failure: #A13224;
+    --term-bg: #1E1815;
+    --term-fg: #F0E6D8;
+    --term-muted: #9E8E7E;
+    --term-hi: #E6B167;
+    --term-ok: #88C59B;
+    --font-display: 'Cormorant Garamond', Georgia, serif;
+    --font-ui: 'Source Sans 3', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 600;
+    --display-tracking: -0.005em;
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --chrome-bar-bg: #362520;
+    --chrome-bar-fg: #F5ECE0;
+    --chrome-bar-muted: rgba(245, 236, 224, 0.72);
+    --pane-border: 1px solid var(--rule);
+    --pane-shadow: inset 0 1px 0 rgba(255,255,255,0.6);
+    --lens-rim: rgba(34, 26, 22, 0.3);
+  }
+  [data-lang="luthier"][data-mode="dark"] {
+    --bg: #1A1512;
+    --surface: #231C18;
+    --surface-2: #2D241F;
+    --ink: #F2E9DD;
+    --ink-2: #BCA997;
+    --ink-3: #968473;
+    --rule: #3A2F28;
+    --rule-strong: #54453B;
+    --accent: #D49A4A;
+    --accent-hover: #E0AE66;
+    --accent-ink: #1A1512;
+    --accent-soft: rgba(212, 154, 74, 0.14);
+    --working: #7EB2C9;
+    --waiting: #E0AE54;
+    --success: #82C498;
+    --failure: #E37E70;
+    --term-bg: #120E0C;
+    --term-fg: #F0E6D8;
+    --term-muted: #968473;
+    --term-hi: #E6B167;
+    --term-ok: #88C59B;
+    --chrome-bar-bg: #2C211C;
+    --chrome-bar-fg: #F2E9DD;
+    --chrome-bar-muted: #BCA997;
+    --pane-border: 1px solid var(--rule);
+    --pane-shadow: inset 0 1px 0 rgba(255, 236, 210, 0.05);
+    --lens-rim: rgba(242, 233, 221, 0.25);
+  }
+
+  /* ── Direction 5: Typographic Minimalism / Raw Terminal ── */
+  [data-lang="raw"][data-mode="light"] {
+    --bg: #F8F7F4;
+    --surface: #F8F7F4;
+    --surface-2: #EEEDE8;
+    --ink: #111111;
+    --ink-2: #525250;
+    --ink-3: #6E6E6A;
+    --rule: #DCDAD3;
+    --rule-strong: #111111;
+    --accent: #722F37;
+    --accent-hover: #8B3D47;
+    --accent-ink: #F8F7F4;
+    --accent-soft: rgba(114, 47, 55, 0.08);
+    --working: #1E5485;
+    --waiting: #8C5E0B;
+    --success: #1E6140;
+    --failure: #A62626;
+    --term-bg: #111112;
+    --term-fg: #EAEAE6;
+    --term-muted: #8A8A86;
+    --term-hi: #F09CB1;
+    --term-ok: #78C89C;
+    --font-display: 'JetBrains Mono', monospace;
+    --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 500;
+    --display-tracking: -0.03em;
+    --radius-sm: 0px;
+    --radius-md: 2px;
+    --radius-lg: 2px;
+    --chrome-bar-bg: #F8F7F4;
+    --chrome-bar-fg: #111111;
+    --chrome-bar-muted: #525250;
+    --pane-border: 1px solid var(--rule-strong);
+    --pane-shadow: none;
+    --lens-rim: rgba(17, 17, 17, 0.4);
+  }
+  [data-lang="raw"][data-mode="dark"] {
+    --bg: #111112;
+    --surface: #111112;
+    --surface-2: #1B1B1D;
+    --ink: #F0EFEA;
+    --ink-2: #A3A39E;
+    --ink-3: #82827D;
+    --rule: #2A2A2D;
+    --rule-strong: #5A5A5E;
+    --accent: #E07D8B;
+    --accent-hover: #EC97A3;
+    --accent-ink: #111112;
+    --accent-soft: rgba(224, 125, 139, 0.14);
+    --working: #73B2E6;
+    --waiting: #E0B253;
+    --success: #70C79B;
+    --failure: #EB7676;
+    --term-bg: #0B0B0C;
+    --term-fg: #EAEAE6;
+    --term-muted: #82827D;
+    --term-hi: #F09CB1;
+    --term-ok: #78C89C;
+    --chrome-bar-bg: #111112;
+    --chrome-bar-fg: #F0EFEA;
+    --chrome-bar-muted: #A3A39E;
+    --pane-border: 1px solid var(--rule-strong);
+    --pane-shadow: none;
+    --lens-rim: rgba(240, 239, 234, 0.35);
+  }
+
+  /* ── Base Layout ── */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* ── Switcher Bar (Sticky Top) ── */
+  .switcher {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bg);
+    border-bottom: 1px solid var(--rule);
+  }
+  .switcher-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .lang-tabs {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .lang-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .lang-tab:hover { color: var(--ink); background: var(--surface-2); }
+  .lang-tab[aria-selected="true"] {
+    background: var(--ink);
+    color: var(--bg);
+  }
+  .lang-tab kbd {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    opacity: 0.65;
+  }
+  .mode-btn {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .mode-btn:hover { background: var(--surface-2); }
+  .lang-tab:focus-visible, .mode-btn:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* ── Main Container ── */
+  main {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 36px 24px 96px;
+  }
+
+  /* ── Direction Spec Strip ── */
+  .spec-strip {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 24px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 48px;
+    align-items: end;
+  }
+  .spec-title {
+    font-family: var(--font-display);
+    font-size: clamp(26px, 3vw, 34px);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    line-height: 1.15;
+    margin: 0 0 8px;
+  }
+  .spec-desc {
+    margin: 0;
+    color: var(--ink-2);
+    max-width: 60ch;
+    font-size: 15px;
+  }
+  .spec-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-end;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .swatches {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--rule-strong);
+  }
+  .spec-tokens {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-2);
+    text-align: right;
+  }
+
+  /* ── Section Dividers ── */
+  .specimen {
+    margin-bottom: 64px;
+  }
+  .specimen-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 10px;
+    margin-bottom: 24px;
+  }
+  .specimen-head h2 {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .specimen-head span {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  /* ══════════════════════════════════════════════════
+     SPECIMEN 1: WEBSITE HERO + TERMINAL-AS-ARTIFACT
+     ══════════════════════════════════════════════════ */
+  .web-hero {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 40px;
+    align-items: start;
+  }
+  .web-nav {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 8px;
+  }
+  .brand-word {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: var(--display-weight);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .brand-mark {
+    width: 18px;
+    height: 18px;
+    display: inline-block;
+  }
+  .web-links {
+    display: flex;
+    gap: 20px;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .web-links a { color: inherit; text-decoration: none; }
+  .web-links a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+
+  .hero-copy h1 {
+    font-family: var(--font-display);
+    font-size: clamp(32px, 4vw, 48px);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    line-height: 1.08;
+    margin: 0 0 18px;
+    text-wrap: balance;
+  }
+  [data-lang="raw"] .hero-copy h1 {
+    font-size: clamp(26px, 3vw, 36px);
+    line-height: 1.18;
+  }
+  .hero-copy p {
+    font-size: 16px;
+    color: var(--ink-2);
+    margin: 0 0 24px;
+    max-width: 48ch;
+  }
+  .hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: 1px solid transparent;
+    padding: 10px 18px;
+    border-radius: var(--radius-md);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .install-cmd {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: var(--surface-2);
+    color: var(--ink);
+    padding: 9px 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--rule);
+  }
+  .hero-foot {
+    font-size: 13px;
+    color: var(--ink-3);
+    margin: 0;
+  }
+
+  .term-frame {
+    background: var(--term-bg);
+    color: var(--term-fg);
+    border-radius: var(--radius-lg);
+    border: var(--pane-border);
+    padding: 18px 20px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    overflow-x: auto;
+  }
+  .term-frame .prompt { color: var(--term-muted); user-select: none; }
+  .term-frame .cmd { color: var(--term-hi); font-weight: 500; }
+  .term-frame .dim { color: var(--term-muted); }
+  .term-frame .ok { color: var(--term-ok); }
+  .term-frame .wait { color: #E8B866; }
+
+  /* ══════════════════════════════════════════════════
+     SPECIMEN 2: DESKTOP WORKSPACE (LEDGER + SCORE + LENS + COMPOSER)
+     ══════════════════════════════════════════════════ */
+  .desktop-window {
+    background: var(--surface);
+    border: var(--pane-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--pane-shadow);
+    overflow: hidden;
+  }
+  .titlebar {
+    background: var(--chrome-bar-bg);
+    color: var(--chrome-bar-fg);
+    padding: 10px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .breadcrumbs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .breadcrumbs .sep { color: var(--chrome-bar-muted); }
+  .breadcrumbs .cur { font-weight: 600; }
+  .slots {
+    display: flex;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .slot-pill {
+    padding: 2px 7px;
+    border-radius: var(--radius-sm);
+    color: var(--chrome-bar-muted);
+    border: 1px solid transparent;
+  }
+  .slot-pill.active {
+    color: var(--chrome-bar-fg);
+    border-color: currentColor;
+  }
+
+  .desktop-body {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+  }
+  .desktop-left {
+    padding: 24px 26px;
+    border-right: 1px solid var(--rule);
+  }
+  .desktop-right {
+    padding: 24px 26px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .wave-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .wave-title {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    margin: 0;
+    line-height: 1.15;
+  }
+  [data-lang="raw"] .wave-title { font-size: 21px; }
+  .wave-lede {
+    margin: 0 0 20px;
+    color: var(--ink-2);
+    font-size: 14px;
+  }
+
+  /* ── Signature Element: Wave Lens ── */
+  .lens-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .lens-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .wave-lens {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    position: relative;
+    border: 0.75px solid var(--lens-rim);
+    flex-shrink: 0;
+  }
+  .wave-lens.working {
+    background: radial-gradient(circle at 36% 32%, #BCE0FA 0%, var(--working) 55%, #122E45 100%);
+  }
+  .wave-lens.waiting {
+    background: radial-gradient(circle at 36% 32%, #F8DF9F 0%, var(--waiting) 55%, #4F3508 100%);
+  }
+  .wave-lens.blocked {
+    background: radial-gradient(circle at 36% 32%, #F6BCB6 0%, var(--failure) 55%, #5C1712 100%);
+  }
+  .wave-lens.idle {
+    background: radial-gradient(circle at 36% 32%, var(--surface) 0%, var(--rule-strong) 75%);
+  }
+
+  /* ── Signature Element: Ruled Ledger (Zero Cards) ── */
+  .ledger {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .ledger tr {
+    border-top: 1px solid var(--rule);
+  }
+  .ledger tr:last-child {
+    border-bottom: 1px solid var(--rule);
+  }
+  .ledger tr.selected {
+    background: var(--accent-soft);
+  }
+  .ledger td {
+    padding: 11px 8px;
+    vertical-align: middle;
+  }
+  .ledger td:first-child { padding-left: 4px; width: 22px; }
+  .ledger td.task-id {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-3);
+    white-space: nowrap;
+    width: 68px;
+  }
+  .ledger td.task-name {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .ledger td.task-state {
+    text-align: right;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+  .state-waiting { color: var(--waiting); font-weight: 600; }
+  .state-working { color: var(--working); }
+  .state-blocked { color: var(--failure); font-weight: 600; }
+  .state-done { color: var(--success); }
+
+  /* ── Signature Element: Workflow Score (GraphDiagramView) ── */
+  .score-box {
+    padding: 16px 18px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+  }
+  .score-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--ink-2);
+    margin-bottom: 14px;
+  }
+  .score-meta code {
+    font-family: var(--font-mono);
+    color: var(--ink);
+  }
+  .score-track {
+    position: relative;
+    padding: 22px 0 18px;
+  }
+  .score-nodes {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    position: relative;
+    z-index: 2;
+  }
+  .score-node {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 5px 9px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .score-node.done {
+    color: var(--ink);
+    border-color: var(--rule-strong);
+  }
+  .score-node.human {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 500;
+    background: var(--accent-soft);
+  }
+  .score-node.running {
+    border-color: var(--working);
+    color: var(--working);
+    font-weight: 500;
+    position: relative;
+    overflow: hidden;
+  }
+  .score-node.running::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(42, 92, 130, 0.16), transparent);
+    animation: score-shimmer 2.4s ease-in-out infinite;
+  }
+  .score-node.stopped {
+    border-style: dashed;
+    color: var(--ink-3);
+  }
+  .score-edge {
+    flex: 1;
+    min-width: 14px;
+    height: 1px;
+    background: var(--rule-strong);
+  }
+  .score-loop {
+    position: absolute;
+    left: 28%;
+    right: 26%;
+    top: 4px;
+    height: 18px;
+    border-top: 1px solid var(--rule-strong);
+    border-left: 1px solid var(--rule-strong);
+    border-right: 1px solid var(--rule-strong);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    pointer-events: none;
+  }
+  .score-loop span {
+    position: absolute;
+    top: -9px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--surface);
+    padding: 0 6px;
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+  @keyframes score-shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .score-node.running::after { animation: none; opacity: 0.4; }
+  }
+
+  /* ── Signature Element: Natural-Language Task Composer ── */
+  .composer {
+    padding: 18px 20px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+  }
+  .composer-prompt {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: var(--display-weight);
+    margin: 0 0 10px;
+    color: var(--ink);
+  }
+  [data-lang="raw"] .composer-prompt { font-size: 16px; }
+  .composer-input {
+    width: 100%;
+    border: none;
+    border-bottom: 1px solid var(--rule-strong);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    padding: 6px 0 10px;
+    margin-bottom: 12px;
+  }
+  .composer-sentence {
+    font-size: 13px;
+    color: var(--ink-2);
+    margin: 0 0 14px;
+    line-height: 1.6;
+  }
+  .inline-token {
+    color: var(--ink);
+    border-bottom: 1px dashed var(--rule-strong);
+    padding-bottom: 1px;
+    font-weight: 500;
+  }
+  .composer-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--ink-3);
+  }
+
+  /* ══════════════════════════════════════════════════
+     SPECIMEN 3: MOBILE (FULL-BLEED TERMINAL + CONDUCTOR BAR)
+     ══════════════════════════════════════════════════ */
+  .mobile-grid {
+    display: grid;
+    grid-template-columns: 330px 1fr;
+    gap: 36px;
+    align-items: start;
+  }
+  .phone-frame {
+    background: var(--bg);
+    border: 1px solid var(--rule-strong);
+    border-radius: 26px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-bar {
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .phone-bar strong { font-weight: 600; }
+  .phone-bar span { color: var(--ink-2); font-size: 12.5px; }
+  .phone-term {
+    background: var(--term-bg);
+    color: var(--term-fg);
+    padding: 16px 14px 44px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    position: relative;
+    min-height: 220px;
+  }
+  .phone-latest {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--rule-strong);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .phone-keys {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    padding: 8px 10px 6px;
+    background: var(--surface);
+    border-top: 1px solid var(--rule);
+  }
+  .phone-key {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-align: center;
+    padding: 7px 0;
+    background: var(--surface-2);
+    color: var(--ink);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--rule);
+  }
+  .phone-reply {
+    display: flex;
+    gap: 8px;
+    padding: 6px 10px 12px;
+    background: var(--surface);
+  }
+  .phone-reply input {
+    flex: 1;
+    border: 1px solid var(--rule-strong);
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: var(--radius-md);
+    padding: 9px 12px;
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+  }
+  .phone-send {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: none;
+    border-radius: var(--radius-md);
+    padding: 0 14px;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .mobile-notes {
+    padding-top: 8px;
+  }
+  .mobile-notes h3 {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: var(--display-weight);
+    margin: 0 0 10px;
+  }
+  .mobile-notes ul {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--ink-2);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 52ch;
+  }
+
+  @media (max-width: 860px) {
+    .spec-strip, .web-hero, .desktop-body, .mobile-grid {
+      grid-template-columns: 1fr;
+    }
+    .spec-meta { align-items: flex-start; }
+    .spec-tokens { text-align: left; }
+    .desktop-left { border-right: none; border-bottom: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+
+<header class="switcher">
+  <div class="switcher-inner">
+    <nav class="lang-tabs" role="tablist" aria-label="Design languages">
+      <button class="lang-tab" role="tab" data-select="fine-press" aria-selected="true"><kbd>1</kbd> Fine Press</button>
+      <button class="lang-tab" role="tab" data-select="rams" aria-selected="false"><kbd>2</kbd> Dieter Rams</button>
+      <button class="lang-tab" role="tab" data-select="swiss" aria-selected="false"><kbd>3</kbd> Swiss Timetable</button>
+      <button class="lang-tab" role="tab" data-select="luthier" aria-selected="false"><kbd>4</kbd> Luthier's Bench</button>
+      <button class="lang-tab" role="tab" data-select="raw" aria-selected="false"><kbd>5</kbd> Raw Terminal</button>
+    </nav>
+    <button class="mode-btn" id="modeToggle" type="button">Dark mode <kbd style="font-family:var(--font-mono);font-size:11px;opacity:.65;margin-left:4px">D</kbd></button>
+  </div>
+</header>
+
+<main>
+  <!-- Active Direction Summary -->
+  <section class="spec-strip">
+    <div>
+      <h1 class="spec-title" id="specTitle">Fine Press / Musical Score</h1>
+      <p class="spec-desc" id="specDesc">Warm archival paper, deep oxblood burgundy, hairline rules instead of cards, and dark ink terminals as the only heavy contrast anchors.</p>
+    </div>
+    <div class="spec-meta">
+      <div class="swatches" aria-label="Palette swatches">
+        <span class="swatch" style="background:var(--bg)" title="Background"></span>
+        <span class="swatch" style="background:var(--surface)" title="Surface"></span>
+        <span class="swatch" style="background:var(--rule-strong)" title="Rule"></span>
+        <span class="swatch" style="background:var(--ink)" title="Ink"></span>
+        <span class="swatch" style="background:var(--accent)" title="Accent"></span>
+        <span class="swatch" style="background:var(--term-bg)" title="Terminal"></span>
+      </div>
+      <div class="spec-tokens" id="specTokens">Newsreader · Source Sans 3 · JetBrains Mono · radii 3 / 6 / 10px</div>
+    </div>
+  </section>
+
+  <!-- Specimen 1: Website Hero -->
+  <section class="specimen">
+    <div class="specimen-head">
+      <h2>01 · Website Hero &amp; Terminal-as-Artifact</h2>
+      <span>Unifies site palette &amp; type with Desktop; real CLI output instead of HTML-drawn mockups</span>
+    </div>
+    <div class="web-hero">
+      <div class="web-nav">
+        <span class="brand-word">
+          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2C14.5 7 17 9.5 22 12C17 14.5 14.5 17 12 22C9.5 17 7 14.5 2 12C7 9.5 9.5 7 12 2Z" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          loopflow
+        </span>
+        <div class="web-links">
+          <a href="#docs">Docs</a>
+          <a href="#studio">Studio</a>
+          <a href="#download">Download</a>
+        </div>
+      </div>
+
+      <div class="hero-copy">
+        <h1>Conduct parallel coding agents without losing the thread.</h1>
+        <p>Each task owns one branch, one persistent conversation, and one workflow. Your conversations stay on your machine; only the plan travels.</p>
+        <div class="hero-actions">
+          <button class="btn-primary" type="button">Download for Mac</button>
+          <code class="install-cmd">brew install loopflowstudio/tap/lf</code>
+        </div>
+        <p class="hero-foot">Free and open source (MIT) · Works with Claude Code, Codex, OpenCode</p>
+      </div>
+
+      <pre class="term-frame" tabindex="0"><span class="prompt">$</span> <span class="cmd">lf</span> task status
+<span class="dim">ETU-14</span>  Compare two runs’ reward curves     <span class="wait">waiting · demo</span>
+<span class="dim">ETU-19</span>  Rent CPU pods when no GPU is free   <span class="ok">running · implement</span>
+<span class="dim">ETU-22</span>  Query benchmarks through DuckDB     <span class="ok">running · kickoff</span>
+<span class="dim">ETU-10</span>  Retain logs through startup failure <span class="dim">landed · #10</span>
+
+<span class="prompt">$</span> <span class="cmd">lf</span> connect --task ETU-14
+<span class="dim">↳ steer from Ana read before next step:</span>
+<span class="dim">  “fall back to a GPU pod when no CPU pod is free”</span></pre>
+    </div>
+  </section>
+
+  <!-- Specimen 2: Desktop Workspace -->
+  <section class="specimen">
+    <div class="specimen-head">
+      <h2>02 · Desktop Workspace — Ruled Ledger, Workflow Score, Wave Lens &amp; Composer</h2>
+      <span>Zero nested cards · words and shape before color · stable ⌘1–9 slots</span>
+    </div>
+    <div class="desktop-window">
+      <div class="titlebar">
+        <div class="breadcrumbs">
+          <span>etude</span>
+          <span class="sep">›</span>
+          <span class="cur">Runs</span>
+        </div>
+        <div class="slots tabular" aria-label="Workspace slots">
+          <span class="slot-pill active">⌘1 ETU-14</span>
+          <span class="slot-pill">⌘2 ETU-19</span>
+          <span class="slot-pill">⌘3 ETU-22</span>
+        </div>
+      </div>
+
+      <div class="desktop-body">
+        <div class="desktop-left">
+          <div class="wave-header">
+            <h3 class="wave-title">Runs</h3>
+            <div class="lens-group" aria-label="Wave lens states">
+              <span class="lens-item"><span class="wave-lens working"></span> 2 running</span>
+              <span class="lens-item"><span class="wave-lens waiting"></span> 1 waiting</span>
+              <span class="lens-item"><span class="wave-lens blocked"></span> 1 blocked</span>
+            </div>
+          </div>
+          <p class="wave-lede">Launch training runs anywhere, and keep what they record.</p>
+
+          <table class="ledger tabular">
+            <tbody>
+              <tr class="selected">
+                <td><span class="wave-lens waiting" title="Waiting for you"></span></td>
+                <td class="task-id">ETU-14</td>
+                <td class="task-name">Compare two runs’ reward curves</td>
+                <td class="task-state state-waiting">Waiting · demo</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens working" title="Running"></span></td>
+                <td class="task-id">ETU-19</td>
+                <td class="task-name">Rent CPU pods for non-GPU templates</td>
+                <td class="task-state state-working">Running · implement</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens blocked" title="Blocked"></span></td>
+                <td class="task-id">ETU-21</td>
+                <td class="task-name">Resume run after machine preemption</td>
+                <td class="task-state state-blocked">Blocked · dialog open</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens working" title="Running"></span></td>
+                <td class="task-id">ETU-22</td>
+                <td class="task-name">Query benchmarks through DuckDB</td>
+                <td class="task-state state-working">Running · kickoff</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens idle" title="Landed"></span></td>
+                <td class="task-id">ETU-10</td>
+                <td class="task-name">Retain launch logs through startup failure</td>
+                <td class="task-state state-done">Landed · #10</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="desktop-right">
+          <!-- Workflow Score -->
+          <div class="score-box">
+            <div class="score-meta">
+              <span>Workflow · <code>feature</code></span>
+              <span class="tabular">ETU-14 · step 3 of 5</span>
+            </div>
+            <div class="score-track">
+              <div class="score-loop"><span>until clean</span></div>
+              <div class="score-nodes">
+                <span class="score-node done">kickoff</span>
+                <span class="score-edge"></span>
+                <span class="score-node human">design</span>
+                <span class="score-edge"></span>
+                <span class="score-node running">implement</span>
+                <span class="score-edge"></span>
+                <span class="score-node human">demo</span>
+                <span class="score-edge"></span>
+                <span class="score-node stopped">ship</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Natural-Language Task Composer -->
+          <div class="composer">
+            <h4 class="composer-prompt">What do you want?</h4>
+            <input class="composer-input" type="text" value="Compare checkpoint reward curves side by side in DuckDB" aria-label="Task outcome" />
+            <p class="composer-sentence">
+              In <span class="inline-token">etude</span>, running <span class="inline-token">feature</span> · stops at <span class="inline-token">design</span> and <span class="inline-token">demo</span>.
+            </p>
+            <div class="composer-foot">
+              <span>⌘↵ Create and run</span>
+              <button class="btn-primary" type="button" style="padding:6px 14px;font-size:13px">Start</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Specimen 3: Mobile -->
+  <section class="specimen">
+    <div class="specimen-head">
+      <h2>03 · iPhone — Full-Bleed Terminal &amp; Conductor Bar</h2>
+      <span>Zero status chrome when healthy · stray-tap-safe reply · 7-key provider row</span>
+    </div>
+    <div class="mobile-grid">
+      <div class="phone-frame">
+        <div class="phone-bar">
+          <strong>ETU-14</strong>
+          <span>Changes</span>
+        </div>
+        <div class="phone-term">
+          <div class="dim">claude · opus · demo</div>
+          <div style="margin-top:8px">Comparing reward curves for run-41 and run-44 across 40k steps:</div>
+          <div style="margin-top:8px" class="ok">+ run-44 converges 14% faster</div>
+          <div>  plateau starts at step 38,200</div>
+          <div style="margin-top:8px" class="wait">Ready to ship, or inspect the DuckDB query?</div>
+          <button class="phone-latest" type="button">↓ Latest</button>
+        </div>
+        <div class="phone-keys" aria-label="Provider quick keys">
+          <span class="phone-key">Esc</span>
+          <span class="phone-key">Tab</span>
+          <span class="phone-key">↑</span>
+          <span class="phone-key">↓</span>
+          <span class="phone-key">^C</span>
+          <span class="phone-key">1</span>
+          <span class="phone-key">↵</span>
+        </div>
+        <div class="phone-reply">
+          <input type="text" placeholder="Reply to ETU-14…" aria-label="Reply" />
+          <button class="phone-send" type="button">Send</button>
+        </div>
+      </div>
+
+      <div class="mobile-notes">
+        <h3>How each direction translates to iPhone</h3>
+        <ul>
+          <li><strong>No left accent stripes</strong> on task rows—plain words and the Wave Lens carry status without duplicating color.</li>
+          <li><strong>Dynamic Type everywhere:</strong> all UI chrome scales with the user's text size alongside JetBrains Mono in the terminal.</li>
+          <li><strong>Non-blocking notices:</strong> connection alerts sit above the terminal or inline, never covering the reply bar.</li>
+          <li><strong>44pt touch floor:</strong> every button, key, and recovery action meets touch-target minimums.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const SPECS = {
+    "fine-press": {
+      title: "Fine Press / Musical Score",
+      desc: "Warm archival paper, deep oxblood burgundy, hairline rules instead of cards, and dark ink terminals as the only heavy contrast anchors.",
+      tokens: "Newsreader · Source Sans 3 · JetBrains Mono · radii 3 / 6 / 10px"
+    },
+    "rams": {
+      title: "Dieter Rams / Precision Instrument",
+      desc: "Matte warm aluminum and anodized graphite, zero serif, crisp 2–4px milled edges, recessed optical indicators, and one disciplined signal red.",
+      tokens: "Instrument Sans · IBM Plex Mono · radii 2 / 4px · matte tonal steps"
+    },
+    "swiss": {
+      title: "Swiss Timetable / Architectural Folio",
+      desc: "Drafting vellum, 0px corners, structural hairline grids built for scanning 15 parallel Tasks in two seconds, with high-contrast black chrome.",
+      tokens: "IBM Plex Sans · IBM Plex Mono · radii 0px · tabular-first density"
+    },
+    "luthier": {
+      title: "Luthier’s Bench / Studio Console",
+      desc: "Unbleached parchment light mode and smoked espresso dark mode, classical serif titles, burgundy + antique brass accents, tactile recessed detail.",
+      tokens: "Cormorant Garamond · Source Sans 3 · JetBrains Mono · radii 4 / 8 / 12px"
+    },
+    "raw": {
+      title: "Typographic Minimalism / Raw Terminal",
+      desc: "Pure ink, sharp rules, monospace display titles, and live terminal output—zero cards, zero fills, zero decorative chrome.",
+      tokens: "JetBrains Mono · IBM Plex Sans · radii 0 / 2px · pure typographic hierarchy"
+    }
+  };
+
+  const root = document.documentElement;
+  const tabs = document.querySelectorAll(".lang-tab");
+  const modeBtn = document.getElementById("modeToggle");
+  const titleEl = document.getElementById("specTitle");
+  const descEl = document.getElementById("specDesc");
+  const tokensEl = document.getElementById("specTokens");
+
+  function setLang(id) {
+    root.dataset.lang = id;
+    tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.select === id)));
+    const s = SPECS[id];
+    titleEl.textContent = s.title;
+    descEl.textContent = s.desc;
+    tokensEl.textContent = s.tokens;
+  }
+
+  function toggleMode() {
+    const next = root.dataset.mode === "light" ? "dark" : "light";
+    root.dataset.mode = next;
+    modeBtn.innerHTML = (next === "light" ? "Dark mode" : "Light mode") +
+      ' <kbd style="font-family:var(--font-mono);font-size:11px;opacity:.65;margin-left:4px">D</kbd>';
+  }
+
+  tabs.forEach(t => t.addEventListener("click", () => setLang(t.dataset.select)));
+  modeBtn.addEventListener("click", toggleMode);
+
+  const ORDER = ["fine-press", "rams", "swiss", "luthier", "raw"];
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key >= "1" && e.key <= "5") setLang(ORDER[Number(e.key) - 1]);
+    if (e.key.toLowerCase() === "d") toggleMode();
+  });
+</script>
+</body>
+</html>

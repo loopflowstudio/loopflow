@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="loopflow-light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loopflow — Font Selection Workbench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Atkinson+Hyperlegible+Mono:wght@400;500;600&family=Atkinson+Hyperlegible+Next:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Fira+Sans:wght@400;500;600&family=Fragment+Mono:ital@0;1&family=Fraunces:opsz,wght@9..144,400;9..144,500&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;0,500;1,400&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Karla:wght@400;500;600&family=Lato:wght@400;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&family=Martian+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Public+Sans:wght@400;500;600&family=Red+Hat+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600&family=Spectral:ital,wght@0,400;0,500;1,400&family=Spline+Sans:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --font-display: 'Newsreader', Georgia, serif;
+    --font-ui: 'Instrument Sans', -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --display-weight: 500;
+    --display-tracking: -0.015em;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 5px;
+  }
+
+  /* ── Themes (Precision Instrument) ── */
+  [data-theme="loopflow-light"] {
+    --bg: #F1EFEA; --surface: #F9F8F5; --surface-2: #E5E2DB; --bar: #E4E1DA;
+    --ink: #1A1B1D; --ink-2: #525458; --ink-3: #6C6E73;
+    --rule: #D6D3CB; --rule-strong: #B4B0A6;
+    --highlight: rgba(255,255,255,0.72); --recess: rgba(26,27,29,0.08);
+    --accent: #9E2434; --accent-ink: #F9F8F5; --accent-soft: rgba(158,36,52,0.09);
+    --working: #245B8A; --waiting: #9A6608; --success: #246A49; --failure: #B8293D;
+    --term-bg: #1B1C1E; --term-fg: #ECECE9; --term-muted: #929498;
+    --term-hi: #F08A95; --term-ok: #79C79B; --term-wait: #E5B567;
+    --diff-add: rgba(36,106,73,0.12); --diff-del: rgba(184,41,61,0.12);
+  }
+  [data-theme="loopflow-dark"] {
+    --bg: #161719; --surface: #1E2023; --surface-2: #272A2E; --bar: #23262A;
+    --ink: #EEEEEB; --ink-2: #A5A7AC; --ink-3: #83868C;
+    --rule: #303339; --rule-strong: #464A52;
+    --highlight: rgba(255,255,255,0.055); --recess: rgba(0,0,0,0.35);
+    --accent: #E85D6F; --accent-ink: #161719; --accent-soft: rgba(232,93,111,0.14);
+    --working: #6FAEE0; --waiting: #E0AE4F; --success: #6EC497; --failure: #EB707F;
+    --term-bg: #111214; --term-fg: #EEEEEB; --term-muted: #83868C;
+    --term-hi: #F08A95; --term-ok: #6EC497; --term-wait: #E0AE4F;
+    --diff-add: rgba(110,196,151,0.14); --diff-del: rgba(235,112,127,0.14);
+  }
+  [data-theme="tokyo-night"] {
+    --bg: #1A1B26; --surface: #202230; --surface-2: #292C3E; --bar: #242736;
+    --ink: #D5DCF4; --ink-2: #9AA3C2; --ink-3: #7A82A3;
+    --rule: #32364C; --rule-strong: #494F6D;
+    --highlight: rgba(213,220,244,0.055); --recess: rgba(10,11,18,0.42);
+    --accent: #7AA2F7; --accent-ink: #151722; --accent-soft: rgba(122,162,247,0.14);
+    --working: #7DCFFF; --waiting: #E0AF68; --success: #9ECE6A; --failure: #F7768E;
+    --term-bg: #14151F; --term-fg: #C0CAF5; --term-muted: #7A82A3;
+    --term-hi: #7AA2F7; --term-ok: #9ECE6A; --term-wait: #E0AF68;
+    --diff-add: rgba(158,206,106,0.14); --diff-del: rgba(247,118,142,0.14);
+  }
+  [data-theme="gruvbox"] {
+    --bg: #22201E; --surface: #2B2826; --surface-2: #36322F; --bar: #302C29;
+    --ink: #EBDBB2; --ink-2: #BBAE93; --ink-3: #968A74;
+    --rule: #423D38; --rule-strong: #5B534C;
+    --highlight: rgba(235,219,178,0.05); --recess: rgba(0,0,0,0.35);
+    --accent: #FE8019; --accent-ink: #1D1B19; --accent-soft: rgba(254,128,25,0.14);
+    --working: #83A598; --waiting: #FABD2F; --success: #B8BB26; --failure: #FB4934;
+    --term-bg: #1B1918; --term-fg: #EBDBB2; --term-muted: #968A74;
+    --term-hi: #FE8019; --term-ok: #B8BB26; --term-wait: #FABD2F;
+    --diff-add: rgba(184,187,38,0.14); --diff-del: rgba(251,73,52,0.14);
+  }
+
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-ui); font-size: 14.5px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* ── Sticky Workbench Controls ── */
+  .controls {
+    position: sticky; top: 0; z-index: 100;
+    background: var(--bar);
+    border-bottom: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .controls-inner {
+    max-width: 1160px; margin: 0 auto; padding: 10px 24px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .ctrl-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+  }
+  .pickers { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .picker { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); }
+  .picker label { font-weight: 600; color: var(--ink); }
+  .picker select {
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: var(--radius-md);
+    padding: 5px 8px; font-family: var(--font-ui); font-size: 12.5px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .presets { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .preset-btn, .theme-btn {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface); color: var(--ink-2);
+    font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+    padding: 4px 9px; border-radius: var(--radius-md);
+    cursor: pointer; box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .preset-btn:hover, .theme-btn:hover { color: var(--ink); background: var(--surface-2); }
+  .preset-btn[aria-pressed="true"], .theme-btn[aria-pressed="true"] {
+    background: var(--ink); color: var(--bg); border-color: var(--ink); box-shadow: none;
+  }
+  select:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+
+  main { max-width: 1160px; margin: 0 auto; padding: 30px 24px 96px; }
+
+  .section-bar {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-top: 1px solid var(--rule-strong); padding-top: 10px; margin: 44px 0 18px;
+  }
+  .section-bar:first-child { margin-top: 0; }
+  .section-bar h2 {
+    margin: 0; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--ink);
+  }
+  .section-bar span { font-size: 12.5px; color: var(--ink-2); }
+
+  /* ── 1. Character & Ramp Inspection ── */
+  .ramp-grid {
+    display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px;
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg); padding: 22px 24px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .ramp-row {
+    display: grid; grid-template-columns: 92px 1fr; gap: 14px; align-items: baseline;
+    padding: 7px 0; border-bottom: 1px solid var(--rule);
+  }
+  .ramp-row:last-child { border-bottom: none; }
+  .ramp-tag { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+  .r-display { font-family: var(--font-display); font-size: 34px; font-weight: var(--display-weight); letter-spacing: var(--display-tracking); line-height: 1.1; }
+  .r-title { font-family: var(--font-display); font-size: 26px; font-weight: var(--display-weight); letter-spacing: var(--display-tracking); line-height: 1.15; }
+  .r-lede { font-family: var(--font-display); font-size: 17px; font-weight: var(--display-weight); line-height: 1.35; }
+  .r-text { font-family: var(--font-ui); font-size: 13.5px; }
+  .r-meta { font-family: var(--font-ui); font-size: 11.5px; color: var(--ink-2); }
+  .r-mono { font-family: var(--font-mono); font-size: 12px; }
+
+  .mono-lab {
+    background: var(--bg); border: 1px solid var(--rule); border-radius: var(--radius-md);
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .mono-lab h3 { margin: 0; font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); font-weight: 500; }
+  .glyph-line {
+    font-family: var(--font-mono); font-size: 16px; letter-spacing: 0.02em;
+    padding: 10px 12px; background: var(--surface); border: 1px solid var(--rule);
+    border-radius: var(--radius-sm);
+  }
+  .mono-sample-chips { display: flex; flex-wrap: wrap; gap: 8px; font-family: var(--font-mono); font-size: 12px; }
+  .m-chip {
+    padding: 4px 8px; background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-sm); box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .mono-note { font-size: 12.5px; color: var(--ink-2); margin: 0; }
+
+  /* ── 2. Website Hero + CLI ── */
+  .web-hero {
+    display: grid; grid-template-columns: 1.05fr 1fr; gap: 36px; align-items: start;
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg); padding: 28px; box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .web-hero h1 {
+    font-family: var(--font-display); font-size: clamp(32px, 3.8vw, 44px);
+    font-weight: var(--display-weight); letter-spacing: var(--display-tracking);
+    line-height: 1.08; margin: 0 0 14px; text-wrap: balance;
+  }
+  .web-hero p { margin: 0 0 20px; color: var(--ink-2); font-size: 15px; max-width: 46ch; }
+  .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .btn-signal {
+    background: var(--accent); color: var(--accent-ink); border: none;
+    border-radius: var(--radius-md); padding: 9px 16px;
+    font-family: var(--font-ui); font-size: 13.5px; font-weight: 600; cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .install-cmd {
+    font-family: var(--font-mono); font-size: 12.5px;
+    background: var(--bg); color: var(--ink);
+    padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid var(--rule-strong);
+  }
+  .term-panel {
+    background: var(--term-bg); color: var(--term-fg);
+    border: 1px solid var(--rule-strong); border-radius: var(--radius-md);
+    padding: 16px 18px; font-family: var(--font-mono); font-size: 12.5px;
+    line-height: 1.65; margin: 0; overflow-x: auto;
+  }
+  .term-panel .d { color: var(--term-muted); }
+  .term-panel .c { color: var(--term-hi); font-weight: 500; }
+  .term-panel .ok { color: var(--term-ok); }
+  .term-panel .w { color: var(--term-wait); }
+
+  /* ── 3. Desktop Workspace (Ledger + Score + Composer) ── */
+  .desktop-win {
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg); overflow: hidden; box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .titlebar {
+    background: var(--bar); padding: 9px 16px;
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid var(--rule-strong); font-size: 13px;
+  }
+  .slot-rail {
+    display: inline-flex; background: var(--recess); padding: 2px;
+    border-radius: var(--radius-md); border: 1px solid var(--rule); gap: 2px;
+    font-family: var(--font-mono); font-size: 11px;
+  }
+  .slot-key { padding: 3px 8px; border-radius: var(--radius-sm); color: var(--ink-2); }
+  .slot-key.active {
+    background: var(--surface); color: var(--ink); border: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .ws-grid { display: grid; grid-template-columns: 1.15fr 1fr; }
+  .ws-left { padding: 22px; border-right: 1px solid var(--rule); }
+  .ws-right { padding: 22px; background: var(--bg); display: flex; flex-direction: column; gap: 18px; }
+  .wave-title {
+    font-family: var(--font-display); font-size: 28px; font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking); margin: 0 0 4px; line-height: 1.15;
+  }
+  .wave-lede { margin: 0 0 16px; color: var(--ink-2); font-size: 13.5px; }
+
+  .ledger { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .ledger tr { border-top: 1px solid var(--rule); }
+  .ledger tr:last-child { border-bottom: 1px solid var(--rule); }
+  .ledger tr.selected { background: var(--accent-soft); }
+  .ledger td { padding: 9px 6px; vertical-align: middle; }
+  .ledger td.id { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); width: 66px; }
+  .ledger td.name { font-weight: 500; }
+  .ledger td.state { text-align: right; font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; }
+  .st-wait { color: var(--accent); font-weight: 500; }
+  .st-work { color: var(--working); }
+  .st-block { color: var(--failure); font-weight: 500; }
+  .st-done { color: var(--success); }
+
+  .module {
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-md); padding: 14px 16px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .mod-bar {
+    display: flex; justify-content: space-between; font-family: var(--font-mono);
+    font-size: 11.5px; color: var(--ink-2); margin-bottom: 12px;
+  }
+  .score-nodes { display: flex; align-items: center; }
+  .node {
+    font-family: var(--font-mono); font-size: 11.5px; padding: 5px 8px;
+    border-radius: var(--radius-sm); border: 1px solid var(--rule-strong);
+    background: var(--surface); color: var(--ink-2); white-space: nowrap;
+  }
+  .node.human { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 500; }
+  .node.running { border-color: var(--working); color: var(--working); font-weight: 500; }
+  .node.stopped { border-style: dashed; color: var(--ink-3); }
+  .edge { flex: 1; min-width: 10px; height: 1px; background: var(--rule-strong); }
+
+  .composer h3 {
+    font-family: var(--font-display); font-size: 21px; font-weight: var(--display-weight);
+    margin: 0 0 8px;
+  }
+  .composer input {
+    width: 100%; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink);
+    border-radius: var(--radius-sm); padding: 7px 10px; font-family: var(--font-ui); font-size: 13.5px;
+    margin-bottom: 8px;
+  }
+  .composer p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .tok {
+    font-family: var(--font-mono); font-size: 12px; color: var(--ink);
+    background: var(--surface-2); padding: 1px 5px; border-radius: var(--radius-sm); border: 1px solid var(--rule);
+  }
+
+  /* ── 4. Diff + Docs Prose + Mobile ── */
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr 310px; gap: 20px; align-items: start; }
+  .diff-box {
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-md); overflow: hidden; font-family: var(--font-mono); font-size: 12px;
+  }
+  .diff-head {
+    background: var(--bar); padding: 7px 12px; border-bottom: 1px solid var(--rule);
+    display: flex; justify-content: space-between; color: var(--ink-2); font-size: 11.5px;
+  }
+  .diff-line { display: grid; grid-template-columns: 34px 1fr; padding: 2px 10px; line-height: 1.6; }
+  .diff-line .ln { color: var(--ink-3); user-select: none; }
+  .diff-line.add { background: var(--diff-add); }
+  .diff-line.del { background: var(--diff-del); }
+
+  .docs-box {
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-md); padding: 18px 20px;
+  }
+  .docs-box h3 {
+    font-family: var(--font-display); font-size: 22px; font-weight: var(--display-weight);
+    margin: 0 0 8px;
+  }
+  .docs-box p { margin: 0 0 12px; color: var(--ink-2); font-size: 14px; line-height: 1.68; }
+  .docs-box code {
+    font-family: var(--font-mono); font-size: 12px;
+    background: var(--surface-2); padding: 1px 5px; border-radius: var(--radius-sm);
+  }
+
+  .phone {
+    background: var(--bg); border: 1px solid var(--rule-strong);
+    border-radius: 20px; overflow: hidden;
+  }
+  .phone-top {
+    padding: 9px 14px; background: var(--bar); border-bottom: 1px solid var(--rule-strong);
+    display: flex; justify-content: space-between; font-size: 12.5px;
+  }
+  .phone-term {
+    background: var(--term-bg); color: var(--term-fg);
+    padding: 12px 12px 18px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55;
+  }
+  .phone-keys {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
+    padding: 6px 8px; background: var(--bar); border-top: 1px solid var(--rule-strong);
+  }
+  .phone-key {
+    font-family: var(--font-mono); font-size: 10.5px; text-align: center; padding: 5px 0;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
+  }
+  .phone-reply { display: flex; gap: 6px; padding: 5px 8px 9px; background: var(--bar); }
+  .phone-reply input {
+    flex: 1; border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink);
+    border-radius: var(--radius-sm); padding: 6px 9px; font-family: var(--font-ui); font-size: 12.5px;
+  }
+
+  @media (max-width: 960px) {
+    .ramp-grid, .web-hero, .ws-grid, .bottom-grid { grid-template-columns: 1fr; }
+    .ws-left { border-right: none; border-bottom: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+
+<header class="controls">
+  <div class="controls-inner">
+    <div class="ctrl-row">
+      <div class="pickers">
+        <div class="picker">
+          <label for="selDisplay">Display</label>
+          <select id="selDisplay">
+            <option value="'Old Standard TT', Georgia, serif|400|-0.01em">Old Standard TT (classic scientific serif)</option>
+            <option value="'Old Standard TT', Georgia, serif|700|-0.015em">Old Standard TT Bold (heavy press)</option>
+            <option value="'Newsreader', Georgia, serif|500|-0.015em">Newsreader (optical serif)</option>
+            <option value="'IBM Plex Serif', Georgia, serif|500|-0.015em">IBM Plex Serif (industrial serif)</option>
+            <option value="'Spectral', Georgia, serif|500|-0.01em">Spectral (sculpted modernist)</option>
+            <option value="'Literata', Georgia, serif|500|-0.015em">Literata (sturdy screen serif)</option>
+            <option value="'Cormorant Garamond', Georgia, serif|600|-0.005em">Cormorant Garamond (current app)</option>
+            <option value="'Fraunces', Georgia, serif|500|-0.02em">Fraunces (soft optical serif)</option>
+            <option value="'Instrument Serif', Georgia, serif|400|-0.01em">Instrument Serif (current site)</option>
+            <option value="'Instrument Sans', sans-serif|600|-0.025em">Instrument Sans (pure Rams)</option>
+            <option value="'IBM Plex Sans', sans-serif|600|-0.02em">IBM Plex Sans (industrial)</option>
+          </select>
+        </div>
+        <div class="picker">
+          <label for="selUi">UI Sans</label>
+          <select id="selUi">
+            <option value="'Fira Sans', sans-serif">Fira Sans (warm Spiekermann humanist)</option>
+            <option value="'Alegreya Sans', sans-serif">Alegreya Sans (calligraphic warm)</option>
+            <option value="'Atkinson Hyperlegible Next', sans-serif">Atkinson Hyperlegible Next (open humanist)</option>
+            <option value="'Karla', sans-serif">Karla (warm quirky grotesque)</option>
+            <option value="'Spline Sans', sans-serif">Spline Sans (companion to Spline Mono)</option>
+            <option value="'IBM Plex Sans', sans-serif">IBM Plex Sans (industrial)</option>
+            <option value="'Instrument Sans', sans-serif">Instrument Sans (crisp Rams)</option>
+            <option value="'Source Sans 3', sans-serif">Source Sans 3 (humanist)</option>
+            <option value="'Public Sans', sans-serif">Public Sans</option>
+            <option value="'Lato', sans-serif">Lato (current app)</option>
+          </select>
+        </div>
+        <div class="picker">
+          <label for="selMono">Monospace</label>
+          <select id="selMono">
+            <option value="'Atkinson Hyperlegible Mono', monospace">Atkinson Hyperlegible Mono (companion)</option>
+            <option value="'Spline Sans Mono', monospace">Spline Sans Mono (technical)</option>
+            <option value="'IBM Plex Mono', monospace">IBM Plex Mono (industrial)</option>
+            <option value="'Fragment Mono', monospace">Fragment Mono (Swiss / Helvetica)</option>
+            <option value="'Martian Mono', monospace">Martian Mono (wide geometric)</option>
+            <option value="'Red Hat Mono', monospace">Red Hat Mono (crisp neutral)</option>
+            <option value="'JetBrains Mono', monospace">JetBrains Mono (current)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="presets" aria-label="Theme">
+        <button class="theme-btn" data-t="loopflow-light" aria-pressed="true">Light</button>
+        <button class="theme-btn" data-t="loopflow-dark" aria-pressed="false">Dark</button>
+        <button class="theme-btn" data-t="tokyo-night" aria-pressed="false">Tokyo Night</button>
+        <button class="theme-btn" data-t="gruvbox" aria-pressed="false">Gruvbox</button>
+      </div>
+    </div>
+
+    <div class="ctrl-row">
+      <div class="presets" aria-label="Quick presets">
+        <span style="font-size:11.5px;color:var(--ink-2);margin-right:4px">Presets:</span>
+        <button class="preset-btn" data-preset="old-standard" aria-pressed="true">Old Standard + Atkinson + Atkinson Mono</button>
+        <button class="preset-btn" data-preset="atkinson-spline" aria-pressed="false">Old Standard + Atkinson + Spline Mono</button>
+        <button class="preset-btn" data-preset="rams-serif" aria-pressed="false">Rams + Newsreader + Plex Mono</button>
+        <button class="preset-btn" data-preset="pure-rams" aria-pressed="false">Pure Rams (Instrument + Fragment)</button>
+        <button class="preset-btn" data-preset="ibm-press" aria-pressed="false">Industrial Press (Newsreader + Plex)</button>
+        <button class="preset-btn" data-preset="spline-tech" aria-pressed="false">Precision Tech (Instrument + Spline)</button>
+        <button class="preset-btn" data-preset="current" aria-pressed="false">Current Desktop (Cormorant + Lato + JB)</button>
+      </div>
+      <span id="monoHint" style="font-family:var(--font-mono);font-size:11px;color:var(--ink-3)">All OFL / MIT-bundleable</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- 1. Ramp & Mono Character Lab -->
+  <div class="section-bar">
+    <h2>01 · TYPE RAMP &amp; MONOSPACE CHARACTER LAB</h2>
+    <span>34 / 26 / 17 / 13.5 / 11.5 / 12pt · disambiguation &amp; UI micro-tokens</span>
+  </div>
+  <section class="ramp-grid">
+    <div>
+      <div class="ramp-row"><span class="ramp-tag">display · 34</span><span class="r-display">Runs</span></div>
+      <div class="ramp-row"><span class="ramp-tag">title · 26</span><span class="r-title">Compare two runs’ reward curves</span></div>
+      <div class="ramp-row"><span class="ramp-tag">lede · 17</span><span class="r-lede">Launch training runs anywhere, and keep what they record.</span></div>
+      <div class="ramp-row"><span class="ramp-tag">text · 13.5</span><span class="r-text">Your conversations stay on your computer; only the plan travels.</span></div>
+      <div class="ramp-row"><span class="ramp-tag">meta · 11.5</span><span class="r-meta tabular">3 sessions · 2 agents · 412,840 tokens · $4.18 · updated 2m ago</span></div>
+      <div class="ramp-row"><span class="ramp-tag">mono · 12</span><span class="r-mono">lf --machine mini -a claude:opus --wt cpu-pods graph pursue</span></div>
+    </div>
+
+    <div class="mono-lab">
+      <h3>Monospace legibility &amp; character voice</h3>
+      <div class="glyph-line tabular">0O 1lI | [] {} () -&gt; =&gt; != ::</div>
+      <div class="mono-sample-chips tabular">
+        <span class="m-chip">ETU-14</span>
+        <span class="m-chip">⌘1</span>
+        <span class="m-chip">waiting · demo</span>
+        <span class="m-chip">blocked · dialog open</span>
+        <span class="m-chip">+142 −38</span>
+        <span class="m-chip">412k tok</span>
+      </div>
+      <p class="mono-note" id="monoNote">IBM Plex Mono: industrial hardware lineage (IBM / Paul Rand). Slightly wider proportions give workflow nodes and IDs real presence without looking like a default IDE.</p>
+    </div>
+  </section>
+
+  <!-- 2. Website Hero -->
+  <div class="section-bar">
+    <h2>02 · WEBSITE HERO &amp; CLI BLOCK</h2>
+    <span>First impression: Display headline + UI copy + CLI monospace</span>
+  </div>
+  <section class="web-hero">
+    <div>
+      <h1>Conduct parallel coding agents without losing the thread.</h1>
+      <p>Each task owns one branch, one persistent conversation, and one workflow. Your conversations stay on your machine; only the plan travels.</p>
+      <div class="hero-actions">
+        <button class="btn-signal" type="button">Download for Mac</button>
+        <code class="install-cmd">brew install loopflowstudio/tap/lf</code>
+      </div>
+    </div>
+    <pre class="term-panel" tabindex="0"><span class="d">$</span> <span class="c">lf</span> task status
+<span class="d">ETU-14</span>  Compare two runs’ reward curves     <span class="w">waiting · demo</span>
+<span class="d">ETU-19</span>  Rent CPU pods when no GPU is free   <span class="ok">running · implement</span>
+<span class="d">ETU-22</span>  Query benchmarks through DuckDB     <span class="ok">running · kickoff</span>
+<span class="d">ETU-10</span>  Retain logs through startup failure <span class="d">landed · #10</span>
+
+<span class="d">$</span> <span class="c">lf</span> land --wait-and-fix
+<span class="ok">✓</span> 4 checks passed · merged #14 to main</pre>
+  </section>
+
+  <!-- 3. Desktop Workspace -->
+  <div class="section-bar">
+    <h2>03 · DESKTOP WORKSPACE</h2>
+    <span>Titlebar slots · Ruled Ledger · Workflow Score · Task Composer</span>
+  </div>
+  <section class="desktop-win">
+    <div class="titlebar">
+      <div>etude <span style="color:var(--ink-3)">›</span> <strong>Runs</strong></div>
+      <div class="slot-rail tabular">
+        <span class="slot-key active">⌘1 ETU-14</span>
+        <span class="slot-key">⌘2 ETU-19</span>
+        <span class="slot-key">⌘3 ETU-22</span>
+      </div>
+    </div>
+    <div class="ws-grid">
+      <div class="ws-left">
+        <h3 class="wave-title">Runs</h3>
+        <p class="wave-lede">Launch training runs anywhere, and keep what they record.</p>
+        <table class="ledger tabular">
+          <tbody>
+            <tr class="selected">
+              <td class="id">ETU-14</td>
+              <td class="name">Compare two runs’ reward curves</td>
+              <td class="state st-wait">waiting · demo</td>
+            </tr>
+            <tr>
+              <td class="id">ETU-19</td>
+              <td class="name">Rent CPU pods for non-GPU templates</td>
+              <td class="state st-work">running · implement</td>
+            </tr>
+            <tr>
+              <td class="id">ETU-21</td>
+              <td class="name">Resume run after machine preemption</td>
+              <td class="state st-block">blocked · dialog open</td>
+            </tr>
+            <tr>
+              <td class="id">ETU-22</td>
+              <td class="name">Query benchmarks through DuckDB</td>
+              <td class="state st-work">running · kickoff</td>
+            </tr>
+            <tr>
+              <td class="id">ETU-10</td>
+              <td class="name">Retain launch logs through startup failure</td>
+              <td class="state st-done">landed · #10</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="ws-right">
+        <div class="module">
+          <div class="mod-bar"><span>workflow · <strong>feature</strong></span><span class="tabular">ETU-14 · 3/5</span></div>
+          <div class="score-nodes">
+            <span class="node">kickoff</span><span class="edge"></span>
+            <span class="node human">design</span><span class="edge"></span>
+            <span class="node running">implement</span><span class="edge"></span>
+            <span class="node human">demo</span><span class="edge"></span>
+            <span class="node stopped">ship</span>
+          </div>
+        </div>
+        <div class="module composer">
+          <h3>What do you want?</h3>
+          <input type="text" value="Compare checkpoint reward curves side by side in DuckDB" aria-label="Task outcome" />
+          <p>In <span class="tok">etude</span>, running <span class="tok">feature</span> · stops at <span class="tok">design</span> and <span class="tok">demo</span>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Diff + Docs + iPhone -->
+  <div class="section-bar">
+    <h2>04 · CODE DIFF, DOCS PROSE &amp; IPHONE TERMINAL</h2>
+    <span>Sustained reading &amp; compact mobile density</span>
+  </div>
+  <section class="bottom-grid">
+    <div class="diff-box tabular">
+      <div class="diff-head"><span>DesignSystem.swift</span><span>+3 −2</span></div>
+      <div class="diff-line"><span class="ln">54</span><span>public enum Typography {</span></div>
+      <div class="diff-line del"><span class="ln">55</span><span>-   static let serif = "Cormorant"</span></div>
+      <div class="diff-line del"><span class="ln">56</span><span>-   static let mono  = "JetBrains"</span></div>
+      <div class="diff-line add"><span class="ln">55</span><span>+   static let serif = "Newsreader"</span></div>
+      <div class="diff-line add"><span class="ln">56</span><span>+   static let mono  = "IBM Plex Mono"</span></div>
+      <div class="diff-line add"><span class="ln">57</span><span>+   static let floor: CGFloat = 11</span></div>
+      <div class="diff-line"><span class="ln">58</span><span>}</span></div>
+    </div>
+
+    <div class="docs-box">
+      <h3>Tasks and Waves</h3>
+      <p>A Wave holds a lasting objective, memory, and cadence under <code>.lf/wave/&lt;name&gt;/</code>. Each Task owns one worktree, one branch, and one pull request so parallel agents never collide.</p>
+      <p style="margin-bottom:0">Run <code>lf task run ETU-14</code> to advance to the next <code>interactive:</code> stop.</p>
+    </div>
+
+    <div class="phone">
+      <div class="phone-top"><strong>ETU-14</strong><span style="color:var(--ink-2)">Changes</span></div>
+      <div class="phone-term">
+        <div style="color:var(--term-muted)">claude · opus · demo</div>
+        <div style="margin-top:6px">run-44 converges 14% faster; plateau at 38,200 steps.</div>
+        <div style="margin-top:6px;color:var(--term-wait)">Ready to ship?</div>
+      </div>
+      <div class="phone-keys">
+        <span class="phone-key">Esc</span><span class="phone-key">Tab</span><span class="phone-key">↑</span><span class="phone-key">↓</span><span class="phone-key">^C</span><span class="phone-key">1</span><span class="phone-key">↵</span>
+      </div>
+      <div class="phone-reply">
+        <input type="text" placeholder="Reply to ETU-14…" aria-label="Reply" />
+        <button class="btn-signal" type="button" style="padding:0 11px;font-size:12px">Send</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const MONO_NOTES = {
+    "'Atkinson Hyperlegible Mono', monospace": "Atkinson Hyperlegible Mono: engineered alongside Atkinson Hyperlegible Next by the Braille Institute—slashed zero, unmistakable 1/l/I, warm open counters, zero AI-slop baggage.",
+    "'IBM Plex Mono', monospace": "IBM Plex Mono: industrial hardware lineage (IBM / Paul Rand). Slightly wider proportions give workflow nodes and IDs real presence without looking like a default IDE.",
+    "'Fragment Mono', monospace": "Fragment Mono: based on Helvetica / Nimbus Mono. Pure Swiss & Dieter Rams neutrality—feels milled into the chrome rather than coder-y.",
+    "'Spline Sans Mono', monospace": "Spline Sans Mono: crisp contemporary technical mono with subtle ink-trap character; very clean at 11–12pt in dense ledgers.",
+    "'Martian Mono', monospace": "Martian Mono: wider, assertive geometric proportions; high legibility at small sizes, strong personality, takes more horizontal room in tables.",
+    "'Red Hat Mono', monospace": "Red Hat Mono: clean, balanced, understated monospace with generous counters and zero ligature noise.",
+    "'JetBrains Mono', monospace": "JetBrains Mono (current): tall, narrow IDE workhorse—very readable in terminals, but the default choice across most AI dev tools."
+  };
+
+  const PRESETS = {
+    "old-standard": {
+      display: "'Old Standard TT', Georgia, serif|400|-0.01em",
+      ui: "'Atkinson Hyperlegible Next', sans-serif",
+      mono: "'Atkinson Hyperlegible Mono', monospace"
+    },
+    "atkinson-spline": {
+      display: "'Old Standard TT', Georgia, serif|400|-0.01em",
+      ui: "'Atkinson Hyperlegible Next', sans-serif",
+      mono: "'Spline Sans Mono', monospace"
+    },
+    "rams-serif": {
+      display: "'Newsreader', Georgia, serif|500|-0.015em",
+      ui: "'Instrument Sans', sans-serif",
+      mono: "'IBM Plex Mono', monospace"
+    },
+    "pure-rams": {
+      display: "'Instrument Sans', sans-serif|600|-0.025em",
+      ui: "'Instrument Sans', sans-serif",
+      mono: "'Fragment Mono', monospace"
+    },
+    "ibm-press": {
+      display: "'Newsreader', Georgia, serif|500|-0.015em",
+      ui: "'IBM Plex Sans', sans-serif",
+      mono: "'IBM Plex Mono', monospace"
+    },
+    "spline-tech": {
+      display: "'Instrument Sans', sans-serif|600|-0.025em",
+      ui: "'Instrument Sans', sans-serif",
+      mono: "'Spline Sans Mono', monospace"
+    },
+    "current": {
+      display: "'Cormorant Garamond', Georgia, serif|600|-0.005em",
+      ui: "'Lato', sans-serif",
+      mono: "'JetBrains Mono', monospace"
+    }
+  };
+
+  const root = document.documentElement;
+  const selDisplay = document.getElementById("selDisplay");
+  const selUi = document.getElementById("selUi");
+  const selMono = document.getElementById("selMono");
+  const monoNote = document.getElementById("monoNote");
+  const presetBtns = document.querySelectorAll(".preset-btn");
+  const themeBtns = document.querySelectorAll(".theme-btn");
+
+  function applyFonts() {
+    const [family, weight, tracking] = selDisplay.value.split("|");
+    root.style.setProperty("--font-display", family);
+    root.style.setProperty("--display-weight", weight);
+    root.style.setProperty("--display-tracking", tracking);
+    root.style.setProperty("--font-ui", selUi.value);
+    root.style.setProperty("--font-mono", selMono.value);
+    monoNote.textContent = MONO_NOTES[selMono.value] || "";
+  }
+
+  function applyPreset(id) {
+    const p = PRESETS[id];
+    selDisplay.value = p.display;
+    selUi.value = p.ui;
+    selMono.value = p.mono;
+    presetBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.preset === id)));
+    applyFonts();
+  }
+
+  [selDisplay, selUi, selMono].forEach(el => {
+    el.addEventListener("change", () => {
+      presetBtns.forEach(b => b.setAttribute("aria-pressed", "false"));
+      applyFonts();
+    });
+  });
+
+  presetBtns.forEach(b => b.addEventListener("click", () => applyPreset(b.dataset.preset)));
+  themeBtns.forEach(b => b.addEventListener("click", () => {
+    root.dataset.theme = b.dataset.t;
+    themeBtns.forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+  }));
+
+  applyPreset("old-standard");
+</script>
+</body>
+</html>

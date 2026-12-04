@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="loopflow-light" data-type="rams-press">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loopflow — Precision Instrument Across 6 Themes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* ── Shared Precision Instrument Geometry (theme-independent) ── */
+  :root {
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 5px;
+    --font-ui: 'Instrument Sans', -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+    --font-display: 'Newsreader', Georgia, serif;
+    --display-weight: 500;
+    --display-tracking: -0.015em;
+  }
+  [data-type="pure-rams"] {
+    --font-display: 'Instrument Sans', -apple-system, sans-serif;
+    --display-weight: 600;
+    --display-tracking: -0.025em;
+  }
+
+  /* ── Theme 1: Loopflow Light (Matte Bone + Oxblood) ── */
+  [data-theme="loopflow-light"] {
+    --bg: #F1EFEA;
+    --surface: #F9F8F5;
+    --surface-2: #E5E2DB;
+    --bar: #E4E1DA;
+    --ink: #1A1B1D;
+    --ink-2: #525458;
+    --ink-3: #6C6E73;
+    --rule: #D6D3CB;
+    --rule-strong: #B4B0A6;
+    --highlight: rgba(255, 255, 255, 0.72);
+    --recess: rgba(26, 27, 29, 0.08);
+    --accent: #9E2434;
+    --accent-hover: #831C2A;
+    --accent-ink: #F9F8F5;
+    --accent-soft: rgba(158, 36, 52, 0.09);
+    --working: #245B8A;
+    --waiting: #9A6608;
+    --success: #246A49;
+    --failure: #B8293D;
+    --term-bg: #1B1C1E;
+    --term-fg: #ECECE9;
+    --term-muted: #929498;
+    --term-hi: #F08A95;
+    --term-ok: #79C79B;
+    --term-wait: #E5B567;
+  }
+
+  /* ── Theme 2: Loopflow Dark (Anodized Graphite + Signal Rose) ── */
+  [data-theme="loopflow-dark"] {
+    --bg: #161719;
+    --surface: #1E2023;
+    --surface-2: #272A2E;
+    --bar: #23262A;
+    --ink: #EEEEEB;
+    --ink-2: #A5A7AC;
+    --ink-3: #83868C;
+    --rule: #303339;
+    --rule-strong: #464A52;
+    --highlight: rgba(255, 255, 255, 0.055);
+    --recess: rgba(0, 0, 0, 0.35);
+    --accent: #E85D6F;
+    --accent-hover: #F07787;
+    --accent-ink: #161719;
+    --accent-soft: rgba(232, 93, 111, 0.14);
+    --working: #6FAEE0;
+    --waiting: #E0AE4F;
+    --success: #6EC497;
+    --failure: #EB707F;
+    --term-bg: #111214;
+    --term-fg: #EEEEEB;
+    --term-muted: #83868C;
+    --term-hi: #F08A95;
+    --term-ok: #6EC497;
+    --term-wait: #E0AE4F;
+  }
+
+  /* ── Theme 3: Tokyo Night (Cool Indigo Slate + Periwinkle) ── */
+  [data-theme="tokyo-night"] {
+    --bg: #1A1B26;
+    --surface: #202230;
+    --surface-2: #292C3E;
+    --bar: #242736;
+    --ink: #D5DCF4;
+    --ink-2: #9AA3C2;
+    --ink-3: #7A82A3;
+    --rule: #32364C;
+    --rule-strong: #494F6D;
+    --highlight: rgba(213, 220, 244, 0.055);
+    --recess: rgba(10, 11, 18, 0.42);
+    --accent: #7AA2F7;
+    --accent-hover: #93B4FA;
+    --accent-ink: #151722;
+    --accent-soft: rgba(122, 162, 247, 0.14);
+    --working: #7DCFFF;
+    --waiting: #E0AF68;
+    --success: #9ECE6A;
+    --failure: #F7768E;
+    --term-bg: #14151F;
+    --term-fg: #C0CAF5;
+    --term-muted: #7A82A3;
+    --term-hi: #7AA2F7;
+    --term-ok: #9ECE6A;
+    --term-wait: #E0AF68;
+  }
+
+  /* ── Theme 4: Gruvbox Dark (Warm Charcoal + Terracotta Orange) ── */
+  [data-theme="gruvbox"] {
+    --bg: #22201E;
+    --surface: #2B2826;
+    --surface-2: #36322F;
+    --bar: #302C29;
+    --ink: #EBDBB2;
+    --ink-2: #BBAE93;
+    --ink-3: #968A74;
+    --rule: #423D38;
+    --rule-strong: #5B534C;
+    --highlight: rgba(235, 219, 178, 0.05);
+    --recess: rgba(0, 0, 0, 0.35);
+    --accent: #FE8019;
+    --accent-hover: #FF9640;
+    --accent-ink: #1D1B19;
+    --accent-soft: rgba(254, 128, 25, 0.14);
+    --working: #83A598;
+    --waiting: #FABD2F;
+    --success: #B8BB26;
+    --failure: #FB4934;
+    --term-bg: #1B1918;
+    --term-fg: #EBDBB2;
+    --term-muted: #968A74;
+    --term-hi: #FE8019;
+    --term-ok: #B8BB26;
+    --term-wait: #FABD2F;
+  }
+
+  /* ── Theme 5: Solarized Light (Warm Sand + Cyan/Blue) ── */
+  [data-theme="solarized-light"] {
+    --bg: #F5EFE0;
+    --surface: #FCF8EC;
+    --surface-2: #EAE3D0;
+    --bar: #E8E1CE;
+    --ink: #1F353B;
+    --ink-2: #4D6268;
+    --ink-3: #647A80;
+    --rule: #D6CEBA;
+    --rule-strong: #B5AC96;
+    --highlight: rgba(255, 255, 255, 0.65);
+    --recess: rgba(31, 53, 59, 0.08);
+    --accent: #268BD2;
+    --accent-hover: #1E74B3;
+    --accent-ink: #FCF8EC;
+    --accent-soft: rgba(38, 139, 210, 0.1);
+    --working: #2AA198;
+    --waiting: #A57800;
+    --success: #5F7700;
+    --failure: #CB4B16;
+    --term-bg: #072933;
+    --term-fg: #DCE6E6;
+    --term-muted: #7C969C;
+    --term-hi: #2AA198;
+    --term-ok: #859900;
+    --term-wait: #B58900;
+  }
+
+  /* ── Theme 6: Rose Pine Dawn (Muted Silk + Pine/Rose) ── */
+  [data-theme="rose-pine"] {
+    --bg: #F4EFEA;
+    --surface: #FAF6F2;
+    --surface-2: #EAE2DA;
+    --bar: #E9E1D9;
+    --ink: #34304B;
+    --ink-2: #625C7A;
+    --ink-3: #7A7391;
+    --rule: #DDD4CA;
+    --rule-strong: #BFB4A8;
+    --highlight: rgba(255, 255, 255, 0.7);
+    --recess: rgba(52, 48, 75, 0.08);
+    --accent: #B4637A;
+    --accent-hover: #9A4E64;
+    --accent-ink: #FAF6F2;
+    --accent-soft: rgba(180, 99, 122, 0.11);
+    --working: #286983;
+    --waiting: #A86F1B;
+    --success: #2E726B;
+    --failure: #B4485E;
+    --term-bg: #1F1D2E;
+    --term-fg: #E0DEF4;
+    --term-muted: #908CAA;
+    --term-hi: #EBBCBA;
+    --term-ok: #9CCFD8;
+    --term-wait: #F6C177;
+  }
+
+  /* ── Base ── */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* ── Switcher ── */
+  .switcher {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bar);
+    border-bottom: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .switcher-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .theme-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tab-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tab-btn:hover { color: var(--ink); background: var(--surface-2); }
+  .tab-btn[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .tab-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    border: 1px solid rgba(128,128,128,0.4);
+  }
+  .type-toggle {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 6px 11px;
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    cursor: pointer;
+  }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 24px 88px; }
+
+  /* ── Instrument Header ── */
+  .top-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--rule);
+    margin-bottom: 36px;
+    flex-wrap: wrap;
+  }
+  .top-meta h1 {
+    font-family: var(--font-display);
+    font-size: clamp(26px, 3vw, 34px);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    margin: 0 0 6px;
+    line-height: 1.1;
+  }
+  .top-meta p { margin: 0; color: var(--ink-2); max-width: 62ch; font-size: 14px; }
+  .swatches { display: flex; gap: 5px; }
+  .swatch {
+    width: 22px; height: 22px; border-radius: var(--radius-sm);
+    border: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+
+  /* ── Desktop Instrument Window ── */
+  .instrument-window {
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    overflow: hidden;
+    margin-bottom: 44px;
+  }
+  .titlebar {
+    background: var(--bar);
+    padding: 9px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--rule-strong);
+    font-size: 13px;
+  }
+  .crumbs { display: flex; align-items: center; gap: 8px; }
+  .crumbs .sep { color: var(--ink-3); }
+  .crumbs .cur { font-weight: 600; }
+
+  /* Milled hardware slot selector */
+  .slot-rail {
+    display: inline-flex;
+    background: var(--recess);
+    padding: 2px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--rule);
+    gap: 2px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .slot-key {
+    padding: 3px 9px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-2);
+  }
+  .slot-key.active {
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+
+  .workspace-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+  }
+  .col-left { padding: 24px; border-right: 1px solid var(--rule); }
+  .col-right { padding: 24px; background: var(--bg); display: flex; flex-direction: column; gap: 22px; }
+
+  .wave-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .wave-head h2 {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    margin: 0;
+    line-height: 1.15;
+  }
+  .wave-sub { margin: 0 0 18px; color: var(--ink-2); font-size: 13.5px; }
+
+  /* ── Recessed Optical Wave Lens (adapts to any theme!) ── */
+  .lens-well {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 10px;
+    background: var(--recess);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-2);
+  }
+  .lens-pair { display: inline-flex; align-items: center; gap: 5px; }
+  .lens {
+    width: 10px; height: 10px; border-radius: 50%;
+    position: relative;
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.45), 0 0.5px 0 var(--highlight);
+    flex-shrink: 0;
+  }
+  .lens::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px; width: 3px; height: 3px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.65);
+  }
+  .lens.working { background: var(--working); }
+  .lens.waiting { background: var(--waiting); }
+  .lens.blocked { background: var(--failure); }
+  .lens.idle { background: var(--rule-strong); }
+
+  /* ── Ruled Ledger ── */
+  .ledger { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .ledger tr { border-top: 1px solid var(--rule); }
+  .ledger tr:last-child { border-bottom: 1px solid var(--rule); }
+  .ledger tr.selected { background: var(--accent-soft); }
+  .ledger td { padding: 10px 6px; vertical-align: middle; }
+  .ledger td:first-child { width: 22px; padding-left: 6px; }
+  .ledger td.id { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); width: 64px; }
+  .ledger td.name { font-weight: 500; }
+  .ledger td.state { text-align: right; font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; }
+  .st-wait { color: var(--accent); font-weight: 500; }
+  .st-work { color: var(--working); }
+  .st-block { color: var(--failure); font-weight: 500; }
+  .st-done { color: var(--success); }
+
+  /* ── Calibrated Workflow Score (Notched Hardware Rail) ── */
+  .module {
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    padding: 16px 18px;
+  }
+  .module-bar {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+    margin-bottom: 14px;
+  }
+  .module-bar strong { color: var(--ink); font-weight: 500; }
+
+  .score-track { position: relative; padding: 20px 0 6px; }
+  .score-loop {
+    position: absolute; left: 26%; right: 24%; top: 3px; height: 17px;
+    border-top: 1px solid var(--rule-strong);
+    border-left: 1px solid var(--rule-strong);
+    border-right: 1px solid var(--rule-strong);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+  .score-loop span {
+    position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+    background: var(--surface); padding: 0 6px;
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3);
+  }
+  .score-nodes { display: flex; align-items: center; position: relative; z-index: 2; }
+  .node {
+    font-family: var(--font-mono); font-size: 11.5px;
+    padding: 5px 8px; border-radius: var(--radius-sm);
+    border: 1px solid var(--rule-strong);
+    background: var(--surface); color: var(--ink-2);
+    box-shadow: inset 0 1px 0 var(--highlight);
+    white-space: nowrap;
+  }
+  .node.done { color: var(--ink); }
+  .node.human {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: 500;
+  }
+  .node.running {
+    border-color: var(--working);
+    color: var(--working);
+    font-weight: 500;
+    position: relative;
+    overflow: hidden;
+  }
+  .node.running::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(128,170,220,0.22), transparent);
+    animation: shimmer 2.4s ease-in-out infinite;
+  }
+  .node.stopped { border-style: dashed; color: var(--ink-3); box-shadow: none; }
+  .edge { flex: 1; min-width: 10px; height: 1px; background: var(--rule-strong); }
+  @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) { .node.running::after { animation: none; opacity: 0.35; } }
+
+  /* ── Natural-Language Composer ── */
+  .composer h3 {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    margin: 0 0 8px;
+  }
+  .composer input {
+    width: 100%;
+    border: 1px solid var(--rule-strong);
+    background: var(--bg);
+    color: var(--ink);
+    border-radius: var(--radius-sm);
+    padding: 8px 10px;
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    margin-bottom: 10px;
+    box-shadow: inset 0 1px 2px var(--recess);
+  }
+  .composer p { margin: 0 0 14px; font-size: 13px; color: var(--ink-2); }
+  .tok {
+    font-family: var(--font-mono); font-size: 12px; color: var(--ink);
+    background: var(--surface-2); padding: 1px 5px; border-radius: var(--radius-sm);
+    border: 1px solid var(--rule);
+  }
+  .composer-foot { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); }
+  .btn-signal {
+    background: var(--accent); color: var(--accent-ink);
+    border: 1px solid transparent; border-radius: var(--radius-md);
+    padding: 7px 14px; font-family: var(--font-ui); font-size: 13px; font-weight: 600;
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .btn-signal:hover { background: var(--accent-hover); }
+
+  /* ── Lower Row: Terminal + Phone ── */
+  .lower-grid {
+    display: grid;
+    grid-template-columns: 1.25fr 320px;
+    gap: 28px;
+    align-items: start;
+  }
+  .term-panel {
+    background: var(--term-bg);
+    color: var(--term-fg);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg);
+    padding: 18px 20px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    margin: 0;
+    overflow-x: auto;
+  }
+  .term-panel .p { color: var(--term-muted); }
+  .term-panel .c { color: var(--term-hi); font-weight: 500; }
+  .term-panel .d { color: var(--term-muted); }
+  .term-panel .ok { color: var(--term-ok); }
+  .term-panel .w { color: var(--term-wait); }
+
+  .phone {
+    background: var(--bg);
+    border: 1px solid var(--rule-strong);
+    border-radius: 22px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone-top {
+    padding: 10px 14px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--rule-strong);
+    display: flex; justify-content: space-between; font-size: 13px;
+  }
+  .phone-term {
+    background: var(--term-bg); color: var(--term-fg);
+    padding: 14px 12px 42px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6;
+    position: relative;
+  }
+  .phone-latest {
+    position: absolute; right: 10px; bottom: 10px;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: var(--radius-md);
+    padding: 4px 10px; font-family: var(--font-mono); font-size: 11px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone-keys {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
+    padding: 7px 8px 5px; background: var(--bar); border-top: 1px solid var(--rule-strong);
+  }
+  .phone-key {
+    font-family: var(--font-mono); font-size: 10.5px; text-align: center; padding: 6px 0;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone-reply { display: flex; gap: 6px; padding: 5px 8px 10px; background: var(--bar); }
+  .phone-reply input {
+    flex: 1; border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink);
+    border-radius: var(--radius-sm); padding: 7px 10px; font-family: var(--font-ui); font-size: 13px;
+  }
+
+  @media (max-width: 860px) {
+    .workspace-grid, .lower-grid { grid-template-columns: 1fr; }
+    .col-left { border-right: none; border-bottom: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+
+<header class="switcher">
+  <div class="switcher-inner">
+    <nav class="theme-tabs" role="tablist" aria-label="Themes">
+      <button class="tab-btn" role="tab" data-t="loopflow-light" aria-selected="true"><span class="tab-dot" style="background:#9E2434"></span>1 Loopflow Light</button>
+      <button class="tab-btn" role="tab" data-t="loopflow-dark" aria-selected="false"><span class="tab-dot" style="background:#E85D6F"></span>2 Loopflow Dark</button>
+      <button class="tab-btn" role="tab" data-t="tokyo-night" aria-selected="false"><span class="tab-dot" style="background:#7AA2F7"></span>3 Tokyo Night</button>
+      <button class="tab-btn" role="tab" data-t="gruvbox" aria-selected="false"><span class="tab-dot" style="background:#FE8019"></span>4 Gruvbox</button>
+      <button class="tab-btn" role="tab" data-t="solarized-light" aria-selected="false"><span class="tab-dot" style="background:#268BD2"></span>5 Solarized Light</button>
+      <button class="tab-btn" role="tab" data-t="rose-pine" aria-selected="false"><span class="tab-dot" style="background:#B4637A"></span>6 Rose Pine</button>
+    </nav>
+    <button class="type-toggle" id="typeToggle" type="button">Type: Rams + Serif titles [T]</button>
+  </div>
+</header>
+
+<main>
+  <section class="top-meta">
+    <div>
+      <h1>Precision Instrument — Theme Stress Test</h1>
+      <p>The identity lives in geometry (2–4px milled corners), physical optics (1px top lip, recessed lens wells, tactile keycaps), and strict single-signal discipline—so it still looks like Loopflow under any Ghostty theme.</p>
+    </div>
+    <div class="swatches" aria-label="Active theme palette">
+      <span class="swatch" style="background:var(--bg)" title="bg"></span>
+      <span class="swatch" style="background:var(--surface)" title="surface"></span>
+      <span class="swatch" style="background:var(--bar)" title="chrome"></span>
+      <span class="swatch" style="background:var(--ink)" title="ink"></span>
+      <span class="swatch" style="background:var(--accent)" title="signal accent"></span>
+      <span class="swatch" style="background:var(--working)" title="working"></span>
+      <span class="swatch" style="background:var(--waiting)" title="waiting"></span>
+      <span class="swatch" style="background:var(--failure)" title="failure"></span>
+    </div>
+  </section>
+
+  <!-- Desktop Instrument -->
+  <section class="instrument-window">
+    <div class="titlebar">
+      <div class="crumbs">
+        <span>etude</span>
+        <span class="sep">›</span>
+        <span class="cur">Runs</span>
+      </div>
+      <div class="slot-rail tabular">
+        <span class="slot-key active">⌘1 ETU-14</span>
+        <span class="slot-key">⌘2 ETU-19</span>
+        <span class="slot-key">⌘3 ETU-22</span>
+      </div>
+    </div>
+
+    <div class="workspace-grid">
+      <div class="col-left">
+        <div class="wave-head">
+          <h2>Runs</h2>
+          <div class="lens-well tabular">
+            <span class="lens-pair"><span class="lens working"></span>2</span>
+            <span class="lens-pair"><span class="lens waiting"></span>1</span>
+            <span class="lens-pair"><span class="lens blocked"></span>1</span>
+          </div>
+        </div>
+        <p class="wave-sub">Launch training runs anywhere, and keep what they record.</p>
+
+        <table class="ledger tabular">
+          <tbody>
+            <tr class="selected">
+              <td><span class="lens waiting"></span></td>
+              <td class="id">ETU-14</td>
+              <td class="name">Compare two runs’ reward curves</td>
+              <td class="state st-wait">waiting · demo</td>
+            </tr>
+            <tr>
+              <td><span class="lens working"></span></td>
+              <td class="id">ETU-19</td>
+              <td class="name">Rent CPU pods for non-GPU templates</td>
+              <td class="state st-work">running · implement</td>
+            </tr>
+            <tr>
+              <td><span class="lens blocked"></span></td>
+              <td class="id">ETU-21</td>
+              <td class="name">Resume run after machine preemption</td>
+              <td class="state st-block">blocked · dialog open</td>
+            </tr>
+            <tr>
+              <td><span class="lens working"></span></td>
+              <td class="id">ETU-22</td>
+              <td class="name">Query benchmarks through DuckDB</td>
+              <td class="state st-work">running · kickoff</td>
+            </tr>
+            <tr>
+              <td><span class="lens idle"></span></td>
+              <td class="id">ETU-10</td>
+              <td class="name">Retain launch logs through startup failure</td>
+              <td class="state st-done">landed · #10</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="col-right">
+        <div class="module">
+          <div class="module-bar">
+            <span>workflow · <strong>feature</strong></span>
+            <span class="tabular">ETU-14 · step 3/5</span>
+          </div>
+          <div class="score-track">
+            <div class="score-loop"><span>until clean</span></div>
+            <div class="score-nodes">
+              <span class="node done">kickoff</span>
+              <span class="edge"></span>
+              <span class="node human">design</span>
+              <span class="edge"></span>
+              <span class="node running">implement</span>
+              <span class="edge"></span>
+              <span class="node human">demo</span>
+              <span class="edge"></span>
+              <span class="node stopped">ship</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="module composer">
+          <h3>What do you want?</h3>
+          <input type="text" value="Compare checkpoint reward curves side by side in DuckDB" aria-label="Task outcome" />
+          <p>In <span class="tok">etude</span>, running <span class="tok">feature</span> · stops at <span class="tok">design</span> and <span class="tok">demo</span>.</p>
+          <div class="composer-foot">
+            <span>⌘↵ create and run</span>
+            <button class="btn-signal" type="button">Start</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Terminal + Phone -->
+  <section class="lower-grid">
+    <pre class="term-panel" tabindex="0"><span class="p">$</span> <span class="c">lf</span> task status
+<span class="d">ETU-14</span>  Compare two runs’ reward curves     <span class="w">waiting · demo</span>
+<span class="d">ETU-19</span>  Rent CPU pods when no GPU is free   <span class="ok">running · implement</span>
+<span class="d">ETU-22</span>  Query benchmarks through DuckDB     <span class="ok">running · kickoff</span>
+<span class="d">ETU-10</span>  Retain logs through startup failure <span class="d">landed · #10</span>
+
+<span class="p">$</span> <span class="c">lf</span> connect --task ETU-14
+<span class="d">↳ steer from Ana read before next step:</span>
+<span class="d">  “fall back to a GPU pod when no CPU pod is free”</span></pre>
+
+    <div class="phone">
+      <div class="phone-top">
+        <strong>ETU-14</strong>
+        <span style="color:var(--ink-2)">Changes</span>
+      </div>
+      <div class="phone-term">
+        <div class="d">claude · opus · demo</div>
+        <div style="margin-top:8px">Comparing reward curves for run-41 and run-44:</div>
+        <div style="margin-top:6px" class="ok">+ run-44 converges 14% faster</div>
+        <div>  plateau starts at step 38,200</div>
+        <button class="phone-latest" type="button">↓ Latest</button>
+      </div>
+      <div class="phone-keys">
+        <span class="phone-key">Esc</span>
+        <span class="phone-key">Tab</span>
+        <span class="phone-key">↑</span>
+        <span class="phone-key">↓</span>
+        <span class="phone-key">^C</span>
+        <span class="phone-key">1</span>
+        <span class="phone-key">↵</span>
+      </div>
+      <div class="phone-reply">
+        <input type="text" placeholder="Reply to ETU-14…" aria-label="Reply" />
+        <button class="btn-signal" type="button" style="padding:0 12px;font-size:12px">Send</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const root = document.documentElement;
+  const tabs = document.querySelectorAll(".tab-btn");
+  const typeBtn = document.getElementById("typeToggle");
+  const THEMES = ["loopflow-light", "loopflow-dark", "tokyo-night", "gruvbox", "solarized-light", "rose-pine"];
+
+  function setTheme(id) {
+    root.dataset.theme = id;
+    tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.t === id)));
+  }
+
+  function toggleType() {
+    const next = root.dataset.type === "rams-press" ? "pure-rams" : "rams-press";
+    root.dataset.type = next;
+    typeBtn.textContent = next === "rams-press"
+      ? "Type: Rams + Serif titles [T]"
+      : "Type: Pure Rams sans [T]";
+  }
+
+  tabs.forEach(t => t.addEventListener("click", () => setTheme(t.dataset.t)));
+  typeBtn.addEventListener("click", toggleType);
+
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key >= "1" && e.key <= "6") setTheme(THEMES[Number(e.key) - 1]);
+    if (e.key.toLowerCase() === "t") toggleType();
+  });
+</script>
+</body>
+</html>

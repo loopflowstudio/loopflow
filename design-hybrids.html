@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="rubric" data-mode="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loopflow — Fine Press × Raw Terminal Hybrids</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  /* ── 1: Rubricated Press (Neutral rag paper, zero beige, razor burgundy) ── */
+  :root,
+  [data-lang="rubric"][data-mode="light"] {
+    --bg: #F5F5F3;
+    --surface: #FBFBFA;
+    --surface-2: #EBEBE8;
+    --ink: #111112;
+    --ink-2: #525256;
+    --ink-3: #6D6D72;
+    --rule: #D8D8D4;
+    --rule-strong: #111112;
+    --accent: #7A1F2B;
+    --accent-hover: #962837;
+    --accent-ink: #FBFBFA;
+    --accent-soft: rgba(122, 31, 43, 0.08);
+    --working: #1E5485;
+    --waiting: #8A5A0A;
+    --success: #1E6140;
+    --failure: #A62626;
+    --term-bg: #111113;
+    --term-fg: #ECECE9;
+    --term-muted: #88888E;
+    --term-hi: #F098A8;
+    --term-ok: #78C89C;
+    --font-display: 'Newsreader', Georgia, serif;
+    --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 500;
+    --display-tracking: -0.02em;
+    --radius-sm: 0px;
+    --radius-md: 2px;
+    --radius-lg: 2px;
+    --chrome-bar-bg: #7A1F2B;
+    --chrome-bar-fg: #FBFBFA;
+    --chrome-bar-muted: rgba(251, 251, 250, 0.72);
+    --top-rule: 1px solid var(--rule-strong);
+  }
+  [data-lang="rubric"][data-mode="dark"] {
+    --bg: #101012;
+    --surface: #161619;
+    --surface-2: #1E1E22;
+    --ink: #F1F1EE;
+    --ink-2: #A4A4AA;
+    --ink-3: #808087;
+    --rule: #2A2A30;
+    --rule-strong: #55555E;
+    --accent: #DF7282;
+    --accent-hover: #EC8D9B;
+    --accent-ink: #101012;
+    --accent-soft: rgba(223, 114, 130, 0.14);
+    --working: #73B2E6;
+    --waiting: #E0B253;
+    --success: #70C79B;
+    --failure: #EB7676;
+    --term-bg: #0A0A0C;
+    --term-fg: #ECECE9;
+    --term-muted: #808087;
+    --term-hi: #F098A8;
+    --term-ok: #78C89C;
+    --chrome-bar-bg: #3A141A;
+    --chrome-bar-fg: #F5ECEE;
+    --chrome-bar-muted: rgba(245, 236, 238, 0.68);
+    --top-rule: 1px solid var(--rule-strong);
+  }
+
+  /* ── 2: Obsidian & Oxblood (Dark-first ink & terminal unity) ── */
+  [data-lang="obsidian"][data-mode="dark"] {
+    --bg: #0E0E10;
+    --surface: #141417;
+    --surface-2: #1C1C20;
+    --ink: #EFEFED;
+    --ink-2: #A0A0A7;
+    --ink-3: #7A7A82;
+    --rule: #26262C;
+    --rule-strong: #4A4A54;
+    --accent: #D96578;
+    --accent-hover: #E78091;
+    --accent-ink: #0E0E10;
+    --accent-soft: rgba(217, 101, 120, 0.14);
+    --working: #6EB0E5;
+    --waiting: #E2B355;
+    --success: #6EC698;
+    --failure: #EC7474;
+    --term-bg: #0E0E10;
+    --term-fg: #EFEFED;
+    --term-muted: #7A7A82;
+    --term-hi: #E78091;
+    --term-ok: #6EC698;
+    --font-display: 'Cormorant Garamond', Georgia, serif;
+    --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 600;
+    --display-tracking: -0.01em;
+    --radius-sm: 2px;
+    --radius-md: 3px;
+    --radius-lg: 4px;
+    --chrome-bar-bg: #141417;
+    --chrome-bar-fg: #EFEFED;
+    --chrome-bar-muted: #8A8A92;
+    --top-rule: 1px solid var(--rule);
+  }
+  [data-lang="obsidian"][data-mode="light"] {
+    --bg: #F3F3F1;
+    --surface: #F9F9F8;
+    --surface-2: #E8E8E5;
+    --ink: #121214;
+    --ink-2: #505056;
+    --ink-3: #6C6C72;
+    --rule: #D6D6D2;
+    --rule-strong: #323238;
+    --accent: #7A1F2B;
+    --accent-hover: #962837;
+    --accent-ink: #F9F9F8;
+    --accent-soft: rgba(122, 31, 43, 0.08);
+    --working: #1E5485;
+    --waiting: #8A5A0A;
+    --success: #1E6140;
+    --failure: #A62626;
+    --term-bg: #121215;
+    --term-fg: #EFEFED;
+    --term-muted: #8A8A92;
+    --term-hi: #E78091;
+    --term-ok: #6EC698;
+    --font-display: 'Cormorant Garamond', Georgia, serif;
+    --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 600;
+    --display-tracking: -0.01em;
+    --radius-sm: 2px;
+    --radius-md: 3px;
+    --radius-lg: 4px;
+    --chrome-bar-bg: #121214;
+    --chrome-bar-fg: #F3F3F1;
+    --chrome-bar-muted: #9E9EA6;
+    --top-rule: 1px solid var(--rule);
+  }
+
+  /* ── 3: Monograph (Serif display + Mono chrome, near-achromatic) ── */
+  [data-lang="monograph"][data-mode="light"] {
+    --bg: #F7F7F6;
+    --surface: #F7F7F6;
+    --surface-2: #ECECE9;
+    --ink: #111111;
+    --ink-2: #4E4E4E;
+    --ink-3: #6E6E6E;
+    --rule: #D9D9D6;
+    --rule-strong: #111111;
+    --accent: #722F37;
+    --accent-hover: #8B3D47;
+    --accent-ink: #F7F7F6;
+    --accent-soft: rgba(114, 47, 55, 0.08);
+    --working: #1E5485;
+    --waiting: #8A5A0A;
+    --success: #1E6140;
+    --failure: #A62626;
+    --term-bg: #111112;
+    --term-fg: #EAEAE8;
+    --term-muted: #85858A;
+    --term-hi: #F098A8;
+    --term-ok: #78C89C;
+    --font-display: 'Newsreader', Georgia, serif;
+    --font-ui: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+    --font-mono: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+    --display-weight: 400;
+    --display-tracking: -0.02em;
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --chrome-bar-bg: #F7F7F6;
+    --chrome-bar-fg: #111111;
+    --chrome-bar-muted: #555555;
+    --top-rule: 1px solid var(--rule-strong);
+  }
+  [data-lang="monograph"][data-mode="dark"] {
+    --bg: #111112;
+    --surface: #111112;
+    --surface-2: #1B1B1D;
+    --ink: #EFEFED;
+    --ink-2: #A2A2A6;
+    --ink-3: #7E7E84;
+    --rule: #2A2A2E;
+    --rule-strong: #62626A;
+    --accent: #DF7282;
+    --accent-hover: #EC8D9B;
+    --accent-ink: #111112;
+    --accent-soft: rgba(223, 114, 130, 0.14);
+    --working: #73B2E6;
+    --waiting: #E0B253;
+    --success: #70C79B;
+    --failure: #EB7676;
+    --term-bg: #0A0A0B;
+    --term-fg: #EAEAE8;
+    --term-muted: #7E7E84;
+    --term-hi: #F098A8;
+    --term-ok: #78C89C;
+    --chrome-bar-bg: #111112;
+    --chrome-bar-fg: #EFEFED;
+    --chrome-bar-muted: #A2A2A6;
+    --top-rule: 1px solid var(--rule-strong);
+  }
+
+  /* ── 4: Broadsheet Terminal (Double-rule press + dense technical columns) ── */
+  [data-lang="broadsheet"][data-mode="light"] {
+    --bg: #F4F4F1;
+    --surface: #FAFAF8;
+    --surface-2: #EAEAE5;
+    --ink: #121213;
+    --ink-2: #4C4C50;
+    --ink-3: #6B6B70;
+    --rule: #CFCFC9;
+    --rule-strong: #121213;
+    --accent: #6E1D28;
+    --accent-hover: #8A2634;
+    --accent-ink: #FAFAF8;
+    --accent-soft: rgba(110, 29, 40, 0.07);
+    --working: #1C4E7A;
+    --waiting: #855609;
+    --success: #1D5C3D;
+    --failure: #A12323;
+    --term-bg: #141416;
+    --term-fg: #ECECE8;
+    --term-muted: #8A8A90;
+    --term-hi: #EE95A5;
+    --term-ok: #7AC89E;
+    --font-display: 'Newsreader', Georgia, serif;
+    --font-ui: 'IBM Plex Sans', -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --display-weight: 500;
+    --display-tracking: -0.025em;
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --chrome-bar-bg: #121213;
+    --chrome-bar-fg: #FAFAF8;
+    --chrome-bar-muted: #A2A2A8;
+    --top-rule: 2px solid var(--rule-strong);
+  }
+  [data-lang="broadsheet"][data-mode="dark"] {
+    --bg: #121214;
+    --surface: #18181B;
+    --surface-2: #212125;
+    --ink: #F2F2EF;
+    --ink-2: #A6A6AC;
+    --ink-3: #818188;
+    --rule: #2D2D33;
+    --rule-strong: #767680;
+    --accent: #E07484;
+    --accent-hover: #ED8F9D;
+    --accent-ink: #121214;
+    --accent-soft: rgba(224, 116, 132, 0.14);
+    --working: #73B2E6;
+    --waiting: #E0B253;
+    --success: #70C79B;
+    --failure: #EB7676;
+    --term-bg: #0B0B0D;
+    --term-fg: #ECECE8;
+    --term-muted: #818188;
+    --term-hi: #EE95A5;
+    --term-ok: #7AC89E;
+    --chrome-bar-bg: #1E1E22;
+    --chrome-bar-fg: #F2F2EF;
+    --chrome-bar-muted: #A6A6AC;
+    --top-rule: 2px solid var(--rule-strong);
+  }
+
+  /* ── Base ── */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-lang="monograph"] body { font-size: 13px; }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* ── Top Bar ── */
+  .switcher {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bg);
+    border-bottom: 1px solid var(--rule);
+  }
+  .switcher-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 11px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .lang-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .lang-tab {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .lang-tab:hover { color: var(--ink); background: var(--surface-2); }
+  .lang-tab[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+  .lang-tab kbd { font-family: var(--font-mono); font-size: 11px; opacity: 0.65; }
+  .mode-btn {
+    appearance: none;
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .mode-btn:hover { background: var(--surface-2); }
+  button:focus-visible, input:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  main { max-width: 1120px; margin: 0 auto; padding: 36px 24px 96px; }
+
+  /* ── Spec Strip ── */
+  .spec-strip {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 24px;
+    padding-bottom: 24px;
+    border-bottom: var(--top-rule);
+    margin-bottom: 44px;
+    align-items: end;
+  }
+  .spec-title {
+    font-family: var(--font-display);
+    font-size: clamp(28px, 3.2vw, 38px);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    line-height: 1.1;
+    margin: 0 0 8px;
+  }
+  .spec-desc { margin: 0; color: var(--ink-2); max-width: 60ch; }
+  .spec-meta { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+  .swatches { display: flex; gap: 6px; }
+  .swatch { width: 22px; height: 22px; border-radius: var(--radius-sm); border: 1px solid var(--rule-strong); }
+  .spec-tokens { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); text-align: right; }
+
+  .specimen { margin-bottom: 60px; }
+  .specimen-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-top: var(--top-rule);
+    padding-top: 10px;
+    margin-bottom: 22px;
+  }
+  .specimen-head h2 {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .specimen-head span { font-size: 12.5px; color: var(--ink-2); }
+
+  /* ── 1. Website Hero ── */
+  .web-hero {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 40px;
+    align-items: start;
+  }
+  .web-nav {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand-word {
+    font-family: var(--font-display);
+    font-size: 21px;
+    font-weight: var(--display-weight);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .web-links { display: flex; gap: 20px; font-size: 13.5px; color: var(--ink-2); }
+  .web-links a { color: inherit; text-decoration: none; }
+  .web-links a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+
+  .hero-copy h1 {
+    font-family: var(--font-display);
+    font-size: clamp(34px, 4.2vw, 50px);
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    line-height: 1.05;
+    margin: 0 0 18px;
+    text-wrap: balance;
+  }
+  .hero-copy h1 em { font-style: italic; color: var(--accent); }
+  .hero-copy p { font-size: 15.5px; color: var(--ink-2); margin: 0 0 24px; max-width: 46ch; }
+  [data-lang="monograph"] .hero-copy p { font-size: 13.5px; }
+  .hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border: 1px solid transparent;
+    padding: 10px 18px;
+    border-radius: var(--radius-md);
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .install-cmd {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    background: var(--surface-2);
+    color: var(--ink);
+    padding: 9px 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--rule);
+  }
+  .hero-foot { font-size: 12.5px; color: var(--ink-3); margin: 0; }
+
+  .term-frame {
+    background: var(--term-bg);
+    color: var(--term-fg);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--rule-strong);
+    padding: 18px 20px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    overflow-x: auto;
+    margin: 0;
+  }
+  .term-frame .prompt { color: var(--term-muted); user-select: none; }
+  .term-frame .cmd { color: var(--term-hi); font-weight: 500; }
+  .term-frame .dim { color: var(--term-muted); }
+  .term-frame .ok { color: var(--term-ok); }
+  .term-frame .wait { color: #E8B866; }
+
+  /* ── 2. Desktop Workspace ── */
+  .desktop-window {
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+  .titlebar {
+    background: var(--chrome-bar-bg);
+    color: var(--chrome-bar-fg);
+    padding: 9px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .breadcrumbs { display: flex; align-items: center; gap: 8px; }
+  .breadcrumbs .sep { color: var(--chrome-bar-muted); }
+  .breadcrumbs .cur { font-weight: 600; }
+  .slots { display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11px; }
+  .slot-pill { padding: 2px 7px; border-radius: var(--radius-sm); color: var(--chrome-bar-muted); border: 1px solid transparent; }
+  .slot-pill.active { color: var(--chrome-bar-fg); border-color: currentColor; }
+
+  .desktop-body { display: grid; grid-template-columns: 1.2fr 1fr; }
+  .desktop-left { padding: 24px; border-right: 1px solid var(--rule); }
+  .desktop-right { padding: 24px; background: var(--bg); display: flex; flex-direction: column; gap: 24px; }
+
+  .wave-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  .wave-title {
+    font-family: var(--font-display);
+    font-size: 30px;
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    margin: 0;
+    line-height: 1.1;
+  }
+  .wave-lede { margin: 0 0 18px; color: var(--ink-2); font-size: 13.5px; }
+
+  .lens-group { display: inline-flex; align-items: center; gap: 12px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); }
+  .lens-item { display: inline-flex; align-items: center; gap: 6px; }
+  .wave-lens {
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 0.75px solid rgba(128,128,128,0.4); flex-shrink: 0;
+  }
+  .wave-lens.working { background: radial-gradient(circle at 36% 32%, #BCE0FA 0%, var(--working) 55%, #122E45 100%); }
+  .wave-lens.waiting { background: radial-gradient(circle at 36% 32%, #F8DF9F 0%, var(--waiting) 55%, #4F3508 100%); }
+  .wave-lens.blocked { background: radial-gradient(circle at 36% 32%, #F6BCB6 0%, var(--failure) 55%, #5C1712 100%); }
+  .wave-lens.idle { background: radial-gradient(circle at 36% 32%, var(--surface) 0%, var(--rule-strong) 80%); }
+
+  .ledger { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  [data-lang="monograph"] .ledger { font-size: 12px; }
+  .ledger tr { border-top: 1px solid var(--rule); }
+  .ledger tr:last-child { border-bottom: 1px solid var(--rule); }
+  .ledger tr.selected { background: var(--accent-soft); }
+  .ledger td { padding: 10px 6px; vertical-align: middle; }
+  .ledger td:first-child { padding-left: 4px; width: 22px; }
+  .ledger td.task-id { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; width: 66px; }
+  .ledger td.task-name { font-weight: 500; color: var(--ink); }
+  .ledger td.task-state { text-align: right; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; }
+  .state-waiting { color: var(--accent); font-weight: 600; }
+  .state-working { color: var(--working); }
+  .state-blocked { color: var(--failure); font-weight: 600; }
+  .state-done { color: var(--success); }
+
+  /* ── Workflow Score (Zero-Card Ruled) ── */
+  .score-block { padding-top: 12px; border-top: var(--top-rule); }
+  .score-meta { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); margin-bottom: 14px; }
+  .score-meta strong { color: var(--ink); font-weight: 500; }
+  .score-track { position: relative; padding: 22px 0 8px; }
+  .score-nodes { display: flex; align-items: center; position: relative; z-index: 2; }
+  .score-node {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--rule-strong);
+    background: var(--bg);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .score-node.done { color: var(--ink); }
+  .score-node.human {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 500;
+    background: var(--accent-soft);
+  }
+  .score-node.running {
+    border-color: var(--working);
+    color: var(--working);
+    font-weight: 500;
+    position: relative;
+    overflow: hidden;
+  }
+  .score-node.running::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(42, 92, 130, 0.2), transparent);
+    animation: score-shimmer 2.4s ease-in-out infinite;
+  }
+  .score-node.stopped { border-style: dashed; color: var(--ink-3); }
+  .score-edge { flex: 1; min-width: 12px; height: 1px; background: var(--rule-strong); }
+  .score-loop {
+    position: absolute; left: 26%; right: 24%; top: 4px; height: 18px;
+    border-top: 1px solid var(--rule-strong);
+    border-left: 1px solid var(--rule-strong);
+    border-right: 1px solid var(--rule-strong);
+    pointer-events: none;
+  }
+  .score-loop span {
+    position: absolute; top: -9px; left: 50%; transform: translateX(-50%);
+    background: var(--bg); padding: 0 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3);
+  }
+  @keyframes score-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) { .score-node.running::after { animation: none; opacity: 0.35; } }
+
+  /* ── Natural-Language Composer (Ruled, not a card) ── */
+  .composer { padding-top: 14px; border-top: 1px solid var(--rule); }
+  .composer-prompt {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: var(--display-weight);
+    margin: 0 0 8px;
+  }
+  .composer-input {
+    width: 100%;
+    border: none;
+    border-bottom: 1px solid var(--rule-strong);
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    padding: 6px 0 9px;
+    margin-bottom: 12px;
+  }
+  .composer-sentence { font-size: 13px; color: var(--ink-2); margin: 0 0 14px; }
+  .inline-token {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink);
+    border-bottom: 1px solid var(--accent);
+    padding-bottom: 1px;
+  }
+  .composer-foot { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); }
+
+  /* ── 3. Signature Elements Up Close ── */
+  .sig-grid {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 36px;
+    align-items: start;
+  }
+  .phone-frame {
+    background: var(--bg);
+    border: 1px solid var(--rule-strong);
+    border-radius: 24px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .phone-bar {
+    padding: 11px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .phone-term {
+    background: var(--term-bg);
+    color: var(--term-fg);
+    padding: 16px 14px 44px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    position: relative;
+    min-height: 205px;
+  }
+  .phone-latest {
+    position: absolute; right: 12px; bottom: 10px;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: 999px;
+    padding: 5px 11px; font-family: var(--font-mono); font-size: 11.5px;
+  }
+  .phone-keys {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+    padding: 8px 10px 6px; background: var(--surface); border-top: 1px solid var(--rule);
+  }
+  .phone-key {
+    font-family: var(--font-mono); font-size: 11px; text-align: center; padding: 7px 0;
+    background: var(--surface-2); color: var(--ink); border-radius: var(--radius-sm); border: 1px solid var(--rule);
+  }
+  .phone-reply { display: flex; gap: 8px; padding: 6px 10px 12px; background: var(--surface); }
+  .phone-reply input {
+    flex: 1; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink);
+    border-radius: var(--radius-md); padding: 8px 11px; font-family: var(--font-ui); font-size: 13px;
+  }
+  .phone-send {
+    background: var(--accent); color: var(--accent-ink); border: none;
+    border-radius: var(--radius-md); padding: 0 14px; font-family: var(--font-ui); font-size: 12.5px; font-weight: 600;
+  }
+
+  .studio-rows { border-top: var(--top-rule); }
+  .studio-row {
+    display: grid;
+    grid-template-columns: 180px 1fr auto;
+    gap: 20px;
+    align-items: baseline;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .studio-row h3 {
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: var(--display-weight);
+    margin: 0;
+  }
+  .studio-row p { margin: 0; color: var(--ink-2); }
+  .studio-row code { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+
+  @media (max-width: 860px) {
+    .spec-strip, .web-hero, .desktop-body, .sig-grid, .studio-row { grid-template-columns: 1fr; }
+    .spec-meta { align-items: flex-start; }
+    .spec-tokens { text-align: left; }
+    .desktop-left { border-right: none; border-bottom: 1px solid var(--rule); }
+  }
+</style>
+</head>
+<body>
+
+<header class="switcher">
+  <div class="switcher-inner">
+    <nav class="lang-tabs" role="tablist" aria-label="Hybrid directions">
+      <button class="lang-tab" role="tab" data-select="rubric" aria-selected="true"><kbd>1</kbd> Rubricated Press</button>
+      <button class="lang-tab" role="tab" data-select="obsidian" aria-selected="false"><kbd>2</kbd> Obsidian &amp; Oxblood</button>
+      <button class="lang-tab" role="tab" data-select="monograph" aria-selected="false"><kbd>3</kbd> Monograph</button>
+      <button class="lang-tab" role="tab" data-select="broadsheet" aria-selected="false"><kbd>4</kbd> Broadsheet Terminal</button>
+    </nav>
+    <button class="mode-btn" id="modeToggle" type="button">Dark mode <kbd style="font-family:var(--font-mono);font-size:11px;opacity:.65;margin-left:4px">D</kbd></button>
+  </div>
+</header>
+
+<main>
+  <section class="spec-strip">
+    <div>
+      <h1 class="spec-title" id="specTitle">Rubricated Press</h1>
+      <p class="spec-desc" id="specDesc">Neutral rag paper (zero beige), stark ink, sharp 0–2px geometry, and burgundy used like book rubrication—strictly for brand presence and human stops.</p>
+    </div>
+    <div class="spec-meta">
+      <div class="swatches">
+        <span class="swatch" style="background:var(--bg)" title="Ground"></span>
+        <span class="swatch" style="background:var(--surface)" title="Surface"></span>
+        <span class="swatch" style="background:var(--rule-strong)" title="Rule"></span>
+        <span class="swatch" style="background:var(--ink)" title="Ink"></span>
+        <span class="swatch" style="background:var(--accent)" title="Accent"></span>
+        <span class="swatch" style="background:var(--term-bg)" title="Terminal"></span>
+      </div>
+      <div class="spec-tokens" id="specTokens">Newsreader · IBM Plex Sans · JetBrains Mono · 0 / 2px radii</div>
+    </div>
+  </section>
+
+  <!-- 1. Website Hero -->
+  <section class="specimen">
+    <div class="specimen-head">
+      <h2>01 · WEBSITE HERO &amp; TERMINAL</h2>
+      <span>Serif for human intent · monospace for machine truth · zero cards</span>
+    </div>
+    <div class="web-hero">
+      <div class="web-nav">
+        <span class="brand-word">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2C14.5 7 17 9.5 22 12C17 14.5 14.5 17 12 22C9.5 17 7 14.5 2 12C7 9.5 9.5 7 12 2Z" stroke="currentColor" stroke-width="1.6"/>
+          </svg>
+          loopflow
+        </span>
+        <div class="web-links">
+          <a href="#docs">Docs</a>
+          <a href="#studio">Studio</a>
+          <a href="#download">Download</a>
+        </div>
+      </div>
+
+      <div class="hero-copy">
+        <h1>Conduct parallel coding agents without <em>losing</em> the thread.</h1>
+        <p>Each task owns one branch, one persistent conversation, and one workflow. Your conversations stay on your machine; only the plan travels.</p>
+        <div class="hero-actions">
+          <button class="btn-primary" type="button">Download for Mac</button>
+          <code class="install-cmd">brew install loopflowstudio/tap/lf</code>
+        </div>
+        <p class="hero-foot">Free and open source (MIT) · Works with Claude Code, Codex, OpenCode</p>
+      </div>
+
+      <pre class="term-frame" tabindex="0"><span class="prompt">$</span> <span class="cmd">lf</span> task status
+<span class="dim">ETU-14</span>  Compare two runs’ reward curves     <span class="wait">waiting · demo</span>
+<span class="dim">ETU-19</span>  Rent CPU pods when no GPU is free   <span class="ok">running · implement</span>
+<span class="dim">ETU-22</span>  Query benchmarks through DuckDB     <span class="ok">running · kickoff</span>
+<span class="dim">ETU-10</span>  Retain logs through startup failure <span class="dim">landed · #10</span>
+
+<span class="prompt">$</span> <span class="cmd">lf</span> connect --task ETU-14
+<span class="dim">↳ steer from Ana read before next step:</span>
+<span class="dim">  “fall back to a GPU pod when no CPU pod is free”</span></pre>
+    </div>
+  </section>
+
+  <!-- 2. Desktop Workspace -->
+  <section class="specimen">
+    <div class="specimen-head">
+      <h2>02 · DESKTOP WORKSPACE</h2>
+      <span>Ruled ledger · unboxed Workflow Score · Wave Lens · inline Task Composer</span>
+    </div>
+    <div class="desktop-window">
+      <div class="titlebar">
+        <div class="breadcrumbs">
+          <span>etude</span>
+          <span class="sep">›</span>
+          <span class="cur">Runs</span>
+        </div>
+        <div class="slots tabular">
+          <span class="slot-pill active">⌘1 ETU-14</span>
+          <span class="slot-pill">⌘2 ETU-19</span>
+          <span class="slot-pill">⌘3 ETU-22</span>
+        </div>
+      </div>
+
+      <div class="desktop-body">
+        <div class="desktop-left">
+          <div class="wave-header">
+            <h3 class="wave-title">Runs</h3>
+            <div class="lens-group">
+              <span class="lens-item"><span class="wave-lens working"></span> 2 running</span>
+              <span class="lens-item"><span class="wave-lens waiting"></span> 1 waiting</span>
+              <span class="lens-item"><span class="wave-lens blocked"></span> 1 blocked</span>
+            </div>
+          </div>
+          <p class="wave-lede">Launch training runs anywhere, and keep what they record.</p>
+
+          <table class="ledger tabular">
+            <tbody>
+              <tr class="selected">
+                <td><span class="wave-lens waiting"></span></td>
+                <td class="task-id">ETU-14</td>
+                <td class="task-name">Compare two runs’ reward curves</td>
+                <td class="task-state state-waiting">waiting · demo</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens working"></span></td>
+                <td class="task-id">ETU-19</td>
+                <td class="task-name">Rent CPU pods for non-GPU templates</td>
+                <td class="task-state state-working">running · implement</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens blocked"></span></td>
+                <td class="task-id">ETU-21</td>
+                <td class="task-name">Resume run after machine preemption</td>
+                <td class="task-state state-blocked">blocked · dialog open</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens working"></span></td>
+                <td class="task-id">ETU-22</td>
+                <td class="task-name">Query benchmarks through DuckDB</td>
+                <td class="task-state state-working">running · kickoff</td>
+              </tr>
+              <tr>
+                <td><span class="wave-lens idle"></span></td>
+                <td class="task-id">ETU-10</td>
+                <td class="task-name">Retain launch logs through startup failure</td>
+                <td class="task-state state-done">landed · #10</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="desktop-right">
+          <div class="score-block">
+            <div class="score-meta">
+              <span>workflow · <strong>feature</strong></span>
+              <span class="tabular">ETU-14 · 3/5</span>
+            </div>
+            <div class="score-track">
+              <div class="score-loop"><span>until clean</span></div>
+              <div class="score-nodes">
+                <span class="score-node done">kickoff</span>
+                <span class="score-edge"></span>
+                <span class="score-node human">design</span>
+                <span class="score-edge"></span>
+                <span class="score-node running">implement</span>
+                <span class="score-edge"></span>
+                <span class="score-node human">demo</span>
+                <span class="score-edge"></span>
+                <span class="score-node stopped">ship</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer">
+            <h4 class="composer-prompt">What do you want?</h4>
+            <input class="composer-input" type="text" value="Compare checkpoint reward curves side by side in DuckDB" aria-label="Task outcome" />
+            <p class="composer-sentence">
+              In <span class="inline-token">etude</span>, running <span class="inline-token">feature</span> · stops at <span class="inline-token">design</span> and <span class="inline-token">demo</span>.
+            </p>
+            <div class="composer-foot">
+              <span>⌘↵ create and run</span>
+              <button class="btn-primary" type="button" style="padding:6px 14px;font-size:12.5px">Start</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. iPhone + /studio Ruled Rows -->
+  <section class="specimen">
+    <div class="specimen-head">
+      <h2>03 · IPHONE CONDUCTOR &amp; /STUDIO RULED ROWS</h2>
+      <span>Same visual grammar from terminal-on-phone to editorial index</span>
+    </div>
+    <div class="sig-grid">
+      <div class="phone-frame">
+        <div class="phone-bar">
+          <strong>ETU-14</strong>
+          <span style="color:var(--ink-2)">Changes</span>
+        </div>
+        <div class="phone-term">
+          <div class="dim">claude · opus · demo</div>
+          <div style="margin-top:8px">Comparing reward curves for run-41 and run-44 across 40k steps:</div>
+          <div style="margin-top:8px" class="ok">+ run-44 converges 14% faster</div>
+          <div>  plateau starts at step 38,200</div>
+          <div style="margin-top:8px" class="wait">Ready to ship, or inspect the DuckDB query?</div>
+          <button class="phone-latest" type="button">↓ Latest</button>
+        </div>
+        <div class="phone-keys">
+          <span class="phone-key">Esc</span>
+          <span class="phone-key">Tab</span>
+          <span class="phone-key">↑</span>
+          <span class="phone-key">↓</span>
+          <span class="phone-key">^C</span>
+          <span class="phone-key">1</span>
+          <span class="phone-key">↵</span>
+        </div>
+        <div class="phone-reply">
+          <input type="text" placeholder="Reply to ETU-14…" aria-label="Reply" />
+          <button class="phone-send" type="button">Send</button>
+        </div>
+      </div>
+
+      <div class="studio-rows">
+        <div class="studio-row">
+          <h3>Loopflow</h3>
+          <p>Orchestration for coding agents across machines, workflows, and teams.</p>
+          <code>lf · mac · ios</code>
+        </div>
+        <div class="studio-row">
+          <h3>Etude</h3>
+          <p>Training runs, checkpoint tournaments, and DuckDB evals without the glue code.</p>
+          <code>runs · evals</code>
+        </div>
+        <div class="studio-row">
+          <h3>Fantasia</h3>
+          <p>Instruments for composing and rehearsing with live models.</p>
+          <code>in studio</code>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const SPECS = {
+    rubric: {
+      title: "Rubricated Press",
+      desc: "Neutral rag paper (zero beige), stark ink, sharp 0–2px geometry, and burgundy used like book rubrication—strictly for brand presence and human stops.",
+      tokens: "Newsreader · IBM Plex Sans · JetBrains Mono · 0 / 2px radii",
+      defaultMode: "light"
+    },
+    obsidian: {
+      title: "Obsidian & Oxblood",
+      desc: "Dark-first ink ground where the terminal merges into the workspace rather than sitting in a separate box; Cormorant Garamond titles with luminous oxblood stops.",
+      tokens: "Cormorant Garamond · IBM Plex Sans · JetBrains Mono · 2 / 4px radii",
+      defaultMode: "dark"
+    },
+    monograph: {
+      title: "Monograph",
+      desc: "Near-achromatic typographic minimalism: serif exclusively for human intent (headlines, titles, prompts), monospace for every control, ledger cell, and workflow node.",
+      tokens: "Newsreader · IBM Plex Mono · 0px corners · pure ink + burgundy",
+      defaultMode: "light"
+    },
+    broadsheet: {
+      title: "Broadsheet Terminal",
+      desc: "Heavy 2px editorial top rules paired with crisp 1px ledger lines and 0px geometry—feels like a technical broadsheet built for scanning parallel work.",
+      tokens: "Newsreader · IBM Plex Sans · JetBrains Mono · 2px/1px rules · 0px radii",
+      defaultMode: "light"
+    }
+  };
+
+  const root = document.documentElement;
+  const tabs = document.querySelectorAll(".lang-tab");
+  const modeBtn = document.getElementById("modeToggle");
+  const titleEl = document.getElementById("specTitle");
+  const descEl = document.getElementById("specDesc");
+  const tokensEl = document.getElementById("specTokens");
+
+  function updateModeLabel() {
+    const cur = root.dataset.mode;
+    modeBtn.innerHTML = (cur === "light" ? "Dark mode" : "Light mode") +
+      ' <kbd style="font-family:var(--font-mono);font-size:11px;opacity:.65;margin-left:4px">D</kbd>';
+  }
+
+  function setLang(id, applyDefaultMode = true) {
+    root.dataset.lang = id;
+    const s = SPECS[id];
+    if (applyDefaultMode && s.defaultMode) {
+      root.dataset.mode = s.defaultMode;
+      updateModeLabel();
+    }
+    tabs.forEach(t => t.setAttribute("aria-selected", String(t.dataset.select === id)));
+    titleEl.textContent = s.title;
+    descEl.textContent = s.desc;
+    tokensEl.textContent = s.tokens;
+  }
+
+  function toggleMode() {
+    root.dataset.mode = root.dataset.mode === "light" ? "dark" : "light";
+    updateModeLabel();
+  }
+
+  tabs.forEach(t => t.addEventListener("click", () => setLang(t.dataset.select, true)));
+  modeBtn.addEventListener("click", toggleMode);
+
+  const ORDER = ["rubric", "obsidian", "monograph", "broadsheet"];
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key >= "1" && e.key <= "4") setLang(ORDER[Number(e.key) - 1], true);
+    if (e.key.toLowerCase() === "d") toggleMode();
+  });
+</script>
+</body>
+</html>

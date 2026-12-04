@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="loopflow-light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Loopflow — Signature UI Elements Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --font-display: 'Old Standard TT', Georgia, serif;
+    --font-ui: 'Atkinson Hyperlegible Next', -apple-system, sans-serif;
+    --font-mono: 'Spline Sans Mono', monospace;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 5px;
+  }
+
+  /* ── Themes ── */
+  [data-theme="loopflow-light"] {
+    --bg: #F1EFEA; --surface: #F9F8F5; --surface-2: #E5E2DB; --bar: #E4E1DA;
+    --ink: #1A1B1D; --ink-2: #525458; --ink-3: #6C6E73;
+    --rule: #D6D3CB; --rule-strong: #B4B0A6;
+    --highlight: rgba(255,255,255,0.72); --recess: rgba(26,27,29,0.075);
+    --accent: #9E2434; --accent-hover: #831C2A; --accent-ink: #F9F8F5; --accent-soft: rgba(158,36,52,0.09);
+    --focus: #245B8A;
+    --working: #245B8A; --waiting: #9A6608; --success: #246A49; --failure: #B8293D;
+    --term-bg: #18191B; --term-fg: #ECECE8; --term-muted: #929498;
+    --term-hi: #F08A95; --term-ok: #79C79B; --term-wait: #E5B567;
+  }
+  [data-theme="loopflow-dark"] {
+    --bg: #161719; --surface: #1E2023; --surface-2: #272A2E; --bar: #23262A;
+    --ink: #EEEEEB; --ink-2: #A5A7AC; --ink-3: #83868C;
+    --rule: #303339; --rule-strong: #464A52;
+    --highlight: rgba(255,255,255,0.055); --recess: rgba(0,0,0,0.35);
+    --accent: #E85D6F; --accent-hover: #F07787; --accent-ink: #161719; --accent-soft: rgba(232,93,111,0.14);
+    --focus: #6FAEE0;
+    --working: #6FAEE0; --waiting: #E0AE4F; --success: #6EC497; --failure: #EB707F;
+    --term-bg: #111214; --term-fg: #EEEEEB; --term-muted: #83868C;
+    --term-hi: #F08A95; --term-ok: #6EC497; --term-wait: #E0AE4F;
+  }
+  [data-theme="tokyo-night"] {
+    --bg: #1A1B26; --surface: #202230; --surface-2: #292C3E; --bar: #242736;
+    --ink: #D5DCF4; --ink-2: #9AA3C2; --ink-3: #7A82A3;
+    --rule: #32364C; --rule-strong: #494F6D;
+    --highlight: rgba(213,220,244,0.055); --recess: rgba(10,11,18,0.42);
+    --accent: #7AA2F7; --accent-hover: #93B4FA; --accent-ink: #151722; --accent-soft: rgba(122,162,247,0.14);
+    --focus: #BB9AF7;
+    --working: #7DCFFF; --waiting: #E0AF68; --success: #9ECE6A; --failure: #F7768E;
+    --term-bg: #14151F; --term-fg: #C0CAF5; --term-muted: #7A82A3;
+    --term-hi: #7AA2F7; --term-ok: #9ECE6A; --term-wait: #E0AF68;
+  }
+  [data-theme="gruvbox"] {
+    --bg: #22201E; --surface: #2B2826; --surface-2: #36322F; --bar: #302C29;
+    --ink: #EBDBB2; --ink-2: #BBAE93; --ink-3: #968A74;
+    --rule: #423D38; --rule-strong: #5B534C;
+    --highlight: rgba(235,219,178,0.05); --recess: rgba(0,0,0,0.35);
+    --accent: #FE8019; --accent-hover: #FF9640; --accent-ink: #1D1B19; --accent-soft: rgba(254,128,25,0.14);
+    --focus: #83A598;
+    --working: #83A598; --waiting: #FABD2F; --success: #B8BB26; --failure: #FB4934;
+    --term-bg: #1B1918; --term-fg: #EBDBB2; --term-muted: #968A74;
+    --term-hi: #FE8019; --term-ok: #B8BB26; --term-wait: #FABD2F;
+  }
+
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-ui); font-size: 14.5px; line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+  button:focus-visible, input:focus-visible, tr:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+  }
+
+  /* ── Top Bar ── */
+  .topbar {
+    position: sticky; top: 0; z-index: 100;
+    background: var(--bar); border-bottom: 1px solid var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .topbar-inner {
+    max-width: 1120px; margin: 0 auto; padding: 10px 24px;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .topbar-title { font-family: var(--font-mono); font-size: 12px; color: var(--ink-2); }
+  .topbar-title strong { color: var(--ink); font-weight: 500; }
+  .theme-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .t-btn {
+    appearance: none; border: 1px solid var(--rule-strong); background: var(--surface);
+    color: var(--ink-2); font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+    padding: 4px 10px; border-radius: var(--radius-md); cursor: pointer;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .t-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); box-shadow: none; }
+
+  main { max-width: 1120px; margin: 0 auto; padding: 36px 24px 96px; }
+
+  .intro { margin-bottom: 48px; }
+  .intro h1 {
+    font-family: var(--font-display); font-size: clamp(32px, 4vw, 42px);
+    font-weight: 400; letter-spacing: -0.015em; margin: 0 0 8px; line-height: 1.1;
+  }
+  .intro p { margin: 0; color: var(--ink-2); max-width: 66ch; font-size: 15.5px; }
+
+  /* ── Lab Sections ── */
+  .lab { margin-bottom: 64px; }
+  .lab-head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-top: 1px solid var(--rule-strong); padding-top: 12px; margin-bottom: 20px;
+    flex-wrap: wrap; gap: 8px;
+  }
+  .lab-head h2 {
+    margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 400;
+  }
+  .lab-head span { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2); }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-lg); padding: 20px 22px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .panel-label {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-2);
+    margin-bottom: 16px;
+  }
+  .panel-label strong { color: var(--ink); font-weight: 500; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+
+  /* ══════════════════════════════════════════════
+     1. WORKFLOW SCORE (3 Variations)
+     ══════════════════════════════════════════════ */
+  .score-a { position: relative; padding: 22px 0 8px; }
+  .loop-top {
+    position: absolute; left: 24%; right: 24%; top: 3px; height: 18px;
+    border-top: 1px solid var(--rule-strong); border-left: 1px solid var(--rule-strong); border-right: 1px solid var(--rule-strong);
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  }
+  .loop-top span {
+    position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+    background: var(--surface); padding: 0 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3);
+  }
+  .nodes-row { display: flex; align-items: center; position: relative; z-index: 2; }
+  .step-tile {
+    font-family: var(--font-mono); font-size: 11.5px; padding: 6px 9px;
+    border-radius: var(--radius-sm); border: 1px solid var(--rule-strong);
+    background: var(--surface); color: var(--ink-2);
+    box-shadow: inset 0 1px 0 var(--highlight); white-space: nowrap; position: relative;
+  }
+  .step-tile.done { color: var(--ink); }
+  .step-tile.human {
+    border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 500;
+  }
+  .step-tile.human::before {
+    content: ""; position: absolute; top: -1px; left: 6px; right: 6px; height: 2px; background: var(--accent);
+  }
+  .step-tile.running {
+    border-color: var(--working); color: var(--working); font-weight: 500; overflow: hidden;
+  }
+  .step-tile.running::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(120,170,220,0.22), transparent);
+    animation: shimmer 2.4s ease-in-out infinite;
+  }
+  .step-tile.stopped { border-style: dashed; color: var(--ink-3); box-shadow: none; }
+  .step-edge { flex: 1; min-width: 10px; height: 1px; background: var(--rule-strong); }
+
+  /* Variation B: Musical / Station Rail */
+  .rail-wrap { position: relative; padding: 26px 8px 28px; }
+  .rail-line {
+    position: absolute; left: 20px; right: 20px; top: 34px; height: 1px; background: var(--rule-strong);
+  }
+  .rail-loop-top {
+    position: absolute; left: 26%; right: 26%; top: 8px; height: 26px;
+    border-top: 1px solid var(--rule-strong); border-left: 1px solid var(--rule-strong); border-right: 1px solid var(--rule-strong);
+    border-radius: 3px 3px 0 0;
+  }
+  .rail-loop-top span {
+    position: absolute; top: -8px; left: 50%; transform: translateX(-50%);
+    background: var(--surface); padding: 0 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3);
+  }
+  .rail-stations {
+    display: flex; justify-content: space-between; position: relative; z-index: 2;
+  }
+  .station { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .st-mark {
+    width: 14px; height: 14px; background: var(--surface);
+    border: 1.5px solid var(--rule-strong); border-radius: 50%;
+    display: grid; place-items: center;
+  }
+  .st-mark.done { border-color: var(--ink); background: var(--ink); }
+  .st-mark.human {
+    border-radius: 2px; transform: rotate(45deg);
+    border-color: var(--accent); background: var(--accent-soft);
+  }
+  .st-mark.running {
+    border-color: var(--working); background: var(--surface);
+    box-shadow: inset 0 0 0 3px var(--working);
+  }
+  .st-mark.stopped { border-style: dashed; }
+  .st-name { font-family: var(--font-mono); font-size: 11px; color: var(--ink-2); }
+  .station.is-human .st-name { color: var(--accent); font-weight: 500; }
+  .station.is-running .st-name { color: var(--working); font-weight: 500; }
+
+  /* Variation C: Compressed Inline Strip */
+  .mini-score {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 4px 8px; background: var(--recess); border: 1px solid var(--rule); border-radius: var(--radius-sm);
+  }
+  .ms-pip { width: 14px; height: 4px; border-radius: 1px; background: var(--rule-strong); }
+  .ms-pip.done { background: var(--ink-2); }
+  .ms-pip.human { width: 7px; height: 7px; border-radius: 1px; transform: rotate(45deg); background: var(--accent); margin: 0 2px; }
+  .ms-pip.running { background: var(--working); }
+
+  @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+  @media (prefers-reduced-motion: reduce) { .step-tile.running::after { animation: none; opacity: 0.35; } }
+
+  /* ══════════════════════════════════════════════
+     2. WAVE LENS (Optical Jewel vs. Slit LED)
+     ══════════════════════════════════════════════ */
+  .lens-list { display: flex; flex-direction: column; gap: 12px; }
+  .lens-row {
+    display: grid; grid-template-columns: 36px 96px 1fr; align-items: center; gap: 12px;
+    padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px;
+  }
+  .lens-row:last-child { border-bottom: none; }
+  .lens-jewel {
+    width: 12px; height: 12px; border-radius: 50%; position: relative;
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.48), 0 0.5px 0 var(--highlight);
+  }
+  .lens-jewel::after {
+    content: ""; position: absolute; top: 2px; left: 2.5px; width: 3.5px; height: 3.5px;
+    border-radius: 50%; background: rgba(255,255,255,0.68);
+  }
+  .lens-slit {
+    width: 18px; height: 5px; border-radius: 1.5px;
+    box-shadow: inset 0 1px 1.5px rgba(0,0,0,0.45), 0 0.5px 0 var(--highlight);
+  }
+  .c-working { background: var(--working); }
+  .c-waiting { background: var(--waiting); }
+  .c-blocked { background: var(--failure); }
+  .c-done { background: var(--success); }
+  .c-idle { background: var(--rule-strong); }
+
+  /* ══════════════════════════════════════════════
+     3. INTERACTIVE NATURAL-LANGUAGE COMPOSER
+     ══════════════════════════════════════════════ */
+  .composer-box { max-width: 680px; }
+  .composer-h {
+    font-family: var(--font-display); font-size: 28px; font-weight: 400; margin: 0 0 10px;
+  }
+  .composer-field {
+    width: 100%; border: 1px solid var(--rule-strong); background: var(--bg); color: var(--ink);
+    border-radius: var(--radius-sm); padding: 10px 12px; font-family: var(--font-ui); font-size: 15px;
+    box-shadow: inset 0 1px 2px var(--recess); margin-bottom: 14px;
+  }
+  .composer-line {
+    font-size: 14.5px; color: var(--ink-2); margin: 0 0 16px; line-height: 1.8;
+  }
+  .tok-btn {
+    appearance: none; font-family: var(--font-mono); font-size: 12.5px; color: var(--ink);
+    background: var(--surface-2); border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
+    padding: 2px 7px; cursor: pointer; box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .tok-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .composer-preview {
+    padding: 12px 14px; background: var(--bg); border: 1px solid var(--rule);
+    border-radius: var(--radius-sm); margin-bottom: 16px;
+  }
+  .composer-foot {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--font-mono); font-size: 12px; color: var(--ink-3);
+  }
+  .btn-signal {
+    background: var(--accent); color: var(--accent-ink); border: none;
+    border-radius: var(--radius-md); padding: 8px 16px;
+    font-family: var(--font-ui); font-size: 13.5px; font-weight: 600; cursor: pointer;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+  }
+  .btn-signal:hover { background: var(--accent-hover); }
+
+  /* ══════════════════════════════════════════════
+     4. RULED LEDGER (Selection vs. Focus vs. Failure)
+     ══════════════════════════════════════════════ */
+  .ledger { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .ledger th {
+    text-align: left; font-family: var(--font-ui); font-size: 11.5px; font-weight: 600;
+    color: var(--ink-3); padding: 0 8px 10px; border-bottom: 1px solid var(--rule-strong);
+  }
+  .ledger td { padding: 11px 8px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+  .ledger tbody tr { cursor: pointer; }
+  .ledger tbody tr.selected { background: var(--accent-soft); }
+  .ledger td.id { font-family: var(--font-mono); font-size: 12px; color: var(--ink-3); width: 72px; }
+  .ledger td.name { font-weight: 500; }
+  .ledger td.state { text-align: right; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+  .st-wait { color: var(--accent); font-weight: 500; }
+  .st-work { color: var(--working); }
+  .st-block { color: var(--failure); font-weight: 500; }
+  .st-done { color: var(--success); }
+
+  /* ══════════════════════════════════════════════
+     5. SLOT RAIL + IPHONE CONDUCTOR
+     ══════════════════════════════════════════════ */
+  .slot-rail {
+    display: inline-flex; background: var(--recess); padding: 3px;
+    border-radius: var(--radius-md); border: 1px solid var(--rule-strong); gap: 3px;
+    font-family: var(--font-mono); font-size: 12px; flex-wrap: wrap;
+  }
+  .slot-btn {
+    appearance: none; border: 1px solid transparent; background: transparent;
+    color: var(--ink-2); padding: 5px 11px; border-radius: var(--radius-sm);
+    font-family: var(--font-mono); font-size: 12px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .slot-btn[aria-selected="true"] {
+    background: var(--surface); color: var(--ink); border-color: var(--rule-strong);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone {
+    background: var(--bg); border: 1px solid var(--rule-strong);
+    border-radius: 22px; overflow: hidden; max-width: 340px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone-top {
+    padding: 10px 14px; background: var(--bar); border-bottom: 1px solid var(--rule-strong);
+    display: flex; justify-content: space-between; font-size: 13px;
+  }
+  .phone-term {
+    background: var(--term-bg); color: var(--term-fg);
+    padding: 14px 12px 42px; font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
+    position: relative;
+  }
+  .phone-latest {
+    position: absolute; right: 10px; bottom: 10px;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: var(--radius-md);
+    padding: 5px 10px; font-family: var(--font-mono); font-size: 11px;
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone-keys {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px;
+    padding: 7px 8px 5px; background: var(--bar); border-top: 1px solid var(--rule-strong);
+  }
+  .phone-key {
+    font-family: var(--font-mono); font-size: 11px; text-align: center; padding: 7px 0;
+    background: var(--surface); color: var(--ink);
+    border: 1px solid var(--rule-strong); border-radius: var(--radius-sm);
+    box-shadow: inset 0 1px 0 var(--highlight);
+  }
+  .phone-reply { display: flex; gap: 6px; padding: 5px 8px 10px; background: var(--bar); }
+  .phone-reply input {
+    flex: 1; border: 1px solid var(--rule-strong); background: var(--surface); color: var(--ink);
+    border-radius: var(--radius-sm); padding: 8px 10px; font-family: var(--font-ui); font-size: 13.5px;
+  }
+
+  @media (max-width: 860px) {
+    .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <span class="topbar-title"><strong>Signature Elements Lab</strong> · Old Standard TT + Atkinson Hyperlegible Next + Spline Sans Mono</span>
+    <div class="theme-tabs" role="group" aria-label="Theme">
+      <button class="t-btn" data-t="loopflow-light" aria-pressed="true">1 Light</button>
+      <button class="t-btn" data-t="loopflow-dark" aria-pressed="false">2 Dark</button>
+      <button class="t-btn" data-t="tokyo-night" aria-pressed="false">3 Tokyo Night</button>
+      <button class="t-btn" data-t="gruvbox" aria-pressed="false">4 Gruvbox</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Five Signature Elements</h1>
+    <p>Each element is interactive and stress-tested across themes. The goal: recognize Loopflow with the logo covered—through geometry, optical restraint, and how human stops read against autonomous work.</p>
+  </section>
+
+  <!-- 1. Workflow Score -->
+  <section class="lab">
+    <div class="lab-head">
+      <h2>1. The Workflow Score</h2>
+      <span>GraphDiagramView · Website · iPhone</span>
+    </div>
+    <div class="grid-2" style="margin-bottom:20px">
+      <div class="panel">
+        <div class="panel-label"><strong>Option A · Milled Stepper</strong><span>top-notched human stops · single shimmer</span></div>
+        <div class="score-a">
+          <div class="loop-top"><span>until clean</span></div>
+          <div class="nodes-row">
+            <span class="step-tile done">kickoff</span><span class="step-edge"></span>
+            <span class="step-tile human">design</span><span class="step-edge"></span>
+            <span class="step-tile running">implement</span><span class="step-edge"></span>
+            <span class="step-tile human">demo</span><span class="step-edge"></span>
+            <span class="step-tile stopped">ship</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-label"><strong>Option B · Station Rail</strong><span>diamond human stops · hollow/filled marks</span></div>
+        <div class="rail-wrap">
+          <div class="rail-loop-top"><span>until clean</span></div>
+          <div class="rail-line"></div>
+          <div class="rail-stations">
+            <div class="station"><span class="st-mark done"></span><span class="st-name">kickoff</span></div>
+            <div class="station is-human"><span class="st-mark human"></span><span class="st-name">design</span></div>
+            <div class="station is-running"><span class="st-mark running"></span><span class="st-name">implement</span></div>
+            <div class="station is-human"><span class="st-mark human"></span><span class="st-name">demo</span></div>
+            <div class="station"><span class="st-mark stopped"></span><span class="st-name">ship</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px">
+      <div>
+        <strong style="font-size:13.5px">Compressed Inline Grammar</strong>
+        <span style="color:var(--ink-2);font-size:13px;margin-left:10px">Same shape language in a 16px-tall strip for ledger rows and iPhone</span>
+      </div>
+      <div style="display:flex;gap:18px;align-items:center">
+        <span class="mini-score" title="feature: implement running">
+          <i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip running"></i><i class="ms-pip human"></i><i class="ms-pip"></i>
+        </span>
+        <span class="mini-score" title="code: waiting on demo">
+          <i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip"></i>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Wave Lens -->
+  <section class="lab">
+    <div class="lab-head">
+      <h2>2. The Wave Lens</h2>
+      <span>Zero pulsing · physical optical indicator paired with words</span>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-label"><strong>Option A · Recessed Glass Jewel (12pt)</strong><span>evolved WaveLensView</span></div>
+        <div class="lens-list">
+          <div class="lens-row"><span class="lens-jewel c-working"></span><strong style="color:var(--working)">Working</strong><span style="color:var(--ink-2)">Agent running a step</span></div>
+          <div class="lens-row"><span class="lens-jewel c-waiting"></span><strong style="color:var(--waiting)">Waiting</strong><span style="color:var(--ink-2)">Paused at your interactive stop</span></div>
+          <div class="lens-row"><span class="lens-jewel c-blocked"></span><strong style="color:var(--failure)">Blocked</strong><span style="color:var(--ink-2)">Dialog open or check failed</span></div>
+          <div class="lens-row"><span class="lens-jewel c-done"></span><strong style="color:var(--success)">Landed</strong><span style="color:var(--ink-2)">Merged and verified</span></div>
+          <div class="lens-row"><span class="lens-jewel c-idle"></span><strong style="color:var(--ink-2)">Idle</strong><span style="color:var(--ink-2)">No live run</span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-label"><strong>Option B · Braun Slit Indicator (18×5pt)</strong><span>hardware receiver bar</span></div>
+        <div class="lens-list">
+          <div class="lens-row"><span class="lens-slit c-working"></span><strong style="color:var(--working)">Working</strong><span style="color:var(--ink-2)">Agent running a step</span></div>
+          <div class="lens-row"><span class="lens-slit c-waiting"></span><strong style="color:var(--waiting)">Waiting</strong><span style="color:var(--ink-2)">Paused at your interactive stop</span></div>
+          <div class="lens-row"><span class="lens-slit c-blocked"></span><strong style="color:var(--failure)">Blocked</strong><span style="color:var(--ink-2)">Dialog open or check failed</span></div>
+          <div class="lens-row"><span class="lens-slit c-done"></span><strong style="color:var(--success)">Landed</strong><span style="color:var(--ink-2)">Merged and verified</span></div>
+          <div class="lens-row"><span class="lens-slit c-idle"></span><strong style="color:var(--ink-2)">Idle</strong><span style="color:var(--ink-2)">No live run</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Natural-Language Task Composer -->
+  <section class="lab">
+    <div class="lab-head">
+      <h2>3. Natural-Language Task Composer</h2>
+      <span>Click the inline tokens below to test live workflow updates</span>
+    </div>
+    <div class="panel composer-box">
+      <h3 class="composer-h">What do you want?</h3>
+      <input class="composer-field" type="text" value="Compare checkpoint reward curves side by side in DuckDB" aria-label="Task outcome" />
+      <p class="composer-line">
+        In <button class="tok-btn" id="tokRepo" type="button">etude</button>,
+        running <button class="tok-btn" id="tokWf" type="button">feature</button>
+        · <span id="tokStops">stops at design and demo</span>.
+      </p>
+      <div class="composer-preview">
+        <div class="nodes-row" id="composerScore"></div>
+      </div>
+      <div class="composer-foot">
+        <span>⌘↵ Create and run</span>
+        <button class="btn-signal" type="button">Start</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Ruled Ledger -->
+  <section class="lab">
+    <div class="lab-head">
+      <h2>4. The Ruled Ledger</h2>
+      <span>Zero nested cards · click or Tab rows to test independent selection vs. focus vs. error</span>
+    </div>
+    <div class="panel" style="padding:16px 20px">
+      <table class="ledger tabular">
+        <thead>
+          <tr>
+            <th style="width:28px"></th>
+            <th>Task</th>
+            <th>Outcome</th>
+            <th>Score</th>
+            <th style="text-align:right">State</th>
+          </tr>
+        </thead>
+        <tbody id="ledgerBody">
+          <tr class="selected" tabindex="0">
+            <td><span class="lens-jewel c-waiting" style="display:inline-block"></span></td>
+            <td class="id">ETU-14</td>
+            <td class="name">Compare two runs’ reward curves</td>
+            <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip"></i></span></td>
+            <td class="state st-wait">waiting · demo</td>
+          </tr>
+          <tr tabindex="0">
+            <td><span class="lens-jewel c-working" style="display:inline-block"></span></td>
+            <td class="id">ETU-19</td>
+            <td class="name">Rent CPU pods for non-GPU templates</td>
+            <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip running"></i><i class="ms-pip human"></i><i class="ms-pip"></i></span></td>
+            <td class="state st-work">running · implement</td>
+          </tr>
+          <tr tabindex="0">
+            <td><span class="lens-jewel c-blocked" style="display:inline-block"></span></td>
+            <td class="id">ETU-21</td>
+            <td class="name">Resume run after machine preemption</td>
+            <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip"></i></span></td>
+            <td class="state st-block">blocked · dialog open</td>
+          </tr>
+          <tr tabindex="0">
+            <td><span class="lens-jewel c-done" style="display:inline-block"></span></td>
+            <td class="id">ETU-10</td>
+            <td class="name">Retain launch logs through startup failure</td>
+            <td><span class="mini-score"><i class="ms-pip done"></i><i class="ms-pip human"></i><i class="ms-pip done"></i></span></td>
+            <td class="state st-done">landed · #10</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 5. Slot Rail & iPhone Conductor -->
+  <section class="lab">
+    <div class="lab-head">
+      <h2>5. Milled Slot Rail &amp; iPhone Conductor</h2>
+      <span>Stable ⌘1–9 hardware slots · full-bleed mobile terminal + 7-key row</span>
+    </div>
+    <div class="grid-2" style="align-items:start">
+      <div class="panel">
+        <div class="panel-label"><strong>Desktop ⌘1–9 Slot Rail</strong><span>click slots; order never shifts</span></div>
+        <div class="slot-rail tabular" role="tablist" id="slotRail">
+          <button class="slot-btn" role="tab" aria-selected="true"><span class="lens-jewel c-waiting" style="width:8px;height:8px"></span>⌘1 ETU-14</button>
+          <button class="slot-btn" role="tab" aria-selected="false"><span class="lens-jewel c-working" style="width:8px;height:8px"></span>⌘2 ETU-19</button>
+          <button class="slot-btn" role="tab" aria-selected="false"><span class="lens-jewel c-blocked" style="width:8px;height:8px"></span>⌘3 ETU-21</button>
+          <button class="slot-btn" role="tab" aria-selected="false"><span class="lens-jewel c-idle" style="width:8px;height:8px"></span>⌘4 Runs</button>
+        </div>
+        <p style="margin:16px 0 0;color:var(--ink-2);font-size:13.5px">Each keycap sits inside a recessed rail. Activity never reorders slots—muscle memory holds across 10 parallel tasks.</p>
+      </div>
+
+      <div class="phone">
+        <div class="phone-top">
+          <strong>ETU-14</strong>
+          <span style="color:var(--ink-2)">Changes</span>
+        </div>
+        <div class="phone-term">
+          <div style="color:var(--term-muted)">claude · opus · demo</div>
+          <div style="margin-top:8px">Comparing reward curves for run-41 and run-44:</div>
+          <div style="margin-top:6px;color:var(--term-ok)">+ run-44 converges 14% faster</div>
+          <div>  plateau starts at step 38,200</div>
+          <button class="phone-latest" type="button">↓ Latest</button>
+        </div>
+        <div class="phone-keys">
+          <span class="phone-key">Esc</span><span class="phone-key">Tab</span><span class="phone-key">↑</span><span class="phone-key">↓</span><span class="phone-key">^C</span><span class="phone-key">1</span><span class="phone-key">↵</span>
+        </div>
+        <div class="phone-reply">
+          <input type="text" placeholder="Reply to ETU-14…" aria-label="Reply" />
+          <button class="btn-signal" type="button" style="padding:0 12px;font-size:12.5px">Send</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Theme switcher
+  const root = document.documentElement;
+  const themeBtns = document.querySelectorAll(".t-btn");
+  const THEMES = ["loopflow-light", "loopflow-dark", "tokyo-night", "gruvbox"];
+  function setTheme(id) {
+    root.dataset.theme = id;
+    themeBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.t === id)));
+  }
+  themeBtns.forEach(b => b.addEventListener("click", () => setTheme(b.dataset.t)));
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key >= "1" && e.key <= "4") setTheme(THEMES[Number(e.key) - 1]);
+  });
+
+  // Interactive Composer
+  const REPOS = ["etude", "loopflow", "fantasia"];
+  const WFS = [
+    { name: "feature", stops: "stops at design and demo", nodes: [["kickoff",""],["design","human"],["implement",""],["demo","human"],["ship",""]] },
+    { name: "code", stops: "stops at demo", nodes: [["pursue",""],["demo","human"],["ship",""]] },
+    { name: "research", stops: "stops at findings (no PR)", nodes: [["research",""],["findings","human"]] }
+  ];
+  let rIdx = 0, wIdx = 0;
+  const tokRepo = document.getElementById("tokRepo");
+  const tokWf = document.getElementById("tokWf");
+  const tokStops = document.getElementById("tokStops");
+  const composerScore = document.getElementById("composerScore");
+
+  function renderComposerScore() {
+    const wf = WFS[wIdx];
+    tokWf.textContent = wf.name;
+    tokStops.textContent = wf.stops;
+    composerScore.innerHTML = wf.nodes.map(([n, cls], i) =>
+      `<span class="step-tile ${cls}">${n}</span>` + (i < wf.nodes.length - 1 ? `<span class="step-edge"></span>` : "")
+    ).join("");
+  }
+  tokRepo.addEventListener("click", () => { rIdx = (rIdx + 1) % REPOS.length; tokRepo.textContent = REPOS[rIdx]; });
+  tokWf.addEventListener("click", () => { wIdx = (wIdx + 1) % WFS.length; renderComposerScore(); });
+  renderComposerScore();
+
+  // Interactive Ledger selection
+  const rows = document.querySelectorAll("#ledgerBody tr");
+  rows.forEach(r => {
+    r.addEventListener("click", () => {
+      rows.forEach(x => x.classList.remove("selected"));
+      r.classList.add("selected");
+    });
+  });
+
+  // Interactive Slot Rail
+  const slots = document.querySelectorAll("#slotRail .slot-btn");
+  slots.forEach(s => {
+    s.addEventListener("click", () => {
+      slots.forEach(x => x.setAttribute("aria-selected", "false"));
+      s.setAttribute("aria-selected", "true");
+    });
+  });
+</script>
+</body>
+</html>

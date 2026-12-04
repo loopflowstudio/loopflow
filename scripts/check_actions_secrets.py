@@ -33,11 +33,33 @@ class SecretRead:
 
 
 def secret_reads(workflows: Path = WORKFLOWS) -> list[SecretRead]:
-    reads = []
+    definitions = {}
+    declared_secrets = {}
     for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
         workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        definitions[path.name] = workflow
+        triggers = workflow.pop("on", {})
+        if isinstance(triggers, dict):
+            call = triggers.get("workflow_call") or {}
+            declared_secrets[f"./.github/workflows/{path.name}"] = call.get("secrets", {})
+
+    reads = []
+    for filename, workflow in definitions.items():
         jobs = workflow.pop("jobs", {})
         for job, body in [(None, workflow), *jobs.items()]:
+            forwarded = body.get("secrets")
+            declared = declared_secrets.get(body.get("uses"), {})
+            if job and isinstance(forwarded, dict) and declared:
+                # A same-name argument to a local workflow is read in the
+                # receiving job. Repository and organization secrets are checked separately.
+                body = {key: value for key, value in body.items() if key != "secrets"}
+                other_secrets = {
+                    name: value
+                    for name, value in forwarded.items()
+                    if name not in declared or value != f"${{{{ secrets.{name} }}}}"
+                }
+                if other_secrets:
+                    body["secrets"] = other_secrets
             text = json.dumps(body)
             if not _SECRET_USE.search(text):
                 continue
@@ -45,7 +67,7 @@ def secret_reads(workflows: Path = WORKFLOWS) -> list[SecretRead]:
             if isinstance(environment, dict):
                 environment = environment.get("name")
             names = frozenset(_SECRET_NAME.findall(text)) - {"GITHUB_TOKEN"}
-            reads.append(SecretRead(path.name, job, environment, names))
+            reads.append(SecretRead(filename, job, environment, names))
     return reads
 
 

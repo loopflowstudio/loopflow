@@ -8,7 +8,4 @@ accessible guidance, without bugs, through a smart and recoverable rollout.
 Keep release-focused Tasks and KRs in Release's Linear plan. Infrastructure's
 objective includes verified releases; Release owns the work and its evidence.
 
-## Cron
-
-- `release-run` -> attempt one patch release after telemetry. No merged changes is
-  a green no-op; an incomplete tagged release resumes from its hosted build.
+Cut candidates and promote them from [GitHub Actions](../../../../release/README.md).

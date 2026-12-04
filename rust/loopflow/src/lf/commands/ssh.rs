@@ -130,28 +130,32 @@ pub(super) fn run_with_io(
         // Resuming a Session that lives here, or moved elsewhere, moves it (or its Task) there first.
         loopflow_execution::ops::session_move::move_session(id, target, super::write::run_task)?;
     }
+    // Automatic routing already chose both Machine and plan. Keep that reading
+    // together rather than combining its Machine with a second plan reading.
+    let routed = task_route.is_some();
+    let search = match &cli.command {
+        Some(crate::lf::Commands::Task { cmd }) => checkout_search(cmd, task_route.as_ref()),
+        _ => None,
+    };
+    let work_route = match task_route {
+        Some(route) => Some(route),
+        // A path/name addresses the destination's filesystem, not the caller's.
+        None if cli.repo.is_some() || search.is_some() => None,
+        None => super::work_route::resolve(cli)?,
+    };
     let mut source_task = cli.task.as_deref();
     if let (
         Some(forwarded),
+        Some(route),
         Some(crate::lf::Commands::Task {
-            cmd: crate::lf::TaskCommand::Run { issue, .. },
+            cmd: crate::lf::TaskCommand::Run { .. },
         }),
-    ) = (&mut forwarded, &cli.command)
+    ) = (&mut forwarded, &work_route, &cli.command)
     {
-        let selector = task_route
-            .as_ref()
-            .map(|route| route.task_id.as_str())
-            .or(issue.as_deref())
-            .or(source_task);
-        if let Some(selector) = selector {
-            let scratch = loopflow_execution::ops::task::remote::launch_scratch(
-                selector,
-                task_route.as_ref().map(|route| &route.machine_id),
-            )?;
-            if !scratch.is_empty() {
-                source_task = Some(selector);
-                forwarded.carry_task_scratch(scratch);
-            }
+        let scratch = loopflow_execution::ops::task::remote::launch_scratch(route)?;
+        if !scratch.is_empty() {
+            source_task = Some(route.task_id.as_str());
+            forwarded.carry_task_scratch(scratch);
         }
     }
     let source = if preview || resident_operation {
@@ -167,19 +171,6 @@ pub(super) fn run_with_io(
         )?
     } else {
         loopflow_execution::runtime::block_on(resolve_target(target, forward_agent))?
-    };
-    // Automatic routing already chose both Machine and plan. Keep that reading
-    // together rather than combining its Machine with a second plan reading.
-    let routed = task_route.is_some();
-    let search = match &cli.command {
-        Some(crate::lf::Commands::Task { cmd }) => checkout_search(cmd, task_route.as_ref()),
-        _ => None,
-    };
-    let work_route = match task_route {
-        Some(route) => Some(route),
-        // A path/name addresses the destination's filesystem, not the caller's.
-        None if cli.repo.is_some() || search.is_some() => None,
-        None => super::work_route::resolve(cli)?,
     };
     if let Some(route) = work_route
         .as_ref()

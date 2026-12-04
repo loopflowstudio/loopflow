@@ -593,14 +593,14 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     repo.create_file("first.txt", "first");
     repo.stage_all();
     repo.commit("checkpoint: first slice");
+    push_branch(&repo, "feature");
     repo.create_file("second.txt", "second");
     repo.stage_all();
     repo.commit("feature behavior");
     scratch::ensure(repo.path()).unwrap();
     repo.create_file(".lf/scratch/working.md", "Working notes");
-    push_branch(&repo, "feature");
 
-    let push_log = repo.path().join("push.log");
+    let push_log = repo.bare_path().join("push.log");
     let hook = repo.bare_path().join("hooks/update");
     fs::write(
         &hook,
@@ -658,6 +658,7 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     assert!(repo.path().join("first.txt").exists());
     assert!(repo.path().join("second.txt").exists());
     assert!(repo.path().join(".lf/scratch/working.md").exists());
+    assert_eq!(output(&["ls-tree", "-r", "HEAD", "--", ".lf/scratch"]), "");
     assert_eq!(
         fs::read_to_string(&push_log)
             .expect("one final push receipt")

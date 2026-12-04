@@ -69,22 +69,21 @@ impl TaskSource {
 
 /// A remote launch needs the sender's scratch only when its checkout has some.
 pub fn launch_scratch(
-    selector: &str,
-    target: Option<&loopflow_model::durable::MachineId>,
+    route: &crate::durable::TaskExecutionRoute,
 ) -> anyhow::Result<Vec<crate::machine::files::MovedFile>> {
     let Some(store) = crate::store::read_existing_registry()? else {
         return Ok(Vec::new());
     };
-    let Some(task) = store.sqlite.task_by_issue(selector)? else {
+    if store
+        .sqlite
+        .task_move_arrived_on(&route.task_id, &route.machine_id)?
+    {
         return Ok(Vec::new());
-    };
-    if let Some(target) = target {
-        if store.sqlite.task_move_arrived_on(&task.id, target)? {
-            return Ok(Vec::new());
-        }
     }
-    task.worktree
+    route
+        .checkout
         .as_deref()
+        .map(Path::new)
         .filter(|path| path.join(".git").exists())
         .map(crate::git::scratch::read_scratch)
         .transpose()

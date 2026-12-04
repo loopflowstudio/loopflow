@@ -1349,6 +1349,8 @@ fn task_run_open_resolves_remote_selectors_before_opening_locally() {
         support::bind_task_planning(repo);
         repo.create_branch("opening");
     }
+    loopflow_execution::git::scratch::ensure(here.path()).unwrap();
+    here.create_file(".lf/scratch/plan.md", "Notes from the other Task");
     let local = support::register_task_without_pr(
         &home,
         &here.path().canonicalize().unwrap(),
@@ -1419,6 +1421,7 @@ case " $* " in
     test ! -e "$HOME/read-fails" || exit 93
     cat "$HOME/selection.json";;
   *' task run '*)
+    test -z "$LF_TASK_SCRATCH" || exit 94
     touch "$HOME/launched"
     echo 'Task INF-123 waits at review';;
   *) exit 92;;

@@ -5754,6 +5754,18 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
 fn scratch_notes_move_with_a_task_in_both_directions() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
+    for path in [&plan.local_path, &plan.remote_path] {
+        let private = loopflow_execution::config::files::private_path(path).unwrap();
+        loopflow_execution::config::files::update(&private, |document| {
+            loopflow_execution::config::settings::insert(
+                document,
+                &["scratch", "backup"],
+                true.into(),
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
     fs::create_dir_all(plan.local_path.join(".lf/scratch")).unwrap();
     fs::write(plan.local_path.join(".lf/scratch/existing.md"), "base").unwrap();
     git(&plan.local_path, &["add", "-f", ".lf/scratch/existing.md"]);
@@ -5822,12 +5834,16 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
         ".lf/scratch/plan.md"
     );
     assert_eq!(git(&local, &["status", "--porcelain"]), "");
+    let branch = git(&local, &["branch", "--show-current"]);
+    let reference = format!("refs/lf/scratch/{branch}");
+    let origin = plan._repos[0].bare_path();
     assert_eq!(
-        git(
-            plan._repos[0].bare_path(),
-            &["for-each-ref", "refs/lf/scratch"]
-        ),
-        ""
+        git(origin, &["show", &format!("{reference}:plan.md")]),
+        "mini's plan"
+    );
+    assert_eq!(
+        git(origin, &["ls-tree", "-r", "--name-only", &reference]),
+        "plan.md\nship-review.html\nshot.png"
     );
 }
 

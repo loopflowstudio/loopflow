@@ -843,6 +843,7 @@ fn personal_file_layers(
         let path = files::private_path(repo)
             .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
         if let Some(mut value) = load_yaml_file(&path)? {
+            files::filter_scratch_backup(&path, &mut value);
             let waves = private_wave_layers(repo, wave, &path, &value)?;
             if let Some(map) = value.as_mapping_mut() {
                 map.remove("waves");

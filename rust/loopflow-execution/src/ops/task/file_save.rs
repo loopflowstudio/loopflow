@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::checkout_file::{open_file, parent_directory};
 use super::{
     file_context, file_snapshot, file_store, git_output, task_error, validate_task_relative_path,
     TaskFileSnapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES,
 };
+use crate::machine::files::{open_file, parent_directory};
 use crate::ops::error::OpsResult;
 
 #[derive(

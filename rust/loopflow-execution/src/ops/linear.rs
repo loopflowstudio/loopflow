@@ -180,7 +180,9 @@ pub(crate) fn repository_team_id(repo: &Path) -> OpsResult<String> {
     })
 }
 
-async fn build_client(team: Option<String>) -> OpsResult<LinearClient> {
+async fn build_client(repo: &Path, team: Option<String>) -> OpsResult<LinearClient> {
+    let store = super::planning_sync::planning_store().await?;
+    super::tracker::require_authority(&store, repo)?;
     let token = resolve_planning_token(Provider::Linear).await?;
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(url) = LINEAR_TEST_CONTEXT.try_with(|ctx| ctx.graphql_url.clone()) {
@@ -207,7 +209,7 @@ static VALIDATED_TEAM_CLAIMS: std::sync::Mutex<BTreeSet<(String, std::path::Path
 async fn resolve_repository_context(repo: &Path) -> OpsResult<LinearRepository> {
     let team_id = repository_team_id(repo)?;
     let repo_id = repository_id(repo)?;
-    let client = build_client(Some(team_id.clone()))
+    let client = build_client(repo, Some(team_id.clone()))
         .await?
         .for_repository(repo);
     let claim = (team_id.clone(), repo.to_path_buf());
@@ -238,8 +240,8 @@ pub async fn linear_client(repo: &Path) -> OpsResult<LinearClient> {
 }
 
 /// A Task already names its linked issue; comment access needs no team discovery.
-pub(crate) async fn issue_client() -> OpsResult<LinearClient> {
-    build_client(None).await
+pub(crate) async fn issue_client(repo: &Path) -> OpsResult<LinearClient> {
+    build_client(repo, None).await
 }
 
 /// The Linear Project `wave` links: its Project's tracker id, once it has one.
@@ -578,7 +580,7 @@ async fn connect_async(
     let repo_id = repository_id(repo)?;
     // Connecting selects a transport; it must first preserve the existing binding.
     let existing_team = selected_linear_team(repo)?;
-    let client = build_client(existing_team.clone()).await?;
+    let client = build_client(repo, existing_team.clone()).await?;
     let team_name = options
         .team_name
         .clone()
@@ -937,7 +939,7 @@ async fn resolve_reteam_context(repo: &Path) -> OpsResult<ResolvedReteamContext>
         )
     })?;
     let repo_id = repository_id(repo)?;
-    let client = build_client(Some(team_id.clone()))
+    let client = build_client(repo, Some(team_id.clone()))
         .await?
         .for_repository(repo);
     let binding = client
@@ -1332,7 +1334,7 @@ async fn refresh_async(
         diagnostics.push(message);
     }
 
-    let client = build_client(team_id.clone()).await?;
+    let client = build_client(repo, team_id.clone()).await?;
     let repo_id = repository_id(repo)?;
     if let Some(team_id) = &team_id {
         client

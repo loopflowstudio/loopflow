@@ -5,15 +5,13 @@
 //! `lf machine prune` runs, at start and then every hour, so `history.db`
 //! keeps 90 days and history an earlier lf wrote into `loopflow.db` moves out.
 //! Neither runs per connection or per command. Failures are logged and retried
-//! at the next tick. The Git plan exchange shares this clock: once a minute
-//! for every repository without Linear or Asana that has a remote.
+//! at the next tick.
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 const STATISTICS_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const RETENTION_EVERY: Duration = Duration::from_secs(60 * 60);
-/// Active repositories with no local claims receive new plans by Git on this cadence.
-const PLAN_EVERY: Duration = Duration::from_secs(60);
+const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 pub(super) fn start() {
     let spawned = std::thread::Builder::new()
@@ -29,7 +27,6 @@ fn maintain() {
     let now = SystemTime::now();
     let mut statistics_due = now;
     let mut retention_due = now;
-    let mut plan_due = now + PLAN_EVERY;
     loop {
         let now = SystemTime::now();
         if now >= retention_due {
@@ -37,7 +34,7 @@ fn maintain() {
                 Ok(()) => retention_due = SystemTime::now() + RETENTION_EVERY,
                 Err(error) => {
                     tracing::warn!(%error, "store retention failed");
-                    retention_due = SystemTime::now() + PLAN_EVERY;
+                    retention_due = SystemTime::now() + RETRY_AFTER;
                 }
             }
         }
@@ -46,22 +43,11 @@ fn maintain() {
                 Ok(()) => statistics_due = SystemTime::now() + STATISTICS_EVERY,
                 Err(error) => {
                     tracing::warn!(%error, "store statistics refresh failed");
-                    statistics_due = SystemTime::now() + PLAN_EVERY;
+                    statistics_due = SystemTime::now() + RETRY_AFTER;
                 }
             }
         }
-        if SystemTime::now() >= plan_due {
-            if path.exists() {
-                let exchanged = loopflow_execution::store::open_sqlite(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|store| loopflow_execution::ops::plan_git::exchange_unowned(&store));
-                if let Err(error) = exchanged {
-                    tracing::warn!(error = %format!("{error:#}"), "Git plan exchange did not run");
-                }
-            }
-            plan_due = SystemTime::now() + PLAN_EVERY;
-        }
-        let next = retention_due.min(statistics_due).min(plan_due);
+        let next = retention_due.min(statistics_due);
         if let Ok(wait) = next.duration_since(SystemTime::now()) {
             if !wait.is_zero() {
                 std::thread::sleep(wait);

@@ -1,7 +1,7 @@
 //! Retained tracker planning records and their pure syntax.
 use super::{StoreError, StoreResult};
-use crate::work::project::ProjectStatus;
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+use loopflow_model::plan::ProjectStatus;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

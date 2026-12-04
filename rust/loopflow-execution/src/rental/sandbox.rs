@@ -8,8 +8,10 @@
 //! lifetime of their own.
 
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -17,6 +19,9 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use loopflow_storage::rental::{Provider, Rental, Usd};
+use loopflow_storage::sqlite::SqliteStore;
+
+use crate::machine::forward::secret_env;
 
 const BRIDGE: &str = include_str!("sandbox.py");
 const GUARDIAN: &str = include_str!("guardian.py");
@@ -58,16 +63,51 @@ impl std::fmt::Debug for Sandboxes {
     }
 }
 
+fn credentials(
+    provider: Provider,
+    directory: &Path,
+) -> anyhow::Result<Vec<(&'static str, SecretString)>> {
+    let get = |name| secret_env(name, directory).map(|value| (name, value));
+    let missing = |name| {
+        anyhow::anyhow!(
+            "{name} has no value on this Machine; configure Doppler for {} and set {name}",
+            directory.display()
+        )
+    };
+    let need = |name| get(name).ok_or_else(|| missing(name));
+    Ok(match provider {
+        Provider::Daytona => vec![need("DAYTONA_API_KEY")?],
+        Provider::Runpod => vec![need("RUNPOD_API_KEY")?],
+        Provider::Modal => match (get("MODAL_TOKEN_ID"), get("MODAL_TOKEN_SECRET")) {
+            (Some(id), Some(secret)) => vec![id, secret],
+            (None, None)
+                if dirs::home_dir().is_some_and(|home| home.join(".modal.toml").is_file()) =>
+            {
+                Vec::new()
+            }
+            (None, _) => return Err(missing("MODAL_TOKEN_ID")),
+            (_, None) => return Err(missing("MODAL_TOKEN_SECRET")),
+        },
+        Provider::Aws => vec![
+            need("AWS_ACCESS_KEY_ID")?,
+            need("AWS_SECRET_ACCESS_KEY")?,
+            get("AWS_REGION")
+                .or_else(|| get("AWS_DEFAULT_REGION"))
+                .ok_or_else(|| missing("AWS_REGION"))?,
+        ],
+        _ => anyhow::bail!("credentials for {provider} are unavailable"),
+    })
+}
+
 impl Sandboxes {
-    /// With the account this lf process can reach; refuses when it has none.
-    pub fn from_env(provider: Provider) -> anyhow::Result<Self> {
-        if let Some(missing) = provider.missing_credentials() {
-            return Err(anyhow::anyhow!(missing));
-        }
+    /// The Machine's provider account, shared by rental creation and recovery.
+    pub fn for_machine(store: &SqliteStore, provider: Provider) -> anyhow::Result<Self> {
+        let credentials = credentials(provider, &store.home_dir()?)?;
         Ok(Self::with_call(
             provider,
             Box::new(move |op, request| {
                 let mut child = Command::new("uv")
+                    .envs(credentials.iter().map(|(name, value)| (*name, value.expose_secret())))
                     .args(["run", "--quiet", "--no-project"])
                     .args(provider.sdk().map(|sdk| ["--with", sdk]).into_iter().flatten())
                     .args(["python", "-c", BRIDGE, provider.as_str(), op])

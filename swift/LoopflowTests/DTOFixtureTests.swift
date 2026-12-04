@@ -289,7 +289,7 @@ struct DTOFixtureTests {
         #expect(!due.task.isSuccessful)
     }
 
-    @Test("Tracker sync retains sent actions, errors and both conflict values")
+    @Test("Tracker sync retains sent actions, errors and retirement notices")
     func trackerSyncFixture() throws {
         let sync = try JSONDecoder().decode(TrackerSync.self, from: loadFixtureData("tracker_sync.json"))
         #expect(sync.actions[0].phase == .queued)
@@ -297,8 +297,8 @@ struct DTOFixtureTests {
         #expect(sync.actions[1].error == "Reply lost; awaiting readback")
         #expect(sync.actions[2].change == "title")
         #expect(sync.actions[2].localValue == .string("Local title"))
-        #expect(sync.actions[2].trackerValue == .string("Linear title"))
-        #expect(sync.actions[3].text.contains("linear: null"))
+        #expect(sync.actions[2].phase == .retired)
+        #expect(sync.actions[2].text == "title · retired · the tracker kept a different value")
         #expect(sync.actions[1].ownerKind == .project)
         #expect(sync.actions.allSatisfy { $0.tracker == .linear })
         #expect(throws: DecodingError.self) {
@@ -581,6 +581,10 @@ struct DTOFixtureTests {
         #expect(tasks.map(\.condition.state) == [.clear, .waiting, .clear, .clear])
         #expect(tasks[0].reference.workspace?.slug == "make-lf-work-the-machine")
         #expect(tasks[0].reference.workspace?.machineLabel == "build-server")
+        let pullRequest = try #require(tasks[1].reference.pullRequest)
+        #expect(pullRequest.number == 899)
+        #expect(pullRequest.phase == .open)
+        #expect(pullRequest.url.host == "github.com")
         #expect(tasks[2].reference.workspace == nil)
         #expect(tasks[2].reference.issueUrl == nil)
         #expect(tasks[3].reference.workspace?.branch == "jack-heart/now-available-research")
@@ -818,19 +822,17 @@ struct DTOFixtureTests {
         let body = try #require(frame["body"] as? [String: Any])
         let plan = try JSONDecoder().decode(RepositoryPlan.self, from: JSONSerialization.data(withJSONObject: body))
         #expect(plan.tracker == nil)
-        #expect(plan.plan?.hub?.machine == "mini")
-        #expect(plan.plan?.hub?.standing.records == ["3e1c9a07"])
-        #expect(plan.plan?.git?.remote == "origin")
-        #expect(plan.line == "Plan: Git origin, 3 not taken.")
-        #expect(plan.plan?.git?.standing.notTaken?.reason.hasPrefix("wave design from mini ") == true)
-        #expect(plan.plan?.hub?.standing.notTaken == nil)
-        #expect(plan.plan?.hub?.line.hasPrefix("Hub mini, failing since ") == true)
-        #expect(plan.plan?.hub?.line.hasSuffix(", 1 unsent.") == true)
-        let linear = #"{"tracker":"linear","plan":null,"actions":[]}"#
+        #expect(plan.hub?.machine == "mini")
+        #expect(plan.hub?.machineID == "home_11111111111111111111111111111111")
+        #expect(plan.hub?.records == ["3e1c9a07"])
+        #expect(plan.line.hasPrefix("Hub mini, failing since "))
+        #expect(plan.line.hasSuffix(", 1 unsent, 3 not taken."))
+        #expect(plan.hub?.notTaken?.reason == "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository")
+        let linear = #"{"tracker":"linear","hub":null,"actions":[]}"#
         #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(linear.utf8)).line == "Tracker: linear.")
-        let here = #"{"tracker":null,"plan":{"git":null,"hub":null}}"#
-        #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(here.utf8)).line == "Plan: this Machine.")
-        for key in ["tracker", "plan"] {
+        let here = #"{"tracker":null,"hub":{"machine":"this Machine","machine_id":"home_22222222222222222222222222222222","line":"Hub this Machine.","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
+        #expect(try JSONDecoder().decode(RepositoryPlan.self, from: Data(here.utf8)).line == "Hub this Machine.")
+        for key in ["tracker", "hub"] {
             var object = body
             object.removeValue(forKey: key)
             #expect(throws: (any Error).self) {
@@ -868,7 +870,7 @@ struct DTOFixtureTests {
         #expect(!sessions.includesHeadless)
         #expect(activity.scope.task == "LOO-1")
         #expect(reading.repo == "/src/loopflow")
-        #expect(reading.plan.plan?.hub?.machine == "mini")
+        #expect(reading.plan.hub?.machine == "mini")
         guard case .task(nil) = frames[3].content else {
             Issue.record("a failed reading has no body")
             return

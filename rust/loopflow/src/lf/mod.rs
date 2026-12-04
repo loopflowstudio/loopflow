@@ -679,11 +679,8 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 /// `repository.*`: one repository's planning exchange, releases, CI, people, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
-    /// Show how the repository's plan travels: its tracker and open and lost actions, or its Git remote and hub
-    #[command(args_conflicts_with_subcommands = true)]
+    /// Show the repository's hub, tracker, and pending changes
     Tracker {
-        #[command(subcommand)]
-        cmd: Option<RepoTrackerCommand>,
         #[arg(long)]
         json: bool,
         /// Print a JSON line now and each time the status changes, until stdin closes
@@ -1292,12 +1289,8 @@ impl DesktopCommand {
 impl RepoCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Tracker { cmd, .. } => match cmd {
-                Some(RepoTrackerCommand::Answer { .. }) => true,
-                None => false,
-            },
             Self::Release { cmd } => cmd.changes_work(),
-            Self::Path | Self::Ci { .. } | Self::People { .. } => false,
+            Self::Tracker { .. } | Self::Path | Self::Ci { .. } | Self::People { .. } => false,
         }
     }
 }
@@ -2155,20 +2148,8 @@ pub enum TaskCommand {
         selection: crate::lf::Selection,
     },
 
-    /// Exchange a Task with its tracker now: look for what was sent, resend what it lacks
-    #[command(after_help = "A lost line is a value the tracker kept over yours. \
---keep-theirs closes every one the Task has; --use-mine saves yours again and sends them. \
-`lf repo tracker answer <id>` answers one.")]
-    #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"])))]
-    Sync {
-        issue: String,
-        /// Keep the tracker's value for each lost line
-        #[arg(long)]
-        keep_theirs: bool,
-        /// Save each lost value again, which sends it
-        #[arg(long)]
-        use_mine: bool,
-    },
+    /// Exchange the repository plan with its hub, or sync a selected Task with its tracker
+    Sync { issue: Option<String> },
     /// Ensure tracked Task Work and its worktree without launching a Graph
     Checkout {
         issue: Option<String>,
@@ -2557,14 +2538,14 @@ impl TaskCommand {
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
-            | Self::Checkout { issue, .. } => issue.as_deref(),
+            | Self::Checkout { issue, .. }
+            | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
             Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
             | Self::Unassign { issue, .. }
-            | Self::Sync { issue, .. }
             | Self::Move { issue, .. }
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
@@ -2595,14 +2576,14 @@ impl TaskCommand {
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
-            | Self::Checkout { issue, .. } => issue.as_mut(),
+            | Self::Checkout { issue, .. }
+            | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
             Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
             | Self::Unassign { issue, .. }
-            | Self::Sync { issue, .. }
             | Self::Move { issue, .. }
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
@@ -2864,24 +2845,6 @@ pub enum PlanCommand {
     },
 }
 
-#[derive(Subcommand, Debug)]
-pub enum RepoTrackerCommand {
-    /// Answer a lost line: keep the tracker's value, or save yours again and send it
-    #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"]).required(true)))]
-    Answer {
-        /// The line's id, as `lf repo tracker` prints it
-        id: String,
-        /// Keep the tracker's value; the line closes
-        #[arg(long)]
-        keep_theirs: bool,
-        /// Save the lost value again, which sends it
-        #[arg(long)]
-        use_mine: bool,
-        #[arg(long)]
-        json: bool,
-    },
-}
-
 /// Manage the installed artifacts and exported skills.
 #[derive(Debug, Subcommand)]
 pub enum SelfCommand {
@@ -3134,11 +3097,10 @@ pub enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Exchange this Machine's plan with an added machine, live, for every
-    /// repository without Linear or Asana; bare, show which
+    /// Show this Machine's hub, or select an added Machine as its hub
     Hub {
         machine: Option<String>,
-        /// Stop exchanging with the hub; the plan stays on this Machine
+        /// Use this Machine as its own hub
         #[arg(long, conflicts_with = "machine")]
         clear: bool,
     },

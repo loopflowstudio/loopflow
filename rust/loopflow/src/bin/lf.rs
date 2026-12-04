@@ -15,8 +15,6 @@ use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
 
-use loopflow_execution::store::planning_sync::LostAnswer;
-
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum FlagValue {
     None,
@@ -614,9 +612,7 @@ impl Drop for EnvGuard {
     }
 }
 
-/// One PR's line in `lf task status`. A degraded Linear linkage is named here
-/// because this reading is where an operator already looks for writeback health —
-/// the Task's `tracker writeback` line sits directly above. Silence means linked.
+/// One PR's line in `lf task status`.
 fn format_task_pr_line(
     pr: &loopflow_execution::work::task::TaskPr,
     stack_parent: Option<&loopflow_execution::ops::task::TaskStackParent>,
@@ -637,18 +633,12 @@ fn format_task_pr_line(
             )
         })
         .unwrap_or_default();
-    let linkage = pr
-        .linear_link_error
-        .as_ref()
-        .map(|error| format!("  Linear link degraded: {error}"))
-        .unwrap_or_default();
     format!(
-        "  Pull request: {}  {}  {}{}{}",
+        "  Pull request: {}  {}  {}{}",
         pr.phase().as_str(),
         provider,
         pr.branch,
         placement,
-        linkage,
     )
 }
 
@@ -804,12 +794,9 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
     use loopflow::lf::RepoCommand;
     match cmd {
         RepoCommand::Tracker {
-            cmd,
-            json,
-            subscribe,
-            ..
+            json, subscribe, ..
         } => in_directory_runtime(args, |_| {
-            loopflow::lf::commands::tracker::run(cmd.as_ref(), *json, *subscribe)
+            loopflow::lf::commands::tracker::run(*json, *subscribe)
         }),
         RepoCommand::Path => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
@@ -963,20 +950,12 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             unreachable!("workspace commands dispatch before repository binding")
         }
         TaskCommand::Checkout { .. } => unreachable!("checkout is dispatched before Work binding"),
-        TaskCommand::Sync {
-            issue,
-            keep_theirs,
-            use_mine,
-        } => {
-            let answer = match (keep_theirs, use_mine) {
-                (true, _) => Some(LostAnswer::KeepTheirs),
-                (_, true) => Some(LostAnswer::UseMine),
-                _ => None,
+        TaskCommand::Sync { issue } => {
+            let status = match issue {
+                Some(issue) => loopflow::lf::commands::tracker::sync_task(repo, issue)?,
+                None => loopflow_execution::ops::task::sync_plan(repo)?,
             };
-            println!(
-                "{}",
-                loopflow_execution::ops::task::task_sync(repo, issue, answer)?
-            );
+            println!("{status}");
             Ok(())
         }
         TaskCommand::List {
@@ -1406,9 +1385,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Delete { issue } => {
             let (identifier, pending) = loopflow_execution::ops::task::task_delete(repo, issue)?;
             println!("{identifier}: removed locally; execution history retained");
-            if let Some(provider) = loopflow_execution::config::load_config_or_default(Some(repo))
-                .planning_transport()
-                .map(|tracker| tracker.name())
+            if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
+                .map(|tracker| tracker.display_name())
                 .filter(|_| pending)
             {
                 println!("Pending {provider} sync");
@@ -1919,7 +1897,12 @@ fn run() -> anyhow::Result<()> {
     // Only a command that changes Work writes a journal trace, and a Graph
     // step always does.
     if !journal::take_graph_step() && !cli.command.as_ref().is_none_or(Commands::changes_work) {
-        journal::mark_read();
+        if matches!(&cli.command, Some(Commands::Memory { .. })) {
+            // A memory read uses the existing store and can answer without one.
+            journal::mark_effect_free_read();
+        } else {
+            journal::mark_read();
+        }
     }
     if cli.harness_callback() {
         journal::harness_issued();
@@ -2769,10 +2752,17 @@ fn dispatch_here(
                 pool,
                 rent,
                 quote,
+                graph,
+                from,
                 ..
             },
     }) = &cli.command
     {
+        let launch = loopflow_execution::machine::wire::RentalLaunch {
+            graph: graph.clone(),
+            from: from.clone(),
+            agent: cli.agent.clone(),
+        };
         if pool.is_some() || rent.is_some() || *quote {
             let issue = issue
                 .as_deref()
@@ -2785,13 +2775,15 @@ fn dispatch_here(
                 rent: rent.as_deref(),
                 quote: *quote,
             };
-            if loopflow::lf::commands::rental::place(&repo, issue, &placement, cli.batch)? {
+            if loopflow::lf::commands::rental::place(&repo, issue, &placement, cli.batch, launch)? {
                 return Ok(());
             }
         } else if let Some(issue) = issue.as_deref().or(cli.task.as_deref()) {
             let directory = loopflow_execution::repo::working_directory()?;
             let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-            loopflow::lf::commands::rental::place_by_default(&repo, issue, cli.batch)?;
+            if loopflow::lf::commands::rental::place_by_default(&repo, issue, cli.batch, launch)? {
+                return Ok(());
+            }
         }
     }
     // Status selects a Task to read even when it has no checkout to enter.
@@ -3196,7 +3188,9 @@ fn execute_command(
             }
         }
         Some(Commands::Server { cmd }) => loopflow::lf::commands::server::run(cmd),
-        Some(Commands::Machine { cmd }) => loopflow::lf::commands::machine::run(cmd, cli.batch),
+        Some(Commands::Machine { cmd }) => {
+            loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..])
+        }
         Some(Commands::Pr { cmd }) => in_repo_runtime(args, |_| {
             loopflow::lf::commands::ops::run_pr(cmd.as_ref(), cli.agent.as_deref())
         }),
@@ -3633,28 +3627,6 @@ mod tests {
             code.command,
             Some(Commands::External(parts)) if parts == ["code"]
         ));
-    }
-
-    /// A healthy linkage says nothing: silence on the happy path keeps the status
-    /// reading quiet enough that a degraded one stands out.
-    #[test]
-    fn task_pr_line_is_quiet_when_the_linear_link_is_healthy() {
-        let line = format_task_pr_line(&published_pr(), None);
-        assert!(line.contains("GitHub #931"), "{line}");
-        assert!(!line.contains("Linear"), "{line}");
-    }
-
-    /// A degraded Linear writeback is named in the same reading that already
-    /// carries `tracker writeback`, so an expired token cannot fail silently forever.
-    #[test]
-    fn task_pr_line_names_a_degraded_linear_link() {
-        let mut pr = published_pr();
-        pr.linear_link_error = Some("linear token expired".to_string());
-        let line = format_task_pr_line(&pr, None);
-        assert!(line.contains("Linear link degraded"), "{line}");
-        assert!(line.contains("linear token expired"), "{line}");
-        // The publication reading survives alongside the degraded linkage.
-        assert!(line.contains("GitHub #931"), "{line}");
     }
 
     #[test]

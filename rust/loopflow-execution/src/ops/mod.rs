@@ -13,8 +13,6 @@ pub mod land;
 pub mod linear;
 pub mod memory;
 pub mod people;
-pub mod plan_carriers;
-pub mod plan_git;
 pub mod plan_hub;
 pub mod planning_sync;
 mod pr;

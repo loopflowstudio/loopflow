@@ -503,9 +503,6 @@ fn acknowledged_creation_survives_failed_read_and_retries_without_duplicate() {
     assert_eq!(github.number, 7);
     assert_eq!(github.url, "https://example.com/pr/7");
     assert_eq!(github.head_sha, None, "creation did not report a head");
-    // No Wave config exists in this fixture: Linear linkage must remain visibly
-    // degraded without losing the acknowledged GitHub identity.
-    assert!(acknowledged.linear_link_error.is_some());
 
     fs::remove_file(home.path().join("fail-read")).unwrap();
     let result = create_or_update_pr(repo.path(), &options, &NullProgress).unwrap();
@@ -517,7 +514,6 @@ fn acknowledged_creation_survives_failed_read_and_retries_without_duplicate() {
         retried.github().unwrap().head_sha.as_deref(),
         Some(head.as_str())
     );
-    assert!(retried.linear_link_error.is_some());
     let log = fs::read_to_string(home.path().join("gh.log")).unwrap();
     assert_eq!(
         log.lines()

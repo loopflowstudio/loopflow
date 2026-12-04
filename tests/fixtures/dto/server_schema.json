@@ -112,7 +112,7 @@
       "type": "string"
     },
     "ActionPhase": {
-      "description": "Where an action stands. A person sees `queued`, `sent` and `conflicted`;\n`confirmed` and `retired` actions have left the queue.",
+      "description": "Where an action stands. Recently retired sends remain visible for a day.",
       "oneOf": [
         {
           "enum": [
@@ -125,11 +125,6 @@
         {
           "const": "sent",
           "description": "Sent with no answer yet; looked for before anything else on its owner.",
-          "type": "string"
-        },
-        {
-          "const": "conflicted",
-          "description": "The tracker's value won; `conflict` holds it and `value` the local loser.",
           "type": "string"
         }
       ]
@@ -1534,6 +1529,29 @@
       ],
       "type": "string"
     },
+    "CommentContent": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/TaskCommentAuthor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "body",
+        "author",
+        "created_at"
+      ],
+      "type": "object"
+    },
     "Committed": {
       "additionalProperties": false,
       "description": "What `checkout.commit` left.",
@@ -2316,6 +2334,34 @@
         }
       ]
     },
+    "Disposition": {
+      "additionalProperties": false,
+      "description": "A Task's tracker disposition.",
+      "properties": {
+        "planning_completed": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "planning_completed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "planning_state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "planning_state",
+        "planning_completed",
+        "planning_completed_at"
+      ],
+      "type": "object"
+    },
     "DoctorReport": {
       "description": "Exits non-zero when any check fails, so a caller can gate on it.\nWhat `lf doctor --json` prints.",
       "properties": {
@@ -2711,63 +2757,6 @@
       "required": [
         "path",
         "patch"
-      ],
-      "type": "object"
-    },
-    "GitCarrier": {
-      "description": "Git's line: `Plan: Git origin, failing since Nov 18 14:02, 3 unsent.`",
-      "properties": {
-        "error": {
-          "description": "Why the last exchange failed, while it still fails.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "failing_since": {
-          "description": "When the carrier stopped working (Unix seconds), while it still does not.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "not_taken": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NotTaken"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "What the carrier's last read brought that this Machine could not\nwrite, and reads again at each exchange. `null` when it took\neverything."
-        },
-        "records": {
-          "description": "The first of them in change order: a Task's identifier, `wave <name>`,\n`project <name>` or `comment <id>`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "remote": {
-          "description": "The remote's name.",
-          "type": "string"
-        },
-        "unsent": {
-          "description": "How many records changed here the carrier has not taken.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "remote",
-        "unsent",
-        "records",
-        "error",
-        "failing_since",
-        "not_taken"
       ],
       "type": "object"
     },
@@ -3469,6 +3458,57 @@
       ],
       "type": "string"
     },
+    "Hardware": {
+      "additionalProperties": false,
+      "description": "What an on-demand rents and a rental was granted.",
+      "properties": {
+        "disk_gb": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gpu": {
+          "description": "One GPU, by its `--gpu` name; absent from hardware stored without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_gb": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modal_sizing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModalSizing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent on historical rentals, which had no explicit limits."
+        },
+        "spot": {
+          "description": "Interruptible capacity (AWS spot, RunPod interruptible pods), bid at\nthe admitted price; the provider may end it before its deadline.",
+          "type": "boolean"
+        },
+        "vcpus": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vcpus",
+        "memory_gb",
+        "disk_gb",
+        "gpu",
+        "spot"
+      ],
+      "type": "object"
+    },
     "HarnessRetention": {
       "properties": {
         "facts": {
@@ -3581,22 +3621,30 @@
       "description": "The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`",
       "properties": {
         "error": {
-          "description": "Why the last exchange failed, while it still fails.",
+          "description": "The current exchange error or tracker sign-in command.",
           "type": [
             "string",
             "null"
           ]
         },
         "failing_since": {
-          "description": "When the carrier stopped working (Unix seconds), while it still does not.",
+          "description": "Unix time when the current series of failures began.",
           "format": "int64",
           "type": [
             "integer",
             "null"
           ]
         },
+        "line": {
+          "description": "Delivery status as displayed by the CLI and Desktop.",
+          "type": "string"
+        },
         "machine": {
           "description": "The hub's name.",
+          "type": "string"
+        },
+        "machine_id": {
+          "description": "The hub Machine's identity.",
           "type": "string"
         },
         "not_taken": {
@@ -3608,17 +3656,17 @@
               "type": "null"
             }
           ],
-          "description": "What the carrier's last read brought that this Machine could not\nwrite, and reads again at each exchange. `null` when it took\neverything."
+          "description": "Records refused on either Machine during the last completed exchange."
         },
         "records": {
-          "description": "The first of them in change order: a Task's identifier, `wave <name>`,\n`project <name>` or `comment <id>`.",
+          "description": "The first pending records, by display name.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "unsent": {
-          "description": "How many records changed here the carrier has not taken.",
+          "description": "Number of local records awaiting delivery to the hub.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -3626,6 +3674,8 @@
       },
       "required": [
         "machine",
+        "machine_id",
+        "line",
         "unsent",
         "records",
         "error",
@@ -4126,21 +4176,6 @@
       ],
       "type": "string"
     },
-    "LostAnswer": {
-      "description": "How a person answers a value the tracker won: `lf task sync --keep-theirs`\nor `--use-mine`, and Desktop's two buttons on the line.",
-      "oneOf": [
-        {
-          "const": "keep_theirs",
-          "description": "The tracker's value stands; the line closes.",
-          "type": "string"
-        },
-        {
-          "const": "use_mine",
-          "description": "Save the losing value again, which sends it.",
-          "type": "string"
-        }
-      ]
-    },
     "Machine": {
       "properties": {
         "created_at": {
@@ -4209,7 +4244,7 @@
           "type": "array"
         },
         "hub": {
-          "description": "This Machine exchanges its plan with it (`lf machine hub`).",
+          "description": "This Machine's hub (`lf machine hub`).",
           "type": "boolean"
         },
         "id": {
@@ -4431,10 +4466,10 @@
           "type": "string"
         },
         "owner": {
-          "$ref": "#/$defs/MemoryOwner"
+          "$ref": "#/$defs/WorkRef"
         },
         "owner_name": {
-          "description": "`repository`, the Wave's address or the Task's identifier.",
+          "description": "`repository`, Wave address, Project name, or Task identifier.",
           "type": "string"
         },
         "retired_at": {
@@ -4464,73 +4499,25 @@
       ],
       "type": "object"
     },
-    "MemoryOwner": {
-      "oneOf": [
-        {
-          "properties": {
-            "owner_kind": {
-              "const": "repository",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "owner_id": {
-              "$ref": "#/$defs/WaveId"
-            },
-            "owner_kind": {
-              "const": "wave",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind",
-            "owner_id"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "owner_id": {
-              "type": "string"
-            },
-            "owner_kind": {
-              "const": "task",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind",
-            "owner_id"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "MemoryReading": {
       "properties": {
         "entries": {
-          "description": "Notes whose Wave or Task has not reached this Machine stay out until it does.",
+          "description": "Notes whose owning Work has not reached this Machine stay out until it does.",
           "items": {
             "$ref": "#/$defs/MemoryEntry"
           },
           "type": "array"
         },
-        "plan": {
+        "hub": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PlanCarriers"
+              "$ref": "#/$defs/HubCarrier"
             },
             {
               "type": "null"
             }
           ],
-          "description": "The repository's Git and hub delivery status, if a store exists."
+          "description": "The repository's hub delivery status, or `null` if unregistered or unreadable."
         },
         "plan_error": {
           "description": "Why the carrier status could not be read while the notes are available.",
@@ -4540,14 +4527,21 @@
           ]
         },
         "selected": {
-          "$ref": "#/$defs/MemoryOwner",
-          "description": "The selected Work as it resolves here. Its own notes come first; the\nrest are inherited from its ancestors."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The selected Work, or null when listing across the repository.\nIts own notes come first, followed by notes from its ancestors."
         }
       },
       "required": [
         "selected",
         "entries",
-        "plan",
+        "hub",
         "plan_error"
       ],
       "type": "object"
@@ -4562,6 +4556,14 @@
         "id"
       ],
       "type": "object"
+    },
+    "ModalSizing": {
+      "description": "Explicit request and limit pairs for a Modal sandbox.",
+      "enum": [
+        "burst",
+        "reserved"
+      ],
+      "type": "string"
     },
     "MoveReport": {
       "properties": {
@@ -4637,6 +4639,7 @@
       "type": "string"
     },
     "NotTaken": {
+      "description": "Records refused during an exchange, with the first refusal's reason.",
       "properties": {
         "count": {
           "description": "How many records.",
@@ -4645,12 +4648,32 @@
           "type": "integer"
         },
         "reason": {
-          "description": "Why the first was not, and what to do about it when something can be\ndone: `wave design from mini has the name of a Wave here; …`.",
+          "description": "Why the first was not, and what to do about it when something can be\ndone.",
           "type": "string"
         }
       },
       "required": [
         "count",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "NotTakenRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanRecordKind"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
         "reason"
       ],
       "type": "object"
@@ -5150,18 +5173,58 @@
       ],
       "type": "string"
     },
-    "PlanApplied": {
+    "PlanApplyRequest": {
       "additionalProperties": false,
-      "description": "What `plan.apply` answers.",
+      "properties": {
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/$defs/PlanRecord"
+          },
+          "type": "array"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "sender_machine": {
+          "type": "string"
+        },
+        "sender_seq": {
+          "description": "The sender's sequence for this page. A retry keeps the same sequence and records.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "repository",
+        "sender_machine",
+        "sender_seq",
+        "records"
+      ],
+      "type": "object"
+    },
+    "PlanApplyResponse": {
+      "additionalProperties": false,
       "properties": {
         "not_taken": {
-          "description": "How many of the records could not be written here (a Wave whose name\na Wave here holds, and what hangs from it). The sender keeps them\nunsent and sends them again.",
-          "format": "uint",
+          "items": {
+            "$ref": "#/$defs/NotTakenRecord"
+          },
+          "type": "array"
+        },
+        "protocol_version": {
+          "format": "uint32",
           "minimum": 0,
           "type": "integer"
         }
       },
       "required": [
+        "protocol_version",
         "not_taken"
       ],
       "type": "object"
@@ -5230,64 +5293,240 @@
       ],
       "type": "object"
     },
-    "PlanCarriers": {
-      "description": "How Loopflow's records reach other Machines.",
-      "properties": {
-        "git": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GitCarrier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The repository's remote; `null` without one."
-        },
-        "hub": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/HubCarrier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Machine `lf machine hub` names; `null` without one."
-        }
-      },
-      "required": [
-        "git",
-        "hub"
-      ],
-      "type": "object"
-    },
-    "PlanChanges": {
+    "PlanChangesResponse": {
       "additionalProperties": false,
-      "description": "What `plan.changes` answers.",
       "properties": {
         "more": {
-          "description": "More changes follow `seq`; read again from it.",
           "type": "boolean"
+        },
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "records": {
           "items": {
-            "$ref": "#/$defs/Untyped"
+            "$ref": "#/$defs/PlanRecord"
           },
           "type": "array"
         },
         "seq": {
-          "description": "The watermark to read from next.",
           "format": "int64",
           "type": "integer"
         }
       },
       "required": [
+        "protocol_version",
         "records",
         "seq",
         "more"
       ],
       "type": "object"
+    },
+    "PlanRecord": {
+      "additionalProperties": false,
+      "description": "A record the hub orders as a set of changed fields.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/WorkValue"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanRecordKind"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "PlanRecordKind": {
+      "enum": [
+        "wave",
+        "project",
+        "task",
+        "comment",
+        "memory"
+      ],
+      "type": "string"
+    },
+    "PlanReplicaAction": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "cursor",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "import",
+              "type": "string"
+            },
+            "page": {
+              "$ref": "#/$defs/PlanChangesResponse"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "page"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "stage",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "acknowledge",
+              "type": "string"
+            },
+            "receipt": {
+              "$ref": "#/$defs/PlanApplyResponse"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "sequence": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "sequence",
+            "receipt"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlanReplicaAnswer": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bootstrapped": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "cursor",
+              "type": "string"
+            },
+            "since": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "since",
+            "bootstrapped"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "imported",
+              "type": "string"
+            },
+            "not_taken": {
+              "items": {
+                "$ref": "#/$defs/NotTakenRecord"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "not_taken"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "staged",
+              "type": "string"
+            },
+            "upload": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlanApplyRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "upload"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "acknowledged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PlanningState": {
       "description": "Availability of retained planning facts, independent of execution permission.",
@@ -6023,6 +6262,15 @@
       ],
       "type": "object"
     },
+    "Provider": {
+      "enum": [
+        "daytona",
+        "modal",
+        "runpod",
+        "aws"
+      ],
+      "type": "string"
+    },
     "ProviderHistory": {
       "description": "An exact native turn, or an older provider observation with unknown native\nidentity. References identify evidence; they confer no process/settlement API.",
       "properties": {
@@ -6235,6 +6483,37 @@
         "url",
         "created",
         "pr"
+      ],
+      "type": "object"
+    },
+    "PublishedPrPhase": {
+      "enum": [
+        "open",
+        "merged",
+        "abandoned"
+      ],
+      "type": "string"
+    },
+    "PublishedPullRequest": {
+      "additionalProperties": false,
+      "description": "The Task's current published pull request.",
+      "properties": {
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "phase": {
+          "$ref": "#/$defs/PublishedPrPhase"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number",
+        "url",
+        "phase"
       ],
       "type": "object"
     },
@@ -7523,8 +7802,8 @@
                 "created_at": 1794000000,
                 "id": "mem_11111111111111111111111111111111",
                 "owner": {
-                  "owner_id": "task_11111111111111111111111111111111",
-                  "owner_kind": "task"
+                  "id": "task_11111111111111111111111111111111",
+                  "kind": "task"
                 },
                 "owner_name": "LOO-1",
                 "retired_at": null,
@@ -7536,7 +7815,8 @@
                 "created_at": 1794000000,
                 "id": "mem_22222222222222222222222222222222",
                 "owner": {
-                  "owner_kind": "repository"
+                  "id": "repo_33333333333333333333333333333333",
+                  "kind": "repository"
                 },
                 "owner_name": "repository",
                 "retired_at": null,
@@ -7544,23 +7824,22 @@
                 "updated_at": 1794000000
               }
             ],
-            "plan": {
-              "git": {
-                "error": null,
-                "failing_since": null,
-                "not_taken": null,
-                "records": [
-                  "memory mem_11111111111111111111111111111111"
-                ],
-                "remote": "origin",
-                "unsent": 1
-              },
-              "hub": null
+            "hub": {
+              "error": null,
+              "failing_since": null,
+              "line": "Hub mini, 1 unsent.",
+              "machine": "mini",
+              "machine_id": "home_11111111111111111111111111111111",
+              "not_taken": null,
+              "records": [
+                "memory mem_11111111111111111111111111111111"
+              ],
+              "unsent": 1
             },
             "plan_error": null,
             "selected": {
-              "owner_id": "task_11111111111111111111111111111111",
-              "owner_kind": "task"
+              "id": "task_11111111111111111111111111111111",
+              "kind": "task"
             }
           }
         },
@@ -8083,6 +8362,238 @@
         "started"
       ],
       "type": "object"
+    },
+    "Rental": {
+      "description": "Uptime at the recorded hourly rate. Only an explicitly limited sandbox\nhas a compute ceiling; older Modal sandboxes could exceed the request.",
+      "oneOf": [
+        {
+          "properties": {
+            "cost_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cost_usd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "ceiling_estimate_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "ceiling_estimate_usd"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "by_hand": {
+          "description": "Lasts until its deadline, its cap or an explicit end; otherwise it ends\nwhen its work drains.",
+          "type": "boolean"
+        },
+        "cap_usd": {
+          "$ref": "#/$defs/Usd"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "deadline": {
+          "type": "string"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hardware": {
+          "$ref": "#/$defs/Hardware"
+        },
+        "id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ondemand": {
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/Provider"
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RentalState"
+        },
+        "usd_per_hour": {
+          "$ref": "#/$defs/Usd"
+        }
+      },
+      "required": [
+        "id",
+        "ondemand",
+        "provider",
+        "provider_name",
+        "provider_id",
+        "machine_id",
+        "by_hand",
+        "hardware",
+        "usd_per_hour",
+        "cap_usd",
+        "deadline",
+        "state",
+        "created_at",
+        "ended_at"
+      ],
+      "type": "object"
+    },
+    "RentalLaunch": {
+      "properties": {
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "graph": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "graph",
+        "from",
+        "agent"
+      ],
+      "type": "object"
+    },
+    "RentalPlaced": {
+      "properties": {
+        "label": {
+          "description": "The rental's Machine label on the hub.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "RentalRented": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "rental": {
+          "$ref": "#/$defs/Rental"
+        }
+      },
+      "required": [
+        "label",
+        "rental"
+      ],
+      "type": "object"
+    },
+    "RentalRoute": {
+      "properties": {
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host_keys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "$ref": "#/$defs/Machine"
+        }
+      },
+      "required": [
+        "machine",
+        "host_keys",
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "RentalState": {
+      "oneOf": [
+        {
+          "enum": [
+            "ended"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "requested",
+          "description": "Written before the create; no reply yet.",
+          "type": "string"
+        },
+        {
+          "const": "unconfirmed",
+          "description": "The create's reply was lost; the provider name finds it.",
+          "type": "string"
+        },
+        {
+          "const": "booting",
+          "description": "The provider confirmed the sandbox; not reachable yet.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Added as a Machine.",
+          "type": "string"
+        },
+        {
+          "const": "ending",
+          "description": "Giving back has begun.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "Never found under its name after the create's deadline.",
+          "type": "string"
+        }
+      ]
     },
     "RepoPerson": {
       "description": "A Task owner: their claim's email and name, and who they are on GitHub.",
@@ -8824,7 +9335,7 @@
               "type": "null"
             }
           ],
-          "description": "A shipped Task's branch and Linear mapping, which resolve here."
+          "description": "A Task's ID and the branch and commit pushed from its checkout."
         }
       },
       "required": [
@@ -10199,17 +10710,122 @@
         },
         {
           "additionalProperties": false,
-          "description": "The hub's side of a plan exchange: take in another Machine's stamped\nrecords of `repository`'s plan, in one transaction. Each field is\nwritten only when its stamp is newer than the one held here, so\nrepeating it changes nothing.",
+          "description": "Exchange the repository plan now. Null wakes the worker after hub setup.\nSame-user local socket only. Answers {}.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "plan.sync"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "plan.sync",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Apply changed fields in the hub’s order.",
           "properties": {
             "kind": {
               "const": "plan.apply",
               "type": "string"
             },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "records": {
               "items": {
-                "$ref": "#/$defs/Untyped"
+                "$ref": "#/$defs/PlanRecord"
               },
               "type": "array"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "sender_machine": {
+              "type": "string"
+            },
+            "sender_seq": {
+              "description": "The sender's sequence for this page. A retry keeps the same sequence and records.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "repository",
+            "sender_machine",
+            "sender_seq",
+            "records"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanApplyResponse"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read complete hub records changed since a cursor. Null reads from the start.",
+          "properties": {
+            "kind": {
+              "const": "plan.changes",
+              "type": "string"
+            },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "since": {
+              "description": "The last hub sequence applied here. Null starts at the beginning.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "repository",
+            "since"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanChangesResponse"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "The hub's saved tracker queue for a repository. Machine servers read it\nafter exchanging plan records.",
+          "properties": {
+            "kind": {
+              "const": "plan.tracker",
+              "type": "string"
             },
             "repository": {
               "type": "string"
@@ -10217,23 +10833,19 @@
           },
           "required": [
             "kind",
-            "repository",
-            "records"
+            "repository"
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/PlanApplied"
+            "$ref": "#/$defs/TrackerReading"
           }
         },
         {
           "additionalProperties": false,
-          "description": "Each Wave, Project, Task and comment of `repository`'s plan here that\nchanged after the watermark `since`, whole, every field with its stamp;\nnull reads the whole plan.",
+          "description": "Wait for the Machine's plan to change since the previous watch answer.\nNull reads the current sequence. The sequence is only a wake signal.",
           "properties": {
             "kind": {
-              "const": "plan.changes",
-              "type": "string"
-            },
-            "repository": {
+              "const": "plan.watch",
               "type": "string"
             },
             "since": {
@@ -10246,12 +10858,289 @@
           },
           "required": [
             "kind",
-            "repository",
             "since"
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/PlanChanges"
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exchange with a rental over the SSH connection opened by the hub.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/PlanReplicaAction"
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "plan.replica",
+              "type": "string"
+            },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "hub",
+            "action"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanReplicaAnswer"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Prepare the receiving Machine's checkout for this repository. Same-user\nMachine connections over the local socket only. Answers {}.",
+          "properties": {
+            "kind": {
+              "const": "repo.checkout",
+              "type": "string"
+            },
+            "origin": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "origin"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nrequest_id because this operation cannot be replayed.",
+          "examples": [
+            {
+              "hours": 2.0,
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.rent",
+              "max_usd": "0.25",
+              "name": "code"
+            }
+          ],
+          "properties": {
+            "hours": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.rent",
+              "type": "string"
+            },
+            "max_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "name",
+            "hours",
+            "max_usd"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RentalRented"
+          },
+          "x-result-example": {
+            "label": "code-1",
+            "rental": {
+              "by_hand": true,
+              "cap_usd": "0.25",
+              "cost_usd": null,
+              "created_at": "2026-12-02T16:00:00Z",
+              "deadline": "2026-12-02T17:00:00Z",
+              "ended_at": null,
+              "hardware": {
+                "disk_gb": 10,
+                "gpu": null,
+                "memory_gb": 8,
+                "spot": false,
+                "vcpus": 4
+              },
+              "id": "rent_11111111111111111111111111111111",
+              "machine_id": "home_22222222222222222222222222222222",
+              "ondemand": "code",
+              "provider": "daytona",
+              "provider_id": "sandbox-1",
+              "provider_name": "lf-rent_11111111111111111111111111111111",
+              "state": "running",
+              "usd_per_hour": "0.25"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null request_id because this operation cannot be replayed.",
+          "examples": [
+            {
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.place",
+              "launch": {
+                "agent": "claude",
+                "from": "implement",
+                "graph": "feature"
+              },
+              "name": "code",
+              "repository": "repo_11111111111111111111111111111111",
+              "task": "task_11111111111111111111111111111111"
+            }
+          ],
+          "properties": {
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.place",
+              "type": "string"
+            },
+            "launch": {
+              "$ref": "#/$defs/RentalLaunch"
+            },
+            "name": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "task": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "repository",
+            "task",
+            "name",
+            "launch"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RentalPlaced"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Authorize the caller's public key for a live rental and hand back the\nroute and its trusted host keys. Uses a same-user Machine connection.",
+          "examples": [
+            {
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.route",
+              "machine": "home_22222222222222222222222222222222",
+              "public_key": "ssh-ed25519 fixture-laptop-key"
+            }
+          ],
+          "properties": {
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.route",
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            },
+            "public_key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "machine",
+            "public_key"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RentalRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "endpoint": null,
+            "host_keys": [
+              "ssh-ed25519 fixture-host-key"
+            ],
+            "machine": {
+              "created_at": "2026-12-02T16:00:00Z",
+              "id": "home_22222222222222222222222222222222",
+              "label": "code-1",
+              "observed_at": "2026-12-02T16:00:00Z",
+              "route": "ssh://lf@rental.example:2222"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null request_id.",
+          "properties": {
+            "force": {
+              "type": "boolean"
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.end",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "label",
+            "force"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
           }
         },
         {
@@ -14681,7 +15570,7 @@
           ]
         },
         "order": {
-          "description": "Where the entry sorts in the Task's log on every Machine, from its\nwriter's plan clock. Absent with Linear or Asana, whose comment order\ndecides, and from entries written before claims were first-wins.",
+          "description": "Where the entry sorts in the Task's log on every Machine, past every\nentry its writer had seen. Absent with Linear or Asana, whose comment order\ndecides, and from entries written before claims were first-wins.",
           "format": "int64",
           "type": [
             "integer",
@@ -15038,6 +15927,16 @@
             "null"
           ]
         },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "workspace": {
           "anyOf": [
             {
@@ -15051,6 +15950,7 @@
       },
       "required": [
         "issue_url",
+        "pull_request",
         "workspace"
       ],
       "type": "object"
@@ -15091,7 +15991,7 @@
         "pr": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskRowPr"
+              "$ref": "#/$defs/PublishedPullRequest"
             },
             {
               "type": "null"
@@ -15175,27 +16075,6 @@
       "required": [
         "name",
         "step"
-      ],
-      "type": "object"
-    },
-    "TaskRowPr": {
-      "properties": {
-        "number": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "phase": {
-          "$ref": "#/$defs/PrPhase"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "url",
-        "phase"
       ],
       "type": "object"
     },
@@ -16009,7 +16888,7 @@
           "type": "string"
         },
         "error": {
-          "description": "Why the last request did not confirm it.",
+          "description": "Why the last request did not confirm it or why the send retired.",
           "type": [
             "string",
             "null"
@@ -16022,7 +16901,7 @@
           "$ref": "#/$defs/ActionKind"
         },
         "local_value": {
-          "description": "The value saved here; when conflicted, the one that lost."
+          "description": "The value saved here."
         },
         "owner_id": {
           "type": "string"
@@ -16032,7 +16911,15 @@
         },
         "phase": {
           "$ref": "#/$defs/ActionPhase",
-          "description": "`queued`, `sent` (reply unknown) or `conflicted` (the tracker's value won)."
+          "description": "An open action or a recently retired send."
+        },
+        "retired_at": {
+          "description": "A retired send is shown for 24 hours after this time.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "seq": {
           "description": "Send order across the repository; none for Git, which keeps no queue.",
@@ -16051,9 +16938,6 @@
         },
         "tracker": {
           "$ref": "#/$defs/TrackerKind"
-        },
-        "tracker_value": {
-          "description": "The tracker's winning value, when conflicted."
         }
       },
       "required": [
@@ -16068,7 +16952,7 @@
         "tracker",
         "error",
         "local_value",
-        "tracker_value"
+        "retired_at"
       ],
       "type": "object"
     },
@@ -16079,6 +16963,36 @@
         "asana"
       ],
       "type": "string"
+    },
+    "TrackerReading": {
+      "description": "The hub's tracker configuration and queue, read without contacting the tracker.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/TrackerActionStatus"
+          },
+          "type": "array"
+        },
+        "needs_sign_in": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackerKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tracker",
+        "actions",
+        "needs_sign_in"
+      ],
+      "type": "object"
     },
     "TrackerState": {
       "description": "The tracker's last known state for a Task and when it was synced.",
@@ -16101,25 +17015,25 @@
       "type": "object"
     },
     "TrackerStatus": {
-      "description": "The tracker, Git and hub delivery status, and every open and lost tracker action.",
+      "description": "Tracker actions and hub delivery status for this repository.",
       "properties": {
         "actions": {
-          "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, and each value it kept over a local one (lost: `conflicted`)\nuntil it is answered.",
+          "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, followed by recent retirements.",
           "items": {
             "$ref": "#/$defs/TrackerActionStatus"
           },
           "type": "array"
         },
-        "plan": {
+        "hub": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PlanCarriers"
+              "$ref": "#/$defs/HubCarrier"
             },
             {
               "type": "null"
             }
           ],
-          "description": "How Loopflow's records travel; `null` when there is no store."
+          "description": "The repository's hub delivery status, or `null` without a Machine registry."
         },
         "tracker": {
           "description": "`linear` or `asana`; `null` when the plan is in Loopflow's store.",
@@ -16131,13 +17045,13 @@
       },
       "required": [
         "tracker",
-        "plan",
+        "hub",
         "actions"
       ],
       "type": "object"
     },
     "TrackerSync": {
-      "description": "A Task's or Project's slice of `lf repo tracker`'s actions: what its tracker\nhas yet to confirm (open), and each value the tracker won (lost) until it\nis answered.\nRead-only; these rows never confer execution authority.",
+      "description": "A Task's or Project's open actions and recent retirements.",
       "properties": {
         "actions": {
           "items": {
@@ -16196,6 +17110,10 @@
     },
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
+    },
+    "Usd": {
+      "description": "US dollars in millionths, so prices like $0.03 per vCPU-hour stay exact.",
+      "type": "string"
     },
     "ViewContent": {
       "properties": {
@@ -17149,8 +18067,27 @@
       "type": "object"
     },
     "WorkRef": {
+      "description": "The portable identity of a repository, Wave, Project or Task.",
       "oneOf": [
         {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "$ref": "#/$defs/WaveId"
@@ -17167,6 +18104,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "type": "string"
@@ -17183,6 +18121,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "type": "string"
@@ -17216,6 +18155,638 @@
         "abandoned"
       ],
       "type": "string"
+    },
+    "WorkValue": {
+      "oneOf": [
+        {
+          "properties": {
+            "field": {
+              "const": "wave_name",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "wave_parent",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "wave_retired",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_owner",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkRef"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_text",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_retired_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_source",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_created_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_wave",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_linear_id",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_slug",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_name",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_summary",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_description",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_status",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ProjectStatus"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_rank",
+              "type": "string"
+            },
+            "value": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_initiatives",
+              "type": "string"
+            },
+            "value": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "project_teams",
+              "type": "string"
+            },
+            "value": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_project",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_parent",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_linear_id",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_identifier",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_title",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_description",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_rank",
+              "type": "string"
+            },
+            "value": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_assignee",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_due_date",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_deleted_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_url",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_branch",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_team",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "task_pull_request",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/PublishedPullRequest"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "comment_task",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "disposition",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/Disposition"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "comment_content",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CommentContent"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "WorkWorkspaceKey": {
       "properties": {
@@ -17924,18 +19495,8 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task sync <issue> [--keep-theirs | --use-mine]`: exchange the\nTask with its tracker now, first answering every value it lost.\nAnswers what the command prints.",
+          "description": "`lf task sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
           "properties": {
-            "answer": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LostAnswer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "directory": {
               "type": "string"
             },
@@ -17950,41 +19511,11 @@
           "required": [
             "kind",
             "directory",
-            "issue",
-            "answer"
+            "issue"
           ],
           "type": "object",
           "x-result": {
             "type": "string"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf repo tracker answer <action> --keep-theirs | --use-mine`: answer one\nlost line of the directory's repository, whoever owns it. Answers the\nline as it stood.",
-          "properties": {
-            "action": {
-              "type": "string"
-            },
-            "answer": {
-              "$ref": "#/$defs/LostAnswer"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.tracker.answer",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "action",
-            "answer"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/TrackerActionStatus"
           }
         },
         {
@@ -20287,7 +21818,7 @@
   ],
   "title": "Loopflow server protocol",
   "x-min-revision": 10,
-  "x-revision": 11,
+  "x-revision": 14,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

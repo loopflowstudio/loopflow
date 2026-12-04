@@ -389,8 +389,8 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             ..
         } => {
             let store = open_shared_store().await?;
-            let path = loopflow_execution::ops::human_session::moves::checkout_of(
-                &store,
+            let path = loopflow_execution::repository::location::checkout_of(
+                &store.sqlite,
                 repository,
                 origin.as_deref(),
             )?;

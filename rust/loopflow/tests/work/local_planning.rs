@@ -1,5 +1,5 @@
 use crate::test_linear_input::{InventoryFixture, IssueFixture, SeedLinearSqlite};
-use loopflow_execution::work::edit::WorkValue;
+use loopflow_model::plan::WorkValue;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -1230,7 +1230,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             slug: "product".into(),
             name: "Product".into(),
             summary: "".into(),
-            status: loopflow_execution::work::project::ProjectStatus::Started,
+            status: loopflow_model::plan::ProjectStatus::Started,
             url: None,
             team_ids: vec!["fixture-team".into()],
         };
@@ -1300,13 +1300,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         };
         if mapped {
             for (id, alias) in [(&first, "FIX-1"), (&second, "FIX-2")] {
-                conn.execute(
-                    "UPDATE tasks SET external_issue_id=?2,issue_identifier=?2 WHERE id=?1",
-                    rusqlite::params![id.as_str(), alias],
-                )
-                .unwrap();
                 let mut item = observed_issue(
-                    alias,
+                    id.as_str().strip_prefix("task_").unwrap(),
                     &project.id,
                     "Independent same title",
                     "Original notes",
@@ -1350,9 +1345,9 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         );
         // Edits are queued once the Task has a tracker object or a queued
         // creation; otherwise its creation will carry them.
-        let pending = store.pending_task_changes(&second).unwrap();
+        let pending = store.pending_task_fields(&second).unwrap();
         assert_eq!(pending.len(), if mapped || connected { 3 } else { 0 });
-        assert!(store.pending_task_changes(&first).unwrap().is_empty());
+        assert!(store.pending_task_fields(&first).unwrap().is_empty());
         assert_eq!(
             unconfirmed(
                 &store,
@@ -1394,10 +1389,10 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         assert!(!failed.status.success());
         conn.execute_batch("DROP TRIGGER fail_task_save").unwrap();
         assert_eq!(store.task(&second).unwrap().unwrap(), edited);
-        assert_eq!(store.pending_task_changes(&second).unwrap(), pending);
+        assert_eq!(store.pending_task_fields(&second).unwrap(), pending);
         assert_eq!(revision(), before_failure);
         lf(repo.path(), home.path(), &edit);
-        assert_eq!(store.pending_task_changes(&second).unwrap(), pending);
+        assert_eq!(store.pending_task_fields(&second).unwrap(), pending);
         assert_eq!(
             store.task(&second).unwrap().unwrap().revision,
             edited.revision
@@ -1502,29 +1497,25 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .task_tracker_sync(&second)
             .unwrap();
             assert!(sync.actions.iter().all(|a| a.phase
-                != loopflow_execution::store::sqlite::tracker_actions::ActionPhase::Conflicted));
+                != loopflow_execution::store::sqlite::tracker_actions::ActionPhase::Retired));
             let retained = store.task(&second).unwrap().unwrap();
             assert_eq!(retained.title, "Saved offline");
             assert_eq!(retained.description, "");
             assert_eq!(retained.rank, 0);
             assert_eq!(retained.assignee.as_deref(), Some("person-id"));
             assert_eq!(retained.state.as_deref(), Some("completed"));
-            let changes = store.pending_task_changes(&second).unwrap();
+            let mut changes = store.pending_task_fields(&second).unwrap();
             for field in ["task_title", "task_assignee"] {
-                assert!(changes.iter().any(|change| change.value.field() == field));
+                assert!(changes.iter().any(|change| change.value["field"] == field));
             }
-            let conflict: Option<String> = conn
-                .query_row(
-                    "SELECT conflict_json FROM tracker_actions WHERE id=?1",
-                    [&pending[0].id],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert!(conflict.is_none());
             incoming.name = "Saved offline".into();
             incoming.assignee = Some("person-id".into());
             incoming.description.clear();
             incoming.revision = Some("2026-10-08T12:00:00Z".into());
+            for change in &mut changes {
+                change.base =
+                    Some(serde_json::json!({"revision": incoming.revision, "value": change.value}));
+            }
             store
                 .seed_issue(
                     &canonical.to_string(),
@@ -1536,7 +1527,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                     },
                 )
                 .unwrap();
-            assert_eq!(store.pending_task_changes(&second).unwrap(), changes);
+            assert_eq!(store.pending_task_fields(&second).unwrap(), changes);
         }
         lf(repo.path(), home.path(), &["task", "unassign", selector]);
         let reopened = loopflow_execution::store::open_sqlite(&path).unwrap();
@@ -1583,8 +1574,6 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             lf(repo.path(), home.path(), &["wave", "add", name, "--json"]);
             let mut project = store.seed_project(wave.id()).unwrap();
             if mapped {
-                // Bind through the writer so foreground Git exchange sees the same
-                // identity as SQLite, rather than restoring a pre-binding journal.
                 project.tracker_id =
                     Some(loopflow_execution::linear::LinearProjectId::new(name).unwrap());
                 store.insert_project(&project).unwrap();
@@ -1627,15 +1616,12 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 )
                 .unwrap(),
                 due_date: None,
-                id: TaskId::new(),
+                id: TaskId::from_issue("provider-issue"),
                 project_id: Some(projects[0].id.clone()),
                 title: "Refile me".into(),
                 description: "Original".into(),
             })
             .unwrap();
-        if mapped {
-            db.execute("UPDATE tasks SET external_issue_id='provider-issue',issue_identifier='FIX-1',planning_team_id='fixture-team' WHERE id=?1", [task.id.as_str()]).unwrap();
-        }
         let original = crate::test_linear_input::IssueFixture {
             item: observed_issue("provider-issue", "source", "Refile me", "Original"),
             project: observations.first().cloned(),
@@ -1646,6 +1632,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .seed_issue(&canonical.to_string(), "linear", &original)
                 .unwrap();
         }
+        let task = store.task(&task.id).unwrap().unwrap();
         let args = ["task", "move", task.id.as_str(), "--wave", "destination"];
         let revision = || {
             db.query_row(
@@ -1667,7 +1654,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             store.task(&task.id).unwrap().unwrap().project_id,
             Some(projects[0].id.clone())
         );
-        assert!(store.pending_task_changes(&task.id).unwrap().is_empty());
+        assert!(store.pending_task_fields(&task.id).unwrap().is_empty());
         assert_eq!(revision(), before);
         let output = command(repo.path(), home.path(), &args).output().unwrap();
         assert!(
@@ -1686,15 +1673,14 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         assert!(moved.worktree.is_none());
         // An unmapped Task has no tracker object to edit: its creation carries
         // the new membership.
-        let changes = store.pending_task_changes(&task.id).unwrap();
+        let changes = store.pending_task_fields(&task.id).unwrap();
         assert_eq!(changes.len(), usize::from(mapped));
         if !mapped {
             continue;
         }
-        assert_eq!(changes[0].value.field(), "task_project");
         assert_eq!(
             changes[0].value,
-            WorkValue::TaskProject(Some(projects[1].id.to_string()))
+            serde_json::json!(WorkValue::TaskProject(Some(projects[1].id.to_string())))
         );
         // A repeated command may refresh exchange status, but cannot edit the Task
         // or enqueue another membership effect.
@@ -1705,7 +1691,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             .status
             .success());
         assert_eq!(store.task(&task.id).unwrap().unwrap(), before);
-        assert_eq!(store.pending_task_changes(&task.id).unwrap(), changes);
+        assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
         if mapped {
             let mut incoming = original.clone();
             incoming.item.description = "Incoming after refiling".into();
@@ -1717,7 +1703,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             let retained = store.task(&task.id).unwrap().unwrap();
             assert_eq!(retained.project_id, Some(projects[1].id.clone()));
             assert_eq!(retained.description, "Incoming after refiling");
-            assert_eq!(store.pending_task_changes(&task.id).unwrap(), changes);
+            assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
             let mut other = incoming.project.clone().unwrap();
             // Preserve the duplicate slug: exact provider IDs must beat names.
             other.id = "competing".into();
@@ -1731,7 +1717,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .unwrap();
             // The unsent refiling is sent after Linear's move and wins, rebased
             // onto the move it replaces.
-            let rebased = store.pending_task_changes(&task.id).unwrap();
+            let rebased = store.pending_task_fields(&task.id).unwrap();
             assert_eq!(rebased.len(), 1);
             assert_eq!(
                 (&rebased[0].id, &rebased[0].value),
@@ -1757,8 +1743,8 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             Some(projects[1].id.clone())
         );
         assert_eq!(
-            reopened.pending_task_changes(&task.id).unwrap(),
-            store.pending_task_changes(&task.id).unwrap()
+            reopened.pending_task_fields(&task.id).unwrap(),
+            store.pending_task_fields(&task.id).unwrap()
         );
         // Membership moves retain the original start, even without a checkout.
         db.execute("INSERT INTO task_events(task_id,kind_json,created_at) VALUES(?1,'{\"kind\":\"started\"}',17)", [task.id.as_str()]).unwrap();
@@ -2318,47 +2304,6 @@ fn wave_sync_makes_no_project_and_wave_create_makes_only_its_own() {
 }
 
 #[test]
-fn wave_sync_without_a_tracker_sends_the_plan_by_git() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    let git = |args: &[&str]| loopflow_execution::git::git_stdout(repo.path(), args).unwrap();
-    git(&["remote", "remove", "origin"]);
-    lf(
-        repo.path(),
-        home.path(),
-        &["wave", "add", "billing", "--json"],
-    );
-    lf(
-        repo.path(),
-        home.path(),
-        &[
-            "task",
-            "create",
-            "--wave",
-            "billing",
-            "--title",
-            "Saved offline",
-            "--json",
-        ],
-    );
-    git(&[
-        "remote",
-        "add",
-        "origin",
-        repo.bare_path().to_str().unwrap(),
-    ]);
-    let synced = lf(
-        repo.path(),
-        home.path(),
-        &["wave", "sync", "billing", "--json"],
-    );
-    assert_eq!(synced["project"]["value"]["name"], "billing");
-    assert!(!git(&["ls-remote", "origin", "refs/loopflow/plan/*"])
-        .trim()
-        .is_empty());
-}
-
-#[test]
 fn wave_planning_distinguishes_missing_registry_from_unreadable_and_removes_old_roots() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
@@ -2529,13 +2474,16 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     )
     .unwrap();
     let db = rusqlite::Connection::open(&path).unwrap();
+    let issue_id = uuid::Uuid::parse_str(id.as_str().strip_prefix("task_").unwrap())
+        .unwrap()
+        .to_string();
     db.execute(
-        "UPDATE tasks SET external_issue_id='provider-task',issue_identifier='FIX-1' WHERE id=?1",
-        [id.as_str()],
+        "UPDATE tasks SET external_issue_id=?2,issue_identifier='FIX-1' WHERE id=?1",
+        [id.as_str(), &issue_id],
     )
     .unwrap();
     let record: IssueFixture = serde_json::from_value(json!({
-        "item":{"id":"provider-task","identifier":"FIX-1","name":"Original", "description":"Provider prose",
+        "item":{"id":issue_id,"identifier":"FIX-1","name":"Original", "description":"Provider prose",
             "rank":0,"completed":false,"state":"unstarted","project_id":"provider-project", "project":project.slug,
             "team_id":"team","due_date":"2026-10-11", "assignee":null, "url":null},
         "project":observed,"observed_at":17
@@ -2618,9 +2566,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     // A pending membership save explains the difference without replacing content.
     db.execute("INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker) VALUES('00000000-0000-4000-8000-0000000000aa',?1,'task_project','field',?2,'queued','linear')", rusqlite::params![id.as_str(),serde_json::to_string(&WorkValue::TaskProject(saved.project_id.as_ref().map(ToString::to_string))).unwrap()]).unwrap();
     assert_eq!(read()["tracker_state"]["state"], "available");
-    store
-        .record_tracker_event("provider-task", None, true)
-        .unwrap();
+    store.record_tracker_event(&issue_id, None, true).unwrap();
     let removed = read();
     assert_eq!(removed["tracker_state"]["state"], "removed");
     assert_eq!(removed["tracker_state"]["synced_at"], 17);
@@ -3060,123 +3006,35 @@ fn task_creation_defaults_to_standalone_in_bound_contexts() {
     assert_eq!(retained.worktree.as_deref(), Some(checkout));
 }
 
-fn clone_origin(origin: &TestRepo, dir: &Path) -> std::path::PathBuf {
-    let output = Command::new("git")
-        .args([
-            "clone",
-            "-q",
-            origin.bare_path().to_str().unwrap(),
-            dir.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git clone: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(Command::new("git")
-        .current_dir(dir)
-        .args(["config", "user.email", "fixture@example.test"])
-        .status()
-        .unwrap()
-        .success());
-    dir.canonicalize().unwrap()
+#[test]
+fn memory_list_leaves_a_fresh_repository_unregistered() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let reading = lf(repo.path(), home.path(), &["memory", "list", "--json"]);
+
+    assert_eq!(reading.get("selected"), Some(&Value::Null));
+    assert_eq!(reading["entries"], serde_json::json!([]));
+    assert_eq!(reading.get("hub"), Some(&Value::Null));
+    assert!(reading.get("plan").is_none());
+    assert!(!home.path().join("loopflow.db").exists());
+
+    let missing = command(
+        repo.path(),
+        home.path(),
+        &["memory", "list", "--wave", "billing", "--json"],
+    )
+    .output()
+    .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("No Work is registered"));
 }
 
 #[test]
-fn fresh_clone_reads_remote_plan_after_task_create_and_on_first_wave_show() {
-    let origin = TestRepo::new();
-    let home_a = tempfile::tempdir().unwrap();
-    let home_b = tempfile::tempdir().unwrap();
-    let home_c = tempfile::tempdir().unwrap();
-    let clones = tempfile::tempdir().unwrap();
-
-    // Home A creates a Wave and a Task, pushing them to the bare origin.
-    lf(
-        origin.path(),
-        home_a.path(),
-        &[
-            "task", "create", "--wave", "alpha", "--title", "A", "--json",
-        ],
-    );
-
-    // Home B clones, saves locally first (`lf task create`), then runs `lf task list`:
-    // it must still fetch A's plan on that first list.
-    let clone_b = clone_origin(&origin, &clones.path().join("b"));
-    lf(
-        &clone_b,
-        home_b.path(),
-        &["task", "create", "--title", "B", "--json"],
-    );
-    let listed = lf(&clone_b, home_b.path(), &["task", "list", "--json"]);
-    let mut titles: Vec<&str> = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry["task"]["name"].as_str().unwrap())
-        .collect();
-    titles.sort_unstable();
-    assert_eq!(titles, ["A", "B"]);
-
-    // Home C is a brand-new Machine with no store yet. `lf wave show` is its
-    // very first command and skips process admission: it must still fetch the
-    // remote plan and show Wave `alpha` with A's and B's Tasks.
-    let clone_c = clone_origin(&origin, &clones.path().join("c"));
-    let shown = lf(&clone_c, home_c.path(), &["wave", "show", "--json"]);
-    let names: Vec<&str> = shown["waves"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry["wave"]["name"].as_str().unwrap())
-        .collect();
-    assert!(names.contains(&"alpha"), "expected wave alpha in {shown}");
-    let mut titles: Vec<&str> = shown["tasks"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry["task"]["name"].as_str().unwrap())
-        .collect();
-    titles.sort_unstable();
-    assert_eq!(titles, ["A", "B"]);
-}
-
-#[test]
-fn fresh_clone_task_detail_and_show_find_remote_task() {
-    let origin = TestRepo::new();
-    let home_a = tempfile::tempdir().unwrap();
-    let home_b = tempfile::tempdir().unwrap();
-    let clones = tempfile::tempdir().unwrap();
-
-    let created = lf(
-        origin.path(),
-        home_a.path(),
-        &["task", "create", "--title", "From A", "--json"],
-    )["task"]
-        .clone();
-    let id = created["id"].as_str().unwrap();
-
-    let clone_b = clone_origin(&origin, &clones.path().join("b"));
-
-    let detail = lf(&clone_b, home_b.path(), &["task", "detail", id, "--json"]);
-    assert_eq!(detail["task"]["id"], id);
-    assert_eq!(detail["task"]["name"], "From A");
-
-    // `lf task show` on another fresh home finds it the same way.
-    let home_c = tempfile::tempdir().unwrap();
-    let pane = lf(&clone_b, home_c.path(), &["task", "show", id, "--json"]);
-    assert_eq!(pane["task"]["id"], id);
-    assert_eq!(pane["task"]["title"], "From A");
-}
-
-#[test]
-fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
+fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
     let primary = TestRepo::new();
     let lab = tempfile::tempdir().unwrap();
-    let follower = lab.path().join("follower");
     let sibling = lab.path().join("sibling");
     let primary_home = tempfile::tempdir().unwrap();
-    let follower_home = tempfile::tempdir().unwrap();
     let git = |directory: &Path, arguments: &[&str]| {
         let output = Command::new("git")
             .current_dir(directory)
@@ -3190,14 +3048,6 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
         );
         String::from_utf8(output.stdout).unwrap()
     };
-    git(
-        lab.path(),
-        &[
-            "clone",
-            primary.bare_path().to_str().unwrap(),
-            follower.to_str().unwrap(),
-        ],
-    );
     primary.create_file(
         ".lf/wave/flow/config.yaml",
         "id: f0000000-0000-4000-8000-000000000001\n",
@@ -3213,14 +3063,11 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
     );
     let wave_id = "f0000000-0000-4000-8000-000000000001";
     let head = git(primary.path(), &["rev-parse", "HEAD"]);
-    for clone in [primary.path(), &follower] {
-        std::fs::create_dir_all(clone.join(".lf")).unwrap();
-        std::fs::write(
-            clone.join(".lf/config.yaml"),
-            "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}\n",
-        )
-        .unwrap();
-    }
+    std::fs::write(
+        primary.path().join(".lf/config.yaml"),
+        "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}\n",
+    )
+    .unwrap();
     git(
         primary.path(),
         &["worktree", "add", "--detach", sibling.to_str().unwrap()],
@@ -3240,249 +3087,48 @@ fn follower_reads_wave_memory_on_the_same_work_without_tracker_rows() {
     );
     assert_eq!(git(primary.path(), &["rev-parse", "HEAD"]), head);
     assert_eq!(git(primary.path(), &["status", "--porcelain"]), status);
-    let sibling_notes = lf(
+    let notes = lf(
         &sibling,
         primary_home.path(),
         &["memory", "list", "--wave", "flow", "--json"],
     );
-    let notes = lf(
-        &follower,
-        follower_home.path(),
-        &["memory", "list", "--wave", "flow", "--json"],
-    );
-    assert_eq!(notes, sibling_notes);
     assert_eq!(notes["entries"][0]["id"], saved["id"]);
-    assert_eq!(notes["entries"][0]["owner"]["owner_id"], wave_id);
+    let owner = serde_json::json!({"kind": "wave", "id": wave_id});
+    assert_eq!(notes["selected"], owner);
+    assert_eq!(notes["entries"][0]["owner"], owner);
     assert_eq!(notes["entries"][0]["source"], "cli");
 
     let child = lf(
-        &follower,
-        follower_home.path(),
+        &sibling,
+        primary_home.path(),
         &[
             "task",
             "create",
             "--wave",
             "flow/parser",
             "--title",
-            "Follower child",
+            "Sibling child",
             "--json",
         ],
     );
     let id = child["task"]["id"].as_str().unwrap();
-    git(&follower, &["config", "user.name", "Fixture"]);
-    git(
-        &follower,
-        &["config", "user.email", "fixture@example.invalid"],
+    let placed = lf(
+        &sibling,
+        primary_home.path(),
+        &["task", "checkout", id, "--json"],
     );
-    lf(&follower, follower_home.path(), &["checkout", id, "--json"]);
     let context = lf(
-        &follower,
-        follower_home.path(),
+        &sibling,
+        primary_home.path(),
         &["context", "--task", id, "--json"],
+    );
+    git(
+        primary.path(),
+        &["worktree", "remove", placed["worktree"].as_str().unwrap()],
     );
     assert_eq!(context["memory"][0]["id"], saved["id"]);
     assert!(context["memory"][0]["text"]
         .as_str()
         .unwrap()
         .contains("source cli"));
-
-    let refs = git(
-        primary.bare_path(),
-        &["for-each-ref", "--format=%(refname)", "refs/loopflow/plan"],
-    );
-    assert!(!refs.trim().is_empty());
-    for reference in refs.lines() {
-        let files = git(
-            primary.bare_path(),
-            &["ls-tree", "-r", "--name-only", reference],
-        );
-        assert!(
-            files.lines().all(|path| path == "repository"
-                || path.starts_with("waves/")
-                || path.starts_with("memories/")),
-            "{files}"
-        );
-    }
-}
-
-#[test]
-fn memory_changes_made_offline_converge_in_connected_clones() {
-    let primary = TestRepo::new();
-    let lab = tempfile::tempdir().unwrap();
-    let follower = lab.path().join("follower");
-    let primary_home = lab.path().join("first");
-    let follower_home = lab.path().join("second");
-    std::fs::create_dir(&primary_home).unwrap();
-    std::fs::create_dir(&follower_home).unwrap();
-    let git = |directory: &Path, args: &[&str]| {
-        let output = Command::new("git")
-            .current_dir(directory)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    git(
-        lab.path(),
-        &[
-            "clone",
-            primary.bare_path().to_str().unwrap(),
-            follower.to_str().unwrap(),
-        ],
-    );
-    let main = |args: &[&str]| lf(primary.path(), &primary_home, args);
-    let mini = |args: &[&str]| lf(&follower, &follower_home, args);
-    main(&["wave", "add", "billing/invoices", "--json"]);
-    let task = main(&[
-        "task",
-        "create",
-        "--wave",
-        "billing/invoices",
-        "--title",
-        "An invoice Task",
-        "--json",
-    ]);
-    let task = task["task"]["id"].as_str().unwrap();
-    for clone in [primary.path(), &follower] {
-        std::fs::create_dir_all(clone.join(".lf")).unwrap();
-        std::fs::write(
-            clone.join(".lf/config.yaml"),
-            "tracker: {linear: {team: '50000000-0000-4000-8000-000000000001'}}\n",
-        )
-        .unwrap();
-    }
-
-    let original = main(&[
-        "memory",
-        "add",
-        "--wave",
-        "billing/invoices",
-        "Invoice rule\n\nUse cents",
-        "--json",
-    ]);
-    let retiring = main(&[
-        "memory",
-        "add",
-        "--wave",
-        "billing/invoices",
-        "Old invoice rule",
-        "--json",
-    ]);
-    let note = original["id"].as_str().unwrap();
-    let retiring = retiring["id"].as_str().unwrap();
-    mini(&["memory", "sync"]);
-    assert_eq!(
-        mini(&["memory", "show", &note[..16], "--json"])["owner_name"],
-        "billing/invoices"
-    );
-    assert_eq!(
-        mini(&["memory", "search", "INVOICE rule", "--json"])
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
-    assert_eq!(
-        mini(&["memory", "search", "INVOICE rule", "--repository", "--json"]),
-        serde_json::json!([])
-    );
-    let ambiguous = command(&follower, &follower_home, &["memory", "show", "mem_"])
-        .output()
-        .unwrap();
-    assert!(!ambiguous.status.success());
-    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("ambiguous"));
-
-    let shared_note = "Both Machines can save concurrently";
-    let offline = lab.path().join("offline");
-    for clone in [primary.path(), &follower] {
-        git(
-            clone,
-            &["config", "remote.origin.pushurl", offline.to_str().unwrap()],
-        );
-    }
-    let first_note = main(&["memory", "add", "--repository", shared_note, "--json"]);
-    let second_note = mini(&["memory", "add", "--repository", shared_note, "--json"]);
-    assert_ne!(first_note["id"], second_note["id"]);
-    main(&["memory", "edit", note, "Round line items", "--json"]);
-    mini(&["memory", "edit", note, "Sum after rounding", "--json"]);
-    mini(&["memory", "promote", note, "--wave", "billing", "--json"]);
-    main(&["memory", "retire", retiring, "--json"]);
-    mini(&["memory", "edit", retiring, "Revised old rule", "--json"]);
-    let pending = main(&["repo", "tracker", "--json"]);
-    assert_eq!(pending["tracker"], "linear");
-    let standing = &pending["plan"]["git"];
-    assert!(standing["unsent"].as_u64().unwrap() >= 3);
-    assert!(standing["error"].is_string());
-    assert!(standing["records"]
-        .as_array()
-        .unwrap()
-        .contains(&serde_json::json!(format!("memory {note}"))));
-
-    for clone in [primary.path(), &follower] {
-        git(clone, &["config", "--unset", "remote.origin.pushurl"]);
-    }
-    main(&["memory", "sync"]);
-    mini(&["wave", "sync", "billing"]);
-    // The Task still needs to reach Linear, while Git is available again.
-    let task_sync = command(primary.path(), &primary_home, &["task", "sync", task])
-        .output()
-        .unwrap();
-    assert!(!task_sync.status.success());
-    assert!(String::from_utf8_lossy(&task_sync.stderr).contains("remains pending"));
-    let first = main(&["memory", "show", note, "--json"]);
-    assert_eq!(mini(&["memory", "show", note, "--json"]), first);
-    assert!(
-        first["body"] == "Round line items" || first["body"] == "Sum after rounding",
-        "{first}"
-    );
-    assert_eq!(first["source"], "cli");
-    let promoted = main(&["memory", "list", "--wave", "billing", "--local", "--json"]);
-    assert_eq!(promoted["entries"][0], first);
-    let retired = main(&["memory", "show", retiring, "--json"]);
-    assert_eq!(mini(&["memory", "show", retiring, "--json"]), retired);
-    assert_eq!(retired["body"], "Revised old rule");
-    assert!(retired["retired_at"].is_number());
-    assert_eq!(
-        main(&["memory", "search", "Revised old rule", "--json"]),
-        serde_json::json!([])
-    );
-    assert_eq!(
-        main(&[
-            "memory",
-            "search",
-            "Revised old rule",
-            "--retired",
-            "--json"
-        ])[0],
-        retired
-    );
-    assert_eq!(
-        main(&["memory", "search", shared_note, "--json"]),
-        mini(&["memory", "search", shared_note, "--json"])
-    );
-    assert_eq!(
-        main(&["memory", "search", shared_note, "--json"])
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
-    let refused = command(
-        primary.path(),
-        &primary_home,
-        &["memory", "edit", retiring, "Try to revive it"],
-    )
-    .output()
-    .unwrap();
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("is retired"));
-    main(&["memory", "promote", note, "--json"]);
-    let repository = main(&["memory", "show", note, "--json"]);
-    assert_eq!(repository["owner"]["owner_kind"], "repository");
-    assert_eq!(repository["id"], first["id"]);
-    assert_eq!(repository["source"], first["source"]);
 }

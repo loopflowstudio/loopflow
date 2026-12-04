@@ -1,16 +1,11 @@
-Read when the change touches `lf repo tracker`, the `tracker:` config key, Git planning refs or Wave Project edits.
+Read when the change touches `lf repo tracker`, the `tracker:` config key, hub plan exchange or Wave Project edits.
 
 # Tracker
 
-A fresh Git repository with no remote is the first-visit case: `lf repo
-tracker` reads `Plan: this Machine.` and `lf task create`, `lf wave
-create` both run. Then `git init --bare` a sibling, `git remote add origin
-<it>`, push `main`: `lf repo tracker` reads `Plan: Git origin, N unsent.` with
-the records listed. `lf task sync <id>` (it needs an id) exchanges now, and
-`git ls-remote origin` shows `refs/loopflow/plan/<machine id>`: one JSON file
-per record, plus `repository`. Read one with
-`git -C <bare> show "<ref>:tasks/<2 hex>/<task id>.json"`; in zsh write
-`"${ref}:path"`, since `$ref:r` is a modifier.
+With no hub or tracker, `lf repo tracker` reads `Plan: this Machine.` before
+and after adding an origin. Create a Wave and a Task, run `lf task sync`,
+and check the bare origin with `git for-each-ref refs/loopflow/plan`. It
+should print nothing.
 
 `lf config get repo.tracker` reads your `.lf/config.local.yaml`; pass `--shared`
 for the committed `.lf/config.yaml`. A dotted set
@@ -36,137 +31,75 @@ running there may be no `loopflow.db-shm`, and `mode=ro` then fails with
 Queued tracker work is the `tracker_actions` table (`kind`, `phase`, `error`,
 `project_id`, `task_id`).
 
-A second Machine is a second `HOME`/`LF_HOME` pair on a fresh clone of the
-same bare origin: its first `lf task list` fetches and shows the other
-Machine's Tasks. Check `lf task list`, not only `lf task show <id>`: the list
-reads by this clone's repository id, a lookup by Task id does not. Each clone
-keeps its own repository id (`repository_plans`, `selected=1`) and holds the
-others' as `selected=0` rows. On macOS name the homes without relying on
-case: a home `T` beside a script `t` is the same path. A second clone under
-the *same* `LF_HOME` is a different repository to lf and shows an empty plan;
-its saves go out on the Machine's one ref.
+For two Machines, use separate homes and Machine servers with checkouts
+bound to the same repository ID. Name mini as the laptop's hub. The
+`the_later_change_shows_on_both_machines_through_the_hub` test in
+`rust/loopflow/tests/machine_commands.rs` exercises this setup with a bare
+origin, an SSH stand-in, a hub outage and a lost apply reply.
 
-To see which commands touch the remote, put a `git` first on each home's
-`PATH` that appends `$LF_HOME` and its arguments to a log when they contain
-`fetch` or `push`, then `exec /usr/bin/git "$@"`. A clone's first plan read
-(`task list`, `wave list|show|status|plan`, `plan list --json|board`,
-`repo tracker`, `task detail|show <id>`) logs one `fetch` even after a
-`task create`; every later read logs none. The installed build at the
-checkout base is the "before": its create-then-list shows only the new Task.
+* Create a Task on the laptop. Run `lf task sync` there and check mini's
+  `lf task list` so the assertion also exercises repository selection.
+* Disconnect the hub route and save locally. After an exchange attempt,
+  `lf repo tracker --json` shows the error, failing time and unsent count
+  under `hub`. Restore the route and watch the count drain.
+* Create a Wave named `design` on both Machines while disconnected. After
+  reconnecting and `lf task sync`, both Machines list one `design` under the
+  hub's id, with each Machine's Tasks and notes under it.
+* For concurrent claims, use
+  `of_two_claims_made_apart_the_first_holds_on_both_machines`. For imported
+  direction, use `the_owner_server_picks_up_a_steer_from_its_hub`.
 
-Every save pushes its own ref at once, CLI or socket (about a second
-against a local bare remote). Another Machine reads it on `lf task sync <id>`,
-or on its server's minute (53 s measured). With a hub, the save is on the hub
-when the command returns. To time it, poll `git -C <bare> for-each-ref refs/loopflow/plan`.
+Without the test, one stand-in `ssh` drives real `lf machine add mini`,
+`lf machine hub mini` and every exchange: route by the host argument
+(`mini`, `laptop`) to that home's `HOME` and a `~/.local/bin/lf` wrapper
+exporting its `LF_HOME` and `LF_BIN`, exit 255 when a `down-<host>` flag file
+exists, and `exec bash -c` the last argument. Log the caller
+(`ps -o command= -p $PPID`) to see that only `lf server run` dials. The
+remote command is several lines ending in `exec 'lf' 'server' 'connect'`;
+strip it before wrapping it in `{ …; }`, or a leading `;` line exits 2 and
+the laptop reports "mini runs lf …, which cannot take this operation". To
+skew the plan protocol, pipe the hub's stdin (or stdout) through
+`sed -u -e '/"plan.apply"/s/"protocol_version":1/"protocol_version":2/'`
+(and `"plan.changes"`, `"not_taken"`, `"more"`); a bare substitution also
+rewrites the connection handshake. A fresh hub with no bound checkout shows
+the `lf config repo --bind` step on the hub line; run it in mini's clone.
+A third Machine written by the installed `lf` (it pushes
+`refs/loopflow/plan/*`) joins the same way after `lf machine add mini`.
+A held `plan.watch` connection (`lf-branch server connect`, a child of the
+spoke's server) outlives the `down-<host>` flag: edits keep crossing through
+it. To cut the hub, set the flag and kill that child by its PID. A hub with no
+checkout clones the origin into `~/src/<origin name>` on the first exchange.
+With a tracker set, the spoke's `lf repo tracker` reads mini's saved queue:
+a new Task reaches mini at once and its queue in about 3 s, but shows in the
+spoke's reading only after the next poll (about 15 s). `lf task sync <id>`
+on the spoke runs on mini over SSH; mini's refusal prints as `on mini: …`.
+A spoke without tracker configuration can create and edit Tasks in the
+shared plan. The hub's checkout chooses the tracker and the hub sends the
+changes.
 
-To make the remote fail, `git remote set-url origin /nonexistent.git`, save
-and `lf task sync <id>`: `lf repo tracker` reads `failing since …` with
-Git's reason, and `--json` fills `plan.git.error` and `failing_since`.
-Restore the URL afterwards. A missing path fails at once; to see whether a
-command keeps to its five seconds, make the remote hang instead: an
-executable that runs `sleep 60`, set as `git config core.sshCommand <it>`,
-with `remote set-url origin git@slow.example:x/y.git`. Time each command
-(`python3 -I -c 'import time;print(time.time())'` before and after); with a
-hanging remote or hub a save, a claim, a create or a first read returns in
-about 5 s (a create's send reads the hub too: one wait), `lf task sync` waits as
-long as the carriers take. Unset `core.sshCommand` afterwards. For a first-wins claim race, point one home's
-remote at the missing path while both run `lf task claim <id>`, restore it,
-then `lf task sync <id>` on each; the losing home's steer is a row in
-`steers` with `source` `ownership:<entry>`.
+A third, returning Machine: write its home with the installed `lf` in its
+own clone of the same origin (Linear team set, a Wave, a Task, a note; it
+pushes `refs/loopflow/plan/*` to the origin), start the branch server with
+the stand-in `ssh` on its `PATH`, then `lf machine add mini` and
+`lf machine hub mini`. Its own repository id conflicts with mini's: the hub
+line names `lf config repo --bind <mini's id>`. After binding, compare
+`lf task list` with `lf wave status <wave>`: Tasks made before the bind keep
+the old id locally (`tasks.repository_id`) and only Wave-scoped reads list them.
 
-A hub needs no real host: put an `ssh` first on the laptop home's `PATH` that
-runs its last argument with `bash -c` under the hub home's `HOME` and
-`LF_HOME`, with the branch `lf` at that home's `~/.local/bin/lf`; then
-`lf machine add mini` and `lf machine hub mini`. A flag file the stand-in
-checks (exit 255) takes the hub down. For a sleeping mini, have a second
-flag sleep 10 s before exiting 255 (SSH's `ConnectTimeout`); for a hub that
-accepts and never answers, a third flag sleeps 120 s. The hub's commands
-start an `lf server run` for the hub home; stop it by PID afterwards
-(`ps -eo pid,command | grep <hub home>`), never with a pattern. A bound
-no-remote clone's first `lf task list` makes four `ssh` calls and the
-second none: log the stand-in's arguments to count them. The hub must have fetched the laptop's
-ref once before it knows the laptop's repository id.
+`lf repo tracker --subscribe --json` watches the local store. Stop a
+background subscription by its PID.
 
-For the returning-user case, build a home with the installed binary
-(`whence -p lf`; `lf` is a shell function in zsh), which writes
-`refs/loopflow/planning/shared/main`, then run the branch on that home: the
-Tasks stay, and the first exchange publishes the whole plan to the new ref.
-
-To check what a ref a newer build wrote does here, clone the bare origin,
-`git fetch origin <ref> && git checkout FETCH_HEAD`, edit the JSON files and
-push to `refs/loopflow/plan/home_<32 hex>`; skipped files and fields are
-`WARN loopflow_execution::ops::plan_git` lines in `$LF_HOME/logs/lf.log`.
-
-`lf server status` already prints compact JSON; it has no `--json` flag.
-
-A Task the Machine hasn't saved goes through `ops/task.rs::fetch_from_tracker`:
-Git refuses ("not found in the Git tracker"), Asana isn't fetched yet, and
-Linear needs the team in the shared `.lf/config.yaml` (local config is
-ignored there), an `origin`, then a Linear login. `lf task run <id> --explain`
-reaches none of that; it says "is not registered".
-
-`--explain` previews (`lf --explain task create|update|move …`) need no
-registry and change nothing; `lf task delete --explain` has no planning
-preview and prints context only. A bad `origin` URL does not make
-`fetch_repository` return an error (the failure is stored on the destination),
-so the post-creation `tracker fetch after creation failed` warning is not
-reachable that way.
-
-`lf repo tracker --subscribe` needs `--json` and reads the store only (the
-stream's store is read-only); run it in the background into a file and
-`pkill -f` its exact command line. Off a TTY, `lf task show` prints JSON;
-`lf task list | grep <id>` is the quick read of a title.
-
-Two Machines making a Wave of one name is the import's hardest case:
-`lf wave create design` on both homes (or `lf task create --wave design` on
-one, which makes the Wave), a Task in each, then `lf task sync <id>` on both.
-Do it offline (`git remote set-url origin /nonexistent.git` around each
-create): online, the second create reads the plan first and joins the first
-Wave. Each keeps its own `design` and its Tasks; everything else still
-crosses. `lf task sync` exits 1 and `lf repo tracker` reads
-`Plan: Git origin, 3 not taken.` with the rename under it (the other Machine
-by id unless it was added with `lf machine add`). `lf wave rename design
-<new>` on one home clears that home's line at once (a save reads too while
-something is not taken); the other home clears on its next save, `lf task
-sync <id>` or server minute. Both lists then hold all the Tasks and both
-lines read `Plan: Git origin.` The skipped records are also
-`WARN loopflow_storage::sqlite::plan_carriers` lines in each home's
-`logs/lf.log`.
-
-The hub home's server comes back after `pkill`: a command reaching it
-through the stand-in `ssh` registers a launchd job for that home
-(`com.loopflow.server.<hash>`, plist under `<home>/.lf/server.plist`). Find
-it with `launchctl print gui/$(id -u)/<label> | grep path` and stop it with
-`launchctl bootout gui/$(id -u)/<label>` when done. Replace the home's binary
-(`rm`, then copy) before restarting it.
-
-The hub carries the same case: take the hub down (the stand-in's flag) and
-both remotes away, make the Wave on both, bring only the hub back and
-`lf task sync <id>` on the laptop. Its line reads
-`Hub mini, 3 unsent, 3 not taken.` with the reason; the rename on the laptop
-clears it and the mini's list holds both. `lf task sync` still exits 1 on
-Git's error while the remotes are away.
-
-To exercise a Project ending through Git exchange, copy the Wave's
-`projects/<id>.json` record and the `repository` file into a fresh Git
-repository. Keep the Project ID and set `project_status` to `completed`
-with a later `at` and the sending Machine's ID. Push the commit to
-`refs/loopflow/plan/<that machine>` on the bare remote. After
-`lf task sync <id>`, `lf wave status` shows the same Project as completed.
-Fields this build doesn't know (`project_krs`,
-`wave_project`) are `WARN loopflow_storage::work::edit: skipped an unknown
-plan field` lines.
+A Task missing from the Machine can be fetched from Linear. Asana reports
+that its Tasks are not fetched yet. `lf task run <id> --explain` previews
+local state. Off a TTY, `lf task show` prints JSON. `lf task list` shows the title.
+`lf server status` already prints compact JSON. The planning previews
+`lf --explain task create|update|move …` need no registry.
 
 For a returning user on a stacked branch, the installed `lf` may be newer than
 the branch base and its store refuses the branch ("migration … is unknown").
 Build the base instead: `git worktree add --detach <dir> <base>` and
 `CARGO_TARGET_DIR=<other dir> cargo build -p loopflow --bin lf` (about four
 minutes), write the home with it, then open it with the branch.
-
-For the minute, run the laptop's `lf server run` in the background (record
-its PID), type nothing on the laptop and poll `lf task list` there after a
-save on the mini: 40 to 60 s. The minute's exchange is silent; a split Wave
-is one `skipped a plan record` WARN per exchange in `logs/lf.log`.
 
 A Wave has exactly one Project, made with it (`ProjectId::for_wave`, the
 Wave's UUID); a Task's Wave is its Project's. Read both in `loopflow.db`:
@@ -178,8 +111,7 @@ Wave's UUID); a Task's Wave is its Project's. Read both in `loopflow.db`:
 For a returning user, write the home with the installed `lf` (it names a child
 Wave's Project `billing/refunds`; the branch names it `refunds`), then open it
 with the branch. Every recorded Task keeps its Wave. A second clone on another
-home lists each Task under the same Wave after `lf task list`; a move on one
-home reaches the other on `lf task sync <id>`.
+home lists each Task under the same Wave after hub exchange. Run `lf task sync` on the spoke after moving a Task.
 
 A Wave's queued tracker actions are rows in `tracker_actions` (`kind`,
 `phase`, `project_id`, `task_id`, `value_json`, `error`); with a Linear team
@@ -217,11 +149,9 @@ and insert a `tracker_projects` row with the same `id`, `repo` (the
 This skips the tracker read itself, so it shows the branch's handling of a
 link, not the import.
 
-A Wave with no Project (`Project   none`, `"project": {"state": "ok",
-"value": null}`) only arrives from another Machine: push a `waves/<uuid>.json`
-record (`wave_name`, `wave_parent`, a `home_<32 hex>` machine) with the
-`repository` file as above and `lf task sync <id>`. Its first Task makes the
-Project.
+To check a Wave received without its Project, send a `plan.apply` with the
+Wave's `wave_name` and `wave_parent` fields. `lf wave status` shows
+`Project   none` until its first Task makes the Project.
 
 To see what the branch does to this Machine's real data without touching it,
 copy the store with SQLite's backup API (`sqlite3.connect(src).backup(dst)`)
@@ -258,7 +188,8 @@ plan bind` refuses one ("Wave already has a different configured Project").
 Make it arrive instead: before setting a tracker, push a `projects/<proj_…>.json`
 record for the Wave (fields `project_wave`, `project_slug`, `project_name`,
 `project_status`, stamped by another `home_<32 hex>` with a later `at`) to that
-Machine's ref and `lf task sync <id>`; `lf wave status` lists it as
+Machine's ref on the development build that wrote Git plan refs and run
+`lf task sync <id>`; `lf wave status` lists it as
 `historical`. Then set `repo.tracker.linear.team`, commit, push and save once:
 the installed `lf` queues one Project `create` for the Wave's own Project and a
 Task `create` per Task. Copy the home (`cp -R`), then run any branch command

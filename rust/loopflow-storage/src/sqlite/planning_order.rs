@@ -4,7 +4,7 @@
 
 use super::planning_write::{self, WriteOrigin};
 use super::tracker_actions::{self, ActionKind, ActionOwner};
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 
@@ -48,7 +48,7 @@ pub(super) fn send_local_order_in(conn: &Connection, project: &ProjectId) -> Sto
 
 /// Queue `order` as `project`'s desired order, against the tracker's.
 fn enqueue_order(conn: &Connection, project: &ProjectId, order: &[String]) -> StoreResult<()> {
-    let base = observed_order(conn, project)?.map(|value| json!({"value":value}));
+    let base = observed_order(conn, project)?.map(|value| json!({"value": value}));
     tracker_actions::enqueue(
         conn,
         &ActionOwner::Project(project.clone()),

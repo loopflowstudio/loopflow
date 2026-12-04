@@ -166,7 +166,7 @@ and keep notes in the work memory store (`lf memory list`). Top-level
 a Linear Project when connected; it groups
 the Wave's Tasks and starts and ends.
 Linear or Asana is the repository's tracker; without one each Machine's store
-holds the plan, carried by Git and a hub when one is named. A Task belongs to a repository
+holds the plan and exchanges it through a configured hub. A Task belongs to a repository
 and, in a Wave, to its Project.
 
 A Task takes up one Graph on its first `lf task run` (its own, else the Wave's

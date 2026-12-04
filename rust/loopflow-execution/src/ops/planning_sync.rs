@@ -8,12 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::store::{open_store, StorageConfig, Store};
-use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::WaveId;
-use loopflow_storage::planning_sync::{
-    ActionOwnerKind, LostAnswer, TrackerActionStatus, TrackerKind,
-};
-use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+use loopflow_storage::planning_sync::TrackerKind;
+use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 
 use super::tracker::drain::Scope;
 use super::{OpsError, OpsResult};
@@ -22,26 +19,16 @@ fn message(error: impl std::fmt::Display) -> OpsError {
     OpsError::Message(error.to_string())
 }
 
-/// Saved Tasks need no network before a read or local save. On a cache miss,
-/// read the hub and the remote once, without allocating execution.
-pub async fn find_task(
+/// Resolve a Task from the retained plan.
+pub fn find_task(
     store: &Store,
     repo: &str,
     selector: &str,
 ) -> OpsResult<Option<loopflow_storage::work::task::Task>> {
-    let read = || {
-        crate::store::children::resolve_task_id(&store.sqlite, selector, Some(repo))?
-            .map(|id| store.sqlite.task(&id))
-            .transpose()
-            .map(Option::flatten)
-    };
-    if let Some(task) = read().map_err(message)? {
-        return Ok(Some(task));
-    }
-    if let Err(error) = super::plan_carriers::sync(store, repo).await {
-        tracing::warn!(error = %format!("{error:#}"), "plan read pending; resolving retained Task");
-    }
-    read().map_err(message)
+    crate::store::children::resolve_task_id(&store.sqlite, selector, Some(repo))
+        .and_then(|id| id.map(|id| store.sqlite.task(&id)).transpose())
+        .map(Option::flatten)
+        .map_err(message)
 }
 
 /// A short command saves first, then makes one exchange attempt with the owner
@@ -81,75 +68,22 @@ where
 }
 
 pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
-    let attempt = async {
-        let tracked = if super::tracker::connected(repo) {
-            super::tracker::drain::drain_repository(
-                store,
-                repo,
-                saved.map_or(Scope::All, Scope::First),
-                super::tracker::drain::Bound::PASS,
-            )
-            .await
-            .map(drop)
-        } else {
-            Ok(())
-        };
-        super::plan_carriers::send(store, repo)
-            .await
-            .map_err(|error| message(format!("{error:#}")))
-            .and(tracked)
-    };
-    if let Err(error) = attempt.await {
+    if super::tracker::local_tracker(&store.sqlite, Path::new(repo)).is_none() {
+        return;
+    }
+    if let Err(error) = super::tracker::drain::drain_repository(
+        store,
+        repo,
+        saved.map_or(Scope::All, Scope::First),
+        super::tracker::drain::Bound::PASS,
+    )
+    .await
+    {
         tracing::debug!(%error, "planning synchronization pending after local save");
         crate::journal::request::diagnostic(format_args!(
             "Saved locally; planning synchronization pending. See `lf repo tracker`."
         ));
     }
-}
-
-/// `lf repo tracker answer <id>`: answer one lost line of `repo`, whoever owns
-/// it, then make one exchange attempt for that owner. `id` is the line's
-/// action id or the short prefix `lf repo tracker` prints.
-pub fn answer_lost(repo: &Path, id: &str, answer: LostAnswer) -> OpsResult<TrackerActionStatus> {
-    crate::runtime::block_on(async {
-        let store = planning_store().await?;
-        let main = crate::git::worktrees::main_repo_root(repo).map_err(message)?;
-        let repo = main.to_string_lossy();
-        if super::tracker::queued_tracker(&main).is_none() {
-            return Err(message(format!("{repo} has no Linear or Asana tracker")));
-        }
-        let lost: Vec<_> = store
-            .sqlite
-            .repository_tracker_actions(&repo)
-            .map_err(message)?
-            .into_iter()
-            .filter(|line| line.phase == ActionPhase::Conflicted && line.id.starts_with(id))
-            .collect();
-        let line = match lost.as_slice() {
-            [line] => line.clone(),
-            [] => {
-                return Err(message(format!(
-                    "{id} is not a lost line in {repo}; `lf repo tracker` lists them"
-                )))
-            }
-            _ => return Err(message(format!("{id} names more than one lost line"))),
-        };
-        store
-            .sqlite
-            .answer_lost(std::slice::from_ref(&line), answer)
-            .map_err(message)?;
-        let owner = match line.owner_kind {
-            ActionOwnerKind::Task => {
-                Some(ActionOwner::Task(TaskId::from_raw(line.owner_id.clone())))
-            }
-            ActionOwnerKind::Project => Some(ActionOwner::Project(ProjectId::from_raw(
-                line.owner_id.clone(),
-            ))),
-            _ => WaveId::parse(&line.owner_id).ok().map(ActionOwner::Wave),
-        };
-        sync_after_save(&store, &repo, owner.as_ref()).await;
-        Ok(line)
-    })
 }
 
 /// Provider exit is also a useful boundary for Taskless conversations.
@@ -162,10 +96,7 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
         if super::tracker::connected(&repo) {
             super::tracker_events::sync_repository(&store, &repo).await;
         }
-        // A provider exit refreshes the hub without fetching Git.
-        super::plan_carriers::read(&store, &repo)
-            .await
-            .map_err(message)
+        Ok(())
     })
 }
 
@@ -174,6 +105,9 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
 /// Project except one a queued Task is sent into.
 pub async fn refresh_wave(wave: &crate::work::wave::Wave, tracker: TrackerKind) -> OpsResult<()> {
     let store = planning_store().await?;
+    if super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())).is_none() {
+        return Ok(());
+    }
     let project = store.sqlite.wave_project(wave.id()).map_err(message)?;
     super::tracker_events::refresh_repository(
         &store,

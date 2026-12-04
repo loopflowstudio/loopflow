@@ -1,10 +1,9 @@
 //! Task fields and the tracker actions they ask for commit together, before provider I/O.
 
 use super::planning_write;
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::TransactionBehavior;
 
-use crate::planning_sync::PlanningChange;
 use crate::rows::now_unix;
 use crate::work::task::Task;
 use crate::work::task::TaskUpdate;
@@ -18,7 +17,7 @@ impl SqliteStore {
     pub fn record_task_disposition(
         &self,
         task: &loopflow_model::durable::TaskId,
-        disposition: crate::work::edit::Disposition,
+        disposition: loopflow_model::plan::Disposition,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
@@ -26,7 +25,7 @@ impl SqliteStore {
             &tx,
             &crate::work::edit::WorkEdit::for_target(
                 task.as_str(),
-                &[crate::work::edit::WorkValue::Disposition(disposition)],
+                &[loopflow_model::plan::WorkValue::Disposition(disposition)],
             ),
         )?;
         tx.commit()?;
@@ -54,14 +53,6 @@ impl SqliteStore {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    pub fn pending_task_changes(&self, task: &TaskId) -> StoreResult<Vec<PlanningChange>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        super::tracker_actions::queued_changes_in(
-            &conn,
-            &super::tracker_actions::ActionOwner::Task(task.clone()),
-        )
     }
 
     /// Move the Task into `wave`'s Project, or out of every Wave with none.
@@ -320,7 +311,7 @@ mod tests {
         store
             .record_task_disposition(
                 &task,
-                crate::work::edit::Disposition {
+                loopflow_model::plan::Disposition {
                     planning_state: Some("canceled".into()),
                     planning_completed: 0,
                     planning_completed_at: None,

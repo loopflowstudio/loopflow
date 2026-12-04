@@ -426,11 +426,12 @@ fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry)
 pub(crate) fn render_memory(
     entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
 ) -> String {
-    use loopflow_model::durable::MemoryOwner;
+    use loopflow_model::durable::WorkRef;
     let kind = match &entry.owner {
-        MemoryOwner::Repository => "",
-        MemoryOwner::Wave(_) => "Wave ",
-        MemoryOwner::Task(_) => "Task ",
+        WorkRef::Repository(_) => "",
+        WorkRef::Wave(_) => "Wave ",
+        WorkRef::Project(_) => "Project ",
+        WorkRef::Task(_) => "Task ",
     };
     format!(
         "Memory ({kind}{}, source {})\n\n{}",

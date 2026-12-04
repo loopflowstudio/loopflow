@@ -148,7 +148,7 @@ yet):
 | Area | Command | Covers |
 |---|---|---|
 | Agent API & subagents | `lf docs agent-api` | Headless child agents (`lf -b`), steering, shipping, `--json` / `--subscribe` |
-| Tasks, trackers & Waves | `lf docs work` | Parallel Tasks, steering, shared plans (Git/Linear/Asana), Waves |
+| Tasks, trackers & Waves | `lf docs work` | Parallel Tasks, steering, shared plans (hub/Linear/Asana), Waves |
 | Sessions & recovery | `lf docs sessions` | Four launch kinds, `lf resume`, switching agents (`lf session move`), recovery |
 | Skills, Graphs & pools | `lf docs orchestration` | Custom Skills/Graphs, loops, `xor`, `interactive:` steps, pools/rentals |
 | PRs, stacking & Machines | `lf docs ops` | `publish`/`submit`/`land`, stacking, releases, SSH & rented Machines, auth |

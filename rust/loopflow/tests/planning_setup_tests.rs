@@ -49,7 +49,6 @@ fn initialize(home: &Path) {
 #[test]
 fn without_a_tracker_the_plan_is_on_this_machine() {
     let repo = TestRepo::new();
-    loopflow_execution::git::git_stdout(repo.path(), &["remote", "remove", "origin"]).unwrap();
     let home = tempfile::tempdir().unwrap();
     initialize(home.path());
     // `provider: git` is the released shape; it reads as no tracker.
@@ -64,14 +63,12 @@ fn without_a_tracker_the_plan_is_on_this_machine() {
         let status: Value =
             serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
         assert_eq!(status["tracker"], Value::Null, "{config:?}");
-        assert_eq!(
-            status["plan"],
-            serde_json::json!({ "git": null, "hub": null }),
-            "{config:?}"
-        );
+        assert_eq!(status["hub"]["machine"], "this Machine", "{config:?}");
+        assert_eq!(status["hub"]["unsent"], 0, "{config:?}");
+        assert!(status.get("plan").is_none());
         assert_eq!(
             run(repo.path(), home.path(), &["status"]),
-            "Plan: this Machine."
+            "Hub this Machine."
         );
     }
 }
@@ -90,12 +87,40 @@ fn a_linear_repository_reports_its_tracker_and_memory_carrier() {
     let status: Value =
         serde_json::from_str(&run(repo.path(), home.path(), &["status", "--json"])).unwrap();
     assert_eq!(status["tracker"], "linear");
-    assert_eq!(status["plan"]["git"]["remote"], "origin");
+    assert_eq!(
+        status["hub"]["line"],
+        "Hub this Machine needs a sign-in for Linear."
+    );
     for retired in ["connect", "use", "select", "associate", "key", "journal"] {
         assert!(!invoke(repo.path(), home.path(), &[retired])
             .status
             .success());
     }
+}
+
+#[test]
+fn shared_tracker_setting_confirms_what_was_saved() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let output = invoke_lf(
+        repo.path(),
+        home.path(),
+        &[
+            "config",
+            "set",
+            "--shared",
+            "repo.tracker.linear.team",
+            "fixture-team",
+        ],
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(
+        stdout
+            .trim_end()
+            .ends_with(".lf/config.yaml: repo.tracker.linear.team saved"),
+        "{stdout}"
+    );
 }
 
 #[test]

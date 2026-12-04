@@ -11,12 +11,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::{self, Decision, LostReply, Observed};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, Resolution, TaskLink, TrackerAction,
 };
-use loopflow_storage::work::edit::WorkValue;
 
 use super::{message, value, values, Sent, Tracker, TrackerError};
 use crate::ops::{OpsError, OpsResult};
@@ -79,7 +79,7 @@ pub(crate) async fn drain_repository(
     scope: Scope<'_>,
     bound: Bound,
 ) -> OpsResult<Pass> {
-    let Some(tracker) = super::queued_tracker(Path::new(repo)) else {
+    let Some(tracker) = super::local_tracker(&store.sqlite, Path::new(repo)) else {
         return Ok(Pass::default());
     };
     let actions = queued(store, repo, tracker)?;
@@ -242,6 +242,15 @@ fn grouped(
         match owners.iter_mut().find(|(owner, _)| *owner == action.owner) {
             Some((_, queued)) => queued.push(action),
             None => owners.push((action.owner.clone(), vec![action])),
+        }
+    }
+    for (_, queue) in &mut owners {
+        // A spoke can publish before the hub's first tracker pass queues its creation.
+        if let Some(index) = queue
+            .iter()
+            .position(|action| action.kind == ActionKind::Create)
+        {
+            queue[..=index].rotate_right(1);
         }
     }
     match scope {
@@ -574,9 +583,9 @@ mod tests {
     use std::sync::Arc;
 
     use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::WorkValue;
     use loopflow_storage::planning_sync::TrackerKind;
     use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
-    use loopflow_storage::work::edit::WorkValue;
     use serde_json::json;
 
     use super::{drain, queued, Bound, Pass, Scope};
@@ -823,7 +832,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_conflict_adopts_the_tracker_and_keeps_the_losing_value() {
+    async fn a_different_tracker_read_retires_the_unconfirmed_send() {
         let f = fixture();
         let task = f.bound_task();
         f.title(&task, "Mine", "sent", None);
@@ -834,14 +843,8 @@ mod tests {
             .sqlite
             .tracker_actions_for(&ActionOwner::Task(task))
             .unwrap()[0];
-        assert_eq!(action.phase, ActionPhase::Conflicted);
+        assert_eq!(action.phase, ActionPhase::Retired);
         assert_eq!(action.value, json!({"field":"task_title","value":"Mine"}));
-        assert_eq!(
-            action.conflict,
-            Some(
-                json!({"revision":"2026-11-02T00:00:00Z","value":{"field":"task_title","value":"Theirs"}})
-            )
-        );
     }
 
     #[tokio::test]

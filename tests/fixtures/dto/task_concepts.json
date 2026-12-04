@@ -334,6 +334,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -439,6 +440,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -536,6 +538,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -623,6 +626,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -1017,6 +1021,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -1133,6 +1138,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -1239,6 +1245,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -1326,6 +1333,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -1729,6 +1737,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -1845,6 +1854,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -1951,6 +1961,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -2038,6 +2049,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -2441,6 +2453,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -2557,6 +2570,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -2654,6 +2668,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -2741,6 +2756,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -3155,6 +3171,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -3263,6 +3280,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -3368,6 +3386,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
@@ -3455,6 +3474,7 @@
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {

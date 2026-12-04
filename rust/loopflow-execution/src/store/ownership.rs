@@ -15,7 +15,7 @@ fn invalid(error: impl std::fmt::Display) -> StoreError {
     StoreError::InvalidData(error.to_string())
 }
 
-pub(crate) fn machine_names(store: &SqliteStore) -> StoreResult<HashMap<MachineId, String>> {
+pub fn machine_names(store: &SqliteStore) -> StoreResult<HashMap<MachineId, String>> {
     Ok(
         crate::config::placement::global_settings_at(&store.home_dir()?)
             .map_err(invalid)?
@@ -228,13 +228,15 @@ pub(crate) fn promote_task(
 pub(crate) type TaskRoute = fn(&SqliteStore, &TaskId) -> StoreResult<TaskExecutionRoute>;
 
 pub fn task_execution_route(store: &SqliteStore, task: &TaskId) -> StoreResult<TaskExecutionRoute> {
+    let hub = crate::config::placement::global_settings_at(&store.home_dir()?)
+        .map_err(invalid)?
+        .hub;
     loop {
         let scope = store.task_scope(task)?;
         let (facts, source) = prepare(store, scope)?;
-        if let Some(saved) = store.task_execution_route_prepared(task, &facts)? {
+        if let Some(saved) = store.task_execution_route_prepared(task, &facts, hub.as_ref())? {
             return Ok(TaskExecutionRoute {
                 task_id: task.clone(),
-                peer_selector: saved.peer_selector,
                 checkout: saved.checkout,
                 repository_id: saved.repository_id,
                 machine_id: saved.machine_id,

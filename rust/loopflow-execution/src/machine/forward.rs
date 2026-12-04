@@ -50,12 +50,8 @@ pub fn read(directory: &Path) -> Result<Forwarded> {
         if !valid_name(&name) {
             bail!("forward.env entry {name:?} is not an environment variable name");
         }
-        let value = std::env::var(&name)
-            .ok()
-            .filter(|value| !value.is_empty())
-            .or_else(|| doppler_value(&name, directory));
-        match value {
-            Some(value) => env.push((name, SecretString::new(value))),
+        match secret_env(&name, directory) {
+            Some(value) => env.push((name, value)),
             None if name == crate::machine::login::CLAUDE_TOKEN_ENV => lacks_claude_token = true,
             None => bail!(
                 "forward.env names {name}, which has no value on this Machine: export it, \
@@ -286,6 +282,15 @@ fn home_relative(entry: &str) -> Result<PathBuf> {
         bail!("forward.files entry {entry:?} must be a path under the home directory");
     }
     Ok(path.to_path_buf())
+}
+
+/// Use the Machine's environment, then the directory's Doppler project.
+pub(crate) fn secret_env(name: &str, directory: &Path) -> Option<SecretString> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or_else(|| doppler_value(name, directory))
+        .map(SecretString::new)
 }
 
 /// Doppler's value for `name` in the directory's configured project, if any.

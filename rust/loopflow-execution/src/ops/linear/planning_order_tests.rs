@@ -122,11 +122,11 @@ fn order_action(
         })
 }
 
-fn assert_no_conflicts(fixture: &Fixture) {
+fn assert_no_retired_sends(fixture: &Fixture) {
     let conn = rusqlite::Connection::open(&fixture.database).unwrap();
     let conflicts: i64 = conn
         .query_row(
-            "SELECT count(*) FROM tracker_actions WHERE kind='order' AND conflict_json IS NOT NULL",
+            "SELECT count(*) FROM tracker_actions WHERE kind='order' AND phase='retired' AND retired_at IS NOT NULL",
             [],
             |r| r.get(0),
         )
@@ -159,7 +159,7 @@ fn planning_order_equal_keys_preserve_groups_through_intermediate_moves() {
                 .issues
                 .iter()
                 .all(|i| i["prioritySortOrder"] == 7.0));
-            assert_no_conflicts(fixture);
+            assert_no_retired_sends(fixture);
         });
     });
 }
@@ -183,7 +183,7 @@ fn planning_order_new_member_survives_pending_reorder() {
                 ["issue-4", "issue-1", "issue-2", "issue-3"]
             );
             assert!(order_action(&fixture.store, tasks[0].project_id.as_ref().unwrap()).is_none());
-            assert_no_conflicts(fixture);
+            assert_no_retired_sends(fixture);
         });
     });
 }
@@ -204,7 +204,7 @@ fn a_saved_reorder_reaches_linear_and_resolves() {
                 remote_order(&state).await
             );
             assert!(order_action(&fixture.store, project).is_none());
-            assert_no_conflicts(fixture);
+            assert_no_retired_sends(fixture);
         });
     });
 }
@@ -234,7 +234,7 @@ fn a_lost_order_reply_is_looked_for_and_not_repeated() {
                 local_order(&fixture.store, &tasks),
                 remote_order(&state).await
             );
-            assert_no_conflicts(fixture);
+            assert_no_retired_sends(fixture);
         });
     });
 }

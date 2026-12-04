@@ -301,7 +301,7 @@ fn prepared_placement_consumes_accepted_facts_before_checkout_or_execution() {
         let mut snapshot = crate::test_linear_input::task_history_inventory();
         snapshot.items.truncate(1);
         snapshot.project.id = "999bdbdd-c045-41a6-8ffc-a97c4a40b0b3".into();
-        snapshot.project.status = loopflow_storage::work::project::ProjectStatus::Started;
+        snapshot.project.status = loopflow_model::plan::ProjectStatus::Started;
         snapshot.items[0].id = "new-issue".into();
         snapshot.items[0].completed = false;
         snapshot.items[0].completed_at = None;
@@ -742,7 +742,7 @@ async fn task_fixture_at(identifier: &str, repository: std::path::PathBuf) -> Ta
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_storage::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("999bdbdd-c045-41a6-8ffc-a97c4a40b0b3").unwrap()),
         slug: "task-recovery".to_string(),
         name: "Task recovery".to_string(),

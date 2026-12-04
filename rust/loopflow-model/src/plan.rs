@@ -1,0 +1,274 @@
+//! Planning values and the versioned protocol between a Machine and its hub.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::durable::{DurableDataError, MachineId, RepositoryId, WorkRef};
+
+pub const PLAN_PROTOCOL_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanApplyRequest {
+    pub protocol_version: u32,
+    pub repository: RepositoryId,
+    pub sender_machine: MachineId,
+    /// The sender's sequence for this page. A retry keeps the same sequence and records.
+    pub sender_seq: i64,
+    pub records: Vec<PlanRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanApplyResponse {
+    pub protocol_version: u32,
+    pub not_taken: Vec<NotTakenRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanChangesRequest {
+    pub protocol_version: u32,
+    pub repository: RepositoryId,
+    /// The last hub sequence applied here. Null starts at the beginning.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub since: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanChangesResponse {
+    pub protocol_version: u32,
+    pub records: Vec<PlanRecord>,
+    pub seq: i64,
+    pub more: bool,
+}
+
+/// A record the hub orders as a set of changed fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanRecord {
+    pub kind: PlanRecordKind,
+    pub id: String,
+    pub fields: Vec<WorkValue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanRecordKind {
+    Wave,
+    Project,
+    Task,
+    Comment,
+    Memory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotTakenRecord {
+    pub kind: PlanRecordKind,
+    pub id: String,
+    pub reason: String,
+}
+
+/// Shared Project status, independent of a provider’s display label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ProjectStatus {
+    Backlog,
+    Planned,
+    Started,
+    Paused,
+    Completed,
+    Canceled,
+}
+
+impl ProjectStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Backlog => "backlog",
+            Self::Planned => "planned",
+            Self::Started => "started",
+            Self::Paused => "paused",
+            Self::Completed => "completed",
+            Self::Canceled => "canceled",
+        }
+    }
+}
+
+/// A Task's tracker disposition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Disposition {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub planning_state: Option<String>,
+    pub planning_completed: i64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub planning_completed_at: Option<String>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommentContent {
+    pub body: String,
+    pub author: crate::comment::TaskCommentAuthor,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub created_at: Option<String>,
+}
+
+/// The Task's current published pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedPullRequest {
+    pub number: u32,
+    pub url: String,
+    pub phase: PublishedPrPhase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishedPrPhase {
+    Open,
+    Merged,
+    Abandoned,
+}
+
+impl PublishedPrPhase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Merged => "merged",
+            Self::Abandoned => "abandoned",
+        }
+    }
+}
+
+macro_rules! work_values {
+    ($(($variant:ident, $field:literal, $value:ty)),* $(,)?) => {
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+        #[serde(tag = "field", content = "value")]
+        pub enum WorkValue {
+            $(#[serde(rename = $field)] $variant($value),)*
+        }
+        impl WorkValue {
+            pub fn knows_field(name: &str) -> bool {
+                matches!(name, $($field)|*)
+            }
+
+            /// The typed variant is also its portable conflict key.
+            pub fn field(&self) -> &'static str {
+                match self { $(Self::$variant(_) => $field,)* }
+            }
+            pub fn value(&self) -> serde_json::Result<Value> {
+                match self { $(Self::$variant(v) => serde_json::to_value(v),)* }
+            }
+
+        }
+    }
+}
+work_values! {
+    (WaveName, "wave_name", String),
+    (WaveParent, "wave_parent", Option<String>),
+    // Captured only once a Wave is removed, so live Waves exchange as before.
+    (WaveRetired, "wave_retired", Option<i64>),
+    (MemoryOwner, "memory_owner", WorkRef),
+    // A note is its text; its first line reads as the heading.
+    (MemoryText, "memory_text", String),
+    (MemoryRetiredAt, "memory_retired_at", Option<i64>),
+    (MemorySource, "memory_source", String),
+    (MemoryCreatedAt, "memory_created_at", i64),
+    (ProjectWave, "project_wave", String),
+    (ProjectLinearId, "project_linear_id", Option<String>),
+    (ProjectSlug, "project_slug", Option<String>),
+    (ProjectName, "project_name", Option<String>),
+    (ProjectSummary, "project_summary", String),
+    (ProjectDescription, "project_description", Option<String>),
+    (ProjectStatus, "project_status", ProjectStatus),
+    (ProjectRank, "project_rank", u32),
+    (ProjectInitiatives, "project_initiatives", Vec<String>),
+    (ProjectTeams, "project_teams", Vec<String>),
+    (TaskProject, "task_project", Option<String>),
+    // The Task this one was filed from.
+    (TaskParent, "task_parent", Option<String>),
+    (TaskLinearId, "task_linear_id", Option<String>),
+    (TaskIdentifier, "task_identifier", String),
+    (TaskTitle, "task_title", Option<String>),
+    (TaskDescription, "task_description", Option<String>),
+    (TaskRank, "task_rank", u32),
+    (TaskAssignee, "task_assignee", Option<String>),
+    (TaskDueDate, "task_due_date", Option<String>),
+    (TaskDeletedAt, "task_deleted_at", Option<i64>),
+    (TaskUrl, "task_url", Option<String>),
+    (TaskBranch, "task_branch", Option<String>),
+    (TaskTeam, "task_team", Option<String>),
+    (TaskPullRequest, "task_pull_request", PublishedPullRequest),
+    (CommentTask, "comment_task", String),
+    (Disposition, "disposition", Disposition),
+    (CommentContent, "comment_content", CommentContent),
+}
+
+impl WorkValue {
+    pub fn canonicalize(&mut self) -> Result<(), DurableDataError> {
+        use crate::id::{canonical_prefixed, canonical_task_identifier, canonical_uuid};
+        match self {
+            Self::WaveParent(v)
+            | Self::ProjectLinearId(v)
+            | Self::TaskLinearId(v)
+            | Self::TaskAssignee(v)
+            | Self::TaskTeam(v) => {
+                if let Some(v) = v {
+                    *v = canonical_uuid(v);
+                }
+            }
+            Self::TaskProject(Some(v)) => *v = canonical_prefixed(v, "proj_"),
+            Self::ProjectWave(v) => *v = canonical_uuid(v),
+            Self::CommentTask(v) | Self::TaskParent(Some(v)) => *v = canonical_prefixed(v, "task_"),
+            Self::TaskIdentifier(v) => *v = canonical_task_identifier(v),
+            Self::ProjectInitiatives(values) | Self::ProjectTeams(values) => {
+                let mut seen = std::collections::BTreeMap::new();
+                for value in values {
+                    let canonical = canonical_uuid(value);
+                    if let Some(original) = seen.insert(canonical.clone(), value.clone()) {
+                        if original != *value {
+                            return Err(DurableDataError::InvalidId(format!(
+                                "canonical identity collision: membership: {original} / {value}"
+                            )));
+                        }
+                    }
+                    *value = canonical;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{PlanChangesRequest, PlanRecord, WorkValue, PLAN_PROTOCOL_VERSION};
+
+    #[test]
+    fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
+        let mut request = json!({
+            "protocol_version": PLAN_PROTOCOL_VERSION,
+            "repository": "repo_33333333333333333333333333333333",
+            "since": null
+        });
+        assert!(serde_json::from_value::<PlanChangesRequest>(request.clone()).is_ok());
+        request.as_object_mut().unwrap().remove("since");
+        assert!(serde_json::from_value::<PlanChangesRequest>(request).is_err());
+
+        let mut record = json!({
+            "kind": "task",
+            "id": "task_11111111111111111111111111111111",
+            "fields": [{"field": "task_description", "value": null}]
+        });
+        let clear = serde_json::from_value::<PlanRecord>(record.clone()).unwrap();
+        assert_eq!(clear.fields, [WorkValue::TaskDescription(None)]);
+        record["fields"][0]["field"] = json!("unknown_field");
+        assert!(serde_json::from_value::<PlanRecord>(record).is_err());
+    }
+}

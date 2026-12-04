@@ -661,8 +661,7 @@ pub async fn arriving_task(
     if let Some(saved) = store.get_task(task).await? {
         return Ok(saved);
     }
-    let found =
-        crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier).await?;
+    let found = crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier)?;
     let arriving = match found {
         Some(task) => task,
         None => {
@@ -791,44 +790,7 @@ async fn repository(store: &SharedStore, moved: &Move) -> Result<PathBuf> {
         .checkout
         .as_ref()
         .map(|checkout| checkout.origin.as_str());
-    checkout_of(store, &repository, origin)
-}
-
-/// This Machine's checkout of `repository`, cloned from `origin` under
-/// `repo_root` when there is none. The pre-move check clones too, so a Machine
-/// that has never seen the repository can take its Task in before anything stops.
-pub fn checkout_of(
-    store: &SharedStore,
-    repository: &RepositoryId,
-    origin: Option<&str>,
-) -> Result<PathBuf> {
-    if let Some(path) = store.sqlite.repository_path(repository)? {
-        return Ok(PathBuf::from(path));
-    }
-    let origin =
-        origin.ok_or_else(|| anyhow!("repository {repository} has no checkout on this Machine"))?;
-    let name = origin
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()
-        .map(|name| name.trim_end_matches(".git"))
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| anyhow!("cannot name a checkout for {origin}"))?;
-    let root = crate::repo::checkouts_root()?;
-    let path = root.join(name);
-    anyhow::ensure!(
-        !path.exists(),
-        "{} exists but is not repository {repository} here; run `lf config repo --bind {repository}` in it, then move again",
-        path.display()
-    );
-    fs::create_dir_all(&root)?;
-    crate::git::git_stdout(&root, &["clone", "-q", origin, &path.to_string_lossy()])?;
-    crate::repository::location::bind_repository(
-        &store.sqlite,
-        &path.canonicalize()?.to_string_lossy(),
-        repository,
-    )?;
-    Ok(path.canonicalize()?)
+    crate::repository::location::checkout_of(&store.sqlite, &repository, origin)
 }
 
 /// This Machine owns the Task from here: the move's claim, then its checkout of
@@ -868,7 +830,6 @@ async fn take_in_task(
             commit: checkout.commit.clone(),
             task_id: moved.task_id.clone(),
             identifier: moved.identifier.clone(),
-            issue_id: None,
         };
         let main = main.to_path_buf();
         // Task preparation runs its own runtime; it cannot nest in this one.

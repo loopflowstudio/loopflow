@@ -36,9 +36,9 @@ pub async fn login(
     batch: bool,
 ) -> Result<()> {
     match provider {
-        Provider::Claude if here(machine) => claude_here(machine),
+        Provider::Claude if machine.is_local() => claude_here(machine),
         Provider::Codex => codex(machine, approver(provider, chrome_profile)?.as_ref()),
-        service if here(machine) => {
+        service if machine.is_local() => {
             crate::provider_auth::operations::connect(service, chrome_profile, api_key).await
         }
         service => {
@@ -163,7 +163,7 @@ pub async fn logout(machine: &Machine, provider: Provider) -> Result<()> {
     let name = name(machine);
     let display = provider.display_name();
     let Some(argv) = logout_argv(provider) else {
-        if here(machine) {
+        if machine.is_local() {
             crate::provider_auth::operations::disconnect(provider).await?;
         } else {
             crate::machine::credentials::remote_command(
@@ -294,7 +294,7 @@ impl LoginState {
 /// `CLAUDE_CODE_OAUTH_TOKEN` and this Machine has its value, and says so when
 /// the name has no value here.
 pub async fn logins(machine: &Machine) -> Result<Vec<LoginRow>> {
-    if !here(machine) {
+    if !machine.is_local() {
         let output = crate::machine::credentials::remote_command(
             machine,
             &["machine", "logins", "--json"],
@@ -829,7 +829,7 @@ wait "$login""#;
 /// `argv` on `machine`: a child here, one SSH exchange without a PTY there.
 /// `BROWSER=true` keeps the client from opening a window of its own.
 fn command(machine: &Machine, argv: &[&str]) -> Result<Command> {
-    if here(machine) {
+    if machine.is_local() {
         return Ok(local_command(argv));
     }
     let script = format!(
@@ -856,14 +856,10 @@ fn local_command(argv: &[&str]) -> Command {
     command
 }
 
-fn here(machine: &Machine) -> bool {
-    machine.route == "local"
-}
-
 pub(crate) fn name(machine: &Machine) -> String {
     match &machine.label {
         Some(label) => label.clone(),
-        None if here(machine) => crate::store::ownership::local_label(),
+        None if machine.is_local() => crate::store::ownership::local_label(),
         None => machine.route.clone(),
     }
 }

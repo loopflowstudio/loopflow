@@ -1204,11 +1204,10 @@ fn server_operations_match_their_lf_commands() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
 
-    let home = tempfile::tempdir().unwrap();
-    // Same HOME as `read`'s children: `portfolio` scans `$HOME/src`.
+    // CLI and server print the config and store paths, including the home spelling.
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
-    // As the children resolve it: `doctor` prints the store's path.
-    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    std::env::set_var("LF_HOME", home.path());
     let repo = TestRepo::new();
     repo.create_file(".lf/config.yaml", "default_agent: codex\n");
     repo.create_file("edit.txt", "before\n");
@@ -1618,14 +1617,6 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
     };
-    // The server checks its owned Task's plan carriers as it starts. Carry the
-    // plan by Git first, so that check finds nothing new to record mid-read.
-    read(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "task-pr-tests", "--sync", "--json"],
-        None,
-    );
     let server = Server::start(repo.path(), home.path());
     let database = home.path().join("loopflow.db");
     // A server read changes no Work.
@@ -1775,10 +1766,8 @@ fn server_operations_match_their_lf_commands() {
         // compares their spelling.
         | Write::WavePlanConnect { .. }
         | Write::WavePlanReteam { .. }
-        // Syncing and answering exchange with the tracker; their spellings
-        // are below and planning_sync_tests answers a lost line through them.
+        // Task sync exchanges with the tracker; its spelling is below.
         | Write::TaskSync { .. }
-        | Write::TrackerAnswer { .. }
         | Write::GraphCustomize { .. }
         // Releasing, committing, syncing and creating worktrees change the
         // repository and its remote; their spellings are compared below.
@@ -2683,37 +2672,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             (path(directory), spelled)
         }
-        Write::TaskSync {
-            directory,
-            issue,
-            answer,
-        } => {
-            let mut args = words(&["task", "sync", issue]);
-            match answer {
-                Some(loopflow_execution::store::planning_sync::LostAnswer::KeepTheirs) => {
-                    args.push("--keep-theirs".into())
-                }
-                Some(loopflow_execution::store::planning_sync::LostAnswer::UseMine) => {
-                    args.push("--use-mine".into())
-                }
-                None => {}
-            }
-            (path(directory), args)
-        }
-        Write::TrackerAnswer {
-            directory,
-            action,
-            answer,
-        } => {
-            let flag = match answer {
-                loopflow_execution::store::planning_sync::LostAnswer::KeepTheirs => "--keep-theirs",
-                loopflow_execution::store::planning_sync::LostAnswer::UseMine => "--use-mine",
-            };
-            (
-                path(directory),
-                words(&["repo", "tracker", "answer", action, flag, "--json"]),
-            )
-        }
+        Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
         Write::TaskRun {
             directory,
             issue,

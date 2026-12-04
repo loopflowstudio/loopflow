@@ -1,73 +1,53 @@
-//! How Work travels between Machines. Each Machine records which record
-//! changed last (`plan_changes`). A carrier (a hub, a Git remote) sends the
-//! stamped records past its cursor (`plan_carriers.sent_seq`) and hands
-//! arriving ones to the one import, where the newest stamp wins.
+//! The hub’s sequence, the spoke’s unsent fields and transactional import.
+use crate::planning_sync::{TrackerKind, TrackerReading};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-use super::planning_write;
+use super::planning_write::{self, WriteOrigin};
 use super::SqliteStore;
 use crate::rows::now_unix;
-use crate::work::edit::{StampedRecord, WorkEdit, WorkValue};
+use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId, TaskId, WorkRef};
+use loopflow_model::id::WaveId;
+use loopflow_model::plan::{
+    NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanRecord, PlanRecordKind, WorkValue,
+    PLAN_PROTOCOL_VERSION,
+};
+use PlanRecordKind::{Comment, Memory, Project, Task, Wave};
 
 /// The person's names for their Machines, which an ownership steer shows.
 pub type MachineNames = HashMap<MachineId, String>;
 
-/// A way a repository's plan travels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Carrier {
-    /// This Machine's ref on the repository's remote.
-    Git,
-    /// The Machine `lf machine hub` names.
-    Hub,
-}
-
-impl Carrier {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Git => "git",
-            Self::Hub => "hub",
-        }
+pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
+    match kind {
+        Wave => "waves",
+        Project => "projects",
+        Task => "tasks",
+        Comment => "task_comments",
+        Memory => "work_memories",
     }
 }
 
-/// Which records belong to Loopflow given the repository's planning authority.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CarrierScope {
-    Full,
-    LoopflowOnly,
-}
-
-impl CarrierScope {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::LoopflowOnly => "loopflow_only",
-        }
-    }
-
-    fn tables(self) -> &'static [&'static str] {
-        match self {
-            Self::Full => &planning_write::WORK_TABLES,
-            Self::LoopflowOnly => &["waves", "work_memories"],
-        }
+pub(crate) fn kind(table: &str) -> PlanRecordKind {
+    match table {
+        "waves" => Wave,
+        "projects" => Project,
+        "tasks" => Task,
+        "task_comments" => Comment,
+        "work_memories" => Memory,
+        _ => unreachable!("Work tables are exhaustive"),
     }
 }
 
 /// Where one carrier stands for one repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanCarrier {
-    /// The remote's name, or the hub's Machine id.
+    /// The hub’s Machine id.
     pub peer: String,
-    pub scope: CarrierScope,
-    /// How far into this Machine's `plan_changes` the carrier has taken.
-    pub sent_seq: i64,
-    /// Whether this Machine has read the peer: the hub's own change watermark
-    /// read to, or `0` for Git once a fetch was read (Git keeps per-Machine
-    /// tips in `plan_refs`); `None` before the first read.
+    pub bootstrapped: bool,
+    /// The last hub sequence imported in full.
     pub seen_seq: Option<i64>,
     pub error: Option<String>,
     /// When the carrier stopped working, while it still doesn't.
@@ -77,24 +57,32 @@ pub struct PlanCarrier {
     pub not_taken: Option<NotTaken>,
 }
 
-impl PlanCarrier {
-    /// Whether this Machine has read this carrier's peer at least once.
-    pub fn has_read(&self) -> bool {
-        self.seen_seq.is_some()
-    }
+/// What the selected hub last reported, and why a refresh failed, if it did.
+#[derive(Debug)]
+pub struct HubTrackerReading {
+    pub saved: Option<(TrackerReading, i64)>,
+    pub error: Option<String>,
 }
 
-/// A record a carrier brought that this Machine could not write.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Skipped {
-    pub id: String,
-    /// Why, and what to do about it when something can be done.
-    pub reason: String,
+/// Delivery across the repositories that share a hub.
+#[derive(Debug)]
+pub struct HubDelivery {
+    pub failing_since: Option<i64>,
+    pub unsent: usize,
+    pub repositories_with_unsent: usize,
 }
 
-/// What a carrier's read brought that this Machine could not write. As an
-/// error it is the exchange's, never the carrier's own: the carrier worked.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+/// Records refused during an exchange, with the first refusal's reason.
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    thiserror::Error,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[error("{count} not taken: {reason}")]
 pub struct NotTaken {
     /// How many records.
@@ -105,12 +93,12 @@ pub struct NotTaken {
 }
 
 impl NotTaken {
-    /// `None` when nothing was skipped. A record two refs brought counts once.
-    pub fn of(skipped: &[Skipped]) -> Option<Self> {
+    /// A record refused in both directions counts once.
+    pub fn of(skipped: &[NotTakenRecord]) -> Option<Self> {
         let first = skipped.first()?;
         let records = skipped
             .iter()
-            .map(|record| record.id.as_str())
+            .map(|record| (table(record.kind), record.id.as_str()))
             .collect::<BTreeSet<_>>();
         Some(Self {
             count: records.len(),
@@ -119,40 +107,11 @@ impl NotTaken {
     }
 }
 
-fn set_not_taken(
-    conn: &Connection,
-    repo: &str,
-    carrier: Carrier,
-    skipped: &[Skipped],
-) -> StoreResult<()> {
-    let not_taken = NotTaken::of(skipped);
-    conn.execute(
-        "UPDATE plan_carriers SET not_taken=?3,not_taken_reason=?4 WHERE repo=?1 AND carrier=?2",
-        params![
-            repo,
-            carrier.as_str(),
-            not_taken.as_ref().map(|not_taken| not_taken.count as i64),
-            not_taken.map(|not_taken| not_taken.reason),
-        ],
-    )?;
-    Ok(())
-}
-
-/// Records changed after a cursor, each whole and stamped.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlanPage {
-    pub records: Vec<StampedRecord>,
-    /// The cursor after this page.
-    pub seq: i64,
-    /// More changed records follow `seq`.
-    pub more: bool,
-}
-
 /// What a carrier has yet to take.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsent {
     pub count: usize,
-    /// The first of them in change order, as (table, id).
+    /// Some of the pending records, as (table, id).
     pub first: Vec<(String, String)>,
 }
 
@@ -172,9 +131,15 @@ pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResul
         .optional()?)
 }
 
-/// `table`/`id` is now the record of its repository that changed last, by a
-/// save here or an arriving stamp that won.
-pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<()> {
+/// Advance the local sequence and remember what a local save owes the hub.
+pub(crate) fn changed(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    fields: &[&WorkValue],
+    origin: WriteOrigin,
+    created: bool,
+) -> StoreResult<()> {
     let Some(repo) = owner_repo(conn, table, id)? else {
         return Ok(());
     };
@@ -182,24 +147,73 @@ pub(crate) fn changed(conn: &Connection, table: &str, id: &str) -> StoreResult<(
         "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,?2,?3)",
     )?
     .execute(params![repo, table, id])?;
+    if origin == WriteOrigin::Local {
+        let mut insert = conn.prepare_cached(
+            "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+             SELECT ?1,?2,?3,?4 WHERE EXISTS(
+                 SELECT 1 FROM plan_carriers WHERE repo=?1 AND carrier='hub'
+                 AND (bootstrapped=1 OR seen_seq IS NOT NULL)
+             )",
+        )?;
+        if created {
+            insert.execute(params![repo, table, id, ""])?;
+        } else {
+            for field in fields {
+                insert.execute(params![repo, table, id, field.field()])?;
+            }
+        }
+    }
     Ok(())
 }
 
-fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
+/// A replacement can change stored membership without asking the tracker to
+/// move anything. A record already waiting to be created carries the new
+/// membership with it.
+pub(super) fn moved(
+    conn: &Connection,
+    repo: &str,
+    table: &str,
+    field: &str,
+    ids: &[String],
+) -> StoreResult<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let ids = serde_json::to_string(ids)?;
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id)
+         SELECT ?1,?2,value FROM json_each(?3)",
+    )?
+    .execute(params![repo, table, ids])?;
+    conn.prepare_cached(
+        "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+         SELECT ?1,?2,value,?4 FROM json_each(?3)
+         WHERE EXISTS(SELECT 1 FROM plan_carriers WHERE repo=?1 AND carrier='hub')
+         AND NOT EXISTS(SELECT 1 FROM plan_unsent
+             WHERE repo=?1 AND owner_table=?2 AND owner_id=value AND field='')",
+    )?
+    .execute(params![repo, table, ids, field])?;
+    Ok(())
+}
+
+pub(super) fn has_carrier(conn: &Connection, repo: &str) -> StoreResult<bool> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM plan_carriers WHERE repo=?1 AND carrier='hub')",
+        )?
+        .query_row([repo], |row| row.get(0))?)
+}
+
+fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
         .query_row(
-            "SELECT peer,sent_seq,seen_seq,error,failing_since,not_taken,not_taken_reason,scope
-             FROM plan_carriers
-             WHERE repo=?1 AND carrier=?2",
-            params![repo, carrier.as_str()],
+            "SELECT peer,bootstrapped,seen_seq,error,failing_since,not_taken,not_taken_reason
+             FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
+            [repo],
             |row| {
                 Ok(PlanCarrier {
                     peer: row.get(0)?,
-                    scope: match row.get::<_, String>(7)?.as_str() {
-                        "loopflow_only" => CarrierScope::LoopflowOnly,
-                        _ => CarrierScope::Full,
-                    },
-                    sent_seq: row.get(1)?,
+                    bootstrapped: row.get(1)?,
                     seen_seq: row.get(2)?,
                     error: row.get(3)?,
                     failing_since: row.get(4)?,
@@ -213,23 +227,6 @@ fn carrier_in(conn: &Connection, repo: &str, carrier: Carrier) -> StoreResult<Op
             },
         )
         .optional()?)
-}
-
-fn unsent_count(
-    conn: &Connection,
-    repo: &str,
-    sent_seq: i64,
-    scope: CarrierScope,
-) -> StoreResult<usize> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT COUNT(*) FROM plan_changes INDEXED BY plan_changes_scope WHERE repo=?1 AND seq>?2
-                         AND owner_table IN (SELECT value FROM json_each(?3))",
-        )?
-        .query_row(
-            params![repo, sent_seq, serde_json::to_string(scope.tables())?],
-            |row| row.get::<_, i64>(0),
-        )? as usize)
 }
 
 /// What a record cannot be written without: a comment's Task, a Task's
@@ -259,238 +256,455 @@ fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, S
 /// so a page can be applied on its own. Returns the bytes added.
 fn push_record(
     conn: &Connection,
-    page: &mut Vec<StampedRecord>,
+    page: &mut Vec<PlanRecord>,
     held: &mut BTreeSet<(String, String)>,
     table: &str,
     id: &str,
+    unsent_repo: Option<&str>,
 ) -> StoreResult<usize> {
     if !held.insert((table.to_owned(), id.to_owned())) {
         return Ok(0);
     }
+    let pending = unsent_repo
+        .map(|repo| pending_fields(conn, repo, table, id))
+        .transpose()?;
+    if pending.as_ref().is_some_and(BTreeSet::is_empty) {
+        return Ok(0);
+    }
+    let mut fields = match planning_write::read(conn, table, id) {
+        Ok(fields) => fields,
+        Err(StoreError::NotFound) => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
+        fields.retain(|field| pending.contains(field.field()));
+    }
     let mut bytes = 0;
     for (table, id) in needs(conn, table, id)? {
-        bytes += push_record(conn, page, held, &table, &id)?;
+        bytes += push_record(conn, page, held, &table, &id, unsent_repo)?;
     }
-    // A record removed since its change has nothing to send.
-    let record = match planning_write::stamped(conn, table, id) {
-        Err(StoreError::NotFound) => return Ok(bytes),
-        record => record?,
+    let record = PlanRecord {
+        kind: kind(table),
+        id: id.to_owned(),
+        fields,
     };
-    bytes += serde_json::to_vec(&record)?.len();
+    bytes += serde_json::to_vec(&record)?.len() + 1;
     page.push(record);
     Ok(bytes)
 }
 
+fn pending_fields(
+    conn: &Connection,
+    repo: &str,
+    table: &str,
+    id: &str,
+) -> StoreResult<BTreeSet<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT field FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
+    )?;
+    let rows = stmt.query_map(params![repo, table, id], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub type PendingCursor = (String, String);
+
+/// The spoke's immutable page until the hub answers, including where to resume.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct PendingPlanPage {
+    records: Vec<PlanRecord>,
+    next: Option<PendingCursor>,
+}
+
+fn staged_upload(
+    conn: &Connection,
+    repository: &RepositoryId,
+    peer: &str,
+) -> StoreResult<Option<(i64, PendingPlanPage)>> {
+    let row: Option<(i64, String)> = conn
+        .prepare_cached(
+            "SELECT seq,page FROM plan_outgoing WHERE repository_id=?1 AND hub_id=?2 AND page IS NOT NULL",
+        )?
+        .query_row(params![repository.as_str(), peer], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    row.map(|(seq, page)| Ok((seq, serde_json::from_str(&page)?)))
+        .transpose()
+}
+
 impl SqliteStore {
-    // ---- A carrier's cursor ----
-
-    pub fn plan_carrier(&self, repo: &str, carrier: Carrier) -> StoreResult<Option<PlanCarrier>> {
-        carrier_in(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repo,
-            carrier,
-        )
+    pub fn has_plan_hub(&self, repo: &str) -> StoreResult<bool> {
+        has_carrier(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
 
-    /// Carry `repo`'s plan to `peer` from now on. A peer new to this
-    /// repository is sent the whole plan and read from its start.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn select_carrier(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        peer: &str,
-    ) -> StoreResult<PlanCarrier> {
-        self.select_scoped_carrier(repo, carrier, peer, CarrierScope::Full)
+    pub fn plan_carrier(&self, repo: &str) -> StoreResult<Option<PlanCarrier>> {
+        carrier_in(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
 
-    pub fn select_scoped_carrier(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        peer: &str,
-        scope: CarrierScope,
-    ) -> StoreResult<PlanCarrier> {
+    pub fn select_carrier(&self, repo: &str, peer: &str) -> StoreResult<PlanCarrier> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(held) = carrier_in(&conn, repo, carrier)?
-            .filter(|held| held.peer == peer && held.scope == scope)
-        {
+        if let Some(held) = carrier_in(&conn, repo)?.filter(|held| held.peer == peer) {
             return Ok(held);
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "INSERT INTO plan_carriers(repo,carrier,peer,sent_seq,scope) VALUES(?1,?2,?3,0,?4)
-             ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,scope=excluded.scope,
-                sent_seq=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL",
-            params![repo, carrier.as_str(), peer, scope.as_str()],
-        )?;
-        if carrier == Carrier::Git {
-            tx.execute("DELETE FROM plan_refs WHERE repo=?1", [repo])?;
+        let selected = carrier_in(&tx, repo)?;
+        if selected.as_ref().is_none_or(|held| held.peer != peer) {
+            tx.execute(
+                "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)
+                 ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,
+                   bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL,
+                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL",
+                params![repo, peer],
+            )?;
+            super::tracker_actions::retire_replica_actions(&tx, repo)?;
         }
-        let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
+        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         tx.commit()?;
         Ok(held)
     }
 
-    /// Stop carrying every repository's plan by `carrier`. The plan stays.
-    pub fn forget_carrier(&self, carrier: Carrier) -> StoreResult<()> {
+    pub fn forget_carrier(&self) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "DELETE FROM plan_carriers WHERE carrier=?1",
-            [carrier.as_str()],
-        )?;
+        conn.execute("DELETE FROM plan_carriers WHERE carrier='hub'", [])?;
         Ok(())
     }
 
-    /// What `carrier` has yet to take of `repo`, naming at most `limit`.
-    pub fn plan_unsent(
-        &self,
-        repo: &str,
-        carrier: Carrier,
-        scope: CarrierScope,
-        limit: usize,
-    ) -> StoreResult<Unsent> {
+    pub fn hub_delivery(&self, hub: &MachineId) -> StoreResult<HubDelivery> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut delivery = conn.prepare_cached(
+            "WITH delivery AS MATERIALIZED (
+                    SELECT c.failing_since,
+                        CASE WHEN c.bootstrapped THEN (
+                            SELECT COUNT(*) FROM (
+                                SELECT DISTINCT owner_table,owner_id FROM plan_unsent
+                                WHERE repo=c.repo
+                            )
+                        ) ELSE (
+                            SELECT COUNT(*) FROM plan_changes WHERE repo=c.repo
+                        ) END AS unsent
+                    FROM plan_carriers c WHERE c.carrier='hub' AND c.peer=?1
+                 )
+                 SELECT MIN(failing_since),COALESCE(SUM(unsent),0),
+                        COUNT(CASE WHEN unsent>0 THEN 1 END) FROM delivery",
+        )?;
+        Ok(delivery.query_row([hub.as_str()], |row| {
+            Ok(HubDelivery {
+                failing_since: row.get(0)?,
+                unsent: row.get::<_, i64>(1)? as usize,
+                repositories_with_unsent: row.get::<_, i64>(2)? as usize,
+            })
+        })?)
+    }
+
+    /// Open tracker actions reported by this hub, grouped by tracker.
+    pub fn saved_hub_queues(&self, hub: &MachineId) -> StoreResult<Vec<(TrackerKind, usize)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT tracker_reading FROM plan_carriers
+             WHERE carrier='hub' AND peer=?1 AND tracker_reading IS NOT NULL",
+        )?;
+        let readings = query
+            .query_map([hub.as_str()], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        drop(query);
+        drop(conn);
+        let mut counts = BTreeMap::new();
+        for json in readings {
+            let reading: TrackerReading = serde_json::from_str(&json)?;
+            if let Some(tracker) = reading.tracker {
+                let count = reading
+                    .actions
+                    .iter()
+                    .filter(|action| {
+                        matches!(
+                            action.phase,
+                            super::tracker_actions::ActionPhase::Queued
+                                | super::tracker_actions::ActionPhase::Sent
+                        )
+                    })
+                    .count();
+                if count > 0 {
+                    counts.entry(tracker.as_str()).or_insert((tracker, 0)).1 += count;
+                }
+            }
+        }
+        Ok(counts.into_values().collect())
+    }
+
+    /// What the hub has yet to take, naming at most `limit` records.
+    pub fn plan_unsent(&self, repo: &str, peer: &str, limit: usize) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let sent_seq = carrier_in(&snapshot, repo, carrier)?
-            .filter(|held| held.scope == scope)
-            .map_or(0, |held| held.sent_seq);
-        let mut query = snapshot.prepare_cached(
-            "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
-             AND owner_table IN (SELECT value FROM json_each(?4)) ORDER BY seq LIMIT ?3",
-        )?;
+        let pending = if carrier_in(&snapshot, repo)?
+            .is_some_and(|held| held.peer == peer && held.bootstrapped)
+        {
+            "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1"
+        } else {
+            "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1"
+        };
+        let count = snapshot
+            .prepare_cached(&format!("SELECT COUNT(*) FROM ({pending})"))?
+            .query_row([repo], |row| row.get::<_, i64>(0))? as usize;
+        let mut query = snapshot.prepare_cached(&format!("{pending} LIMIT ?2"))?;
         let first = query
-            .query_map(
-                params![
-                    repo,
-                    sent_seq,
-                    limit as i64,
-                    serde_json::to_string(scope.tables())?
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
+            .query_map(params![repo, limit as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect::<Result<_, _>>()?;
-        Ok(Unsent {
-            count: unsent_count(&snapshot, repo, sent_seq, scope)?,
-            first,
+        Ok(Unsent { count, first })
+    }
+
+    /// Read an existing upload, or reserve a sequence and freeze a new page.
+    pub fn stage_plan_upload(
+        &self,
+        repo: &str,
+        repository: &RepositoryId,
+        hub: &str,
+        after: Option<&PendingCursor>,
+        budget: usize,
+    ) -> StoreResult<Option<(PlanApplyRequest, Option<PendingCursor>)>> {
+        let Some((sender_seq, page)) =
+            self.stage_plan_page(repo, repository, hub, after, budget)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some((
+            PlanApplyRequest {
+                protocol_version: PLAN_PROTOCOL_VERSION,
+                repository: repository.clone(),
+                sender_machine: self.saved_local_machine()?.id,
+                sender_seq,
+                records: page.records,
+            },
+            page.next,
+        )))
+    }
+
+    fn stage_plan_page(
+        &self,
+        repo: &str,
+        repository: &RepositoryId,
+        hub: &str,
+        after: Option<&PendingCursor>,
+        budget: usize,
+    ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
+        if let Some(upload) = staged_upload(
+            &self.conn.lock().expect("store mutex poisoned"),
+            repository,
+            hub,
+        )? {
+            return Ok(Some(upload));
+        }
+        let page = self.pending_plan_records(repo, after, budget)?;
+        if page.records.is_empty() {
+            return Ok(None);
+        }
+        let encoded = serde_json::to_string(&page)?;
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let seq = conn
+            .prepare_cached(
+                "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,?2,1,?3)
+                 ON CONFLICT(repository_id) DO UPDATE SET hub_id=excluded.hub_id,seq=seq+1,page=excluded.page
+                 WHERE plan_outgoing.hub_id<>excluded.hub_id OR plan_outgoing.page IS NULL
+                 RETURNING seq",
+            )?
+            .query_row(params![repository.as_str(), hub, encoded], |row| row.get(0))
+            .optional()?;
+        match seq {
+            Some(seq) => Ok(Some((seq, page))),
+            None => staged_upload(&conn, repository, hub),
+        }
+    }
+
+    fn pending_plan_records(
+        &self,
+        repo: &str,
+        after: Option<&PendingCursor>,
+        budget: usize,
+    ) -> StoreResult<PendingPlanPage> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut query = snapshot.prepare_cached(
+            "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
+             WHERE repo=?1 AND (owner_table,owner_id)>(?2,?3)
+             ORDER BY owner_table,owner_id",
+        )?;
+        let (table, id) = after.map_or(("", ""), |(table, id)| (table.as_str(), id.as_str()));
+        let mut rows = query.query(params![repo, table, id])?;
+        let mut page = Vec::new();
+        let mut held = BTreeSet::new();
+        let mut bytes = 0;
+        let mut cursor = None;
+        while let Some(row) = rows.next()? {
+            if bytes >= budget {
+                return Ok(PendingPlanPage {
+                    records: page,
+                    next: cursor,
+                });
+            }
+            let (table, id): PendingCursor = (row.get(0)?, row.get(1)?);
+            bytes += push_record(&snapshot, &mut page, &mut held, &table, &id, Some(repo))?;
+            cursor = Some((table, id));
+        }
+        Ok(PendingPlanPage {
+            records: page,
+            next: None,
         })
     }
 
-    /// `carrier`'s peer holds every record of `repo` through `seq`.
-    pub fn plan_sent(&self, repo: &str, carrier: Carrier, seq: i64) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "UPDATE plan_carriers SET sent_seq=MAX(sent_seq,?3) WHERE repo=?1 AND carrier=?2",
-            params![repo, carrier.as_str(), seq],
-        )?;
+    /// Clear only the accepted values from the frozen page. Both a spoke
+    /// and a hub calling back into a rental acknowledge the same sequence.
+    pub fn acknowledge_plan_upload(
+        &self,
+        repo: &str,
+        repository: &RepositoryId,
+        hub: &str,
+        sequence: i64,
+        skipped: &[NotTakenRecord],
+    ) -> StoreResult<()> {
+        let skipped: BTreeSet<_> = skipped
+            .iter()
+            .map(|r| (table(r.kind), r.id.as_str()))
+            .collect();
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let Some((_, page)) =
+            staged_upload(&conn, repository, hub)?.filter(|(seq, _)| *seq == sequence)
+        else {
+            return Ok(());
+        };
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another exchange may have acknowledged this page since we read it.
+        if tx.execute(
+            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND hub_id=?2 AND seq=?3 AND page IS NOT NULL",
+            params![repository.as_str(), hub, sequence],
+        )? == 0 {
+            return Ok(());
+        }
+        {
+            let mut clear = tx.prepare_cached(
+                "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3 AND field=?4",
+            )?;
+            for record in &page.records {
+                let table = table(record.kind);
+                if skipped.contains(&(table, record.id.as_str())) {
+                    continue;
+                }
+                let current = match planning_write::read(&tx, table, &record.id) {
+                    Ok(fields) => fields,
+                    Err(StoreError::NotFound) => Vec::new(),
+                    Err(error) => return Err(error),
+                };
+                clear.execute(params![repo, table, record.id, ""])?;
+                for field in &record.fields {
+                    if current.contains(field) {
+                        clear.execute(params![repo, table, record.id, field.field()])?;
+                    }
+                }
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
-    /// `carrier` has fetched and read `repo`'s plan at least once. Only
-    /// writes when `seen_seq` is still `NULL`, so repeated exchanges do not
-    /// advance the row's revision.
-    pub fn plan_read(&self, repo: &str, carrier: Carrier) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "UPDATE plan_carriers SET seen_seq=0
-             WHERE repo=?1 AND carrier=?2 AND seen_seq IS NULL",
-            params![repo, carrier.as_str()],
-        )?;
-        Ok(())
-    }
-
-    /// The carrier worked (`None`) or did not, and why.
+    /// Record the result of an exchange for `lf repo tracker`.
     pub fn record_carrier_exchange(
         &self,
         repo: &str,
-        carrier: Carrier,
-        error: Option<&str>,
+        result: Result<Option<&NotTaken>, &str>,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        match error {
-            None => conn.execute(
-                "UPDATE plan_carriers SET error=NULL,failing_since=NULL
-                 WHERE repo=?1 AND carrier=?2",
-                params![repo, carrier.as_str()],
+        match result {
+            Err(error) => conn.execute(
+                "UPDATE plan_carriers SET error=?2,failing_since=COALESCE(failing_since,?3)
+                 WHERE repo=?1 AND carrier='hub'",
+                params![repo, error, now_unix()],
             )?,
-            Some(error) => conn.execute(
-                "UPDATE plan_carriers SET error=?3,failing_since=COALESCE(failing_since,?4)
-                 WHERE repo=?1 AND carrier=?2",
-                params![repo, carrier.as_str(), error, now_unix()],
+            Ok(refused) => conn.execute(
+                "UPDATE plan_carriers SET error=NULL,failing_since=NULL,not_taken=?2,not_taken_reason=?3
+                 WHERE repo=?1 AND carrier='hub'",
+                params![repo, refused.map(|r| r.count as i64), refused.map(|r| &r.reason)],
             )?,
         };
         Ok(())
     }
 
-    // ---- Other Machines' plan refs ----
-
-    /// The commit of each other Machine's plan ref this store last took in.
-    pub fn plan_ref_tips(&self, repo: &str) -> StoreResult<HashMap<String, String>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query =
-            conn.prepare_cached("SELECT machine_id,tip FROM plan_refs WHERE repo=?1")?;
-        let tips = query
-            .query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?;
-        Ok(tips)
-    }
-
-    /// What Git's read of the other Machines' refs could not write here;
-    /// nothing, when it took them all.
-    pub fn record_not_taken(
+    pub fn hub_tracker_reading(
         &self,
         repo: &str,
-        carrier: Carrier,
-        skipped: &[Skipped],
-    ) -> StoreResult<()> {
-        set_not_taken(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repo,
-            carrier,
-            skipped,
-        )
+        peer: &MachineId,
+    ) -> StoreResult<Option<HubTrackerReading>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let row = conn
+            .prepare_cached(
+                "SELECT tracker_reading,tracker_read_at,tracker_read_error
+                 FROM plan_carriers WHERE repo=?1 AND carrier='hub' AND peer=?2",
+            )?
+            .query_row(params![repo, peer.as_str()], |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?
+                        .zip(row.get::<_, Option<i64>>(1)?),
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .optional()?;
+        drop(conn);
+        row.map(|(saved, error)| {
+            let saved = saved
+                .map(|(json, at)| serde_json::from_str(&json).map(|reading| (reading, at)))
+                .transpose()?;
+            Ok(HubTrackerReading { saved, error })
+        })
+        .transpose()
     }
 
-    /// Every record of `machine`'s plan ref at `tip` has been taken in.
-    pub fn record_plan_ref(&self, repo: &str, machine: &str, tip: &str) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT INTO plan_refs(repo,machine_id,tip) VALUES(?1,?2,?3)
-             ON CONFLICT(repo,machine_id) DO UPDATE SET tip=excluded.tip",
-            params![repo, machine, tip],
-        )?;
+    pub fn record_tracker_reading(
+        &self,
+        repo: &str,
+        peer: &MachineId,
+        result: Result<&TrackerReading, &str>,
+    ) -> StoreResult<()> {
+        match result {
+            Ok(reading) => {
+                let reading = serde_json::to_string(reading)?;
+                self.conn.lock().expect("store mutex poisoned").execute(
+                    "UPDATE plan_carriers SET tracker_reading=?3,tracker_read_at=?4,tracker_read_error=NULL
+                 WHERE repo=?1 AND carrier='hub' AND peer=?2",
+                    params![repo, peer.as_str(), reading, now_unix()],
+                )?
+            }
+            Err(error) => self.conn.lock().expect("store mutex poisoned").execute(
+                "UPDATE plan_carriers SET tracker_read_error=?3
+                 WHERE repo=?1 AND carrier='hub' AND peer=?2 AND tracker_read_error IS NOT ?3",
+                params![repo, peer.as_str(), error],
+            )?,
+        };
         Ok(())
     }
 
-    // ---- Records out and in ----
+    /// The newest plan record on this Machine. Read from the end of the rowid
+    /// index so a change watch never needs to scan the repository plans.
+    pub fn plan_change_sequence(&self) -> StoreResult<i64> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let sequence = conn
+            .prepare_cached("SELECT max(seq) FROM plan_changes")?
+            .query_row([], |row| row.get::<_, Option<i64>>(0))?;
+        Ok(sequence.unwrap_or(0))
+    }
 
     /// The records of `repo` changed after `since`, in change order, each
     /// behind the records it needs, until about `budget` bytes.
-    #[cfg(any(test, feature = "test-support"))]
     pub fn plan_records_since(
         &self,
         repo: &str,
         since: i64,
         budget: usize,
-    ) -> StoreResult<PlanPage> {
-        self.scoped_plan_records_since(repo, since, budget, CarrierScope::Full)
-    }
-
-    pub fn scoped_plan_records_since(
-        &self,
-        repo: &str,
-        since: i64,
-        budget: usize,
-        scope: CarrierScope,
-    ) -> StoreResult<PlanPage> {
+    ) -> StoreResult<PlanChangesResponse> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(
-            "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2
-             AND owner_table IN (SELECT value FROM json_each(?3)) ORDER BY seq",
+            "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2 ORDER BY seq",
         )?;
-        let mut rows = query.query(params![repo, since, serde_json::to_string(scope.tables())?])?;
-        let mut page = PlanPage {
+        let mut rows = query.query(params![repo, since])?;
+        let mut page = PlanChangesResponse {
+            protocol_version: PLAN_PROTOCOL_VERSION,
             records: Vec::new(),
             seq: since,
             more: false,
@@ -504,144 +718,393 @@ impl SqliteStore {
             }
             let (seq, table, id): (i64, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
             page.seq = seq;
-            bytes += push_record(&snapshot, &mut page.records, &mut held, &table, &id)?;
+            bytes += push_record(&snapshot, &mut page.records, &mut held, &table, &id, None)?;
         }
         Ok(page)
     }
 
-    /// Take in records another Machine holds, in one transaction: the newest
-    /// stamp of each field wins. `from` names the carrier that read them from
-    /// its peer and the peer's watermark they reach; records that peer just
-    /// gave are not sent back to it unless something else here is unsent.
-    ///
-    /// Returns the records that could not be written here. With any, the
-    /// carrier in `from` keeps the watermark it held, so its next read brings
-    /// them again, and its `not_taken` says so; a read that takes everything
-    /// clears it.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn apply_plan_records(
+    /// Import a complete reading on a spoke, saving the cursor with its fields.
+    pub fn import_hub_records(
         &self,
         repo: &str,
-        records: &[StampedRecord],
-        from: Option<(Carrier, i64)>,
+        records: &[PlanRecord],
+        seq: i64,
         names: &MachineNames,
-    ) -> StoreResult<Vec<Skipped>> {
-        self.apply_scoped_plan_records(repo, records, from, names, CarrierScope::Full)
-    }
-
-    pub fn apply_scoped_plan_records(
-        &self,
-        repo: &str,
-        records: &[StampedRecord],
-        from: Option<(Carrier, i64)>,
-        names: &MachineNames,
-        scope: CarrierScope,
-    ) -> StoreResult<Vec<Skipped>> {
-        let eligible: Vec<_> = records
-            .iter()
-            .filter(|record| scope.tables().contains(&record.table.as_str()))
-            .cloned()
-            .collect();
-        let mut skipped = Vec::new();
-        for record in records {
-            if !planning_write::WORK_TABLES.contains(&record.table.as_str()) {
-                skipped.push(Skipped {
-                    id: record.id.clone(),
-                    reason: format!("unknown plan table {}", record.table),
-                });
-            }
-        }
-        let records = eligible.as_slice();
+    ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let caught_up = match from {
-            Some((carrier, _)) => {
-                let held = carrier_in(&tx, repo, carrier)?.ok_or(StoreError::NotFound)?;
-                unsent_count(&tx, repo, held.sent_seq, scope)? == 0
-            }
-            None => false,
-        };
-        let arriving = new_comments(&tx, records)?;
-        let (written, refused) = apply_each(&mut tx, repo, records, names)?;
-        skipped.extend(refused);
-        if scope == CarrierScope::Full {
-            comments_arrived(&tx, &written, &arriving, names)?;
+        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        let skipped = import_hub_page(&mut tx, repo, &held, records, seq, true, names)?;
+        tx.commit()?;
+        Ok(skipped)
+    }
+
+    /// Import one page on a replica reached by its hub. Reconcile existing
+    /// records until the last page of the first reading has been imported.
+    pub fn apply_replica_page(
+        &self,
+        repo: &str,
+        page: &PlanChangesResponse,
+        names: &MachineNames,
+        hub: &str,
+    ) -> StoreResult<Vec<NotTakenRecord>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        if held.peer != hub {
+            return Err(StoreError::InvalidData("the plan hub changed".into()));
         }
-        if let Some((carrier, seen_seq)) = from {
-            if skipped.is_empty() {
-                tx.execute(
-                    "UPDATE plan_carriers SET seen_seq=?3 WHERE repo=?1 AND carrier=?2",
-                    params![repo, carrier.as_str(), seen_seq],
-                )?;
-            }
-            set_not_taken(&tx, repo, carrier, &skipped)?;
-            if caught_up {
-                tx.execute(
-                    "UPDATE plan_carriers SET sent_seq=
-                        (SELECT COALESCE(MAX(seq),0) FROM plan_changes WHERE repo=?1)
-                     WHERE repo=?1 AND carrier=?2 AND sent_seq<
-                        (SELECT COALESCE(MAX(seq),0) FROM plan_changes WHERE repo=?1)",
-                    params![repo, carrier.as_str()],
-                )?;
-            }
+        if held.seen_seq.is_some_and(|seen| seen > page.seq)
+            || (held.bootstrapped && page.records.is_empty() && held.seen_seq == Some(page.seq))
+        {
+            return Ok(Vec::new());
         }
+        let skipped = import_hub_page(
+            &mut tx,
+            repo,
+            &held,
+            &page.records,
+            page.seq,
+            !page.more,
+            names,
+        )?;
+        if skipped.is_empty() {
+            tx.commit()?;
+        }
+        Ok(skipped)
+    }
+
+    /// Apply a spoke's upload once and keep its latest receipt in the same transaction.
+    pub fn receive_plan_upload(
+        &self,
+        repo: &str,
+        request: &PlanApplyRequest,
+        names: &MachineNames,
+        tracker: Option<TrackerKind>,
+    ) -> StoreResult<Vec<NotTakenRecord>> {
+        if request.sender_seq <= 0 {
+            return Err(StoreError::InvalidData(
+                "plan sender sequence must be positive".into(),
+            ));
+        }
+        let repository = request.repository.as_str();
+        let sender = request.sender_machine.as_str();
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let last: Option<(i64, String)> = tx
+            .prepare_cached(
+                "SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine=?2 AND seq>=?3",
+            )?
+            .query_row(params![repository, sender, request.sender_seq], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        if let Some((seq, skipped)) = last {
+            // Only the latest page can be awaiting an answer at the sender.
+            return if seq == request.sender_seq {
+                Ok(serde_json::from_str(&skipped)?)
+            } else {
+                Ok(Vec::new())
+            };
+        }
+        let skipped = apply_changes(
+            &mut tx,
+            repo,
+            &request.records,
+            ImportFields::All,
+            WriteOrigin::Spoke(tracker),
+            names,
+        )?;
+        tx.prepare_cached(
+            "INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,?2,?3,?4)
+             ON CONFLICT(repository_id,sender_machine) DO UPDATE SET seq=excluded.seq,not_taken=excluded.not_taken",
+        )?
+        .execute(params![repository, sender, request.sender_seq, serde_json::to_string(&skipped)?])?;
         tx.commit()?;
         Ok(skipped)
     }
 }
 
-/// Why `record` could not be written here. A Wave whose name an active Wave
-/// here holds names the Machine it came from and the command that lets both
-/// arrive; anything else gives the store's reason.
-fn why_not_taken(
-    conn: &Connection,
+fn import_hub_page(
+    tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
-    record: &StampedRecord,
-    error: &StoreError,
+    held: &PlanCarrier,
+    records: &[PlanRecord],
+    seq: i64,
+    final_page: bool,
     names: &MachineNames,
-) -> StoreResult<String> {
-    let named = record.fields.iter().find_map(|field| match &field.value {
-        WorkValue::WaveName(name) => Some((name, &field.machine)),
-        _ => None,
-    });
-    if let Some((name, machine)) = named {
-        let held: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM waves
-             WHERE repo=?1 AND name=?2 AND id<>?3 AND retired_at IS NULL)",
-            params![repo, name, record.id],
-            |row| row.get(0),
+) -> StoreResult<Vec<NotTakenRecord>> {
+    let fields = if held.bootstrapped {
+        ImportFields::KeepUnsent
+    } else if held.seen_seq.is_some() {
+        ImportFields::FirstRead
+    } else {
+        // At the first cursor, offer whole local records until the hub supplies its copy.
+        tx.execute(
+            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=(
+                     SELECT id FROM repository_plans WHERE repo=?1 AND selected=1
+                 ) AND page IS NOT NULL",
+            [repo],
         )?;
-        if held {
-            let from = names
-                .iter()
-                .find(|(id, _)| id.as_str() == machine)
-                .map_or(machine, |(_, name)| name);
-            return Ok(format!(
-                "wave {name} from {from} has the name of a Wave here; \
-                 `lf wave rename {name} <new name>` on either Machine lets both arrive"
-            ));
+        tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
+        tx.execute(
+            "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+                 SELECT repo,owner_table,owner_id,'' FROM plan_changes WHERE repo=?1",
+            [repo],
+        )?;
+        ImportFields::All
+    };
+    let skipped = apply_changes(tx, repo, records, fields, WriteOrigin::Hub, names)?;
+    if !held.bootstrapped {
+        let refused: BTreeSet<_> = skipped
+            .iter()
+            .map(|r| (table(r.kind), r.id.as_str()))
+            .collect();
+        let mut clear = tx.prepare_cached(
+            "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3 AND field=''",
+        )?;
+        let mut preserve_publication = tx.prepare_cached(
+            "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+             SELECT ?1,'tasks',id,'task_pull_request' FROM tasks
+             WHERE id=?2 AND planning_pull_request IS NOT NULL",
+        )?;
+        for record in records {
+            let table = table(record.kind);
+            if refused.contains(&(table, record.id.as_str())) {
+                continue;
+            }
+            let cleared = clear.execute(params![repo, table, record.id])?;
+            if cleared != 0
+                && record.kind == Task
+                && !record
+                    .fields
+                    .iter()
+                    .any(|field| matches!(field, WorkValue::TaskPullRequest(_)))
+            {
+                preserve_publication.execute(params![repo, record.id])?;
+            }
         }
     }
-    let kind = match record.table.as_str() {
-        "waves" => "wave",
-        "projects" => "project",
-        "tasks" => "task",
-        _ => "comment",
-    };
-    Ok(format!(
-        "{kind} {} could not be written here: {error}",
-        record.id
-    ))
+    tx.execute(
+        "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
+         WHERE repo=?1 AND carrier='hub'",
+        params![repo, seq, skipped.is_empty(), final_page],
+    )?;
+    Ok(skipped)
 }
 
-/// Write `records` together; when one cannot be written here (a Wave whose
-/// name another Wave already holds, a comment whose Task is missing), take
-/// them a record at a time, parents first, skip and log what fails, so the
-/// rest of the plan still arrives. Apply a Wave with its incoming Project records.
-fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
+fn apply_changes(
+    tx: &mut rusqlite::Transaction<'_>,
+    repo: &str,
+    records: &[PlanRecord],
+    fields: ImportFields,
+    origin: WriteOrigin,
+    names: &MachineNames,
+) -> StoreResult<Vec<NotTakenRecord>> {
+    let arriving = new_comments(tx, records)?;
+    let records: Vec<_> = records.iter().collect();
+    let (written, skipped) = apply_each(tx, repo, &records, fields, origin)?;
+    comments_arrived(
+        tx,
+        &written,
+        &arriving,
+        names,
+        matches!(origin, WriteOrigin::Spoke(Some(_))),
+    )?;
+    Ok(skipped)
+}
+
+fn owner_belongs_elsewhere(
+    conn: &Connection,
+    repo: &str,
+    table: &str,
+    id: &str,
+) -> StoreResult<bool> {
+    Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
+}
+
+fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> StoreResult<()> {
+    use WorkValue::*;
+    let (table, id) = match field {
+        WaveParent(Some(id)) | ProjectWave(id) => ("waves", id.as_str()),
+        TaskProject(Some(id)) => ("projects", id.as_str()),
+        TaskParent(Some(id)) | CommentTask(id) => ("tasks", id.as_str()),
+        MemoryOwner(WorkRef::Wave(id)) => ("waves", id.as_str()),
+        MemoryOwner(WorkRef::Project(id)) => ("projects", id.as_str()),
+        MemoryOwner(WorkRef::Task(id)) => ("tasks", id.as_str()),
+        MemoryOwner(WorkRef::Repository(id)) => ("repository_plans", id.as_str()),
+        _ => return Ok(()),
+    };
+    let elsewhere = if table == "repository_plans" {
+        !conn
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM repository_plans WHERE repo=?1 AND id=?2)",
+            )?
+            .query_row(params![repo, id], |row| row.get::<_, bool>(0))?
+    } else {
+        owner_belongs_elsewhere(conn, repo, table, id)?
+    };
+    if elsewhere {
+        return Err(StoreError::InvalidData(
+            "Work belongs to another repository".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum ImportFields {
+    All,
+    FirstRead,
+    KeepUnsent,
+}
+
+fn incoming_edits(
+    conn: &Connection,
+    repo: &str,
+    records: &[&PlanRecord],
+    import: ImportFields,
+) -> StoreResult<Vec<WorkEdit>> {
+    let mut edits = Vec::new();
+    for record in records {
+        let table = table(record.kind);
+        if record.fields.is_empty() {
+            return Err(StoreError::InvalidData("empty plan record".into()));
+        }
+        let target = crate::work::edit::canonical_target(table, &record.id)?;
+        if owner_belongs_elsewhere(conn, repo, table, &target)? {
+            return Err(StoreError::InvalidData(
+                "Work belongs to another repository".into(),
+            ));
+        }
+        let pending = match import {
+            ImportFields::All => BTreeSet::new(),
+            _ => pending_fields(conn, repo, table, &target)?,
+        };
+        let keep_record = matches!(import, ImportFields::KeepUnsent) && pending.contains("");
+        let mut fields = BTreeSet::new();
+        for field in &record.fields {
+            if planning_write::table(field) != table || !fields.insert(field.field()) {
+                return Err(StoreError::InvalidData(
+                    "invalid or repeated plan field for record".into(),
+                ));
+            }
+            let mut change = field.clone();
+            change
+                .canonicalize()
+                .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+            crate::work::edit::validate(&change)?;
+            validate_reference(conn, repo, &change)?;
+            if matches!(change, WorkValue::MemoryOwner(WorkRef::Repository(_))) {
+                let owner = super::repositories::repository_id_in(conn, repo)?
+                    .ok_or(StoreError::NotFound)?;
+                change = WorkValue::MemoryOwner(WorkRef::Repository(owner));
+            }
+            if !keep_record && !pending.contains(field.field()) {
+                edits.push(WorkEdit {
+                    target: target.clone(),
+                    change,
+                });
+            }
+        }
+    }
+    Ok(edits)
+}
+
+fn adopt_hub_waves(
+    conn: &Connection,
+    repo: &str,
+    records: &[&PlanRecord],
+    groups: &planning_write::RecordFields<'_>,
+) -> StoreResult<()> {
+    for record in waves_before_children(records) {
+        let Some(fields) = groups.get(&("waves", record.id.as_str())) else {
+            continue;
+        };
+        let name = fields.iter().find_map(|field| match field {
+            WorkValue::WaveName(name) => Some(name.as_str()),
+            _ => None,
+        });
+        let parent = fields.iter().find_map(|field| match field {
+            WorkValue::WaveParent(parent) => Some(parent.as_deref()),
+            _ => None,
+        });
+        if let (Some(name), Some(parent), true) = (
+            name,
+            parent,
+            fields.contains(&&WorkValue::WaveRetired(None)),
+        ) {
+            super::wave_definitions::adopt_wave_in(
+                conn,
+                repo,
+                &WaveId::parse(&record.id)
+                    .map_err(|error| StoreError::InvalidData(error.to_string()))?,
+                name,
+                parent,
+                WriteOrigin::Hub,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn apply_records(
+    conn: &Connection,
+    repo: &str,
+    records: &[&PlanRecord],
+    import: ImportFields,
+    origin: WriteOrigin,
+) -> StoreResult<Vec<WorkEdit>> {
+    let edits = incoming_edits(conn, repo, records, import)?;
+    let fields = planning_write::grouped(&edits);
+    if origin == WriteOrigin::Hub {
+        adopt_hub_waves(conn, repo, records, &fields)?;
+    }
+    let rank_changes = if matches!(origin, WriteOrigin::Spoke(Some(_))) {
+        let mut current = conn.prepare_cached("SELECT planning_rank FROM tasks WHERE id=?1")?;
+        let mut changed = BTreeSet::new();
+        for edit in &edits {
+            if let WorkValue::TaskRank(rank) = edit.change {
+                if current
+                    .query_row([&edit.target], |row| row.get::<_, u32>(0))
+                    .optional()?
+                    != Some(rank)
+                {
+                    changed.insert(edit.target.as_str());
+                }
+            }
+        }
+        changed
+    } else {
+        BTreeSet::new()
+    };
+    planning_write::create_records(conn, repo, &fields, origin)?;
+    if !rank_changes.is_empty() {
+        let mut project = conn.prepare_cached("SELECT project_id FROM tasks WHERE id=?1")?;
+        let mut projects = BTreeSet::new();
+        for task in rank_changes {
+            if let Some(id) = project.query_row([task], |row| row.get::<_, Option<String>>(0))? {
+                projects.insert(id);
+            }
+        }
+        for id in projects {
+            super::planning_order::send_local_order_in(
+                conn,
+                &loopflow_model::durable::ProjectId::from_raw(id),
+            )?;
+        }
+    }
+    for edit in &edits {
+        if let WorkValue::WaveParent(Some(parent)) = &edit.change {
+            super::validate_wave_ancestry(conn, &edit.target, parent)?;
+        }
+    }
+    Ok(edits)
+}
+
+fn waves_before_children<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
     let waves: BTreeMap<_, _> = records
         .iter()
-        .filter(|record| record.table == "waves")
+        .copied()
+        .filter(|record| record.kind == Wave)
         .map(|record| (record.id.as_str(), record))
         .collect();
     let mut seen = BTreeSet::new();
@@ -651,7 +1114,7 @@ fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
         let mut ancestors = Vec::new();
         while let Some(record) = current.filter(|record| seen.insert(record.id.as_str())) {
             ancestors.push(record);
-            current = record.fields.iter().find_map(|field| match &field.value {
+            current = record.fields.iter().find_map(|field| match field {
                 WorkValue::WaveParent(Some(parent)) => waves.get(parent.as_str()).copied(),
                 _ => None,
             });
@@ -664,58 +1127,44 @@ fn waves_before_children(records: &[StampedRecord]) -> Vec<&StampedRecord> {
 fn apply_each(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
-    records: &[StampedRecord],
-    names: &MachineNames,
-) -> StoreResult<(Vec<WorkEdit>, Vec<Skipped>)> {
+    records: &[&PlanRecord],
+    fields: ImportFields,
+    origin: WriteOrigin,
+) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
     let together = tx.savepoint()?;
-    if let Ok(written) = planning_write::apply(&together, repo, records) {
+    if let Ok(written) = apply_records(&together, repo, records, fields, origin) {
         together.commit()?;
         return Ok((written, Vec::new()));
     }
     drop(together);
-    let wave_of = |record: &StampedRecord| {
-        record.fields.iter().find_map(|field| match &field.value {
-            WorkValue::ProjectWave(wave) => Some(wave.clone()),
-            _ => None,
-        })
-    };
-    let arriving_waves = records
+    // Retry independent records separately. A Wave and its Projects must
+    // succeed together, with parent Waves committed before children.
+    let waves = waves_before_children(records);
+    let mut units: Vec<_> = waves.iter().map(|wave| vec![*wave]).collect();
+    let wave_positions: HashMap<_, _> = waves
         .iter()
-        .filter(|record| record.table == "waves")
-        .map(|record| record.id.as_str())
-        .collect::<BTreeSet<_>>();
-    let mut units = Vec::<Vec<StampedRecord>>::new();
-    for table in planning_write::WORK_TABLES {
-        let ordered = if table == "waves" {
-            waves_before_children(records)
-        } else {
-            records
-                .iter()
-                .filter(|record| record.table == table)
-                .collect()
-        };
-        for record in ordered {
-            match table {
-                "waves" => units.push(
-                    std::iter::once(record)
-                        .chain(records.iter().filter(|project| {
-                            project.table == "projects"
-                                && wave_of(project).as_deref() == Some(record.id.as_str())
-                        }))
-                        .cloned()
-                        .collect(),
-                ),
-                "projects"
-                    if wave_of(record)
-                        .is_some_and(|wave| arriving_waves.contains(wave.as_str())) => {}
-                _ => units.push(vec![record.clone()]),
+        .enumerate()
+        .map(|(index, wave)| (wave.id.as_str(), index))
+        .collect();
+    for kind in [Project, Task, Comment, Memory] {
+        for &record in records.iter().filter(|record| record.kind == kind) {
+            if kind == Project {
+                let wave = record.fields.iter().find_map(|field| match field {
+                    WorkValue::ProjectWave(id) => Some(id.as_str()),
+                    _ => None,
+                });
+                if let Some(position) = wave.and_then(|id| wave_positions.get(id)) {
+                    units[*position].push(record);
+                    continue;
+                }
             }
+            units.push(vec![record]);
         }
     }
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for unit in units {
         let one = tx.savepoint()?;
-        match planning_write::apply(&one, repo, &unit) {
+        match apply_records(&one, repo, &unit, fields, origin) {
             Ok(edits) => {
                 one.commit()?;
                 written.extend(edits);
@@ -723,10 +1172,13 @@ fn apply_each(
             Err(error) => {
                 drop(one);
                 tracing::warn!(id = %unit[0].id, %error, "skipped a plan record that cannot be written here");
-                let reason = why_not_taken(tx, repo, &unit[0], &error, names)?;
-                skipped.extend(unit.into_iter().map(|record| Skipped {
-                    id: record.id,
-                    reason: reason.clone(),
+                skipped.extend(unit.into_iter().map(|record| NotTakenRecord {
+                    kind: record.kind,
+                    id: record.id.clone(),
+                    reason: format!(
+                        "{:?} {} could not be written: {error}",
+                        record.kind, record.id
+                    ),
                 }));
             }
         }
@@ -735,14 +1187,12 @@ fn apply_each(
 }
 
 /// The comments in `records` this Machine does not have yet.
-fn new_comments(conn: &Connection, records: &[StampedRecord]) -> StoreResult<BTreeSet<String>> {
+fn new_comments(conn: &Connection, records: &[PlanRecord]) -> StoreResult<BTreeSet<String>> {
     let mut exists =
         conn.prepare_cached("SELECT EXISTS(SELECT 1 FROM task_comments WHERE id=?1)")?;
     let mut new = BTreeSet::new();
     for record in records {
-        if record.table == "task_comments"
-            && !exists.query_row([&record.id], |row| row.get::<_, bool>(0))?
-        {
+        if record.kind == Comment && !exists.query_row([&record.id], |row| row.get::<_, bool>(0))? {
             new.insert(record.id.clone());
         }
     }
@@ -758,6 +1208,7 @@ fn comments_arrived(
     edits: &[WorkEdit],
     arriving: &BTreeSet<String>,
     names: &MachineNames,
+    tracker_connected: bool,
 ) -> StoreResult<()> {
     let comments = edits
         .iter()
@@ -794,22 +1245,23 @@ fn comments_arrived(
         }
     }
     for task in &touched {
-        // A repository whose plan travels by carriers has no tracker.
-        super::task_ownership::reassert_in(tx, task, false)?;
+        super::task_ownership::reassert_in(tx, task, tracker_connected)?;
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Carrier;
-    use crate::sqlite::planning_write::{self, CLOCK_MS};
+    use crate::planning_sync::{TrackerKind, TrackerReading};
+    use crate::sqlite::planning_write;
+    use crate::sqlite::task_ownership::CLOCK_MS;
     use crate::sqlite::SqliteStore;
-    use crate::work::edit::{WorkEdit, WorkValue};
+    use crate::work::edit::WorkEdit;
     use crate::work::task::{NewTask, TaskUpdate};
     use crate::work::wave::Wave;
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::id::WaveId;
+    use loopflow_model::plan::{PlanChangesResponse, WorkValue};
 
     const REPO: &str = "/repo";
 
@@ -817,6 +1269,41 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join(name)).unwrap();
         crate::test_fixture::repository(&store, REPO);
         store
+    }
+
+    #[test]
+    fn a_hub_tracker_reading_survives_a_failed_refresh_until_the_hub_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let laptop = machine(&dir, "laptop");
+        let mini = MachineId::new();
+        laptop.select_carrier(REPO, mini.as_str()).unwrap();
+        let reading = TrackerReading {
+            tracker: Some(TrackerKind::Linear),
+            actions: Vec::new(),
+            needs_sign_in: true,
+        };
+        laptop
+            .record_tracker_reading(REPO, &mini, Ok(&reading))
+            .unwrap();
+        let saved = laptop.hub_tracker_reading(REPO, &mini).unwrap().unwrap();
+        let received = saved.saved.unwrap();
+        assert_eq!(received.0, reading);
+
+        laptop
+            .record_tracker_reading(REPO, &mini, Err("offline"))
+            .unwrap();
+        let stale = laptop.hub_tracker_reading(REPO, &mini).unwrap().unwrap();
+        assert_eq!(stale.saved, Some(received));
+        assert_eq!(stale.error.as_deref(), Some("offline"));
+
+        let other = MachineId::new();
+        laptop.select_carrier(REPO, other.as_str()).unwrap();
+        laptop
+            .record_tracker_reading(REPO, &mini, Ok(&reading))
+            .unwrap();
+        let empty = laptop.hub_tracker_reading(REPO, &other).unwrap().unwrap();
+        assert!(empty.saved.is_none());
+        assert!(empty.error.is_none());
     }
 
     /// The wall clock every later save in this test reads.
@@ -829,10 +1316,8 @@ mod tests {
     }
 
     fn unsent(store: &SqliteStore) -> usize {
-        store
-            .plan_unsent(REPO, Carrier::Hub, super::CarrierScope::Full, 0)
-            .unwrap()
-            .count
+        let carrier = store.plan_carrier(REPO).unwrap().unwrap();
+        store.plan_unsent(REPO, &carrier.peer, 0).unwrap().count
     }
 
     fn rename_wave(store: &SqliteStore, wave: &WaveId, name: &str) {
@@ -884,6 +1369,269 @@ mod tests {
     }
 
     #[test]
+    fn the_hub_queues_a_spokes_creation_and_only_the_pr_links_it_learns_live() {
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        for tracker in [Linear, Asana] {
+            let dir = tempfile::tempdir().unwrap();
+            let laptop = machine(&dir, "laptop");
+            let hub = machine(&dir, "hub");
+            let repository = laptop.repository_id(REPO).unwrap().unwrap();
+            let held = laptop.select_carrier(REPO, "hub").unwrap();
+            laptop
+                .import_hub_records(REPO, &[], 0, &Default::default())
+                .unwrap();
+
+            let (_, task) = task(&laptop, "Offline task");
+            let upload = || {
+                assert!(laptop.unconfirmed_tracker_actions(REPO).unwrap().is_empty());
+                let (request, _) = laptop
+                    .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+                    .unwrap()
+                    .unwrap();
+                assert!(hub
+                    .receive_plan_upload(REPO, &request, &Default::default(), Some(tracker))
+                    .unwrap()
+                    .is_empty());
+                laptop
+                    .acknowledge_plan_upload(
+                        REPO,
+                        &request.repository,
+                        &held.peer,
+                        request.sender_seq,
+                        &[],
+                    )
+                    .unwrap();
+            };
+            let publish = |number, phase| {
+                crate::test_fixture::edit(
+                    &laptop,
+                    task.as_str(),
+                    &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                        url: format!("https://github.com/acme/repo/pull/{number}"),
+                        number,
+                        phase,
+                    })],
+                )
+                .unwrap();
+                upload();
+            };
+            publish(1, PublishedPrPhase::Merged);
+            assert_eq!(title(&hub, &task), "Offline task");
+            let actions = || {
+                hub.tracker_actions_for(&ActionOwner::Task(task.clone()))
+                    .unwrap()
+            };
+            assert_eq!(
+                actions()
+                    .iter()
+                    .map(|action| action.kind)
+                    .collect::<Vec<_>>(),
+                [ActionKind::Create]
+            );
+            assert_eq!(hub.enqueue_tracker_creations(REPO, tracker).unwrap(), 0);
+
+            publish(2, PublishedPrPhase::Open);
+            publish(2, PublishedPrPhase::Merged);
+            let pending = hub.unconfirmed_tracker_actions(REPO).unwrap();
+            assert_eq!(pending.len(), 2);
+            assert_eq!(pending[1].kind, ActionKind::Link);
+            assert_eq!(pending[1].tracker, tracker);
+            assert_eq!(pending[1].value["state"], "Merged");
+            assert_eq!(pending[1].value["number"], 2);
+        }
+    }
+
+    #[test]
+    fn tracker_readback_keeps_newer_unsent_edits_with_either_hub() {
+        use crate::planning::TrackerItem;
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+        use crate::sqlite::linear_events::accept_linear_issue_in;
+        use crate::sqlite::tracker_actions::ActionPhase;
+
+        for tracker in [Linear, Asana] {
+            for spoke in [false, true] {
+                for echo in ["First edit", "First edit as rendered by the tracker"] {
+                    let dir = tempfile::tempdir().unwrap();
+                    let hub = machine(&dir, "hub");
+                    let laptop = machine(&dir, "laptop");
+                    let repository = laptop.repository_id(REPO).unwrap().unwrap();
+                    let mut item = TrackerItem {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        identifier: "TEST-42".into(),
+                        revision: None,
+                        branch_name: None,
+                        url: None,
+                        name: "Task".into(),
+                        description: String::new(),
+                        rank: 0,
+                        completed: false,
+                        completed_at: None,
+                        due_date: None,
+                        state: Some("unstarted".into()),
+                        project_id: None,
+                        team_id: None,
+                        assignee: None,
+                        parent_id: None,
+                        parent_observed: true,
+                    };
+                    let read = |item: &mut TrackerItem, at, description: &str| {
+                        item.description = description.into();
+                        item.revision = Some(format!("2026-12-01T12:{at:02}:00Z"));
+                        accept_linear_issue_in(&hub, REPO, item, None, at, tracker).unwrap();
+                    };
+                    read(&mut item, 1, "Original");
+                    let task = hub.task_by_issue(&item.id).unwrap().unwrap().id;
+                    let held = laptop.select_carrier(REPO, "hub").unwrap();
+                    exchange(&laptop, &hub);
+
+                    let save = |description: &str| {
+                        let author = if spoke { &laptop } else { &hub };
+                        crate::test_fixture::edit(
+                            author,
+                            task.as_str(),
+                            &[WorkValue::TaskDescription(Some(description.into()))],
+                        )
+                        .unwrap();
+                        if spoke {
+                            let (page, _) = laptop
+                                .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+                                .unwrap()
+                                .unwrap();
+                            assert!(hub
+                                .receive_plan_upload(
+                                    REPO,
+                                    &page,
+                                    &Default::default(),
+                                    Some(tracker),
+                                )
+                                .unwrap()
+                                .is_empty());
+                            laptop
+                                .acknowledge_plan_upload(
+                                    REPO,
+                                    &page.repository,
+                                    &held.peer,
+                                    page.sender_seq,
+                                    &[],
+                                )
+                                .unwrap();
+                        }
+                    };
+                    let queued = || hub.unconfirmed_tracker_actions(REPO).unwrap();
+                    let description = || hub.task(&task).unwrap().unwrap().description;
+
+                    // Tracker first, then a save and a send whose reply is unknown.
+                    read(&mut item, 2, "Tracker edit before the save");
+                    save("First edit");
+                    let sent = queued().remove(0);
+                    assert_eq!(sent.tracker, tracker);
+                    assert!(hub.attempt_tracker_action(&sent).unwrap());
+                    let sent = hub.tracker_action(&sent.id).unwrap().unwrap();
+                    let baseline = "Tracker edit before the save";
+                    read(&mut item, 3, baseline);
+                    assert_eq!(queued()[0].phase, ActionPhase::Sent);
+                    assert_eq!(queued()[0].id, sent.id);
+
+                    // A save arrives first this time. The prior send's echo
+                    // settles that send while keeping the queued edit and basing
+                    // its delivery on the tracker content that actually arrived.
+                    save("Second edit");
+                    read(&mut item, 4, echo);
+                    let resolved = hub.tracker_action(&sent.id).unwrap().unwrap();
+                    assert_eq!(
+                        resolved.phase,
+                        if echo == "First edit" {
+                            ActionPhase::Confirmed
+                        } else {
+                            ActionPhase::Retired
+                        }
+                    );
+                    assert_eq!(description(), "Second edit");
+                    let next = queued().remove(0);
+                    assert_eq!(next.phase, ActionPhase::Queued);
+                    assert_eq!(next.base.as_ref().unwrap()["value"]["value"], echo);
+
+                    // The tracker can be edited again after the worker read
+                    // the queue. The queued send is still authorized to go out.
+                    read(&mut item, 5, "Tracker edit before the send");
+                    assert!(hub.attempt_tracker_action(&next).unwrap());
+                    read(&mut item, 6, "Second edit");
+                    assert_eq!(
+                        hub.tracker_action(&next.id).unwrap().unwrap().phase,
+                        ActionPhase::Confirmed
+                    );
+                    assert_eq!(description(), "Second edit");
+                    assert!(queued().is_empty());
+                    if spoke {
+                        exchange(&laptop, &hub);
+                        assert_eq!(
+                            laptop.task(&task).unwrap().unwrap().description,
+                            "Second edit"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_hub_read_sends_the_publication_it_lacks() {
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&hub, "Published before pairing");
+        exchange(&laptop, &hub);
+        laptop.forget_carrier().unwrap();
+
+        let publication = |number| PublishedPullRequest {
+            number,
+            url: format!("https://github.com/fixture/repo/pull/{number}"),
+            phase: PublishedPrPhase::Open,
+        };
+        let publish = |store: &SqliteStore, number| {
+            let mut conn = store.conn.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            planning_write::local(
+                &tx,
+                &WorkEdit::for_target(
+                    task.as_str(),
+                    &[WorkValue::TaskPullRequest(publication(number))],
+                ),
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        };
+        let read = |store: &SqliteStore| {
+            planning_write::read(&store.conn.lock().unwrap(), "tasks", task.as_str()).unwrap()
+        };
+        assert!(!read(&hub)
+            .iter()
+            .any(|value| matches!(value, WorkValue::TaskPullRequest(_))));
+        assert!(serde_json::from_value::<WorkValue>(
+            serde_json::json!({"field": "task_pull_request", "value": null})
+        )
+        .is_err());
+
+        publish(&laptop, 7);
+        exchange(&laptop, &hub);
+        assert_eq!(unsent(&laptop), 0);
+        for store in [&hub, &laptop] {
+            assert!(read(store).contains(&WorkValue::TaskPullRequest(publication(7))));
+        }
+
+        publish(&laptop, 8);
+        exchange(&laptop, &hub);
+        for store in [&hub, &laptop] {
+            assert!(read(store).contains(&WorkValue::TaskPullRequest(publication(8))));
+            assert!(!read(store).contains(&WorkValue::TaskPullRequest(publication(7))));
+        }
+    }
+
+    #[test]
     fn a_plan_made_on_a_laptop_reaches_the_hub_and_the_hub_s_changes_come_back() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
@@ -906,6 +1654,44 @@ mod tests {
         assert_eq!(title(&hub, &task), "two");
         // What the hub gave is not owed back to it.
         assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
+    fn a_local_edit_between_the_rentals_first_pages_is_still_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, rental) = (machine(&dir, "hub"), machine(&dir, "rental"));
+        let (_, parent) = task(&hub, "parent");
+        let held = hub.task(&parent).unwrap().unwrap();
+        let hub_id = hub.saved_local_machine().unwrap().id;
+        rental.select_carrier(REPO, hub_id.as_str()).unwrap();
+        let import = |page: &PlanChangesResponse| {
+            assert!(rental
+                .apply_replica_page(REPO, page, &Default::default(), hub_id.as_str())
+                .unwrap()
+                .is_empty());
+        };
+        let mut first = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        // Split the initial read after the parent. The child page repeats it.
+        let child = hub
+            .create_task(&NewTask {
+                id: TaskId::new(),
+                parent_task_id: Some(parent.clone()),
+                repository_id: held.repository_id,
+                project_id: held.project_id,
+                title: "child".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        first.more = true;
+        import(&first);
+        assert!(!rental.plan_carrier(REPO).unwrap().unwrap().bootstrapped);
+        retitle(&rental, &parent, "edited on rental");
+        import(&hub.plan_records_since(REPO, first.seq, usize::MAX).unwrap());
+        assert!(rental.task(&child.id).unwrap().is_some());
+        assert!(rental.plan_carrier(REPO).unwrap().unwrap().bootstrapped);
+        assert_eq!(title(&rental, &parent), "edited on rental");
+        assert_eq!(unsent(&rental), 1);
     }
 
     #[test]
@@ -945,6 +1731,51 @@ mod tests {
             hub.task(&child).unwrap().unwrap().parent_task_id,
             Some(parent)
         );
+    }
+
+    #[test]
+    fn a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, rental) = (machine(&dir, "hub"), machine(&dir, "rental"));
+        let (_, parent) = task(&hub, "parent in another Wave");
+        let project = crate::test_fixture::project(&hub, REPO, "delivery");
+        let child = TaskId::new();
+        hub.create_task(&NewTask {
+            parent_task_id: Some(parent.clone()),
+            repository_id: crate::test_fixture::repository(&hub, REPO),
+            id: child.clone(),
+            project_id: Some(project.id),
+            title: "follow-up in delivery".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+
+        let hub_id = hub.saved_local_machine().unwrap().id;
+        rental.select_carrier(REPO, hub_id.as_str()).unwrap();
+        let page = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let without_parent = page
+            .records
+            .iter()
+            .filter(|record| record.id != parent.as_str())
+            .cloned()
+            .collect::<Vec<_>>();
+        let refused = rental
+            .import_hub_records(REPO, &without_parent, page.seq, &Default::default())
+            .unwrap();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].id, child.as_str());
+        assert!(refused[0].reason.contains("parent Task is not known"));
+        assert!(rental.task(&child).unwrap().is_none());
+        assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
+
+        let refused = rental
+            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .unwrap();
+        assert!(refused.is_empty());
+        let received = rental.task(&child).unwrap().unwrap();
+        assert_eq!(received.parent_task_id, Some(parent));
+        assert_eq!(received.wave_id, Some(project.wave_id));
     }
 
     fn claim(store: &SqliteStore, task: &TaskId) -> loopflow_model::durable::MachineId {
@@ -1028,26 +1859,21 @@ mod tests {
     }
 
     #[test]
-    fn the_later_edit_wins_on_both_machines_whichever_arrives_first() {
+    fn the_edit_reaching_the_hub_last_wins_on_both_machines() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        at(1_000);
         let (_, task) = task(&laptop, "zero");
         exchange(&laptop, &hub);
 
-        // The hub's edit is later, the laptop's reaches the hub after it.
-        at(2_000);
+        // The laptop edits first. Its edit reaches the hub after the hub's edit.
         retitle(&laptop, &task, "offline");
-        at(3_000);
         retitle(&hub, &task, "later");
         exchange(&laptop, &hub);
-        assert_eq!(title(&laptop, &task), "later");
-        assert_eq!(title(&hub, &task), "later");
+        assert_eq!(title(&laptop, &task), "offline");
+        assert_eq!(title(&hub, &task), "offline");
 
-        // The laptop's edit is later, and the hub already holds its own.
-        at(4_000);
+        // The hub already holds its edit when the laptop edits again.
         retitle(&hub, &task, "earlier");
-        at(5_000);
         retitle(&laptop, &task, "latest");
         exchange(&laptop, &hub);
         assert_eq!(title(&laptop, &task), "latest");
@@ -1055,34 +1881,56 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_made_after_seeing_another_beats_it_whatever_the_clock_says() {
+    fn memory_edits_follow_hub_order_with_skewed_saved_times() {
+        use loopflow_model::durable::WorkRef;
+
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        at(1_000);
-        let (_, task) = task(&laptop, "zero");
+        let (wave, _) = task(&laptop, "A Task");
+        let memory = laptop
+            .add_memory(REPO, &WorkRef::Wave(wave), "Initial note", "cli")
+            .unwrap();
+        let note = |store: &SqliteStore| store.show_memory(REPO, memory.as_str()).unwrap();
+        let now = note(&laptop).created_at;
+        let set_updated_at = |store: &SqliteStore, at| {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE work_memories SET updated_at=?1 WHERE id=?2",
+                    rusqlite::params![at, memory.as_str()],
+                )
+                .unwrap();
+        };
         exchange(&laptop, &hub);
-        // The hub's clock runs an hour fast.
-        at(3_600_000);
-        retitle(&hub, &task, "fast clock");
+
+        laptop.edit_memory(REPO, memory.as_str(), "Laptop").unwrap();
+        hub.edit_memory(REPO, memory.as_str(), "Hub").unwrap();
+        set_updated_at(&laptop, now + 3_600);
+        set_updated_at(&hub, now + 7_200);
+        assert!(note(&laptop).updated_at < note(&hub).updated_at);
         exchange(&laptop, &hub);
-        at(2_000);
-        retitle(&laptop, &task, "seen it");
+        assert_eq!(note(&laptop).body, "Laptop");
+        assert_eq!(note(&hub).body, "Laptop");
+
+        hub.edit_memory(REPO, memory.as_str(), "Hub again").unwrap();
+        set_updated_at(&laptop, now + 3_600);
+        set_updated_at(&hub, now + 1);
+        assert!(note(&hub).updated_at < note(&laptop).updated_at);
         exchange(&laptop, &hub);
-        assert_eq!(title(&laptop, &task), "seen it");
-        assert_eq!(title(&hub, &task), "seen it");
+        assert_eq!(note(&laptop).body, "Hub again");
+        assert_eq!(note(&hub).body, "Hub again");
     }
 
     #[test]
     fn a_stale_laptop_meeting_the_hub_for_the_first_time_takes_the_newer_value() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        at(1_000);
         let (_, task) = task(&laptop, "stale");
         // The hub got the Task some other way, then changed it.
         let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        hub.apply_plan_records(REPO, &page.records, None, &Default::default())
-            .unwrap();
-        at(2_000);
+        crate::test_fixture::upload(&hub, REPO, page.records).unwrap();
         retitle(&hub, &task, "newer");
         exchange(&laptop, &hub);
         assert_eq!(title(&laptop, &task), "newer");
@@ -1090,28 +1938,229 @@ mod tests {
     }
 
     #[test]
-    fn an_arrival_that_changes_nothing_ends_the_exchange() {
+    fn a_retry_keeps_its_page_and_receipt_after_an_intervening_hub_edit() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (_, task) = task(&laptop, "once");
         exchange(&laptop, &hub);
-        exchange(&laptop, &hub);
-        let (revisions, cursor) = (
-            hub.revisions().unwrap(),
-            hub.plan_records_since(REPO, 0, usize::MAX).unwrap().seq,
+        retitle(&laptop, &task, "send twice");
+        let sent = stage_upload(&laptop);
+        assert_eq!(
+            sent.records[0].fields,
+            [WorkValue::TaskTitle(Some("send twice".into()))]
         );
-        // A reply lost after the hub wrote it: the record goes again.
-        let again = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        assert!(again
-            .records
-            .iter()
-            .any(|record| record.id == task.as_str()));
-        hub.apply_plan_records(REPO, &again.records, None, &Default::default())
-            .unwrap();
+        let apply = |request| {
+            hub.receive_plan_upload(REPO, request, &Default::default(), None)
+                .unwrap()
+        };
+        assert!(apply(&sent).is_empty());
+        assert_eq!(unsent(&laptop), 1);
+        retitle(&hub, &task, "after the first delivery");
+        let revisions = hub.revisions().unwrap();
+        let cursor = hub.plan_records_since(REPO, 0, usize::MAX).unwrap().seq;
+        let retry = stage_upload(&laptop);
+        assert_eq!(retry, sent);
+        assert!(apply(&retry).is_empty());
         assert_eq!(hub.revisions().unwrap(), revisions);
-        let after = hub.plan_records_since(REPO, cursor, usize::MAX).unwrap();
-        assert!(after.records.is_empty());
+        assert!(hub
+            .plan_records_since(REPO, cursor, usize::MAX)
+            .unwrap()
+            .records
+            .is_empty());
+        exchange(&laptop, &hub);
         assert_eq!(unsent(&laptop), 0);
+        assert_eq!(title(&laptop, &task), "after the first delivery");
+        assert_eq!(title(&hub, &task), "after the first delivery");
+        retitle(&laptop, &task, "a later upload");
+        let later = stage_upload(&laptop);
+        // A late receipt cannot release the next page or one staged for another hub.
+        for (peer, sequence) in [("hub", retry.sender_seq), ("another hub", later.sender_seq)] {
+            laptop
+                .acknowledge_plan_upload(REPO, &later.repository, peer, sequence, &[])
+                .unwrap();
+            assert_eq!(stage_upload(&laptop), later);
+        }
+        exchange(&laptop, &hub);
+        assert!(apply(&retry).is_empty());
+        assert_eq!(title(&hub, &task), "a later upload");
+    }
+
+    fn stage_upload(store: &SqliteStore) -> loopflow_model::plan::PlanApplyRequest {
+        let held = store.plan_carrier(REPO).unwrap().unwrap();
+        let repository = store.repository_id(REPO).unwrap().unwrap();
+        store
+            .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+            .unwrap()
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn a_refused_record_stays_unsent_when_the_page_reply_is_lost() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        exchange(&laptop, &hub);
+        let (conflict, _) = task(&hub, "hub's Task");
+        let (_, mine) = task(&laptop, "laptop's Task");
+        let sent = stage_upload(&laptop);
+        let apply = || {
+            hub.receive_plan_upload(REPO, &sent, &Default::default(), None)
+                .unwrap()
+        };
+        let refused = apply();
+        assert_eq!(refused.len(), 3);
+        rename_wave(&hub, &conflict, "hub-plan");
+        assert_eq!(apply(), refused);
+        assert!(hub.task(&mine).unwrap().is_none());
+
+        laptop
+            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &refused)
+            .unwrap();
+        assert_eq!(unsent(&laptop), 3);
+        exchange(&laptop, &hub);
+        assert_eq!(title(&hub, &mine), "laptop's Task");
+        assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
+    fn the_hub_keeps_disjoint_edits_and_acknowledges_only_the_value_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&laptop, "initial");
+        exchange(&laptop, &hub);
+        let revision = hub.task(&task).unwrap().unwrap().revision;
+        hub.edit_task(
+            &task,
+            revision,
+            &TaskUpdate {
+                description: Some("from the hub".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        retitle(&laptop, &task, "in flight");
+        let sent = stage_upload(&laptop);
+        assert!(hub
+            .receive_plan_upload(REPO, &sent, &Default::default(), None)
+            .unwrap()
+            .is_empty());
+        retitle(&laptop, &task, "edited again");
+        assert_eq!(stage_upload(&laptop), sent);
+        laptop
+            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &[])
+            .unwrap();
+        assert_eq!(unsent(&laptop), 1);
+        let seen = laptop
+            .plan_carrier(REPO)
+            .unwrap()
+            .unwrap()
+            .seen_seq
+            .unwrap();
+        let page = hub.plan_records_since(REPO, seen, usize::MAX).unwrap();
+        laptop
+            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .unwrap();
+        assert_eq!(title(&laptop, &task), "edited again");
+        exchange(&laptop, &hub);
+        for store in [&laptop, &hub] {
+            let held = store.task(&task).unwrap().unwrap();
+            assert_eq!(held.title, "edited again");
+            assert_eq!(held.description, "from the hub");
+        }
+        assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
+    fn repository_memory_accepts_a_local_locator_and_rejects_foreign_owners() {
+        use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind};
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "hub");
+        let alternate = RepositoryId::new();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO repository_plans(repo,id,selected) VALUES(?1,?2,0)",
+                rusqlite::params![REPO, alternate.as_str()],
+            )
+            .unwrap();
+        let foreign = crate::test_fixture::repository(&store, "/foreign");
+        let foreign_wave = Wave::new(WaveId::new(), "foreign".into(), "/foreign".into());
+        crate::test_fixture::wave(&store, &foreign_wave);
+        let record = |owner| PlanRecord {
+            kind: PlanRecordKind::Memory,
+            id: MemoryId::new().to_string(),
+            fields: vec![
+                WorkValue::MemoryOwner(owner),
+                WorkValue::MemoryText("A note".into()),
+                WorkValue::MemorySource("cli".into()),
+                WorkValue::MemoryCreatedAt(123),
+            ],
+        };
+        for owner in [
+            WorkRef::Repository(foreign),
+            WorkRef::Wave(foreign_wave.id().clone()),
+        ] {
+            let rejected = crate::test_fixture::upload(&store, REPO, vec![record(owner)]).unwrap();
+            assert_eq!(rejected.len(), 1);
+            assert!(
+                rejected[0].reason.contains("another repository"),
+                "{rejected:?}"
+            );
+        }
+        let record = record(WorkRef::Repository(alternate));
+        assert!(
+            crate::test_fixture::upload(&store, REPO, vec![record.clone()])
+                .unwrap()
+                .is_empty()
+        );
+        let page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let saved = page.records.iter().find(|r| r.id == record.id).unwrap();
+        assert!(saved
+            .fields
+            .contains(&WorkValue::MemoryOwner(WorkRef::Repository(
+                store.repository_id(REPO).unwrap().unwrap()
+            ))));
+        let rev = store.revisions().unwrap();
+        crate::test_fixture::upload(&store, REPO, vec![record]).unwrap();
+        assert_eq!(store.revisions().unwrap(), rev);
+    }
+
+    #[test]
+    fn the_hub_refuses_invalid_wave_paths_and_parent_cycles() {
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "hub");
+        let (parent, _) = task(&store, "A Task");
+        let child =
+            Wave::new(WaveId::new(), "child".into(), REPO.into()).with_parent(parent.clone());
+        crate::test_fixture::wave(&store, &child);
+        let page = || store.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let before = page();
+        for (field, reason) in [
+            (WorkValue::WaveName("invalid/name".into()), "one segment"),
+            (
+                WorkValue::WaveParent(Some(child.id().to_string())),
+                "would create a cycle",
+            ),
+        ] {
+            let rejected = crate::test_fixture::upload(
+                &store,
+                REPO,
+                vec![PlanRecord {
+                    kind: PlanRecordKind::Wave,
+                    id: parent.to_string(),
+                    fields: vec![field],
+                }],
+            )
+            .unwrap();
+            assert_eq!(rejected.len(), 1);
+            assert!(rejected[0].reason.contains(reason), "{rejected:?}");
+            assert_eq!(page(), before);
+        }
     }
 
     #[test]
@@ -1124,8 +2173,7 @@ mod tests {
         loop {
             // One changed record a page.
             let page = laptop.plan_records_since(REPO, since, 1).unwrap();
-            hub.apply_plan_records(REPO, &page.records, None, &Default::default())
-                .unwrap();
+            crate::test_fixture::upload(&hub, REPO, page.records).unwrap();
             since = page.seq;
             if !page.more {
                 break;
@@ -1139,100 +2187,124 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_named_like_one_held_here_is_shown_not_taken_until_one_is_renamed() {
+    fn an_interrupted_first_read_keeps_tasks_notes_and_a_running_graph_under_the_hubs_wave() {
+        use loopflow_model::durable::{ProjectId, WorkRef};
+
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
-        // Each Machine made a Wave called "plan" before seeing the other's.
-        let (_, theirs) = task(&hub, "in the hub's plan");
-        let (wave, mine) = task(&laptop, "in the laptop's plan");
-        let other = crate::test_fixture::project(&laptop, REPO, "other");
-        let apart = TaskId::new();
+        let (shared, theirs) = task(&hub, "in the hub's plan");
+        let (old, mine) = task(&laptop, "in the laptop's plan");
+        let old_project = ProjectId::for_wave(&old);
+        let project = ProjectId::for_wave(&shared);
+        assert_ne!(old, shared);
+        let child = Wave::new(WaveId::new(), "child".into(), REPO.into()).with_parent(old.clone());
+        crate::test_fixture::wave(&laptop, &child);
+
+        // Both copies already link the same tracker Project.
+        for (store, project) in [(&laptop, &old_project), (&hub, &project)] {
+            store
+                .edit_project_fields(
+                    project,
+                    &[WorkValue::ProjectLinearId(Some("tracker-project".into()))],
+                )
+                .unwrap();
+        }
+        let notes = [
+            (WorkRef::Wave(old.clone()), WorkRef::Wave(shared.clone())),
+            (
+                WorkRef::Project(old_project),
+                WorkRef::Project(project.clone()),
+            ),
+        ]
+        .map(|(before, after)| {
+            let note = laptop
+                .add_memory(REPO, &before, "Local knowledge", "cli")
+                .unwrap();
+            (note, after)
+        });
+        let graph = loopflow_model::id::LfProcessId::new();
         laptop
-            .create_task(&NewTask {
-                repository_id: crate::test_fixture::repository(&laptop, REPO),
-                id: apart.clone(),
-                project_id: Some(other.id),
-                title: "in another Wave".into(),
-                description: "Brief".into(),
-                due_date: None,
-                parent_task_id: None,
-            })
+            .record_graph(
+                &graph,
+                &crate::graph::CompiledGraph {
+                    name: "code".into(),
+                    steps: Vec::new(),
+                },
+                Some(&mine),
+                &crate::graph_process::ExecutionStart::reserved(1),
+                Some(REPO),
+                Some(REPO),
+                None,
+            )
             .unwrap();
-        let not_taken = |store: &SqliteStore| {
-            let held = store.plan_carrier(REPO, Carrier::Hub).unwrap().unwrap();
-            (held.not_taken, held.seen_seq)
+        let graph_summary = |store: &SqliteStore| {
+            store
+                .graph_process(graph.as_str())
+                .unwrap()
+                .unwrap()
+                .1
+                .summary
         };
-        exchange(&laptop, &hub);
-        assert_eq!(title(&hub, &apart), "in another Wave");
-        assert!(hub.task(&mine).unwrap().is_none());
-        assert!(laptop.task(&theirs).unwrap().is_none());
-        // The hub's Wave, its Project and its Task, with what to do; and the
-        // hub is read from the same place next time.
-        let (held, seen) = not_taken(&laptop);
-        let held = held.unwrap();
-        assert_eq!(held.count, 3);
-        assert!(
-            held.reason.starts_with("wave plan from ")
-                && held.reason.contains("`lf wave rename plan <new name>`"),
-            "{held}"
-        );
-        assert_eq!(seen, None);
-        // Later changes still travel, and the line stays.
-        retitle(&laptop, &apart, "still arriving");
-        exchange(&laptop, &hub);
-        assert_eq!(title(&hub, &apart), "still arriving");
-        assert!(not_taken(&laptop).0.is_some());
+        assert_eq!(graph_summary(&laptop).wave_id.as_ref(), Some(&old));
 
-        // One of the two is renamed: the next read writes what waited.
-        rename_wave(&laptop, &wave, "laptop-plan");
-        exchange(&laptop, &hub);
-        assert_eq!(title(&laptop, &theirs), "in the hub's plan");
-        let (held, seen) = not_taken(&laptop);
-        assert_eq!(held, None);
-        assert!(seen.is_some());
-        // The hub took the laptop's Wave with its new name.
-        assert_eq!(title(&hub, &mine), "in the laptop's plan");
-    }
-
-    #[test]
-    fn a_record_travels_as_json_and_back() {
-        let dir = tempfile::tempdir().unwrap();
+        // Save just the first page (only the Wave), then reopen the store.
+        laptop.select_carrier(REPO, "hub").unwrap();
+        let wave_page = hub.plan_records_since(REPO, 0, 1).unwrap();
+        assert!(wave_page.more);
+        assert_eq!(wave_page.records.len(), 1);
+        assert_eq!(wave_page.records[0].id, shared.as_str());
+        assert!(laptop
+            .apply_replica_page(REPO, &wave_page, &Default::default(), "hub",)
+            .unwrap()
+            .is_empty());
+        drop(laptop);
         let laptop = machine(&dir, "laptop");
-        at(1_000);
-        task(&laptop, "wire");
-        let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        let wire = serde_json::to_string(&page.records).unwrap();
-        assert!(
-            wire.contains(r#"{"field":"task_title","value":"wire","at":10"#),
-            "{wire}"
+        let summary = graph_summary(&laptop);
+        assert_eq!(summary.wave_id.as_ref(), Some(&shared));
+        assert_eq!(summary.task_id.as_ref(), Some(&mine));
+        assert_eq!(
+            summary.state,
+            crate::session::GraphProcessSummaryState::Current
         );
-        let back: Vec<crate::work::edit::StampedRecord> = serde_json::from_str(&wire).unwrap();
-        assert_eq!(back, page.records);
-    }
+        assert_eq!(
+            laptop
+                .get_wave(&old)
+                .unwrap()
+                .unwrap()
+                .superseded_by_wave_id(),
+            Some(&shared)
+        );
 
-    #[test]
-    fn plan_read_marks_seen_seq_once_and_resets_when_the_peer_changes() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = machine(&dir, "laptop");
-        let initial = store.select_carrier(REPO, Carrier::Git, "origin").unwrap();
-        assert!(!initial.has_read());
-        assert_eq!(initial.seen_seq, None);
-
-        store.plan_read(REPO, Carrier::Git).unwrap();
-        let marked = store.plan_carrier(REPO, Carrier::Git).unwrap().unwrap();
-        assert!(marked.has_read());
-        assert_eq!(marked.seen_seq, Some(0));
-
-        // A second mark on an already-read carrier is a no-op and advances no revision.
-        let revisions = store.revisions().unwrap();
-        store.plan_read(REPO, Carrier::Git).unwrap();
-        assert_eq!(store.revisions().unwrap(), revisions);
-
-        // Switching the peer resets the read mark so the new peer is read once.
-        let switched = store
-            .select_carrier(REPO, Carrier::Git, "upstream")
-            .unwrap();
-        assert!(!switched.has_read());
-        assert_eq!(switched.seen_seq, None);
+        exchange(&laptop, &hub);
+        assert_eq!(laptop.plan_carrier(REPO).unwrap().unwrap().not_taken, None);
+        assert_eq!(unsent(&laptop), 0);
+        for store in [&hub, &laptop] {
+            assert_eq!(
+                store.task(&mine).unwrap().unwrap().project_id.as_ref(),
+                Some(&project)
+            );
+            assert_eq!(title(store, &theirs), "in the hub's plan");
+            assert_eq!(
+                store
+                    .get_wave(child.id())
+                    .unwrap()
+                    .unwrap()
+                    .parent_wave_id(),
+                Some(&shared)
+            );
+            assert_eq!(
+                store.project(&project).unwrap().unwrap().tracker_id,
+                Some(crate::planning::LinearProjectId::from_raw(
+                    "tracker-project"
+                ))
+            );
+            for (note, owner) in &notes {
+                assert_eq!(
+                    &store.show_memory(REPO, note.as_str()).unwrap().owner,
+                    owner
+                );
+            }
+        }
+        assert!(hub.get_wave(&old).unwrap().is_none());
     }
 }

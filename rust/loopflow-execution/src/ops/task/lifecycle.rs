@@ -207,7 +207,7 @@ async fn prepare_abandon(
         return Err(task_error("completed Tasks cannot be abandoned"));
     }
     require_idle(store, task)?;
-    if pr.is_some() {
+    if pr.is_some() && super::super::tracker::local_tracker(&store.sqlite, repo).is_some() {
         if let Some(issue) = &task.tracker_id {
             require_known_prs(repo, pr.as_ref(), issue.as_str()).await?;
         }
@@ -229,7 +229,7 @@ async fn prepare_abandon(
 }
 
 async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> OpsResult<()> {
-    for attachment in crate::ops::linear::issue_client()
+    for attachment in crate::ops::linear::issue_client(repo)
         .await?
         .item_attachments(issue)
         .await

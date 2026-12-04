@@ -21,8 +21,6 @@ pub struct TaskSource {
     pub task_id: loopflow_model::durable::TaskId,
     #[serde(deserialize_with = "loopflow_model::id::deserialize_task_identifier")]
     pub identifier: String,
-    #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid_option")]
-    pub issue_id: Option<String>,
 }
 
 impl TaskSource {
@@ -48,7 +46,6 @@ impl TaskSource {
             commit,
             task_id: task.id,
             identifier: task.identifier,
-            issue_id: task.tracker_id.as_ref().map(|id| id.as_str().to_owned()),
         }))
     }
 
@@ -100,13 +97,10 @@ pub(crate) fn source_for_task(issue: &str) -> OpsResult<Option<TaskSource>> {
     let source: TaskSource = serde_json::from_str(&value.to_string_lossy())
         .map_err(|error| OpsError::Message(format!("invalid SSH Task source: {error}")))?;
     let selector = loopflow_model::id::TaskSelector::parse(issue);
-    Ok((selector.matches(&source.identifier)
-        || selector.matches(source.task_id.as_str())
-        || source
-            .issue_id
-            .as_deref()
-            .is_some_and(|id| selector.matches(id)))
-    .then_some(source))
+    Ok(
+        (selector.matches(&source.identifier) || selector.matches(source.task_id.as_str()))
+            .then_some(source),
+    )
 }
 
 pub(super) fn install_launch_scratch(worktree: &Path, already_placed: bool) -> OpsResult<()> {

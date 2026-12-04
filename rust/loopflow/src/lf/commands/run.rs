@@ -243,8 +243,7 @@ fn build_bound_prompt(
     built.work = Some(loopflow_execution::session::SessionWork {
         task_id: match &binding.work {
             loopflow_model::durable::WorkRef::Task(id) => Some(id.clone()),
-            loopflow_model::durable::WorkRef::Wave(_)
-            | loopflow_model::durable::WorkRef::Project(_) => None,
+            _ => None,
         },
         wave_id: binding.wave_id.clone(),
         source: binding.source,

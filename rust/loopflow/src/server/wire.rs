@@ -23,17 +23,10 @@ impl Operation {
     pub(super) fn is_write(&self) -> bool {
         matches!(
             self,
-            Self::Write(_) | Self::Measured(MeasuredOperation::Write { .. })
+            Self::Write(_)
+                | Self::Measured(MeasuredOperation::Write { .. })
+                | Self::Server(ServerOperation::RentalRent { .. })
         )
-    }
-
-    /// The directory a command names, whose repository it reads or changes.
-    pub(super) fn directory(&mut self) -> Option<std::path::PathBuf> {
-        match self {
-            Self::Read(read) => read.directory_mut().cloned(),
-            Self::Write(write) => write.directory_mut().cloned(),
-            Self::Server(_) | Self::Measured(_) => None,
-        }
     }
 }
 

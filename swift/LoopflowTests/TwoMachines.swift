@@ -20,7 +20,7 @@ func withTwoMachines(_ body: (TwoMachines) async throws -> Void) async throws {
     await world.stop()
 }
 
-/// The laptop and mini, each with its own home, store and server.
+/// The laptop and its plan hub mini, each with its own home, store and server.
 @MainActor
 final class TwoMachines {
     let root: URL
@@ -42,6 +42,10 @@ final class TwoMachines {
                     remote.appendingPathComponent(".local/bin"), remote.appendingPathComponent("store")] {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
+        // A Task move carries the same person's claim to mini's fresh clone.
+        let gitConfig = root.appendingPathComponent("gitconfig")
+        try "[user]\n\tname = Fixture Person\n\temail = fixture@example.invalid\n"
+            .write(to: gitConfig, atomically: true, encoding: .utf8)
         let binary = try BuiltLf.binary("lf")
         let remotePath = remote.appendingPathComponent("bin").path + ":/usr/bin:/bin"
         // `ssh mini <command>` runs the command in mini's home, as a login there would.
@@ -55,6 +59,7 @@ final class TwoMachines {
         try Self.executable(remote.appendingPathComponent(".local/bin/lf"), """
             #!/bin/sh
             export LF_HOME=\(shellEscape(remote.appendingPathComponent("store").path)) LF_BIN=\(shellEscape(binary))
+            export GIT_CONFIG_GLOBAL=\(shellEscape(gitConfig.path))
             exec \(shellEscape(binary)) "$@"
             """)
         // Mini's provider: it names its checkout on opening and in replies.
@@ -72,9 +77,10 @@ final class TwoMachines {
         // A Session the phone starts uses mini's harness configuration.
         try "agent: claude\n".write(to: remote.appendingPathComponent("store/config.yaml"),
                                      atomically: true, encoding: .utf8)
-        laptop = try BuiltLf(home: local, overriding: ["PATH": root.appendingPathComponent("bin").path + ":/usr/bin:/bin"])
+        laptop = try BuiltLf(home: local, overriding: ["PATH": root.appendingPathComponent("bin").path + ":/usr/bin:/bin",
+                                                       "GIT_CONFIG_GLOBAL": gitConfig.path])
         mini = try BuiltLf(home: remote, overriding: ["LF_HOME": remote.appendingPathComponent("store").path,
-                                                      "PATH": remotePath])
+                                                      "PATH": remotePath, "GIT_CONFIG_GLOBAL": gitConfig.path])
         laptopServer = LocalServerFixture(laptop)
         miniServer = LocalServerFixture(mini)
 
@@ -82,9 +88,6 @@ final class TwoMachines {
         repo = local.appendingPathComponent("repo")
         _ = try await laptop.run(["init", "-q", "--bare", "-b", "main", origin.path], executable: "/usr/bin/git")
         _ = try await laptop.run(["clone", "-q", origin.path, repo.path], executable: "/usr/bin/git")
-        for args in [["config", "user.name", "Fixture Person"], ["config", "user.email", "fixture@example.invalid"]] {
-            _ = try await laptop.run(args, cwd: repo, executable: "/usr/bin/git")
-        }
         try "scratch/\n".write(to: repo.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
         try "unchanged on mini\n".write(to: repo.appendingPathComponent("document.txt"), atomically: true, encoding: .utf8)
         try "first notes\n".write(to: repo.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
@@ -101,6 +104,7 @@ final class TwoMachines {
         _ = try await miniServer.status()
         _ = try await laptopServer.status()
         miniID = try await laptop.json(["machine", "add", "mini", "--json"], as: Identity.self).id
+        _ = try await laptop.run(["machine", "hub", "mini"])
         laptopID = try await laptop.json(["machine", "id", "--json"], as: Identity.self).id
     }
 

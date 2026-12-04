@@ -121,11 +121,8 @@ impl Fixture {
                 .as_encoded_bytes(),
         ));
         // SAFETY: geteuid has no preconditions.
-        PathBuf::from(format!(
-            "/tmp/lf-{}-{}/{id}.sock",
-            unsafe { libc::geteuid() },
-            &digest[..16]
-        ))
+        let euid = unsafe { libc::geteuid() };
+        PathBuf::from(format!("/tmp/lf-{euid}-{}/{id}.sock", &digest[..16]))
     }
     /// The Machine server under this home, stopped when dropped.
     fn machine_server(&self) -> MachineServer {
@@ -717,20 +714,19 @@ read -r answer < /dev/tty
     );
     let (mut master, mut slave) = (-1, -1);
     // SAFETY: valid output pointers; null selects default PTY settings.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: openpty returned two independently owned descriptors.
     let master = unsafe { std::fs::File::from_raw_fd(master) };
+    // SAFETY: slave is the other fresh independently owned descriptor from openpty.
     let slave = unsafe { std::fs::File::from_raw_fd(slave) };
     // SAFETY: flags on a descriptor this test owns. A terminal emulator's
     // master is never inherited by the programs it runs.
@@ -1362,18 +1358,16 @@ impl Terminal {
         let mut master = -1;
         let mut slave = -1;
         // SAFETY: valid output pointers; null selects default PTY settings.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0);
         // SAFETY: openpty returned two independently owned descriptors.
         let mut master = unsafe { std::fs::File::from_raw_fd(master) };
         // SAFETY: the fresh slave descriptor is owned only by this File.
@@ -2973,11 +2967,8 @@ fn custom_home_ensure_starts_replaces_and_exits_on_home_removal() {
     {
         let digest = hex::encode(Sha256::digest(home.as_os_str().as_encoded_bytes()));
         // SAFETY: geteuid has no preconditions.
-        let target = format!(
-            "gui/{}/com.loopflow.server.{}",
-            unsafe { libc::geteuid() },
-            &digest[..16]
-        );
+        let euid = unsafe { libc::geteuid() };
+        let target = format!("gui/{euid}/com.loopflow.server.{}", &digest[..16]);
         assert!(
             !Command::new("/bin/launchctl")
                 .args(["print", &target])
@@ -3444,11 +3435,8 @@ fn server_startup_cancels_its_pending_installer_when_pane_closes() {
     std::fs::remove_dir_all(directory).unwrap();
     assert!(relay.wait_exit().success());
     // SAFETY: signal zero only inspects the fixture's recorded installer PID.
-    assert_eq!(
-        unsafe { libc::kill(pid, 0) },
-        -1,
-        "cancelled setup must be reaped"
-    );
+    let rc = unsafe { libc::kill(pid, 0) };
+    assert_eq!(rc, -1, "cancelled setup must be reaped");
 }
 
 /// Ends a process the test cannot otherwise reach, including on panic.

@@ -97,7 +97,19 @@ pub fn render_catalog(catalog: &[CatalogEntry]) -> Result<String, String> {
 /// Slugs in the order `origin/main`'s first-parent history added them under
 /// `directory`, or an empty list when the history is unavailable (no Git, no
 /// `origin/main`, a shallow clone): every slug migration is then unmerged.
+#[allow(dead_code)] // Exercised by library unit tests; build.rs uses merged_order_with_packaged.
 pub fn merged_order(git_root: &Path, directory: &Path) -> Vec<String> {
+    merged_order_with_packaged(git_root, directory, &[])
+}
+
+/// Like [`merged_order`], but in a shallow clone seeds the base order from
+/// `packaged` (e.g. `migration-order.txt`) before appending slugs added by
+/// commits available in `origin/main`.
+pub fn merged_order_with_packaged(
+    git_root: &Path,
+    directory: &Path,
+    packaged: &[String],
+) -> Vec<String> {
     let Ok(relative) = directory.strip_prefix(git_root) else {
         return Vec::new();
     };
@@ -107,7 +119,7 @@ pub fn merged_order(git_root: &Path, directory: &Path) -> Vec<String> {
         .current_dir(git_root)
         .output()
         .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "true");
-    if shallow {
+    if shallow && packaged.is_empty() {
         return Vec::new();
     }
     let Ok(output) = Command::new("git")
@@ -132,7 +144,11 @@ pub fn merged_order(git_root: &Path, directory: &Path) -> Vec<String> {
     if !output.status.success() {
         return Vec::new();
     }
-    let mut order = Vec::new();
+    let mut order: Vec<String> = if shallow {
+        packaged.to_vec()
+    } else {
+        Vec::new()
+    };
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let path = Path::new(line);
         if !directories

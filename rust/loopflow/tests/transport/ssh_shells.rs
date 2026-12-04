@@ -169,11 +169,8 @@ impl Ssh {
                 .as_encoded_bytes(),
         ));
         // SAFETY: geteuid has no preconditions.
-        let root = PathBuf::from(format!(
-            "/tmp/lf-ssh-{}-{}",
-            unsafe { libc::geteuid() },
-            &digest[..16]
-        ));
+        let euid = unsafe { libc::geteuid() };
+        let root = PathBuf::from(format!("/tmp/lf-ssh-{euid}-{}", &digest[..16]));
         std::fs::read_dir(root)
             .into_iter()
             .flatten()
@@ -309,27 +306,23 @@ impl Pane {
     fn spawn(mut command: Command) -> Self {
         let (mut master, mut slave) = (-1, -1);
         // SAFETY: output pointers are valid; optional PTY settings are null.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0);
         // SAFETY: each freshly allocated descriptor is transferred exactly once.
         let terminal = unsafe { File::from_raw_fd(master) };
         // SAFETY: the slave is independently owned and valid.
         let slave = unsafe { File::from_raw_fd(slave) };
         // SAFETY: the parent owns this master; children must not retain it.
-        assert_eq!(
-            unsafe { libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC) },
-            0
-        );
+        let cloexec = unsafe { libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC) };
+        assert_eq!(cloexec, 0);
         // SAFETY: the master is live and tcgetattr initializes these attributes.
         let original_modes = unsafe {
             let mut modes = std::mem::zeroed();
@@ -343,10 +336,9 @@ impl Pane {
             .stderr(slave);
         let child = command.spawn().unwrap();
         // SAFETY: fcntl changes only this fixture's master to nonblocking.
-        assert_eq!(
-            unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
-            0
-        );
+        let nonblock =
+            unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+        assert_eq!(nonblock, 0);
         Self {
             child,
             terminal,
@@ -693,16 +685,14 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
         ws_ypixel: 0,
     };
     // SAFETY: the fixture owns this terminal and dimensions is a live winsize.
-    assert_eq!(
-        unsafe {
-            libc::ioctl(
-                pane.terminal.as_raw_fd(),
-                libc::TIOCSWINSZ as _,
-                &dimensions,
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::ioctl(
+            pane.terminal.as_raw_fd(),
+            libc::TIOCSWINSZ as _,
+            &dimensions,
+        )
+    };
+    assert_eq!(rc, 0);
     std::thread::sleep(Duration::from_millis(500));
     pane.input("stty size\r");
     pane.until("37 111");

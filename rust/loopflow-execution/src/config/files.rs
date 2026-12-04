@@ -31,7 +31,11 @@ pub fn private_path(repo: &Path) -> Result<PathBuf> {
     };
     let path = root.join(PRIVATE_FILE);
     let former = root.join(FORMER_PRIVATE_FILE);
-    if former.exists() && !path.exists() {
+    if former.exists()
+        && !path.exists()
+        && !crate::observe::is_symlink(&former)
+        && !tracked(&root, FORMER_PRIVATE_FILE)?
+    {
         protect_private_file(&path)?;
         fs::create_dir_all(path.parent().context("private file has a parent")?)?;
         match fs::rename(&former, &path) {
@@ -304,6 +308,26 @@ fn git(repo: &Path, args: &[&str]) -> Result<std::process::Output> {
         .output()?)
 }
 
+fn tracked(repo: &Path, path: &str) -> Result<bool> {
+    Ok(!crate::git::git_stdout(repo, &["ls-files", "--", path])?.is_empty())
+}
+
+pub(super) fn filter_scratch_backup(path: &Path, value: &mut Value) {
+    if value.get("scratch").is_none() {
+        return;
+    }
+    // A branch can ship a file at the private path or point it at shared YAML.
+    let trusted = path
+        .parent()
+        .is_some_and(|parent| !crate::observe::is_symlink(parent))
+        && !crate::observe::is_symlink(path)
+        && private_root(path)
+            .is_ok_and(|repo| tracked(repo, PRIVATE_FILE).is_ok_and(|tracked| !tracked));
+    if !trusted {
+        remove(value, &["scratch"]);
+    }
+}
+
 // Check Git protection when writing, never in a polling settings read.
 fn diagnose_private_file(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -314,9 +338,7 @@ fn diagnose_private_file(path: &Path) -> Result<()> {
         return Ok(());
     }
     ensure!(
-        !git(repo, &["ls-files", "--error-unmatch", PRIVATE_FILE])?
-            .status
-            .success(),
+        !tracked(repo, PRIVATE_FILE)?,
         "{} is tracked; remove it from the index explicitly before writing private settings",
         path.display()
     );

@@ -37,7 +37,7 @@ execution contract and its cutover status. [Architecture](index.md) introduces t
 
 The checked inventory below stays on this page. The contract lives by area:
 
-- [Work on the wire](wire.md): Identity, plan records, run receipts and live execution.
+- [Shared plan through a hub](planning.md#shared-plan-through-a-hub) describes Work records and their exchange between Machines.
 - [Client API server](server.md): Machine routing, client access and installation boundaries and installed-state migration.
 - [Cutover status](reference-cutover.md): Which AgentProcess, Session, Graph and launch cutovers remain open.
 - [Settings ownership and resolution](settings.md): File-backed declarations, source/scope/target, the catalogue and remote preference authority.

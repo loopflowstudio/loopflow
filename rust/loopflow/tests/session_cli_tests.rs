@@ -1484,18 +1484,16 @@ exit 2
             let mut master = -1;
             let mut slave = -1;
             // SAFETY: valid output pointers, null selects default PTY settings.
-            assert_eq!(
-                unsafe {
-                    libc::openpty(
-                        &mut master,
-                        &mut slave,
-                        std::ptr::null_mut(),
-                        std::ptr::null_mut(),
-                        std::ptr::null_mut(),
-                    )
-                },
-                0
-            );
+            let rc = unsafe {
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            assert_eq!(rc, 0);
             // SAFETY: openpty returned two independently owned descriptors.
             let mut master = unsafe { fs::File::from_raw_fd(master) };
             // SAFETY: the fresh slave descriptor is owned only by this File.
@@ -2115,18 +2113,16 @@ fn provider_switch_stops_startup_output_before_codex_opens() {
     let mut master = -1;
     let mut slave = -1;
     // SAFETY: valid output pointers; null selects default PTY settings.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: openpty returned independently owned descriptors.
     let mut master = unsafe { fs::File::from_raw_fd(master) };
     // SAFETY: the fresh slave descriptor is owned only by this File.

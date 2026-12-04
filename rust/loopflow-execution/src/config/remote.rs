@@ -549,6 +549,7 @@ pub(super) fn layers(
     }) {
         let path = super::files::private_path(repo)?;
         let mut local = super::files::read(&path)?;
+        super::files::filter_scratch_backup(&path, &mut local);
         let portable = project(&local);
         remove_projection(&mut local, &portable);
         let mut value = profile.repository_values.clone();

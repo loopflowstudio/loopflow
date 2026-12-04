@@ -339,6 +339,7 @@ fn finish_sync(
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
         crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false, &|_| {})?;
         push_synced_branch(repo, &verification.branch, &verification.head)?;
+        crate::git::scratch::back_up(repo);
         crate::ops::commit::verify_remote_branch_head(
             repo,
             &verification.branch,

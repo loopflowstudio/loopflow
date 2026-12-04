@@ -2069,7 +2069,6 @@ mod tests {
             ("skills.implement.context.docs", "[]"),
             ("graphs.release.steps.write-code.default_agent", "codex"),
             ("automation.retries", "3"),
-            ("release.targets.cli.verify", "[cargo test]"),
             ("planning", "{provider: git, shared: main}"),
         ] {
             assert!(super::parse_value(key, value).is_ok(), "{key}");
@@ -2080,6 +2079,7 @@ mod tests {
             ("agent", "Explore"),
             ("default_agent", "Explore"),
             ("missing", "false"),
+            ("release.targets.cli.verify", "[cargo test]"),
             ("context.budgets.memory_tokens", "0"),
             ("session", "{unknown: true}"),
         ] {

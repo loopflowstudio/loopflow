@@ -4,7 +4,7 @@
 //! for work in a Wave, `.lf/wave/<name>/config.yaml`. Settings resolve by source,
 //! then scope and target; see `settings` for precedence and provenance.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -271,47 +271,6 @@ pub fn parse_duration(value: &str) -> anyhow::Result<std::time::Duration> {
     Ok(std::time::Duration::from_secs(
         amount.saturating_mul(multiplier),
     ))
-}
-
-/// Release configuration.
-#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct ReleaseConfig {
-    #[serde(default)]
-    pub targets: HashMap<String, ReleaseTargetConfig>,
-}
-
-#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct ReleaseTargetConfig {
-    #[serde(default)]
-    pub area: Vec<String>,
-    #[serde(default)]
-    pub tag_prefix: String,
-    /// Manifest files to bump version in (auto-detected if omitted).
-    #[serde(default)]
-    pub manifests: Vec<String>,
-    #[serde(default)]
-    pub workflow: Option<String>,
-    /// Commands that must pass before a release is prepared.
-    #[serde(default)]
-    pub verify: Vec<String>,
-    /// Commands that mutate the isolated release worktree after version bumps.
-    #[serde(default)]
-    pub prepare: Vec<String>,
-    #[serde(default)]
-    pub completion: Option<ReleaseCompletion>,
-    /// Repo-owned publisher command. Loopflow appends `check` or `publish` args.
-    #[serde(default)]
-    pub publisher: Vec<String>,
-}
-
-#[derive(schemars::JsonSchema, Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum ReleaseCompletion {
-    Tag,
-    Workflow,
-    GithubRelease,
 }
 
 /// `auto: on`: each Task turns auto on as it takes up its Graph, unless
@@ -1106,7 +1065,6 @@ mod tests {
         assert!(!config.pr);
         assert_eq!(config.land, crate::config::catalog::LandMethod::Gh);
         assert!(config.context.exclude.is_empty());
-        assert!(config.release.targets.is_empty());
     }
 
     #[test]
@@ -1254,48 +1212,6 @@ summaries:
         assert_eq!(config.summaries[0].agent.as_deref(), Some("claude"));
         assert_eq!(config.summaries[1].path, "tests/");
         assert_eq!(config.summaries[1].agent, None);
-    }
-
-    #[test]
-    fn config_from_yaml_release_targets() {
-        let yaml = r#"
-release:
-  targets:
-    cli:
-      area:
-        - packages/cli/
-      tag_prefix: cli/
-      manifests:
-        - packages/cli/package.json
-      workflow: .github/workflows/release-cli.yml
-      verify:
-        - scripts/check-release
-      prepare:
-        - scripts/prepare-release {version}
-      completion: github-release
-      publisher:
-        - doppler
-        - run
-        - --
-        - python
-        - scripts/publish.py
-"#;
-        let config: Config = serde_yaml_ng::from_str(yaml).expect("parse config");
-        let target = config.release.targets.get("cli").expect("cli target");
-        assert_eq!(target.area, vec!["packages/cli/"]);
-        assert_eq!(target.tag_prefix, "cli/");
-        assert_eq!(target.manifests, vec!["packages/cli/package.json"]);
-        assert_eq!(
-            target.workflow.as_deref(),
-            Some(".github/workflows/release-cli.yml")
-        );
-        assert_eq!(target.verify, vec!["scripts/check-release"]);
-        assert_eq!(target.prepare, vec!["scripts/prepare-release {version}"]);
-        assert_eq!(target.completion, Some(ReleaseCompletion::GithubRelease));
-        assert_eq!(
-            target.publisher,
-            vec!["doppler", "run", "--", "python", "scripts/publish.py"]
-        );
     }
 
     // ==========================================================================

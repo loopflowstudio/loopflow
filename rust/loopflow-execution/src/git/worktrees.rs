@@ -1189,37 +1189,25 @@ fn parse_pull_request_nodes(
         .collect()
 }
 
-/// Every origin ref of one kind (`heads` or `tags`) and its object, in one
-/// `git ls-remote`.
-fn remote_refs(repo: &Path, kind: &str) -> Result<HashMap<String, String>, RemoteFailure> {
+/// Every origin branch and its head.
+pub fn remote_heads(repo: &Path) -> Result<HashMap<String, String>, RemoteFailure> {
     let stdout = remote_stdout(
         Command::new("git")
             .arg("-C")
             .arg(repo)
             .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["ls-remote", &format!("--{kind}"), "origin"]),
+            .args(["ls-remote", "--heads", "origin"]),
         REMOTE_LIMIT,
     )?;
-    let prefix = format!("refs/{kind}/");
     Ok(stdout
         .lines()
         .filter_map(|line| {
             let (object, name) = line.split_once('\t')?;
-            Some((name.strip_prefix(&prefix)?.to_string(), object.to_string()))
+            Some((
+                name.strip_prefix("refs/heads/")?.to_string(),
+                object.to_string(),
+            ))
         })
-        .collect())
-}
-
-/// Every origin branch and its head.
-pub fn remote_heads(repo: &Path) -> Result<HashMap<String, String>, RemoteFailure> {
-    remote_refs(repo, "heads")
-}
-
-/// Every origin tag name.
-pub(crate) fn remote_tags(repo: &Path) -> Result<HashSet<String>, RemoteFailure> {
-    Ok(remote_refs(repo, "tags")?
-        .into_keys()
-        .map(|name| name.trim_end_matches("^{}").to_string())
         .collect())
 }
 
@@ -1527,7 +1515,7 @@ fn remove_worktree_target(
     }
     let saved_ref = save_unpublished(repo, target)?;
     // Only notes, Loopflow state and ignored output remain, or `--all` saved them.
-    worktree_remove_owned(repo, &target.path, true, &lease, &|_| {})?;
+    worktree_remove_owned(repo, &target.path, true, &lease)?;
     if let Some(branch) = &target.branch {
         delete_local_branch_at(repo, branch, &target.head)?;
     }

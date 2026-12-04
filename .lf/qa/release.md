@@ -54,6 +54,14 @@ shell function and call it in one `&&` chain; put a matrix in a bash script.
 
 In zsh, `env $args …` passes `"A=1 B=2"` as one variable; use `env ${=args}`.
 
+The local planner and publisher fixtures cover both final paths. They check
+that notes must be committed, that promotion reads them from the dispatch
+commit, and that a stale draft is replaced if its notes differ.
+
+```bash
+uv run pytest python/tests/test_ci_release.py
+```
+
 ## Staging and the flip on GitHub
 
 `stage` and the draft→public PATCH run against the private probe repository

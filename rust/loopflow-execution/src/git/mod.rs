@@ -32,37 +32,11 @@ pub struct BranchInfo {
     pub new_branch: String,
 }
 
-/// Exclusive use of a release or deletion worktree path while it is created
-/// or removed; ordinary Task checkouts never take one.
+/// Exclusive access to a worktree path during creation or deletion.
 #[derive(Debug)]
 pub(crate) struct WorktreeLease {
     path: PathBuf,
     file: File,
-}
-
-impl WorktreeLease {
-    pub fn try_clone(&self) -> std::io::Result<Self> {
-        Ok(Self {
-            path: self.path.clone(),
-            file: self.file.try_clone()?,
-        })
-    }
-
-    /// Keep ordinary checkout removal excluded while this child uses it.
-    pub fn inherit(&self, command: &mut Command) {
-        let fd = self.file.as_raw_fd();
-        command.env("LF_WORKTREE_LEASE_FD", fd.to_string());
-        // SAFETY: the lease outlives child launch; fcntl is async-signal-safe
-        // and changes only this owned descriptor's inheritance in the child.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
 }
 
 /// Where a checkout keeps its Git metadata, read from disk the way Git finds
@@ -232,16 +206,7 @@ fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
 
 /// Fetch a remote ref (e.g., "origin/main").
 pub fn fetch(repo: &Path, remote: &str, refspec: &str) -> Result<(), GitError> {
-    fetch_inheriting(repo, remote, refspec, &|_| {})
-}
-
-pub(crate) fn fetch_inheriting(
-    repo: &Path,
-    remote: &str,
-    refspec: &str,
-    inherit: &impl Fn(&mut Command),
-) -> Result<(), GitError> {
-    let output = run_git_inheriting(repo, &["fetch", remote, refspec], inherit)?;
+    let output = run_git(repo, &["fetch", remote, refspec])?;
     if !output.status.success() {
         return Err(GitError::CommandFailed {
             command: format!("git fetch {} {}", remote, refspec),
@@ -391,7 +356,14 @@ pub fn push_with_upstream(
 }
 
 pub fn delete_local_branch(repo: &Path, branch: &str) -> Result<(), GitError> {
-    delete_local_branch_inheriting(repo, branch, &|_| {})
+    let output = run_git(repo, &["branch", "-D", branch])?;
+    if !output.status.success() {
+        return Err(GitError::CommandFailed {
+            command: format!("git branch -D {}", branch),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+        });
+    }
+    Ok(())
 }
 
 /// Delete only the local ref observed by a completed-work cleanup.
@@ -411,21 +383,6 @@ pub(crate) fn delete_local_branch_at(
     }
     let reference = format!("refs/heads/{branch}");
     git_stdout(repo, &["update-ref", "-d", &reference, head])?;
-    Ok(())
-}
-
-pub(crate) fn delete_local_branch_inheriting(
-    repo: &Path,
-    branch: &str,
-    inherit: &impl Fn(&mut Command),
-) -> Result<(), GitError> {
-    let output = run_git_inheriting(repo, &["branch", "-D", branch], inherit)?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git branch -D {}", branch),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
     Ok(())
 }
 
@@ -724,7 +681,7 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
 
 /// Fetch origin/main_branch and reset the local branch to that exact commit.
 ///
-/// This release/relocation helper discards unpublished branch history. Ordinary
+/// This helper discards unpublished branch history. Ordinary
 /// checkout refreshes use `ops::checkout::refresh_main` to preserve local work.
 ///
 /// If `main_branch` is checked out in any worktree, that worktree is reset to
@@ -973,7 +930,7 @@ pub(crate) fn acquire_worktree_lease_wait(
 
 pub fn worktree_remove(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let lease = acquire_worktree_lease(repo, path, "worktree removal")?;
-    worktree_remove_owned(repo, path, force, &lease, &|_| {})
+    worktree_remove_owned(repo, path, force, &lease)
 }
 
 pub(crate) fn worktree_remove_owned(
@@ -981,7 +938,6 @@ pub(crate) fn worktree_remove_owned(
     path: &Path,
     force: bool,
     lease: &WorktreeLease,
-    inherit: &impl Fn(&mut Command),
 ) -> Result<(), GitError> {
     let path = normalized_worktree_path(repo, path);
     if lease.path != path {
@@ -996,9 +952,18 @@ pub(crate) fn worktree_remove_owned(
         args.push("--force");
     }
     args.push(path_str.as_ref());
+    let fd = lease.file.as_raw_fd();
     let output = run_git_inheriting(repo, &args, &|command| {
-        lease.inherit(command);
-        inherit(command);
+        // SAFETY: the lease outlives the launch, and fcntl is async-signal-safe.
+        // Git holds the lease until removal finishes even if lf exits first.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     })?;
     if !output.status.success() {
         return Err(GitError::CommandFailed {

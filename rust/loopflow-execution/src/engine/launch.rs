@@ -30,7 +30,7 @@ static CREATION: Mutex<Option<String>> = Mutex::new(None);
 #[serde(deny_unknown_fields)]
 pub struct Launched {
     /// The operation that `lf` carries: `checkout.sync`, `pr.land`,
-    /// `repo.release`, `graph.run`, `skill.run`.
+    /// `graph.run`, `skill.run`.
     pub operation: String,
     #[serde(rename = "lf_process_id")]
     pub process: LfProcessId,
@@ -182,8 +182,7 @@ fn start_reported<T: DeserializeOwned>(
         if let Some(id) = creation {
             environment.push((CREATION_ENV, id));
         }
-        let process =
-            crate::os_process::detached::start_lf(directory, &argv, &environment, &|_| {})?;
+        let process = crate::os_process::detached::start_lf(directory, &argv, &environment)?;
         Ok((path, process))
     })();
     let (path, process) = launched.map_err(|error| Error::outcome_unknown(&error))?;

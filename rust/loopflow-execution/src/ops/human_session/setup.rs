@@ -147,6 +147,6 @@ fn start_graph(session: &LfSession, task: &Task, agent: Option<&str>) -> Result<
         argv.extend(["--agent".into(), agent.to_owned()]);
     }
     argv.extend(["task".into(), "run".into(), task.identifier.clone()]);
-    crate::os_process::detached::start_lf(&session.cwd, &argv, &[], &|_| {})?;
+    crate::os_process::detached::start_lf(&session.cwd, &argv, &[])?;
     Ok(())
 }

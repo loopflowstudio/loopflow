@@ -875,19 +875,6 @@ struct MergeRequestActor {
     login: String,
 }
 
-/// Read a recorded `LoopflowPrMergeRequestEvents` response as the reader would.
-#[cfg(test)]
-pub(crate) fn removal_from_timeline(
-    timeline: &[u8],
-    repairs: &[RepairWindow],
-    run: impl FnOnce(
-        chrono::DateTime<chrono::Utc>,
-        chrono::DateTime<chrono::Utc>,
-    ) -> OpsResult<Option<String>>,
-) -> OpsResult<MergeRequestRemoval> {
-    removal_from_events(parse_merge_request_events(timeline)?, repairs, run)
-}
-
 fn merge_request_events(repo: &Path, number: u64) -> OpsResult<Vec<MergeRequestEvent>> {
     let query = "query LoopflowPrMergeRequestEvents($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){timelineItems(last:20,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT,AUTO_MERGE_ENABLED_EVENT,ADDED_TO_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{createdAt reason actor{login}} ... on AutoMergeDisabledEvent{createdAt reason reasonCode actor{login}} ... on AutoMergeEnabledEvent{createdAt} ... on AddedToMergeQueueEvent{createdAt}}}}}}";
     let output = Command::new("gh")

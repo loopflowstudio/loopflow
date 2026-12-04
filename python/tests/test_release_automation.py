@@ -72,7 +72,9 @@ def test_main_packages_build_every_green_main_commit_without_deploying():
     acceptance = workflow["jobs"]["acceptance"]
     assert acceptance["if"] == "inputs.release_tag == ''"
     acceptance_commands = "\n".join(step.get("run", "") for step in acceptance["steps"])
-    assert "release_acceptance_recovers_from_a_revoked_selected_account" in acceptance_commands
+    assert "agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in" in (
+        acceptance_commands
+    )
 
 
 def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revision():
@@ -175,18 +177,13 @@ def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
 def test_telemetry_bootstrap_has_no_release_credentials():
     config = yaml.safe_load((ROOT / ".lf/config.yaml").read_text())
     assert "crons" not in config
-    assert "publisher" not in config["release"]["targets"]["default"]
+    assert "release" not in config
     assert not (ROOT / ".lf/graphs/release-run.yaml").exists()
     assert not (ROOT / "scripts/publish_release.py").exists()
 
     bootstrap = (ROOT / "scripts/bootstrap-cron-host.sh").read_text()
     for old_path in ("loopflow-release-publisher", "release-run", "doppler", "DOPPLER_TOKEN"):
         assert old_path not in bootstrap
-
-
-def test_only_the_release_workflow_can_promote_stable():
-    config = yaml.safe_load((ROOT / ".lf/config.yaml").read_text())
-    assert config["release"]["targets"]["default"]["completion"] == "workflow"
 
 
 LOCAL_MACHINE = "home_local"

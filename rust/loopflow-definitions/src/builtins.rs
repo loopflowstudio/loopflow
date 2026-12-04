@@ -361,7 +361,7 @@ mod tests {
         ] {
             assert!(skill.contains(contract), "release-run omits {contract:?}");
         }
-        for repo_specific in ["candidate=", "promote=", "final=", "ref=", "lf repo release"] {
+        for repo_specific in ["candidate=", "promote=", "final=", "ref="] {
             assert!(!skill.contains(repo_specific), "{repo_specific}");
         }
     }

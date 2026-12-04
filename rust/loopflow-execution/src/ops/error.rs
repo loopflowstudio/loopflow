@@ -36,24 +36,6 @@ pub enum OpsError {
     /// The commit landed in the checkout; only its push failed.
     #[error("{0}\nThe commit stays local; the next `lf commit` pushes it")]
     PushFailed(String),
-    #[error("release deferred: {reason}; continuation: {continuation}")]
-    ReleaseDeferred {
-        reason: String,
-        continuation: String,
-    },
-    /// A person dequeued the release PR or disabled its auto-merge.
-    #[error(
-        "release PR #{pr_number} was {} by {} at {}; the release stops. Run `lf release run` to resume.",
-        if *.queued { "removed from the merge queue" } else { "taken off auto-merge" },
-        .actor.as_deref().unwrap_or("someone"),
-        .at.to_rfc3339()
-    )]
-    ManualMergeRemoval {
-        pr_number: u64,
-        actor: Option<String>,
-        at: chrono::DateTime<chrono::Utc>,
-        queued: bool,
-    },
     #[error("sync onto {onto} failed ({detail})")]
     SyncConflict {
         onto: String,

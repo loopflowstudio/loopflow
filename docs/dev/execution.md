@@ -302,8 +302,7 @@ answer contract in its message and the Graph process reads the final answer of t
 Session turn that step Process captured; an invalid answer is corrected by
 steering the same conversation in the foreground (`lf -b steer ID TEXT`), at most
 twice, then the Graph fails. A mechanical step is its own child Process and invents
-no LfSession. After an operation the Graph process stops the Graph when a landing of
-its checkout is still being watched; neither failed. A killed Graph process leaves its Processes
+no LfSession. A killed Graph process leaves its Processes
 as history; nothing resumes it. The caller inspects them before launching fresh
 work. Unknown liveness stays unknown. Cursor movement cannot prove exactly-once
 external effects.

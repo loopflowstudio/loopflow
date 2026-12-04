@@ -770,15 +770,7 @@ esac
             };
             if selector == Some("cancel-me") {
                 let progress = LifecycleMessages::default();
-                crate::ops::abandon_branch(
-                    &repo,
-                    &crate::ops::AbandonOptions {
-                        branch: Some("cancel-me".into()),
-                        force: true,
-                    },
-                    &progress,
-                )
-                .unwrap();
+                crate::ops::wt::delete_worktree(&repo, "cancel-me", true, &progress).unwrap();
                 assert!(progress
                     .0
                     .borrow()

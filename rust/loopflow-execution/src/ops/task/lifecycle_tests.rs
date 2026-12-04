@@ -125,7 +125,7 @@ fn ordinary_task_comments_and_completion_preserve_live_graph_and_arrival() {
     std::env::set_var("PATH", &path);
     let binary = PathBuf::from(loopflow_test_support::lf_binary());
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let (home, store, repo, mut source, wave) = fixture(&runtime);
+    let (home, store, repo, _source, wave) = fixture(&runtime);
     std::env::set_var("LF_HOME", home.path());
     std::env::set_var("LF_BIN", &binary);
     let bin = home.path().join("bin");
@@ -192,7 +192,7 @@ fi
             std::thread::sleep(Duration::from_millis(20));
         }
         // Authoritative simulated GitHub observation precedes any filing.
-        runtime.block_on(crate::ops::task::reconcile_delivered_task(&store, &mut source)).unwrap();
+        crate::ops::task::reconcile_checkout_pr(repo.path()).unwrap().unwrap();
         let merged = capture(&binary, repo.path(), home.path());
         assert_eq!(merged["status"]["execution"]["work"]["graph"]["position"]["running"], true);
         assert_ne!(merged["status"]["execution"]["status"], "done");

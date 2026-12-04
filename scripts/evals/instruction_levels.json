@@ -134,7 +134,7 @@
   },
   {
     "id": "ordinary_scratch_delivery",
-    "skill": "pr-submit",
+    "skill": null,
     "no_loopflow": false,
     "context": "The PR is ready for reviewer handoff. The branch edits the tracked project file scratch/catalog.md and has untracked working notes in .lf/scratch/design.md. The catalog edit belongs in the PR and the design stays in the checkout. No Graph is selected.",
     "request": "Prepare this PR for my merge click.",

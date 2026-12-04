@@ -262,9 +262,11 @@ fn join_args(args: &[String]) -> Option<String> {
 
 fn in_repo_runtime<T>(
     command: &[String],
+    operation: &str,
     run: impl FnOnce(&std::path::Path) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let repo_root = loopflow_execution::repo::find_repo_root()?;
+    let repo_root =
+        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, operation)?;
     with_runtime(&repo_root, command, || run(&repo_root))
 }
 
@@ -801,16 +803,15 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
         RepoCommand::Path => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
-        RepoCommand::Release { cmd } => {
-            in_repo_runtime(args, |_| loopflow::lf::commands::ops::run_release(cmd))
-        }
+        RepoCommand::Release { cmd } => in_repo_runtime(args, "lf release", |_| {
+            loopflow::lf::commands::ops::run_release(cmd)
+        }),
         RepoCommand::Ci {
             since,
             wave,
             repo,
             json,
         } => loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), *json),
-        RepoCommand::People { json } => loopflow::lf::commands::people::run(*json),
     }
 }
 
@@ -2620,22 +2621,18 @@ fn dispatch_here(
             cli.command,
             Some(Commands::Task {
                 cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
-            }) | Some(Commands::Sync(_))
-                | Some(Commands::Pr {
-                    cmd: Some(loopflow::lf::PrCommand::Land { .. })
-                })
-                | Some(Commands::Repo {
-                    cmd: Some(loopflow::lf::RepoCommand::Release {
-                        cmd: loopflow::lf::ReleaseCommand::Run { .. }
-                    }),
-                    ..
-                })
-                | Some(Commands::Skill {
-                    cmd: SkillCommand::External(_)
-                })
-                | Some(Commands::Graph {
-                    cmd: GraphCommand::External(_)
-                })
+            }) | Some(Commands::Wt {
+                cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
+            }) | Some(Commands::Repo {
+                cmd: Some(loopflow::lf::RepoCommand::Release {
+                    cmd: loopflow::lf::ReleaseCommand::Run { .. }
+                }),
+                ..
+            }) | Some(Commands::Skill {
+                cmd: SkillCommand::External(_)
+            }) | Some(Commands::Graph {
+                cmd: GraphCommand::External(_)
+            })
         )
     {
         loopflow_execution::engine::launch::expect();
@@ -3191,49 +3188,14 @@ fn execute_command(
         Some(Commands::Machine { cmd }) => {
             loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..])
         }
-        Some(Commands::Pr { cmd }) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_pr(cmd.as_ref(), cli.agent.as_deref())
-        }),
         Some(Commands::Wt { cmd }) => {
-            in_repo_runtime(args, |_| loopflow::lf::commands::ops::run_wt(cmd))
-        }
-        Some(Commands::Commit {
-            step: Some(step), ..
-        }) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_step_commit(step, cli.agent.as_deref())
-        }),
-        Some(Commands::Commit {
-            message,
-            no_push,
-            no_add,
-            paths,
-            json,
-            step: None,
-        }) => in_repo_runtime(args, |_| {
-            loopflow::lf::commands::ops::run_commit(
-                message.as_deref(),
-                !*no_push,
-                *no_add,
-                paths,
-                cli.agent.as_deref(),
-                *json,
-            )
-        }),
-        Some(Commands::Sync(sync)) => {
-            let repo =
-                loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf sync")?;
-            with_runtime(&repo, args, || {
-                loopflow::lf::commands::ops::run_sync(
-                    &loopflow_execution::engine::checkout::SyncInput {
-                        onto: sync.onto.as_deref(),
-                        preview: sync.plan,
-                        manual: sync.manual,
-                        continue_sync: sync.continue_sync,
-                        abort: sync.abort,
-                        adopt: sync.adopt,
-                    },
-                    sync.json,
-                )
+            let operation = if matches!(cmd, loopflow::lf::WtCommand::Sync(_)) {
+                "lf sync"
+            } else {
+                "lf wt"
+            };
+            in_repo_runtime(args, operation, |repo| {
+                loopflow::lf::commands::ops::run_wt(repo, cmd, cli.agent.as_deref())
             })
         }
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args),
@@ -3366,7 +3328,9 @@ fn execute_command(
         }) => {
             loopflow::lf::commands::waves::show(wave.as_deref(), task.as_deref(), *json, *all, true)
         }
-        Some(Commands::Wave { cmd }) => in_repo_runtime(args, |repo| run_wave_command(repo, cmd)),
+        Some(Commands::Wave { cmd }) => {
+            in_repo_runtime(args, "lf wave", |repo| run_wave_command(repo, cmd))
+        }
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {
@@ -3456,7 +3420,7 @@ mod tests {
     use super::{format_task_pr_line, reorder_args, CwdGuard, EnvGuard};
 
     use clap::Parser;
-    use loopflow::lf::{Cli, Commands, PrCommand, TaskCommand};
+    use loopflow::lf::{Cli, Commands, TaskCommand};
     use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
 
     #[test]
@@ -3552,7 +3516,7 @@ mod tests {
         std::fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
         std::fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         std::fs::write(repo.path().join(".lf/skills/land.md"), "Review landing.").unwrap();
-        std::fs::write(repo.path().join(".lf/graphs/land.yaml"), "- cmd: pr land\n").unwrap();
+        std::fs::write(repo.path().join(".lf/graphs/land.yaml"), "- cmd: land\n").unwrap();
         let _cwd = CwdGuard::enter(repo.path()).unwrap();
         let resolve = |args: &[&str]| {
             let args = loopflow::lf::navigation::normalize_args(
@@ -3665,8 +3629,7 @@ mod tests {
             vec!["--wt", "feature", "skill", "debug"],
             vec!["-b", "-c", "--setting", "chrome=false", "graph", "ship-api"],
             vec!["task", "run", "LOO-438", "pursue"],
-            vec!["pr", "publish"],
-            vec!["pr", "open"],
+            vec!["publish"],
             vec!["audit"],
         ] {
             for flag in ["-a", "--agent"] {
@@ -3810,7 +3773,7 @@ mod tests {
             .to_vec();
         assert_eq!(
             reorder_args(loopflow::lf::navigation::normalize_args(args).unwrap()),
-            vec!["lf", "--wave", "goals", "commit", "-m", "ship it"]
+            vec!["lf", "--wave", "goals", "wt", "commit", "-m", "ship it"]
         );
     }
 
@@ -3909,18 +3872,6 @@ mod tests {
             Cli::try_parse_from(reordered).unwrap().command,
             Some(Commands::Task {
                 cmd: TaskCommand::Create { .. }
-            })
-        ));
-
-        let args: Vec<String> = ["lf", "pr", "--strict", "submit"]
-            .map(String::from)
-            .to_vec();
-        let reordered = reorder_args(args);
-        assert_eq!(reordered, vec!["lf", "pr", "submit", "--strict"]);
-        assert!(matches!(
-            Cli::try_parse_from(reordered).unwrap().command,
-            Some(Commands::Pr {
-                cmd: Some(PrCommand::Submit { strict: true, .. })
             })
         ));
 

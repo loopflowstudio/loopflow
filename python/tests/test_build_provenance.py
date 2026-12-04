@@ -21,11 +21,11 @@ def provenance_workspace(tmp_path):
     }
     env["RUSTC_WRAPPER"] = ""
 
-    def run(*args: str, cwd=tmp_path) -> str:
+    def run(*args: str, cwd=tmp_path, overrides=None) -> str:
         return subprocess.run(
             args,
             cwd=cwd,
-            env=env,
+            env={**env, **(overrides or {})},
             check=True,
             capture_output=True,
             text=True,
@@ -73,9 +73,16 @@ def provenance_workspace(tmp_path):
         "initial",
     )
 
-    def build(directory=tmp_path) -> tuple[list[str], str]:
+    def build(directory=tmp_path, **overrides) -> tuple[list[str], str]:
         raw = run(
-            "cargo", "build", "--offline", "--jobs", "1", "--message-format=json", cwd=directory
+            "cargo",
+            "build",
+            "--offline",
+            "--jobs",
+            "1",
+            "--message-format=json",
+            cwd=directory,
+            overrides=overrides,
         )
         artifacts = [json.loads(line) for line in raw.splitlines() if line.startswith("{")]
         changed = [
@@ -100,6 +107,35 @@ def test_initial_lower_crate_edit_refreshes_clean_application_provenance(provena
     assert "provenance-fixture" in changed
     assert ".dirty" in dirty, dirty
     assert dirty.endswith(f"|{tmp_path.resolve()}|2")
+
+
+def test_candidate_and_promotion_stamp_the_same_checkout(provenance_workspace):
+    _, _, run, build = provenance_workspace
+    for tag in ("v0.17.0-rc.1", "v0.17.0"):
+        _, identity = build(LOOPFLOW_BUILD_PROVENANCE="release", LOOPFLOW_RELEASE_TAG=tag)
+        assert identity == f"{tag[1:]}|release|1"
+    run("git", "tag", "v0.16.0")
+    _, identity = build()
+    assert identity.startswith("0.16.0|")
+
+
+def test_untagged_build_uses_the_nearest_tag(provenance_workspace):
+    _, _, run, build = provenance_workspace
+    run("git", "tag", "v0.17.0-rc.1")
+    run(
+        "git",
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.com",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "after candidate",
+    )
+    revision = run("git", "rev-parse", "HEAD").strip()[:9]
+    _, identity = build()
+    assert identity.startswith(f"0.17.0-rc.1+{revision}|")
 
 
 @pytest.mark.parametrize("linked", [False, True])

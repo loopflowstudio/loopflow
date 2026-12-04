@@ -2854,10 +2854,7 @@ struct TaskFilesTests {
         #expect(forwarded.0["directory"] == .string("/local/repo"))
 
         peerStore.sendPageOperation = { _, _ in throw RegistryQueryError("permission denied") }
-        let errReply = await bridge.handle([
-            "type": "operation",
-            "operation": ["kind": "pr.land", "directory": "/remote/checkout"],
-        ]) { _ in true }
+        let errReply = await bridge.handle(action) { _ in true }
         #expect((errReply.0 as? [String: Any])?["error"] as? String == "permission denied")
     }
 

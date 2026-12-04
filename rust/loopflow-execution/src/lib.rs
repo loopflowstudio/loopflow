@@ -83,7 +83,7 @@ fn initialize_fixture_build() {
         provenance: build_identity::BuildProvenance::Development,
         source_root: Some(std::path::Path::new("/fixture/loopflow-execution")),
         source_revision: "fixture",
-        version: env!("CARGO_PKG_VERSION"),
+        version: "0.0.0",
         label: None,
     });
 }

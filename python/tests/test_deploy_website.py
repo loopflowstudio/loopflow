@@ -1,3 +1,4 @@
+import json
 import subprocess
 import urllib.error
 import urllib.request
@@ -12,7 +13,8 @@ def _completed(stdout: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess([], 0, stdout, "")
 
 
-def test_health_probe_identifies_itself_to_production(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("live_tag", ["v1.2.3", "v1.2.2"])
+def test_health_probe_checks_the_tag_served_in_production(monkeypatch, live_tag):
     class Response:
         status = 200
 
@@ -32,155 +34,68 @@ def test_health_probe_identifies_itself_to_production(monkeypatch: pytest.Monkey
         if request.get_header("User-agent") is None:
             raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, None)
         body = (
-            b'{"status":"ok","release":"v1.2.3"}' if request.full_url.endswith("healthz") else b""
+            json.dumps({"status": "ok", "release": live_tag}).encode()
+            if request.full_url.endswith("healthz")
+            else b""
         )
         return Response(body)
 
     monkeypatch.setattr(deploy_website.urllib.request, "urlopen", production)
 
-    assert deploy_website._release_is_healthy("v1.2.3")
+    assert deploy_website._healthy("v1.2.3") == (live_tag == "v1.2.3")
 
 
 def test_deploy_is_a_green_noop_when_the_tag_is_already_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    receipts: list[deploy_website.DeployReceipt] = []
     monkeypatch.setenv("FLY_API_TOKEN", "injected-by-test")
     monkeypatch.setattr(deploy_website, "_verify_tag", lambda repo, tag: "abc123")
-    monkeypatch.setattr(deploy_website, "_release_is_healthy", lambda tag: True)
-    monkeypatch.setattr(
-        deploy_website, "_write_receipt", lambda repo, receipt: receipts.append(receipt)
-    )
+    monkeypatch.setattr(deploy_website, "_healthy", lambda tag: True)
 
     receipt = deploy_website.deploy_website("v1.2.3", tmp_path)
 
     assert receipt.outcome == "unchanged"
-    assert receipts == [receipt]
 
 
-def test_deploy_proves_the_exact_release_tag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    images = iter(("registry/previous", "registry/deployed"))
-    receipts: list[deploy_website.DeployReceipt] = []
-    monkeypatch.setenv("FLY_API_TOKEN", "injected-by-test")
-    monkeypatch.setattr(deploy_website, "_verify_tag", lambda repo, tag: "abc123")
-    monkeypatch.setattr(deploy_website, "_release_is_healthy", lambda tag: False)
-    monkeypatch.setattr(deploy_website, "_run", lambda *args, **kwargs: _completed())
-    monkeypatch.setattr(deploy_website, "_current_image", lambda repo: next(images))
-    monkeypatch.setattr(deploy_website, "_wait_for_release", lambda tag: tag == "v1.2.3")
-    monkeypatch.setattr(
-        deploy_website, "_write_receipt", lambda repo, receipt: receipts.append(receipt)
-    )
-
-    receipt = deploy_website.deploy_website("v1.2.3", tmp_path)
-
-    assert receipt == deploy_website.DeployReceipt(
-        tag="v1.2.3",
-        source_commit="abc123",
-        previous_image="registry/previous",
-        deployed_image="registry/deployed",
-        outcome="deployed",
-    )
-    assert receipts == [receipt]
-
-
-def test_failed_release_proof_rolls_back_and_stays_red(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("fly_times_out", [False, True])
+@pytest.mark.parametrize("healthy", [False, True], ids=["rollback", "deployed"])
+def test_production_health_decides_whether_to_restore_the_previous_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fly_times_out: bool, healthy: bool
 ):
-    images = iter(("registry/previous", "registry/bad"))
-    receipts: list[deploy_website.DeployReceipt] = []
+    images = iter(("registry/previous", "registry/deployed"))
     monkeypatch.setenv("FLY_API_TOKEN", "injected-by-test")
     monkeypatch.setattr(deploy_website, "_verify_tag", lambda repo, tag: "abc123")
-    monkeypatch.setattr(deploy_website, "_release_is_healthy", lambda tag: False)
-    monkeypatch.setattr(deploy_website, "_run", lambda *args, **kwargs: _completed())
+    live_tag = "v1.2.2"
+    monkeypatch.setattr(deploy_website, "_healthy", lambda tag=None: tag is None or tag == live_tag)
+    monkeypatch.setattr(deploy_website.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(deploy_website, "_current_image", lambda repo: next(images))
-    monkeypatch.setattr(deploy_website, "_wait_for_release", lambda tag: False)
-    monkeypatch.setattr(deploy_website, "_wait_for_root", lambda: True)
-    monkeypatch.setattr(
-        deploy_website, "_write_receipt", lambda repo, receipt: receipts.append(receipt)
-    )
+    restored = []
 
-    with pytest.raises(RuntimeError, match="restored registry/previous"):
-        deploy_website.deploy_website("v1.2.3", tmp_path)
+    def run(command, cwd):
+        nonlocal live_tag
+        if "--build-arg" in command:
+            if healthy:
+                live_tag = command[command.index("--build-arg") + 1].removeprefix(
+                    "LOOPFLOW_RELEASE_TAG="
+                )
+            if fly_times_out:
+                raise subprocess.CalledProcessError(1, command)
+        if "--image" in command:
+            restored.append(command[command.index("--image") + 1])
+        return _completed()
 
-    assert receipts == [
-        deploy_website.DeployReceipt(
+    monkeypatch.setattr(deploy_website, "_run", run)
+    if healthy:
+        assert deploy_website.deploy_website("v1.2.3", tmp_path) == deploy_website.DeployReceipt(
             tag="v1.2.3",
             source_commit="abc123",
             previous_image="registry/previous",
-            deployed_image="registry/bad",
-            outcome="rolled_back",
+            deployed_image="registry/deployed",
+            outcome="deployed",
         )
-    ]
-
-
-def test_timed_out_fly_command_keeps_the_healthy_release(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    images = iter(("registry/previous", "registry/deployed"))
-    receipts: list[deploy_website.DeployReceipt] = []
-    monkeypatch.setenv("FLY_API_TOKEN", "injected-by-test")
-    monkeypatch.setattr(deploy_website, "_verify_tag", lambda repo, tag: "abc123")
-    monkeypatch.setattr(deploy_website, "_release_is_healthy", lambda tag: False)
-    monkeypatch.setattr(deploy_website, "_current_image", lambda repo: next(images))
-    monkeypatch.setattr(deploy_website, "_wait_for_release", lambda tag: True)
-    monkeypatch.setattr(
-        deploy_website, "_write_receipt", lambda repo, receipt: receipts.append(receipt)
-    )
-
-    def time_out_new_deploy(
-        command: list[str], cwd: Path, *, capture: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        if "--build-arg" in command:
-            raise subprocess.CalledProcessError(1, command)
-        return _completed()
-
-    monkeypatch.setattr(deploy_website, "_run", time_out_new_deploy)
-
-    receipt = deploy_website.deploy_website("v1.2.3", tmp_path)
-
-    assert receipt == deploy_website.DeployReceipt(
-        tag="v1.2.3",
-        source_commit="abc123",
-        previous_image="registry/previous",
-        deployed_image="registry/deployed",
-        outcome="deployed",
-    )
-    assert receipts == [receipt]
-
-
-def test_timed_out_fly_command_restores_the_saved_image_when_unhealthy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    images = iter(("registry/previous", "registry/bad"))
-    receipts: list[deploy_website.DeployReceipt] = []
-    monkeypatch.setenv("FLY_API_TOKEN", "injected-by-test")
-    monkeypatch.setattr(deploy_website, "_verify_tag", lambda repo, tag: "abc123")
-    monkeypatch.setattr(deploy_website, "_release_is_healthy", lambda tag: False)
-    monkeypatch.setattr(deploy_website, "_current_image", lambda repo: next(images))
-    monkeypatch.setattr(deploy_website, "_wait_for_release", lambda tag: False)
-    monkeypatch.setattr(deploy_website, "_wait_for_root", lambda: True)
-    monkeypatch.setattr(
-        deploy_website, "_write_receipt", lambda repo, receipt: receipts.append(receipt)
-    )
-
-    def fail_new_deploy(
-        command: list[str], cwd: Path, *, capture: bool = False
-    ) -> subprocess.CompletedProcess[str]:
-        if "--build-arg" in command:
-            raise subprocess.CalledProcessError(1, command)
-        return _completed()
-
-    monkeypatch.setattr(deploy_website, "_run", fail_new_deploy)
-
-    with pytest.raises(RuntimeError, match="Fly deployment failed.*restored registry/previous"):
-        deploy_website.deploy_website("v1.2.3", tmp_path)
-
-    assert receipts == [
-        deploy_website.DeployReceipt(
-            tag="v1.2.3",
-            source_commit="abc123",
-            previous_image="registry/previous",
-            deployed_image="registry/bad",
-            outcome="rolled_back",
-        )
-    ]
+        assert restored == []
+    else:
+        reason = "Fly deployment failed" if fly_times_out else "production did not report"
+        with pytest.raises(RuntimeError, match=f"{reason}.*restored registry/previous"):
+            deploy_website.deploy_website("v1.2.3", tmp_path)
+        assert restored == ["registry/previous"]

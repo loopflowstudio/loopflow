@@ -11,7 +11,7 @@ as a PR to main in the same run.
   the fix needs one, stop: it belongs in a release.
 - No index of the live store's rows by hand, no `sqlite3` writes to
   `~/.lf/loopflow.db`. Reproduce and measure on the clone.
-- `lf release` cuts from main only. Don't use it for a hotfix.
+- Public release runs cut from main. Carry the local hotfix there before releasing it.
 - `~/.lf/bin/hotfix-*` are leftovers from an earlier hand-made hotfix. Ignore them.
 
 ## 1. Worktree from the installed commit
@@ -147,16 +147,17 @@ branch:
 git fetch origin main
 git switch -c <user>/hotfix-<slug>-main origin/main
 git cherry-pick <hotfix sha>
-lf pr publish
+lf publish
 ```
 
 Resolve conflicts against main's code, rerun step 3's focused test there, and
 remeasure on a new clone if the fixed path changed shape.
 
-Then check for a release that would regress the hotfix: an open PR titled
-`release: v…`, or a tag newer than the installed one that lacks the commit
-(`git tag --contains <hotfix sha>`). Comment on it with the main PR's link and
-whether the release must wait for it.
+Then check whether the candidate on `preview` or an in-progress `release.yml`
+run lacks the fix. List runs with `gh run list --workflow release.yml --branch main`.
+Use `gh run view RUN_ID` to see the planned commit.
+If a candidate or run would regress the hotfix, report its URL alongside the
+main PR and say the next release needs the fix from main.
 
 ## Report
 
@@ -167,4 +168,4 @@ whether the release must wait for it.
 - Preview verdict, and the active revision after the promote.
 - Stale processes by binary, before and after rollover, plus what was left
   running and why.
-- PR to main, and the release PR or tag it was noted on.
+- PR to main and any preview candidate or release run that lacks the fix.

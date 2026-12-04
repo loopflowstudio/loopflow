@@ -581,8 +581,7 @@ record, GraphProcess: the Graph's name and graph as compiled at launch, then one
 appended row per step with its Process, graph node key and per-edge iterations.
 Nothing reads it back to resume. A step's result is how its process exited; a
 deciding or routing step also answers through the final answer of the Session
-turn its Process captured. After an operation the Graph process stops the Graph when a
-landing of its checkout is still being watched: neither failed.
+turn its Process captured.
 
 A deciding step's message asks for a JSON `decision`: `advance` or `iterate`
 with a nonempty `summary`, or `blocked` with a nonempty `reason`; the unused

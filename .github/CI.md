@@ -3,22 +3,20 @@
 ## Draft PRs, cancellation and macOS path filters
 
 ```bash
-lf pr publish        # draft PR; hosted CI defers the full matrix
-lf pr submit         # syncs, pushes once, and marks ready so full CI starts
+lf publish           # create or update a ready PR
+gh pr ready --undo   # convert it to a draft to defer the full matrix
+lf submit            # sync, push the exact head, and mark ready
 ```
 
-`lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
 The matrix and `tests-result` skip draft pull requests. Ready PRs, merge
 groups, and pushes to `main` report the required check.
 
-`lf pr submit`, `lf pr arm`, and `lf land` integrate when needed, push once,
-and mark the PR ready. The `ready_for_review` event starts the full matrix.
-Run `lf pr submit` to start CI and leave the merge click to the reviewer.
-Converting a PR back to draft defers proof on later heads.
+`lf submit` and `lf land` sync when needed, push the exact head, and mark the
+PR ready. The `ready_for_review` event starts the full matrix.
 
-Local implementation checks build changed code and run focused tests. CI
-runs the suites, and `lf land --wait-and-fix` repairs failures. See the
-verification cadence in [AGENTS.md](../AGENTS.md#when-to-run-what).
+Local implementation checks build changed code and run focused tests. CI runs
+the suites, and `lf land` repairs failures. See the verification cadence in
+[AGENTS.md](../AGENTS.md#when-to-run-what).
 
 A new PR update cancels the previous CI run for that PR. Main and merge-group
 runs remain independent, except that a merge-queue entry's earlier runs are
@@ -176,7 +174,10 @@ and its checksum; nextest moves when that pin does.
 
 ## Main packages
 
-`.github/workflows/main-packages.yml` builds the same native `lf` tarballs as the release workflow for every main commit CI passes, from a full-history checkout so `build.rs` sees origin/main's migration order. Each runner extracts its tarball and runs:
+`.github/workflows/main-packages.yml` calls `package-build.yml` for each
+`main` commit that passes CI. The release workflow calls the same build with
+a version tag. The full-history checkout gives `build.rs` the migration order
+from `origin/main`. Each runner extracts its tarball and runs:
 
 ```bash
 package-smoke/lf --version
@@ -187,8 +188,8 @@ package-smoke/lf list
 Both macOS packages build on Apple Silicon runners. The Intel CLI is
 cross-compiled for `x86_64-apple-darwin` and smoke-tested under Rosetta.
 
-Its `desktop-app` job builds Loopflow.app around the ARM64 package's exact `lf`,
-signs and notarizes the DMG with the secrets in the `signing` environment
+The shared `desktop-app` job builds Loopflow.app around the ARM64 package's
+exact `lf`, signs and notarizes the DMG with the `signing` environment
 ([Signing secrets](#signing-secrets)), and uploads `Loopflow-dmg`.
 `lf install --dev` installs the newest green run with `gh`, app included on a Mac.
 The artifacts expire after 14 days; releases stay the durable channel.
@@ -196,10 +197,18 @@ The artifacts expire after 14 days; releases stay the durable channel.
 The workflow runs only after CI passes on main. To rebuild a run whose
 artifacts expired, `gh run rerun <id>`, or land a commit.
 
+## Releases and website deploy
+
+A manual `release.yml` run builds a candidate, promotes a published candidate,
+or cuts a final directly. After publishing a final, the run calls
+`website-deploy.yml` with its tag. The release guide covers dispatch inputs,
+manual site deploys, and retries. [Release guide](../release/README.md)
+
 ### Signing secrets
 
-Nothing is signed as Loopflow without a commit on main. A branch that names
-the `signing` environment is refused before any step runs:
+Nothing is signed, published, or deployed as Loopflow without a commit on
+`main`. A branch that names any of the protected environments (`signing`,
+`release`, `website`) is refused before any step runs:
 
 ```console
 $ gh workflow run notarization-check.yml --ref my-branch
@@ -214,11 +223,19 @@ commit it checks out. Its `if` picks the commit: the head of a CI run that
 passed and was a push to `main`. A pull request from a fork's branch named
 `main` matches `branches: [main]` and stops at `event == 'push'`.
 
-The Developer ID certificate and the notary key (`APPLE_CERTIFICATE_BASE64`,
-`APPLE_CERTIFICATE_PASSWORD`, `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER`)
-are secrets of the `signing` environment, whose branch policy is `main`. Two
-jobs name it: `desktop-app` in `main-packages.yml` and `notarytool` in
-`notarization-check.yml`. The repository itself holds no Actions secrets.
+All CI credentials sit in three `main`-only environments; the repository itself
+holds no Actions secrets. GitHub Releases use `GITHUB_TOKEN` (workflow
+`permissions: {}`, `contents: write` only on `publish` in `release.yml`).
+
+| Environment | Secrets | Used by |
+|---|---|---|
+| `signing` | `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD`, `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER` | `desktop-app` (`package-build.yml`), `notarytool` (`notarization-check.yml`) |
+| `release` | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SPARKLE_ED_PRIVATE_KEY` | `publish` (`release.yml`) |
+| `website` | `FLY_API_TOKEN` | `deploy` (`website-deploy.yml`) |
+
+Callers of the package and website workflows pass the secret names explicitly.
+The receiving jobs name the environments that supply the values.
+[GitHub reusable workflow secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
 
 ```yaml
 environment:
@@ -226,13 +243,13 @@ environment:
   deployment: false   # read the secrets without a deployment record per run
 ```
 
-The ways to a signature, and what each leaves:
+The ways to a signature or publish, and what each leaves:
 
 | Way in | What it leaves |
 |---|---|
 | A landed PR | The commit, its PR and its CI run. Main takes a PR through the merge queue with `tests-result` green and no review, so anyone who can land can sign; that is how dev builds ship. Nobody can delete or force-push the commit. |
-| A branch policy widened by a repository admin, including an admin `gh` token | A line at the next release, while the change is still in place. A policy widened, used and put back before the release prints nothing. |
-| The Doppler login for `loopflow`/`prd` | Nothing on GitHub. The values live there. |
+| A branch policy widened by a repository admin, including an admin `gh` token | A line when `scripts/check_actions_secrets.py` runs while the change is still in place. A policy widened, used and put back before the check prints nothing. |
+| The Doppler login for `loopflow`/`prd` (or Fly org access) | Nothing on GitHub. The values live there. |
 
 `scripts/check_actions_secrets.py` holds the settings to one rule: an
 environment that holds a secret allows `main` only, and nothing else holds
@@ -250,23 +267,22 @@ environment signing: NOTARY_ISSUER is named by notarization-check.yml and is not
 
 It also names an organization secret shared with the repository, an
 environment a job names that GitHub lacks, and a job that reads a secret
-without naming an environment. An environment that holds no secret is not
-reported. It needs a `gh` login that can read repository settings; a read that
-fails prints `could not read <path>: <reason>` and exits non-zero. The daily
-release runs it in its host preflight and stops with those lines under "GitHub
-Actions secrets are not main-only". `python/tests/test_workflow_secrets.py`
-fails a PR whose job reads a secret without declaring an environment.
+without naming an environment. It checks same-name arguments to local
+reusable workflows at the jobs that use them. Use a `gh` login that can read
+repository settings. A failed read prints `could not read <path>: <reason>`
+and exits non-zero. Run it after creating or changing an environment or secret.
+`python/tests/test_workflow_secrets.py` fails a PR whose job reads a secret
+without declaring an environment.
 
 A new secret for CI goes in an environment with a branch policy, and the job
 that reads it names that environment. Never `gh secret set NAME` without
 `--env`.
 
-To create an environment, restrict an existing one (`dev`) or replace a value,
-as a repository admin. The value goes from Doppler to GitHub without reaching
-the terminal:
+To create the `main`-only environments or rotate a secret, as a repository
+admin. Values go from Doppler or Fly to GitHub without reaching the terminal:
 
 ```bash
-for environment in signing dev; do
+for environment in signing release website; do
   gh api -X PUT "repos/{owner}/{repo}/environments/$environment" \
     -F 'deployment_branch_policy[protected_branches]=false' \
     -F 'deployment_branch_policy[custom_branch_policies]=true'
@@ -279,6 +295,14 @@ for name in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD \
   doppler secrets get "$name" --plain -p loopflow -c prd |
     gh secret set "$name" --env signing
 done
+
+for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY SPARKLE_ED_PRIVATE_KEY; do
+  doppler secrets get "$name" --plain -p loopflow -c prd |
+    gh secret set "$name" --env release
+done
+
+fly tokens create deploy -a loopflow-website |
+  gh secret set FLY_API_TOKEN --env website
 
 uv run python scripts/check_actions_secrets.py
 ```
@@ -314,5 +338,5 @@ the next green run closes it.
 | `401. Unauthenticated` | `NOTARY_KEY_ID`, `NOTARY_ISSUER` or `NOTARY_KEY` is wrong. Fix it in Doppler `loopflow`/`prd` and copy it to the `signing` environment ([Signing secrets](#signing-secrets)). |
 
 Loopflow ships native packages for all four targets. Workspace crates are private
-path dependencies; release publication and recovery verify native artifacts,
-installer, DMGs, appcasts and website without a crates.io stage.
+path dependencies; release publication verifies native artifacts, installer,
+DMGs, appcasts, and website without a crates.io stage.

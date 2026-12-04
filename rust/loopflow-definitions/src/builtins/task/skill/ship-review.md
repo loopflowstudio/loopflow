@@ -42,7 +42,7 @@ order:
    direct operation (like filing a follow-up Task now) is clearly useful.
 6. **Numbered questions**, so "2b" is a complete answer.
 
-Omit passing test counts and routine CI checks (`land --wait-and-fix` handles
+Omit passing test counts and routine CI checks (`land` handles
 routine failures). Compile with `lf page build ".lf/scratch/ship-review.page.html"`
 and present with `lf page open ".lf/scratch/ship-review.html"`.
 

@@ -1919,7 +1919,7 @@ mod tests {
 
     #[test]
     fn headless_work_outside_a_graph_moves_through_its_order_and_never_waits() {
-        // `lf commit` and `lf pr submit` message generation: someone is waiting.
+        // `lf commit` and `lf submit` message generation: someone is waiting.
         let launch = AgentConfig {
             agent: crate::config::Agent::parse("codex").unwrap(),
             fallback_agents: vec![crate::config::Agent::parse("claude").unwrap()],

@@ -373,7 +373,7 @@ mod tests {
             "source-commit input",
             "release/README.md",
             "inbox deletions",
-            "lf land",
+            "env -u LF_AS lf land",
             "landed commit",
             "gh release edit TAG --notes-file release/TAG/NOTES.md",
             "gh workflow run",

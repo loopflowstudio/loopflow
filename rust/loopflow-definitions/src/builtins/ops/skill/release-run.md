@@ -32,7 +32,9 @@ and check that the reported range ends at the selected SHA.
 
 For a new release, include any prep that `release/README.md` requires, such
 as updating a manifest version. Commit the prep, notes and inbox deletions
-together. Run `lf land` and verify they reached the remote default branch.
+together. Run `env -u LF_AS lf land` in the notes checkout so the notes land
+as their own PR, not the Task you may be running in, and verify they reached
+the remote default branch.
 If the workflow builds the release commit, use the landed commit. Otherwise,
 for a direct final with a source-commit input, pass the SHA used to draft the notes.
 For a published release, update the body from the landed notes with

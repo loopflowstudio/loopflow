@@ -87,3 +87,25 @@ run. Delete the probe's releases and both refs (`gh api -X DELETE
 needs a clean tree. In a shallow checkout also deepen and pass
 `LOOPFLOW_MIGRATION_ORDER` ([server](server.md)). Use a separate
 `CARGO_TARGET_DIR`; `--version` is all it is for.
+
+## The release-run notes checkout, without GitHub
+
+The skill drafts and lands notes from an `lf wt create` checkout. Drive that
+path in a disposable repository: a bare `origin`, a private `LF_HOME` with
+`lf server run` started (commit and land need its registry), and
+`.lf/qa/gh-standin.py` as `gh` on `PATH` with `GH_QA_STATE` set. Clear
+inherited variables with `env ${=U}` in zsh; plain `env $U` clears nothing and
+leaks this session's `LF_AS` into the run.
+
+- `lf wt create NAME` fetches and branches from the remote tip, leaving the
+  starting checkout's branch and edits alone.
+- `lf land` without `--title`/`--body` generates copy with an agent; pass
+  both to stay offline. Simulate the merge by pushing a squash to `origin`
+  and marking the stand-in PR `MERGED` with `merge_commit` and `merged_head`.
+- Launched from a Task, `LF_AS=task:…` is inherited. Under it `lf land` in
+  the notes checkout refuses ("Task … expects branch …"), `LF_AS=` is
+  rejected as a selector and `-w` does not help; `env -u LF_AS lf land` lands
+  the notes as their own PR. Seed a Task with `lf task create '<words>'`.
+- A bare `lf release-notes VERSION SHA` from a non-TTY shell launches
+  headless in the current checkout; the stand-in `claude` does not answer that
+  mode, so a real draft needs a real login.

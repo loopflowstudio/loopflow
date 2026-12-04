@@ -12,7 +12,6 @@ use crate::git::git_stdout;
 use crate::machine::files::{regular_files, write_file, MovedFile};
 
 pub const DIRECTORY: &str = ".lf/scratch";
-const IGNORE_FILE: &str = ".gitignore";
 const ENTRY_LIMIT: usize = 2_000;
 
 pub(crate) fn checked_path(checkout: &Path) -> io::Result<PathBuf> {
@@ -20,48 +19,11 @@ pub(crate) fn checked_path(checkout: &Path) -> io::Result<PathBuf> {
     Ok(checkout.join(DIRECTORY))
 }
 
-pub(crate) fn is_note(path: &Path) -> bool {
-    path.strip_prefix(DIRECTORY)
-        .is_ok_and(|relative| relative != Path::new(IGNORE_FILE))
-}
-
-/// Create scratch and install its local Git ignore file.
+/// Create scratch with a Git exclude rule shared by all linked worktrees.
 pub fn ensure(checkout: &Path) -> io::Result<PathBuf> {
     let directory = checked_path(checkout)?;
+    super::exclude(checkout, &format!("/{DIRECTORY}/"))?;
     fs::create_dir_all(&directory)?;
-    let marker = directory.join(IGNORE_FILE);
-    let read = || match fs::symlink_metadata(&marker) {
-        Ok(metadata) if metadata.is_file() => fs::read_to_string(&marker),
-        Ok(_) => Err(not_regular(&marker, "a regular file")),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error),
-    };
-    let ignores_all = |text: &str| {
-        text.lines()
-            .rev()
-            .find(|line| !line.is_empty() && !line.starts_with('#'))
-            == Some("*")
-    };
-    if ignores_all(&read()?) {
-        return Ok(directory);
-    }
-
-    let _lock = crate::config::files::lock(&marker).map_err(io::Error::other)?;
-    let mut text = read()?;
-    if ignores_all(&text) {
-        return Ok(directory);
-    }
-    if tracked_paths(checkout)
-        .map_err(io::Error::other)?
-        .contains(Path::new(IGNORE_FILE))
-    {
-        return Ok(directory);
-    }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str("*\n");
-    crate::config::files::atomic_write(&marker, &text).map_err(io::Error::other)?;
     Ok(directory)
 }
 
@@ -127,10 +89,10 @@ pub(crate) fn latest_edit(checkout: &Path) -> Result<Option<SystemTime>, GitErro
 }
 
 fn reserved(path: &Path) -> bool {
-    path.components().enumerate().any(|(index, part)| {
-        let name = part.as_os_str().as_encoded_bytes();
-        name.eq_ignore_ascii_case(b".git")
-            || (index == 0 && name.eq_ignore_ascii_case(IGNORE_FILE.as_bytes()))
+    path.components().any(|part| {
+        part.as_os_str()
+            .as_encoded_bytes()
+            .eq_ignore_ascii_case(b".git")
     })
 }
 
@@ -240,38 +202,39 @@ mod tests {
     use super::{ensure, read_scratch, write_scratch};
 
     #[test]
-    fn scratch_ignores_itself_without_hiding_repository_scratch() {
+    fn scratch_exclusion_applies_to_plain_git_worktrees_and_keeps_project_scratch() {
         let repo = TestRepo::new();
-        let scratch = ensure(repo.path()).unwrap();
+        let worktrees = tempfile::tempdir().unwrap();
+        let linked = worktrees.path().join("linked");
+        let git = crate::git::git_stdout;
+        git(
+            repo.path(),
+            &["worktree", "add", "--detach", linked.to_str().unwrap()],
+        )
+        .unwrap();
+        let exclude = repo.path().join(".git/info/exclude");
+        fs::write(&exclude, b"# Local rules\n/local-output/").unwrap();
+        ensure(repo.path()).unwrap();
         ensure(repo.path()).unwrap();
         repo.create_file(".lf/scratch/plan.md", "# Plan");
         repo.create_file("scratch/catalog.md", "# Catalog");
         repo.create_file("nested/scratch/example.md", "# Example");
+        let scratch = linked.join(super::DIRECTORY);
+        fs::create_dir_all(&scratch).unwrap();
+        fs::write(scratch.join("plan.md"), "# Linked plan").unwrap();
+        git(&linked, &["add", "-A"]).unwrap();
         repo.stage_all();
 
         assert_eq!(
-            crate::git::git_stdout(repo.path(), &["diff", "--cached", "--name-only"]).unwrap(),
+            git(repo.path(), &["diff", "--cached", "--name-only"]).unwrap(),
             "nested/scratch/example.md\nscratch/catalog.md\n"
         );
+        assert!(crate::git::is_clean(&linked).unwrap());
         assert_eq!(
-            fs::read_to_string(scratch.join(".gitignore")).unwrap(),
-            "*\n"
+            fs::read_to_string(exclude).unwrap(),
+            "# Local rules\n/local-output/\n/.lf/scratch/\n"
         );
-    }
-
-    #[test]
-    fn scratch_keeps_existing_local_ignore_rules() {
-        let repo = TestRepo::new();
-        repo.create_file(".lf/scratch/.gitignore", "# local rules\n!keep.md");
-        let scratch = ensure(repo.path()).unwrap();
-        ensure(repo.path()).unwrap();
-        repo.create_file(".lf/scratch/keep.md", "working notes");
-
-        assert_eq!(
-            fs::read_to_string(scratch.join(".gitignore")).unwrap(),
-            "# local rules\n!keep.md\n*\n"
-        );
-        assert!(crate::git::is_clean(repo.path()).unwrap());
+        assert!(!scratch.join(".gitignore").exists());
     }
 
     #[cfg(unix)]
@@ -284,26 +247,14 @@ mod tests {
 
         assert!(ensure(repo.path()).is_err());
         assert!(read_scratch(repo.path()).is_err());
-        assert!(!outside.path().join(".gitignore").exists());
-    }
-
-    #[test]
-    fn scratch_leaves_a_tracked_ignore_file_untouched() {
-        let repo = TestRepo::new();
-        repo.create_file(".lf/scratch/.gitignore", "*.md\n");
-        repo.stage_all();
-        repo.commit("Track ignore rules");
-
-        ensure(repo.path()).unwrap();
-
-        assert!(crate::git::is_clean(repo.path()).unwrap());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 
     #[test]
     fn a_truncated_scan_never_sends_an_empty_snapshot() {
         let repo = TestRepo::new();
         let directory = ensure(repo.path()).unwrap();
-        for index in 0..super::ENTRY_LIMIT {
+        for index in 0..=super::ENTRY_LIMIT {
             fs::create_dir(directory.join(index.to_string())).unwrap();
         }
         assert_eq!(super::paths(repo.path()).unwrap(), (Vec::new(), true));

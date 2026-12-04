@@ -5,9 +5,9 @@ pub mod worktrees;
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Seek, Write};
+use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
+use std::os::unix::{ffi::OsStrExt, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
@@ -1510,9 +1510,8 @@ pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Git
         .collect())
 }
 
-/// Keep `entry` out of every commit in this checkout through its own
-/// `info/exclude`, for files lf writes into a repository that may not ignore
-/// them. The repository's `.gitignore` is left alone.
+/// Add a Git ignore rule in `info/exclude`, shared by the repository's linked
+/// worktrees.
 ///
 /// # Errors
 /// Returns the I/O failure when Git can't run or the exclude file can't be written.
@@ -1520,31 +1519,43 @@ pub fn exclude(repo_root: &Path, entry: &str) -> Result<(), std::io::Error> {
     let output = Command::new("git")
         .arg("-C")
         .arg(repo_root)
-        .args(["rev-parse", "--git-path", "info/exclude"])
+        .args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "info/exclude",
+        ])
         .output()?;
     // Outside a Git checkout nothing can commit the file.
     if !output.status.success() {
         return Ok(());
     }
-    // `--git-path` answers relative to the repo when run at its root (main
-    // repos) and absolute for linked worktrees — absolutize before writing.
-    let mut path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    if path.is_relative() {
-        path = repo_root.join(path);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut text = std::fs::read_to_string(&path).unwrap_or_default();
-    if text.lines().any(|line| line.trim() == entry) {
+    let path = Path::new(std::ffi::OsStr::from_bytes(
+        output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout),
+    ));
+    let read = || match fs::read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        result => result,
+    };
+    let has_entry = |bytes: &[u8]| {
+        bytes
+            .split(|byte| *byte == b'\n')
+            .any(|line| line.strip_suffix(b"\r").unwrap_or(line) == entry.as_bytes())
+    };
+    if has_entry(&read()?) {
         return Ok(());
     }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
+    let _lock = crate::config::files::lock(path).map_err(io::Error::other)?;
+    let mut bytes = read()?;
+    if has_entry(&bytes) {
+        return Ok(());
     }
-    text.push_str(entry);
-    text.push('\n');
-    std::fs::write(path, text)
+    if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+        bytes.push(b'\n');
+    }
+    bytes.extend(entry.as_bytes());
+    bytes.push(b'\n');
+    crate::config::files::atomic_write(path, &bytes).map_err(io::Error::other)
 }
 
 #[cfg(test)]

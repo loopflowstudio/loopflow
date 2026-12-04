@@ -82,7 +82,7 @@ impl TaskFileInventory {
             if !metadata.is_file() {
                 continue;
             }
-            if scratch::is_note(Path::new(&path)) {
+            if Path::new(&path).starts_with(scratch::DIRECTORY) {
                 if scratch.len() < LOCAL_PATH_LIMIT {
                     scratch.push(path.clone());
                 }

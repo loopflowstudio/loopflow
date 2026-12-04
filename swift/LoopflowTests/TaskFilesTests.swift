@@ -2441,7 +2441,7 @@ struct TaskFilesTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let checkout = URL(fileURLWithPath: directory.resolvingSymlinksInPath().path)
         try git(["init", "-q"], at: checkout)
-        try Data(".lf/journal/\n".utf8).write(to: checkout.appendingPathComponent(".git/info/exclude"))
+        try Data(".lf/journal/\n/.lf/scratch/\n".utf8).write(to: checkout.appendingPathComponent(".git/info/exclude"))
         try Data("target/\n".utf8).write(to: checkout.appendingPathComponent(".gitignore"))
         let tracked = checkout.appendingPathComponent("tracked.txt")
         try Data("one\n".utf8).write(to: tracked)
@@ -2449,7 +2449,6 @@ struct TaskFilesTests {
         try git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], at: checkout)
         let scratch = checkout.appendingPathComponent(".lf/scratch")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        try Data("*\n".utf8).write(to: scratch.appendingPathComponent(".gitignore"))
         let traces = checkout.appendingPathComponent(".lf/journal/traces")
         let target = checkout.appendingPathComponent("target")
         try FileManager.default.createDirectory(at: traces, withIntermediateDirectories: true)
@@ -2502,7 +2501,7 @@ struct TaskFilesTests {
         try git(["init", "-q"], at: checkout)
         let scratch = checkout.appendingPathComponent(".lf/scratch")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        try Data("*\n".utf8).write(to: scratch.appendingPathComponent(".gitignore"))
+        try Data("/.lf/scratch/\n".utf8).write(to: checkout.appendingPathComponent(".git/info/exclude"))
         return checkout
     }
 

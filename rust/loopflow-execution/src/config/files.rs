@@ -447,13 +447,13 @@ fn parse_document(text: &str, path: &Path) -> Result<Value> {
     }
 }
 
-pub(crate) fn atomic_write(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn atomic_write(path: &Path, bytes: &(impl AsRef<[u8]> + ?Sized)) -> Result<()> {
     let parent = path.parent().context("configuration has a parent")?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     if let Ok(metadata) = fs::metadata(path) {
         file.as_file().set_permissions(metadata.permissions())?;
     }
-    file.write_all(text.as_bytes())?;
+    file.write_all(bytes.as_ref())?;
     file.as_file().sync_all()?;
     file.persist(path)?;
     crate::observe::invalidate_path(path);

@@ -4282,8 +4282,8 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
         "tracked edit"
     );
     assert_eq!(
-        fs::read_to_string(local.join(".lf/scratch/.gitignore")).unwrap(),
-        "*\n"
+        git(&local, &["check-ignore", ".lf/scratch/plan.md"]),
+        ".lf/scratch/plan.md"
     );
     assert_eq!(git(&local, &["status", "--porcelain"]), "");
     assert_eq!(

@@ -121,7 +121,7 @@ fn directory_snapshot(
         entries.retain(|entry| {
             let path = Path::new(&entry.path);
             !ignored.contains(&entry.path)
-                || crate::git::scratch::is_note(path)
+                || path.starts_with(crate::git::scratch::DIRECTORY)
                 || Path::new(crate::git::scratch::DIRECTORY).starts_with(path)
         });
     }

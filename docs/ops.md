@@ -68,9 +68,9 @@ lf pr publish                              # draft PR, full CI deferred
 lf pr submit                               # push and mark ready for review
 ```
 
-Loopflow writes a local `.gitignore` with a `*` rule inside `.lf/scratch/`.
-Git keeps tracking existing files. Top-level `scratch/` is ordinary project
-content.
+Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
+to every linked worktree. Git keeps tracking existing files, and top-level
+`scratch/` remains ordinary project content.
 
 `lf task files`, `lf task find`, `lf task grep`, and Desktop's Open & Scratch
 rail still show the working notes. Recent edits postpone stale checkout pruning.

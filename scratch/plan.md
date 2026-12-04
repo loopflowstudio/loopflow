@@ -13,8 +13,11 @@ The release-stream walkthrough uses `lf install --stable` on a Machine whose
 installed build is newer than stable. It prints both versions, keeps the
 installed build and records `stream: stable`. A subsequent `lf install`
 follows that stream without writing the setting again. Both commands ran in
-the Ubuntu QA container. The current checkout and bundled installer carry
-the store check. The hosted script remains a separate rollout.
+the Ubuntu QA container. Stable and preview use the invoking CLI's bundled
+installer and the selected release's verified assets. The bundled and checkout
+scripts run the downloaded candidate's read-only preflight before requesting
+the DMG or invoking recovery or promotion. The hosted URL still serves the
+stable release's script and needs a separate rollout.
 
 **Brief collision, surfaced for ship-review (Q3).** Task item 1 reads
 "`--cli-only` … must keep install.sh and `lf install promote` away from
@@ -106,10 +109,10 @@ ship-review decision.
   opens still tolerate additive upgrades for live holders and Graphs.
 - For candidates already shipped, `install.sh` (main path, before
   `recover-switch` and the DMG) runs `"$src" install preflight --json` and
-  refuses when it fails, or when `compatibility.kind` is `current` and
-  `frontier` differs from `candidate.latest_known_migration`. Two field reads
-  in POSIX `awk`; no semver, no JSON parser. An absent store reports
-  `ahead_pending` and passes.
+  refuses failed preflights, `behind`, or a `current` frontier different from
+  `candidate.latest_known_migration`. v0.15.1's `exact` is an exact match, and
+  its `behind` names the newer frontier as `applied_frontier`. An absent store
+  reports `ahead_pending` and passes.
 - `lf install` on a release stream keeps the installed build when the tag is
   **not newer** than it, before any artifact download. The main Machine uses
   its installed CLI, falling back to the target entry. Private installs use
@@ -196,7 +199,7 @@ Publish review closed the old release handoff and recovery paths. The running
 CLI bundles the checkout installer for stable and preview, and verifies the
 frontier before a local release repair or recovery delegation. The recovery
 fixture covers an exact frontier, a false `Current` result and an unstarted
-receipt returning control to its coordinator. All 38 shell tests, 22 published
+receipt returning control to its coordinator. All 39 shell tests, 22 published
 install tests and the recovery fixture passed. The broader interrupted-switch
 fixture still retains the old bundle on this Mac, where a stopped `lf` has
 no resolvable executable path. Check bundle cleanup on CI.

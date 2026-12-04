@@ -111,7 +111,7 @@ check_candidate() {
     return 1
   fi
 
-  # v0.16.0 reports a store ahead of its registry as current.
+  # v0.16.0 reports the same unknown tail earlier builds called behind as current.
   printf '%s\n' "$preview" | awk -v tag="$tag" '
     function field(key, line) {
       sub(".*\"" key "\"[[:space:]]*:[[:space:]]*\"", "", line)
@@ -119,11 +119,12 @@ check_candidate() {
       return line
     }
     /"latest_known_migration"[[:space:]]*:/ { known = field("latest_known_migration", $0) }
-    /"compatibility"[[:space:]]*:[[:space:]]*\{[[:space:]]*"kind"[[:space:]]*:[[:space:]]*"current"/ {
+    /"compatibility"[[:space:]]*:[[:space:]]*\{/ {
       sub(/^.*"compatibility"[[:space:]]*:[[:space:]]*\{/, "")
       sub(/\}.*/, "")
-      frontier = field("frontier", $0)
-      if (known != frontier) {
+      kind = field("kind", $0)
+      frontier = field(kind == "behind" ? "applied_frontier" : "frontier", $0)
+      if (kind == "behind" || ((kind == "current" || kind == "exact") && known != frontier)) {
         printf "Cannot install %s: store is at %s, candidate knows through %s\n", tag, frontier, known
         exit 1
       }

@@ -726,10 +726,17 @@ mod compatibility_tests {
     #[test]
     fn absent_store_is_an_uninitialized_frontier() {
         let directory = tempfile::tempdir().unwrap();
+        let preview = build_preview(&directory.path().join("missing.db"));
         assert!(matches!(
-            read_store_evidence(&directory.path().join("missing.db")),
+            &preview.compatibility,
             Compatibility::AheadPending { applied_frontier, .. }
                 if applied_frontier == "(uninitialized)"
+        ));
+        let preflight: super::BinaryPreflight =
+            serde_json::from_str(&promotion_preview_json(&preview).unwrap()).unwrap();
+        assert!(matches!(
+            preflight.compatibility,
+            super::BinaryCompatibility::AheadPending
         ));
     }
 
@@ -1463,8 +1470,24 @@ fn lsregister(flag: &str, app: &Path) {
 #[derive(Debug, Deserialize)]
 struct BinaryPreflight {
     candidate: CandidateIdentity,
-    compatibility: Compatibility,
+    compatibility: BinaryCompatibility,
     verdict: Verdict,
+}
+
+/// The compatibility field emitted by both current and older released candidates.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum BinaryCompatibility {
+    #[serde(alias = "exact")]
+    Current {
+        frontier: String,
+    },
+    Behind {
+        applied_frontier: String,
+    },
+    AheadPending,
+    Incompatible,
+    Unreadable,
 }
 
 impl BinaryPreflight {
@@ -1475,18 +1498,18 @@ impl BinaryPreflight {
                 reasons.join("\n  - ")
             );
         }
-        // Released candidates through v0.16.0 can report an unknown tail as current.
-        if let Compatibility::Current { frontier } = &self.compatibility {
-            let known = &self.candidate.latest_known_migration;
-            if frontier != known {
-                anyhow::bail!("store is at {frontier}, candidate knows through {known}");
-            }
-        }
-        Ok(())
+        let known = &self.candidate.latest_known_migration;
+        // v0.16.0 can report the same unknown tail older releases called behind as current.
+        let frontier = match &self.compatibility {
+            BinaryCompatibility::Behind { applied_frontier } => applied_frontier,
+            BinaryCompatibility::Current { frontier } if frontier != known => frontier,
+            _ => return Ok(()),
+        };
+        anyhow::bail!("store is at {frontier}, candidate knows through {known}");
     }
 
     fn is_exact(&self) -> bool {
-        matches!(&self.compatibility, Compatibility::Current { frontier }
+        matches!(&self.compatibility, BinaryCompatibility::Current { frontier }
             if frontier == &self.candidate.latest_known_migration)
             && store_is_exact(&self.verdict)
     }

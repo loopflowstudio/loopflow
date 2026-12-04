@@ -44,7 +44,7 @@ Promotion refuses a candidate carrying migrations origin/main has not added, as
 well as any candidate whose known migrations are behind the store's applied
 migrations. For already-shipped releases, `install.sh` checks the candidate's
 `install preflight --json` before `recover-switch` or downloading
-`Loopflow.dmg` and refuses when `compatibility.kind` is `current` with a
+`Loopflow.dmg` and refuses a `behind` response or a `current` response with a
 `frontier` different from `latest_known_migration`. Ordinary store opens remain
 tolerant so already-running holders and Graphs survive additive upgrades.
 Explicit private Homes migrate themselves. Promotion also snapshots the shared store, applies candidate migrations to the

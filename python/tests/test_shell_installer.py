@@ -558,8 +558,15 @@ def test_private_lf_home_defaults_to_its_own_bin(
     assert not Path(private_env["LFTEST_CANDIDATE_LOG"]).exists()
 
 
+@pytest.mark.parametrize(
+    "compatibility",
+    [
+        '{"kind":"current","frontier":"work_memories"}',
+        '{"kind":"behind","applied_frontier":"work_memories","reader_floor":"task_regressed_in"}',
+    ],
+)
 def test_candidate_behind_the_main_store_is_refused_before_recovery(
-    installer: Path, env: dict[str, str]
+    installer: Path, env: dict[str, str], compatibility: str
 ) -> None:
     result = _run(
         installer,
@@ -571,7 +578,7 @@ def test_candidate_behind_the_main_store_is_refused_before_recovery(
             "LFTEST_UNAME_ARCH": "arm64",
             "LFTEST_PREFLIGHT_JSON": (
                 '{"candidate":{"latest_known_migration":"account_capacity_revision"},'
-                '"compatibility":{"kind":"current","frontier":"work_memories"},'
+                f'"compatibility":{compatibility},'
                 '"verdict":{"kind":"promote"}}'
             ),
         },

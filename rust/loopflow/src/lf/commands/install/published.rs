@@ -1394,16 +1394,25 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         let script = fs::read_to_string(temp.path().join("lf")).unwrap();
         fs::write(
             temp.path().join("lf"),
-            script.replace("\"promote\"", "\"promote_and_migrate\""),
+            script.replace("\"current\"", "\"exact\""),
         )
         .unwrap();
-        assert!(!is_current(temp.path(), "v9.9.9", None));
+        assert!(is_current(temp.path(), "v9.9.9", None));
         let known = crate::lf::commands::install::CandidateIdentity::current();
         fs::write(
             temp.path().join("lf"),
             script.replace(
                 &format!("\"frontier\":\"{}\"", known.latest_known_migration),
                 "\"frontier\":\"newer_migration\"",
+            ),
+        )
+        .unwrap();
+        assert!(!is_current(temp.path(), "v9.9.9", None));
+        fs::write(
+            temp.path().join("lf"),
+            script.replace("\"current\"", "\"behind\"").replace(
+                &format!("\"frontier\":\"{}\"", known.latest_known_migration),
+                "\"applied_frontier\":\"newer_migration\"",
             ),
         )
         .unwrap();

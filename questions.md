@@ -2,7 +2,7 @@
 
 Reversible choices made during headless kickoff (marked for review in `.lf/scratch/plan.md`):
 
-1. **Direct provider spawn from `terminal_holder` vs thin `lf` launcher inside PTY**
+1. **Direct provider spawn from `terminal_holder` vs thin `lf` launcher inside PTY** (reaffirmed by concept review 2: the launch becomes a `ProviderLaunch` value with stdin/stderr/lifeline paths)
    - **Chosen:** Direct provider spawn from `terminal_holder` rev 5 (adding optional `stderr_path` and `lifeline_path` to `Launch`), removing `lf` from inside the held PTY altogether.
    - **Assumption:** Codex's existing FIFO lifeline (`attachment.lifeline`) opened by `terminal_holder` in `pre_exec` keeps `codex app-server` alive across Machine server restarts, and holding the server's Session lock across `holder.start()` → `record_agent_process_identity()` avoids any `reap`/hook race.
    - **Reversible:** If a platform quirk surfaces during Pass 1 (e.g., an unexpected provider needing runtime Rust post-fork setup), a minimal single-purpose `lf holder exec` helper can be introduced without bringing back `lf resume` argv re-exec.
@@ -21,7 +21,7 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
    - (a) Terminal opens carry the shell's env, other doors use the Machine server's (today's behavior). (b) Always the Machine's: drops `env` from the wire. (c) Remember the first open's env: secrets at rest, passed over.
 
 6. **One PR or three (open, for ship-review)**
-   - Brief's "Done when" names direct launch, SQLite captures and the `process/` merge together. Concept review recommends this Task ship the direct launch and stack the other two as separate Tasks. Plan keeps one Task and cuts passes so a split is a branch cut.
+   - Brief's "Done when" names direct launch, SQLite captures and the `process/` merge together. Both concept reviews (the second after Pass 1 stopped on a design gap) recommend this Task ship the direct launch and stack the other two as separate Tasks. Plan keeps one Task and cuts passes so a split is a branch cut.
 
 4. **Offline `scripts/context_ablation.py`**
    - **Chosen:** Exclude from LOO-1259 scope (continues working on historical `$LF_HOME/runs/` directories).

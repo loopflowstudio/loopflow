@@ -517,7 +517,7 @@ fn prune_keeps_an_old_checkout_with_a_recent_note() {
     let repo = TestRepo::new();
     let path = repo.create_named_worktree("prune-recent-note");
     commit_worktree_at_age(&path, EIGHT_DAYS);
-    loopflow_execution::git::stage_all(&path, &|_| {}).unwrap();
+    loopflow_execution::git::scratch::ensure(&path).unwrap();
     fs::write(path.join(".lf/scratch/plan.md"), "new plan").unwrap();
     assert!(is_clean(&path).unwrap());
 

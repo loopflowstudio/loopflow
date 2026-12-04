@@ -433,6 +433,8 @@ cache when that directory has no `SKILL.md` of its own.
 `lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
 to harness menus. Run `lf self sync-skills --yes` after adding a personal
 skill. Add `--repo` to export this repository's definitions.
+Home exports expand `<scratch>` to `.lf/scratch`. Repository skill exports
+expand it to the checkout's configured directory.
 
 | Harness | Personal (`~/.lf/skills`), builtins, and builtin Graphs | `--repo`: repository `.lf/skills` and `.lf/graphs` |
 |---|---|---|

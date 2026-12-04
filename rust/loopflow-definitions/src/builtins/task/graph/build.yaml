@@ -4,7 +4,7 @@ steps:
     - loop:
         - cmd: sync
         - implement         # decides: another planned pass, or ready for review
-    - concept-review        # read-only: writes scratch/concept-review.html
+    - concept-review        # read-only: defaults to .lf/scratch/concept-review.html
     - realign               # iterate until "Done when" holds and review targets pass
 - compress
 - qa

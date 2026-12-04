@@ -42,6 +42,27 @@ PROHIBITED_FILENAME = re.compile(r"(^v2_|_old\.|_new\.|_backup\.)")
 ACTION_USES = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 SHA_PIN = re.compile(r"@[0-9a-f]{40}$")
 HEX_LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}\b")
+AGENTS_MD_MAX_BYTES = 16_384
+QA_MD_MAX_LINES = 150
+ALLOWED_SKILL_KEYS = frozenset(
+    {
+        "action_style",
+        "allowed-tools",
+        "agent",
+        "context",
+        "description",
+        "diff_files",
+        "docs",
+        "effort",
+        "extends",
+        "interactive",
+        "model",
+        "name",
+        "produces",
+        "requires",
+        "tags",
+    }
+)
 AI_FOOTER = re.compile(
     r"^(?:Co-Authored-By:\s*.*(?:Claude|Anthropic|OpenAI|Codex|Gemini|Copilot|noreply@anthropic\.com)"
     r"|Generated with \[?Claude Code)",
@@ -131,6 +152,11 @@ def _check_no_dto_serde_default(root: Path) -> list[str]:
                 errors.append(
                     f"wire DTO default forbidden at {relative.as_posix()}:{number}; "
                     "wire fields must be explicit"
+                )
+            if "#[derive(" in line and "Deserialize" in line and "Default" in line:
+                errors.append(
+                    f"wire DTO Default derive forbidden at {relative.as_posix()}:{number}; "
+                    "wire types must not derive Default"
                 )
     return errors
 
@@ -271,6 +297,93 @@ def _check_harness_crate_boundaries(root: Path) -> list[str]:
     return []
 
 
+def _check_agents_md_size(root: Path) -> list[str]:
+    agents = root / "AGENTS.md"
+    if not agents.is_file():
+        return []
+    size = agents.stat().st_size
+    if size > AGENTS_MD_MAX_BYTES:
+        return [
+            f"AGENTS.md is {size} bytes (limit {AGENTS_MD_MAX_BYTES}); "
+            "move enforceable rules to lints/tests and trim prose"
+        ]
+    return []
+
+
+def _parse_frontmatter(text: str) -> tuple[dict[str, object] | None, str | None]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None, None
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return None, "unterminated YAML frontmatter"
+    try:
+        parsed = yaml.safe_load("\n".join(lines[1:end_idx]))
+    except yaml.YAMLError as exc:
+        return None, f"malformed YAML frontmatter: {exc}"
+    if parsed is None:
+        return {}, None
+    if not isinstance(parsed, dict):
+        return None, "YAML frontmatter must be a mapping"
+    return parsed, None
+
+
+def _check_skills_and_qa_hygiene(root: Path) -> list[str]:
+    errors: list[str] = []
+    builtins_root = root / "rust/loopflow-definitions/src/builtins"
+    builtin_stems: set[str] = set()
+    if builtins_root.is_dir():
+        for path in sorted(builtins_root.rglob("skill/*.md")):
+            builtin_stems.add(path.stem)
+            rel = path.relative_to(root).as_posix()
+            fm, err = _parse_frontmatter(path.read_text(errors="replace"))
+            if err:
+                errors.append(f"{rel}: {err}")
+                continue
+            if fm is not None:
+                unknown = sorted(set(fm) - ALLOWED_SKILL_KEYS)
+                if unknown:
+                    errors.append(f"{rel}: unknown frontmatter keys {unknown}")
+                for forbidden in ("docs", "interactive"):
+                    if forbidden in fm:
+                        errors.append(f"{rel}: builtin skill must not declare '{forbidden}'")
+
+    repo_skills = root / ".lf/skills"
+    if repo_skills.is_dir():
+        for path in sorted(repo_skills.glob("*.md")):
+            rel = path.relative_to(root).as_posix()
+            fm, err = _parse_frontmatter(path.read_text(errors="replace"))
+            if err:
+                errors.append(f"{rel}: {err}")
+                continue
+            if fm is not None:
+                unknown = sorted(set(fm) - ALLOWED_SKILL_KEYS)
+                if unknown:
+                    errors.append(f"{rel}: unknown frontmatter keys {unknown}")
+                if fm.get("extends") == "builtin" and builtin_stems:
+                    stem = path.stem
+                    if stem not in builtin_stems and stem.replace("-", "_") not in builtin_stems:
+                        errors.append(
+                            f"{rel}: extends: builtin has no matching builtin skill for '{stem}'"
+                        )
+
+    qa_dir = root / ".lf/qa"
+    if qa_dir.is_dir():
+        for path in sorted(qa_dir.glob("*.md")):
+            line_count = len(path.read_text(errors="replace").splitlines())
+            if line_count > QA_MD_MAX_LINES:
+                rel = path.relative_to(root).as_posix()
+                errors.append(
+                    f"{rel}: {line_count} lines exceeds QA playbook limit ({QA_MD_MAX_LINES}); "
+                    "keep durable recipes concise and move behavior checks to tests"
+                )
+    return errors
+
+
 def check_commit_message(message: str) -> list[str]:
     if AI_FOOTER.search(message):
         return ["commit message contains prohibited AI attribution footer"]
@@ -287,6 +400,8 @@ def check_repository(root: Path = REPO_ROOT) -> list[str]:
         _check_swift_rules,
         _check_website_css,
         _check_harness_crate_boundaries,
+        _check_agents_md_size,
+        _check_skills_and_qa_hygiene,
     )
     errors: list[str] = []
     for check in checks:

@@ -111,3 +111,41 @@ def test_rejects_harness_depending_on_storage(tmp_path: Path) -> None:
 def test_rejects_ai_attribution_commit_footer() -> None:
     assert check_commit_message("Fix parser\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n")
     assert check_commit_message("Fix parser\n") == []
+
+
+def test_rejects_wire_dto_default_derive(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "rust/loopflow/src/server/wire.rs",
+        "#[derive(Debug, Deserialize, Default)]\nstruct Wire { x: bool }\n",
+    )
+    errors = check_repository(tmp_path)
+    assert any("Default derive forbidden" in error for error in errors)
+
+
+def test_rejects_oversized_agents_md(tmp_path: Path) -> None:
+    _write(tmp_path, "AGENTS.md", "x" * 20_000)
+    errors = check_repository(tmp_path)
+    assert any("AGENTS.md is 20000 bytes" in error for error in errors)
+
+
+def test_rejects_bad_skill_frontmatter_and_oversized_qa(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "rust/loopflow-definitions/src/builtins/task/skill/real.md",
+        "---\ndocs: README.md\n---\nBody.\n",
+    )
+    _write(
+        tmp_path,
+        ".lf/skills/ghost.md",
+        "---\nextends: builtin\n---\nBody.\n",
+    )
+    _write(
+        tmp_path,
+        ".lf/qa/bloated.md",
+        "Read when testing.\n" + ("line\n" * 160),
+    )
+    errors = check_repository(tmp_path)
+    assert any("must not declare 'docs'" in error for error in errors)
+    assert any("no matching builtin skill" in error for error in errors)
+    assert any("exceeds QA playbook limit" in error for error in errors)

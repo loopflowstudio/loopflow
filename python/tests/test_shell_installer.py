@@ -223,6 +223,7 @@ def test_downloaded_candidate_owns_activation(
         "--sync-skills",
     ]
     assert schedule == "install schedule"
+    assert os.access(tmp_path / "dest/lf", os.X_OK)
 
 
 def test_latest_release_is_pinned_before_the_archive_download(

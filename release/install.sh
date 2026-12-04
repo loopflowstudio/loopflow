@@ -115,7 +115,7 @@ check_candidate() {
   printf '%s\n' "$preview" | awk -v tag="$tag" '
     function field(key, line) {
       sub(".*\"" key "\"[[:space:]]*:[[:space:]]*\"", "", line)
-      sub(/\".*/, "", line)
+      sub(/".*/, "", line)
       return line
     }
     /"latest_known_migration"[[:space:]]*:/ { known = field("latest_known_migration", $0) }

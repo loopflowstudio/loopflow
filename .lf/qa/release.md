@@ -13,10 +13,27 @@ with `HOME`, `LF_HOME`, `LF_INSTALL_DIR` and `--cli-only` isolated. On
 2026-12-03 a preview run swapped `/Applications/Loopflow.app` for v0.16.0 and
 broke every live Session for minutes (LOO-1237). Installers run on a rented
 Machine ([rented-machines](rented-machines.md)) or in a Linux container
-(`ci_release.py`'s `_verify_public_installer` shows the `docker run`). Docker
-Desktop is not running on this Machine by default. To check only which tag the
+(`ci_release.py`'s `_verify_public_installer` shows the `docker run`). To check only which tag the
 preview stream picks, cut the awk program out of `install.sh` and pipe it
 `curl -fsSL https://api.github.com/repos/loopflowstudio/loopflow/releases?per_page=20 | tr ',' '\n'`.
+
+## The installer smoke in a container
+
+Docker Desktop is not running on this Machine; colima is installed with
+stopped profiles. `colima start loo983-ci` (2 CPUs) works, but it switches the
+global Docker context: run `docker context use desktop-linux` after
+`colima stop loo983-ci`. Colima shares only `$HOME`, so bind sources under
+`/tmp` fail with "bind source path does not exist"; stage under
+`~/.cache/<name>` and delete it afterwards.
+
+The VM is arm64. `--platform linux/amd64` runs x86_64 `lf` under QEMU, which
+segfaults in `lf install preflight` (exit 139, `qemu_lf_*.core`) and surfaces
+as "did not return a promotion preview". Smoke the aarch64 tarball natively
+instead: put the branch's `release/install.sh`, `scripts/release_install_smoke.py`
+and `gh release download <tag> -p 'lf-aarch64-unknown-linux-gnu.tar.gz'` in
+one directory and run `_verify_public_installer`'s command with
+`--platform linux/arm64`. Passing prints `{"lf-linux": "lf X.Y.Z"}`; the cron
+error before it is expected in a bare container.
 
 ## Planner, live and read-only
 
@@ -28,6 +45,12 @@ PROMOTE=v0.17.0-rc.1 uv run --locked python scripts/ci_release.py plan
 FINAL=0.17.1 uv run --locked python scripts/ci_release.py plan
 FINAL=0.17.1 RELEASE_REF=origin/main^ uv run --locked python scripts/ci_release.py plan
 ```
+
+Set every unset input to empty (`env CANDIDATE= PROMOTE= FINAL= RELEASE_REF= …`),
+as GitHub does. To see `-rc.2` numbering, create a local tag
+(`git tag v0.17.0-rc.1 origin/main~3`) and delete it after; promote still
+refuses, since only a published GitHub release counts. Zsh does not define a
+shell function and call it in one `&&` chain; put a matrix in a bash script.
 
 In zsh, `env $args …` passes `"A=1 B=2"` as one variable; use `env ${=args}`.
 

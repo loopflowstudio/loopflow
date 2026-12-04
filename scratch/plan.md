@@ -122,9 +122,11 @@ After merge, these also go in the PR body (concept-review finding 6):
 - Promote `v0.17.0` soon after the first candidate (decision F).
 - After the first CI release, remove the host-local `loopflow-release-publisher`. Delete Doppler's `CARGO_REGISTRY_TOKEN` and revoke it on crates.io. This is recorded only here.
 
-## QA (2026-12-03)
+## QA (2026-12-03, two passes)
 
 Planner, staging and the flip, preview selection and a stamped build were checked against live GitHub and the probe repository ([qa page](qa.html), `.lf/qa/release.md`). Nothing in the branch needed fixing. Running `release/install.sh` here replaced `/Applications/Loopflow.app` despite `--cli-only` and isolated homes; that bug is LOO-1237.
+
+The second pass at `c0fc6aa060` covered `final=` planning, the in-place installer smoke (native arm64 container, public v0.16.0 bytes, passed), staging after the digest refactor, the dispatch URL and the production settings check. Nothing needed fixing. Open: a final below Latest moves stable backwards (questions.md 29).
 
 ## Not in this Task
 

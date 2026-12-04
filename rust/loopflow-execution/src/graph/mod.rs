@@ -166,7 +166,7 @@ impl Command {
             "install" => Some("self"),
             "usage" => Some("session"),
             "replay" => Some("history"),
-            "release" | "ci" | "tokens" => Some("repo"),
+            "ci" | "tokens" => Some("repo"),
             _ => None,
         };
         if let Some(owner) = owner {

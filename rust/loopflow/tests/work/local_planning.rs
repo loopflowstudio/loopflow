@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use loopflow_test_support::TestRepo;
+use loopflow_test_support::{MachineServer, TestRepo};
 use serde_json::Value;
 
 /// The owner's newest unconfirmed action of `kind`.
@@ -103,7 +103,6 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
         worktree,
         home.path(),
         &[
-            "pr",
             "publish",
             "--title",
             "Deliver locally owned work",
@@ -113,7 +112,7 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
     );
     let published = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_ne!(published["execution"]["status"], "done");
-    lf(worktree, home.path(), &["land"]);
+    lf(worktree, home.path(), &["land", "--no-wait"]);
     let armed = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_ne!(armed["execution"]["status"], "done");
     assert!(home.path().join("gh-armed").exists());
@@ -126,7 +125,6 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
         .unwrap()
         .success());
     std::fs::write(home.path().join("gh-merged"), "confirmed").unwrap();
-    lf(repo.path(), home.path(), &["pr", "reconcile"]);
     let merged = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_ne!(merged["execution"]["status"], "done");
     assert!(
@@ -951,25 +949,36 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         .as_str()
         .unwrap()
         .starts_with(&format!("jack/{}-", &id.trim_start_matches("task_")[..6])));
-    // A bare run returns as its Graph registers. Arrival at the interactive
-    // step precedes its Graph run's end; wait for both before reading its state.
+    let _server = MachineServer::start(loopflow_test_support::lf_binary(), home.path());
+    // A bare run returns as its Graph registers. Its carrier can still make
+    // the Task read as moving after the Graph parks at the interactive step.
     lf(repo.path(), home.path(), &["task", "run", id]);
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let status = loop {
-        let status = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
-        let work = &status["execution"]["work"];
-        if work["graph"]["position"]["kind"] == "at"
-            && work["graph_processes"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|run| !run["ended_at"].is_null())
-        {
-            break status;
+    loop {
+        let settled: bool = db
+            .query_row(
+                "SELECT run_pid IS NULL AND EXISTS(
+                    SELECT 1 FROM graph_processes WHERE task_id=?1 AND ended_at IS NOT NULL
+                 ) FROM task_graphs WHERE task_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if settled {
+            break;
         }
-        assert!(std::time::Instant::now() < deadline, "{status}");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Graph carrier still running"
+        );
         std::thread::sleep(std::time::Duration::from_millis(100));
-    };
+    }
+    let status = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
+    assert_eq!(
+        status["execution"]["work"]["graph"]["position"]["kind"],
+        "at"
+    );
     assert_eq!(
         status["execution"]["work"]["graph"]["position"]["step"],
         "demo"

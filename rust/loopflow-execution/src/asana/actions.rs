@@ -127,7 +127,9 @@ impl AsanaClient {
             Ok(created) => created,
             Err(error) => return Ok(Sent::failed(TrackerError::from(error))),
         };
-        self.accepted(store, repo, &id, created).await
+        let item = self.issue_unchecked(&id, created).await.map_err(message)?;
+        ingest_task(store, repo, &item, None, now()).await?;
+        Ok(Sent::acknowledged(item.revision, Some(item.id)))
     }
 
     /// Mirror `project` as a team project and bind it. Asana takes no caller
@@ -219,11 +221,22 @@ impl AsanaClient {
             }
         };
         match updated {
-            Ok(updated) => Ok(Sent::Acknowledged {
-                revision: Some(updated.modified_at.clone()),
-                remote_id: Some(external.clone()),
-                reply: Some(MutationReply::AsanaTask(external, Box::new(updated))),
-            }),
+            Ok(updated) => {
+                let revision = Some(updated.modified_at.clone());
+                let reply = self
+                    .issue_unchecked(&external, updated)
+                    .await
+                    .inspect_err(
+                        |error| tracing::debug!(%error, "Asana field reply could not be projected"),
+                    )
+                    .ok()
+                    .map(|item| MutationReply::Task(Box::new(item), None));
+                Ok(Sent::Acknowledged {
+                    revision,
+                    remote_id: Some(external),
+                    reply,
+                })
+            }
             Err(error) => Ok(Sent::failed(TrackerError::from(error))),
         }
     }
@@ -286,12 +299,6 @@ impl AsanaClient {
             Ok(()) => Ok(Sent::acknowledged(None, Some(external))),
             Err(error) => Ok(Sent::failed(error)),
         }
-    }
-
-    async fn accepted(&self, store: &Store, repo: &Path, id: &str, task: Task) -> OpsResult<Sent> {
-        let item = self.issue_unchecked(id, task).await.map_err(message)?;
-        ingest_task(store, repo, &item, None, now()).await?;
-        Ok(Sent::acknowledged(item.revision, Some(item.id)))
     }
 
     /// The Asana project gid mirroring Loopflow Project `project`.

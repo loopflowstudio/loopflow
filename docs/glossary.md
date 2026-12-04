@@ -47,6 +47,6 @@ work session). Contributors looking for internal runtime contracts can check
 | **Tracker** | Linear or Asana, when a repository shares its Tasks and Wave plans there with coworkers. |
 | **Hub** | The Machine that orders the plan and, in a Linear or Asana repository, exchanges it with the tracker. Each Machine is its own hub until you name another with `lf machine hub <machine>`. |
 | **Pull request** (**PR**) | A proposal to merge a branch into `main` (or a stack parent) on GitHub. |
-| **Land** | Merging a PR into its base branch (`lf land --wait-and-fix` repairs CI until it merges). |
+| **Land** | Merging a PR into its base branch (`lf land` arms auto-merge and repairs CI until it merges). |
 | **CI** | Automated tests and lint checks that run on every PR. |
 | **Token** | The unit LLMs measure text and cost in (roughly three quarters of a word). |

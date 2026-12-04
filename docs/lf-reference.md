@@ -2,14 +2,14 @@
 
 ```bash
 lf help --all
-lf help pr land
+lf help land
 lf session list --json
 ```
 
 The command tree below is generated from the released `lf` binary when the
 website builds; run `lf help --all` for the exact same tree locally. Canonical
 command paths are shown, and unique shortcuts also resolve (for example
-`lf land` → `lf pr land`). See [Get started](getting-started.md) for
+`lf resume` → `lf session resume`). See [Get started](getting-started.md) for
 walkthrough examples.
 
 ## Selection, output, and exit codes
@@ -25,8 +25,8 @@ walkthrough examples.
 - `--json` emits one JSON document; `--subscribe --json` streams NDJSON lines
   until stdin closes. Diagnostics print to stderr.
 - Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
-  `8` checks still pending (`lf checks`), `130` interrupted. A successful
-  auto-merge request is not a merge.
+  `130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
+  before the PR merges.
 
 ## Graph runs
 

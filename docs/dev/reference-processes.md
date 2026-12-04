@@ -111,8 +111,8 @@ Loopflow.app / shell / external harness
                                       LfSession native history
 ```
 
-Wave operations are finite conversations. Tasks drive their selected invocation; finite
-`lf pr reconcile` checks observe delivery. Crossing Machines is an explicit `lf --machine` hop
+Wave operations are finite conversations. Tasks drive their selected invocation.
+Crossing Machines is an explicit `lf --machine` hop
 whose target proves its Machine identity.
 
 ### Multi-Machine ownership and execution

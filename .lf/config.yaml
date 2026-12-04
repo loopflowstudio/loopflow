@@ -13,13 +13,7 @@ release:
       prepare:
       - uv run python scripts/check_migrations.py --write-package-order
       - uv run python scripts/third_party.py refresh
-      completion: github-release
-      publisher:
-      - loopflow-release-publisher
-      - uv
-      - run
-      - python
-      - '{repo}/scripts/publish_release.py'
+      completion: workflow
 diff_groups:
 - title: Docs
   paths: ['*.md', '*.mdx', '*.rst', '*.txt', '*.adoc', /docs/]

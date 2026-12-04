@@ -1,7 +1,6 @@
-use crate::lf::{PrCommand, ReleaseCommand, WtCommand};
+use crate::lf::{DeliveryArgs, ReleaseCommand, SyncArgs, WtCommand};
 use anyhow::{anyhow, Result};
-use loopflow_execution::engine::Diagnostics;
-use loopflow_execution::git::current_branch;
+use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
     diff_shortstats, list_worktrees, main_repo_root, prune_worktrees, sibling_worktree_name,
@@ -13,8 +12,9 @@ use loopflow_execution::ops::branch_prune::{
     prune_branches, BranchCopy, EntryStatus as BranchPruneStatus, TaskBranches,
 };
 use loopflow_execution::ops::{
-    current_pr, preview_release_notes, release_bump, release_check, release_issues, release_notes,
-    release_promote, release_publish, release_regress, release_status, release_tag, Progress,
+    preview_release_notes, release_bump, release_check, release_issues, release_notes,
+    release_promote, release_publish, release_regress, release_status, release_tag, LandOptions,
+    Progress,
 };
 use loopflow_execution::output::{column_width, Colors};
 use loopflow_execution::repo::find_repo_root;
@@ -29,171 +29,58 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-mod review;
-
-pub fn run_pr(cmd: Option<&PrCommand>, cli_agent: Option<&str>) -> Result<()> {
-    use loopflow_execution::engine::pr as engine;
-    let progress = CliProgress;
-    let repo_root = find_repo_root()?;
-    let land_input = |strict: &bool,
-                      local: bool,
-                      wait_and_fix: bool,
-                      worktree: &Option<String>,
-                      message: &Option<String>,
-                      title: &Option<String>,
-                      body: &Option<String>| engine::LandInput {
-        strict: *strict,
-        local,
-        wait_and_fix,
-        worktree: worktree.clone(),
-        message: message.clone(),
-        title: title.clone(),
-        body: body.clone(),
-        agent: cli_agent.map(str::to_string),
-    };
-    match cmd {
-        None => pr_status(&repo_root),
-        Some(PrCommand::Reconcile { json }) => {
-            let report = engine::reconcile(&repo_root)?;
-            if *json {
-                print_json(&report)?;
-            }
-            if !report.errors.is_empty() {
-                anyhow::bail!(report.errors.join("\n"));
-            }
-            progress.status("delivery check complete");
-            Ok(())
+impl DeliveryArgs {
+    fn checkout(&self, repo: &Path) -> Result<PathBuf> {
+        let Some(name) = self.worktree.as_deref() else {
+            return Ok(repo.to_path_buf());
+        };
+        let path = Path::new(name);
+        if path.exists() {
+            return Ok(path.canonicalize()?);
         }
-        Some(PrCommand::Checks {
-            watch,
-            logs,
-            required,
-            json,
-        }) => pr_checks(&repo_root, *watch, *logs, *required, *json),
-        Some(PrCommand::RequestReview { pr, reviewer, json }) => {
-            let requested = engine::request_review(&repo_root, pr.as_deref(), reviewer)
-                .map_err(engine::exit_of)?;
-            if *json {
-                print_json(&requested)?;
-            }
-            Ok(())
-        }
-        Some(PrCommand::Reviews { pr, json }) => {
-            let reviews = engine::reviews(&repo_root, pr.as_deref()).map_err(engine::exit_of)?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&reviews)?);
-            } else {
-                print!("{}", review::render(&reviews));
-            }
-            Ok(())
-        }
-        Some(PrCommand::Publish { title, body, json }) => {
-            let published = engine::publish(
-                &repo_root,
-                title.as_deref(),
-                body.as_deref(),
-                cli_agent,
-                &progress,
-            )?;
-            print_published(&published, *json)
-        }
-        Some(PrCommand::Open { title, body, json }) => {
-            let published = engine::publish(
-                &repo_root,
-                title.as_deref(),
-                body.as_deref(),
-                cli_agent,
-                &progress,
-            )?;
-            // The PR exists — print it before presenting so a failed
-            // review-surface launch fails only `pr open` and never hides the PR.
-            print_published(&published, *json)?;
-            loopflow_execution::ops::present_pr_review(&published.url).map_err(|err| {
-                anyhow!(
-                    "PR available at {} but opening it for review failed: {err}",
-                    published.url
-                )
-            })?;
-            Ok(())
-        }
-        Some(PrCommand::Submit {
-            strict,
-            worktree,
-            message,
-            title,
-            body,
-            json,
-        }) => {
-            let prepared = engine::submit(
-                &repo_root,
-                &land_input(strict, false, false, worktree, message, title, body),
-                &progress,
-            )?;
-            if *json {
-                print_json(&prepared)?;
-            }
-            progress.status("Ready to land — click merge on the PR once checks pass.");
-            Ok(())
-        }
-        Some(PrCommand::Arm {
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            json,
-        }) => {
-            let landed = engine::arm(
-                &repo_root,
-                &land_input(strict, *local, false, worktree, message, title, body),
-                &progress,
-            )?;
-            if *json {
-                print_json(&landed)?;
-            }
-            Ok(())
-        }
-        Some(PrCommand::Land {
-            wait_and_fix,
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            json,
-        }) => {
-            let landed = engine::carry_land(
-                &repo_root,
-                &land_input(
-                    strict,
-                    *local,
-                    *wait_and_fix,
-                    worktree,
-                    message,
-                    title,
-                    body,
-                ),
-                &progress,
-            )?;
-            if *json {
-                print_json(&landed)?;
-            }
-            Ok(())
-        }
-        Some(PrCommand::Abandon {
-            force,
-            branch,
-            json,
-        }) => {
-            let abandoned = engine::abandon(&repo_root, branch.as_deref(), *force, &progress)?;
-            if *json {
-                print_json(&abandoned)?;
-            }
-            Ok(())
+        let path = loopflow_execution::git::worktrees::worktree_path(&main_repo_root(repo)?, name);
+        if path.exists() {
+            Ok(path)
+        } else {
+            Err(anyhow!("worktree not found: {name}"))
         }
     }
+
+    fn options(&self, agent: Option<&str>) -> LandOptions {
+        LandOptions {
+            strict: self.strict,
+            commit_message: self.message.clone(),
+            pr_title: self.title.clone(),
+            pr_body: self.body.clone(),
+            agent: agent.map(str::to_owned),
+        }
+    }
+}
+
+fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
+    let checkout = args.checkout(repo)?;
+    let options = args.options(agent);
+    if args.json {
+        return print_json(&pr::submit(&checkout, &options, &JsonProgress)?);
+    }
+    pr::submit(&checkout, &options, &CliProgress)?;
+    CliProgress.status("Ready to merge — click merge on the PR once checks pass.");
+    Ok(())
+}
+
+fn run_land(repo: &Path, args: &DeliveryArgs, no_wait: bool, agent: Option<&str>) -> Result<()> {
+    let checkout = args.checkout(repo)?;
+    let options = args.options(agent);
+    if args.json {
+        return print_json(&pr::carry_land(
+            &checkout,
+            &options,
+            no_wait,
+            &JsonProgress,
+        )?);
+    }
+    pr::carry_land(&checkout, &options, no_wait, &CliProgress)?;
+    Ok(())
 }
 
 fn print_json(value: &impl serde::Serialize) -> Result<()> {
@@ -201,14 +88,17 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 
-/// Print the PR's state and URL; the raw URL when GitHub state wasn't re-read.
-fn print_published(
-    published: &loopflow_execution::engine::pr::Published,
+fn run_publish(
+    repo: &Path,
+    title: Option<&str>,
+    body: Option<&str>,
+    agent: Option<&str>,
     json: bool,
 ) -> Result<()> {
     if json {
-        return print_json(published);
+        return print_json(&pr::publish(repo, title, body, agent, &JsonProgress)?);
     }
+    let published = pr::publish(repo, title, body, agent, &CliProgress)?;
     let verb = if published.created {
         "created"
     } else {
@@ -280,6 +170,24 @@ pub fn run_release(cmd: &ReleaseCommand) -> Result<()> {
     }
 }
 
+/// Progress for `--json` runs: stdout carries only the JSON.
+#[derive(Debug)]
+struct JsonProgress;
+
+impl Progress for JsonProgress {
+    fn status(&self, msg: &str) {
+        eprintln!("{}", msg);
+    }
+
+    fn error(&self, msg: &str) {
+        eprintln!("{}", msg);
+    }
+
+    fn confirm(&self, _msg: &str) -> bool {
+        false
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct CliProgress;
 
@@ -307,30 +215,20 @@ impl Progress for CliProgress {
     }
 }
 
-pub fn run_sync(
-    input: &loopflow_execution::engine::checkout::SyncInput<'_>,
-    json: bool,
-) -> Result<()> {
-    let repo_root =
-        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf sync")?;
-    let outcome =
-        loopflow_execution::engine::checkout::carry_sync(&repo_root, input, &CliProgress)?;
-    if json {
+fn run_sync(repo: &Path, args: &SyncArgs) -> Result<()> {
+    let input = loopflow_execution::engine::checkout::SyncInput {
+        onto: args.onto.as_deref(),
+        preview: args.plan,
+        manual: args.manual,
+        continue_sync: args.continue_sync,
+        abort: args.abort,
+        adopt: args.adopt,
+    };
+    let outcome = loopflow_execution::engine::checkout::carry_sync(repo, &input, &CliProgress)?;
+    if args.json {
         println!("{}", serde_json::to_string(&outcome)?);
     } else {
         println!("{}", outcome.render());
-    }
-    Ok(())
-}
-
-/// `lf sync` in `repo_root`. A sync that moves the branch first announces
-/// itself to the launcher that started it detached, if one did.
-fn pr_status(repo_root: &Path) -> Result<()> {
-    match current_pr(repo_root)? {
-        Some(pr) => {
-            println!("#{} {} {} {}", pr.number, pr.state, pr.branch, pr.url);
-        }
-        None => println!("No open PR for the current branch."),
     }
     Ok(())
 }
@@ -373,7 +271,8 @@ pub fn run_sync_skills(yes: bool, no_prune: bool, repo: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn run_commit(
+fn run_commit(
+    repo: &Path,
     message: Option<&str>,
     push: bool,
     no_add: bool,
@@ -381,9 +280,8 @@ pub fn run_commit(
     agent_override: Option<&str>,
     json: bool,
 ) -> Result<()> {
-    let repo_root = find_repo_root()?;
     let committed = loopflow_execution::engine::checkout::commit(
-        &repo_root,
+        repo,
         message,
         push,
         no_add,
@@ -398,9 +296,8 @@ pub fn run_commit(
 }
 
 /// `lf commit --step <skill>`: everything a finished skill step left, as one commit.
-pub fn run_step_commit(step: &str, agent_override: Option<&str>) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    loopflow_execution::ops::commit_step(&repo_root, step, agent_override, &Diagnostics)?;
+fn run_step_commit(repo: &Path, step: &str, agent_override: Option<&str>) -> Result<()> {
+    loopflow_execution::ops::commit_step(repo, step, agent_override, &Diagnostics)?;
     Ok(())
 }
 
@@ -493,16 +390,16 @@ pub fn refresh_status(
     inventory: loopflow_execution::ops::planning_sync::WaveInventory,
 ) -> Result<Option<String>> {
     let repo = crate::lf::commands::tracker::status_repository(directory)?;
-    let Some(tracker) = loopflow_execution::ops::tracker::queued_tracker(&repo) else {
+    if loopflow_execution::ops::tracker::queued_tracker(&repo).is_none() {
         loopflow_execution::ops::task::sync_plan(&repo)?;
         return Ok(None);
-    };
+    }
     let wave = resolve_managed_wave_sync(Some(&repo), wave).map_err(|error| match error {
         WaveResolveError::NoContext => anyhow!("Select a Wave to refresh"),
         error => error.into(),
     })?;
     loopflow_execution::runtime::block_on(loopflow_execution::ops::planning_sync::refresh_wave(
-        &wave, tracker, inventory,
+        &wave, inventory,
     ))?;
     Ok(Some(wave.slug().to_owned()))
 }
@@ -827,8 +724,33 @@ fn release_status_cmd(target_name: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-pub fn run_wt(cmd: &WtCommand) -> Result<()> {
+pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
     match cmd {
+        WtCommand::Commit {
+            step: Some(step), ..
+        } => run_step_commit(repo, step, agent),
+        WtCommand::Commit {
+            message,
+            no_push,
+            no_add,
+            paths,
+            json,
+            step: None,
+        } => run_commit(
+            repo,
+            message.as_deref(),
+            !*no_push,
+            *no_add,
+            paths,
+            agent,
+            *json,
+        ),
+        WtCommand::Sync(args) => run_sync(repo, args),
+        WtCommand::Publish { title, body, json } => {
+            run_publish(repo, title.as_deref(), body.as_deref(), agent, *json)
+        }
+        WtCommand::Submit(delivery) => run_submit(repo, delivery, agent),
+        WtCommand::Land { delivery, no_wait } => run_land(repo, delivery, *no_wait, agent),
         WtCommand::Create {
             name,
             plan,
@@ -836,9 +758,8 @@ pub fn run_wt(cmd: &WtCommand) -> Result<()> {
             stack,
             json,
         } => {
-            let repo_root = find_repo_root()?;
             let checkout = loopflow_execution::engine::checkout::create(
-                &repo_root,
+                repo,
                 name,
                 *plan,
                 *persistent,
@@ -1442,167 +1363,6 @@ fn task_ownership() -> Result<WorktreeOwnership> {
     Ok(ownership)
 }
 
-fn pr_checks(repo_root: &Path, watch: bool, logs: bool, required: bool, json: bool) -> Result<()> {
-    use loopflow_execution::engine::pr::ChecksState;
-    if watch {
-        // gh streams the watch to the terminal; the served read has no watch.
-        let branch = current_branch(repo_root)?.ok_or_else(|| anyhow!("not on a branch"))?;
-        let mut args = vec!["pr", "checks", &branch, "--watch"];
-        if required {
-            args.push("--required");
-        }
-        let status = Command::new("gh")
-            .args(&args)
-            .current_dir(repo_root)
-            .status()?;
-        return if status.success() {
-            Ok(())
-        } else {
-            Err(loopflow_execution::process::CommandExit(status.code().unwrap_or(1) as u8).into())
-        };
-    }
-    let checks = loopflow_execution::engine::pr::checks(repo_root, required)
-        .map_err(loopflow_execution::engine::pr::exit_of)?;
-    if json {
-        print_json(&checks)?;
-    } else {
-        print!("{}", checks.report);
-    }
-    match checks.state {
-        ChecksState::Passing => Ok(()),
-        ChecksState::Pending => {
-            eprintln!("CI checks are pending.");
-            Err(loopflow_execution::process::CommandExit(checks.exit_code()).into())
-        }
-        ChecksState::Failing => {
-            if logs {
-                print_failed_check_logs(repo_root, &checks.branch)?;
-            }
-            Err(loopflow_execution::process::CommandExit(checks.exit_code()).into())
-        }
-    }
-}
-
-/// A GitHub Actions run reference extracted from a `detailsUrl` or bare id.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RunRef {
-    run_id: String,
-    job_id: Option<String>,
-}
-
-/// Parse a GitHub Actions `detailsUrl`, run/job URL, or bare numeric run id
-/// into a [`RunRef`]. Returns `None` for non-Actions URLs (external CI
-/// services) or unparseable input.
-fn parse_run_ref(value: &str) -> Option<RunRef> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if trimmed.chars().all(|c| c.is_ascii_digit()) {
-        return Some(RunRef {
-            run_id: trimmed.to_string(),
-            job_id: None,
-        });
-    }
-    let marker = "/actions/runs/";
-    let idx = trimmed.find(marker)?;
-    let after = &trimmed[idx + marker.len()..];
-    let mut parts = after.split('/');
-    let run_id = parts.next()?;
-    if !is_numeric(run_id) {
-        return None;
-    }
-    let job_id = match parts.next() {
-        Some("jobs") => parts.next().filter(|j| is_numeric(j)),
-        _ => None,
-    };
-    Some(RunRef {
-        run_id: run_id.to_string(),
-        job_id: job_id.map(str::to_string),
-    })
-}
-
-fn is_numeric(s: &str) -> bool {
-    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
-}
-
-/// Fetch and print logs for every failed check on `branch`, with attribution.
-/// Non-Actions checks and missing/expired/private logs are reported actionably
-/// rather than silently dropped.
-fn print_failed_check_logs(repo_root: &Path, branch: &str) -> Result<()> {
-    println!("\n--- Failed check logs ---\n");
-
-    let output = Command::new("gh")
-        .args([
-            "pr",
-            "view",
-            branch,
-            "--json",
-            "statusCheckRollup",
-            "-q",
-            r#".statusCheckRollup[] | select(.conclusion == "FAILURE" or .conclusion == "failure") | [.name, (.detailsUrl // "")] | @tsv"#,
-        ])
-        .current_dir(repo_root)
-        .output()?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        eprintln!("Couldn't list failed checks: {stderr}");
-        return Ok(());
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    for line in stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let (name, url) = line.split_once('\t').unwrap_or((line, ""));
-        print_single_check_logs(repo_root, name, url);
-    }
-
-    Ok(())
-}
-
-fn print_single_check_logs(repo_root: &Path, name: &str, url: &str) {
-    let Some(run_ref) = parse_run_ref(url) else {
-        if url.is_empty() {
-            eprintln!("### {name}\nNo details URL for this check; open the PR checks tab.\n");
-        } else {
-            eprintln!("### {name}\nLogs not available via gh for this check. Open: {url}\n");
-        }
-        return;
-    };
-
-    let mut args: Vec<&str> = vec!["run", "view", &run_ref.run_id, "--log"];
-    if let Some(job_id) = &run_ref.job_id {
-        args.extend(["--job", job_id]);
-    }
-
-    let output = Command::new("gh")
-        .args(&args)
-        .current_dir(repo_root)
-        .output();
-
-    match output {
-        Ok(out) if out.status.success() => {
-            let logs = String::from_utf8_lossy(&out.stdout);
-            print!("### {name}\n\n{logs}");
-            if !logs.ends_with('\n') {
-                println!();
-            }
-            println!();
-        }
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            eprintln!(
-                "### {name}\nCouldn't fetch logs (run {}): {stderr}\n\
-                 The run may be missing, expired (>90 days), or private. Open: {url}\n",
-                run_ref.run_id
-            );
-        }
-        Err(err) => {
-            eprintln!("### {name}\nFailed to invoke gh: {err}\n");
-        }
-    }
-}
-
 fn write_shell_directive(command: &str) -> Result<bool> {
     let directive = std::env::var("LOOPFLOW_DIRECTIVE_FILE").ok();
     let Some(path) = directive else {
@@ -1874,71 +1634,6 @@ mod doctor_tests {
             committed,
             brewfile_contents(),
             "Brewfile is stale; update it alongside SYSTEM_DEPS"
-        );
-    }
-}
-
-#[cfg(test)]
-mod wt_ci_tests {
-    use super::{parse_run_ref, RunRef};
-
-    #[test]
-    fn parse_run_ref_handles_job_url() {
-        let url =
-            "https://github.com/loopflowstudio/loopflow/actions/runs/978123456/jobs/111222333";
-        let r = parse_run_ref(url).expect("job URL parses");
-        assert_eq!(r.run_id, "978123456");
-        assert_eq!(r.job_id, Some("111222333".to_string()));
-    }
-
-    #[test]
-    fn parse_run_ref_handles_run_url() {
-        let url = "https://github.com/loopflowstudio/loopflow/actions/runs/983654321";
-        let r = parse_run_ref(url).expect("run URL parses");
-        assert_eq!(r.run_id, "983654321");
-        assert_eq!(r.job_id, None);
-    }
-
-    #[test]
-    fn parse_run_ref_handles_bare_numeric_id() {
-        let r = parse_run_ref("978123456").expect("numeric id parses");
-        assert_eq!(
-            r,
-            RunRef {
-                run_id: "978123456".to_string(),
-                job_id: None
-            }
-        );
-    }
-
-    #[test]
-    fn parse_run_ref_trims_whitespace() {
-        let r = parse_run_ref("  978123456  ").expect("trimmed numeric id parses");
-        assert_eq!(r.run_id, "978123456");
-    }
-
-    #[test]
-    fn parse_run_ref_rejects_non_actions_url() {
-        assert_eq!(
-            parse_run_ref("https://example.com/build/123"),
-            None,
-            "external CI URLs are not Actions runs"
-        );
-    }
-
-    #[test]
-    fn parse_run_ref_rejects_empty_and_garbage() {
-        assert_eq!(parse_run_ref(""), None);
-        assert_eq!(parse_run_ref("   "), None);
-        assert_eq!(parse_run_ref("not-a-url"), None);
-    }
-
-    #[test]
-    fn parse_run_ref_rejects_non_numeric_run_id() {
-        assert_eq!(
-            parse_run_ref("https://github.com/o/r/actions/runs/abc"),
-            None,
-            "non-numeric run id is not a valid ref"
         );
     }
 }

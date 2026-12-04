@@ -16,6 +16,41 @@ edits to Linear: pick recent ones, and leave the rest to the installed pass.
 counting `target` over a day shows reads that never reach a mutation. Linear
 can answer a read just after a write with its previous `updatedAt`.
 
+## Private home with real Linear
+
+When the branch carries a migration the live store lacks, use a private home
+on real Linear instead. Build with `LOOPFLOW_MIGRATION_ORDER` (see
+`server.md`), make `$LF_HOME`, run `lf machine list` there, and start
+`lf server run` for it. Clone the repository with `git clone --depth 1
+file://…`, then `git remote set-url origin` to the real GitHub URL so it
+resolves to the same Team. Hand the home the live access token only: decrypt
+`provider_tokens` (provider `linear`, AES-256-GCM, base64 nonce‖ciphertext)
+with the Keychain key `security find-generic-password -s
+loopflow.provider-token-key -a default -w`, ask Linear `{ viewer { id } }`
+for the login, and pipe `{"provider":"linear","login":…,"access_token":…,
+"expires_at":…}` into `LF_HOME=<private> lf machine credentials receive`.
+The refresh grant stays on the live Machine. The home works until that
+token expires (check `expires_at`). Do it in one Python process (`uv run
+--no-project --with cryptography python -I`), so the token never prints.
+
+`lf task create '<words>'` there makes a real issue, and its first
+delta imports the Team's recently updated issues. `lf wave plan connect
+<wave> <Project name>` links an existing Project and reads its inventory.
+Check that `tracker_actions` holds nothing unsent before any `lf wave sync`.
+`lf task abandon <id>` cancels the probe. Turn on
+`logs: {linear_requests: true}` in the private home's `config.yaml` to get
+`logs/linear-requests.jsonl`. A note starting with `- ` needs `--notes=<value>`;
+Clap reads `--notes '- one'` as a flag.
+
+For a Desktop tick, send `{"kind":"wave.sync","directory":…,"wave":…}`
+after `hello` with `client.kind: desktop`. The inventory reruns only when
+`tracker_wave_sync.synced_at` is over an hour old. Backdate that stamp to
+force it. `HTTPS_PROXY=http://127.0.0.1:9` gives a refused network.
+A local listener that accepts and never answers gives a hung one. Both
+reach the CLI's own requests, not the server's. A real conflict needs the
+local edit queued while offline (hung proxy), a direct `issueUpdate` to Linear,
+then `lf task sync <id>` online.
+
 ## Rate limits and the drain
 
 A pause lives in `~/.lf/locks/linear-cooldown/<key>` (Home-wide, a bare

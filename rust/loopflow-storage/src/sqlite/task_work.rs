@@ -50,12 +50,6 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
         .flatten())
 }
 
-/// SQL: directory `cwd` is `root` or below it. Whole path components:
-/// `/repo.task` does not hold `/repo.task-other`.
-fn within(cwd: &str, root: &str) -> String {
-    format!("({cwd}=rtrim({root},'/') OR instr({cwd},rtrim({root},'/')||'/')=1)")
-}
-
 /// SQL for the Task whose checkout is exactly `root`, lower id on a shared root.
 fn checkout_at(root: &str) -> String {
     format!(
@@ -702,18 +696,6 @@ impl SqliteStore {
         )
     }
 
-    /// What runs in `worktree` or below it, for a checkout no Task holds.
-    pub fn checkout_open_work(&self, worktree: &std::path::Path) -> StoreResult<Vec<OpenWork>> {
-        let mut connection = self.conn.lock().expect("store mutex poisoned");
-        let conn = connection.savepoint()?;
-        open_work_in(
-            &conn,
-            &within("a.cwd", "?1"),
-            &within("g.cwd", "?1"),
-            &[&worktree.to_string_lossy()],
-        )
-    }
-
     /// The Task's Graph as captured, for running it.
     pub fn task_graph_row(&self, task: &TaskId) -> StoreResult<Option<SavedTaskGraphRow>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -1247,11 +1229,6 @@ mod tests {
             .open_graphs
             .is_empty());
         assert!(store.task_open_work(&outer).unwrap().is_empty());
-        assert!(store
-            .checkout_open_work(&outer_root)
-            .unwrap()
-            .iter()
-            .any(|work| matches!(work, OpenWork::Graph { .. })));
 
         // A directory that is gone is its own root.
         assert_eq!(owner(&base.join("gone")), None);

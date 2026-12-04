@@ -14,7 +14,6 @@ use crate::ops::planning_sync::{refresh_wave, WaveInventory};
 use crate::ops::wave_lifecycle;
 use crate::ops::NullProgress;
 use loopflow_model::durable::WorkStatus;
-use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
 };
@@ -31,7 +30,7 @@ fn wave_refresh_scans_inventory_only_when_due_or_forced() {
                 .await
                 .unwrap()
                 .unwrap();
-            let refresh = |inventory| refresh_wave(&wave, TrackerKind::Linear, inventory);
+            let refresh = |inventory| refresh_wave(&wave, inventory);
             state.lock().await.operations.clear();
             refresh(WaveInventory::IfStale).await.unwrap();
             assert_eq!(state.lock().await.sent("TeamChanges"), 1);
@@ -90,7 +89,7 @@ fn a_hung_inventory_request_leaves_the_saved_wave_readable() {
                 .unwrap();
             let acquired = fixture.wave_refresh_at(&wave).unwrap();
             state.lock().await.inventory_page_delay = Some(Duration::from_secs(60));
-            let error = refresh_wave(&wave, TrackerKind::Linear, WaveInventory::Force)
+            let error = refresh_wave(&wave, WaveInventory::Force)
                 .await
                 .unwrap_err()
                 .to_string();
@@ -686,8 +685,15 @@ esac
         let state = Arc::new(tokio::sync::Mutex::new(PlanningState::default()));
         let (url, server) = runtime.block_on(serve(state.clone()));
         LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
-            let item =
-                seed_provider_task(&runtime, &state, &repo, "Cancel me", "Keep history").unwrap();
+            let item = seed_provider_task(
+                &runtime,
+                &fixture,
+                &state,
+                &repo,
+                "Cancel me",
+                "Keep history",
+            )
+            .unwrap();
             let timestamp = time::OffsetDateTime::now_utc();
             let project = runtime
                 .block_on(fixture.store.project_of_wave(wave.id()))
@@ -770,15 +776,7 @@ esac
             };
             if selector == Some("cancel-me") {
                 let progress = LifecycleMessages::default();
-                crate::ops::abandon_branch(
-                    &repo,
-                    &crate::ops::AbandonOptions {
-                        branch: Some("cancel-me".into()),
-                        force: true,
-                    },
-                    &progress,
-                )
-                .unwrap();
+                crate::ops::wt::delete_worktree(&repo, "cancel-me", true, &progress).unwrap();
                 assert!(progress
                     .0
                     .borrow()
@@ -920,6 +918,7 @@ fn foreign_projects_do_not_block_refresh() {
         // Import owned planning while foreign Projects remain independently unavailable.
         seed_provider_task(
             &runtime,
+            &fixture,
             &state,
             &repo,
             "Eligible work",
@@ -1265,7 +1264,7 @@ async fn steer_from_sibling(selector: &str, text: &str) {
     sibling.seed(now() + 86_400).await;
     LINEAR_TEST_CONTEXT
         .scope(sibling.context(&url), async {
-            super::refresh_wave(&repo, "product").await.unwrap();
+            sibling.force_wave_inventory(&repo).await.unwrap();
             let (store, task) = crate::ops::task::resolve_saved_task(&repo, None, selector)
                 .await
                 .unwrap();

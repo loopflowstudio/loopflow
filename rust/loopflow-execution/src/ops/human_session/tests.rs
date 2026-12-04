@@ -1125,7 +1125,7 @@ fn membership_wire_ids_are_derived_from_their_captures() {
     }));
     current.extend([
         skill("loop-or-next", false),
-        skill("pr-publish", false),
+        skill("review-and-publish", false),
         skill("demo", true),
     ]);
     let expected = std::collections::BTreeMap::from([

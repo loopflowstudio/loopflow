@@ -40,7 +40,6 @@ const PAGE_LIMIT: &str = "100";
 
 #[derive(Debug, Clone)]
 pub struct AsanaClient {
-    client: reqwest::Client,
     token: String,
     /// The repository's Asana team: its planning scope, like a Linear Team.
     team: String,
@@ -62,8 +61,8 @@ struct NextPage {
     offset: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub(crate) struct Task {
+#[derive(Debug, Clone, Deserialize)]
+struct Task {
     gid: String,
     external: Option<External>,
     name: String,
@@ -97,18 +96,18 @@ impl Project {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct External {
     gid: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Reference {
     gid: String,
     name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Membership {
     project: Option<Reference>,
 }
@@ -138,7 +137,6 @@ impl AsanaClient {
         base_url: String,
     ) -> Self {
         Self {
-            client: HTTP_CLIENT.clone(),
             token,
             team: team_gid(team),
             repository,
@@ -384,7 +382,7 @@ impl AsanaClient {
 
     /// A task in the repository's team project belongs to the team's plan; one
     /// in a mirrored Wave Project too belongs to that Project.
-    pub(crate) async fn issue_unchecked(&self, id: &str, task: Task) -> TrackerResult<TrackerItem> {
+    async fn issue_unchecked(&self, id: &str, task: Task) -> TrackerResult<TrackerItem> {
         let repository = self.project().await?;
         let members: Vec<&str> = task
             .memberships
@@ -477,8 +475,7 @@ impl AsanaClient {
         } else {
             format!("{query}&")
         };
-        let mut request = self
-            .client
+        let mut request = HTTP_CLIENT
             .request(
                 method,
                 format!("{}{route}?{query}opt_fields={fields}", self.base_url),

@@ -155,7 +155,7 @@ mod tests {
         // Hub replay bookkeeping. Work reads the records and their delivery status.
         "plan_outgoing",
         "plan_received",
-        // A lookup cache `lf repo people` fills; no Work projection reads it.
+        // A retired lookup cache awaiting its contract migration.
         "github_people",
         // Refresh attempts and watermarks do not change displayed Work.
         "linear_team_checks",

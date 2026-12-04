@@ -39,7 +39,9 @@ def test_mac_app_section(page: Page, base_url: str):
     mac_section = page.locator(".mac-app-option")
     assert mac_section.locator("h2", has_text="Mac app").is_visible()
     dmg_link = mac_section.locator("a", has_text="Download for Mac")
-    assert dmg_link.get_attribute("href").endswith(".dmg")
+    expect(dmg_link).to_have_attribute(
+        "href", "https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg"
+    )
 
 
 def test_products_redirects_to_home(page: Page, base_url: str):

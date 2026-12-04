@@ -28,9 +28,9 @@ const MAIN_APP: &str = "Loopflow-dmg";
 pub enum Stream {
     /// The newest green main build.
     Dev,
-    /// The newest release.
+    /// The newest published release or candidate.
     Preview,
-    /// GitHub's Latest release: the newest one soaked with no open regression.
+    /// GitHub's Latest stable release.
     Stable,
 }
 
@@ -107,18 +107,31 @@ fn kept_release_version(cli: &Path, tag: &str, private: bool) -> Result<Option<S
         .map(str::to_owned))
 }
 
-/// Development builds include a revision and come after their package release.
-fn version_key(version: &str) -> Option<([u64; 3], bool)> {
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ReleaseStage {
+    Candidate(u64),
+    Final,
+}
+
+/// Development builds include a revision and come after the tag they build on.
+fn version_key(version: &str) -> Option<([u64; 3], ReleaseStage, bool)> {
     let (package, development) = version
         .split_once('+')
         .map_or((version, false), |(package, _)| (package, true));
+    let (package, stage) = match package.split_once("-rc.") {
+        Some((package, number)) => (package, ReleaseStage::Candidate(number.parse().ok()?)),
+        None => (package, ReleaseStage::Final),
+    };
     let mut parts = package.split('.');
     let numbers = [
         parts.next()?.parse().ok()?,
         parts.next()?.parse().ok()?,
         parts.next()?.parse().ok()?,
     ];
-    parts.next().is_none().then_some((numbers, development))
+    parts
+        .next()
+        .is_none()
+        .then_some((numbers, stage, development))
 }
 
 fn schedule_after_install(result: Result<()>) -> Result<()> {
@@ -241,7 +254,7 @@ fn app_destination(cli: &Path) -> Option<PathBuf> {
 fn http_client() -> Result<Client> {
     Ok(Client::builder()
         .timeout(Duration::from_secs(30))
-        .user_agent(concat!("lf/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("lf/{}", crate::build_info::BUILD_VERSION))
         .build()?)
 }
 
@@ -263,18 +276,19 @@ fn release_manifest(client: &Client, tag: &str) -> Result<String> {
     )?)?)
 }
 
-/// The newest published release in the GitHub releases list, which is newest first.
+/// The last release published, including prereleases.
 fn newest_release(json: &str) -> Result<String> {
     #[derive(serde::Deserialize)]
     struct Release {
         tag_name: String,
         draft: bool,
-        prerelease: bool,
+        published_at: Option<String>,
     }
     let releases: Vec<Release> = serde_json::from_str(json).context("read the release list")?;
     releases
         .into_iter()
-        .find(|release| !release.draft && !release.prerelease)
+        .filter(|release| !release.draft && release.published_at.is_some())
+        .max_by(|left, right| left.published_at.cmp(&right.published_at))
         .map(|release| release.tag_name)
         .ok_or_else(|| anyhow!("no published Loopflow release"))
 }
@@ -362,7 +376,8 @@ pub(crate) fn rental_cli(arch: &str, directory: &Path) -> Result<PathBuf> {
     if let Some(run) = option_env!("LOOPFLOW_MAIN_PACKAGE_RUN").filter(|run| !run.is_empty()) {
         return download_main_cli(run.parse()?, target, directory);
     }
-    if !crate::build_info::provenance().is_release() {
+    let version = crate::build_info::BUILD_VERSION;
+    if !crate::build_info::provenance().is_release() || version.contains('+') {
         let revision = crate::build_info::source_revision();
         anyhow::ensure!(
             revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
@@ -371,7 +386,7 @@ pub(crate) fn rental_cli(arch: &str, directory: &Path) -> Result<PathBuf> {
         let (run, _) = main_run(Some(revision))?;
         return download_main_cli(run, target, directory);
     }
-    let tag = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let tag = format!("v{version}");
     let client = http_client()?;
     download_release_cli(&client, &tag, target, directory)
 }
@@ -650,12 +665,13 @@ pub(super) fn app_info(app: &Path) -> Option<serde_json::Value> {
 
 fn has_release_app(app: &Path, version: &str, resolved_cli: &Path) -> bool {
     let helper = app.join("Contents/MacOS/lf");
-    app_info(app).is_some_and(|info| {
-        info["CFBundleShortVersionString"] == version && info["CFBundleVersion"] == version
-    }) && ["Loopflow", "lf"].iter().all(|name| {
-        fs::metadata(app.join("Contents/MacOS").join(name))
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-    }) && fs::canonicalize(&helper).is_ok_and(|path| path == resolved_cli)
+    app_info(app).is_some_and(|info| info["CFBundleShortVersionString"] == version)
+        && ["Loopflow", "lf"].iter().all(|name| {
+            fs::metadata(app.join("Contents/MacOS").join(name)).is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            })
+        })
+        && fs::canonicalize(&helper).is_ok_and(|path| path == resolved_cli)
 }
 
 fn manifest_digest<'a>(manifest: &'a str, name: &str) -> Option<&'a str> {
@@ -1139,13 +1155,23 @@ mod tests {
     fn a_release_stream_keeps_a_newer_installed_build() {
         let temp = tempfile::tempdir().unwrap();
         let cli = temp.path().join("lf");
-        let tag = "v0.16.10";
-        assert_eq!(super::kept_release_version(&cli, tag, true).unwrap(), None);
-        for (version, keep) in [
-            ("0.16.9+abc", false),
-            ("0.16.10", false),
-            ("0.16.10+abc (build abc on v0.16.10)", true),
-            ("0.16.11", true),
+        let candidate = "v0.16.10-rc.2";
+        let final_tag = "v0.16.10";
+        assert_eq!(
+            super::kept_release_version(&cli, candidate, true).unwrap(),
+            None
+        );
+        for (tag, version, keep) in [
+            (final_tag, "0.16.9+abc", false),
+            (final_tag, "0.16.10", false),
+            (final_tag, "0.16.10+abc (build abc on v0.16.10)", true),
+            (final_tag, "0.16.11", true),
+            (final_tag, "0.16.10-rc.2+abc", false),
+            (candidate, "0.16.10-rc.1", false),
+            (candidate, "0.16.10-rc.2", false),
+            (candidate, "0.16.10-rc.2+abc", true),
+            (candidate, "0.16.10-rc.10", true),
+            (candidate, "0.16.10", true),
         ] {
             fs::write(&cli, format!("#!/bin/sh\nprintf '%s\\n' 'lf {version}'\n")).unwrap();
             fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1693,11 +1719,11 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
     #[test]
     fn preview_is_the_newest_published_release() {
         let releases = r#"[
-            {"tag_name":"v0.17.0-rc.1","draft":false,"prerelease":true},
-            {"tag_name":"v0.16.2","draft":false,"prerelease":false},
-            {"tag_name":"v0.16.1","draft":false,"prerelease":false}
+            {"tag_name":"v0.17.0","draft":true,"prerelease":false,"published_at":null},
+            {"tag_name":"v0.16.2","draft":false,"prerelease":false,"published_at":"2026-12-01T12:00:00Z"},
+            {"tag_name":"v0.17.0-rc.1","draft":false,"prerelease":true,"published_at":"2026-12-02T12:00:00Z"}
         ]"#;
-        assert_eq!(newest_release(releases).unwrap(), "v0.16.2");
+        assert_eq!(newest_release(releases).unwrap(), "v0.17.0-rc.1");
         assert!(newest_release("[]").is_err());
     }
 
@@ -1780,7 +1806,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         std::os::unix::fs::symlink(contents.join("MacOS/lf"), temp.path().join("lf")).unwrap();
         for (version, expected) in [("9.9.8", false), ("9.9.9", true)] {
             fs::write(contents.join("Info.plist"), format!(
-                "<plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>{version}</string><key>CFBundleVersion</key><string>{version}</string></dict></plist>"
+                "<plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>{version}</string><key>CFBundleVersion</key><string>9009009999</string></dict></plist>"
             )).unwrap();
             assert_eq!(current(), expected);
         }

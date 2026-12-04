@@ -1,18 +1,5 @@
 {
   "$defs": {
-    "Abandoned": {
-      "additionalProperties": false,
-      "description": "What `pr.abandon` closed.",
-      "properties": {
-        "branch": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "branch"
-      ],
-      "type": "object"
-    },
     "Action": {
       "oneOf": [
         {
@@ -62,7 +49,7 @@
               "type": "string"
             },
             "review": {
-              "$ref": "#/$defs/Review2"
+              "$ref": "#/$defs/Review"
             }
           },
           "required": [
@@ -696,37 +683,6 @@
         "created"
       ],
       "type": "object"
-    },
-    "Checks": {
-      "additionalProperties": false,
-      "description": "`pr.checks`: the provider's check report for the branch.",
-      "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "report": {
-          "description": "The report as `gh pr checks` prints it.",
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/ChecksState"
-        }
-      },
-      "required": [
-        "branch",
-        "state",
-        "report"
-      ],
-      "type": "object"
-    },
-    "ChecksState": {
-      "description": "How the branch's checks stand.",
-      "enum": [
-        "passing",
-        "failing",
-        "pending"
-      ],
-      "type": "string"
     },
     "ChildBodyHandoff": {
       "description": "Typed audit record for a body handoff. Work and Run identity are intentionally\nabsent: they do not change during this transition.",
@@ -2066,25 +2022,6 @@
       ],
       "type": "object"
     },
-    "DeliveryCheck": {
-      "properties": {
-        "checked_at": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "errors": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "checked_at",
-        "errors"
-      ],
-      "type": "object"
-    },
     "DesktopTaskPane": {
       "description": "The full Task reading used by Desktop and terminal Task views, plus the\nDesktop row that keeps the pane current after the Task leaves the plan.",
       "properties": {
@@ -2878,28 +2815,6 @@
           "type": "object"
         }
       ]
-    },
-    "GithubPerson": {
-      "properties": {
-        "avatar_url": {
-          "type": "string"
-        },
-        "login": {
-          "type": "string"
-        },
-        "name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "login",
-        "name",
-        "avatar_url"
-      ],
-      "type": "object"
     },
     "GithubPr": {
       "properties": {
@@ -3779,32 +3694,6 @@
         "auth"
       ],
       "type": "string"
-    },
-    "Landed": {
-      "additionalProperties": false,
-      "description": "What `pr.arm` or `lf pr land` reached.",
-      "properties": {
-        "merged": {
-          "description": "The PR is merged, by this land or before it.",
-          "type": "boolean"
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PR armed or merged; null when it had already merged or `local`."
-        }
-      },
-      "required": [
-        "pr",
-        "merged"
-      ],
-      "type": "object"
     },
     "Launched": {
       "additionalProperties": false,
@@ -5075,7 +4964,7 @@
               "type": "string"
             },
             "review": {
-              "$ref": "#/$defs/Review2"
+              "$ref": "#/$defs/Review"
             }
           },
           "required": [
@@ -5705,63 +5594,6 @@
       ],
       "type": "object"
     },
-    "PrInfo": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "head_sha": {
-          "description": "The PR's current head commit (`headRefOid`), when GitHub reports one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "merge_commit": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "merge_state": {
-          "description": "GitHub's mergeability classification, when observed.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "merged_at": {
-          "description": "GitHub's authoritative merge instant from the PR response.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "number": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "state": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url",
-        "number",
-        "state",
-        "branch",
-        "merge_commit",
-        "merged_at",
-        "head_sha",
-        "merge_state"
-      ],
-      "type": "object"
-    },
     "PrMergeMode": {
       "enum": [
         "user",
@@ -6118,27 +5950,6 @@
       ],
       "type": "object"
     },
-    "Prepared": {
-      "additionalProperties": false,
-      "description": "What `pr.submit` prepared.",
-      "properties": {
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PR prepared; null when `local` kept everything on this Machine."
-        }
-      },
-      "required": [
-        "pr"
-      ],
-      "type": "object"
-    },
     "Project": {
       "properties": {
         "created_at": {
@@ -6453,36 +6264,6 @@
         "original_running",
         "seed",
         "observed_at"
-      ],
-      "type": "object"
-    },
-    "Published": {
-      "additionalProperties": false,
-      "description": "What `pr.publish` or `pr.open` left on the provider.",
-      "properties": {
-        "created": {
-          "description": "The PR was created now; false when an existing one was refreshed.",
-          "type": "boolean"
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PR as the provider reports it afterwards, when it does."
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url",
-        "created",
-        "pr"
       ],
       "type": "object"
     },
@@ -7335,30 +7116,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> repo people`: who owns the repository's Tasks.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.people",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory"
-          ],
-          "type": "object",
-          "x-result": {
-            "items": {
-              "$ref": "#/$defs/RepoPerson"
-            },
-            "type": "array"
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf --cwd <directory> graph list`: every Graph a Task there can take up.",
           "properties": {
             "directory": {
@@ -8131,103 +7888,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> pr checks [--required] --json`: the branch's\ncheck report as the provider prints it, with its state.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.checks",
-              "required": true
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.checks",
-              "type": "string"
-            },
-            "required": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "required"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Checks"
-          },
-          "x-result-example": {
-            "branch": "jack/loo-593-decide-the-desktop",
-            "report": "build\tpending\t0\thttps://github.com/jack-heart/loopflow/actions/runs/1\n",
-            "state": "pending"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf --cwd <directory> pr reviews [<pr>] --json`: requested reviews\nand review submissions, each with the commit it reviewed.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.reviews",
-              "pr": null
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.reviews",
-              "type": "string"
-            },
-            "pr": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "pr"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Reviews"
-          },
-          "x-result-example": {
-            "decision": "REVIEW_REQUIRED",
-            "draft": false,
-            "head": "81524350d4",
-            "number": 1813,
-            "requested": [
-              {
-                "login": "alice",
-                "name": null
-              }
-            ],
-            "reviews": [
-              {
-                "author": {
-                  "login": "maya"
-                },
-                "body": "Keep the API small",
-                "commit": {
-                  "oid": "9036fb7839"
-                },
-                "state": "COMMENTED"
-              }
-            ],
-            "url": "https://github.com/jack-heart/loopflow/pull/1813"
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf task wait <issue> --until <until> --timeout 0s --json`: the Task now\nand whether it reached `until`. Wake, it reads on each change and\nends after the reading that reached it.",
           "properties": {
             "issue": {
@@ -8595,36 +8255,6 @@
         }
       ]
     },
-    "RepoPerson": {
-      "description": "A Task owner: their claim's email and name, and who they are on GitHub.",
-      "properties": {
-        "email": {
-          "type": "string"
-        },
-        "github": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GithubPerson"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "email",
-        "name",
-        "github"
-      ],
-      "type": "object"
-    },
     "Report": {
       "properties": {
         "app": {
@@ -8791,43 +8421,6 @@
     },
     "Review": {
       "properties": {
-        "author": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReviewAuthor"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "body": {
-          "type": "string"
-        },
-        "commit": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReviewCommit"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "state": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "author",
-        "state",
-        "body",
-        "commit"
-      ],
-      "type": "object"
-    },
-    "Review2": {
-      "properties": {
         "changes": {
           "items": {
             "$ref": "#/$defs/FilePreview"
@@ -8845,125 +8438,6 @@
         "changes",
         "effective",
         "receipt"
-      ],
-      "type": "object"
-    },
-    "ReviewAuthor": {
-      "properties": {
-        "login": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "login"
-      ],
-      "type": "object"
-    },
-    "ReviewCommit": {
-      "properties": {
-        "oid": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "oid"
-      ],
-      "type": "object"
-    },
-    "ReviewRequest": {
-      "description": "One requested reviewer: a person's `login` or a team's `name`.",
-      "properties": {
-        "login": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "login",
-        "name"
-      ],
-      "type": "object"
-    },
-    "ReviewRequested": {
-      "additionalProperties": false,
-      "description": "What `pr.request_review` asked for.",
-      "properties": {
-        "pr": {
-          "description": "The PR named, or null for the current branch's.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reviewers": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "pr",
-        "reviewers"
-      ],
-      "type": "object"
-    },
-    "Reviews": {
-      "description": "What `pr.reviews` answers, decoded from `gh pr view` and named as this API\nnames things. A review keeps the commit it reviewed, so an old approval\nnever reads as one of the current head.",
-      "properties": {
-        "decision": {
-          "description": "The provider's decision, such as `APPROVED`; empty or null when it reports none.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "draft": {
-          "type": "boolean"
-        },
-        "head": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "number": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "requested": {
-          "items": {
-            "$ref": "#/$defs/ReviewRequest"
-          },
-          "type": "array"
-        },
-        "reviews": {
-          "items": {
-            "$ref": "#/$defs/Review"
-          },
-          "type": "array"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "url",
-        "head",
-        "draft",
-        "decision",
-        "requested",
-        "reviews"
       ],
       "type": "object"
     },
@@ -20836,492 +20310,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr publish [--title] [--body] --json`: push and\ncreate a draft PR or refresh an existing PR at its current readiness.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.publish",
-              "title": "Serve the pr namespace"
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.publish",
-              "type": "string"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Published"
-          },
-          "x-result-example": {
-            "created": false,
-            "pr": {
-              "branch": "jack/loo-593-decide-the-desktop",
-              "head_sha": "81524350d4",
-              "merge_commit": null,
-              "merge_state": "CLEAN",
-              "merged_at": null,
-              "number": 1813,
-              "state": "OPEN",
-              "url": "https://github.com/jack-heart/loopflow/pull/1813"
-            },
-            "url": "https://github.com/jack-heart/loopflow/pull/1813"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr open [--title] [--body] --json`: push and\ncreate or refresh the checkout's draft PR; served, no review surface\nopens.",
-          "examples": [
-            {
-              "agent": "claude",
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.open",
-              "title": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.open",
-              "type": "string"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Published"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr submit [--strict] [--worktree] [--message]\n[--title] [--body] --json`: prepare the PR for a teammate's merge.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.submit",
-              "message": null,
-              "strict": false,
-              "title": null,
-              "worktree": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.submit",
-              "type": "string"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "strict": {
-              "type": "boolean"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "worktree": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "strict",
-            "worktree",
-            "message",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Prepared"
-          },
-          "x-result-example": {
-            "pr": {
-              "branch": "jack/loo-593-decide-the-desktop",
-              "head_sha": "81524350d4",
-              "merge_commit": null,
-              "merge_state": null,
-              "merged_at": null,
-              "number": 1813,
-              "state": "OPEN",
-              "url": "https://github.com/jack-heart/loopflow/pull/1813"
-            }
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr arm [--strict] [--local] [--worktree]\n[--message] [--title] [--body] --json`: arm exact-head auto-merge and\nreturn.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.arm",
-              "local": false,
-              "message": null,
-              "strict": true,
-              "title": null,
-              "worktree": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.arm",
-              "type": "string"
-            },
-            "local": {
-              "type": "boolean"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "strict": {
-              "type": "boolean"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "worktree": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "strict",
-            "local",
-            "worktree",
-            "message",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Landed"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr land [--wait-and-fix] [--strict] [--local]\n[--worktree] [--message] [--title] [--body] --json`, started\ndetached: the Process carrying the landing.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.land",
-              "local": false,
-              "message": null,
-              "strict": false,
-              "title": "Serve the pr namespace",
-              "wait_and_fix": true,
-              "worktree": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.land",
-              "type": "string"
-            },
-            "local": {
-              "type": "boolean"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "strict": {
-              "type": "boolean"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "wait_and_fix": {
-              "type": "boolean"
-            },
-            "worktree": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "wait_and_fix",
-            "strict",
-            "local",
-            "worktree",
-            "message",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Launched"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf pr abandon [<branch>] [--force] --json`: close the PR and delete\nits worktree and branches. Served, unpublished work is deleted only\nwith `force`.",
-          "examples": [
-            {
-              "branch": "spike",
-              "directory": "/repo",
-              "force": true,
-              "kind": "pr.abandon"
-            }
-          ],
-          "properties": {
-            "branch": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "force": {
-              "type": "boolean"
-            },
-            "kind": {
-              "const": "pr.abandon",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "branch",
-            "force"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Abandoned"
-          },
-          "x-result-example": {
-            "branch": "spike"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf pr reconcile --json`: check recorded landings once and settle\nverified merges.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.reconcile"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.reconcile",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/DeliveryCheck"
-          },
-          "x-result-example": {
-            "checked_at": 1794009600,
-            "errors": []
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf pr request-review [<pr>] -r <reviewer>… --json`.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.request_review",
-              "pr": "1813",
-              "reviewers": [
-                "alice",
-                "org/platform"
-              ]
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.request_review",
-              "type": "string"
-            },
-            "pr": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "reviewers": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "pr",
-            "reviewers"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/ReviewRequested"
-          },
-          "x-result-example": {
-            "pr": "1813",
-            "reviewers": [
-              "alice",
-              "org/platform"
-            ]
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf desktop portfolio <change> --json`, run from `/`: which\nrepositories the app shows.",
           "properties": {
             "change": {
@@ -21818,7 +20806,7 @@
   ],
   "title": "Loopflow server protocol",
   "x-min-revision": 10,
-  "x-revision": 14,
+  "x-revision": 15,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

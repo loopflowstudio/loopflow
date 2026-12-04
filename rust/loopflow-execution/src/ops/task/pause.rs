@@ -333,17 +333,11 @@ mod tests {
                 false,
             )
             .unwrap();
-        store
-            .sqlite
-            .set_task_graph_step(&task.id, "land --wait-and-fix")
-            .unwrap();
+        store.sqlite.set_task_graph_step(&task.id, "land").unwrap();
         assert_eq!(
             parked(id).unwrap().as_deref(),
             Some(
-                format!(
-                    "Waiting at land --wait-and-fix: auto is off. `lf task auto on {id}` lands it."
-                )
-                .as_str()
+                format!("Waiting at land: auto is off. `lf task auto on {id}` lands it.").as_str()
             )
         );
 

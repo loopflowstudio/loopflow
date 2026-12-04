@@ -24,7 +24,6 @@ pub fn build() -> MigrationBuild<'static> {
         source_identity: "storage-fixture".into(),
         source_revision: "storage-fixture",
         version: "storage-fixture",
-        package_version: env!("CARGO_PKG_VERSION"),
     }
 }
 

@@ -1,36 +1,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::git::current_branch;
 use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::progress::Progress;
-
-#[derive(Debug, Clone)]
-pub struct AbandonOptions {
-    pub branch: Option<String>,
-    pub force: bool,
-}
-
-/// Close one PR and delete its checkout and branches; retain its owning Task.
-pub fn abandon_branch(
-    repo: &Path,
-    options: &AbandonOptions,
-    progress: &impl Progress,
-) -> OpsResult<()> {
-    let branch = options.branch.clone().map(Ok).unwrap_or_else(|| {
-        current_branch(repo)?.ok_or_else(|| OpsError::Message("not on a branch".into()))
-    })?;
-    let deletion = super::wt::prepare_delete(repo, &branch, options.force)?;
-    super::task::notice_retained_task(&deletion.repo, &deletion.branch, progress)?;
-    if !options.force
-        && !progress.confirm(&format!(
-            "Close PR and delete checkout and branches for {branch:?}?"
-        ))
-    {
-        return Err(OpsError::Message("aborted".into()));
-    }
-    super::task::block_on_task(abandon_prepared(deletion, progress))
-}
 
 pub(crate) async fn abandon_prepared(
     deletion: super::wt::BranchDeletion,

@@ -42,9 +42,8 @@ pub(crate) enum Sent {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MutationReply {
-    LinearTask(Box<TrackerItem>, Option<Box<TrackerProject>>),
-    LinearProject(WaveId, Box<TrackerProject>),
-    AsanaTask(String, Box<crate::asana::Task>),
+    Task(Box<TrackerItem>, Option<Box<TrackerProject>>),
+    Project(WaveId, Box<TrackerProject>),
 }
 
 impl Sent {
@@ -273,30 +272,6 @@ impl Tracker {
             Self::Asana(client) => client.send_action(store, repo, action).await,
             #[cfg(test)]
             Self::Fake(fake) => fake.send(action),
-        }
-    }
-
-    pub(crate) async fn ingest_reply(
-        &self,
-        store: &Store,
-        repo: &Path,
-        reply: MutationReply,
-    ) -> OpsResult<()> {
-        let observed_at = now();
-        match reply {
-            MutationReply::LinearTask(item, project) => {
-                ingest_task(store, repo, &item, project.as_deref(), observed_at).await
-            }
-            MutationReply::LinearProject(wave, project) => {
-                ingest_project(store, wave, *project, observed_at, TrackerKind::Linear).await
-            }
-            MutationReply::AsanaTask(id, task) => {
-                let Self::Asana(client) = self else {
-                    unreachable!("Asana alone returns Asana Task replies")
-                };
-                let item = client.issue_unchecked(&id, *task).await.map_err(message)?;
-                ingest_task(store, repo, &item, None, observed_at).await
-            }
         }
     }
 
@@ -591,6 +566,23 @@ pub(crate) fn observed_project(project: &TrackerProject) -> Observed {
             WorkValue::ProjectStatus(project.status),
         ],
         ..Observed::default()
+    }
+}
+
+async fn ingest_reply(
+    store: &Store,
+    repo: &Path,
+    tracker: TrackerKind,
+    reply: MutationReply,
+) -> OpsResult<()> {
+    let observed_at = now();
+    match reply {
+        MutationReply::Task(item, project) => {
+            ingest_task(store, repo, &item, project.as_deref(), observed_at).await
+        }
+        MutationReply::Project(wave, project) => {
+            ingest_project(store, wave, *project, observed_at, tracker).await
+        }
     }
 }
 

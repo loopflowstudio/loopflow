@@ -16,7 +16,9 @@ written for whoever wrote the code: rewrite it before asking anything else.
 
 ## Scope
 
-**Design for the product as it is used today.** Before raising a question about
-old records, history, nesting or two Machines holding the same record, check
-that it happens now. If it doesn't, choose the model that drops it and say so;
-don't ask a person to rule on a case nobody has.
+Check that cases like old records, nesting or two Machines holding the same
+record occur in practice before asking someone to decide them.
+
+Group CLI verbs by what lf manages. Cover the ordinary actions within that
+group. For example, publish the worktree with `lf wt publish` and read PR
+reviews directly with `gh`.

@@ -19,7 +19,7 @@ launchctl list | grep loopflow.cron            # macOS: LaunchAgents; Linux: cro
 lf install                                   # your stream's newest build (stable by default)
 lf install --preview                         # switch to every release as it ships
 lf install --stable                          # switch back (keeps a newer installed build)
-curl -fsSL https://loopflow.studio/install.sh | LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh -s -- --channel preview  # sandboxed CLI install
+LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh release/install.sh --channel preview  # run from the checkout
 uv run python scripts/install.py local        # build only under local-bin/
 LF_HOME="$(mktemp -d)" local-bin/lf wave list --json # explicit disposable experiment
 cat release/SCHEDULE.md      # hosted-build and cron-host release boundaries
@@ -67,9 +67,9 @@ it links to the selected build under `~/.lf/bin`. `lf install` promotes the comp
 signed bundle through one recoverable installation switch, quitting and reopening
 Desktop when necessary, including during scheduled updates. An interrupted switch
 finishes recovery before considering another update. `--cli-only` and
-`LF_INSTALL_CLI_ONLY=1` install or update only `lf` and never download or
-replace `Loopflow.app`, even when an app is already installed. Direct promotion
-can reuse an installed bundle only when its helper matches the candidate.
+`LF_INSTALL_CLI_ONLY=1` skip first-time Desktop setup. An existing Loopflow.app
+updates with the CLI. Direct promotion can reuse an installed bundle only when
+its helper matches the candidate.
 Ordinary updates follow the app reached by the public `lf` entry, preserving custom
 locations through ordinary and scheduled updates. `LF_APPLICATIONS_DIR` supplies
 an explicit destination; `/Applications` is the default for initial setup.
@@ -99,8 +99,8 @@ bundled `lf` processes; renamed bundles remain while they are in use. An earlier
 build's holder keeps its terminals until their agents quit, and the new server
 keeps speaking to it. Installed files and already-running processes
 can therefore report different builds during an update. Promotion retains the
-prior published artifacts, which are [not a rollback path](../docs/dev/machines.md#one-main-machine),
-and does not restart Tasks or Graphs.
+prior published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
+Tasks and Graphs keep running.
 
 Use `release/` to keep the rationale and notes for each shipped version close
 to the code.

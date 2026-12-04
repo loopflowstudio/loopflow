@@ -446,7 +446,7 @@ fn broken_git_metadata_is_not_treated_as_an_ordinary_folder() {
 }
 
 #[test]
-fn scheduled_install_preserves_the_account_schedule_from_a_disposable_home() {
+fn scheduled_install_preserves_the_account_schedule_from_a_private_home() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let cwd = tempfile::tempdir().unwrap();
@@ -461,7 +461,7 @@ fn scheduled_install_preserves_the_account_schedule_from_a_disposable_home() {
         args.extend(frequency);
         let output = success(command(home.path(), cwd.path(), &args).output().unwrap());
         assert!(
-            output.contains("Not scheduling installation or cleanup for disposable home"),
+            output.contains("Not scheduling installation or cleanup for private Home"),
             "{output}"
         );
         assert!(!home.path().join("Library/LaunchAgents").exists());

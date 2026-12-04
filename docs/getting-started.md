@@ -172,23 +172,14 @@ with `lf server status`, or see [Connect clients](server.md).
   `~/.lf/loopflow.db`; installing an explicit older version at the same
   migration frontier (`install.sh --version <X>`) prints both builds as it
   replaces `lf`.
-- **CLI-only installs.** Pass `--cli-only` to `install.sh` (or set
-  `LF_INSTALL_CLI_ONLY=1`) to install or update only `lf` without downloading
-  or replacing `Loopflow.app`.
-- **Try a release in isolation.** Set `LF_HOME` (or an alternate `HOME`) with
-  `LF_INSTALL_DIR` to place a standalone `lf` without touching
-  `/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, schedules, or the
-  running server. With only a private `LF_HOME`, `install.sh` and `lf install`
-  place `lf` under `$LF_HOME/bin`.
-
-```console
-$ curl -fsSL https://loopflow.studio/install.sh | \
-    LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh -s -- --channel preview
-Installing lf (aarch64-apple-darwin)...
-Following preview (recorded in /tmp/lf-test/.lf/config.yaml)
-Installed to /tmp/lf-test/bin/lf
-Run it with LF_HOME=/tmp/lf-test/.lf
-```
+- **Skip Desktop setup.** Pass `--cli-only` to `install.sh` or set
+  `LF_INSTALL_CLI_ONLY=1` to skip first-time Desktop setup. An existing
+  Loopflow.app updates with the CLI.
+- **Try a release in isolation.** From a checkout, run `sh release/install.sh`
+  with a private `LF_HOME` (or an alternate `HOME`) and `LF_INSTALL_DIR` to
+  place a standalone `lf` without touching `/Applications/Loopflow.app`,
+  `~/.local/bin/lf`, `~/.lf`, schedules, or the running server. With only a
+  private `LF_HOME`, the installer places `lf` under `$LF_HOME/bin`.
 
 ## Common flags
 

@@ -356,9 +356,9 @@ def test_channel_and_version_conflict(installer: Path, env: dict[str, str]) -> N
     assert "not both" in result.stderr
 
 
-@pytest.mark.parametrize("cli_only", ["environment", "flag"])
-def test_cli_only_keeps_an_existing_app_in_the_update(
-    installer: Path, env: dict[str, str], tmp_path: Path, cli_only: str
+@pytest.mark.parametrize("cli_only", ["environment", "flag", None])
+def test_existing_app_stays_in_the_update(
+    installer: Path, env: dict[str, str], tmp_path: Path, cli_only: str | None
 ) -> None:
     applications = tmp_path / "Applications"
     (applications / "Loopflow.app").mkdir(parents=True)
@@ -370,6 +370,8 @@ def test_cli_only_keeps_an_existing_app_in_the_update(
     }
     result = _run(installer, ["--cli-only"] if cli_only == "flag" else [], app_env)
     assert result.returncode == 0, result.stderr
+    notice = "Loopflow.app is part of this install; updating it too"
+    assert (notice in result.stdout.splitlines()) == (cli_only is not None)
     args = (tmp_path / "promote.log").read_text().splitlines()[0].split()
     assert args[args.index("--app-target") + 1] == str(applications / "Loopflow.app")
     assert "/Loopflow.dmg" in (tmp_path / "curl.log").read_text()

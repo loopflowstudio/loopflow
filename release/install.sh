@@ -408,6 +408,9 @@ promote_candidate() {
       echo "Application target is not writable: $applications_dir (CLI-only skips the app only when none is installed)" >&2
       exit 1
     fi
+    if [ "$cli_only" = "1" ]; then
+      echo "Loopflow.app is part of this install; updating it too"
+    fi
     dmg_name="Loopflow.dmg"
     dmg="$tmpdir/$dmg_name"
     if ! download_asset "$release_base/$dmg_name" "$dmg"; then

@@ -717,9 +717,8 @@ build and the fallback it replaced, normally the previous build. Other
 content-addressed binaries and app bundles are removed unless a live process
 executes them.
 
-Retained bytes are not a rollback path. `lf self install rollback` refuses
-receipt-managed installs, and `lf install` keeps a newer installed build when
-its release stream is behind. Promotion refuses any candidate whose known
+`lf install` keeps a newer installed build when its release stream is behind.
+Promotion refuses any candidate whose known
 migrations lag behind `~/.lf/loopflow.db` (and `install.sh` enforces the same
 check on already-shipped releases via `preflight --json` before
 `recover-switch` or downloading `Loopflow.dmg`), while ordinary `open_sqlite`

@@ -84,7 +84,7 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<(
         }
         (Some(_), Some(InstallCommand::Schedule { .. })) => {
             println!(
-                "Not scheduling installation or cleanup for disposable home {}",
+                "Not scheduling installation or cleanup for private Home {}",
                 store::lf_home_dir().display()
             );
             Ok(())
@@ -114,13 +114,6 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<(
             *sync_skills,
             *preview,
         ),
-        (
-            None,
-            Some(InstallCommand::Rollback {
-                cli_target,
-                candidate,
-            }),
-        ) => rollback(cli_target, candidate),
     }
 }
 
@@ -1637,38 +1630,6 @@ fn validate_rollback_verdict(verdict: &Verdict) -> Result<()> {
     }
 }
 
-fn activate_rollback(cli_target: &Path, candidate: &Path, verdict: &Verdict) -> Result<()> {
-    validate_rollback_verdict(verdict)?;
-    commit_cli_symlink(cli_target, candidate)
-}
-
-fn retained_binary_path_as(candidate: &Path, bin_dir: &Path, name: &str) -> Result<PathBuf> {
-    let candidate = fs::canonicalize(candidate)
-        .with_context(|| format!("resolve retained executable {}", candidate.display()))?;
-    let bin_dir = fs::canonicalize(bin_dir)
-        .with_context(|| format!("resolve immutable binary store {}", bin_dir.display()))?;
-    if candidate.parent() != Some(bin_dir.as_path()) {
-        return Err(anyhow!(
-            "rollback candidate {} is outside the immutable binary store {}",
-            candidate.display(),
-            bin_dir.display()
-        ));
-    }
-    let digest = binary_digest(&candidate)?;
-    let expected = format!("{name}-{digest}");
-    if candidate.file_name().and_then(|name| name.to_str()) != Some(expected.as_str()) {
-        return Err(anyhow!(
-            "retained executable {} does not match its content address {expected}",
-            candidate.display()
-        ));
-    }
-    Ok(candidate)
-}
-
-fn retained_binary_path(candidate: &Path, bin_dir: &Path) -> Result<PathBuf> {
-    retained_binary_path_as(candidate, bin_dir, "lf")
-}
-
 fn desktop_executable_paths(
     selection: &loopflow_execution::installation::InstallSelection,
     app_target: Option<&Path>,
@@ -3105,45 +3066,6 @@ fn install_link_receiver(desktop: Option<&Path>) {
     if let Err(error) = link_receiver::install_herdr(&home, &lf) {
         eprintln!("warning: Herdr link handler installation failed ({error:#})");
     }
-}
-
-/// Activate retained immutable bytes only when that binary's own preflight
-/// recognizes the current store exactly. The exclusive lock keeps artifact and
-/// store selection serialized through the symlink commit.
-fn rollback(cli_target: &Path, candidate: &Path) -> Result<()> {
-    let _lock = loopflow_execution::promotion_lock::acquire_exclusive()
-        .context("acquire the exclusive promotion lock")?;
-    match loopflow_execution::installation::read_state(&loopflow_execution::installation::root()?)? {
-        loopflow_execution::installation::InstallationState::Legacy => {}
-        loopflow_execution::installation::InstallationState::Settled(active) => {
-            return Err(anyhow!(
-                "installation {} is receipt-managed; use published promotion or switch recovery instead of legacy rollback",
-                active.selection.installation_id
-            ))
-        }
-        loopflow_execution::installation::InstallationState::Switching(receipt) => {
-            return Err(anyhow!(
-                "install switch {} is unsettled; legacy rollback is fenced",
-                receipt.id
-            ))
-        }
-        state => return Err(anyhow!("unsupported installation state: {state:?}")),
-    }
-    let candidate = rollback_from_store(cli_target, candidate, &lf_bin_dir())?;
-    println!(
-        "rolled back: {} -> {}",
-        cli_target.display(),
-        candidate.display()
-    );
-    Ok(())
-}
-
-fn rollback_from_store(cli_target: &Path, candidate: &Path, bin_dir: &Path) -> Result<PathBuf> {
-    let candidate = retained_binary_path(candidate, bin_dir)?;
-    let preflight = read_binary_preflight(&candidate)?;
-    validate_rollback_verdict(&preflight.verdict)?;
-    activate_rollback(cli_target, &candidate, &preflight.verdict)?;
-    Ok(candidate)
 }
 
 #[cfg(test)]

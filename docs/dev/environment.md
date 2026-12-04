@@ -132,7 +132,7 @@ Session shells scrub transient credentials.
 | Variable | Read by | Policy |
 |---|---|---|
 | `LF_INSTALL_DIR` | `release/install.sh`, `lf install` | Target directory for the `lf` entry. Chooses where the entry goes, not which Machine is targeted; without an alternate `HOME` or `LF_HOME`, the install still targets the main Machine. |
-| `LF_INSTALL_CLI_ONLY` | `release/install.sh`, `lf install` | When `1` (same as `install.sh --cli-only`), installs or updates only `lf` and never downloads or replaces `Loopflow.app`. |
+| `LF_INSTALL_CLI_ONLY` | `release/install.sh`, `lf install` | When `1` (same as `install.sh --cli-only`), skips first-time Desktop setup. An existing Loopflow.app updates with the CLI. |
 | `LF_APPLICATIONS_DIR` | `release/install.sh`, `lf install` | Target directory for `Loopflow.app` on macOS (default `/Applications`; ordinary updates follow an existing linked app first). |
 | `LF_PROVIDER_TOKEN_KEY_PATH` | `store::token_crypto` | Location of the token encryption key. |
 | `LF_PERF_OUTPUT` | `performance` | Existing directory for opt-in CLI process/SQLite volume receipts; no SQL or data values. |

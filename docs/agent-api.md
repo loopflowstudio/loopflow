@@ -4,7 +4,9 @@
 observe other agents. There is no separate SDK: every command is the same
 binary, every read supports `--json` (and `--subscribe --json` for live
 streams), and every agent Loopflow launches receives the operating contract
-(`LOOPFLOW.md`) automatically.
+(`LOOPFLOW.md`) and default principles/voice (`SOUL.md`) automatically. Put a
+`SOUL.md` in `~/.lf/SOUL.md`, a repository root, or `.lf/SOUL.md` to replace
+the builtin (or add `extends: builtin` in YAML frontmatter to extend it).
 
 ## Teach an external coding agent to drive `lf`
 

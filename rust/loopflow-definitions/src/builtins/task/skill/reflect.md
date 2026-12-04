@@ -23,7 +23,7 @@ gh pr view --comments
 **Scope prose narrowly so it does not bleed across domains:**
 
 - Never add domain-specific rules (one UI framework, one subsystem, one experiment harness) to a repo-wide generic skill override like `.lf/skills/implement.md` or `.lf/skills/concept-review.md` — child skills using `extends:` inherit them into unrelated work. Put domain rules in a scoped skill or alongside the owning module.
-- A rule for every agent in the repository goes in `AGENTS.md` only if no linter or test can catch it.
+- A rule for every agent in the repository goes in `AGENTS.md` only if no linter or test can catch it. Leave `SOUL.md` human-curated unless explicitly asked to edit it.
 - Write in the file's own imperative voice, never as a story about this Task and never naming who said it.
 
 **Remove as much as you add.** Before adding prose, delete what it replaces, what is now enforced by code/tests, and what agents already infer from neighboring code. Instructions that only grow stop working.

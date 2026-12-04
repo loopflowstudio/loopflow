@@ -5,90 +5,34 @@ diff_files: false
 ---
 Cut a release end to end with one command.
 
-## Input
+## Input & run
 
-`lf skill release-run <version>` passes `<version>` as message text. The first
-token is `patch`, `minor` or `major` (bump from the latest tag) or an exact
-`vX.Y.Z` / `X.Y.Z`. No input means `patch`.
-
-`minor` cuts from current main like any release, including changes merged
-since the latest patch. Its notes cover the cycle since the preceding `.0`
-tag; patch notes cover only what's new since the last patch.
-
-## Run
+`lf skill release-run <version>` takes `patch`, `minor`, `major`, or an exact `vX.Y.Z` / `X.Y.Z` (default: `patch`). Never pick a version not in the request or Wave config. `minor` cuts from current `main` with notes covering the cycle since the preceding `.0` tag; `patch` covers only changes since the last patch.
 
 ```bash
 lf repo release run <version>
 ```
 
-That command:
-- reads the target's git range since the previous tag
-- bumps manifests and generates release notes
-- promotes staged `release/unreleased/` files to `release/v<version>/`
-- archives the root `RELEASE_NOTES.md` to `release/v<version>/NOTES.md`
-- creates and lands the release PR, and waits for the merge queue
-- builds the exact merged commit under a provisional candidate ref
-- prepares and signs the publisher's exact files
-- tags that commit only after its workflow and publisher preparation succeed
-- waits for the target's configured completion check
-- for a `github-release` target, moves GitHub's Latest marker (the `stable`
-  pointer) to the newest release published at least 7 days ago that no GitHub
-  issue labelled `regressed-in:v<version>` covers, even when there was nothing
-  to release; when those issues can't be read, `stable` stays put
-
-The repository's `.lf/config.yaml` defines, under `release.targets`, the
-`verify` and `prepare` commands, the candidate workflow and the publisher.
-Credential-free builds and smoke tests go in the workflow; signing,
-publication, deployment and secrets go in the publisher.
-
-## Regressions and stable
+That reads the git range, bumps manifests and generates `RELEASE_NOTES.md` (archiving to `release/v<version>/NOTES.md` and promoting `release/unreleased/`), lands the release PR, builds under a provisional candidate ref, prepares/signs publisher artifacts, tags only after workflow and publisher prep succeed, waits for completion, and for `github-release` targets advances `stable` to the newest release ≥ 7 days old with no `regressed-in:v<version>` GitHub issue (leaving `stable` put if issues can't be read). Targets live under `release.targets` in `.lf/config.yaml` (credential-free builds/smoke tests in the workflow; signing/publishing/secrets in the publisher).
 
 ```bash
-lf repo release regress v0.15.3 "Sessions lose their name"  # file one against a release
-lf repo release issues v0.15.3                              # what it carries, and what each issue holds
-lf repo release promote --dry-run                           # what would move, or what holds it
-lf repo release promote                                     # move stable now, outside a run
+lf repo release regress v0.15.3 "Sessions lose their name"  # file regression (labels regressed-in:v<version>)
+lf repo release issues v0.15.3                              # inspect regressions holding a release
+lf repo release promote --dry-run                           # preview stable promotion
+lf repo release promote                                     # move stable outside a run
 ```
 
-A GitHub issue labelled `regressed-in:v<version>` is all a regression takes.
+## Re-entry (fail closed)
 
-## Re-entry
-
-`lf release run` resumes an existing release PR or an incomplete latest tag. An
-unpublished preparation commit doesn't use up a version: fix it with another
-commit under the same version. Never bump the version to escape a failed
-build, a late migration, or an interrupted publication.
+`lf release run` resumes an existing release PR or incomplete latest tag. Never bump the version to escape a failed build, late migration, or interrupted publish — fix with another commit under the same version.
 
 Process death does not make generated release state temporary. Re-entry picks up:
-
 - provisional `release-candidate/<target>/<tag>/<commit>` refs
-- generated `prepare-<target>-<tag>-<commit>` and
-  `publish-<target>-<tag>` branch/worktree pairs
-- exact prepared files at
-  `.lf/releases/<tag>/<commit>-<workflow-run-id>`
+- generated `prepare-<target>-<tag>-<commit>` and `publish-<target>-<tag>` branch/worktree pairs
+- exact prepared files at `.lf/releases/<tag>/<commit>-<workflow-run-id>`
 
-Before creating, reusing or removing one of these, the command reads its
-target, tag, source commit, workflow run, path or ref, Git cleanliness and
-registration, and the current stage lease, then follows one rule: **observe →
-classify → converge or refuse**. Under the exact stage lease it reuses or
-replaces only matching inactive state. Mismatched, dirty, differently
-registered, or live-owned state fails closed: it reports what it found and
-changes nothing.
+Before creating, reusing, or removing any of these, the command inspects target, tag, source commit, workflow run, path/ref, Git cleanliness/registration, and stage lease, following **observe → classify → converge or refuse**. Under the exact stage lease it reuses or replaces only matching inactive state. Mismatched, dirty, differently registered, or live-owned state fails closed: it reports what it found and changes nothing.
 
-You must not manually remove a stale generated worktree, ref, or artifact
-directory as a workaround. A release stage can resume only when each of its
-intermediates follows this rule.
+You must not manually remove a stale generated worktree, ref, or artifact directory as a workaround.
 
-## Guardrails
-
-- The version comes from the request or Wave config. Don't pick it.
-- Release notes name real shipped changes, not vague summaries.
-- When data is missing (tags, gh auth, workflows), say exactly which command
-  failed and what to run.
-
-## Adaptation
-
-Put repository release conventions (changelog format, tag scheme, deploy
-hooks, version file locations) in `.lf/config.yaml` or repository scripts.
-Copy this skill to `.lf/skills/release-run.md` only when the release judgment
-itself needs to differ.
+When data is missing (tags, `gh` auth, workflows), report the exact command that failed and what to run. Put repo release conventions in `.lf/config.yaml` or scripts; override this skill only when release judgment itself differs.

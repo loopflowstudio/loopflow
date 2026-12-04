@@ -9,6 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
 use super::planning_write::{self, WriteOrigin};
+use super::SqliteStore;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
 
@@ -653,6 +654,31 @@ pub(super) fn apply_link(
         project_link(conn, owner.as_str(), binding, tracker_origin)?;
     }
     Ok(())
+}
+
+/// Resolve the released Project handle through its Work's active tracker link.
+/// Callers with a particular tracker always supply it.
+pub(super) const PROJECT_DESTINATION: &str = "FROM projects p
+    JOIN work_links l ON l.work_id=p.wave_id AND l.domain='tracker'
+       AND l.external_kind='project' AND l.unlinked_at IS NULL
+    WHERE p.id=?1 AND (?2 IS NULL OR l.provider=?2)
+    ORDER BY l.provider LIMIT 1";
+
+impl SqliteStore {
+    pub fn project_destination(
+        &self,
+        project: &loopflow_model::durable::ProjectId,
+        tracker: crate::planning_sync::TrackerKind,
+    ) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let external = conn
+            .prepare_cached(&format!("SELECT l.external_id {PROJECT_DESTINATION}"))?
+            .query_row(params![project.as_str(), tracker.as_str()], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(external)
+    }
 }
 
 pub(super) fn project_link(

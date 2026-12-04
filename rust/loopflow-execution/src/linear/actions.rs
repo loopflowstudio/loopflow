@@ -80,9 +80,9 @@ impl LinearClient {
             (ActionOwner::Task(task), ActionKind::Comment) => self.look_comments(store, task).await,
             (ActionOwner::Task(task), _) => self.look_task(store, repo, task, action).await,
             (ActionOwner::Project(project), ActionKind::Order) => {
-                self.look_order(store, repo, project).await
+                self.look_order(store, repo, project, action).await
             }
-            (ActionOwner::Project(project), _) => self.look_project(store, project).await,
+            (ActionOwner::Project(project), _) => self.look_project(store, project, action).await,
             (ActionOwner::Wave(_), _) => Err(message("Linear carries no Wave actions")),
         };
         observed.map_err(|error| error.to_string())
@@ -212,7 +212,7 @@ impl LinearClient {
         project: &ProjectId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let input = self
             .project_update_input(&external, value(action)?)
             .await
@@ -304,7 +304,7 @@ impl LinearClient {
         project: &ProjectId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let desired: Vec<String> = serde_json::from_value(action.value.clone()).map_err(message)?;
         let mut issues = self.ordered_items(&external).await.map_err(message)?;
         loop {
@@ -608,12 +608,21 @@ impl LinearClient {
         &self,
         store: &Store,
         project: &ProjectId,
+        action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let observed = self.project_ownership(&external).await.map_err(message)?;
         let values = observed_project(&observed);
-        let wave = project_wave(store, project).await?;
-        ingest_project(store, wave, observed, now(), TrackerKind::Linear).await?;
+        if store
+            .sqlite
+            .project_destination(project, action.tracker)
+            .map_err(message)?
+            .as_deref()
+            == Some(external.as_str())
+        {
+            let wave = project_wave(store, project).await?;
+            ingest_project(store, wave, observed, now(), TrackerKind::Linear).await?;
+        }
         Ok(Some(values))
     }
 
@@ -624,9 +633,30 @@ impl LinearClient {
         store: &Store,
         repo: &Path,
         project: &ProjectId,
+        action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let items = self.list_items(&external).await.map_err(message)?;
+        if store
+            .sqlite
+            .project_destination(project, action.tracker)
+            .map_err(message)?
+            .as_deref()
+            != Some(external.as_str())
+        {
+            let mut order = Vec::new();
+            for item in items {
+                let Some(task) = store.get_task_by_issue(&item.id).await.map_err(message)? else {
+                    return Ok(None);
+                };
+                order.push(task.id.to_string());
+            }
+            return Ok(Some(Observed {
+                remote_id: Some(external),
+                order: Some(order),
+                ..Observed::default()
+            }));
+        }
         let repo = repo.to_string_lossy().into_owned();
         let project_id = external.clone();
         let order = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
@@ -666,7 +696,20 @@ async fn project_id(store: &Store, project: Option<&str>) -> OpsResult<Option<St
         return Ok(None);
     };
     let project = ProjectId::parse(project).map_err(message)?;
-    Ok(Some(remote_project(store, &project).await?))
+    Ok(Some(
+        remote_project(store, &project, TrackerKind::Linear).await?,
+    ))
+}
+
+async fn action_project(
+    store: &Store,
+    project: &ProjectId,
+    action: &TrackerAction,
+) -> OpsResult<String> {
+    match action.project_destination() {
+        Some(external) => Ok(external.to_owned()),
+        None => remote_project(store, project, action.tracker).await,
+    }
 }
 
 /// The Wave a Project belongs to.

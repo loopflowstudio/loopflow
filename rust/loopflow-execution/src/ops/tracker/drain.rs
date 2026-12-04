@@ -463,6 +463,26 @@ impl Drain<'_> {
     }
 
     async fn send(&self, action: &TrackerAction) -> OpsResult<Step> {
+        if let (ActionOwner::Project(project), Some(destination)) =
+            (&action.owner, action.project_destination())
+        {
+            if self
+                .store
+                .sqlite
+                .project_destination(project, action.tracker)
+                .map_err(message)?
+                .as_deref()
+                != Some(destination)
+            {
+                self.resolve(
+                    action,
+                    &Resolution::Retire {
+                        reason: "the Work's tracker Project changed".into(),
+                    },
+                )?;
+                return Ok(Step::Done);
+            }
+        }
         if !self.take() {
             return Ok(Step::Spent);
         }

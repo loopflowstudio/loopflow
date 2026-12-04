@@ -467,25 +467,34 @@ fn observe_order<'a>(
     items: impl Iterator<Item = &'a TrackerItem>,
     tracker: &str,
 ) -> StoreResult<Option<Vec<String>>> {
-    let project: Option<String> = conn
+    let work: Option<WaveId> = conn
         .query_row(
-            "SELECT p.id FROM projects p JOIN waves w ON w.id=p.wave_id
-             WHERE p.external_project_id=?1 AND w.repo=?2 AND w.retired_at IS NULL",
-            params![external, repo],
+            "SELECT l.work_id FROM repository_plans r
+             JOIN work_links l ON l.repo_id=r.id
+             JOIN tasks w ON w.id=l.work_id
+             WHERE r.repo=?2 AND r.selected=1 AND l.external_id=?1 AND l.provider=?3
+               AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
+               AND w.abandoned_at IS NULL",
+            params![external, repo, tracker],
             |row| row.get(0),
         )
         .optional()?;
-    let Some(project) = project.map(ProjectId::from_raw) else {
+    let Some(work) = work else {
         return Ok(None);
     };
+    let Some(project) = sqlite::children::held_wave_project_in(conn, &work)? else {
+        return Ok(None);
+    };
+    let members = sqlite::planning_order::members_in(conn, work.as_str(), Some(tracker))?
+        .into_iter()
+        .collect::<std::collections::HashSet<_>>();
     let mut items = items.collect::<Vec<_>>();
     items.sort_by_key(|i| i.rank);
     // An older list must not order a mixture of old and retained newer facts.
     let mut retained = conn.prepare_cached(
         "SELECT t.id FROM tracker_items i JOIN tasks t ON t.external_issue_id=i.id
          WHERE i.repo=?1 AND i.tracker=?2 AND i.id=?3 AND i.needs_refresh=0
-           AND t.project_id=?4 AND t.planning_deleted_at IS NULL
-           AND i.revision IS ?5 AND i.rank=?6 AND i.project_id IS ?7",
+           AND i.revision IS ?4 AND i.rank=?5 AND i.project_id IS ?6",
     )?;
     let mut observed = Vec::with_capacity(items.len());
     for item in items {
@@ -495,7 +504,6 @@ fn observe_order<'a>(
                     repo,
                     tracker,
                     item.id,
-                    project.as_str(),
                     item.revision,
                     item.rank,
                     item.project_id
@@ -503,12 +511,12 @@ fn observe_order<'a>(
                 |row| row.get(0),
             )
             .optional()?;
-        let Some(id) = id else {
+        let Some(id) = id.filter(|id: &String| members.contains(id)) else {
             return Ok(None);
         };
         observed.push(id);
     }
-    let accepted = sqlite::planning_order::observe_in(conn, &project, &observed)?;
+    let accepted = sqlite::planning_order::observe_in(conn, &project, external, &observed)?;
     Ok(accepted.then_some(observed))
 }
 
@@ -1167,6 +1175,174 @@ mod tests {
         };
         super::accept_linear_project_in(&store, &solo.wave_id, &other, 1, Linear).unwrap();
         assert!(orders(&solo.id).is_empty());
+    }
+
+    #[test]
+    fn project_board_and_order_follow_the_work_tree() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};
+        use crate::work::{task::NewTask, wave::Wave};
+        use loopflow_model::{durable::TaskId, id::WaveId};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let root = crate::test_fixture::repository(&store, repo);
+        let platform = crate::test_fixture::project(&store, repo, "platform");
+        let area = |name: &str| {
+            let wave = Wave::new(WaveId::new(), name.into(), repo.into())
+                .with_parent(platform.wave_id.clone());
+            crate::test_fixture::wave(&store, &wave);
+            store.wave_project(wave.id()).unwrap()
+        };
+        let runtime = area("runtime");
+        let release = area("release");
+        let remote = inventory().project;
+        super::accept_linear_project_in(&store, &platform.wave_id, &remote, 1, Linear).unwrap();
+        let separate = TrackerProject {
+            id: "releases".into(),
+            slug: "releases".into(),
+            name: "Releases".into(),
+            ..remote.clone()
+        };
+        let release_wave = store.project(&release).unwrap().unwrap().wave_id;
+        super::accept_linear_project_in(&store, &release_wave, &separate, 1, Linear).unwrap();
+        let file = |name: &str, project, parent_task_id| {
+            store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id: root.clone(),
+                    project_id: Some(project),
+                    parent_task_id,
+                    due_date: None,
+                    title: name.into(),
+                    description: String::new(),
+                })
+                .unwrap()
+        };
+        let parent = file("Runtime", runtime, None);
+        let child = file("Follow-up", release.clone(), Some(parent.id.clone()));
+        let separate = file("Release", release, None);
+        let listed = store
+            .open_tasks_matching(&root, "", None, Some(&remote.id))
+            .unwrap();
+        assert_eq!(
+            listed
+                .into_iter()
+                .map(|task| task.id)
+                .collect::<std::collections::HashSet<_>>(),
+            [parent.id.clone(), child.id.clone()].into_iter().collect()
+        );
+        assert_eq!((parent.rank, child.rank, separate.rank), (0, 1, 0));
+        store
+            .edit_task(
+                &child.id,
+                child.revision,
+                &crate::work::task::TaskUpdate {
+                    rank: Some(0),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let orders = store
+            .tracker_actions_for(&ActionOwner::Project(platform.id.clone()))
+            .unwrap();
+        assert_eq!(orders.len(), 1);
+        assert_eq!(orders[0].kind, ActionKind::Order);
+        assert_eq!(
+            orders[0].value,
+            serde_json::json!([child.id.as_str(), parent.id.as_str()])
+        );
+
+        store.enqueue_tracker_creations(repo, Linear).unwrap();
+        let actions = store
+            .tracker_actions_for(&ActionOwner::Task(child.id))
+            .unwrap();
+        assert_eq!(actions[0].kind, ActionKind::Create);
+        assert!(actions[0]
+            .value
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!({
+                "field": "task_project",
+                "value": platform.id.as_str(),
+            })));
+
+        let create = store
+            .tracker_actions_for(&ActionOwner::Task(parent.id.clone()))
+            .unwrap()
+            .into_iter()
+            .find(|action| action.kind == ActionKind::Create)
+            .unwrap();
+        assert!(store.attempt_tracker_action(&create).unwrap());
+        let mut issue = inventory().items.remove(0);
+        issue.id = parent
+            .id
+            .as_str()
+            .strip_prefix("task_")
+            .unwrap()
+            .parse::<uuid::Uuid>()
+            .unwrap()
+            .to_string();
+        issue.project_id = Some(remote.id.clone());
+        super::accept_linear_issue_in(&store, repo, &issue, Some(&remote), 2, Linear).unwrap();
+        assert_eq!(
+            store.task(&parent.id).unwrap().unwrap().wave_id,
+            parent.wave_id
+        );
+    }
+
+    #[test]
+    fn a_replacement_link_does_not_answer_a_sent_project_edit() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::planning_write::WriteOrigin;
+        use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+        use loopflow_model::plan::{LinkBinding, PlanField, WorkValue};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let local = crate::test_fixture::project(&store, "/repo", "billing");
+        let original = inventory().project;
+        super::accept_linear_project_in(&store, &local.wave_id, &original, 1, Linear).unwrap();
+        store
+            .edit_project_fields(&local.id, &[WorkValue::ProjectName(Some("Renamed".into()))])
+            .unwrap();
+        let edit = store
+            .tracker_actions_for(&ActionOwner::Project(local.id.clone()))
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert!(store.attempt_tracker_action(&edit).unwrap());
+
+        let replacement = TrackerProject {
+            id: "replacement".into(),
+            name: "Renamed".into(),
+            ..original.clone()
+        };
+        crate::sqlite::work_records::apply_link(
+            &store.conn.lock().unwrap(),
+            "/repo",
+            &format!("link_{}", uuid::Uuid::new_v4()),
+            &[
+                PlanField::LinkOwner(local.wave_id.as_str().parse().unwrap()),
+                PlanField::Binding(LinkBinding {
+                    domain: "tracker".into(),
+                    provider: "linear".into(),
+                    external_kind: "project".into(),
+                    external_id: replacement.id.clone(),
+                }),
+            ],
+            WriteOrigin::Hub,
+        )
+        .unwrap();
+        super::accept_linear_project_in(&store, &local.wave_id, &replacement, 2, Linear).unwrap();
+        let pending = store.tracker_action(&edit.id).unwrap().unwrap();
+        assert_eq!(pending.phase, ActionPhase::Sent);
+        assert_eq!(pending.project_destination(), Some(original.id.as_str()));
+        assert_eq!(
+            store.project_destination(&local.id, Linear).unwrap(),
+            Some(replacement.id)
+        );
     }
 
     #[test]

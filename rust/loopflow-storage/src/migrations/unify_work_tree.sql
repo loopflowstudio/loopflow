@@ -375,9 +375,13 @@ WHERE m.owner_id IS NOT NULL
 -- belong to the Work that absorbed the Project, even when the Work's tracker
 -- link has changed. An unsent action for a discarded link cannot be delivered.
 ALTER TABLE tracker_actions ADD COLUMN work_id TEXT REFERENCES tasks(id);
+UPDATE tracker_actions AS a SET remote_id=p.external_project_id
+FROM projects p WHERE p.id=a.project_id AND p.external_project_id IS NOT NULL
+    AND a.remote_id IS NULL AND a.phase IN ('queued','sent');
 WITH actions AS MATERIALIZED (
     SELECT a.seq,COALESCE(a.task_id,s.work_id) AS work_id,
-        a.phase IN ('queued','sent','conflicted') AND a.project_id IS NOT NULL AND
+        (a.phase IN ('queued','conflicted') OR (a.phase='sent' AND p.external_project_id IS NULL))
+        AND a.project_id IS NOT NULL AND
         (h.project_id IS NULL OR (s.wave_id<>s.work_id AND (l.id IS NULL OR l.unlinked_at IS NOT NULL))) AS displaced
     FROM tracker_actions a LEFT JOIN projects p ON p.id=a.project_id
     LEFT JOIN held_projects h ON h.project_id=p.id

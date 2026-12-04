@@ -6,12 +6,6 @@ use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 
-// The released Project ID still names tracker actions. Follow its binding
-// to the live link on the Work that absorbed it.
-pub(super) const PROJECT_LINK_JOIN: &str = "JOIN work_links l ON l.work_id=p.wave_id
-    AND l.external_id=p.external_project_id AND l.domain='tracker' AND l.external_kind='project'
-    AND l.unlinked_at IS NULL";
-
 /// Who a planning write comes from, which decides what else it records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteOrigin {
@@ -336,13 +330,18 @@ fn write_record(
                     && !columns.contains_key("parent_task_id")
                     && before.contains(&WorkValue::TaskParent(None))))
         {
-            conn.prepare_cached(
+            // A readback of the inherited Project only confirms the tracker
+            // destination. The Work stays under the parent that supplied it.
+            let inherited = crate::work::ancestry::nearest_project_link("t.id", "binding.provider");
+            conn.prepare_cached(&format!(
                 "UPDATE tasks AS t SET parent_task_id=COALESCE(
                      (SELECT COALESCE(w.superseded_by_id,w.id) FROM projects p JOIN tasks w ON w.id=p.wave_id
                       WHERE p.id=t.project_id AND w.repository_id=t.repository_id),
                      t.repository_id)
-                 WHERE id=?1",
-            )?.execute([id])?;
+                 WHERE id=?1 AND NOT (?2 AND EXISTS(
+                     SELECT 1 FROM projects p CROSS JOIN work_links binding ON binding.work_id=p.wave_id
+                     WHERE p.id=t.project_id AND binding.id={inherited}))",
+            ))?.execute(params![id, origin == WriteOrigin::Tracker && !columns.contains_key("parent_task_id")])?;
         }
     }
     if table == "waves" && changed {

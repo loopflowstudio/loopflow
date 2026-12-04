@@ -1960,7 +1960,9 @@ mod tests {
               ('held-edit','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name',
                'field','{\"field\":\"project_name\",\"value\":\"Held\"}','sent','linear'),
               ('extra-edit','proj_eeeeeeeeeeee4eee8eeeeeeeeeeeeeee','project_name',
-               'field','{\"field\":\"project_name\",\"value\":\"Extra\"}','queued','linear');",
+               'field','{\"field\":\"project_name\",\"value\":\"Extra\"}','queued','linear'),
+              ('extra-send','proj_eeeeeeeeeeee4eee8eeeeeeeeeeeeeee','project_name',
+               'field','{\"field\":\"project_name\",\"value\":\"Sent\"}','sent','linear');",
         );
         conn.execute(
             "INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
@@ -1985,9 +1987,12 @@ mod tests {
                 .iter()
                 .map(|action| action.id.as_str())
                 .collect::<Vec<_>>(),
-            ["held-edit", "released-edit"]
+            ["held-edit", "extra-send", "released-edit"]
         );
         assert_eq!(queue[0].phase, ActionPhase::Sent);
+        assert_eq!(queue[0].project_destination(), Some("held-project"));
+        assert_eq!(queue[1].phase, ActionPhase::Sent);
+        assert_eq!(queue[1].project_destination(), Some("extra-project"));
         assert!(store
             .unconfirmed_tracker_actions("/elsewhere")
             .unwrap()

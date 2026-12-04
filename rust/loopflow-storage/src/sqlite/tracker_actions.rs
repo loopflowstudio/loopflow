@@ -5,7 +5,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
-use super::{planning_write::PROJECT_LINK_JOIN, SqliteStore};
+use super::{work_records::PROJECT_DESTINATION, SqliteStore};
 use crate::planning::rules::{decide, Decision, Observed};
 use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
@@ -178,6 +178,7 @@ pub struct TrackerAction {
     pub base: Option<Value>,
     pub phase: ActionPhase,
     pub tracker: TrackerKind,
+    /// The object a Project action addresses, or the receipt returned for other actions.
     pub remote_id: Option<String>,
     pub confirmed_revision: Option<String>,
     pub error: Option<String>,
@@ -199,6 +200,13 @@ const RELATION: &str = "relation:";
 const PR: &str = "pr:";
 
 impl TrackerAction {
+    pub fn project_destination(&self) -> Option<&str> {
+        match self.owner {
+            ActionOwner::Project(_) => self.remote_id.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The former chapter addressed by a send whose reply is still unknown.
     pub(crate) fn sent_project(&self) -> Option<&str> {
         self.base.as_ref()?.get("sent_project")?.as_str()
@@ -373,21 +381,22 @@ pub(crate) fn owner_tracker(
     let bound: Option<Option<String>> = match owner {
         ActionOwner::Task(id) => conn
             .query_row(
-                "SELECT (SELECT o.tracker FROM tracker_items o JOIN repository_plans r ON r.repo=o.repo
-                    WHERE r.id=t.repository_id AND o.id=t.external_issue_id LIMIT 1)
+                "SELECT COALESCE(
+                    (SELECT l.provider FROM work_links l WHERE l.work_id=t.id AND l.domain='tracker'
+                     AND l.external_kind IN ('issue','task') AND l.external_id=t.external_issue_id
+                     AND l.unlinked_at IS NULL LIMIT 1),
+                    (SELECT o.tracker FROM tracker_items o JOIN repository_plans r ON r.repo=o.repo
+                     WHERE r.id=t.repository_id AND o.id=t.external_issue_id LIMIT 1))
                  FROM tasks t WHERE t.id=?1 AND t.external_issue_id IS NOT NULL",
                 [id.as_str()],
                 |row| row.get(0),
             )
             .optional()?,
         ActionOwner::Project(id) => conn
-            .prepare_cached(&format!(
-                "SELECT l.provider FROM projects p {PROJECT_LINK_JOIN} WHERE p.id=?1",
-            ))?
-            .query_row(
-                [id.as_str()],
-                |row| row.get(0),
-            )
+            .prepare_cached(&format!("SELECT l.provider {PROJECT_DESTINATION}"))?
+            .query_row(params![id.as_str(), Option::<String>::None], |row| {
+                row.get(0)
+            })
             .optional()?,
         ActionOwner::Wave(_) => None,
     };
@@ -519,15 +528,17 @@ fn withdraw_unsent(conn: &Connection, owner: &ActionOwner) -> StoreResult<bool> 
 pub(crate) fn retire_wave_in(conn: &Connection, wave: &WaveId) -> StoreResult<()> {
     conn.execute(
         "UPDATE tracker_actions SET phase='retired', error='its Wave was removed'
-         WHERE phase='queued' AND project_id IN (SELECT id FROM projects WHERE wave_id=?1)",
+         WHERE phase='queued' AND work_id=?1 AND project_id IS NOT NULL",
         [wave],
     )?;
     // Edit only the membership in the saved payload. Another build may have
     // queued fields this build does not know. The phase pair selects the
     // unconfirmed index before narrowing to unsent creates.
+    let project = task_project("t.id", "e.tracker");
     conn.execute(
-        "WITH moved AS (
-             SELECT e.seq, field.fullkey || '.value' AS path, t.project_id
+        &format!(
+            "WITH moved AS (
+             SELECT e.seq, field.fullkey || '.value' AS path, {project} AS project_id
              FROM tracker_actions e JOIN tasks t ON t.id=e.task_id
              JOIN json_each(e.value_json) field
              JOIN projects p ON p.wave_id=?1
@@ -536,7 +547,8 @@ pub(crate) fn retire_wave_in(conn: &Connection, wave: &WaveId) -> StoreResult<()
                AND json_extract(field.value,'$.value')=p.id
          )
          UPDATE tracker_actions SET value_json=json_set(value_json,moved.path,moved.project_id)
-         FROM moved WHERE tracker_actions.seq=moved.seq",
+         FROM moved WHERE tracker_actions.seq=moved.seq"
+        ),
         [wave],
     )?;
     retire_stranded_tasks_in(conn, wave.as_str())
@@ -544,20 +556,26 @@ pub(crate) fn retire_wave_in(conn: &Connection, wave: &WaveId) -> StoreResult<()
 
 /// Holds for a Task `t` the tracker can never create: it has no issue and
 /// stays in a removed Wave's Project the tracker does not hold.
-const STRANDED_TASK: &str = "t.external_issue_id IS NULL AND EXISTS(
-    SELECT 1 FROM projects p JOIN waves w ON w.id=p.wave_id
-    WHERE p.id=t.project_id AND p.external_project_id IS NULL AND w.retired_at IS NOT NULL)";
+fn stranded_task(provider: &str) -> String {
+    let area = crate::work::ancestry::nearest_area("t.id");
+    let link = crate::work::ancestry::nearest_project_link("t.id", provider);
+    format!(
+        "t.external_issue_id IS NULL AND {link} IS NULL
+         AND EXISTS(SELECT 1 FROM tasks w WHERE w.id={area} AND w.abandoned_at IS NOT NULL)"
+    )
+}
 
 /// Retire the unsent actions of `wave`'s stranded Tasks: the completed Tasks
 /// a removed Wave keeps, once its Project is not (or no longer) the
 /// tracker's. They stay readable here.
 pub(crate) fn retire_stranded_tasks_in(conn: &Connection, wave: &str) -> StoreResult<()> {
+    let placement = crate::work::ancestry::placement_subtree("?1", "NULL");
+    let stranded = stranded_task("e.tracker");
     conn.execute(
         &format!(
-            "UPDATE tracker_actions SET phase='retired', error='its Wave was removed'
-             WHERE phase='queued' AND task_id IN
-                 (SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id
-                  WHERE p.wave_id=?1 AND {STRANDED_TASK})"
+            "{placement} UPDATE tracker_actions AS e SET phase='retired', error='its Wave was removed'
+             WHERE phase='queued' AND task_id IN (SELECT id FROM placement)
+               AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND {stranded})"
         ),
         [wave],
     )?;
@@ -565,22 +583,19 @@ pub(crate) fn retire_stranded_tasks_in(conn: &Connection, wave: &str) -> StoreRe
 }
 
 /// The owner's tracker observation, joined from its binding.
-fn observation_source(owner: &ActionOwner) -> Option<std::borrow::Cow<'static, str>> {
+fn observation_source(owner: &ActionOwner) -> Option<&'static str> {
     match owner {
         ActionOwner::Task(_) => Some(
             "tasks t JOIN repository_plans w ON w.id=t.repository_id
              JOIN tracker_items o ON o.repo=w.repo AND o.tracker=?2 AND o.id=t.external_issue_id
-             WHERE t.id=?1"
-                .into(),
+             WHERE t.id=?1",
         ),
         ActionOwner::Project(_) => Some(
-            format!(
-                "projects p {PROJECT_LINK_JOIN}
+            "projects p JOIN work_links l ON l.work_id=p.wave_id AND l.domain='tracker'
+                AND l.external_kind='project' AND l.unlinked_at IS NULL
              JOIN repository_plans r ON r.id=l.repo_id
              JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,l.provider,l.external_id)
              WHERE p.id=?1 AND l.provider=?2",
-            )
-            .into(),
         ),
         ActionOwner::Wave(_) => None,
     }
@@ -719,6 +734,13 @@ fn insert(
     tracker: TrackerKind,
 ) -> StoreResult<String> {
     let column = owner.column();
+    let destination: Option<String> = match owner {
+        ActionOwner::Project(_) => conn
+            .prepare_cached(&format!("SELECT l.external_id {PROJECT_DESTINATION}"))?
+            .query_row(params![owner.id(), tracker.as_str()], |row| row.get(0))
+            .optional()?,
+        _ => None,
+    };
     if kind.coalesces() {
         conn.execute(
             &format!(
@@ -731,8 +753,8 @@ fn insert(
     let id = uuid::Uuid::new_v4().to_string();
     conn.execute(
         &format!(
-            "INSERT INTO tracker_actions(id,{column},subject,kind,value_json,base_json,phase,tracker)
-             VALUES(?1,?2,?3,?4,?5,?6,'queued',?7)"
+            "INSERT INTO tracker_actions(id,{column},subject,kind,value_json,base_json,phase,tracker,remote_id)
+             VALUES(?1,?2,?3,?4,?5,?6,'queued',?7,?8)"
         ),
         params![
             id,
@@ -741,20 +763,41 @@ fn insert(
             kind.as_str(),
             value.to_string(),
             base.map(Value::to_string),
-            tracker.as_str()
+            tracker.as_str(),
+            destination,
         ],
     )?;
     Ok(id)
 }
 
-fn creation_baseline(conn: &Connection, id: &TaskId) -> StoreResult<Vec<WorkValue>> {
+// The released action payload names the Project handle. Until project
+// creation becomes explicit, the nearest unlinked area can still acquire one.
+fn task_project(work: &str, provider: &str) -> String {
+    let area = crate::work::ancestry::nearest_area(work);
+    let link = crate::work::ancestry::nearest_project_link(work, provider);
+    format!(
+        "(SELECT p.id FROM projects p WHERE p.wave_id=COALESCE(
+            (SELECT l.work_id FROM work_links l WHERE l.id={link}),{area})
+          ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1)"
+    )
+}
+
+fn creation_baseline(
+    conn: &Connection,
+    id: &TaskId,
+    tracker: TrackerKind,
+) -> StoreResult<Vec<WorkValue>> {
     let task = super::children::task_on(conn, id)?.ok_or(StoreError::NotFound)?;
+    let project = task_project("?1", "?2");
+    let project = conn
+        .prepare_cached(&format!("SELECT {project}"))?
+        .query_row(params![id.as_str(), tracker.as_str()], |row| row.get(0))?;
     Ok(vec![
         WorkValue::TaskTitle(Some(task.title)),
         WorkValue::TaskDescription(Some(task.description)),
         WorkValue::TaskAssignee(task.assignee),
         WorkValue::TaskDueDate(task.due_date),
-        WorkValue::TaskProject(task.project_id.as_ref().map(ToString::to_string)),
+        WorkValue::TaskProject(project),
         WorkValue::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
     ])
 }
@@ -840,9 +883,19 @@ pub(crate) fn reconcile_in(
         ..Default::default()
     };
     let seen = revision_nanos(revision)?;
+    let project = edits.iter().find_map(|edit| match edit {
+        WorkValue::ProjectLinearId(Some(external)) => Some(external.as_str()),
+        _ => None,
+    });
     let mut retired = Vec::new();
     let mut pending = std::collections::HashMap::new();
     for action in unconfirmed_for_in(conn, owner)? {
+        if action
+            .project_destination()
+            .is_some_and(|destination| project != Some(destination))
+        {
+            continue;
+        }
         if !matches!(
             action.kind,
             ActionKind::Field | ActionKind::State | ActionKind::Delete
@@ -961,16 +1014,22 @@ pub(crate) fn attach_in(
 
 /// Tasks made on this Machine with no live `create`. A Wave's
 /// Project is never queued: the command that makes the Wave creates it.
-fn uncreated(conn: &Connection, column: &str, value: &str) -> StoreResult<Vec<TaskId>> {
+fn uncreated(
+    conn: &Connection,
+    column: &str,
+    value: &str,
+    tracker: TrackerKind,
+) -> StoreResult<Vec<TaskId>> {
+    let stranded = stranded_task("?2");
     let mut query = conn.prepare_cached(&format!(
         "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
          WHERE {column}=?1 AND t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
          AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')
          AND EXISTS(SELECT 1 FROM task_creation_intents c WHERE c.task_id=t.id)
-         AND NOT ({STRANDED_TASK})
+         AND t.short_name IS NULL AND NOT ({stranded})
          AND NOT EXISTS(SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.kind='create' AND e.phase!='retired')",
     ))?;
-    let rows = query.query_map([value], |row| {
+    let rows = query.query_map(params![value, tracker.as_str()], |row| {
         Ok(TaskId::from_raw(row.get::<_, String>(0)?))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -1024,7 +1083,7 @@ pub(super) fn enqueue_spoke_creation(
     id: &str,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    for task in uncreated(conn, "t.id", id)? {
+    for task in uncreated(conn, "t.id", id, tracker)? {
         enqueue_creation_in(conn, &task, tracker)?;
     }
     Ok(())
@@ -1032,7 +1091,7 @@ pub(super) fn enqueue_spoke_creation(
 
 fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -> StoreResult<()> {
     let owner = &ActionOwner::Task(task.clone());
-    let baseline = serde_json::to_value(creation_baseline(conn, task)?)?;
+    let baseline = serde_json::to_value(creation_baseline(conn, task, tracker)?)?;
     insert(
         conn,
         owner,
@@ -1105,11 +1164,11 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         // Every pass asks; almost every pass finds nothing, so it reads first
         // and takes the shared write lock only when there is something to queue.
-        if uncreated(&conn, "r.repo", repo)?.is_empty() {
+        if uncreated(&conn, "r.repo", repo, tracker)?.is_empty() {
             return Ok(0);
         }
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let tasks = uncreated(&tx, "r.repo", repo)?;
+        let tasks = uncreated(&tx, "r.repo", repo, tracker)?;
         for task in &tasks {
             enqueue_creation_in(&tx, task, tracker)?;
         }
@@ -1550,16 +1609,11 @@ mod tests {
         crate::test_fixture::wave(&store, &local);
         crate::test_fixture::wave(&store, &linked);
         let local_project = store.seed_project(local.id()).unwrap().id;
-        let linked_project = store.seed_project(linked.id()).unwrap().id;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE projects SET external_project_id='lin-1',project_name='Billing 2026' WHERE id=?1",
-                [linked_project.as_str()],
-            )
-            .unwrap();
+        let mut bound = store.seed_project(linked.id()).unwrap();
+        bound.tracker_id = Some(crate::planning::LinearProjectId::from_raw("lin-1"));
+        bound.name = "Billing 2026".into();
+        store.insert_project(&bound).unwrap();
+        let linked_project = bound.id;
         rename(&local, "sandbox");
         rename(&linked, "payments");
         let name = |id| store.project(id).unwrap().unwrap().name;

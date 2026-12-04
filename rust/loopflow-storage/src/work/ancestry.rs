@@ -20,11 +20,51 @@ pub(crate) struct WaveAncestor {
 }
 
 const LINEAGE: &str = "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
-    SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id=?1
+    SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id={start}
     UNION ALL
-    SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
-    FROM lineage l CROSS JOIN tasks t ON t.id=l.parent AND t.repository_id=l.repository
+    SELECT t.id,t.parent_task_id,t.repository_id,ancestor.depth+1
+    FROM lineage ancestor CROSS JOIN tasks t ON t.id=ancestor.parent AND t.repository_id=ancestor.repository
 )";
+
+pub(crate) fn lineage(start: &str) -> String {
+    LINEAGE.replace("{start}", start)
+}
+
+pub(crate) fn nearest_area(start: &str) -> String {
+    format!(
+        "({} SELECT w.id FROM lineage l CROSS JOIN tasks w ON w.id=l.id
+          WHERE w.short_name IS NOT NULL ORDER BY l.depth LIMIT 1)",
+        lineage(start),
+    )
+}
+
+pub(crate) fn nearest_project_link(start: &str, provider: &str) -> String {
+    format!(
+        "({} SELECT l.id FROM lineage a CROSS JOIN work_links l ON l.work_id=a.id
+          WHERE l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
+            AND ({provider} IS NULL OR l.provider={provider})
+          ORDER BY a.depth,l.provider LIMIT 1)",
+        lineage(start),
+    )
+}
+
+/// Members of a linked Project, or of an area's own local board before it
+/// links. A nested link for that tracker starts a separate Project.
+pub(crate) fn placement_subtree(root: &str, provider: &str) -> String {
+    format!(
+        "WITH RECURSIVE placement(id,repository_id) AS (
+             SELECT id,repository_id FROM tasks WHERE id={root}
+             UNION ALL
+             SELECT child.id,child.repository_id FROM placement parent
+             CROSS JOIN tasks child ON child.parent_task_id=parent.id
+             WHERE child.repository_id=parent.repository_id
+               AND CASE WHEN {provider} IS NULL THEN child.short_name IS NULL
+                   ELSE NOT EXISTS(SELECT 1 FROM work_links l WHERE l.work_id=child.id
+                       AND l.domain='tracker' AND l.external_kind='project'
+                       AND l.provider={provider} AND l.unlinked_at IS NULL) END
+         )"
+    )
+}
 
 // WorkRef is still the shape of the released CLI, Desktop, and Hub v1.
 // Derive it from the Work row when one is present.
@@ -72,11 +112,12 @@ pub(crate) fn memory_owner_ref(
 /// The selected Wave first, followed by the named ancestors that supply defaults.
 pub(crate) fn wave_lineage(conn: &Connection, id: &WaveId) -> StoreResult<Vec<WaveAncestor>> {
     let mut query = conn.prepare_cached(&format!(
-        "{LINEAGE}
+        "{}
          SELECT t.id,t.short_name,r.repo
          FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          JOIN repository_plans r ON r.id=l.repository
          WHERE t.short_name IS NOT NULL ORDER BY l.depth",
+        lineage("?1"),
     ))?;
     let rows = query.query_map([id], |row| {
         Ok(WaveAncestor {
@@ -147,12 +188,13 @@ impl<'a> WorkAncestry<'a> {
             _ => selected.id().to_owned(),
         };
         let mut query = self.conn.prepare_cached(&format!(
-            "{LINEAGE}
+            "{}
              SELECT t.id,t.id=t.repository_id,t.short_name
              FROM lineage l CROSS JOIN tasks t ON t.id=l.id
              JOIN repository_plans r ON r.id=l.repository
              WHERE r.repo=?2 AND (t.short_name IS NULL OR t.abandoned_at IS NULL)
              ORDER BY l.depth",
+            lineage("?1"),
         ))?;
         let mut rows = query.query(params![id, self.repo])?;
         let mut chain = Vec::new();

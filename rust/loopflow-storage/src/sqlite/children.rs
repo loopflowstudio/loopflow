@@ -198,13 +198,13 @@ pub(super) fn create_task_in(
         }
         (None, None) => (None, None),
     };
-    let project = project_id.as_ref().map(ProjectId::as_str);
-    let rank: u32 = conn.query_row(
-        "SELECT COALESCE(max(planning_rank)+1,0) FROM tasks
-         WHERE repository_id=?1 AND project_id IS ?2 AND id<>repository_id AND short_name IS NULL",
-        params![input.repository_id.as_str(), project],
-        |row| row.get(0),
-    )?;
+    let parent = input
+        .parent_task_id
+        .as_ref()
+        .map(TaskId::as_str)
+        .or_else(|| wave_id.as_ref().map(WaveId::as_str))
+        .unwrap_or(input.repository_id.as_str());
+    let rank = super::planning_order::next_rank(conn, parent)?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
         id: input.id.clone(),
@@ -826,7 +826,7 @@ impl SqliteStore {
     pub fn task_by_branch(&self, branch: &str) -> StoreResult<Option<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        let query = format!("{TASK_COLUMNS} WHERE c.branch=?1");
+        let query = format!("{cols} WHERE c.branch=?1", cols = *TASK_COLUMNS);
         let mut statement = conn.prepare(&query)?;
         let tasks = statement
             .query_map(params![branch], |row| map_task_row(&conn, row))?
@@ -891,12 +891,13 @@ impl SqliteStore {
         let open = super::durable::task_open_sql("t");
         let scope = task_wave_scope(wave_id, "?2");
         let query = format!(
-            "{TASK_COLUMNS} WHERE t.repository_id=?1 AND {scope}
+            "{cols} WHERE t.repository_id=?1 AND {scope}
              AND NOT {open} AND {TASK_VISIBLE}
              AND (?3 IS NULL OR ({TASK_CLOSED_AT},t.id) < (
                 SELECT {TASK_CLOSED_AT},t.id FROM tasks t WHERE t.id=?3))
              AND (?5 IS NULL OR {TASK_CLOSED_AT}>=?5)
-             ORDER BY {TASK_CLOSED_AT} DESC, t.id DESC LIMIT ?4"
+             ORDER BY {TASK_CLOSED_AT} DESC, t.id DESC LIMIT ?4",
+            cols = *TASK_COLUMNS
         );
         let identifiers = TaskIdentifiers::read(&conn)?;
         let mut statement = conn.prepare(&query)?;
@@ -937,13 +938,26 @@ impl SqliteStore {
         let conn = conn.savepoint()?;
         let open = super::durable::task_open_sql("t");
         let scope = task_wave_scope(wave_id, "?3");
+        let project_filter = project
+            .map(|_| {
+                let link = crate::work::ancestry::nearest_project_link("t.id", "NULL");
+                format!(
+                    "AND (EXISTS(SELECT 1 FROM work_links l WHERE l.id={link}
+                    AND (?4 IN (l.external_id,l.external_identifier)
+                         OR lower(json_extract(l.config_json,'$.name'))=lower(?4)))
+                 OR EXISTS(SELECT 1 FROM tasks w WHERE w.id={}
+                    AND (?4 IN (w.id,w.short_name)
+                    OR EXISTS(SELECT 1 FROM projects p WHERE p.id=?4 AND p.wave_id=w.id))))",
+                    *NEAREST_AREA,
+                )
+            })
+            .unwrap_or_else(|| "AND ?4 IS NULL".into());
         let query = format!(
-            "{TASK_COLUMNS} WHERE t.repository_id=?1 AND {open} AND {TASK_VISIBLE}
+            "{} WHERE t.repository_id=?1 AND {open} AND {TASK_VISIBLE}
              AND (instr(lower(t.issue_title),?2) OR instr(lower(t.issue_identifier),?2)
                 OR instr(lower(t.id),?2))
-             AND {scope}
-             AND (?4 IS NULL OR ?4 IN (p.id,p.external_project_id,p.project_slug)
-                OR lower(p.project_name)=lower(?4))"
+             AND {scope} {project_filter}",
+            *TASK_COLUMNS
         );
         let identifiers = TaskIdentifiers::read(&conn)?;
         let mut statement = conn.prepare(&query)?;
@@ -1621,7 +1635,8 @@ pub(super) fn tracker_states_in(
         .filter(|task| task.tracker_id.is_some())
         .map(|task| &task.id)
         .collect();
-    let mut statement = conn.prepare_cached(
+    let link = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let mut statement = conn.prepare_cached(&format!(
             "SELECT t.id,i.observed_at,
          COALESCE(i.needs_refresh,0) OR COALESCE(observed.archived,0)
          OR COALESCE(parent.archived,0)
@@ -1631,9 +1646,9 @@ pub(super) fn tracker_states_in(
              (NOT (?2 AND EXISTS(
                  SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.subject='task_project'
                  AND e.kind='field' AND e.phase IN ('queued','sent')))
-              AND ((pw.retired_at IS NULL AND i.project_id IS NOT p.external_project_id)
-                   OR CASE WHEN p.id IS NOT NULL AND i.team_id IS NOT NULL THEN
-                          NOT EXISTS(SELECT 1 FROM json_each(p.planning_teams) WHERE value=i.team_id)
+              AND ((area.abandoned_at IS NULL AND i.project_id IS NOT binding.external_id)
+                   OR CASE WHEN parent.id IS NOT NULL AND i.team_id IS NOT NULL THEN
+                          NOT EXISTS(SELECT 1 FROM json_each(parent.team_ids) WHERE value=i.team_id)
                       ELSE 0 END))
              OR NOT i.project_id_observed OR i.claimed_project_id IS NOT i.project_id
              OR CASE WHEN observed.id IS NULL THEN 0
@@ -1644,16 +1659,16 @@ pub(super) fn tracker_states_in(
              END,
          t.planning_deleted_at IS NOT NULL OR COALESCE(changes.removed,0),
          changes.issue_id IS NOT NULL
-         FROM tasks t JOIN repository_plans w ON w.id=t.repository_id LEFT JOIN projects p ON p.id=t.project_id
-         LEFT JOIN waves pw ON pw.id=p.wave_id
+         FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
          LEFT JOIN tracker_items i ON i.repo=w.repo AND i.tracker IN ('linear','asana') AND i.id=t.external_issue_id
-         LEFT JOIN tracker_projects parent ON parent.repo=w.repo AND parent.tracker IN ('linear','asana')
-                                     AND parent.id=p.external_project_id
+         LEFT JOIN work_links binding ON binding.id={link}
+         LEFT JOIN tasks area ON area.id=binding.work_id
+         LEFT JOIN tracker_projects parent ON (parent.repo,parent.tracker,parent.id)=(w.repo,binding.provider,binding.external_id)
          LEFT JOIN tracker_projects observed ON observed.repo=i.repo AND observed.tracker=i.tracker
                                        AND observed.id=i.project_id
          LEFT JOIN tracker_events changes ON changes.issue_id=t.external_issue_id
          WHERE t.id IN (SELECT value FROM json_each(?1))",
-    )?;
+    ))?;
     let rows = statement.query_map(params![ids, allow_pending_membership], |row| {
         Ok((
             TaskId::from_raw(row.get::<_, String>(0)?),
@@ -1906,9 +1921,13 @@ pub(super) fn cached_short_task_id(
     Ok(label)
 }
 
-const TASK_COLUMNS: &str = "SELECT t.id,t.external_issue_id,
+pub(super) static NEAREST_AREA: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| crate::work::ancestry::nearest_area("t.id"));
+
+static TASK_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!("SELECT t.id,t.external_issue_id,
     t.issue_title, t.issue_description,
-    p.wave_id, c.worktree, COALESCE(c.workspace_slug,''),
+    {}, c.worktree, COALESCE(c.workspace_slug,''),
     t.created_at, t.updated_at, t.pm_snapshot_synced_at,
     COALESCE((SELECT json_object('state','pending','operation',
         CASE json_extract(e.value_json,'$.value.planning_state') WHEN 'completed' THEN 'complete_task' WHEN 'canceled' THEN 'cancel_task' ELSE 'reopen_task' END,
@@ -1920,9 +1939,10 @@ const TASK_COLUMNS: &str = "SELECT t.id,t.external_issue_id,
     t.project_id, t.planning_revision, COALESCE(c.branch,''), COALESCE(c.base_commit,''), c.parent_pr_id,
     t.planning_rank,t.planning_assignee,t.planning_due_date,t.planning_state,t.planning_completed_at,t.repository_id,
     CASE WHEN parent.id<>t.repository_id AND parent.short_name IS NULL THEN parent.id END
-    FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+    FROM tasks t
     LEFT JOIN tasks parent ON parent.id=t.parent_task_id
-    LEFT JOIN task_checkouts c ON c.task_id=t.id";
+    LEFT JOIN task_checkouts c ON c.task_id=t.id", *NEAREST_AREA)
+});
 pub(super) const TASK_PR_COLUMNS: &str = "SELECT
     id, task_id, sequence, slug, branch, base_commit,
     publication_requested_at, github_number, github_url,
@@ -2269,7 +2289,7 @@ fn unique_task_id(
 }
 
 pub(super) fn task_on(conn: &Connection, task_id: &TaskId) -> StoreResult<Option<Task>> {
-    let mut query = conn.prepare_cached(&format!("{TASK_COLUMNS} WHERE t.id=?1"))?;
+    let mut query = conn.prepare_cached(&format!("{cols} WHERE t.id=?1", cols = *TASK_COLUMNS))?;
     query
         .query_row([task_id.as_str()], |row| map_task_row(conn, row))
         .optional()
@@ -2800,7 +2820,8 @@ fn record_task_completion(conn: &Connection, task: &TaskId, note: Option<&str>) 
 /// The Tasks filed from `parent` that `filter` admits, in filing order.
 fn children_where(conn: &Connection, parent: &TaskId, filter: &str) -> StoreResult<Vec<Task>> {
     let mut statement = conn.prepare(&format!(
-        "{TASK_COLUMNS} WHERE t.parent_task_id=?1 AND {filter} ORDER BY t.created_at,t.rowid"
+        "{cols} WHERE t.parent_task_id=?1 AND {filter} ORDER BY t.created_at,t.rowid",
+        cols = *TASK_COLUMNS
     ))?;
     // A few rows: each reads its own identifier, not every Task's.
     let children = statement
@@ -2933,13 +2954,15 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
 }
 
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
-    // Tracker and Wave removal still act on direct Project membership.
+    // This inventory is the area's own board, including descendants of its
+    // Tasks. The open and closed summaries span nested areas too.
     let filter = if wave_id.is_some() {
-        "p.wave_id=?1"
+        let placement = crate::work::ancestry::placement_subtree("?1", "NULL");
+        format!("t.id IN ({placement} SELECT id FROM placement)")
     } else {
-        "?1 IS NULL"
+        "?1 IS NULL".into()
     };
-    list_tasks_in(conn, wave_id, filter)
+    list_tasks_in(conn, wave_id, &filter)
 }
 
 fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
@@ -2957,8 +2980,10 @@ fn list_tasks_in(
     wave_id: Option<&WaveId>,
     condition: &str,
 ) -> StoreResult<Vec<Task>> {
-    let query =
-        format!("{TASK_COLUMNS} WHERE ({condition}) AND {TASK_VISIBLE} ORDER BY t.updated_at DESC");
+    let query = format!(
+        "{cols} WHERE ({condition}) AND {TASK_VISIBLE} ORDER BY t.updated_at DESC",
+        cols = *TASK_COLUMNS
+    );
     let identifiers = TaskIdentifiers::read(conn)?;
     let mut statement = conn.prepare(&query)?;
     let rows = statement.query_map([wave_id.map(WaveId::as_str)], |row| {

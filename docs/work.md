@@ -585,6 +585,8 @@ that Project's issues. In Asana, it links to a team project. A nested Wave
 (such as `platform/sync`) creates no second Project by default: its Tasks
 project into its nearest linked ancestor's Project, and child Tasks become
 Linear sub-issues (or Asana subtasks) under their parent Task's issue.
+Searching by tracker Project and reordering its Tasks use that same membership.
+When a nested Wave has its own link, its Tasks have a separate Project order.
 
 ```bash
 lf wave plan connect billing                       # make billing's Project in Linear

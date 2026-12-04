@@ -500,13 +500,15 @@ pub(crate) async fn remote_parent(
 pub(crate) async fn remote_project(
     store: &Store,
     project: &loopflow_model::durable::ProjectId,
+    tracker: TrackerKind,
 ) -> OpsResult<String> {
-    let project = store
-        .get_project(project)
-        .await
-        .map_err(message)?
-        .ok_or_else(|| message("Project is missing"))?;
-    Ok(project.tracker_id()?.as_str().to_owned())
+    let project = project.clone();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.project_destination(&project, tracker)
+    })
+    .await
+    .map_err(message)?
+    .ok_or_else(|| message("Project has no tracker link"))
 }
 
 /// What the tracker holds for a Task, as the values a Task action compares.

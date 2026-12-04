@@ -304,7 +304,12 @@ impl AsanaClient {
     /// The Asana project gid mirroring Loopflow Project `project`.
     async fn mirrored(&self, store: &Store, project: &str) -> OpsResult<String> {
         let project = ProjectId::parse(project).map_err(message)?;
-        let id = remote_project(store, &project).await?;
+        let id = remote_project(
+            store,
+            &project,
+            loopflow_storage::planning_sync::TrackerKind::Asana,
+        )
+        .await?;
         self.wave_project(&id)
             .await
             .map_err(message)?

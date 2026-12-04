@@ -41,14 +41,14 @@ Each Task carries:
   pauses at `interactive:` steps for your input and runs the rest headless;
   `lf -b task run` or `lf task auto on` runs every step autonomously.
 - **Its own pull request, branch and tracker issue,** kept together, through
-  stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land --wait-and-fix`).
+  stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
 lf task status <ID>                          # where it stands and what it needs from you
 lf session usage --task <ID>                 # tokens and cost across every run
-lf land --wait-and-fix                       # merge when CI passes; repair failures if not
+lf land                                      # merge when CI passes; repair failures if not
 ```
 
 **2. Write down how work runs.** A Task's workflow is a Graph: a YAML list of
@@ -69,7 +69,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 - interactive: design       # stops for you; writes .lf/scratch/plan.md
 - implement                 # commits its work on the branch
 - audit                     # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix  # syncs, marks ready, and merges when CI passes
+- cmd: land                 # syncs, arms auto-merge, and repairs CI until merged
 ```
 
 ```bash
@@ -140,7 +140,7 @@ lf resume                                  # return to this checkout's conversat
 | Persistent conversations, multi-terminal views, and crash/reboot recovery | [Sessions](sessions.md) |
 | Mixing Claude, Codex, OpenCode, Pi, and Antigravity + automatic usage-limit failover | [Configuration](config.md#keep-going-when-a-provider-runs-out) · [Native authentication](subscriptions.md) |
 | Custom Skills (`extends:`), Graphs, loops, `ship-review`, and `qa` | [Orchestration](orchestration.md) |
-| Auto-merge, CI repair (`lf land --wait-and-fix`), stacked PRs, and releases | [Ops](ops.md) |
+| Auto-merge, CI repair (`lf land`), stacked PRs, and releases | [Ops](ops.md) |
 | Running on SSH machines, pools, or rented Daytona/Modal/RunPod/AWS boxes | [Machines](ops.md#machines) · [Sign in on any Machine](subscriptions.md#sign-in-on-any-machine) |
 | Loopflow Desktop, Rex, cmux, Herdr, tmux, or building a custom UI | [Surfaces](surfaces.md) · [Workspaces](workspaces.md) |
 | Token cost, context budgets, transcripts, and `lf doctor` | [Telemetry](telemetry.md) |

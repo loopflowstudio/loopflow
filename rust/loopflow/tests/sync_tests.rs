@@ -1133,7 +1133,7 @@ fn a_stacked_checkout_publishes_onto_its_unpushed_base_and_follows_main_once_it_
 
     lf(
         &child_path,
-        &["pr", "open", "--title", "Child", "--body", "On parent"],
+        &["publish", "--title", "Child", "--body", "On parent"],
     );
     assert_eq!(
         git(repo.bare_path(), &["rev-parse", "refs/heads/parent"]),
@@ -1186,10 +1186,7 @@ fn syncing_a_stacked_checkout_to_main_detaches_its_sync_and_pr_base() {
         std::fs::read_to_string(child.join("main.txt")).unwrap(),
         "later main work\n"
     );
-    lf(
-        child,
-        &["pr", "open", "--title", "Child", "--body", "On main"],
-    );
+    lf(child, &["publish", "--title", "Child", "--body", "On main"]);
     let calls = gh_log(home.path());
     assert!(
         calls
@@ -3011,8 +3008,7 @@ fn publish_keeps_the_prs_base_and_names_a_disagreement() {
     let publish = || {
         Command::new(env!("CARGO_BIN_EXE_lf"))
             .args([
-                "pr",
-                "open",
+                "publish",
                 "--title",
                 "Child work",
                 "--body",

@@ -30,7 +30,7 @@ names the reset time), skip the stand-in: a private `LF_HOME` with the real
 The order to test is `agents:` in `$LF_HOME/config.yaml`; a person's global
 value outranks a committed `.lf/config.yaml`. Cover `lf -b : '<prompt>'`,
 `lf commit`, `lf sync` against a conflicting `origin/main` (keep local `main`
-at `origin/main`), and `lf pr open` with a `gh` stand-in on `PATH` that logs
+at `origin/main`), and `lf publish` with a `gh` stand-in on `PATH` that logs
 its arguments, answers `pr list` with `[]` and `pr create` with a URL, beside
 a no-op `open`. A two-step Graph (`lf -b research '<question>'`) reads each
 step's answer from the transcript of the agent that finished it, and with the

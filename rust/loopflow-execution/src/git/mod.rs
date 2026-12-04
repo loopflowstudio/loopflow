@@ -32,19 +32,6 @@ pub struct BranchInfo {
     pub new_branch: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, clap::ValueEnum)]
-#[serde(rename_all = "snake_case")]
-pub enum LandStrategy {
-    SquashMerge,
-    LocalMerge,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct LandResult {
-    pub merged_commit: String,
-    pub branch_deleted: bool,
-}
-
 /// Exclusive use of a release or deletion worktree path while it is created
 /// or removed; ordinary Task checkouts never take one.
 #[derive(Debug)]
@@ -231,21 +218,6 @@ pub(crate) fn find_worktree_for_branch(
     Ok(worktrees::registered_worktrees(repo)?
         .into_iter()
         .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path)))
-}
-
-fn run_gh(repo: &Path, args: &[&str]) -> Result<Output, GitError> {
-    Ok(Command::new("gh").args(args).current_dir(repo).output()?)
-}
-
-fn gh_stdout(repo: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = run_gh(repo, args)?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("gh {}", args.join(" ")),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
@@ -744,19 +716,6 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
     let tree = git_stdout_inheriting(path, &["write-tree"], &with_index)?;
     let message = format!("lf wt prune: source changes in {}", path.display());
     commit_tree(path, tree.trim(), Some("HEAD"), &message)
-}
-
-pub fn pr_exists(repo: &Path) -> Result<bool, GitError> {
-    let output = run_gh(repo, &["pr", "view", "--json", "state", "-q", ".state"])?;
-    if !output.status.success() {
-        return Ok(false);
-    }
-    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
-}
-
-pub fn pr_create_draft(repo: &Path) -> Result<String, GitError> {
-    let url = gh_stdout(repo, &["pr", "create", "--draft", "--fill"])?;
-    Ok(url.trim().to_string())
 }
 
 /// Fetch origin/main_branch and reset the local branch to that exact commit.
@@ -1474,47 +1433,6 @@ pub fn push(
     }
     git_stdout_inheriting(worktree, &args, inherit)?;
     Ok(())
-}
-
-pub fn land(
-    worktree: &Path,
-    strategy: LandStrategy,
-    main_branch: &str,
-) -> Result<LandResult, GitError> {
-    let feature_branch = git_stdout(worktree, &["rev-parse", "--abbrev-ref", "HEAD"])?
-        .trim()
-        .to_string();
-    git_stdout(worktree, &["checkout", main_branch])?;
-    match strategy {
-        LandStrategy::SquashMerge => {
-            git_stdout(worktree, &["merge", "--squash", &feature_branch])?;
-            git_stdout(
-                worktree,
-                &["commit", "-m", &format!("Squash merge {}", feature_branch)],
-            )?;
-        }
-        LandStrategy::LocalMerge => {
-            git_stdout(
-                worktree,
-                &[
-                    "merge",
-                    "--no-ff",
-                    &feature_branch,
-                    "-m",
-                    &format!("Merge {}", feature_branch),
-                ],
-            )?;
-        }
-    }
-    let merged_commit = git_stdout(worktree, &["rev-parse", "HEAD"])?
-        .trim()
-        .to_string();
-    let delete_output = run_git(worktree, &["branch", "-d", &feature_branch])?;
-    let branch_deleted = delete_output.status.success();
-    Ok(LandResult {
-        merged_commit,
-        branch_deleted,
-    })
 }
 
 /// List file paths changed between two commits.

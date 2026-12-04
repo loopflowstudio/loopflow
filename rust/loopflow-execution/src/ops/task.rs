@@ -2981,17 +2981,25 @@ pub fn task_complete(
         if open > 0 && children.is_none() {
             return Err(refused(open_children_refusal(&store, &task)?));
         }
-        // Only an existing PR needs reconciliation or a checkout mutation lock.
+        // A manual merge may have landed since the last status read.
         let mut pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-        if pr.as_ref().is_some_and(|pr| pr.phase() != PrPhase::Merged) {
+        let mut refusal = None;
+        if pr
+            .as_ref()
+            .is_some_and(|pr| pr.publication.is_some() && pr.phase() != PrPhase::Merged)
+        {
             pr = reconcile_task_pr_observation(
                 &store,
                 &mut task,
-                crate::ops::pr::PrReadFreshness::Cached,
+                crate::ops::pr::PrReadFreshness::Fresh,
             )
             .await?;
+            if let Observation::Degraded { reason, .. } = &task.observation {
+                refusal = Some(reason.clone());
+            }
         }
-        if let Some(refusal) = completion_refusal(pr.as_ref(), &task.identifier) {
+        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &task.identifier))
+        {
             if open > 0 || children.is_some() {
                 return Err(refused(refusal));
             }
@@ -3476,40 +3484,6 @@ pub(crate) async fn task_completion_refusal(
 ) -> OpsResult<Option<String>> {
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
     Ok(completion_refusal(pr.as_ref(), &task.identifier))
-}
-
-/// Reconcile retained delivery on the repository's existing periodic check.
-/// Merge observation does not request Task completion.
-pub(crate) async fn reconcile_delivered_task(
-    store: &SharedStore,
-    task: &mut Task,
-) -> OpsResult<()> {
-    // Local checkout cleanup is not evidence of delivery or Task completion.
-    if let Some(worktree) = &task.worktree {
-        if !worktree.try_exists()? {
-            return Ok(());
-        }
-    }
-    match task_work_status(store, task).await? {
-        WorkStatus::Abandoned => return Ok(()),
-        WorkStatus::Done => return reconcile_task_completion(store, task).await,
-        WorkStatus::Ready => {}
-    }
-    let Some(pr) = store.active_task_pr(&task.id).await.map_err(task_error)? else {
-        return Ok(());
-    };
-    if !matches!(
-        pr.phase(),
-        PrPhase::Open | PrPhase::Publishing | PrPhase::Merged
-    ) {
-        return Ok(());
-    }
-    reconcile_task_pr_observation(store, task, crate::ops::pr::PrReadFreshness::Fresh).await?;
-    if let Observation::Degraded { reason, .. } = &task.observation {
-        return Err(task_error(reason));
-    }
-    // Observing a merge succeeds independently of the Task completion request.
-    reconcile_task_completion(store, task).await
 }
 
 pub(crate) async fn reconcile_task_completion(

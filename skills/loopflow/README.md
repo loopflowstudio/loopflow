@@ -73,7 +73,7 @@ lf resume --task LOO-41
 > *"Land LOO-41 when checks pass."*
 
 ```bash
-lf pr land --wait-and-fix     # merges when checks pass; repairs them if not
+lf land                       # merges when checks pass; repairs them if not
 ```
 
 ## Run your Skills and Graphs

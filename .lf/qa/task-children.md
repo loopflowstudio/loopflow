@@ -56,10 +56,10 @@ delivered.
   its retirement: the fifteen minutes restart when the viewer leaves.
 - The parent's checkout holds whatever `main` was when it was placed; a Graph
   file pushed later is in new checkouts only.
-- A merge: publish with `lf pr open --title … --body …` in the Task's checkout,
+- A merge: publish with `lf publish --title … --body …` in the Task's checkout,
   act as GitHub (merge the head into `main` on origin, delete the branch, set
   `state: MERGED`, `merge_commit` and `merged_head` in `$GH_QA_STATE`), then
-  `lf pr reconcile`. Until that reconcile lf does not know.
+  `lf task complete <task>` to observe the merge and complete the Task.
 - `lf task retire <task>` does nothing, silently, until its fifteen minutes
   pass, and in a private home they count from the first `lf task retire <task>`
   after completion (nothing else runs the pass), restarting when a viewer
@@ -112,14 +112,15 @@ the tree; zsh does not split `${2:+--parent $2}`, so pass `--parent` literally.
   the refusal stays. Stop them by PID (`lf task run` carrier first, then its
   `graph run` and the step) from `ps -axo pid,ppid,command`, matching the
   private `bin/lf` path. Status then reads `Stopped … exited with status 130`.
-- A merged child: commit in its checkout, `lf pr open`, merge its branch into
+- A merged child: commit in its checkout, `lf publish`, merge its branch into
   `main` on origin, delete the branch, set `state: MERGED`, `merge_commit` and
-  `merged_head`, then `lf pr reconcile` in that checkout.
+  `merged_head`, then `lf land` in that checkout to observe the
+  merge while the child stays open.
 - Abandonment deletes the branch and checkout. The stand-in answers
   `headRepository` (without it lf refuses "open PR has unavailable head
   repository") and `pr close`, but does not close a PR when its head branch is
   deleted the way GitHub does: the state file keeps it `OPEN`, so a later
-  `lf pr open` reuses that number instead of opening a new one.
+  `lf publish` reuses that number instead of opening a new one.
 - Reopen, then `lf task run <child>`: after abandonment deleted the checkout and
   branch, the new checkout starts from current main and the Graph runs.
 - Refusals write nothing: diff `select … from tasks` and `count(*) from

@@ -104,7 +104,7 @@ release fixes reach it from green main. On a Machine that follows another
 stream, `lf install --dev` before releasing with a fix the installed build
 lacks: a main build refuses a store missing main's migrations.
 
-Failed release-PR checks enter the same watched CI repair as `lf pr land`.
+Failed release-PR checks enter the same watched CI repair as `lf land`.
 Release preparation still rebuilds version metadata when main advances.
 Blocked repairs retain their checkout so `lf release run` can resume the work.
 The scheduled `release-run` Flow executes the release operation directly;

@@ -299,7 +299,7 @@ at ship-review. lf task status LOO-15
 ```
 
 A merge is news once Loopflow has seen it: `lf land` and auto mode see their
-own, and a PR merged by hand on GitHub shows at the next `lf pr reconcile`.
+own, and a PR merged by hand on GitHub is picked up fresh at `lf task complete`.
 
 `lf wave show` lists a child under its parent. Any open child whose parent is
 done or abandoned is listed on its own; its link stays.
@@ -307,14 +307,15 @@ done or abandoned is listed on its own; its link stays.
 ## Finish
 
 ```bash
-lf --task LOO-12 land --wait-and-fix   # merge its PR, repairing CI until it lands
-lf task complete LOO-12                # mark a leaf Task done
+lf --task LOO-12 land                  # merge its PR, repairing CI until it lands
+lf task complete LOO-12                # mark a leaf Task done (reads GitHub fresh if merged by hand)
 lf task reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
 A Task whose Graph reaches `end` requests completion automatically (waiting
-for its PR to merge if it has one). If you land a PR outside its Graph, mark
-the Task done with `lf task complete`. See [Pull requests](ops.md#pull-requests)
+for its PR to merge if it has one). If you land or merge a PR outside its Graph,
+`lf task complete` checks the PR fresh from GitHub and marks the Task done
+(failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
 for publishing, submitting, and CI repair.
 
 A Task with open children stays open after its PR merges. It reads
@@ -907,7 +908,7 @@ filed in its parent's Wave and Project, and stays there if the parent later
 moves. `lf task move LOO-12 --wave billing` (or `--no-wave`) moves a Task while
 keeping its Session, checkout, PR, and Graph. A Task keeps one worktree and one current PR at a time, with PRs over time:
 once a PR merges on a Task that stays open (conducting children, or after
-`lf task reopen`), `lf task run <ID> --from <step>` (or `lf pr submit`) starts
+`lf task reopen`), `lf task run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.
 
 `lf task complete` updates status only on a leaf Task (or queues completion if

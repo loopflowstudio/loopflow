@@ -153,10 +153,12 @@ WHERE w.retired_at IS NULL GROUP BY s.work_id;
 -- Retain the old owner namespace so independent upgrades assign the same
 -- link IDs even when a Project and a Task share a UUID suffix. A binding
 -- that predates tracker observations was Linear.
+-- The tracker Project name and slug are independent of the Work's title.
 INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,external_identifier,
-                       external_url,synced_at,created_at,updated_at)
+                       external_url,config_json,synced_at,created_at,updated_at)
 SELECT 'link_' || p.id,w.repo_id,w.id,'tracker',COALESCE(o.tracker,'linear'),
-       'project',p.external_project_id,p.project_slug,o.url,p.pm_snapshot_synced_at,w.created_at,w.updated_at
+       'project',p.external_project_id,p.project_slug,o.url,
+       json_object('name',p.project_name),p.pm_snapshot_synced_at,w.created_at,w.updated_at
 FROM held_projects h JOIN projects p ON p.id=h.project_id JOIN works w ON w.id=h.wave_id
 JOIN waves old ON old.id=w.id
 LEFT JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(old.repo,(
@@ -1442,6 +1444,7 @@ WITH fields(old_field,owner_table,field) AS (
            ('task_branch','works','branch'),('task_pull_request','works','pull_request'),
            ('disposition','works','status'),('disposition','works','ended_at'),
            ('project_linear_id','work_links','external_id'),('project_slug','work_links','external_identifier'),
+           ('project_name','work_links','config_json'),
            ('task_linear_id','work_links','external_id'),('task_identifier','work_links','external_identifier'),
            ('task_url','work_links','external_url'),('task_team','work_links','external_scope_id'),
            ('','works',''),('','work_links','')

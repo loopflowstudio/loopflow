@@ -1755,9 +1755,9 @@ mod tests {
         let conn = rehearse_work_tree("");
         let differences: i64 = conn
             .query_row(
-                "WITH board AS (SELECT id FROM works WHERE parent_id IS NOT NULL AND short_name IS NULL),
-                      missing AS (SELECT id FROM tasks EXCEPT SELECT id FROM board),
-                      extra AS (SELECT id FROM board EXCEPT SELECT id FROM tasks)
+                "WITH migrated_tasks AS (SELECT id FROM works WHERE parent_id IS NOT NULL AND short_name IS NULL),
+                      missing AS (SELECT id FROM tasks EXCEPT SELECT id FROM migrated_tasks),
+                      extra AS (SELECT id FROM migrated_tasks EXCEPT SELECT id FROM tasks)
                  SELECT (SELECT count(*) FROM missing)+(SELECT count(*) FROM extra)",
                 [],
                 |row| row.get(0),
@@ -1914,12 +1914,15 @@ mod tests {
         let conn = rehearse_work_tree(
             "UPDATE tasks SET planning_branch_name='branch-without-a-checkout'
              WHERE id='task_11111111111111111111111111111111';
+             UPDATE projects SET project_name='Rename waiting for the hub',project_slug='held-slug'
+             WHERE id='proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa';
              INSERT INTO plan_changes(seq,repo,owner_table,owner_id) VALUES
               (11,'/repo','waves','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
               (12,'/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa'),
               (13,'/repo','tasks','task_11111111111111111111111111111111');
              INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES
               ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_description'),
+              ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name'),
               ('/repo','tasks','task_11111111111111111111111111111111','task_branch');
              INSERT INTO plan_carriers(repo,carrier,peer,seen_seq) VALUES('/repo','hub','hub',12);
              INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
@@ -1958,6 +1961,24 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert_eq!(pending, ["branch", "description"]);
+        let pending_rename: (String, String, String, String) = conn
+            .query_row(
+                "SELECT p.field,json_extract(l.config_json,'$.name'),l.external_identifier,w.title
+                 FROM plan_unsent p JOIN work_links l ON l.id=p.owner_id
+                 JOIN works w ON w.id=l.work_id WHERE p.owner_table='work_links'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            pending_rename,
+            (
+                "config_json".into(),
+                "Rename waiting for the hub".into(),
+                "held-slug".into(),
+                "Held project".into(),
+            )
+        );
         let branch: String = conn
             .query_row(
                 "SELECT w.branch FROM works w LEFT JOIN task_checkouts c ON c.task_id=w.id

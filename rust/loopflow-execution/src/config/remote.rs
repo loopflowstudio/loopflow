@@ -525,12 +525,14 @@ pub(super) fn layers(
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
+            depth: 0,
             path: global.clone(),
             value: local,
         },
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
+            depth: 0,
             path: PathBuf::from(format!(
                 "{}:{}",
                 profile.origin,
@@ -562,6 +564,7 @@ pub(super) fn layers(
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: SettingScope::Repository,
+                depth: 0,
                 path: source.clone(),
                 value: value.clone(),
             });

@@ -633,8 +633,8 @@ pub fn load_config(repo_root: Option<&Path>) -> Result<Option<Config>, LoadError
     load_wave_config(repo_root, None)
 }
 
-/// Load config for work in a Wave: global, then repo, then the Wave's
-/// `config.yaml`. With no Wave this is [`load_config`].
+/// Load config for work in a Wave, including each ancestor's settings.
+/// With no Wave this is [`load_config`].
 pub fn load_wave_config(
     repo_root: Option<&Path>,
     wave: Option<&str>,
@@ -718,6 +718,7 @@ pub fn load_planning_transport(repo_root: &Path) -> Result<Option<TrackerConfig>
 pub struct ConfigDeclarations {
     pub source: ConfigSource,
     pub scope: settings::SettingScope,
+    pub(crate) depth: usize,
     pub path: PathBuf,
     pub value: serde_yaml_ng::Value,
 }
@@ -737,7 +738,7 @@ pub fn config_layers(
     )
 }
 
-/// The checkout's `.lf/config.yaml`, the named Wave's own file, then your
+/// The checkout's `.lf/config.yaml`, the Wave lineage's files, then your
 /// settings files under `home` and beside `repository`.
 fn file_layers(
     repo_root: Option<&Path>,
@@ -753,25 +754,35 @@ fn file_layers(
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Repository,
                 scope: settings::SettingScope::Repository,
+                depth: 0,
                 path: repo_path,
                 value,
             });
         }
         if let Some(wave) = wave {
-            if let Some((path, value)) = crate::work::wave::config::read_wave_layer(repo_root, wave)
-                .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
-            {
-                layers.push(ConfigDeclarations {
-                    source: ConfigSource::Repository,
-                    scope: settings::SettingScope::Wave,
-                    path,
-                    value,
-                });
+            for (depth, name) in wave_paths(wave)?.enumerate() {
+                if let Some((path, value)) =
+                    crate::work::wave::config::read_wave_layer(repo_root, name)
+                        .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
+                {
+                    layers.push(ConfigDeclarations {
+                        source: ConfigSource::Repository,
+                        scope: settings::SettingScope::Wave,
+                        depth,
+                        path,
+                        value,
+                    });
+                }
             }
         }
     }
     layers.extend(personal_file_layers(repository, wave, home, remote)?);
     Ok(layers)
+}
+
+fn wave_paths(wave: &str) -> Result<impl Iterator<Item = &str>, LoadError> {
+    loopflow_storage::work::wave::wave_path_prefixes(wave)
+        .ok_or_else(|| LoadError::InvalidGraph(format!("invalid Wave path {wave:?}")))
 }
 
 pub(crate) fn private_wave_layers(
@@ -784,30 +795,21 @@ pub(crate) fn private_wave_layers(
         return Ok(vec![]);
     };
     let mut layers = Vec::new();
-    let parts: Vec<_> = name.split('/').collect();
-    for end in 1..=parts.len() {
-        let selected = parts[..end].join("/");
-        let Some(id) = files::wave_key(repo, &selected)
+    for (depth, selected) in wave_paths(name)?.enumerate() {
+        let Some(id) = files::wave_key(repo, selected)
             .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
         else {
             continue;
         };
-        if let Some(mut value) = document
+        if let Some(value) = document
             .get("waves")
             .and_then(|waves| waves.get(&id))
             .cloned()
         {
-            if end < parts.len() {
-                if let Some(map) = value.as_mapping_mut() {
-                    map.retain(|key, _| {
-                        key.as_str()
-                            .is_some_and(|key| ["machine", "account"].contains(&key))
-                    });
-                }
-            }
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: settings::SettingScope::Wave,
+                depth,
                 path: format!("{}#waves.{id}", path.display()).into(),
                 value,
             });
@@ -832,6 +834,7 @@ fn personal_file_layers(
         layers.push(ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: settings::SettingScope::Global,
+            depth: 0,
             path,
             value,
         });
@@ -850,6 +853,7 @@ fn personal_file_layers(
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: settings::SettingScope::Repository,
+                depth: 0,
                 path: path.clone(),
                 value,
             });
@@ -920,6 +924,55 @@ pub fn load_config_or_default(repo_root: Option<&Path>) -> Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nested_wave_settings_inherit_and_use_depth_across_keys() {
+        use super::settings::{resolve_layers, SettingScope};
+        use loopflow_model::id::WaveId;
+
+        let repo = loopflow_test_support::TestRepo::new();
+        let path = repo.path();
+        let home = tempfile::tempdir().unwrap();
+        let parent = WaveId::new();
+        let child = WaveId::new();
+        repo.create_file(
+            ".lf/wave/platform/config.yaml",
+            &format!("id: {parent}\ngraph: review\nyolo: true\n"),
+        );
+        repo.create_file(
+            ".lf/wave/platform/sync/config.yaml",
+            &format!("id: {child}\nyolo: false\n"),
+        );
+        repo.create_file(".lf/wave/platform/sync/retry/config.yaml", "");
+        repo.create_file(".lf/wave/platform/other/config.yaml", "agent: agy\n");
+        let preferences = super::files::private_path(path).unwrap();
+        std::fs::write(
+            preferences,
+            format!(
+                "waves:\n  {parent}:\n    agents: [claude, codex]\n    machine: {{capacity: on-demand}}\n  {child}:\n    default_agent: codex\n    machine: {{tasks: mini}}\n"
+            ),
+        )
+        .unwrap();
+
+        let name = "platform/sync/retry";
+        let layers =
+            super::file_layers(Some(path), Some(path), Some(name), home.path(), None).unwrap();
+        let resolved = resolve_layers(&layers, None).unwrap();
+        assert_eq!(resolved.config.machine.tasks.as_deref(), Some("mini"));
+        assert_eq!(resolved.config.machine.capacity, None);
+        assert_eq!(resolved.config.agent_order()[0].as_str(), "codex");
+        let source = resolved.settings["agent"].selected().unwrap();
+        assert_eq!(source.scope, SettingScope::Wave);
+        assert!(source.locator.ends_with(&format!("#waves.{child}")));
+        assert_eq!(resolved.config.graph.as_deref(), Some("review"));
+        assert_eq!(resolved.settings["yolo"].value.as_bool(), Some(false));
+        assert_eq!(
+            crate::work::wave::config::wave_graph(path, name)
+                .unwrap()
+                .as_deref(),
+            Some("review")
+        );
+    }
+
     #[test]
     fn private_wave_reads_skip_malformed_entries_but_validate_authored_identity() {
         let repo = tempfile::tempdir().unwrap();

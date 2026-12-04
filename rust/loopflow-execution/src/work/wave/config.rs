@@ -5,6 +5,8 @@ use tracing::warn;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WaveConfigError {
+    #[error("invalid Wave path {0:?}")]
+    InvalidPath(String),
     #[error("failed to read {path}: {source}")]
     Read {
         path: std::path::PathBuf,
@@ -74,13 +76,22 @@ pub(crate) fn read_wave_layer(
     Ok(Some((path, Value::Mapping(mapping))))
 }
 
-/// The graph the Wave's own `config.yaml` selects for its Tasks.
+/// The graph the Wave or its nearest ancestor selects for its Tasks.
 pub fn wave_graph(repo: &Path, name: &str) -> Result<Option<String>, WaveConfigError> {
-    Ok(read_wave_layer(repo, name)?.and_then(|(_, layer)| {
-        ["graph", "workflow"]
+    let paths = loopflow_storage::work::wave::wave_path_prefixes(name)
+        .ok_or_else(|| WaveConfigError::InvalidPath(name.into()))?;
+    for path in paths.rev() {
+        let Some((_, layer)) = read_wave_layer(repo, path)? else {
+            continue;
+        };
+        let graph = ["graph", "workflow"]
             .iter()
-            .find_map(|key| layer.get(*key)?.as_str().map(str::to_owned))
-    }))
+            .find_map(|key| layer.get(*key)?.as_str().map(str::to_owned));
+        if graph.is_some() {
+            return Ok(graph);
+        }
+    }
+    Ok(None)
 }
 
 /// The Wave's `config.yaml`, or else its GOAL.md frontmatter.

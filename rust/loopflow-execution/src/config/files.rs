@@ -244,11 +244,7 @@ impl Destination {
 // Resolve UUID selectors from authored files, without requiring a Work database.
 pub fn wave_name(repo: &Path, selector: &str) -> Result<String> {
     ensure!(
-        !selector.trim().is_empty()
-            && !Path::new(selector).is_absolute()
-            && !selector
-                .split('/')
-                .any(|part| part == ".." || part.is_empty()),
+        loopflow_storage::work::wave::wave_path_prefixes(selector).is_some(),
         "invalid Wave name"
     );
     let Ok(id) = loopflow_model::id::WaveId::parse(selector) else {

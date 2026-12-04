@@ -53,7 +53,10 @@ fn resolved_placement(
 ) -> StoreResult<crate::config::settings::ResolvedSettings> {
     let chain = &saved.chain;
     let mut layers = Vec::new();
-    for scope in std::iter::once(None).chain(chain.iter().rev().map(Some)) {
+    for (depth, scope) in std::iter::once(None)
+        .chain(chain.iter().rev().map(Some))
+        .enumerate()
+    {
         let (path, prefix) =
             crate::config::placement::location_at(home, scope).map_err(preference_error)?;
         let document = crate::config::placement::read_at(home, scope).map_err(preference_error)?;
@@ -63,6 +66,7 @@ fn resolved_placement(
         }
         layers.push(crate::config::ConfigDeclarations {
             source: crate::config::ConfigSource::Personal,
+            depth,
             scope: match scope.map(|scope| &scope.scope) {
                 Some(DefaultScope::Wave(_)) => crate::config::settings::SettingScope::Wave,
                 Some(DefaultScope::Repository(_)) => {

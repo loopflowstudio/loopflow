@@ -41,7 +41,7 @@ pub(crate) fn address_in(conn: &Connection, scope: &DefaultScope) -> StoreResult
 
 pub(crate) fn scope_in(
     conn: &Connection,
-    mut wave: Option<String>,
+    wave: Option<String>,
     repository: Option<String>,
 ) -> StoreResult<PlacementScope> {
     let (local, person_id): (String, Option<String>) = conn.query_row(
@@ -50,15 +50,17 @@ pub(crate) fn scope_in(
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let mut chain = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    while let Some(id) = wave.filter(|id| visited.insert(id.clone())) {
+    if let Some(id) = wave {
         let id = WaveId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        chain.push(address_in(conn, &DefaultScope::Wave(id.clone()))?);
-        wave = conn.query_row(
-            "SELECT parent_wave_id FROM waves WHERE id=?1",
-            [id.as_str()],
-            |row| row.get(0),
-        )?;
+        let waves = crate::work::ancestry::wave_lineage(conn, &id, None)?;
+        if waves.is_empty() {
+            return Err(StoreError::NotFound);
+        }
+        chain.extend(waves.into_iter().map(|wave| ScopeAddress {
+            scope: DefaultScope::Wave(wave.id),
+            name: wave.name,
+            repo: wave.repo,
+        }));
     }
     if let Some(repository) = repository {
         chain.push(address_in(

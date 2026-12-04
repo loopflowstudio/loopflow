@@ -2084,12 +2084,23 @@ impl ListFilters {
 }
 
 #[test]
-fn list_wave_includes_attribution_and_raw_checkout_conversations_before_paging() {
+fn list_nested_wave_includes_attribution_and_raw_checkout_conversations_before_paging() {
     let _lock = crate::journal::test_env_lock();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let fixture = runtime.block_on(ListFilters::new());
+    let parent = loopflow_model::id::WaveId::new();
+    let db = rusqlite::Connection::open(fixture.home.home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO waves(id,name,repo,created_at) SELECT ?1,'platform',repo,1 FROM waves WHERE id=?2",
+        rusqlite::params![parent, fixture.wave],
+    ).unwrap();
+    db.execute(
+        "UPDATE waves SET parent_wave_id=?1 WHERE id=?2",
+        rusqlite::params![parent, fixture.wave],
+    )
+    .unwrap();
     let filter = crate::session::SessionFilter {
-        wave: Some(fixture.wave.clone()),
+        wave: Some(parent),
         ..Default::default()
     };
     let raw = crate::observe::Cache::with_raw_conversations(vec![

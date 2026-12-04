@@ -523,13 +523,32 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_lists_its_own_tasks_by_index() {
-        let (_home, store, _task, _viewer) = fixture();
-        let wave = loopflow_model::id::WaveId::new();
+    fn a_wave_lists_tasks_and_sessions_by_index() {
+        let (_home, store, task, _) = crate::test_fixture::task();
+        let wave = task.wave_id.as_ref().unwrap();
         let traced = statements(&store, || {
-            store.open_task_count(&wave).unwrap();
-            store.task_ids_in_wave(&wave).unwrap();
+            store.open_task_count(wave).unwrap();
+            store.task_ids_in_wave(wave).unwrap();
+            store
+                .open_tasks_matching(&task.repository_id, "", Some(wave), None)
+                .unwrap();
+            store
+                .projected_sessions(
+                    &crate::session::SessionFilter {
+                        wave: Some(wave.clone()),
+                        ..Default::default()
+                    },
+                    None,
+                    1,
+                    "[]",
+                )
+                .unwrap();
         });
+        // The list also names every Task once to disambiguate short IDs.
+        let traced = traced
+            .into_iter()
+            .filter(|sql| sql.contains("p.wave_id") || sql.contains("subtree"))
+            .collect::<Vec<_>>();
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
     }

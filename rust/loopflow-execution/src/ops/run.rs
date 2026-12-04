@@ -160,7 +160,14 @@ pub(crate) async fn select_work(
                         None => None,
                     };
                 if let Some(selected) = &selected_wave {
-                    if wave.as_ref().map(Wave::id) != Some(selected.id()) {
+                    let within = match &wave {
+                        Some(wave) => store
+                            .sqlite
+                            .wave_contains(selected.id(), wave.id())
+                            .map_err(run_error)?,
+                        None => false,
+                    };
+                    if !within {
                         return Err(run_error("selected Wave does not own Task"));
                     }
                 }
@@ -1207,6 +1214,9 @@ mod tests {
             "other".to_string(),
             repo.display().to_string(),
         );
+        let parent = Wave::new(WaveId::new(), "platform".into(), repo.display().to_string());
+        store.create_wave(&parent).await.unwrap();
+        let wave = wave.with_parent(parent.id().clone());
         store.create_wave(&wave).await.unwrap();
         store.create_wave(&other_wave).await.unwrap();
         let primary_project = project(&wave, "loopflow-api", "project-api");
@@ -1220,7 +1230,7 @@ mod tests {
             &repo,
             WorkSelection {
                 task: Some("LOO-267"),
-                wave: Some(wave.id().as_str()),
+                wave: Some(parent.id().as_str()),
             },
         )
         .await

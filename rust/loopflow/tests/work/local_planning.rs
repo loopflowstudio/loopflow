@@ -161,6 +161,68 @@ fn lf(repo: &Path, home: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
+fn nested_wave_cli_inherits_settings_and_memory_and_lists_descendant_tasks() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    let platform = run(&["wave", "create", "platform", "--json"]);
+    run(&["--wave", "platform", "set", "agent", "codex", "--json"]);
+    let note = run(&[
+        "memory",
+        "add",
+        "--wave",
+        "platform",
+        "Keep retries bounded.",
+        "--json",
+    ]);
+    run(&["wave", "create", "platform/sync", "--json"]);
+
+    let explanation = run(&[
+        "--wave",
+        "platform/sync",
+        "config",
+        "explain",
+        "agent",
+        "--json",
+    ]);
+    let agent = &explanation["inspections"][0]["settings"]["agent"];
+    assert_eq!(agent["value"], "codex");
+    assert!(agent["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|candidate| {
+            candidate["reason"] == "selected"
+                && candidate["locator"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with(&format!("#waves.{}", platform["id"].as_str().unwrap()))
+        }));
+    let memory = run(&["memory", "list", "--wave", "platform/sync", "--json"]);
+    assert_eq!(memory["entries"][0]["id"], note["id"]);
+
+    let file = |wave| {
+        run(&[
+            "task",
+            "create",
+            "--wave",
+            wave,
+            "--title",
+            "Check sync",
+            "--json",
+        ])
+    };
+    let task = file("platform/sync");
+    assert_ne!(task["task"]["id"], Value::Null);
+    run(&["wave", "create", "other", "--json"]);
+    file("other");
+    let listed = run(&["task", "list", "--wave", "platform", "--json"]);
+    let listed = listed.as_array().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["task"]["id"], task["task"]["id"]);
+}
+
+#[test]
 fn concurrent_creations_are_distinct_and_failed_checkout_retains_its_task() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

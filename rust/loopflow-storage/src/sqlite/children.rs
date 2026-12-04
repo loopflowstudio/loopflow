@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 // two upgraders. Beginning IMMEDIATE takes the write lock up front, where
 // `busy_timeout` does apply, so a second `lf` process queues instead of dying
 // with `database is locked`.
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
 use crate::execution::TaskState;
@@ -859,7 +859,9 @@ impl SqliteStore {
     pub fn list_open_tasks(&self, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        tasks_where(&conn, wave_id, &super::durable::task_open_sql("t"))
+        let open = super::durable::task_open_sql("t");
+        let scope = task_wave_scope(wave_id, "?1");
+        list_tasks_in(&conn, wave_id, &format!("{scope} AND {open}"))
     }
 
     /// The Tasks filed from `parent`, in filing order, open or closed.
@@ -882,8 +884,9 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         let open = super::durable::task_open_sql("t");
+        let scope = task_wave_scope(wave_id, "?2");
         let query = format!(
-            "{TASK_COLUMNS} WHERE t.repository_id=?1 AND (?2 IS NULL OR p.wave_id=?2)
+            "{TASK_COLUMNS} WHERE t.repository_id=?1 AND {scope}
              AND NOT {open} AND {TASK_VISIBLE}
              AND (?3 IS NULL OR ({TASK_CLOSED_AT},t.id) < (
                 SELECT {TASK_CLOSED_AT},t.id FROM tasks t WHERE t.id=?3))
@@ -916,7 +919,7 @@ impl SqliteStore {
     }
 
     /// Open Tasks of one repository whose title or identifier contains `text`,
-    /// ignoring case, optionally within one Wave and one Project (its ID,
+    /// ignoring case, optionally within a Wave subtree and one Project (its ID,
     /// provider ID, slug or name).
     pub fn open_tasks_matching(
         &self,
@@ -928,11 +931,12 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         let open = super::durable::task_open_sql("t");
+        let scope = task_wave_scope(wave_id, "?3");
         let query = format!(
             "{TASK_COLUMNS} WHERE t.repository_id=?1 AND {open} AND {TASK_VISIBLE}
              AND (instr(lower(t.issue_title),?2) OR instr(lower(t.issue_identifier),?2)
                 OR instr(lower(t.id),?2))
-             AND (?3 IS NULL OR p.wave_id=?3)
+             AND {scope}
              AND (?4 IS NULL OR ?4 IN (p.id,p.external_project_id,p.project_slug)
                 OR lower(p.project_name)=lower(?4))"
         );
@@ -2908,25 +2912,35 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
 }
 
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
-    tasks_where(conn, wave_id, "1")
+    let filter = if wave_id.is_some() {
+        "p.wave_id=?1"
+    } else {
+        "?1 IS NULL"
+    };
+    list_tasks_in(conn, wave_id, filter)
 }
 
-fn tasks_where(
+// Start the scoped read at the Project index, even for a repository with many Tasks.
+fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
+    match wave {
+        Some(_) => {
+            let subtree = crate::work::ancestry::wave_subtree(parameter);
+            format!("t.project_id IN (SELECT id FROM projects WHERE wave_id IN ({subtree}))")
+        }
+        None => format!("{parameter} IS NULL"),
+    }
+}
+
+fn list_tasks_in(
     conn: &Connection,
     wave_id: Option<&WaveId>,
     condition: &str,
 ) -> StoreResult<Vec<Task>> {
-    let filter = if wave_id.is_some() {
-        "p.wave_id=?1 AND "
-    } else {
-        ""
-    };
-    let query = format!(
-        "{TASK_COLUMNS} WHERE {filter}({condition}) AND {TASK_VISIBLE} ORDER BY t.updated_at DESC"
-    );
+    let query =
+        format!("{TASK_COLUMNS} WHERE ({condition}) AND {TASK_VISIBLE} ORDER BY t.updated_at DESC");
     let identifiers = TaskIdentifiers::read(conn)?;
     let mut statement = conn.prepare(&query)?;
-    let rows = statement.query_map(params_from_iter(wave_id.map(WaveId::as_str)), |row| {
+    let rows = statement.query_map([wave_id.map(WaveId::as_str)], |row| {
         map_listed_task_row(&identifiers, row)
     })?;
     rows.collect::<rusqlite::Result<_>>()

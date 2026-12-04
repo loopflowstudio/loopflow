@@ -146,17 +146,12 @@ fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Memory
     Ok(entry)
 }
 
-/// The selected Work's own notes first, then the newest.
-fn sort_entries(entries: &mut [MemoryEntry], selected: Option<&WorkRef>) {
+/// Most recently updated notes first within a scope.
+fn sort_entries(entries: &mut [MemoryEntry]) {
     entries.sort_by(|left, right| {
-        let order = |entry: &MemoryEntry| {
-            (
-                selected.is_some_and(|selected| *selected != entry.owner),
-                std::cmp::Reverse(entry.updated_at),
-            )
-        };
-        order(left)
-            .cmp(&order(right))
+        right
+            .updated_at
+            .cmp(&left.updated_at)
             .then_with(|| left.id.as_str().cmp(right.id.as_str()))
     });
 }
@@ -278,7 +273,7 @@ impl SqliteStore {
                 entries.push(entry_from_row(row, owner, name)?);
             }
         }
-        sort_entries(&mut entries, None);
+        sort_entries(&mut entries);
         Ok(entries)
     }
 
@@ -370,6 +365,7 @@ impl SqliteStore {
              AND (?4 OR retired_at IS NULL) AND (?5 IS NULL OR instr(lower(body),lower(?5))>0)"
         ))?;
         for owner in chain {
+            let start = entries.len();
             let name = names.name(&owner)?;
             for stored in ancestry.source_owners(&owner)? {
                 let (kind, id) = owner_columns(&stored);
@@ -381,8 +377,8 @@ impl SqliteStore {
                     entries.push(entry?);
                 }
             }
+            sort_entries(&mut entries[start..]);
         }
-        sort_entries(&mut entries, Some(&resolved));
         Ok((resolved, entries))
     }
 }
@@ -410,6 +406,49 @@ fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
 mod tests {
     use crate::work::task::NewTask;
     use loopflow_model::durable::{TaskId, WorkRef};
+
+    #[test]
+    fn nested_wave_memory_keeps_retired_notes_in_ancestry_order() {
+        use crate::work::wave::Wave;
+        use loopflow_model::id::WaveId;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.db");
+        let store = crate::test_fixture::open(&path).unwrap();
+        let repo = "/repo";
+        let repository = WorkRef::Repository(crate::test_fixture::repository(&store, repo));
+        let root = Wave::new(WaveId::new(), "platform".into(), repo.into());
+        let middle =
+            Wave::new(WaveId::new(), "sync".into(), repo.into()).with_parent(root.id().clone());
+        let leaf =
+            Wave::new(WaveId::new(), "retry".into(), repo.into()).with_parent(middle.id().clone());
+        for wave in [&root, &middle, &leaf] {
+            crate::test_fixture::wave(&store, wave);
+        }
+        let leaf_work = WorkRef::Wave(leaf.id().clone());
+        let entries = [
+            (leaf_work.clone(), "Leaf"),
+            (WorkRef::Wave(middle.id().clone()), "Retired parent"),
+            (repository, "Repository"),
+        ];
+        for (owner, body) in &entries {
+            store.add_memory(repo, owner, body, "test").unwrap();
+        }
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute("UPDATE waves SET retired_at=1 WHERE id=?1", [middle.id()])
+            .unwrap();
+
+        let (_, notes) = store.list_memory(repo, &leaf_work, false, false).unwrap();
+        assert_eq!(
+            notes
+                .iter()
+                .map(|note| note.body.as_str())
+                .collect::<Vec<_>>(),
+            ["Leaf", "Retired parent", "Repository"]
+        );
+        assert_eq!(notes[1].owner, WorkRef::Wave(root.id().clone()));
+    }
 
     #[test]
     fn saved_notes_drop_the_blank_lines_piped_input_brings() {

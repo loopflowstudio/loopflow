@@ -13,30 +13,60 @@ pub struct WorkAncestry<'a> {
     repo: &'a str,
 }
 
-struct WaveRegistration {
+#[derive(Debug)]
+pub(crate) struct WaveAncestor {
+    pub id: WaveId,
+    pub name: String,
+    pub repo: String,
     retired: bool,
     parent: Option<WaveId>,
+}
+
+/// The selected Wave first. Retired Waves stay in the chain so their notes
+/// can follow the live ancestor that now owns them.
+pub(crate) fn wave_lineage(
+    conn: &Connection,
+    id: &WaveId,
+    repo: Option<&str>,
+) -> StoreResult<Vec<WaveAncestor>> {
+    let mut query = conn.prepare_cached(
+        "WITH RECURSIVE lineage(id,name,repo,parent,retired,depth) AS (
+            SELECT id,name,repo,parent_wave_id,retired_at IS NOT NULL,0 FROM waves
+            WHERE id=?1 AND (?2 IS NULL OR repo=?2)
+            UNION ALL
+            SELECT w.id,w.name,w.repo,w.parent_wave_id,w.retired_at IS NOT NULL,l.depth+1
+            FROM lineage l JOIN waves w ON w.id=l.parent AND w.repo=l.repo
+        ) SELECT id,name,repo,parent,retired FROM lineage ORDER BY depth",
+    )?;
+    let rows = query.query_map(params![id, repo], |row| {
+        Ok(WaveAncestor {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            repo: row.get(2)?,
+            parent: row.get(3)?,
+            retired: row.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// SQL selecting the given Wave and each live descendant, by the parent index.
+/// `root` is a SQL parameter, never a Wave name or ID.
+pub(crate) fn wave_subtree(root: &str) -> String {
+    format!(
+        "WITH RECURSIVE subtree(id,repo) AS (
+            SELECT id,repo FROM waves WHERE id={root}
+            UNION ALL
+            SELECT w.id,w.repo FROM subtree parent JOIN waves w ON w.parent_wave_id=parent.id
+            WHERE w.repo=parent.repo AND w.retired_at IS NULL
+        ) SELECT id FROM subtree"
+    )
 }
 
 impl<'a> WorkAncestry<'a> {
     /// Use the same checkout and SQLite snapshot for the entire reading.
     pub fn new(conn: &'a Connection, repo: &'a str) -> Self {
         Self { conn, repo }
-    }
-
-    fn wave(&self, id: &WaveId) -> StoreResult<Option<WaveRegistration>> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT retired_at IS NOT NULL,parent_wave_id FROM waves WHERE id=?1 AND repo=?2",
-            )?
-            .query_row(params![id, self.repo], |row| {
-                Ok(WaveRegistration {
-                    retired: row.get(0)?,
-                    parent: row.get(1)?,
-                })
-            })
-            .optional()?)
     }
 
     pub fn resolve(&self, work: &WorkRef) -> StoreResult<Option<WorkRef>> {
@@ -53,7 +83,7 @@ impl<'a> WorkAncestry<'a> {
             }
             WorkRef::Task(id) => Ok(self.task(id)?.map(|_| work.clone())),
             WorkRef::Project(id) => Ok(self.project_wave(id)?.map(|_| work.clone())),
-            WorkRef::Wave(id) => self.resolve_wave(id.clone()),
+            WorkRef::Wave(id) => self.resolve_wave(id),
         }
     }
 
@@ -62,19 +92,13 @@ impl<'a> WorkAncestry<'a> {
     }
 
     /// A removed Wave's notes read as its nearest surviving ancestor's.
-    fn resolve_wave(&self, mut next: WaveId) -> StoreResult<Option<WorkRef>> {
-        let mut visited = HashSet::new();
-        while visited.insert(next.clone()) {
-            let Some(wave) = self.wave(&next)? else {
-                return Ok(None);
-            };
-            if !wave.retired {
-                return Ok(Some(WorkRef::Wave(next)));
-            }
-            match wave.parent {
-                Some(parent) => next = parent,
-                None => return self.repository(),
-            }
+    fn resolve_wave(&self, id: &WaveId) -> StoreResult<Option<WorkRef>> {
+        let lineage = wave_lineage(self.conn, id, Some(self.repo))?;
+        if let Some(wave) = lineage.iter().find(|wave| !wave.retired) {
+            return Ok(Some(WorkRef::Wave(wave.id.clone())));
+        }
+        if lineage.last().is_some_and(|wave| wave.parent.is_none()) {
+            return self.repository();
         }
         Ok(None)
     }
@@ -106,33 +130,43 @@ impl<'a> WorkAncestry<'a> {
     pub fn ancestors(&self, selected: &WorkRef) -> StoreResult<Vec<WorkRef>> {
         let mut chain = Vec::new();
         let mut seen = HashSet::new();
-        let mut current = self.resolve(selected)?;
+        let mut current = Some(selected.clone());
         let mut selected_project = None;
         while let Some(work) = current.filter(|work| seen.insert(work.clone())) {
             current = match &work {
                 WorkRef::Task(id) => {
-                    let (parent, project) = self.task(id)?.unwrap_or_default();
+                    let Some((parent, project)) = self.task(id)? else {
+                        break;
+                    };
                     selected_project = selected_project.or(project);
                     parent
                         .map(WorkRef::Task)
                         .or_else(|| selected_project.take().map(WorkRef::Project))
                 }
-                WorkRef::Project(id) => self.project_wave(id)?.map(WorkRef::Wave),
-                WorkRef::Wave(id) => self
-                    .wave(id)?
-                    .and_then(|wave| wave.parent)
-                    .map(WorkRef::Wave),
-                WorkRef::Repository(_) => None,
-            }
-            .map(|work| self.resolve(&work))
-            .transpose()?
-            .flatten();
+                WorkRef::Project(id) => {
+                    let Some(wave) = self.project_wave(id)? else {
+                        break;
+                    };
+                    Some(WorkRef::Wave(wave))
+                }
+                WorkRef::Wave(id) => {
+                    let waves = wave_lineage(self.conn, id, Some(self.repo))?;
+                    let reaches_root = waves.last().is_some_and(|wave| wave.parent.is_none());
+                    chain.extend(
+                        waves
+                            .into_iter()
+                            .filter_map(|wave| (!wave.retired).then_some(WorkRef::Wave(wave.id))),
+                    );
+                    if reaches_root || !chain.is_empty() {
+                        chain.extend(self.repository()?);
+                    }
+                    return Ok(chain);
+                }
+                WorkRef::Repository(_) => return Ok(self.resolve(&work)?.into_iter().collect()),
+            };
             chain.push(work);
         }
-        if chain
-            .last()
-            .is_some_and(|work| !matches!(work, WorkRef::Repository(_)))
-        {
+        if !chain.is_empty() {
             chain.extend(self.repository()?);
         }
         Ok(chain)
@@ -163,6 +197,14 @@ impl<'a> WorkAncestry<'a> {
 }
 
 impl SqliteStore {
+    /// Whether `root` is `wave` itself or an ancestor in its repository.
+    pub fn wave_contains(&self, root: &WaveId, wave: &WaveId) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(wave_lineage(&conn, wave, None)?
+            .iter()
+            .any(|wave| &wave.id == root))
+    }
+
     pub fn resolve_work(&self, repo: &str, work: &WorkRef) -> StoreResult<Option<WorkRef>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;

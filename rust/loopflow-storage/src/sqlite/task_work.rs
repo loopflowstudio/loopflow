@@ -583,9 +583,10 @@ impl SqliteStore {
         wave: &loopflow_model::id::WaveId,
     ) -> StoreResult<std::collections::HashSet<TaskId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare_cached(
-            "SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id=?1",
-        )?;
+        let subtree = crate::work::ancestry::wave_subtree("?1");
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id IN ({subtree})",
+        ))?;
         let rows = statement.query_map([wave], |row| row.get::<_, String>(0))?;
         rows.map(|id| {
             TaskId::parse(&id?).map_err(|error| crate::StoreError::InvalidData(error.to_string()))

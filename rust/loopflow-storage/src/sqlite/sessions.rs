@@ -404,11 +404,17 @@ fn inventory_query(
     }
     if let Some(wave) = &filter.wave {
         let wave = bind(Value::Text(wave.to_string()));
-        sql.push_str(&format!(
-            " AND (s.wave_id={wave} OR ({} AND s.task_id IN (
-                SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id={wave})))",
-            super::task_work::counts_for_task("s")
-        ));
+        let subtree = crate::work::ancestry::wave_subtree(&wave);
+        sql = format!(
+            "WITH wave_scope AS MATERIALIZED ({subtree}), wave_sessions(id) AS (
+                SELECT id FROM agent_sessions WHERE wave_id IN wave_scope AND completed_at IS NULL
+                UNION
+                SELECT members.id FROM agent_sessions members
+                WHERE {} AND members.completed_at IS NULL AND members.task_id IN (
+                    SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id IN wave_scope)
+             ) {sql} AND s.id IN wave_sessions",
+            super::task_work::counts_for_task("members")
+        );
     }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;

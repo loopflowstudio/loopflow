@@ -37,26 +37,21 @@ fn ensure_wave_inner(
     name: &str,
     register_only: bool,
 ) -> StoreResult<Option<WaveId>> {
-    if name.split('/').any(|part| {
-        part.trim().is_empty() || part.contains([':', '\\']) || matches!(part, "." | "..")
-    }) {
-        return Err(invalid("invalid Wave name"));
-    }
+    let paths = loopflow_storage::work::wave::wave_path_prefixes(name)
+        .filter(|_| !name.contains(':'))
+        .ok_or_else(|| invalid("invalid Wave name"))?
+        .collect::<Vec<_>>();
     let checkout = Path::new(repo);
     let repo = crate::repository::discover(checkout)
         .map_err(invalid)?
         .to_string();
     'acquire: loop {
         let mut authored = Vec::new();
-        let mut prefix = String::new();
-        for part in name.split('/') {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
+        for &prefix in &paths {
+            let part = prefix.rsplit_once('/').map_or(prefix, |(_, part)| part);
             let id =
-                crate::work::wave::config::authored_wave_id(checkout, &prefix).map_err(invalid)?;
-            authored.push((prefix.clone(), part.to_owned(), id));
+                crate::work::wave::config::authored_wave_id(checkout, prefix).map_err(invalid)?;
+            authored.push((prefix, part.to_owned(), id));
         }
         let ids: Vec<_> = authored
             .iter()
@@ -127,9 +122,9 @@ fn ensure_wave_inner(
                 parent = Some(wave);
                 continue;
             }
-            let directory = checkout.join(".lf/wave").join(&prefix);
-            seed_wave_files(&directory, &wave, &prefix)?;
-            let current = crate::work::wave::config::try_read_wave_config(checkout, &prefix)
+            let directory = checkout.join(".lf/wave").join(prefix);
+            seed_wave_files(&directory, &wave, prefix)?;
+            let current = crate::work::wave::config::try_read_wave_config(checkout, prefix)
                 .map_err(invalid)?
                 .and_then(|config| config.id);
             if current.is_none()
@@ -138,7 +133,7 @@ fn ensure_wave_inner(
                     .is_some_and(|row| row.retired_at.is_some())
                     && current == authored_id)
             {
-                crate::work::wave::config::update_wave_config(checkout, &prefix, |values| {
+                crate::work::wave::config::update_wave_config(checkout, prefix, |values| {
                     let latest = values
                         .get("id")
                         .cloned()
@@ -152,7 +147,7 @@ fn ensure_wave_inner(
                 })
                 .map_err(invalid)?;
             }
-            if crate::work::wave::config::try_read_wave_config(checkout, &prefix)
+            if crate::work::wave::config::try_read_wave_config(checkout, prefix)
                 .map_err(invalid)?
                 .and_then(|config| config.id)
                 .as_ref()
@@ -198,13 +193,10 @@ pub(crate) fn find_or_register(
 /// Whether `.lf/wave/<slug>` and each of its ancestors already carry their
 /// authored id, so adopting the Wave needs no file written on the checkout.
 pub(crate) fn names_its_wave(repo: &Path, slug: &str) -> bool {
-    let mut prefix = String::new();
-    slug.split('/').all(|part| {
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(part);
-        crate::work::wave::config::authored_wave_id(repo, &prefix).is_ok_and(|id| id.is_some())
+    loopflow_storage::work::wave::wave_path_prefixes(slug).is_some_and(|mut paths| {
+        paths.all(|path| {
+            crate::work::wave::config::authored_wave_id(repo, path).is_ok_and(|id| id.is_some())
+        })
     })
 }
 

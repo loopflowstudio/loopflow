@@ -23,11 +23,7 @@ impl WaveLocator {
     pub fn new(repo: CanonicalRepo, slug: &str) -> Result<Self, WaveLocatorError> {
         let slug = normalize_wave_name(slug)
             .ok_or_else(|| WaveLocatorError::InvalidSlug(slug.to_string()))?;
-        if slug.contains('\\')
-            || slug
-                .split('/')
-                .any(|component| component.is_empty() || matches!(component, "." | ".."))
-        {
+        if wave_path_prefixes(&slug).is_none() {
             return Err(WaveLocatorError::InvalidSlug(slug));
         }
         Ok(Self { repo, slug })
@@ -40,6 +36,22 @@ impl WaveLocator {
     pub fn slug(&self) -> &str {
         &self.slug
     }
+}
+
+/// Checkout paths from the root Wave to this Wave, including the leaf.
+pub fn wave_path_prefixes(path: &str) -> Option<impl DoubleEndedIterator<Item = &str>> {
+    if path.contains(['\\', '\0'])
+        || path
+            .split('/')
+            .any(|part| part.trim().is_empty() || matches!(part, "." | ".."))
+    {
+        return None;
+    }
+    Some(
+        path.match_indices('/')
+            .map(|(end, _)| &path[..end])
+            .chain([path]),
+    )
 }
 
 #[derive(Debug, Clone, Serialize)]

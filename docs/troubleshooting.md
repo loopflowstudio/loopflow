@@ -14,6 +14,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf task status <ID>` |
 | Stopped Graph runs | Recorded as history with per-step exit codes | `lf task runs <ID>` · `lf graph show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf wt prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf wt list` |
+| Working notes (`.lf/scratch/`) | In the worktree, and backed up to `refs/lf/scratch/<branch>` on `origin` after any `lf` branch push | `lf task checkout <ID>` or `lf wt create <branch>` |
 
 ## 2. Diagnose what happened
 

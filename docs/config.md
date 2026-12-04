@@ -399,7 +399,9 @@ What enters a launch:
   worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
   `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
   instructions. The untracked notes travel with the checkout through
-  `lf task move`, `lf session send` and `lf session receive`, and rented runs.
+  `lf task move`, `lf session send` and `lf session receive`, and rented runs,
+  and are backed up to `refs/lf/scratch/<branch>` on `origin` when `lf` pushes
+  the branch ([Working notes and CI](ops.md#working-notes-and-ci)).
 
 ## Skill and Graph discovery
 

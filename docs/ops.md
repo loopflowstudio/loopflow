@@ -62,10 +62,13 @@ lf checks --required                          # required checks only (exits 8 wh
 ```bash
 lf task checkout LOO-12
 printf '# Plan\n' > .lf/scratch/plan.md
-git add -A && git commit -m "retry budget"  # working notes stay local
+git add -A && git commit -m "retry budget"  # working notes stay out of the commit
 lf task files LOO-12 .lf/scratch            # lists .lf/scratch/plan.md
-lf pr publish                              # draft PR, full CI deferred
-lf pr submit                               # push and mark ready for review
+lf pr publish                               # draft PR; backs up notes to refs/lf/scratch/<branch>
+lf pr submit                                # push and mark ready for review
+
+# Later, after deleting the worktree or on a fresh clone:
+lf task checkout LOO-12                     # restores .lf/scratch/plan.md into an empty directory
 ```
 
 Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
@@ -73,9 +76,34 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 `scratch/` remains ordinary project content.
 
 `lf task files`, `lf task find`, `lf task grep`, and Desktop's Open & Scratch
-rail still show the working notes. Recent edits postpone stale checkout pruning.
-Task moves, Session send and receive with a checkout, and rented runs carry
-untracked notes, including binary files and deletions.
+rail show the working notes, and recent edits postpone stale checkout pruning.
+Notes travel in two ways, with two different rules:
+
+- **Backup on `origin` (fills an empty directory):** Publishing a feature or
+  Task branch from its checkout with `lf` (`lf commit`, `lf sync`, `lf pr …`,
+  `lf land`, or a Task move checkpoint) snapshots untracked `.lf/scratch/` files
+  to `refs/lf/scratch/<branch>` on `origin` without touching the index, working
+  tree, PR diff, or `main`. The default branch, detached HEAD, and bare
+  `git push` are skipped. Unchanged notes add no commit; clearing all notes
+  records an empty snapshot so a fresh checkout does not resurrect them.
+- **Restore and cleanup:** Placing a checkout for that branch (`lf task
+  checkout`, `lf wt create`) fetches the ref and restores files only when
+  `.lf/scratch/` is empty, leaving existing notes and tracked files untouched.
+  Loopflow passes the refspec on its own fetches instead of editing
+  `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
+  Retiring the checkout (landing, completing, or abandoning) deletes the remote
+  ref even if GitHub already removed the branch; for a branch deleted by hand on
+  GitHub, run `git push origin --delete refs/lf/scratch/<branch>`.
+- **Direct carry between Machines (replaces destination notes):** Task moves
+  (`lf task move`), Session send and receive with a checkout, remote launches,
+  and rented runs carry untracked notes directly — including binary files and
+  deletions — replacing the destination checkout's `.lf/scratch/`. This also
+  covers `main` and unpushed branches.
+
+Backups are best-effort: a failed scratch push logs a warning in
+`~/.lf/logs/lf.log` and never fails the branch push. Anyone who can read the
+repository can fetch `refs/lf/scratch/<branch>` — see
+[Security](security.md#stored-and-transmitted-data).
 
 `lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
 `lf pr submit`, `lf pr arm`, and `lf land` integrate, push, and mark the PR

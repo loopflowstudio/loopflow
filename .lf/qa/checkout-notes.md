@@ -21,3 +21,23 @@ Plain `git worktree add` from a clone that has the rule inherits it.
 use the stand-in `ssh` in `machine-moves.md`; give the stand-in `claude` an
 `auth` answer and set `default_agent: claude` in the committed
 `.lf/config.yaml`. macOS has no `timeout` command.
+
+## Remote backup (`refs/lf/scratch/<branch>`)
+
+Check backup refs with `git ls-remote origin 'refs/lf/scratch/*'` and
+`git for-each-ref refs/lf/scratch/`. `git branch -r` and `git config --get-all
+remote.origin.fetch` stay untouched.
+
+Against a bare `origin`, write `.lf/scratch/plan.md`, push with `lf commit` (or
+`lf sync` / `lf pr publish`), verify `git diff main...<branch>` and
+`git status --porcelain` omit `.lf/scratch/`, delete the worktree and branch,
+and re-place with `lf wt create <branch>` or `lf task checkout <ID>` to confirm
+`plan.md` returns. Pre-populating `.lf/scratch/` before placement must leave
+existing notes untouched.
+
+Install a `pre-receive` hook in the bare `origin` that rejects
+`refs/lf/scratch/*` to confirm the branch push still exits 0 and advances the
+branch while `$LF_HOME/logs/lf.log` records one warning. Retiring the checkout
+(`lf pr land --local`, `lf task abandon`, `lf pr abandon`) deletes the remote
+ref even if the remote branch head is already gone; a merged, still-open Task
+keeps its ref until retirement.

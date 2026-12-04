@@ -117,9 +117,19 @@ authority.
   to GitHub, Linear, Asana, or MCP servers when invoked).
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
-- Recursive Markdown under `.lf/scratch/` and [work memory](work.md#memory)
-  enter descendant agent prompts automatically. Memory travels only through a
-  configured hub (never Git refs, Linear, or Asana) on both trackerless and
-  Linear/Asana repositories. Earlier text can remain on the hub and peer
-  Machines, and retiring an entry stops future inclusion without erasing
-  history. Keep secrets out of both `.lf/scratch/` and memory.
+- Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
+  automatically. When `lf` pushes a feature or Task branch, untracked files
+  under `.lf/scratch/` are backed up to `refs/lf/scratch/<branch>` on `origin`
+  (and also carried directly during Task moves, Session transfers, and rentals).
+  Anyone who can read the repository — everyone, on a public repository — can
+  fetch those refs, and remotes or mirrors can cache commit history even after
+  Loopflow deletes the ref when the checkout retires. When restoring a backup
+  into an empty `.lf/scratch/`, Loopflow writes regular files only, skipping
+  symlinks and submodules, rejecting traversal or `.git` paths, and never
+  overwriting tracked files. Keep secrets and private notes out of
+  `.lf/scratch/`.
+- [Work memory](work.md#memory) enters descendant agent prompts automatically
+  and travels only through a configured hub (never Git refs, Linear, or Asana)
+  on both trackerless and Linear/Asana repositories. Earlier text can remain on
+  the hub and peer Machines, and retiring an entry stops future inclusion
+  without erasing history. Keep secrets out of memory.

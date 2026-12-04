@@ -1,0 +1,144 @@
+<h1>Review a Graph step after the worker finishes</h1>
+
+<p><strong>LOO-1096</strong> · <a href="https://github.com/loopflowstudio/loopflow/pull/2042">PR #2042</a> · <code data-path="scratch/tour.yaml">Reading order</code></p>
+
+<h2>1. What ships</h2>
+<p>At <code>- breakpoint</code>, the Task conversation presents the finished worker’s result, links to its artifacts, and asks what to do next. You can discuss the result over several turns. Continue accepts the worker’s recommendation or carries your reply to the next worker. Auto and <code>-b</code> take the default.</p>
+
+<p>The workflow track highlights the saved position. At a review, ▶ continues the visit on screen. After a pause the Task reads <strong>Idle</strong> in Working and the person marker stays at the review. Use the Task context menu on Mac or the overflow menu on iPhone to start from another step.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Before:</strong> Graphs stopped before <code>interactive:</code> steps, expecting the Task conversation (or a nested terminal session) to run the skill itself.</p>
+<pre>steps:
+- interactive: explore
+- graph: plan
+- loop:
+    - graph: build
+    - interactive: ship-review
+- graph: deliver</pre>
+  </div>
+  <div slot="after">
+    <p><strong>After (<code>feature.yaml</code>):</strong> Workers run headless on their own agent, then park at <code>- breakpoint</code>.</p>
+<pre>steps:
+- step: explore
+- breakpoint
+- graph: plan
+- loop:
+    - graph: build
+    - step: ship-review
+    - breakpoint
+- graph: deliver</pre>
+  </div>
+</lf-component>
+
+<p>Try a standalone review with <code>lf graph feature</code>. The terminal prints the result and the exact continuation command.</p>
+
+<h3>Recorded runs</h3>
+<p>The <code data-path="scratch/qa.html">QA walkthrough</code> records the following standalone and blocked reviews. On the December 3 demo store, the branch CLI reported the paused Task as Idle at <code>after-explore</code> and offered Continue.</p>
+<pre># 1. Standalone Graph chain: park → continue from another directory → second attempt refused
+$ lf graph twice
+  Breakpoint first … Continue with `lf graph continue fbee1349…`.
+$ cd /tmp &amp;&amp; lf graph continue fbee1349… --reason 'keep going'
+  Breakpoint second … Continue with `lf graph continue eb13b400…`.
+$ lf graph continue eb13b400…
+$ lf graph list --runs
+  b1bf2ad1…  Completed  twice
+  eb13b400…  Completed  twice · continued by b1bf2ad1…
+  fbee1349…  Completed  twice · continued by eb13b400…
+$ lf graph list --runs --state breakpoint
+  (empty)
+$ lf graph continue eb13b400…
+  Error: Graph run eb13b400… has already been continued by b1bf2ad1…
+
+# 2. Blocked verdict prints its reason once, resolves scratch/ links, and accepts --decision iterate
+  Breakpoint after-research
+  Blocked: The storage crate is missing; see scratch/notes.md
+  Missing artifacts: scratch/notes.md
+$ lf task run --at-arrival 9b34c5d4… --decision iterate --reason 'Use the git checkout of storage instead'
+  → Pass 2 worker receives exact direction; subsequent advance settles at end.</pre>
+
+<h2>2. How it works</h2>
+
+<h3>Standalone Graph continuation sharing Task breakpoint transitions</h3>
+<p>
+  When a standalone Graph hits <code>- breakpoint</code>, it saves a <code>GraphCheckpoint</code> on its <code>graph_processes</code> row and exits. <code>StandaloneContinuation::read</code> validates the move before claiming the parked row (atomically writing <code>continued_by</code> when the successor registers) and reuses the exact same <code>ExecutionCursor::continue_from_breakpoint</code> transition as Task runs.
+</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/graph.rs" lines="103-167">
+  <lf-note line="129">Refuses a second continuation and names the successor run ID.</lf-note>
+  <lf-note line="134">Uses the same cursor transition as Tasks for <code>--decision</code> and <code>--reason</code>.</lf-note>
+</lf-diff>
+
+<h3>Continue the displayed review</h3>
+<lf-file path="swift/Loopflow/Design/TaskWorkflowControls.swift" lines="93-109">
+  <lf-note line="97">A standalone review shows the person marker. A composed stage keeps its name beside the marker.</lf-note>
+</lf-file>
+<lf-file path="swift/Loopflow/Design/TaskWorkflowControls.swift" lines="161-171">
+  <lf-note line="167">Play sends the saved arrival. Choosing another step sends its name.</lf-note>
+</lf-file>
+
+<h2>3. Key data structures and APIs</h2>
+
+<p>One additive migration on this branch covers both Task arrivals and standalone continuations, alongside the collapsed <code>TaskState</code> and explicit <code>WorkflowStepKind</code> / <code>TaskGraphPosition::Breakpoint</code> wire types:</p>
+
+<lf-diff path="rust/loopflow-storage/src/migrations/task_graph_breakpoint.sql">
+  <lf-note line="1"><code>task_graphs.breakpoint</code> holds one active Task arrival (mutually exclusive with a live carrier).</lf-note>
+  <lf-note line="2"><code>graph_processes.parked</code> + <code>continued_by</code> + partial index power standalone continuations and <code>--state breakpoint</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/execution.rs" lines="56-72">
+  <lf-note line="62"><code>Paused</code> is collapsed into <code>Idle</code>; <code>task_pauses</code> remains the internal execution hold and OS process-group cleanup record.</lf-note>
+</lf-diff>
+
+<lf-file path="rust/loopflow-execution/src/task_graph.rs" lines="560-582">
+  <lf-note line="569">A parked Task names the step, this arrival and any blocker.</lf-note>
+</lf-file>
+
+<h2>4. What continuation preserves</h2>
+<ul>
+  <li>A Task claims its displayed arrival once. A standalone run claims its checkpoint when its successor registers. A second continuation cannot advance a later visit.</li>
+  <li><code>lf graph list --runs --state breakpoint</code> finds reviews waiting now. A settled run retains its breakpoint in the diagram and links to its successor when one ran. A final Task review can finish without a successor.</li>
+  <li>A pause suppresses unsolicited wakes. The pending review is available when the conversation next opens or takes a turn.</li>
+</ul>
+
+<h2>5. Findings</h2>
+
+<lf-component name="decision" id="f2" title="lf graph show &lt;run&gt; at a waiting review lists only the producing step" recommendation="Drop">
+  <p><code>lf graph list --runs</code> and Desktop show the waiting breakpoint and "continued by", while <code>lf graph show &lt;run&gt;</code> prints the producing step and continuation hint without a separate breakpoint row in the step table. Minor CLI polish.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Pre-existing status rough edges (failed-step action copy, Planning: unstarted, recovery start context)" recommendation="Drop">
+  <p>(1) A Graph stopped by a failed step prints "`lf task run` starts it again" beside <code>action: no_action</code> (both on <code>main</code>); (2) <code>lf task status</code> prints <code>Planning: unstarted</code> (tracker status) while the first run sits at a breakpoint; (3) a conversation restarted by recovery under a hold includes the pending review in its start context.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Retire legacy interactive: compatibility readers (LOO-1100)" recommendation="Drop">
+  <p>Already tracked in <strong>LOO-1100</strong> per the compatibility rule; removes YAML and read-side capture translation once this release ships.</p>
+</lf-component>
+
+<h2>6. Decisions for this review</h2>
+
+<p><strong>1. Pause wording.</strong> Status now says “Paused at review.” The Task remains Idle in Working.</p>
+
+<div data-choice="q2" data-label="2. Settled breakpoint state in lf graph list --runs">
+  <p><strong>2. After you continue a run that stopped for review, what should its row say in <code>lf graph list --runs</code>?</strong></p>
+  <button data-value="2a">2a · Built: Completed · continued by &lt;id&gt; (Breakpoint appears only on runs waiting now)</button>
+  <button data-value="2b">2b · Keep Breakpoint as the historical end state and add a separate waiting marker</button>
+</div>
+
+<div data-choice="q3" data-label="3. Action line on a paused Task">
+  <p><strong>3. Should a paused Task's <code>action: no_action</code> reason still tell people how to continue it?</strong></p>
+  <button data-value="3a">3a · Built: both action reason and status sentence say `lf task run` continues it (action stays no_action so agents never lift your pause)</button>
+  <button data-value="3b">3b · Keep the action reason bare so nothing hints an agent could continue a paused Task</button>
+</div>
+
+<div data-choice="q4" data-label="4. Delivery of PR #2042">
+  <p><strong>4. Ready to deliver PR #2042?</strong></p>
+  <button data-value="4a">4a · Deliver now (`lf task run LOO-1096` → reflect, full CI, and land)</button>
+  <button data-value="4b">4b · Apply the edits selected above first, then deliver</button>
+</div>
+
+<div data-question="notes" data-label="Additional notes">
+  <p>Anything else to change or file before delivering PR #2042?</p>
+  <textarea></textarea>
+</div>

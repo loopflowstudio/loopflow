@@ -134,7 +134,7 @@ def test_install_loopflow_bundles_the_control_plane_helpers(
 
     stamped = plistlib.loads((spec.contents_dir / "Info.plist").read_bytes())
     assert stamped["CFBundleShortVersionString"] == "9.9.9"
-    assert stamped["CFBundleVersion"] == "9.9.9"
+    assert stamped["CFBundleVersion"] == "9009009999"
 
 
 def test_verify_bundle_rejects_missing_aux_executable(

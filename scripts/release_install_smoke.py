@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import platform
 import subprocess
 import sys
 import tarfile
@@ -9,7 +10,8 @@ from pathlib import Path
 
 
 def verify_installation(directory: Path, home: Path, tag: str) -> dict[str, str]:
-    archive = directory / "lf-aarch64-unknown-linux-gnu.tar.gz"
+    target = {"aarch64": "aarch64", "arm64": "aarch64", "x86_64": "x86_64"}[platform.machine()]
+    archive = directory / f"lf-{target}-unknown-linux-gnu.tar.gz"
     with tarfile.open(archive, "r:gz") as package:
         members = package.getmembers()
         if len(members) != 1 or members[0].name != "lf" or not members[0].isfile():

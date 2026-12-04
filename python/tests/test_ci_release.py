@@ -5,11 +5,11 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from botocore.exceptions import ClientError
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -54,11 +54,7 @@ class ReleaseServices:
         self.dev_commit = git("rev-parse", "HEAD")
         self.releases = []
         self.latest = "v0.16.0"
-        self.objects = {
-            "appcast-stable.xml": b"prior appcast",
-            "Loopflow-latest.dmg": b"prior stable dmg",
-        }
-        self.metadata = {}
+        self.objects = {"appcast-stable.xml": b"prior appcast"}
         self.assets = {}
         self.notes = []
         self.next_release_id = 1
@@ -69,18 +65,6 @@ class ReleaseServices:
         if self.failure == operation:
             self.failure = None
             raise RuntimeError(f"lost response from {operation}")
-
-    def upload_file(self, file, bucket, key, *, ExtraArgs):
-        assert bucket == "downloads"
-        self.objects[key] = Path(file).read_bytes()
-        self.metadata[key] = ExtraArgs["Metadata"]
-        self.interrupt(key)
-
-    def head_object(self, *, Bucket, Key):
-        assert Bucket == "downloads"
-        if Key not in self.metadata:
-            raise ClientError({"ResponseMetadata": {"HTTPStatusCode": 404}}, "HeadObject")
-        return {"Metadata": self.metadata[Key]}
 
     def put_object(self, *, Bucket, Key, Body, **_):
         assert Bucket == "downloads"
@@ -99,8 +83,14 @@ class ReleaseServices:
             return self.gh(*args[1:], data=json.loads(input_) if input_ else None)
         if args[0] == "curl":
             url = urlsplit(args[-1])
-            source = self.objects if url.hostname == "downloads.loopflow.studio" else self.assets
-            Path(args[args.index("--output") + 1]).write_bytes(source[url.path.removeprefix("/")])
+            if url.hostname == "downloads.loopflow.studio":
+                data = self.objects[url.path.removeprefix("/")]
+            else:
+                assert url.hostname == "github.com"
+                prefix = "/loopflowstudio/loopflow/releases/download/"
+                assert url.path.startswith(prefix)
+                data = self.assets[url.path.removeprefix(prefix)]
+            Path(args[args.index("--output") + 1]).write_bytes(data)
             return ""
         if args[0] == "docker":
             mount = args[args.index("--mount") + 1]
@@ -128,7 +118,9 @@ class ReleaseServices:
                         "name": name,
                         "state": "uploaded",
                         "digest": "sha256:" + hashlib.sha256(self.assets[remote]).hexdigest(),
-                        "browser_download_url": f"https://github.test/{remote}",
+                        "browser_download_url": (
+                            f"https://github.com/loopflowstudio/loopflow/releases/download/{remote}"
+                        ),
                     }
                 )
                 self.interrupt("asset")
@@ -199,6 +191,16 @@ def _publish(plan, directory):
     ci_release.stage_release(plan, directory)
     ci_release.publish_release(plan, directory)
     ci_release.verify_release(plan, directory)
+
+
+def _assert_feed(services, stream, tag, build):
+    item = ET.fromstring(services.objects[f"appcast-{stream}.xml"]).find("channel/item")
+    enclosure = item.find("enclosure")
+    assert enclosure.attrib["url"] == (
+        f"https://github.com/loopflowstudio/loopflow/releases/download/{tag}/Loopflow.dmg"
+    )
+    assert enclosure.attrib["length"] == str(len(services.assets[f"{tag}/Loopflow.dmg"]))
+    assert item.findtext(f"{{{ci_release.SPARKLE_NAMESPACE}}}version") == build
 
 
 @pytest.mark.parametrize(
@@ -310,8 +312,7 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
     assert candidate.tag == "v0.17.0-rc.1"
     assert services.latest == "v0.16.0"
     assert services.objects["appcast-stable.xml"] == b"prior appcast"
-    assert services.objects["Loopflow-latest.dmg"] == b"prior stable dmg"
-    assert b"<sparkle:version>17000001</sparkle:version>" in services.objects["appcast-preview.xml"]
+    _assert_feed(services, "preview", candidate.tag, "17000001")
 
     services.git("commit", "--allow-empty", "-qm", "main moved")
     services.git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -322,10 +323,9 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
 
     assert services.git("rev-parse", final.tag) == services.git("rev-parse", candidate.tag)
     assert services.latest == "v0.17.0"
-    assert services.objects["Loopflow-latest.dmg"] == b"newly built final DMG"
+    assert set(services.objects) == {"appcast-preview.xml", "appcast-stable.xml"}
     for stream in ("preview", "stable"):
-        feed = services.objects[f"appcast-{stream}.xml"]
-        assert b"<sparkle:version>17000999</sparkle:version>" in feed
+        _assert_feed(services, stream, final.tag, "17000999")
     assert services.notes == [
         {
             "tag_name": plan.tag,
@@ -340,13 +340,11 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
 @pytest.mark.parametrize(
     "failure",
     [
-        "Loopflow-0.17.0.dmg",
         "draft",
         "asset",
         "public",
         "appcast-preview.xml",
         "appcast-stable.xml",
-        "Loopflow-latest.dmg",
         "docker",
     ],
 )
@@ -360,12 +358,9 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
     with pytest.raises(RuntimeError, match="lost response"):
         _publish(final, directory)
 
-    if failure in {final.dmg_name, "draft", "asset", "public"}:
-        assert services.objects["appcast-preview.xml"] == previous_preview
-        assert services.objects["Loopflow-latest.dmg"] == b"prior stable dmg"
-        assert services.objects["appcast-stable.xml"] == b"prior appcast"
     if failure in {"draft", "asset", "public"}:
-        assert final.dmg_name not in services.objects
+        assert services.objects["appcast-preview.xml"] == previous_preview
+        assert services.objects["appcast-stable.xml"] == b"prior appcast"
     if failure in {"draft", "asset"}:
         assert services.latest == "v0.16.0"
     else:
@@ -373,7 +368,7 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
     _publish(final, directory)
 
     assert services.latest == final.tag
-    assert services.objects["Loopflow-latest.dmg"] == (directory / "Loopflow.dmg").read_bytes()
+    _assert_feed(services, "stable", final.tag, "17000999")
     assert len(services.notes) == 2
     assert len(services.releases) == 2
     assert len([name for name in services.assets if name.startswith(f"{final.tag}/")]) == 7
@@ -393,7 +388,6 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, promote):
 
     draft = services.releases[-1]
     assert draft["draft"]
-    assert failed.dmg_name not in services.objects
     assert services.git("tag", "--list", failed.tag) == ""
 
     services.git("commit", "--allow-empty", "-qm", "fix the failed release")
@@ -411,7 +405,6 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, promote):
     assert len(services.releases) == (2 if promote else 1)
     assert services.git("rev-parse", retry.tag) == retry.commit
     assert services.assets[f"{retry.tag}/Loopflow.dmg"] == b"newly signed DMG"
-    assert services.objects[retry.dmg_name] == b"newly signed DMG"
     assert retry.tag.encode() in services.objects["appcast-preview.xml"]
 
 
@@ -428,19 +421,19 @@ def test_public_release_rejects_changed_artifacts_on_retry(publisher):
         _publish(plan, directory)
 
     assert services.assets[f"{plan.tag}/Loopflow.dmg"] == original_dmg
-    assert plan.dmg_name not in services.objects
     assert "appcast-preview.xml" not in services.objects
 
 
-def test_public_release_rejects_conflicting_versioned_dmg(publisher):
+def test_public_read_back_rejects_an_appcast_linking_to_another_dmg(publisher):
     services, directory = publisher
     plan = ci_release.plan_release("0.17.0", "")
     _publish(plan, directory)
-    services.objects[plan.dmg_name] = b"different DMG"
-    services.metadata[plan.dmg_name] = {"sha256": hashlib.sha256(b"different DMG").hexdigest()}
-    with pytest.raises(RuntimeError, match="immutable DMG.*different bytes"):
-        _publish(plan, directory)
-    assert services.objects[plan.dmg_name] == b"different DMG"
+    feed = "appcast-preview.xml"
+    services.objects[feed] = services.objects[feed].replace(
+        f"/download/{plan.tag}/".encode(), b"/download/v0.16.0/"
+    )
+    with pytest.raises(RuntimeError, match="appcast-preview.xml does not advertise"):
+        ci_release.verify_release(plan, directory)
 
 
 def test_old_retry_can_finish_stable_without_resetting_preview(publisher):

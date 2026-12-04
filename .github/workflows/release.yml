@@ -100,7 +100,7 @@ jobs:
           uv run --locked python scripts/ci_release.py stage
           --tag "$TAG" --commit "$COMMIT" --previous-tag "$PREVIOUS_TAG"
           --artifacts "$RUNNER_TEMP/release"
-      - name: Publish the release, then upload the DMG and advance the appcasts
+      - name: Publish the release and advance the appcasts
         env:
           GH_TOKEN: ${{ github.token }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

@@ -19,7 +19,6 @@ from datetime import datetime
 from pathlib import Path
 
 import boto3
-from botocore.exceptions import ClientError
 from bundle_version import bundle_version
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
@@ -55,10 +54,6 @@ class ReleasePlan:
     @property
     def prerelease(self) -> bool:
         return "-rc." in self.tag
-
-    @property
-    def dmg_name(self) -> str:
-        return f"Loopflow-{self.version}.dmg"
 
 
 def _run(*command: str, input_: str | None = None) -> str:
@@ -233,33 +228,6 @@ def _r2_client():
     )
 
 
-def _upload_dmg(r2, dmg: Path, key: str, digest: str, cache_control: str) -> None:
-    print(f"Uploading {key} to R2", flush=True)
-    r2.upload_file(
-        str(dmg),
-        "downloads",
-        key,
-        ExtraArgs={
-            "ContentType": "application/x-apple-diskimage",
-            "CacheControl": cache_control,
-            "Metadata": {"sha256": digest},
-        },
-    )
-
-
-def _upload_versioned_dmg(r2, plan: ReleasePlan, dmg: Path, digest: str) -> None:
-    try:
-        current = r2.head_object(Bucket="downloads", Key=plan.dmg_name)
-    except ClientError as error:
-        if error.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
-            raise
-    else:
-        if current["Metadata"].get("sha256") != digest:
-            raise RuntimeError(f"immutable DMG {plan.dmg_name} already has different bytes")
-        return
-    _upload_dmg(r2, dmg, plan.dmg_name, digest, "public, max-age=31536000, immutable")
-
-
 def _create_draft(plan: ReleasePlan) -> dict:
     target = {"tag_name": plan.tag, "target_commitish": plan.commit}
     notes_input = dict(target)
@@ -307,7 +275,17 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
     _check_asset_digests(_api(f"{RELEASES}/{release['id']}"), hashes)
 
 
-def _appcast(plan: ReleasePlan, stream: str, dmg: Path, signature: bytes, published: str) -> str:
+def _dmg_url(release: dict) -> str:
+    return next(
+        asset["browser_download_url"]
+        for asset in release["assets"]
+        if asset["name"] == "Loopflow.dmg"
+    )
+
+
+def _appcast(
+    plan: ReleasePlan, stream: str, dmg: Path, dmg_url: str, signature: bytes, published: str
+) -> str:
     version = plan.version
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="{SPARKLE_NAMESPACE}">
@@ -320,7 +298,7 @@ def _appcast(plan: ReleasePlan, stream: str, dmg: Path, signature: bytes, publis
 <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
 <sparkle:releaseNotesLink>https://github.com/loopflowstudio/loopflow/releases/tag/{plan.tag}</sparkle:releaseNotesLink>
-<enclosure url="{DOWNLOADS_URL}/{plan.dmg_name}" length="{dmg.stat().st_size}"
+<enclosure url="{dmg_url}" length="{dmg.stat().st_size}"
   type="application/octet-stream" sparkle:edSignature="{base64.b64encode(signature).decode()}"/>
 </item>
 </channel>
@@ -371,25 +349,23 @@ def publish_release(plan: ReleasePlan, directory: Path) -> None:
     published = email.utils.format_datetime(
         datetime.fromisoformat(release["published_at"].replace("Z", "+00:00")), True
     )
+    dmg_url = _dmg_url(release)
     r2 = _r2_client()
-    _upload_versioned_dmg(r2, plan, dmg, hashes["Loopflow.dmg"])
     for stream in streams:
         r2.put_object(
             Bucket="downloads",
             Key=f"appcast-{stream}.xml",
-            Body=_appcast(plan, stream, dmg, signature, published).encode(),
+            Body=_appcast(plan, stream, dmg, dmg_url, signature, published).encode(),
             ContentType="application/rss+xml",
             CacheControl="public, max-age=60",
         )
-    if "stable" in streams:
-        _upload_dmg(r2, dmg, "Loopflow-latest.dmg", hashes["Loopflow.dmg"], "public, max-age=60")
 
 
 def _download(url: str, destination: Path) -> None:
     _run("curl", "-fsSL", "--retry", "4", "--max-time", "120", "--output", str(destination), url)
 
 
-def _verify_appcast(plan: ReleasePlan, feed: Path, dmg: Path) -> None:
+def _verify_appcast(plan: ReleasePlan, feed: Path, dmg: Path, dmg_url: str) -> None:
     sparkle = f"{{{SPARKLE_NAMESPACE}}}"
     item = ET.parse(feed).find("channel/item")
     if item is None:
@@ -397,7 +373,7 @@ def _verify_appcast(plan: ReleasePlan, feed: Path, dmg: Path) -> None:
     enclosure = item.find("enclosure")
     if (
         enclosure is None
-        or enclosure.get("url") != f"{DOWNLOADS_URL}/{plan.dmg_name}"
+        or enclosure.get("url") != dmg_url
         or enclosure.get("length") != str(dmg.stat().st_size)
         or item.findtext(f"{sparkle}version") != bundle_version(plan.version)
         or item.findtext(f"{sparkle}shortVersionString") != plan.version
@@ -457,25 +433,16 @@ def verify_release(plan: ReleasePlan, directory: Path) -> None:
             if _sha256(path) != hashes[path.name]:
                 raise RuntimeError(f"public GitHub asset {path.name} differs from the release")
 
-        dmg = public / plan.dmg_name
-        _download(f"{DOWNLOADS_URL}/{plan.dmg_name}", dmg)
-        if _sha256(dmg) != hashes["Loopflow.dmg"]:
-            raise RuntimeError(f"public R2 DMG {dmg.name} differs from the release")
-
         # Read mutable objects through a fresh cache key for each attempt.
         readback = (
             f"run={os.environ.get('GITHUB_RUN_ID', '')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '')}"
         )
         streams = _streams(plan)
+        dmg_url = _dmg_url(release)
         for stream in streams:
             feed = public / f"appcast-{stream}.xml"
             _download(f"{DOWNLOADS_URL}/{feed.name}?{readback}", feed)
-            _verify_appcast(plan, feed, dmg)
-        if "stable" in streams:
-            latest = public / "Loopflow-latest.dmg"
-            _download(f"{DOWNLOADS_URL}/{latest.name}?{readback}", latest)
-            if _sha256(latest) != hashes["Loopflow.dmg"]:
-                raise RuntimeError("public Loopflow-latest.dmg differs from the stable release")
+            _verify_appcast(plan, feed, public / "Loopflow.dmg", dmg_url)
 
         _verify_public_installer(public, plan.tag)
 

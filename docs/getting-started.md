@@ -17,7 +17,7 @@ Claude Code, Codex, OpenCode, Pi (1.3+), or Antigravity. Pull requests also need
 in.
 
 Prefer Cargo? `cargo install --git https://github.com/loopflowstudio/loopflow --bin lf`.
-On macOS, [`Loopflow-latest.dmg`](https://downloads.loopflow.studio/Loopflow-latest.dmg)
+On macOS, [`Loopflow.dmg`](https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg)
 bundles `lf` and its local server with Loopflow Desktop.
 
 ## 1. Launch an agent

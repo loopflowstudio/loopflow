@@ -46,9 +46,8 @@ Publication uses the credentials in the protected GitHub Actions environments.
 
 1. Create a draft GitHub Release, upload the seven assets, and verify their digests.
 2. Publish the GitHub Release and create its tag.
-3. Upload `Loopflow-<version>.dmg` to R2, then write the signed
-   `appcast-preview.xml` and, for promotions, `appcast-stable.xml` and
-   `Loopflow-latest.dmg`.
+3. Write the signed `appcast-preview.xml` and, for promotions,
+   `appcast-stable.xml` to R2. Both point to `Loopflow.dmg` on the GitHub Release.
 4. Check the public downloads and appcast signatures, then run the containerized
    `install.sh` smoke test. A check can fail after publication.
 5. For a promotion, deploy the website and verify its `/healthz` reports the
@@ -75,8 +74,6 @@ gh run rerun <run-id> --failed
 | `Loopflow.dmg` | GitHub Release | Release tag |
 | `install.sh` | GitHub Release | Release tag |
 | `SHA256SUMS` | GitHub Release | Release artifact bytes |
-| `Loopflow-<version>.dmg` | R2 `downloads/` | Release tag |
-| `Loopflow-latest.dmg` | R2 `downloads/` | Promoted `stable` release |
 | `appcast-preview.xml`, `appcast-stable.xml` | R2 `downloads/` | That stream's release, EdDSA-signed |
 
 `Loopflow.app` stamps `CFBundleShortVersionString` with the full version

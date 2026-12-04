@@ -3,7 +3,7 @@
 use crate::sqlite::{repositories::repository_id_in, SqliteStore};
 use crate::StoreResult;
 use loopflow_model::durable::{ProjectId, RepositoryId, TaskId, WorkRef};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 use rusqlite::{params, Connection, OptionalExtension};
 
 #[derive(Debug)]
@@ -28,6 +28,117 @@ const LINEAGE: &str = "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
 
 pub(crate) fn lineage(start: &str) -> String {
     LINEAGE.replace("{start}", start)
+}
+
+/// Resolve a Work inside the selected repository. Only open Work claims a
+/// name; identity and tracker links remain usable after a Work ends.
+pub(crate) fn select_in(
+    conn: &Connection,
+    repository: &RepositoryId,
+    selector: &WorkSelector<'_>,
+) -> StoreResult<Option<WorkId>> {
+    let repository = repository.as_str();
+    let exact = conn
+        .prepare_cached("SELECT id FROM tasks WHERE id=?1 AND repository_id=?2")?
+        .query_row(params![selector.id(), repository], |row| row.get(0))
+        .optional()?;
+    if exact.is_some() {
+        return Ok(exact);
+    }
+    if let Some(address) = selector.name_address() {
+        let leaf = address
+            .rsplit('/')
+            .next()
+            .expect("a Work name has a segment");
+        let mut names = conn.prepare_cached(
+            "WITH RECURSIVE names(id,parent,path) AS (
+                SELECT id,parent_task_id,short_name FROM tasks
+                WHERE repository_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
+                  AND abandoned_at IS NULL AND planning_completed_at IS NULL
+                UNION ALL
+                SELECT n.id,t.parent_task_id,coalesce(t.short_name || '/', '') || n.path
+                FROM names n CROSS JOIN tasks t ON t.id=n.parent
+             ) SELECT id,path FROM names WHERE parent IS NULL
+               AND (?3 IS NULL OR lower(path)=lower(?3)) ORDER BY path,id",
+        )?;
+        let matches = names
+            .query_map(
+                params![repository, leaf, address.contains('/').then_some(address)],
+                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?)),
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        match matches.as_slice() {
+            [(id, _)] => return Ok(Some(id.clone())),
+            [] => {}
+            _ => {
+                return Err(crate::StoreError::InvalidData(format!(
+                    "Work {address:?} is ambiguous: {}",
+                    matches
+                        .iter()
+                        .map(|(_, path)| path.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )))
+            }
+        }
+    }
+    for (column, value) in [
+        ("external_identifier", &selector.external_identifier),
+        ("external_id", &selector.external_id),
+    ] {
+        let mut links = conn.prepare_cached(&format!(
+            "SELECT DISTINCT work_id FROM work_links
+             WHERE repo_id=?1 AND {column}=?2 AND domain='tracker' AND unlinked_at IS NULL LIMIT 2"
+        ))?;
+        let matches = links
+            .query_map(params![repository, value], |row| row.get(0))?
+            .collect::<Result<Vec<WorkId>, _>>()?;
+        match matches.as_slice() {
+            [id] => return Ok(Some(id.clone())),
+            [] => {}
+            _ => {
+                return Err(crate::StoreError::InvalidData(format!(
+                    "Work {value:?} is ambiguous; use its ID"
+                )))
+            }
+        }
+    }
+    let Some(prefix) = &selector.local_prefix else {
+        return Ok(None);
+    };
+    let mut ids = conn.prepare_cached(
+        "SELECT id FROM tasks WHERE repository_id=?1 AND (
+            (id>=?2 AND id<?2||'~') OR (id>='task_'||?3 AND id<'task_'||?3||'~')
+         ) LIMIT 2",
+    )?;
+    // UUIDs contain a separator after eight digits. Accept compact prefixes too.
+    let uuid_prefix = if prefix.len() > 8 {
+        [8, 4, 4, 4, 12]
+            .into_iter()
+            .scan(prefix.as_str(), |remaining, len| {
+                if remaining.is_empty() {
+                    return None;
+                }
+                let (part, rest) = remaining.split_at(remaining.len().min(len));
+                *remaining = rest;
+                Some(part)
+            })
+            .collect::<Vec<_>>()
+            .join("-")
+    } else {
+        prefix.clone()
+    };
+    let matches = ids
+        .query_map(params![repository, uuid_prefix, prefix], |row| row.get(0))?
+        .collect::<Result<Vec<WorkId>, _>>()?;
+    match matches.as_slice() {
+        [id] => Ok(Some(id.clone())),
+        [] => Ok(None),
+        _ => Err(crate::StoreError::InvalidData(format!(
+            "Work {:?} is ambiguous; use its ID",
+            selector.id()
+        ))),
+    }
 }
 
 pub(crate) fn nearest_area(start: &str) -> String {

@@ -869,21 +869,10 @@ impl From<crate::task_graph::Place> for RunStart {
     }
 }
 
-/// The graph a Task takes up when it names none: your `lf set wave.graph`, then its
-/// Wave's and the repository's `graph:`, then the builtin `code`.
+/// The graph a Task takes up when it names none, inherited through Work.
 pub fn task_graph_default(store: &Store, task: &Task) -> OpsResult<(String, ConfigSource)> {
-    let (repo, wave) = task_scope(store, task)?;
-    scope_graph_default(&repo, wave.as_deref())
-}
-
-/// The repository and Wave whose configuration the Task reads.
-fn task_scope(store: &Store, task: &Task) -> OpsResult<(PathBuf, Option<String>)> {
     let repo = repository_for_task(store, task)?;
-    let wave = match &task.wave_id {
-        Some(id) => store.sqlite.get_wave(id).map_err(task_error)?,
-        None => None,
-    };
-    Ok((repo, wave.map(|wave| wave.slug().to_owned())))
+    scope_graph_default(&repo, Some(task.id.as_str()))
 }
 
 /// The graph a new Task in this Wave, or the repository when `wave` is `None`,
@@ -2647,14 +2636,10 @@ pub fn resolve_task_agent(
     Ok(crate::config::Agent::parse(shared.config.agent()?)?)
 }
 
-fn task_configuration_refusal(
-    task: &Task,
-    repository: &Path,
-    wave: Option<&str>,
-) -> Option<String> {
+fn task_configuration_refusal(task: &Task, repository: &Path) -> Option<String> {
     let worktree = task.worktree.as_deref()?;
     // Each Graph step can select its own agent.
-    match resolve_task_agent(worktree, repository, wave) {
+    match resolve_task_agent(worktree, repository, Some(task.id.as_str())) {
         Ok(_) | Err(OpsError::Load(crate::error::LoadError::AgentSelection)) => None,
         Err(error) => Some(error.to_string()),
     }
@@ -2665,10 +2650,9 @@ fn task_configuration_refusal(
 pub fn task_process_refusal_after(
     task: &Task,
     repository: &Path,
-    wave: Option<&str>,
     latest: Option<&loopflow_storage::work::task::TaskEvent>,
 ) -> Option<String> {
-    task_configuration_refusal(task, repository, wave)
+    task_configuration_refusal(task, repository)
         .or_else(|| task_event_process_refusal(latest).map(str::to_string))
 }
 

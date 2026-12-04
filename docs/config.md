@@ -1,8 +1,8 @@
 # Configuration
 
-Configure Loopflow with `lf set` or by editing YAML files directly. Settings
-can have personal global, private repo or Wave, and committed repo or Wave
-values. Launch settings can target a single Skill or a step inside a Graph.
+Use `lf config set` or its shortcut `lf set` to save settings on Work and
+sync them across your Machines. Use `--global`, `--local`, or `--shared`
+to save in a YAML file. Launch settings can target a Skill or Graph step.
 
 ## Common recipes
 
@@ -72,22 +72,23 @@ codex: provider usage limit; continuing on claude:fable
   revoked, a model it can't serve. OpenCode out of credits moves on with
   `opencode_error: Insufficient balance…`.
 
-Scope `agents` per repo, Wave, or Skill; a narrower `agents` replaces the
+Scope `agents` per repository, Work, or Skill. A narrower `agents` replaces the
 wider one as a unit:
 
 ```bash
 lf set agents codex,claude                   # this repo: Codex first
-lf --wave frontend set agents claude         # this Wave: Claude only
+lf config set --work frontend agents claude  # this Work: Claude only
 lf set --global skill.review.agents codex    # review: Codex only, everywhere
 ```
 
-### Private vs. shared repo and Wave settings
+### Save settings on Work or in a file
 
 ```bash
-lf set skill.design.agent claude                     # private repo preference (.lf/config.local.yaml)
-lf --wave frontend set skill.implement.agent claude  # private Wave preference
-lf --wave frontend set --shared default_agent claude # committed to .lf/wave/frontend/config.yaml
-lf unset skill.design.agent                          # remove override and reveal the next value
+lf config set skill.design.agent claude
+lf config set --work frontend skill.implement.agent claude
+lf config set --local chrome false
+lf config set --shared default_agent claude
+lf config unset --work frontend skill.implement.agent
 ```
 
 ### Target one step inside a Graph
@@ -146,20 +147,21 @@ lf config settings --skill implement           # effective values and where they
 lf config settings --skill implement --explain # every candidate, file, and why it won
 lf config settings --skill implement --all     # include built-in defaults
 lf config settings --graph release --step write-code --json
-lf --wave platform/sync config explain agent --json # trace one key up nested Waves
+lf config explain --work platform/sync agent --json # trace one key up the Work tree
 lf config catalog --json                       # every supported key, type, and scope
 lf config scope --json                         # checkout settings and editable declarations
 lf --wave frontend config scope --skill design --json
 lf context --json                              # context budgets and current usage
 ```
 
-`config explain` accepts `--wave sync` when the registered name is unique in the
-repository. If several Waves share the name, use `--wave platform/sync`. Both
-forms ignore ASCII case.
+`--work sync` accepts a name that is unique in the repository. Use
+`--work platform/sync` to qualify it. Both forms ignore ASCII case. `lf config get`
+reads the declaration at the selected Work. `lf config settings` shows the
+effective values, including those it inherits.
 
-`lf set` validates keys and types strictly and preserves comments in YAML
-files. Desktop's [Settings](surfaces.md#settings) window (`⌘,`) reads and
-writes the same files. **Project & Wave Config** has the **Applies to** and
+`lf set` validates keys and types strictly. File edits preserve YAML comments.
+Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.
+**Project & Wave Config** has the **Applies to** and
 **Save in** selectors, a precedence ladder, and Undo. Simple controls reset
 immediately. YAML resets and moves show a preview.
 
@@ -171,12 +173,13 @@ picker to remove its saved choice and see the inherited value. A picker shows
 
 ## Where settings live
 
-| File | Applies to | Committed? |
+| Destination | Applies to | Delivery |
 |---|---|---|
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | No |
-| `.lf/config.local.yaml` | Your private repo and Wave preferences (shared across Task worktrees, auto-excluded from Git) | No |
-| `.lf/config.yaml` | Team repo defaults | Yes |
-| `.lf/wave/<path>/config.yaml` | Team Wave defaults (inherited by nested Waves and Tasks) | Yes |
+| Work settings | The repository root or selected Work and its descendants | Syncs across your Machines |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | Machine file |
+| `.lf/config.local.yaml` | Your repo and Work overrides across linked checkouts | Machine file, excluded from Git |
+| `.lf/config.yaml` | Repository defaults | Git |
+| `.lf/wave/<path>/config.yaml` | Legacy Wave defaults | Git |
 
 ## Which value wins
 
@@ -184,16 +187,15 @@ Each setting resolves independently:
 
 1. Command-line flags (`-a`, `--setting`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
-3. Personal config (`.lf/config.local.yaml`, `~/.lf/config.yaml`)
+3. Personal settings (Work declarations, `.lf/config.local.yaml`, `~/.lf/config.yaml`)
 4. Repository config (`.lf/wave/<path>/config.yaml`, `.lf/config.yaml`, Skill frontmatter, Graph step)
 5. Built-in defaults
 
-Within one source: **child Wave > parent Wave > repository > global**, and
-**Graph step > Skill > general**. Both committed (`.lf/wave/<path>/config.yaml`)
-and personal (`.lf/config.local.yaml`) Wave settings inherit down nested Waves;
-a child Wave's declaration outranks its parent's across related keys too (for
-example, a child's `machine.tasks` beats a parent's `machine.capacity`, and a
-child's `default_agent` beats a parent's `agents`).
+Within one source, a child Work wins over its parent, then the repository, then
+global. At each level a Graph step wins over a Skill, then the general setting.
+A Machine file wins over the synced value at the same scope and target. The
+order also applies across related keys. For example, a child's `machine.tasks`
+wins over its parent's `machine.capacity`.
 
 For agent selection, every applicable `agent` (pinned choice) beats every
 `default_agent` (preferred starting agent). Within each class, the order above
@@ -408,7 +410,7 @@ What enters a launch:
   `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf task move`, `lf session send` and `lf session receive`, and rented runs.
-  Remote backup is off by default. Use `lf set scratch.backup true` to opt in
+  Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
   for this clone and its linked worktrees, or `lf set --global scratch.backup true`
   for all clones on this Machine. The preference belongs in
   `.lf/config.local.yaml` or `~/.lf/config.yaml`.

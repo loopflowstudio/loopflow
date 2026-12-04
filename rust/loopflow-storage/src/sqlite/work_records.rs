@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use loopflow_model::durable::TaskId;
-use loopflow_model::id::{WaveId, WorkId};
+use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 use loopflow_model::plan::{LinkBinding, PlanField, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -12,6 +12,141 @@ use super::planning_write::{self, WriteOrigin};
 use super::SqliteStore;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkSettings {
+    pub id: WorkId,
+    pub short_name: Option<String>,
+    pub values: BTreeMap<String, Value>,
+}
+
+fn settings_in(conn: &Connection, id: &str) -> StoreResult<BTreeMap<String, Value>> {
+    let mut query =
+        conn.prepare_cached("SELECT key,value_json FROM work_settings WHERE work_id=?1")?;
+    let mut rows = query.query([id])?;
+    let mut settings = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        settings.insert(
+            row.get(0)?,
+            serde_json::from_str(&row.get::<_, String>(1)?)?,
+        );
+    }
+    Ok(settings)
+}
+
+fn write_settings(
+    conn: &Connection,
+    id: &str,
+    before: &BTreeMap<String, Value>,
+    after: &BTreeMap<String, Value>,
+) -> StoreResult<()> {
+    let mut delete =
+        conn.prepare_cached("DELETE FROM work_settings WHERE work_id=?1 AND key=?2")?;
+    for key in before.keys().filter(|key| !after.contains_key(*key)) {
+        delete.execute(params![id, key])?;
+    }
+    let mut write = conn.prepare_cached(
+        "INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES(?1,?2,?3,unixepoch())
+         ON CONFLICT(work_id,key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
+    )?;
+    for (key, value) in after
+        .iter()
+        .filter(|(key, value)| before.get(*key) != Some(*value))
+    {
+        write.execute(params![id, key, serde_json::to_string(value)?])?;
+    }
+    Ok(())
+}
+
+impl SqliteStore {
+    /// Stored declarations in root-to-leaf order, read in one snapshot.
+    pub fn work_settings_lineage(
+        &self,
+        repo: &str,
+        address: Option<&str>,
+    ) -> StoreResult<Vec<WorkSettings>> {
+        use crate::work::ancestry::{lineage, select_in};
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        // File configuration remains readable against a store before the Work migration.
+        if !tx
+            .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='work_settings'")?
+            .exists([])?
+        {
+            return Ok(Vec::new());
+        }
+        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
+            return Ok(Vec::new());
+        };
+        let id = match address {
+            Some(address) => match select_in(&tx, &root, &WorkSelector::parse(address))? {
+                Some(id) => id,
+                None => return Ok(Vec::new()),
+            },
+            None => WorkId::parse(root.as_str()).map_err(invalid)?,
+        };
+        let mut query = tx.prepare_cached(&format!(
+            "{} SELECT l.id,t.short_name,s.key,s.value_json
+             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+             LEFT JOIN work_settings s ON s.work_id=l.id ORDER BY l.depth DESC",
+            lineage("?1"),
+        ))?;
+        let mut rows = query.query([&id])?;
+        let mut chain: Vec<WorkSettings> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: WorkId = row.get(0)?;
+            if chain.last().is_none_or(|item| item.id != id) {
+                chain.push(WorkSettings {
+                    id,
+                    short_name: row.get(1)?,
+                    values: BTreeMap::new(),
+                });
+            }
+            if let Some(key) = row.get::<_, Option<String>>(2)? {
+                chain
+                    .last_mut()
+                    .expect("the declaration has an owner")
+                    .values
+                    .insert(key, serde_json::from_str(&row.get::<_, String>(3)?)?);
+            }
+        }
+        Ok(chain)
+    }
+
+    /// Edit the declaration map inside the same transaction that queues the Hub field.
+    pub fn edit_work_settings<T>(
+        &self,
+        repo: &str,
+        work: &WorkId,
+        edit: impl FnOnce(&mut BTreeMap<String, Value>) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let root = super::repositories::repository_id_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        if !tx
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2")?
+            .exists(params![work, root.as_str()])?
+        {
+            return Err(StoreError::NotFound);
+        }
+        let before = settings_in(&tx, work.as_str())?;
+        let mut after = before.clone();
+        let result = edit(&mut after)?;
+        if before != after {
+            write_settings(&tx, work.as_str(), &before, &after)?;
+            super::plan_carriers::record_change(
+                &tx,
+                "tasks",
+                work.as_str(),
+                &["settings"],
+                WriteOrigin::Local,
+                false,
+            )?;
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+}
 
 pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<PlanField>> {
     use PlanField::*;
@@ -44,17 +179,7 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
             if let Some(pr) = row.get::<_, Option<String>>(13)? {
                 fields.push(PullRequest(serde_json::from_str(&pr)?));
             }
-            let mut query =
-                conn.prepare_cached("SELECT key,value_json FROM work_settings WHERE work_id=?1")?;
-            let mut settings = BTreeMap::new();
-            let mut rows = query.query([id])?;
-            while let Some(row) = rows.next()? {
-                settings.insert(
-                    row.get(0)?,
-                    serde_json::from_str(&row.get::<_, String>(1)?)?,
-                );
-            }
-            fields.push(Settings(settings));
+            fields.push(Settings(settings_in(conn, id)?));
             Ok(fields)
         }
         "work_links" => {
@@ -335,14 +460,8 @@ pub(super) fn apply_work(
             SupersededBy(_) => "superseded_by_id",
             PullRequest(_) => "planning_pull_request",
             Settings(settings) => {
-                conn.prepare_cached("DELETE FROM work_settings WHERE work_id=?1")?
-                    .execute([id])?;
-                let mut insert = conn.prepare_cached(
-                    "INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES(?1,?2,?3,unixepoch())",
-                )?;
-                for (key, value) in settings {
-                    insert.execute(params![id, key, serde_json::to_string(value)?])?;
-                }
+                let existing = field!(before, Settings);
+                write_settings(conn, id, existing.unwrap_or(&BTreeMap::new()), settings)?;
                 continue;
             }
             EndedAt(_) => continue,

@@ -11,6 +11,9 @@ pub struct DestinationArgs {
     /// Every repository
     #[arg(long)]
     pub global: bool,
+    /// Keep the declaration on this Machine in .lf/config.local.yaml
+    #[arg(long, conflicts_with_all = ["global", "config_shared"])]
+    pub local: bool,
     /// Edit the committed repository or Wave configuration explicitly
     #[arg(long, id = "config_shared", conflicts_with = "global")]
     pub shared: bool,
@@ -23,7 +26,7 @@ impl DestinationArgs {
 }
 
 /// `lf config set` with a value, `lf config unset` without one.
-pub fn declare(
+pub(super) fn declare(
     destination: &Destination,
     key: &str,
     value: Option<&str>,
@@ -33,6 +36,15 @@ pub fn declare(
         Some(value) => loopflow_execution::engine::config::set(destination, key, value)?,
         None => loopflow_execution::engine::config::unset(destination, key)?,
     };
+    print_saved(&saved, key, value, json)
+}
+
+pub(super) fn print_saved(
+    saved: &loopflow_execution::engine::config::Declaration,
+    key: &str,
+    value: Option<&str>,
+    json: bool,
+) -> anyhow::Result<()> {
     // The comma spelling still saves until LOO-875 removes it.
     if let Some(warning) = value
         .filter(|_| key.rsplit('.').next() == Some("default_agent"))
@@ -52,8 +64,16 @@ pub fn declare(
     Ok(())
 }
 
-pub fn get(destination: &Destination, key: &str, json: bool) -> anyhow::Result<()> {
+pub(super) fn get(destination: &Destination, key: &str, json: bool) -> anyhow::Result<()> {
     let declared = loopflow_execution::engine::config::get(destination, key)?;
+    print_declared(&declared, key, json)
+}
+
+pub(super) fn print_declared(
+    declared: &loopflow_execution::engine::config::Declaration,
+    key: &str,
+    json: bool,
+) -> anyhow::Result<()> {
     if json {
         println!("{}", serde_json::to_string_pretty(&declared)?);
     } else if declared.value.is_null() {
@@ -65,7 +85,7 @@ pub fn get(destination: &Destination, key: &str, json: bool) -> anyhow::Result<(
 }
 
 /// The explanation is a source table; text and JSON print the same value.
-pub fn explain(destination: &Destination, key: &str) -> anyhow::Result<()> {
+pub(super) fn explain(destination: &Destination, key: &str) -> anyhow::Result<()> {
     let explained = loopflow_execution::engine::config::explain(destination, key)?;
     println!("{}", serde_json::to_string_pretty(&explained)?);
     Ok(())

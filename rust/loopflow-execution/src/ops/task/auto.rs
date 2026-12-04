@@ -78,8 +78,9 @@ pub(super) fn turn_on(store: &SharedStore, task: &Task) -> OpsResult<()> {
 /// A Task that just took up a Graph turns auto on when its configuration says
 /// `auto: on` and nobody has set it.
 pub(super) fn configured(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    let (repo, wave) = super::task_scope(store, task)?;
-    let resolved = crate::config::resolved(Some(&repo), wave.as_deref()).map_err(task_error)?;
+    let repo = super::repository_for_task(store, task)?;
+    let resolved =
+        crate::config::resolved(Some(&repo), Some(task.id.as_str())).map_err(task_error)?;
     if resolved.config.auto != Some(crate::config::AutoDefault::On) {
         return Ok(());
     }

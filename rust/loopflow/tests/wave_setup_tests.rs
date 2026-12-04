@@ -109,6 +109,19 @@ fn configuration_edits_reach_an_open_wave_watch_without_store_writes() {
     std::fs::write(home.path().join("config.yaml"), "agent: opencode\n").unwrap();
     agent("opencode", "personal");
     assert_eq!(revision(), before);
+    let written = command(
+        repo.path(),
+        home.path(),
+        &["config", "set", "agent", "codex"],
+    )
+    .output()
+    .unwrap();
+    assert!(
+        written.status.success(),
+        "{}",
+        String::from_utf8_lossy(&written.stderr)
+    );
+    agent("codex", "personal");
     drop(subscription);
     reader.join().unwrap();
 }
@@ -158,7 +171,7 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
     for args in [
         vec!["set", "--global", "default_agent", "codex"],
         vec!["set", "--global", "skills.design.agent", "claude"],
-        vec!["set", "skills.implement.agent", "codex"],
+        vec!["set", "--local", "skills.implement.agent", "codex"],
         vec![
             "--wave",
             "frontend",
@@ -174,7 +187,12 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
             "default_agent",
             "claude",
         ],
-        vec!["set", "graphs.release.steps.fix-review.agent", "claude"],
+        vec![
+            "set",
+            "--local",
+            "graphs.release.steps.fix-review.agent",
+            "claude",
+        ],
     ] {
         let output = lf(repo.path(), home.path(), &args);
         assert!(
@@ -484,7 +502,13 @@ fn settings_scope_by_the_typed_wave_only() {
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(settings["agent"].as_str(), Some("claude:haiku"));
+    let declaration = json(lf(
+        repo.path(),
+        home.path(),
+        &["config", "get", "agent", "--json"],
+    ));
+    assert_eq!(declaration["value"], "claude:haiku");
+    assert!(settings.get("agent").is_none());
     // Written in the layout released `lf` reads: the Wave, then the skill.
     assert_eq!(
         settings["waves"][wave.as_str()]["skills"]["probe"]["agent"].as_str(),

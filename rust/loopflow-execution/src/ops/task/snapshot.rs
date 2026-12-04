@@ -130,7 +130,7 @@ pub(super) async fn snapshot_here(
         let launch_refusal = if worktree_blocker.is_some() {
             None
         } else {
-            task_configuration_refusal(&task, &repo, wave.as_ref().map(|w| w.slug()))
+            task_configuration_refusal(&task, &repo)
                 .or_else(|| task_event_process_refusal(latest_event.as_ref()).map(str::to_string))
         };
         let action_evidence = TaskActionEvidence {
@@ -163,7 +163,7 @@ pub(super) async fn snapshot_here(
     let agent = resolve_task_agent(
         task.worktree.as_deref().unwrap_or(&repo),
         &repo,
-        wave.as_ref().map(|w| w.slug()),
+        Some(task.id.as_str()),
     );
     let provider = agent.ok().map(|agent| agent.harness.as_str().to_owned());
     let machine_id = task.worktree.is_some().then_some(local);

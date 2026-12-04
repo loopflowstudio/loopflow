@@ -5,12 +5,76 @@ use serde_json::Value;
 use loopflow_execution::config::catalog::{definition, Category};
 use loopflow_execution::output::{column_width, truncate, Colors};
 
+use super::setting::{self, DestinationArgs};
+use crate::lf::ConfigCommand;
+use loopflow_execution::engine::config::{self, SettingEdit};
+
+pub fn declaration(
+    command: &ConfigCommand,
+    repo: &Path,
+    wave: Option<&str>,
+    work: Option<&str>,
+) -> anyhow::Result<()> {
+    let (key, options, edit, json): (&str, DestinationArgs, Option<SettingEdit<'_>>, bool) =
+        match command {
+            ConfigCommand::Get {
+                key,
+                destination,
+                json,
+            } => (key, *destination, Some(SettingEdit::Get), *json),
+            ConfigCommand::Set {
+                key,
+                value,
+                destination,
+                json,
+            } => (key, *destination, Some(SettingEdit::Set(value)), *json),
+            ConfigCommand::Unset {
+                key,
+                destination,
+                json,
+            } => (key, *destination, Some(SettingEdit::Unset), *json),
+            ConfigCommand::Explain {
+                key, destination, ..
+            } => (key, *destination, None, true),
+            _ => unreachable!("config declaration command"),
+        };
+    anyhow::ensure!(
+        work.is_none() || !(options.global || options.shared),
+        "--global and --shared select files at repository or global scope"
+    );
+    if wave.is_some()
+        || options.global
+        || options.shared
+        || (work.is_none()
+            && (options.local || loopflow_execution::repo::discover_repo_root(repo)?.is_none()))
+    {
+        let destination = options.destination(repo, wave)?;
+        return match edit {
+            Some(SettingEdit::Get) => setting::get(&destination, key, json),
+            Some(SettingEdit::Set(value)) => setting::declare(&destination, key, Some(value), json),
+            Some(SettingEdit::Unset) => setting::declare(&destination, key, None, json),
+            None => setting::explain(&destination, key),
+        };
+    }
+    let Some(edit) = edit else {
+        let explained = config::explain_work(repo, work, options.local, key)?;
+        println!("{}", serde_json::to_string_pretty(&explained)?);
+        return Ok(());
+    };
+    let saved = config::work_declaration(repo, work, options.local, key, edit)?;
+    match edit {
+        SettingEdit::Get => setting::print_declared(&saved, key, json),
+        SettingEdit::Set(value) => setting::print_saved(&saved, key, Some(value), json),
+        SettingEdit::Unset => setting::print_saved(&saved, key, None, json),
+    }
+}
+
 #[derive(Debug, clap::Args)]
 pub struct ShowOptions {
     /// Include settings supplied only by built-in defaults
     #[arg(long)]
     pub all: bool,
-    /// Show every candidate, its file, and why it won or lost
+    /// Show every candidate, its source, and how it applies
     #[arg(long)]
     pub explain: bool,
     /// Emit complete structured output, including defaults and candidates
@@ -39,11 +103,16 @@ pub fn print_user(json: bool) -> anyhow::Result<()> {
 pub fn show(
     repo: &std::path::Path,
     wave: Option<&str>,
+    work: Option<&str>,
     skill: Option<&str>,
     graph: Option<&str>,
     step: Option<&str>,
     options: &ShowOptions,
 ) -> anyhow::Result<()> {
+    let work = work
+        .map(|address| config::select_work(repo, address))
+        .transpose()?;
+    let wave = work.as_ref().map(|id| id.as_str()).or(wave);
     let output = loopflow_execution::engine::config::inspect(repo, wave, skill, graph, step)?;
     if options.json {
         println!("{}", serde_json::to_string_pretty(&output)?);
@@ -112,18 +181,23 @@ fn target(candidate: &Value) -> String {
 }
 
 fn source(candidate: &Value) -> String {
-    let owner = match (text(&candidate["source"]), text(&candidate["scope"])) {
-        ("personal", "global") => "Personal global",
-        ("personal", "repository") => "Personal project",
-        ("personal", "wave") => "Personal Wave",
-        ("repository", "wave") => "Shared Wave",
-        ("repository", _) => "Shared project",
-        ("command_line", _) => "Command line",
-        ("environment", _) => "Environment",
-        ("builtin", _) if candidate["key"] == "default_agent" => "Only installed harness",
-        ("builtin", _) => "Built-in",
-        (other, _) => other,
-    };
+    let owner =
+        if loopflow_execution::config::settings::is_work_locator(text(&candidate["locator"])) {
+            "Synced Work"
+        } else {
+            match (text(&candidate["source"]), text(&candidate["scope"])) {
+                ("personal", "global") => "Personal global",
+                ("personal", "repository") => "Personal project",
+                ("personal", "wave") => "Personal Wave",
+                ("repository", "wave") => "Shared Wave",
+                ("repository", _) => "Shared project",
+                ("command_line", _) => "Command line",
+                ("environment", _) => "Environment",
+                ("builtin", _) if candidate["key"] == "default_agent" => "Only installed harness",
+                ("builtin", _) => "Built-in",
+                (other, _) => other,
+            }
+        };
     let target = target(candidate);
     if target.is_empty() {
         owner.to_owned()
@@ -305,7 +379,7 @@ fn render(output: &[Value], repo: &Path, options: &ShowOptions, colors: &Colors)
             }
         } else {
             out.push_str(&format!(
-                "  {}--explain shows files and why each value won{}\n",
+                "  {}--explain shows sources and why each value won{}\n",
                 colors.dim, colors.reset
             ));
         }

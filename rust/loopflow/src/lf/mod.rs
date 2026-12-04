@@ -137,6 +137,10 @@ pub struct Cli {
     #[arg(long, value_name = "WAVE")]
     pub wave: Option<String>,
 
+    /// Select Work by ID, name, path, or tracker identifier
+    #[arg(long, value_name = "SELECTOR", conflicts_with_all = ["wave", "task"])]
+    pub work: Option<String>,
+
     /// Execute in this Task's checkout
     #[arg(long, value_name = "TASK", conflicts_with = "wt")]
     pub task: Option<String>,
@@ -303,6 +307,14 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
+        if self.work.is_some()
+            && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration() || matches!(cmd, ConfigCommand::Settings { .. }))
+        {
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--work selects Work for config get, set, unset, explain, or settings",
+            ));
+        }
         if let Some(Commands::Open(open)) = &mut self.command {
             if let Some(machine) = self.machine.take() {
                 if open.selection.machine.replace(machine).is_some() {
@@ -448,6 +460,7 @@ impl Cli {
             repo: self.repo.clone(),
             forward_agent: self.forward_agent,
             wave: self.wave.clone(),
+            work: self.work.clone(),
             task: self.task.clone(),
             wt: self.wt.clone(),
             cwd: self.cwd.clone(),
@@ -1402,6 +1415,13 @@ impl MachineCommand {
 }
 
 impl ConfigCommand {
+    pub fn is_declaration(&self) -> bool {
+        matches!(
+            self,
+            Self::Get { .. } | Self::Set { .. } | Self::Unset { .. } | Self::Explain { .. }
+        )
+    }
+
     pub fn changes_work(&self) -> bool {
         match self {
             Self::User { .. }
@@ -2143,8 +2163,8 @@ pub enum TaskCommand {
     /// Run the Task's Graph in its worktree until the next interactive step;
     /// returns once it runs (`-b` runs every step headless to `end` and waits)
     #[command(
-        after_help = "A Task runs the graph it took up: its Wave's default, its repository's \
-`graph:`, or `code`. A run stops before each interactive step, where the Task waits for its \
+        after_help = "A Task keeps the graph it took up. Its first run can select a graph, inherit \
+a `graph` setting from Work, or use `code`. A run stops before each interactive step, where the Task waits for its \
 conversation; the next `lf task run` continues after it. A run that fails starts again at the \
 step that failed; the steps before it stay done, and --from reruns them. `-i` runs every step \
 with you in this terminal instead. A run that reaches a merging step, as `-b` does, may merge the PR \
@@ -2774,8 +2794,7 @@ pub enum ConfigCommand {
         #[command(flatten)]
         output: commands::config::ShowOptions,
     },
-    /// Read one file's declaration of a setting: yours for this repository,
-    /// a Wave's or every repository's, or the committed one
+    /// Read a setting declared on Work, in personal files, or in committed config
     #[command(after_help = SETTING_KEYS)]
     Get {
         key: String,
@@ -2784,8 +2803,7 @@ pub enum ConfigCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Set your own value of a setting for this repository, a Wave or every
-    /// repository; it never edits committed config
+    /// Set a repository or Work setting and sync it across your Machines
     #[command(after_help = SETTING_KEYS)]
     Set {
         key: String,
@@ -2796,13 +2814,13 @@ pub enum ConfigCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Clear your own value of a setting, so the committed config chooses
+    /// Clear a setting's declaration and reveal the inherited value
     #[command(after_help = SETTING_KEYS)]
     Unset {
         key: String,
         #[command(flatten)]
         destination: commands::setting::DestinationArgs,
-        /// Print the removed declaration's file
+        /// Print the destination of the removed declaration
         #[arg(long)]
         json: bool,
     },

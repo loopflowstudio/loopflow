@@ -1,8 +1,7 @@
 //! Configuration loading for loopflow.
 //!
-//! Loads config from `~/.lf/config.yaml` (global), `.lf/config.yaml` (repo) and,
-//! for work in a Wave, `.lf/wave/<name>/config.yaml`. Settings resolve by source,
-//! then scope and target; see `settings` for precedence and provenance.
+//! Resolves committed defaults, personal settings, and declarations on Work
+//! and its ancestors. See `settings` for precedence and provenance.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -674,19 +673,17 @@ pub(crate) fn resolved_with(
     wave: Option<&str>,
     outside: &settings::Outside,
 ) -> Result<Arc<settings::ResolvedSettings>, LoadError> {
-    // Resolving the ID observes Wave directories so a rename invalidates the reading.
-    let wave = selected_wave(repo_root, wave)?;
     let key = crate::observe::Derived::Settings {
         checkout: repo_root.map(Path::to_owned),
         repository: repository.map(Path::to_owned),
-        wave: wave.clone(),
+        wave: wave.map(str::to_owned),
         outside: outside.clone(),
     };
     outside.shared(key, || {
         let layers = file_layers(
             repo_root,
             repository,
-            wave.as_deref(),
+            wave,
             &outside.home,
             outside.remote.as_deref(),
         )?;
@@ -723,23 +720,21 @@ pub struct ConfigDeclarations {
     pub value: serde_yaml_ng::Value,
 }
 
-/// Collect authored repository, Wave and personal-file declarations. The resolver orders them by source, scope and target.
+/// Collect authored declarations. The resolver orders them by source, scope and target.
 pub fn config_layers(
     repo_root: Option<&Path>,
     wave: Option<&str>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    let wave = selected_wave(repo_root, wave)?;
     file_layers(
         repo_root,
         repo_root,
-        wave.as_deref(),
+        wave,
         &crate::store::lf_home_dir(),
         remote::incoming_text().as_deref(),
     )
 }
 
-/// The checkout's `.lf/config.yaml`, the Wave lineage's files, then your
-/// settings files under `home` and beside `repository`.
+/// Committed defaults, Work declarations, and personal files.
 fn file_layers(
     repo_root: Option<&Path>,
     repository: Option<&Path>,
@@ -748,6 +743,26 @@ fn file_layers(
     remote: Option<&str>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
     let mut layers = Vec::new();
+    let repository_path = repository.or(repo_root);
+    let mut work = repository_path
+        .map(|repo| settings::stored_lineage(repo, wave, home))
+        .transpose()?
+        .unwrap_or_default();
+    let names = work
+        .iter()
+        .filter_map(|item| item.short_name.as_deref())
+        .collect::<Vec<_>>();
+    let wave = if work.is_empty() {
+        selected_wave(repo_root, wave)?
+    } else {
+        (!names.is_empty()).then(|| names.join("/"))
+    };
+    if work.is_empty() && wave.is_some() {
+        // Released checkouts can have an authored Wave before it has a Work row.
+        if let Some(repo) = repository_path {
+            work = settings::stored_lineage(repo, None, home)?;
+        }
+    }
     if let Some(repo_root) = repo_root {
         let repo_path = repo_root.join(".lf/config.yaml");
         if let Some(value) = load_yaml_file(&repo_path)? {
@@ -759,7 +774,7 @@ fn file_layers(
                 value,
             });
         }
-        if let Some(wave) = wave {
+        if let Some(wave) = wave.as_deref() {
             for (depth, name) in wave_paths(wave)?.enumerate() {
                 if let Some((path, value)) =
                     crate::work::wave::config::read_wave_layer(repo_root, name)
@@ -776,7 +791,29 @@ fn file_layers(
             }
         }
     }
-    layers.extend(personal_file_layers(repository, wave, home, remote)?);
+    for (depth, item) in work.iter().enumerate() {
+        if !item.values.is_empty() {
+            layers.push(ConfigDeclarations {
+                source: ConfigSource::Personal,
+                scope: if depth == 0 {
+                    settings::SettingScope::Repository
+                } else {
+                    settings::SettingScope::Wave
+                },
+                depth: depth.saturating_sub(1),
+                path: settings::work_locator(&item.id),
+                value: serde_yaml_ng::to_value(&item.values)
+                    .map_err(|error| LoadError::InvalidSetting(error.to_string()))?,
+            });
+        }
+    }
+    layers.extend(personal_file_layers(
+        repository,
+        wave.as_deref(),
+        home,
+        remote,
+        &work,
+    )?);
     Ok(layers)
 }
 
@@ -823,6 +860,7 @@ fn personal_file_layers(
     wave: Option<&str>,
     home: &Path,
     remote: Option<&str>,
+    work: &[loopflow_storage::sqlite::WorkSettings],
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
     if let Some(profile) = remote {
         return remote::layers(profile, home, repo_root, wave)
@@ -847,7 +885,25 @@ fn personal_file_layers(
             .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
         if let Some(mut value) = load_yaml_file(&path)? {
             files::filter_scratch_backup(&path, &mut value);
-            let waves = private_wave_layers(repo, wave, &path, &value)?;
+            let waves = if work.len() > 1 {
+                work.iter()
+                    .skip(1)
+                    .enumerate()
+                    .filter_map(|(depth, work)| {
+                        let id = work.id.as_str();
+                        let value = value.get("waves")?.get(id)?.clone();
+                        Some(ConfigDeclarations {
+                            source: ConfigSource::Personal,
+                            scope: settings::SettingScope::Wave,
+                            depth,
+                            path: format!("{}#waves.{id}", path.display()).into(),
+                            value,
+                        })
+                    })
+                    .collect()
+            } else {
+                private_wave_layers(repo, wave, &path, &value)?
+            };
             if let Some(map) = value.as_mapping_mut() {
                 map.remove("waves");
             }

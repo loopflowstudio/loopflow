@@ -112,6 +112,35 @@ fn invalid(message: impl Into<String>) -> LoadError {
     LoadError::InvalidSetting(message.into())
 }
 
+pub(crate) fn work_locator(id: &loopflow_model::id::WorkId) -> std::path::PathBuf {
+    std::path::Path::new("work_settings").join(id.as_str())
+}
+
+pub fn is_work_locator(locator: &str) -> bool {
+    std::path::Path::new(locator).starts_with("work_settings")
+}
+
+pub(crate) fn stored_lineage(
+    repo: &std::path::Path,
+    address: Option<&str>,
+    home: &std::path::Path,
+) -> Result<Vec<loopflow_storage::sqlite::WorkSettings>, LoadError> {
+    let database = home.join("loopflow.db");
+    if !crate::observe::database_exists(&database).map_err(|error| invalid(error.to_string()))? {
+        return Ok(Vec::new());
+    }
+    let repository =
+        crate::repository::discover(repo).map_err(|error| invalid(error.to_string()))?;
+    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
+        &database,
+        crate::store::token_key::encryption_key,
+    )
+    .map_err(|error| invalid(error.to_string()))?;
+    store
+        .work_settings_lineage(&repository.to_string(), address)
+        .map_err(|error| invalid(error.to_string()))
+}
+
 pub fn validate_scope(
     key: &str,
     layer: ConfigSource,
@@ -960,6 +989,7 @@ pub(crate) fn resolve_with(
             candidate.scope,
             depth,
             candidate.target.clone(),
+            !is_work_locator(&candidate.locator),
         )
     };
     candidates.sort_by_key(|(depth, candidate)| priority(*depth, candidate));

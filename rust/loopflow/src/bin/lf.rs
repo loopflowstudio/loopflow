@@ -1696,66 +1696,16 @@ fn run() -> anyhow::Result<()> {
                         println!("Imported declarations into {}", saved.display());
                         return Ok(());
                     }
-                    Some(Commands::Config {
-                        cmd:
-                            loopflow::lf::ConfigCommand::Set {
-                                key,
-                                value,
-                                destination,
-                                json,
-                            },
-                    }) => {
+                    Some(Commands::Config { cmd }) if cmd.is_declaration() => {
+                        if !cmd.changes_work() {
+                            journal::mark_effect_free_read();
+                        }
                         let repo = configuration_directory(&cli)?;
-                        return loopflow::lf::commands::setting::declare(
-                            &destination.destination(&repo, cli.wave.as_deref())?,
-                            key,
-                            Some(value),
-                            *json,
-                        );
-                    }
-                    Some(Commands::Config {
-                        cmd:
-                            loopflow::lf::ConfigCommand::Unset {
-                                key,
-                                destination,
-                                json,
-                            },
-                    }) => {
-                        let repo = configuration_directory(&cli)?;
-                        return loopflow::lf::commands::setting::declare(
-                            &destination.destination(&repo, cli.wave.as_deref())?,
-                            key,
-                            None,
-                            *json,
-                        );
-                    }
-                    Some(Commands::Config {
-                        cmd:
-                            loopflow::lf::ConfigCommand::Get {
-                                key,
-                                destination,
-                                json,
-                            },
-                    }) => {
-                        journal::mark_effect_free_read();
-                        let repo = configuration_directory(&cli)?;
-                        return loopflow::lf::commands::setting::get(
-                            &destination.destination(&repo, cli.wave.as_deref())?,
-                            key,
-                            *json,
-                        );
-                    }
-                    Some(Commands::Config {
-                        cmd:
-                            loopflow::lf::ConfigCommand::Explain {
-                                key, destination, ..
-                            },
-                    }) => {
-                        journal::mark_effect_free_read();
-                        let repo = configuration_directory(&cli)?;
-                        return loopflow::lf::commands::setting::explain(
-                            &destination.destination(&repo, cli.wave.as_deref())?,
-                            key,
+                        return loopflow::lf::commands::config::declaration(
+                            cmd,
+                            &repo,
+                            cli.wave.as_deref(),
+                            cli.work.as_deref(),
                         );
                     }
                     Some(Commands::Config {
@@ -1796,6 +1746,7 @@ fn run() -> anyhow::Result<()> {
                         return loopflow::lf::commands::config::show(
                             &repo,
                             cli.wave.as_deref(),
+                            cli.work.as_deref(),
                             skill.as_deref(),
                             graph.as_deref(),
                             step.as_deref(),
@@ -2941,48 +2892,17 @@ fn dispatch_here(
         journal::admit_process(&std::env::current_dir()?, args);
         return loopflow::lf::commands::session::steer(&cli, target.as_deref(), message, *json);
     }
-    // Your own settings scope by the `--wave` typed, never by the worktree's
-    // Work, so they dispatch before Work binding.
-    if let Some(Commands::Config {
-        cmd:
-            cmd @ (loopflow::lf::ConfigCommand::Get { .. }
-            | loopflow::lf::ConfigCommand::Set { .. }
-            | loopflow::lf::ConfigCommand::Unset { .. }
-            | loopflow::lf::ConfigCommand::Explain { .. }),
-    }) = &cli.command
-    {
-        use loopflow::lf::commands::setting;
-        use loopflow::lf::ConfigCommand;
-        return in_directory_runtime(args, |repo| {
-            let wave = cli.wave.as_deref();
-            match cmd {
-                ConfigCommand::Get {
-                    key,
-                    destination,
-                    json,
-                } => setting::get(&destination.destination(repo, wave)?, key, *json),
-                ConfigCommand::Set {
-                    key,
-                    value,
-                    destination,
-                    json,
-                } => setting::declare(
-                    &destination.destination(repo, wave)?,
-                    key,
-                    Some(value),
-                    *json,
-                ),
-                ConfigCommand::Unset {
-                    key,
-                    destination,
-                    json,
-                } => setting::declare(&destination.destination(repo, wave)?, key, None, *json),
-                ConfigCommand::Explain {
-                    key, destination, ..
-                } => setting::explain(&destination.destination(repo, wave)?, key),
-                _ => unreachable!("matched above"),
-            }
-        });
+    if let Some(Commands::Config { cmd }) = &cli.command {
+        if cmd.is_declaration() {
+            return in_directory_runtime(args, |repo| {
+                loopflow::lf::commands::config::declaration(
+                    cmd,
+                    repo,
+                    cli.wave.as_deref(),
+                    cli.work.as_deref(),
+                )
+            });
+        }
     }
     // Task run/checkout own preparation above; ordinary invocations bind existing
     // Work. Admit this Process at the directory reached, even if binding fails.
@@ -3137,6 +3057,7 @@ fn execute_command(
                 loopflow::lf::commands::config::show(
                     repo,
                     cli.wave.as_deref(),
+                    cli.work.as_deref(),
                     skill.as_deref(),
                     graph.as_deref(),
                     step.as_deref(),

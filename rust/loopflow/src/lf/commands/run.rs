@@ -478,7 +478,11 @@ fn build_prompt_at(
             .flatten()
     });
     let config_start = Instant::now();
-    let config = loopflow_execution::config::load_wave_config(Some(&repo_root), wave.as_deref())?
+    let settings_work = task_input
+        .as_ref()
+        .map(|(_, seed)| seed.task.id.as_str())
+        .or(wave.as_deref());
+    let config = loopflow_execution::config::load_wave_config(Some(&repo_root), settings_work)?
         .unwrap_or_default();
     debug!(
         elapsed_ms = config_start.elapsed().as_millis(),

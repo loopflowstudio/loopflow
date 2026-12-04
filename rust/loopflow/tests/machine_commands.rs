@@ -3093,7 +3093,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
         assert!(laptop(&["task", "list"]).contains(&format!(" · #{number} {phase}")));
     };
     let on_mini = |number| {
-        use loopflow_model::plan::WorkValue;
+        use loopflow_model::plan::PlanField;
 
         let page = plan
             .remote
@@ -3106,7 +3106,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
             .unwrap();
         assert!(
             record.fields.iter().any(|field| {
-                matches!(field, WorkValue::TaskPullRequest(pr) if pr.number == number)
+                matches!(field, PlanField::PullRequest(pr) if pr.number == number)
             }),
             "{:?}",
             record.fields

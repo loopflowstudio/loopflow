@@ -88,7 +88,7 @@ gh pr close                                      # close the PR and keep the Tas
 
 ```bash
 # In the Task checkout for LOO-12
-lf set scratch.backup true
+lf set --local scratch.backup true
 printf '# Plan\n' > .lf/scratch/plan.md
 lf commit -m "retry budget"              # push source changes and back up notes
 
@@ -103,7 +103,7 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 `lf task files`, `lf task find`, `lf task grep`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
-- **Backup on `origin`.** Backup starts off. Use `lf set scratch.backup true`
+- **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
   for a clone and its linked worktrees, or `lf set --global scratch.backup true`
   for all clones on this Machine. With backup enabled, publishing a feature or
   Task branch from its checkout snapshots untracked `.lf/scratch/` files to

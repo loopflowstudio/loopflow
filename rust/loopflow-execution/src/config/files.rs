@@ -676,7 +676,7 @@ pub fn edit(
     })
 }
 
-fn edit_document(
+pub(crate) fn edit_document(
     document: &mut Value,
     parts: &[&str],
     value: Option<Value>,

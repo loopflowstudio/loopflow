@@ -1363,6 +1363,51 @@ mod tests {
     }
 
     #[test]
+    fn work_settings_sync_root_values_overrides_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (wave, task) = task(&laptop, "Inherit settings");
+        exchange(&laptop, &hub);
+        let root = laptop
+            .work_settings_lineage(REPO, None)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .id;
+        let wave = wave.as_str().parse().unwrap();
+        for (id, agent) in [(&root, "codex"), (&wave, "claude")] {
+            laptop
+                .edit_work_settings(REPO, id, |settings| {
+                    settings.insert("agent".into(), agent.into());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(unsent(&laptop), 2);
+        exchange(&laptop, &hub);
+        let inherited = |store: &SqliteStore| {
+            store
+                .work_settings_lineage(REPO, Some(task.as_str()))
+                .unwrap()
+        };
+        assert_eq!(inherited(&hub), inherited(&laptop));
+        let chain = inherited(&hub);
+        assert_eq!(chain[0].values["agent"], "codex");
+        assert_eq!(chain[1].values["agent"], "claude");
+        assert!(chain[2].values.is_empty());
+
+        hub.edit_work_settings(REPO, &wave, |settings| {
+            settings.remove("agent");
+            Ok(())
+        })
+        .unwrap();
+        exchange(&laptop, &hub);
+        assert!(inherited(&laptop)[1].values.is_empty());
+        assert_eq!(inherited(&laptop)[0].values["agent"], "codex");
+        assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
     fn the_hub_queues_a_spokes_creation_and_only_the_pr_links_it_learns_live() {
         use crate::planning_sync::TrackerKind::{Asana, Linear};
         use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};

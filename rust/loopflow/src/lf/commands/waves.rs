@@ -2156,7 +2156,6 @@ struct DetailReads<'a> {
         (String, Option<loopflow_execution::config::ConfigSource>),
     >,
     /// Each Task Wave's name, which selects its agent; read once per Wave.
-    wave_names: HashMap<loopflow_model::id::WaveId, String>,
     /// Each repository's checkout, where a Task without a worktree resolves
     /// its agent; read once per repository.
     repositories: HashMap<loopflow_model::durable::RepositoryId, std::path::PathBuf>,
@@ -2195,36 +2194,19 @@ impl<'a> DetailReads<'a> {
         let ids: Vec<_> = tasks.iter().map(|task| &task.id).collect();
         let graphs = store.sqlite.latest_task_graphs(&ids)?;
         let execution = store.sqlite.graph_execution_facts(graphs.values(), &ids)?;
-        let mut defaults =
-            HashMap::<_, (String, Option<loopflow_execution::config::ConfigSource>)>::new();
         let mut selections = HashMap::new();
-        let mut wave_names = HashMap::new();
         let mut repositories = HashMap::new();
         let mut you = HashMap::new();
         for task in tasks {
             let selection = match facts.graph_names.get(&task.id) {
                 Some(name) => (name.clone(), None),
-                None => match defaults.entry((task.wave_id.clone(), task.repository_id.clone())) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
-                    std::collections::hash_map::Entry::Vacant(entry) => entry
-                        .insert({
-                            let (name, source) =
-                                loopflow_execution::ops::task::task_graph_default(store, task)?;
-                            (name, Some(source))
-                        })
-                        .clone(),
-                },
+                None => {
+                    let (name, source) =
+                        loopflow_execution::ops::task::task_graph_default(store, task)?;
+                    (name, Some(source))
+                }
             };
             selections.insert(task.id.clone(), selection);
-            if let Some(id) = task
-                .wave_id
-                .as_ref()
-                .filter(|id| !wave_names.contains_key(*id))
-            {
-                if let Some(wave) = store.sqlite.get_wave(id)? {
-                    wave_names.insert(id.clone(), wave.slug().to_owned());
-                }
-            }
             if let std::collections::hash_map::Entry::Vacant(entry) =
                 repositories.entry(task.repository_id.clone())
             {
@@ -2246,7 +2228,6 @@ impl<'a> DetailReads<'a> {
             facts,
             planning_connections,
             selections,
-            wave_names,
             repositories,
             you,
             graphs,
@@ -2298,11 +2279,6 @@ async fn snapshot_task_detail(
         }
         None => task,
     };
-    let wave = task
-        .wave_id
-        .as_ref()
-        .and_then(|id| reads.wave_names.get(id))
-        .map(String::as_str);
     let repo = reads
         .repositories
         .get(&task.repository_id)
@@ -2310,7 +2286,7 @@ async fn snapshot_task_detail(
     let provider = loopflow_execution::ops::task::resolve_task_agent(
         task.worktree.as_deref().unwrap_or(repo),
         repo,
-        wave,
+        Some(task.id.as_str()),
     )
     .ok()
     .map(|agent| agent.harness.as_str().to_owned());
@@ -2333,8 +2309,8 @@ async fn snapshot_task_detail(
     let worktree_blocker =
         loopflow_execution::ops::task::task_worktree_blocker_after(task, latest_event)?;
     let launch_refusal = if worktree_blocker.is_none() {
-        loopflow_execution::ops::task::task_process_refusal_after(task, repo, wave, latest_event)
-            .or_else(|| {
+        loopflow_execution::ops::task::task_process_refusal_after(task, repo, latest_event).or_else(
+            || {
                 matches!(
                     tracker_state.state,
                     loopflow_execution::store::PlanningState::Invalid
@@ -2346,7 +2322,8 @@ async fn snapshot_task_detail(
                         task.identifier
                     )
                 })
-            })
+            },
+        )
     } else {
         None
     };

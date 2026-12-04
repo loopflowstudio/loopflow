@@ -985,7 +985,6 @@ mod tests {
     #[test]
     fn delivery_keeps_scratch_and_stops_when_binary_conflict_exists() {
         let repo = loopflow_test_support::TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
         std::fs::write(repo.path().join("asset.bin"), b"\x00\x01\x02base").unwrap();
         repo.stage_all();
         repo.commit("base binary");

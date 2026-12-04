@@ -18,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+_CONTEXT_PATH = Path(".lf/scratch/proof.md")
+
 
 class Model(http.server.ThreadingHTTPServer):
     def __init__(self) -> None:
@@ -118,12 +120,11 @@ class Fixture:
         self.repo = root / "repo"
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
-        (self.repo / ".lf").mkdir()
-        (self.repo / "scratch").mkdir()
+        self.context = self.repo / _CONTEXT_PATH
+        self.context.parent.mkdir(parents=True)
         (self.repo / ".lf/config.yaml").write_text(
             "diff: false\ndiff_files: false\npaste: false\nagent: pi:fixture/proof\n"
         )
-        self.context = self.repo / "scratch/proof.md"
         self.context.write_text("BEFORE_COMPACT 雪")
         subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
         subprocess.run(
@@ -250,7 +251,7 @@ def _scenario(fixture: Fixture, mode: str) -> dict:
         fixture.repo = Path(
             db.execute("SELECT cwd FROM agent_sessions WHERE id=?", (session,)).fetchone()[0]
         )
-    fixture.context = fixture.repo / "scratch/proof.md"
+    fixture.context = fixture.repo / _CONTEXT_PATH
     assert Path(token).is_file()
     assert "BEFORE_COMPACT" in json.dumps(model.requests[0])
     assert len(model.requests) == 1, "Loopflow must not synthesize retries"
@@ -601,7 +602,7 @@ def _pty_scenario(fixture: Fixture, *, compact: bool = False) -> dict:
                             "SELECT cwd FROM agent_sessions WHERE id=?", (session,)
                         ).fetchone()[0]
                     )
-                (checkout / "scratch/proof.md").write_text("MANUAL_COMPACT 雪")
+                (checkout / _CONTEXT_PATH).write_text("MANUAL_COMPACT 雪")
                 os.write(master, b"/compact\r")
                 drain_until(
                     lambda: any(

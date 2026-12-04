@@ -1536,28 +1536,33 @@ pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Git
         .collect())
 }
 
-/// Ignore untracked files through the repository's common `info/exclude`.
+/// Keep `entry` out of every commit in this checkout through its own
+/// `info/exclude`, for files lf writes into a repository that may not ignore
+/// them. The repository's `.gitignore` is left alone.
 ///
 /// # Errors
 /// Returns the I/O failure when Git can't run or the exclude file can't be written.
 pub fn exclude(repo_root: &Path, entry: &str) -> Result<(), std::io::Error> {
-    let common = match worktrees::git_common_dir(repo_root) {
-        Ok(common) => common,
-        Err(GitError::CommandFailed { .. }) => return Ok(()),
-        Err(error) => return Err(std::io::Error::other(error)),
-    };
-    let path = common.join("info/exclude");
-    let read = || match fs::read_to_string(&path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        result => result,
-    };
-    let has_entry = |text: &str| text.lines().any(|line| line == entry);
-    if has_entry(&read()?) {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["rev-parse", "--git-path", "info/exclude"])
+        .output()?;
+    // Outside a Git checkout nothing can commit the file.
+    if !output.status.success() {
         return Ok(());
     }
-    let _lock = crate::config::files::lock(&path).map_err(std::io::Error::other)?;
-    let mut text = read()?;
-    if has_entry(&text) {
+    // `--git-path` answers relative to the repo when run at its root (main
+    // repos) and absolute for linked worktrees — absolutize before writing.
+    let mut path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    if path.is_relative() {
+        path = repo_root.join(path);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut text = std::fs::read_to_string(&path).unwrap_or_default();
+    if text.lines().any(|line| line.trim() == entry) {
         return Ok(());
     }
     if !text.is_empty() && !text.ends_with('\n') {
@@ -1565,7 +1570,7 @@ pub fn exclude(repo_root: &Path, entry: &str) -> Result<(), std::io::Error> {
     }
     text.push_str(entry);
     text.push('\n');
-    crate::config::files::atomic_write(&path, &text).map_err(std::io::Error::other)
+    std::fs::write(path, text)
 }
 
 #[cfg(test)]
@@ -1573,36 +1578,6 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::TempDir;
-
-    #[test]
-    fn linked_worktrees_share_exclusions_with_concurrent_writers() {
-        let repo = loopflow_test_support::TestRepo::new();
-        let linked = repo.create_named_worktree("linked");
-        let exclude_file = worktrees::git_common_dir(repo.path())
-            .unwrap()
-            .join("info/exclude");
-        fs::write(&exclude_file, "# local rules\n/local/").unwrap();
-        let barrier = std::sync::Barrier::new(4);
-        thread::scope(|scope| {
-            for (checkout, entry) in [
-                (repo.path(), ".lf/journal/"),
-                (linked.as_path(), ".lf/journal/"),
-                (repo.path(), ".lf/tmp/"),
-                (linked.as_path(), ".lf/prompts/"),
-            ] {
-                let barrier = &barrier;
-                scope.spawn(move || {
-                    barrier.wait();
-                    exclude(checkout, entry).unwrap();
-                });
-            }
-        });
-        let contents = fs::read_to_string(exclude_file).unwrap();
-        assert!(contents.starts_with("# local rules\n/local/\n"));
-        for entry in [".lf/journal/", ".lf/tmp/", ".lf/prompts/"] {
-            assert_eq!(contents.lines().filter(|line| *line == entry).count(), 1);
-        }
-    }
 
     #[test]
     fn layout_read_from_disk_agrees_with_git() {

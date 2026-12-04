@@ -417,10 +417,6 @@ fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() 
     ] {
         let home = tempfile::TempDir::new().unwrap();
         let repo = TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
-        repo.stage_all();
-        repo.commit("track empty scratch");
-        repo.push();
         repo.create_branch("feature");
         repo.create_file("feature.txt", "reviewed change");
         repo.stage_all();
@@ -502,10 +498,6 @@ fn final_preparation_preserves_published_copy_only_for_the_same_head() {
     ] {
         let home = tempfile::TempDir::new().unwrap();
         let repo = TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
-        repo.stage_all();
-        repo.commit("track empty scratch");
-        repo.push();
         repo.create_branch("feature");
         repo.create_file("feature.txt", "reviewed change");
         repo.stage_all();
@@ -690,7 +682,6 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
 #[test]
 fn land_does_not_push_when_target_already_contains_the_authored_patch() {
     let repo = TestRepo::new();
-    repo.create_file("scratch/.gitkeep", "");
     repo.create_file("shared.txt", "base\n");
     repo.stage_all();
     repo.commit("shared base");

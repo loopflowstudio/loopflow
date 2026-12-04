@@ -91,10 +91,8 @@ unattached; give the path and continue).
 
 ## Notes
 
-Use the scratch directory named by the context manifest's `scratch` field.
-In commands and paths, replace `<scratch>` with that directory. It holds this
-checkout's working notes, and `plan.md` is the
-plan: what is being built and what remains. Each run is handed the plan
+The scratch directory holds this checkout's working notes. Its
+`<scratch>/plan.md` describes what is being built and what remains. Each run is handed the plan
 first, then a listing of the rest with the most recently edited notes
 preloaded; read what the work depends on in full. Old notes are background,
 not new instructions.

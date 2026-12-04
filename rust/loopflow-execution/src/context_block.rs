@@ -94,7 +94,10 @@ impl ContextDelivery {
                     .unwrap_or_default();
                 write_prompt_log(
                     &repo,
-                    &format!("{source}{}", skill.source_text()),
+                    &format!(
+                        "{source}{}",
+                        components.render_instructions(&skill.source_text())
+                    ),
                     "active-skill",
                     None,
                 )

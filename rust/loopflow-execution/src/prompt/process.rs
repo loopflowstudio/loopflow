@@ -181,9 +181,16 @@ fn prepare_prompt(
                     source.dialect != crate::skills::catalog::SkillDialect::Loopflow
                 })
         })
-        .map(|skill| crate::skills::invocation::SkillInvocation {
-            skill: skill.clone(),
-            arguments: skill_arguments.clone(),
+        .map(|skill| {
+            let mut skill = skill.clone();
+            skill.content = skill
+                .content
+                .as_deref()
+                .map(|content| components.render_instructions(content));
+            crate::skills::invocation::SkillInvocation {
+                skill,
+                arguments: skill_arguments.clone(),
+            }
         });
     let system_prompt = crate::prompt::format_system_sections(&components).join("\n\n");
     let task_prompt = format_task_prompt(
@@ -231,7 +238,9 @@ fn prepare_prompt(
 
 #[cfg(test)]
 mod tests {
-    use super::{prepare_process_prompt, PreparedProcessPrompt, ProcessPromptInput};
+    use super::{
+        prepare_process_prompt, preview_process_prompt, PreparedProcessPrompt, ProcessPromptInput,
+    };
     use crate::config::Config;
     use crate::graph::Skill;
     use crate::harness::Mode;
@@ -360,11 +369,12 @@ Test skill body.
                 },
             )
             .unwrap();
+            let rendered = prepared.components.render_instructions(operating);
             assert_eq!(
                 prepared
                     .config
                     .system_prompt
-                    .matches(operating.trim())
+                    .matches(rendered.trim())
                     .count(),
                 usize::from(!no_loopflow)
             );
@@ -503,7 +513,8 @@ Test skill body.
         assert!(prepared.config.task_prompt.contains("<lf:skill:implement>"));
         let source = loopflow_definitions::builtins::get_builtin_skill("implement").unwrap();
         let (_, body) = loopflow_definitions::text::split_frontmatter(source).unwrap();
-        assert!(prepared.config.task_prompt.contains(body.trim()));
+        let rendered = prepared.components.render_instructions(body);
+        assert!(prepared.config.task_prompt.contains(rendered.trim()));
         assert!(!prepared
             .config
             .system_prompt
@@ -627,8 +638,108 @@ Test skill body.
         assert!(prepared
             .config
             .system_prompt
-            .contains(loopflow_definitions::builtins::LOOPFLOW_DOC.trim()));
+            .contains(&crate::prompt::loopflow_section(&prepared.components)));
         assert!(!prepared.config.system_prompt.contains("tmux attach -r"));
+    }
+
+    #[test]
+    fn review_page_skills_build_and_open_with_lf_page() {
+        let _home = crate::journal::TestLedgerGuard::new();
+        let repo = create_repo_fixture();
+        for name in ["explore", "concept-review", "qa", "demo", "ship-review"] {
+            let prepared = preview_process_prompt(
+                &default_test_config(),
+                ProcessPromptInput {
+                    repo_root: repo.path().to_path_buf(),
+                    skill: Some(name.into()),
+                    mode: Mode::Headless,
+                    ..ProcessPromptInput::default()
+                },
+            )
+            .unwrap();
+            let prompt = &prepared.config.task_prompt;
+            assert!(
+                prompt.contains(&format!("lf page build \".lf/scratch/{name}.page.html\"")),
+                "{name} must compile its page with lf page build"
+            );
+            assert!(
+                prompt.contains(&format!("lf page open \".lf/scratch/{name}.html\"")),
+                "{name} must open its page with lf page open"
+            );
+            assert!(!prompt.contains("<scratch>"), "{name}");
+        }
+    }
+
+    #[test]
+    fn configured_scratch_expands_in_instructions_and_keeps_request_text_literal() {
+        let _home = crate::journal::TestLedgerGuard::new();
+        let repo = create_repo_fixture();
+        fs::write(
+            repo.path().join(".lf/config.yaml"),
+            "scratch: work/session notes\n",
+        )
+        .unwrap();
+        fs::write(
+            repo.path().join(".lf/skills/test.md"),
+            "Run `lf page open \"<scratch>/review.html\"`.\n",
+        )
+        .unwrap();
+
+        let prepared = prepare_process_prompt(
+            &default_test_config(),
+            ProcessPromptInput {
+                repo_root: repo.path().to_path_buf(),
+                skill: Some("test".into()),
+                mode: Mode::Headless,
+                message: Some("Keep the literal <scratch> in the report.".into()),
+                ..ProcessPromptInput::default()
+            },
+        )
+        .unwrap();
+        let config = prepared.config;
+        assert!(config
+            .system_prompt
+            .contains("`work/session notes/plan.md`"));
+        assert!(config
+            .system_prompt
+            .contains("`work/session notes/questions.md`"));
+        assert!(!config.system_prompt.contains("<scratch>"));
+        let command = "lf page open \"work/session notes/review.html\"";
+        assert!(config.task_prompt.contains(command));
+        assert_eq!(config.task_prompt.matches("<scratch>").count(), 1);
+        let skill_file = config.conversation_context.unwrap().skill_file.unwrap();
+        assert!(fs::read_to_string(skill_file).unwrap().contains(command));
+    }
+
+    #[test]
+    fn configured_scratch_reaches_codex_skill_input() {
+        let _home = crate::journal::TestLedgerGuard::new();
+        let repo = create_repo_fixture();
+        fs::write(repo.path().join(".lf/config.yaml"), "scratch: work/notes\n").unwrap();
+        let bundle = repo.path().join(".agents/skills/probe");
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(
+            bundle.join("SKILL.md"),
+            "---\nname: probe\ndescription: Read the plan\n---\nRead <scratch>/plan.md for $ARGUMENTS.\n",
+        )
+        .unwrap();
+
+        let prepared = preview_process_prompt(
+            &Config {
+                agent: Some("codex:o3".into()),
+                ..Config::default()
+            },
+            ProcessPromptInput {
+                repo_root: repo.path().to_path_buf(),
+                skill: Some("probe".into()),
+                mode: Mode::Headless,
+                skill_arguments: "review <scratch>".into(),
+                ..ProcessPromptInput::default()
+            },
+        )
+        .unwrap();
+        let input = prepared.config.skill_invocation.unwrap().codex_prompt();
+        assert!(input.contains("Read work/notes/plan.md for review <scratch>."));
     }
 
     #[test]

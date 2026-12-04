@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{anyhow, Context, Result};
 use serde_json::json;
 
-use loopflow_execution::harness::{step_lines, StepDisplay};
+use loopflow_execution::harness::{claude, step_lines, StepDisplay};
 use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
 use loopflow_execution::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::id::LfSessionId;
@@ -470,23 +470,20 @@ fn open_inbox(key: &Path, thread: &str) -> Result<Option<(UnixStream, String)>> 
         .and_then(|name| name.to_str())
         .and_then(|name| name.split('.').next())
         .ok_or_else(|| anyhow!("Claude inbox key {} names no process", key.display()))?;
-    let record = key.with_file_name(format!("{pid}.json"));
-    let record: serde_json::Value = match std::fs::read(&record) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .with_context(|| format!("Claude session record {} unreadable", record.display()))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
+    let Some(record) = claude::read_session_record(&key.with_file_name(format!("{pid}.json")))?
+    else {
+        return Ok(None);
     };
-    if record["sessionId"].as_str() != Some(thread) {
+    if record.session_id != thread {
         return Ok(None);
     }
-    let socket = record["messagingSocketPath"]
-        .as_str()
+    let socket = record
+        .messaging_socket_path
         .ok_or_else(|| anyhow!("Claude session record {pid}.json names no inbox"))?;
     let token = std::fs::read_to_string(key)
         .with_context(|| format!("Claude inbox key {} unreadable", key.display()))?;
-    let socket = UnixStream::connect(socket)
-        .with_context(|| format!("Claude inbox {socket} unreachable"))?;
+    let socket = UnixStream::connect(&socket)
+        .with_context(|| format!("Claude inbox {} unreachable", socket.display()))?;
     socket.set_write_timeout(Some(SEND_DEADLINE))?;
     Ok(Some((socket, token.trim().to_owned())))
 }
@@ -812,7 +809,7 @@ mod tests {
             std::fs::create_dir_all(&sessions).unwrap();
             std::fs::write(
                 sessions.join("4242.json"),
-                serde_json::json!({"pid":4242,"sessionId":"native","messagingSocketPath":socket,"status":"idle"}).to_string(),
+                serde_json::json!({"pid":4242,"sessionId":"native","startedAt":1,"messagingSocketPath":socket,"status":"idle"}).to_string(),
             )
             .unwrap();
             let key = sessions.join("4242.9c1d.key");

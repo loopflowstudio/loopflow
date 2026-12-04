@@ -335,7 +335,10 @@ pub fn emit_block(
         }
         _ => false,
     };
-    if moment == ContextMoment::Stop {
+    let unrecorded = !answered || reporting.is_none();
+    if moment == ContextMoment::Stop
+        && (!unrecorded || harness.kind() != loopflow_harness::HarnessKind::Claude)
+    {
         return Ok(());
     }
     // An answering server may have followed a moved checkout.
@@ -345,7 +348,7 @@ pub fn emit_block(
     };
     let news = match (&adapter, input["session_id"].as_str()) {
         (Some(adapter), Some(thread)) => {
-            read_news(&delivery, adapter, thread, &input, !answered, prompt)
+            read_news(&delivery, adapter, thread, &input, unrecorded, prompt)
         }
         _ => Ok(News::default()),
     }
@@ -389,7 +392,8 @@ struct News {
 
 /// Claim the Session's unread steers for the conversation `thread`, after
 /// writing what changed on its Tasks as steers. `unrecorded`: no server
-/// recorded this boundary, so a provider start selects its conversation here.
+/// recorded this boundary, so the hook records a provider start or a confirmed
+/// Claude conversation change itself.
 fn read_news(
     delivery: &loopflow_execution::context_block::ContextDelivery,
     adapter: &loopflow_execution::steer::SteerAdapter,
@@ -410,8 +414,18 @@ fn read_news(
         // Fires for subagents too, so it only fills a missing selection.
         _ => NativeBoundary::Activate { source: event },
     };
-    if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
-        store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
+    if unrecorded {
+        if matches!(boundary, NativeBoundary::Select { .. }) {
+            store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
+        } else {
+            loopflow_execution::harness::claude::follow_process(&store, adapter, thread)?;
+        }
+    }
+    // Stop records a conversation change but leaves waiting steers for the
+    // next turn, where a hook can deliver them.
+    if event == "Stop" {
+        store.with_provider_context(adapter, thread, NativeBoundary::Turn, || Ok(()))?;
+        return Ok(News::default());
     }
     let opening = prompt
         .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
@@ -825,6 +839,130 @@ mod tests {
             .unwrap();
         let chat = read_news(&delivery, &adapter, "native", &start, true, false).unwrap();
         assert!(chat.steers.unwrap().1.text.contains("FOR_CHAT"));
+    }
+
+    #[test]
+    fn a_claude_hook_follows_copies_without_the_server() {
+        use loopflow_execution::process::{attachment, os_process::process_started_at};
+        use loopflow_execution::steer::NativeBoundary;
+        use loopflow_storage::StoreError;
+
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "CLAUDE_CONFIG_DIR"]);
+        let home = tempfile::tempdir().unwrap();
+        let claude_home = home.path().join("claude");
+        let sessions = claude_home.join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::env::set_var("LF_HOME", home.path());
+        std::env::set_var("CLAUDE_CONFIG_DIR", claude_home);
+        let store = loopflow_execution::store::opening::open_ephemeral(
+            &loopflow_execution::store::default_db_path(),
+        )
+        .unwrap();
+        let input = loopflow_execution::session_record::new_artifact_key();
+        store.test_session("session", &input);
+        let process = store.test_lf_process();
+        let claim =
+            attachment::claim_session_attachment(&store, "session", None, &process).unwrap();
+        let pid = std::process::id();
+        let started_at = process_started_at(pid).unwrap().unwrap();
+        store
+            .record_agent_process_identity("session", &claim, pid, started_at)
+            .unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='claude' WHERE id='session'",
+                [],
+            )
+            .unwrap();
+        let adapter = store.reserve_steer_adapter("session", &claim).unwrap();
+        store
+            .with_provider_context(
+                &adapter,
+                "native",
+                NativeBoundary::Select { source: "startup" },
+                || Ok(()),
+            )
+            .unwrap();
+        let delivery = ContextDelivery {
+            identity: None,
+            repository: None,
+            repo: home.path().to_owned(),
+            home: home.path().to_owned(),
+            wave: None,
+            skill_file: None,
+            submitted_docs: None,
+            references: Vec::new(),
+        };
+        let read = |thread, event| {
+            read_news(
+                &delivery,
+                &adapter,
+                thread,
+                &serde_json::json!({"session_id": thread, "hook_event_name": event}),
+                true,
+                false,
+            )
+        };
+        let mut previous = "native";
+        for (thread, event) in [
+            ("prompt-copy", "UserPromptSubmit"),
+            ("tool-copy", "PostToolUse"),
+            ("stop-copy", "Stop"),
+        ] {
+            let record = sessions.join(format!("{pid}.json"));
+            let name_conversation = |id| {
+                std::fs::write(
+                    &record,
+                    serde_json::json!({"pid":pid, "sessionId":id, "startedAt":started_at*1000})
+                        .to_string(),
+                )
+                .unwrap()
+            };
+            store
+                .save_session_steer("session", "Fixture author", thread)
+                .unwrap();
+            name_conversation(previous);
+            let Err(error) = read(thread, event) else {
+                panic!("hook accepted a conversation the process did not name");
+            };
+            assert!(matches!(
+                error.downcast_ref::<StoreError>(),
+                Some(StoreError::InvalidAuthority(_))
+            ));
+            name_conversation(thread);
+            let news = read(thread, event).unwrap();
+            if event == "Stop" {
+                assert!(news.steers.is_none());
+                assert!(read(thread, "UserPromptSubmit")
+                    .unwrap()
+                    .steers
+                    .unwrap()
+                    .1
+                    .text
+                    .contains(thread));
+            } else {
+                let (store, claimed) = news.steers.unwrap();
+                assert!(claimed.text.contains(thread));
+                loopflow_execution::steer::delivered(&store, "session", &claimed);
+            }
+            assert_eq!(
+                store.session_thread("session").unwrap().unwrap().as_str(),
+                thread
+            );
+            let transitions = store.provider_transitions("session").unwrap();
+            assert_eq!(
+                transitions.last().unwrap().from_provider_session.as_deref(),
+                Some(previous)
+            );
+            assert_eq!(transitions.last().unwrap().to_provider_session, thread);
+            let resume = store.input_provider_session(&input).unwrap().unwrap();
+            assert_eq!(resume.agent_session.as_str(), thread);
+            previous = thread;
+        }
     }
 
     #[test]

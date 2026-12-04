@@ -1,5 +1,5 @@
 //! Context callbacks carry provider authority, independently of the attached client.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::SteerId;
@@ -9,8 +9,9 @@ use super::sessions::SESSION_GRAPH;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
-    ConversationCandidate, Endpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
-    Steer, SteerAdapter, SteerRecipient, SteerRecipients, SteerTask, SteerWake,
+    ConversationCandidate, Endpoints, Inbox, NativeBoundary, ProviderSessionProcess,
+    SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerRecipient, SteerRecipients,
+    SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -39,9 +40,38 @@ impl SqliteStore {
         })
     }
 
+    pub fn provider_session_process(
+        &self,
+        adapter: &SteerAdapter,
+    ) -> StoreResult<Option<ProviderSessionProcess>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let process = conn
+            .prepare_cached(
+                "SELECT s.provider,s.provider_thread,s.agent_pid,s.agent_os_started_at,s.agent_inbox
+                 FROM agent_sessions s JOIN steer_adapters a ON a.agent_process_id=s.agent_process_id
+                 WHERE s.id=?1 AND a.agent_process_id=?2 AND a.capability=?3
+                 AND s.agent_ended_at IS NULL",
+            )?
+            .query_row(
+                params![adapter.session, adapter.agent_process_id, adapter.capability],
+                |row| {
+                    Ok(ProviderSessionProcess {
+                        provider: row.get(0)?,
+                        thread: row.get(1)?,
+                        pid: row.get(2)?,
+                        os_started_at: row.get(3)?,
+                        inbox: row.get::<_, Option<String>>(4)?.map(PathBuf::from),
+                    })
+                },
+            )
+            .optional()?;
+        Ok(process)
+    }
+
     /// The Session's selected native conversation is the one record callbacks
-    /// follow. A provider start in the owned process selects; activation sets
-    /// only a missing selection; every other boundary must match it.
+    /// follow. A start or a confirmed in-place switch in the owned process
+    /// selects. Activation fills a missing selection. Other boundaries
+    /// must match the selection.
     pub fn with_provider_context<T>(
         &self,
         adapter: &SteerAdapter,
@@ -50,7 +80,7 @@ impl SqliteStore {
         write: impl FnOnce() -> StoreResult<T>,
     ) -> StoreResult<T> {
         let _fence = self.lock_session_dispatch(&adapter.session)?;
-        // A provider start that changes conversation also moves the resume
+        // Selecting a different conversation also moves the resume
         // reference, on the account it already names. A launch whose provider
         // names the conversation (Antigravity) has published none yet, and a
         // held terminal leaves no lf process to publish it later: the start

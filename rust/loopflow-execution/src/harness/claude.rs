@@ -1,12 +1,12 @@
 use crate::harness::LaunchKind;
 use crate::process::OsProcess;
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
@@ -19,11 +19,14 @@ use crate::harness::fact_writer::{FactWriter, RequestOrigins};
 use crate::harness::Recording;
 use crate::harness::{Driver as StreamDriver, HarnessError};
 use crate::provider_auth::Provider;
-use crate::steer::{Endpoints, Inbox, Reach};
+use crate::steer::{Endpoints, Inbox, NativeBoundary, Reach, SteerAdapter};
+use crate::store::StoreResult;
 use loopflow_harness::claude_decode::ClaudeDecoder;
 use loopflow_harness::fact::{Decoded, ProviderFact};
+use loopflow_harness::{Claude, Harness};
 use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
 use loopflow_model::id::AgentSessionId;
+use loopflow_storage::sqlite::SqliteStore;
 
 /// One persistent `claude -p --input-format stream-json` process drives every
 /// turn of a run. `send_input` writes the seed message; the process stays alive
@@ -1212,18 +1215,82 @@ done
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeSessionRecord {
+    pid: u32,
+    pub session_id: String,
+    /// Milliseconds.
+    started_at: i64,
+    pub messaging_socket_path: Option<PathBuf>,
+}
+
+impl ClaudeSessionRecord {
+    fn belongs_to(&self, pid: u32, started_at: i64) -> bool {
+        self.pid == pid
+            && (self.started_at / 1000).abs_diff(started_at)
+                <= crate::transcript::raw::START_SLACK as u64
+    }
+}
+
+/// Claude versions before 2.1.318 may publish no record.
+pub fn read_session_record(path: &Path) -> Result<Option<ClaudeSessionRecord>> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .with_context(|| format!("Claude session record {} unreadable", path.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Follow a conversation change confirmed by the Session's own live Claude process.
+pub fn follow_process(
+    store: &SqliteStore,
+    adapter: &SteerAdapter,
+    thread: &str,
+) -> StoreResult<bool> {
+    let Some(process) = store.provider_session_process(adapter)? else {
+        return Ok(false);
+    };
+    if process.provider.as_deref() != Some("claude")
+        || process.thread.as_deref() == Some(thread)
+        || thread.is_empty()
+    {
+        return Ok(false);
+    }
+    let Some((pid, started_at)) = process.pid.zip(process.os_started_at) else {
+        return Ok(false);
+    };
+    if !crate::steer::is_live(Some((pid, started_at))) {
+        return Ok(false);
+    }
+    let sessions = process
+        .inbox
+        .as_deref()
+        .and_then(Path::parent)
+        .map_or_else(|| Claude.transcript_home().join("sessions"), Path::to_owned);
+    let record = read_session_record(&sessions.join(format!("{pid}.json")));
+    if !record
+        .ok()
+        .flatten()
+        .is_some_and(|record| record.session_id == thread && record.belongs_to(pid, started_at))
+    {
+        return Ok(false);
+    }
+    store.with_provider_context(
+        adapter,
+        thread,
+        NativeBoundary::Select { source: "in-place" },
+        || Ok(()),
+    )?;
+    Ok(true)
+}
+
 /// The conversation each live Claude process has open, from the
 /// `sessions/<pid>.json` Claude keeps in its home and rewrites when `/clear`
 /// or `/resume` changes it. Claude versions before 2.1.318 may keep none.
 fn conversation_owners(home: &Path, by_pid: &HashMap<u32, &OsProcess>) -> HashMap<u32, String> {
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Owner {
-        pid: u32,
-        session_id: String,
-        /// Milliseconds.
-        started_at: i64,
-    }
     std::fs::read_dir(home.join("sessions"))
         .into_iter()
         .flatten()
@@ -1233,11 +1300,11 @@ fn conversation_owners(home: &Path, by_pid: &HashMap<u32, &OsProcess>) -> HashMa
             if path.extension()? != "json" {
                 return None;
             }
-            let owner: Owner = serde_json::from_slice(&std::fs::read(&path).ok()?).ok()?;
+            let owner = read_session_record(&path).ok()??;
             let process = by_pid.get(&owner.pid)?;
             // A file left by an exited process names whoever reused its pid.
-            ((owner.started_at / 1000 - process.started_at).abs()
-                <= crate::transcript::raw::START_SLACK)
+            owner
+                .belongs_to(process.pid, process.started_at)
                 .then_some((owner.pid, owner.session_id))
         })
         .collect()

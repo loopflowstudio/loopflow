@@ -13,8 +13,8 @@ pub struct SteerAdapter {
 /// the Session's selected native conversation.
 #[derive(Debug, Clone, Copy)]
 pub enum NativeBoundary<'a> {
-    /// The provider declares the conversation it now runs (Claude/Codex
-    /// `SessionStart`: startup, resume, clear, compact).
+    /// The provider declares the conversation it now runs, through
+    /// `SessionStart` or Claude's live process record.
     Select {
         source: &'a str,
     },
@@ -65,6 +65,16 @@ impl std::fmt::Debug for SteerAdapter {
             .field("agent_process_id", &self.agent_process_id)
             .finish_non_exhaustive()
     }
+}
+
+/// The provider process an active context capability belongs to.
+#[derive(Debug)]
+pub struct ProviderSessionProcess {
+    pub provider: Option<String>,
+    pub thread: Option<String>,
+    pub pid: Option<u32>,
+    pub os_started_at: Option<i64>,
+    pub inbox: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

@@ -115,6 +115,10 @@ pub(super) fn answer_with(
         store.with_provider_context(adapter, thread, NativeBoundary::Select { source }, || {
             Ok(())
         })?;
+    } else if let Some(thread) =
+        thread.filter(|_| *moment != BoundaryMoment::Event && event != "SessionStart")
+    {
+        loopflow_execution::harness::claude::follow_process(store, adapter, thread)?;
     }
     // A reopened conversation is idle until its first turn says otherwise;
     // recorded before this boundary's own turn reading, which then wins.
@@ -193,8 +197,8 @@ pub(super) fn answer_with(
         });
         return Ok((nothing, Some(after)));
     }
-    // A provider start declares the conversation it now runs; every other
-    // boundary must name the selected one.
+    // The remaining boundaries use the selected conversation. A start
+    // names it directly; activation can fill a missing selection.
     let thread = thread.ok_or_else(no_thread)?;
     let selects = match event {
         "SessionStart" => NativeBoundary::Select {
@@ -292,7 +296,8 @@ mod tests {
     use super::{answer, After, TurnEnd};
     use crate::server::wire::{BoundaryGap, BoundaryMoment, SessionBoundary};
     use loopflow_execution::context_block::ContextDelivery;
-    use loopflow_execution::steer::{NativeBoundary, SteerAdapter};
+    use loopflow_execution::process::os_process::process_started_at;
+    use loopflow_execution::steer::{Inbox, NativeBoundary, SteerAdapter};
     use loopflow_storage::sqlite::SqliteStore;
 
     /// The turn end a boundary left.
@@ -333,8 +338,10 @@ mod tests {
         let process = store.test_lf_process();
         let claim =
             attachment::claim_session_attachment(&store, "session", None, &process).unwrap();
+        let pid = std::process::id();
+        let started_at = process_started_at(pid).unwrap().unwrap();
         store
-            .record_agent_process_identity("session", &claim, std::process::id(), 1)
+            .record_agent_process_identity("session", &claim, pid, started_at)
             .unwrap();
         let adapter = store.reserve_steer_adapter("session", &claim).unwrap();
         store
@@ -543,6 +550,79 @@ mod tests {
             serde_json::json!({"session_id":"child","hook_event_name":"PostToolUse","tool_use_id":"t"}),
         );
         assert!(answer(&store, &foreign).is_err());
+    }
+
+    #[test]
+    fn a_claude_boundary_follows_the_live_process_record() {
+        for (moment, event) in [
+            (BoundaryMoment::Tool, "UserPromptSubmit"),
+            (BoundaryMoment::Tool, "PostToolUse"),
+            (BoundaryMoment::Tool, "PostToolUseFailure"),
+            (BoundaryMoment::Compact, "PreCompact"),
+            (BoundaryMoment::Stop, "Stop"),
+        ] {
+            use loopflow_storage::StoreError;
+
+            let (home, store, adapter, delivery) = fixture();
+            let pid = std::process::id();
+            let started = process_started_at(pid).unwrap().unwrap();
+            let sessions = home.path().join("sessions");
+            std::fs::create_dir(&sessions).unwrap();
+            store
+                .record_agent_inbox(
+                    &adapter,
+                    &Inbox::Claude(sessions.join(format!("{pid}.key"))),
+                )
+                .unwrap();
+            let record = |record_pid: u32, thread: &str, started_at: i64| {
+                std::fs::write(
+                    sessions.join(format!("{record_pid}.json")),
+                    serde_json::json!({
+                        "pid": record_pid, "sessionId": thread, "startedAt": started_at * 1000
+                    })
+                    .to_string(),
+                )
+                .unwrap();
+            };
+            let callback = boundary(
+                moment,
+                &adapter,
+                &delivery,
+                serde_json::json!({"session_id":"copy","hook_event_name":event}),
+            );
+            record(pid + 1, "copy", started);
+            for (thread, start) in [("native", started), ("copy", started - 120)] {
+                record(pid, thread, start);
+                let error = answer(&store, &callback).unwrap_err();
+                assert!(matches!(
+                    error.downcast_ref::<StoreError>(),
+                    Some(StoreError::InvalidAuthority(_))
+                ));
+                assert_eq!(
+                    store.session_thread("session").unwrap().unwrap().as_str(),
+                    "native"
+                );
+            }
+
+            record(pid, "copy", started);
+            answer(&store, &callback).unwrap();
+            assert_eq!(
+                store.session_thread("session").unwrap().unwrap().as_str(),
+                "copy"
+            );
+            let transitions = store.provider_transitions("session").unwrap();
+            let transition = transitions.last().unwrap();
+            assert_eq!(transition.from_provider_session.as_deref(), Some("native"));
+            assert_eq!(transition.to_provider_session, "copy");
+            let input = store
+                .session("session")
+                .unwrap()
+                .unwrap()
+                .artifact_key
+                .unwrap();
+            let resume = store.input_provider_session(&input).unwrap().unwrap();
+            assert_eq!(resume.agent_session.as_str(), "copy");
+        }
     }
 
     /// The provider that ran this Session before was stopped mid-turn.

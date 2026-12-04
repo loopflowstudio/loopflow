@@ -1,9 +1,9 @@
-at: 045aecd8dc0b99ea48b718f6006e9b746c3ea446
+at: 9f5e8420fe8726180ca6bd3016bb66a197d64292
 first:
   - path: release/unreleased/DECISIONS.md
-    why: The three steps for moving plan sync to a hub
+    why: Three upgrade steps for Machines that shared Git refs
   - path: docs/dev/planning.md
-    why: The Linear and Asana Task identity rules
+    why: How Linear and Asana Tasks keep their IDs
   - path: scripts/rekey_linear_tasks.py
     why: The one-off script removed after both Machines ran it
   - path: scratch/questions.md

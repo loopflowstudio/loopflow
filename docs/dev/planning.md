@@ -103,14 +103,16 @@ the thread with local delivery status. Linear comment IDs, author IDs and revisi
 stay in tracker events and actions; one adapter conversion
 provides domain authorship. Local saves and refresh share the typed comment writer.
 
-Task and Project rows own identity for both paths. Locally authored Tasks mint a
-UUID before placement and retain it through tracker creation. A Linear Task
-uses the issue UUID on every Machine. An Asana Task keeps its Task ID when
-Asana assigns a GID. Ticket aliases remain optional mappings. Repeated imports
-and ticket changes retain identity. Unowned events stay in tracker evidence
-tables. Released-frontier migration preserves existing identities, tracker
-events, PRs, Task graphs and Session links. The store retains tracker content
-in individual fields; ordinary readers and ingestion never reconstruct a stored Project or issue object.
+Task and Project rows own identity across trackers. A local Task gets its UUID
+before placement and keeps it when created in the tracker. A Linear Task uses
+the issue UUID on every Machine. An Asana Task keeps its Task ID when Asana
+assigns a GID. Ticket aliases are optional. Task IDs survive repeated imports
+and ticket changes.
+
+Unowned events stay in tracker evidence tables. Released-frontier migration
+preserves existing identities, tracker events, PRs, Task graphs and Session
+links. Ordinary readers and ingestion work directly with stored tracker fields
+without reconstructing Project or issue objects.
 The membership index and tracker claim remain separate when historical evidence
 contradicts itself. Confirming refreshes compare the claim; action baselines retain
 omitted versus explicitly null membership. Conversion refuses scalar type changes that SQLite would otherwise coerce,

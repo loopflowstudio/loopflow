@@ -2,9 +2,8 @@
 
 Development builds that shared a plan through Git refs move to an SSH hub.
 
-1. If you used Git refs to share the plan, let all Machines exchange with
-   the old build before upgrading. Make sure the Machine that will become
-   the hub has the latest plan.
+1. Before upgrading, let all Machines exchange Git refs using the old build.
+   Make sure the future hub has the latest plan.
 2. Before pairing existing checkouts, compare their IDs with `lf config repo`
    on each Machine. If the IDs differ, use the ID of the checkout that already
    holds Tasks. If both hold Tasks, reconcile the IDs before pairing. Rebinding

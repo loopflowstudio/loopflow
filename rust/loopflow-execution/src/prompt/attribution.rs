@@ -59,6 +59,28 @@ pub fn attributed_context(
     };
 
     if components.operate {
+        if let Some((soul, section)) =
+            crate::prompt::soul::soul_section(std::path::Path::new(&components.repo_root))
+        {
+            let builtin_source = std::path::Path::new(&components.repo_root)
+                .join("rust/loopflow-definitions/src/builtins/SOUL.md");
+            let source_path = soul
+                .source_path
+                .map(|p| p.to_string_lossy().to_string())
+                .or_else(|| {
+                    builtin_source
+                        .is_file()
+                        .then(|| builtin_source.to_string_lossy().to_string())
+                });
+            push(
+                &section,
+                Kind::OperatingInstructions,
+                soul.scope,
+                soul.label,
+                source_path,
+                "soul",
+            );
+        }
         let source_path = std::path::Path::new(&components.repo_root)
             .join("rust/loopflow-definitions/src/builtins/LOOPFLOW.md");
         push(

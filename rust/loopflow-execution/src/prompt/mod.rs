@@ -7,6 +7,7 @@ pub mod attribution;
 pub mod change;
 pub mod context_budget;
 pub mod process;
+pub mod soul;
 pub mod structured_reply;
 
 use std::collections::{HashMap, HashSet};
@@ -1345,6 +1346,14 @@ pub fn drop_duplicate_docs(
                         ContextScope::Global,
                         "the system channel already supplies the builtin operating instructions",
                     )
+                } else if components.operate
+                    && matches!(doc.path.as_str(), "SOUL.md" | ".lf/SOUL.md")
+                {
+                    (
+                        Kind::OperatingInstructions,
+                        ContextScope::Repo,
+                        "the system channel already supplies SOUL.md",
+                    )
                 } else if !seen.insert((source_path, doc.content.clone())) {
                     let (kind, scope) = match doc.source {
                         DocumentSource::Scratch => (Kind::Scratch, ContextScope::Repo),
@@ -1394,6 +1403,9 @@ pub fn format_system_sections(components: &PromptComponents) -> Vec<String> {
     let mut parts = Vec::new();
 
     if components.operate {
+        if let Some((_, soul)) = soul::soul_section(Path::new(&components.repo_root)) {
+            parts.push(soul);
+        }
         parts.push(loopflow_section());
     }
 

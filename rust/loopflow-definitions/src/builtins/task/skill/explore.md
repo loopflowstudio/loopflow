@@ -3,52 +3,20 @@ requires: a Task brief
 produces: a chosen direction recorded in the design, with the visions it was chosen from
 action_style: exploratory
 ---
-Show several distinct visions of the outcome so the choice can be "this one, build it."
+Show distinct visions of the outcome so the choice can be "this one, build it."
 
-Read the Task, the scratch directory and what people have already said. Read enough of
-the system to make each vision concrete and to know what it costs.
+Read the Task, scratch notes, prior direction, and enough of the codebase to make each vision concrete and honestly costed.
 
-## Dream the visions
+## Visions
 
-**Differ by mechanism, not presentation.** Each vision is a coherent world: a
-different mechanism, or a different experience promised. An existing design or
-a suggested approach is one candidate, not the answer.
+- **Differ by mechanism, not presentation.** Each vision is a distinct architecture or promised experience; any suggested approach is one candidate, not the default.
+- **Include one radical-success vision:** what this looks like if it works far beyond the brief.
+- **Make each vision pickable:** short title, one-line thesis, concrete demo for its first end-to-end slice, and explicit cost/risk beside appeal. (If there is only one real design, say so and focus on its open question.)
 
-**Make one of them radical success:** what this would be if it worked far
-beyond the brief.
+## Show it & Follow Their Lead
 
-**Give each its cost.** A short title, one line on what is true in that world,
-its demo (what someone runs and sees once its first end-to-end slice works),
-and its cost and risk beside its appeal. The test: could someone pick one
-without asking what it would take?
+Write `.lf/scratch/explore.page.html` (`lf help page`), compile with `lf page build ".lf/scratch/explore.page.html"`, and open with `lf page open ".lf/scratch/explore.html"`. Lead with the decision needed and show tangible panels (UI mockups, CLI transcripts, data models, or avoided failures) with `data-choice` / `data-question` controls and numbered questions. Rebuild the same file across rounds.
 
-**Three is inspiration, not a rule.** A Task with one obvious answer says so
-and spends the time on its open question.
-
-## Make them tangible
-
-**Show the thing, not a description of it.** Write `.lf/scratch/explore.page.html`
-following `lf help page`, compile it with `lf page build ".lf/scratch/explore.page.html"`,
-and present it with `lf page open ".lf/scratch/explore.html"`. Lead with the decision
-needed and include a panel per vision: for anything people see or touch,
-real-looking content and the key interaction; for other work, CLI transcripts,
-data-model sketches, a day in the life of the system, or the failure each
-avoids. Add `data-choice` / `data-question` controls for the real forks and
-numbered questions at the end. Rebuild the same file each round.
-
-## Follow their lead
-
-**Answer each request as given.** The first page is an opening move, not a
-ballot. The answer may be one outright, A + B, or "three more, keep X fixed
-and vary Y", for many rounds. Don't steer toward closure, summarize a choice
-not yet made, or turn a remark into a decision.
-
-**Write the decision in the design, not the page.** Record the chosen direction
-and any deliberate trade-offs in the Markdown design; leave open threads open,
-and don't turn a casual nod into a decision. After "build this", write the
-chosen direction there for planning and link the latest page.
-
-## Headless
-
-Produce the visions and the page, recommend one, and leave the choice open in
-`.lf/scratch/questions.md`.
+- Treat the first page as an opening move, not a ballot; support hybrid rounds (`A + B`, `keep X, vary Y`) without steering toward premature closure.
+- Once `"build this"` lands, record the chosen direction, trade-offs, and page link in the Markdown design (leave open threads open; skip casual nods).
+- **Headless:** produce the page, recommend one vision, and leave the choice open in `.lf/scratch/questions.md`.

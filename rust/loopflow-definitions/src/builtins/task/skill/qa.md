@@ -52,11 +52,7 @@ Run tests only where they tell you something the real path can't reach.
 
 ## Keep what you learned
 
-How to launch and drive it belongs in `.lf/qa/<surface>.md`. When you
-had to work out a step no note describes, or one a note describes no longer
-works, write the working version into that surface's file, replacing what was
-wrong. A surface with no file gets one, whose first line says when to read it:
-`Read when the change touches …`. Commit the notes with the change.
+Durable launch and environment recipes belong in `.lf/qa/<surface>.md` (first line: `Read when the change touches …`, structured under `##` headings, kept concise — replace stale steps in place rather than appending). Prefer a runnable helper script over prose command lists. Never commit per-Task run diaries, dated workarounds, hardcoded click coordinates, or behavior checks that belong in automated tests.
 
 Show the run in `.lf/scratch/qa.page.html` following `lf help page`: each scenario,
 what you did, what you saw with screenshots or real transcripts, and what you

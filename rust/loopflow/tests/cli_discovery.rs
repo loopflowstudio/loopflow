@@ -1845,3 +1845,38 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
         }
     }
 }
+
+#[test]
+fn nested_global_flags_have_distinct_ids() {
+    fn walk(cmd: &clap::Command, path: &str, ancestor_globals: &[String]) {
+        let mut own_globals = Vec::new();
+        for arg in cmd.get_arguments() {
+            if !arg.is_global_set() {
+                continue;
+            }
+            let id = arg.get_id().as_str().to_string();
+            assert!(
+                !ancestor_globals.contains(&id),
+                "subcommand `{path}` defines a global arg with id `{id}` that collides with an ancestor global flag; give the nested flag a distinct #[arg(id = ...)]"
+            );
+            own_globals.push(id);
+        }
+        let mut next = ancestor_globals.to_vec();
+        next.extend(own_globals);
+        for sub in cmd.get_subcommands() {
+            let sub_path = format!("{path} {}", sub.get_name());
+            walk(sub, &sub_path, &next);
+        }
+    }
+
+    let root = Cli::command();
+    let root_globals: Vec<String> = root
+        .get_arguments()
+        .filter(|arg| arg.is_global_set())
+        .map(|arg| arg.get_id().as_str().to_string())
+        .collect();
+    for sub in root.get_subcommands() {
+        let sub_path = format!("lf {}", sub.get_name());
+        walk(sub, &sub_path, &root_globals);
+    }
+}

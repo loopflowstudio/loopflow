@@ -14,3 +14,6 @@ uuid = { version = "1", features = ["v4", "v5"] }
 thiserror = "2.0"
 rusqlite = { version = "0.40", features = ["bundled"] }
 time = { version = "0.3", features = ["formatting", "parsing", "serde"] }
+
+[lints]
+workspace = true

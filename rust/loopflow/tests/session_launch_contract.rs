@@ -1366,10 +1366,8 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         } else {
             let (terminal, chat) = support::spawn_in_terminal(&mut command);
             // SAFETY: only this fixture's PTY master is changed.
-            assert_eq!(
-                unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
-                0
-            );
+            let rc = unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+            assert_eq!(rc, 0);
             (
                 Box::new(terminal.try_clone().unwrap()),
                 chat,

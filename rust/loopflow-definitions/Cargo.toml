@@ -7,3 +7,6 @@ publish = false
 
 [dependencies]
 serde_yaml_ng = "0.10"
+
+[lints]
+workspace = true

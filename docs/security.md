@@ -121,12 +121,15 @@ authority.
   automatically. Task moves, Session transfers, and rentals carry untracked notes
   directly. The personal `scratch.backup` setting lets `lf` branch pushes
   publish untracked notes to `refs/lf/scratch/<branch>` on `origin`.
+  Shared repository settings, tracked or symlinked private settings files, and
+  forwarded launch profiles cannot enable this Machine's backup.
   Anyone who can read the repository can fetch those refs. Public repositories
   make the refs available to everyone. Remotes or mirrors can cache history
   after Loopflow deletes the ref when the checkout retires. Any clone can
   restore a backup into an empty `.lf/scratch/`. Loopflow writes regular files
   only, skips symlinks and submodules, rejects traversal and `.git` paths, and
-  leaves tracked files untouched. Keep secrets and private notes out of `.lf/scratch/`.
+  leaves tracked files untouched. Backup and restore preserve file bytes,
+  including line endings. Keep secrets and private notes out of `.lf/scratch/`.
 - [Work memory](work.md#memory) enters descendant agent prompts automatically
   and travels only through a configured hub (never Git refs, Linear, or Asana)
   on both trackerless and Linear/Asana repositories. Earlier text can remain on

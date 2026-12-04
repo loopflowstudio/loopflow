@@ -1156,7 +1156,11 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
             && line.contains("Personal project")),
         "{settings}"
     );
-    fs::write(checkout.join(".lf/scratch/plan.md"), "working notes").unwrap();
+    // Notes can contain mixed line endings even when Git normalizes source files.
+    let notes = b"working notes\r\nsecond line\n";
+    let attributes = repo.path().join(".git/info/attributes");
+    fs::write(&attributes, "plan.md text eol=lf\n").unwrap();
+    fs::write(checkout.join(".lf/scratch/plan.md"), notes).unwrap();
     fs::write(checkout.join("work.txt"), "feature work").unwrap();
     let output = lf_command(home.path())
         .current_dir(checkout)
@@ -1171,7 +1175,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     let reference = format!("refs/lf/scratch/{branch}");
     assert_eq!(
         git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
-        "working notes"
+        "working notes\r\nsecond line"
     );
     assert_eq!(git_stdout(checkout, &["status", "--porcelain"]), "");
 
@@ -1185,6 +1189,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
+    fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
     let output = lf_command(home.path())
         .current_dir(repo.path())
         .args(["wt", "create", "notes"])
@@ -1197,7 +1202,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     );
     assert_eq!(
         fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
-        b"working notes"
+        notes
     );
     assert_eq!(
         git_stdout(checkout, &["diff", "--name-only", "main...HEAD"]),

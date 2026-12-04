@@ -1547,7 +1547,7 @@ async fn restore_task_checkout(
         return finish_task_checkout(store, task).await;
     }
     validate_checkout_restoration(task, &repo)?;
-    let mut args = vec!["worktree".to_string(), "add".into(), "--force".into()];
+    let path = worktree.to_string_lossy();
     // --force replaces only the stale registration at this absent exact path.
     // A different registered path was rejected above; no branch is reset.
     if !crate::git::worktrees::branch_exists(&repo, &task.branch)? {
@@ -1577,22 +1577,24 @@ async fn restore_task_checkout(
             }
             task.base_commit.clone()
         };
-        if crate::git::worktrees::take_ready_checkout(&repo, worktree, &task.branch, &base) {
-            crate::git::mark_lf_created(worktree, &|_| {});
-            crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
-            return finish_task_checkout(store, task).await;
+        if !crate::git::worktrees::take_ready_checkout(&repo, worktree, &task.branch, &base) {
+            git_output_bytes(
+                &repo,
+                &[
+                    "worktree",
+                    "add",
+                    "--force",
+                    "--no-track",
+                    "-b",
+                    &task.branch,
+                    &path,
+                    &base,
+                ],
+            )?;
         }
-        args.extend([
-            "--no-track".into(),
-            "-b".into(),
-            task.branch.clone(),
-            worktree.display().to_string(),
-            base,
-        ]);
     } else {
-        args.extend([worktree.display().to_string(), task.branch.clone()]);
+        git_output_bytes(&repo, &["worktree", "add", "--force", &path, &task.branch])?;
     }
-    git_output_bytes(&repo, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
     crate::git::mark_lf_created(worktree, &|_| {});
     crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
     finish_task_checkout(store, task).await

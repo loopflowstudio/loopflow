@@ -1,6 +1,6 @@
 //! The last published snapshot of a branch's working notes lives on origin.
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::git::{
     commit_tree, current_branch, get_default_branch, git_stdout, git_stdout_inheriting, has_origin,
-    run_git, run_git_inheriting, successful_output, successful_stdout,
+    ref_tip, rev_parse, run_git_inheriting, successful_output, successful_stdout,
 };
 use crate::machine::files::{open_file, parent_directory};
 
@@ -42,7 +42,7 @@ pub(crate) struct Retirement {
 
 impl Retirement {
     pub(crate) fn observe(repo: &Path, reference: String, remote: Option<String>) -> Self {
-        let local = match local_tip(repo, &reference) {
+        let local = match ref_tip(repo, &reference) {
             Ok(tip) => tip,
             Err(error) => {
                 tracing::warn!(path = %repo.display(), %reference, %error, "scratch ref read failed");
@@ -98,26 +98,15 @@ fn checkout_ref(checkout: &Path) -> anyhow::Result<Option<String>> {
     Ok(Some(reference(&branch)))
 }
 
-fn local_tip(checkout: &Path, reference: &str) -> anyhow::Result<Option<String>> {
-    let output = run_git(checkout, &["rev-parse", "--verify", "--quiet", reference])?;
-    Ok(output.status.success().then(|| output_id(&output.stdout)))
-}
-
-fn output_id(stdout: &[u8]) -> String {
-    String::from_utf8_lossy(stdout).trim().to_owned()
-}
-
-fn noninteractive(command: &mut Command) {
-    command
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "Never")
-        .env("LC_ALL", "C");
-}
-
 fn remote_git(checkout: &Path, args: &[&str]) -> Result<Output, crate::error::GitError> {
     let mut configured = vec!["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30"];
     configured.extend_from_slice(args);
-    run_git_inheriting(checkout, &configured, &noninteractive)
+    run_git_inheriting(checkout, &configured, &|command| {
+        command
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GCM_INTERACTIVE", "Never")
+            .env("LC_ALL", "C");
+    })
 }
 
 fn check_remote(operation: &str, output: &Output) -> anyhow::Result<()> {
@@ -131,7 +120,7 @@ fn check_remote(operation: &str, output: &Output) -> anyhow::Result<()> {
 }
 
 fn fetch_ref(checkout: &Path, reference: &str) -> anyhow::Result<()> {
-    let previous = local_tip(checkout, reference)?;
+    let previous = ref_tip(checkout, reference)?;
     let refspec = format!("+{reference}:{reference}");
     let args = [
         "fetch",
@@ -169,93 +158,68 @@ fn push_snapshot(checkout: &Path) -> anyhow::Result<()> {
     let Some(reference) = checkout_ref(checkout)? else {
         return Ok(());
     };
-    let mut tip = local_tip(checkout, &reference)?;
+    let mut tip = ref_tip(checkout, &reference)?;
     let paths = untracked_files(checkout)?;
     if paths.is_empty() && tip.is_none() {
         return Ok(());
     }
     let tree = snapshot_tree(checkout, &paths)?;
-    if !publish_tree(
-        checkout,
-        &reference,
-        &tree,
-        tip.as_deref(),
-        paths.is_empty(),
-        true,
-    )? {
-        fetch_ref(checkout, &reference)?;
-        tip = local_tip(checkout, &reference)?;
-        publish_tree(
-            checkout,
-            &reference,
-            &tree,
-            tip.as_deref(),
-            paths.is_empty(),
-            false,
-        )?;
-    }
-    Ok(())
-}
-
-/// Return false when the caller should refresh a stale lease.
-fn publish_tree(
-    checkout: &Path,
-    reference: &str,
-    tree: &str,
-    tip: Option<&str>,
-    empty: bool,
-    retry: bool,
-) -> anyhow::Result<bool> {
-    if let Some(tip) = tip {
-        let previous_tree = git_stdout(checkout, &["rev-parse", &format!("{tip}^{{tree}}")])?;
-        if tree == previous_tree.trim() {
-            return Ok(true);
+    let mut refreshed = false;
+    loop {
+        if let Some(parent) = tip.as_deref() {
+            if rev_parse(checkout, &format!("{parent}^{{tree}}"))? == tree {
+                return Ok(());
+            }
+        } else if paths.is_empty() {
+            // Origin deleted the stale ref while this checkout was open.
+            return Ok(());
         }
-    } else if empty {
-        // The stale ref was deleted on origin while this checkout was open.
-        return Ok(true);
+
+        // An empty expected tip requires an absent ref, on origin and locally.
+        let expected = tip.as_deref().unwrap_or("");
+        let commit = commit_tree(checkout, &tree, tip.as_deref(), "Back up checkout notes")?;
+        let output = remote_git(
+            checkout,
+            &[
+                "push",
+                "--porcelain",
+                "--no-verify",
+                "--no-follow-tags",
+                &format!("--force-with-lease={reference}:{expected}"),
+                "origin",
+                &format!("{commit}:{reference}"),
+            ],
+        )?;
+        if !refreshed
+            && !output.status.success()
+            && String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .any(|line| line.ends_with("\t[rejected] (stale info)"))
+        {
+            fetch_ref(checkout, &reference)?;
+            tip = ref_tip(checkout, &reference)?;
+            refreshed = true;
+            continue;
+        }
+        check_remote("push", &output)?;
+        git_stdout(
+            checkout,
+            &["update-ref", "--no-deref", &reference, &commit, expected],
+        )?;
+        return Ok(());
     }
-    let commit = commit_tree(checkout, tree, tip, "Back up checkout notes")?;
-    let lease = format!("--force-with-lease={reference}:{}", tip.unwrap_or(""));
-    let refspec = format!("{commit}:{reference}");
-    let args = [
-        "push",
-        "--porcelain",
-        "--no-verify",
-        "--no-follow-tags",
-        &lease,
-        "origin",
-        &refspec,
-    ];
-    let output = remote_git(checkout, &args)?;
-    if retry
-        && !output.status.success()
-        && String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .any(|line| line.ends_with("\t[rejected] (stale info)"))
-    {
-        return Ok(false);
-    }
-    check_remote("push", &output)?;
-    let missing = "0".repeat(commit.len());
-    git_stdout(
-        checkout,
-        &[
-            "update-ref",
-            "--no-deref",
-            reference,
-            &commit,
-            tip.unwrap_or(&missing),
-        ],
-    )?;
-    Ok(true)
 }
 
 fn snapshot_tree(checkout: &Path, paths: &[PathBuf]) -> anyhow::Result<String> {
     let directory = tempfile::tempdir()?;
     let index = directory.path().join("index");
     let checkout_dir = File::open(checkout)?;
-    let mut inputs = tempfile::tempfile()?;
+    let args = ["hash-object", "-w", "--no-filters", "--"];
+    let mut hash = Command::new("git");
+    hash.arg("--git-dir")
+        .arg(crate::git::absolute_git_dir(checkout)?)
+        .current_dir(directory.path())
+        .args(args);
     // Git reopens filenames. Give it private copies so an edit cannot swap a
     // note for a symlink between scanning the checkout and hashing its bytes.
     for (number, path) in paths.iter().enumerate() {
@@ -271,20 +235,10 @@ fn snapshot_tree(checkout: &Path, paths: &[PathBuf]) -> anyhow::Result<String> {
             &mut source,
             &mut File::create(directory.path().join(&name))?,
         )?;
-        writeln!(inputs, "{name}")?;
+        hash.arg(name);
     }
-    inputs.rewind()?;
-    let args = ["hash-object", "-w", "--no-filters", "--stdin-paths"];
-    let ids = successful_stdout(
-        &args,
-        Command::new("git")
-            .arg("--git-dir")
-            .arg(crate::git::absolute_git_dir(checkout)?)
-            .current_dir(directory.path())
-            .args(args)
-            .stdin(inputs)
-            .output()?,
-    )?;
+    // Only the short numeric names (at most ENTRY_LIMIT) enter Git's argv.
+    let ids = successful_stdout(&args, hash.output()?)?;
     ensure!(
         ids.lines().count() == paths.len(),
         "missing scratch blob hashes"
@@ -409,7 +363,7 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
     if fetch {
         fetch_ref(checkout, &reference)?;
     }
-    let Some(snapshot) = local_tip(checkout, &reference)? else {
+    let Some(snapshot) = ref_tip(checkout, &reference)? else {
         return Ok(());
     };
     let tree = tree_files(checkout, &snapshot)?;
@@ -453,10 +407,7 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
                 .parse::<u64>()?;
             let target = snapshot_target(staging.path(), path)?;
             fs::create_dir_all(target.parent().context("scratch file has no parent")?)?;
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(target)?;
+            let mut file = File::create_new(target)?;
             let copied = io::copy(&mut (&mut *input).take(size), &mut file)?;
             ensure!(copied == size, "incomplete scratch blob");
             let mut terminator = [0];

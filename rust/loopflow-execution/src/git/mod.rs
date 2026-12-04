@@ -362,11 +362,15 @@ pub fn stash_pop(repo: &Path) -> Result<(), GitError> {
 }
 
 pub fn ref_exists(repo: &Path, ref_name: &str) -> Result<bool, GitError> {
-    Ok(
-        run_git(repo, &["rev-parse", "--verify", "--quiet", ref_name])?
-            .status
-            .success(),
-    )
+    Ok(ref_tip(repo, ref_name)?.is_some())
+}
+
+pub(crate) fn ref_tip(repo: &Path, ref_name: &str) -> Result<Option<String>, GitError> {
+    let output = run_git(repo, &["rev-parse", "--verify", "--quiet", ref_name])?;
+    Ok(output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned()))
 }
 
 /// Push and set upstream tracking.

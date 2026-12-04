@@ -87,14 +87,12 @@ gh pr close                                      # close the PR and keep the Tas
 ### Working notes
 
 ```bash
-lf task checkout LOO-12
-lf set scratch.backup true                # opt in for this clone and its worktrees
+# In the Task checkout for LOO-12
+lf set scratch.backup true
 printf '# Plan\n' > .lf/scratch/plan.md
-git add -A && git commit -m "retry budget"  # working notes stay out of the commit
-lf task files LOO-12 .lf/scratch           # lists .lf/scratch/plan.md
-lf publish                               # publish the PR and back up notes to origin
+lf commit -m "retry budget"              # push source changes and back up notes
 
-# Later, on a fresh clone or after removing the local worktree:
+# From a fresh clone or after removing the local worktree
 lf task checkout LOO-12                  # restore notes into an empty .lf/scratch/
 ```
 

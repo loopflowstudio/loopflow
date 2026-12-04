@@ -339,6 +339,7 @@ fn finish_sync(
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
         crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false, &|_| {})?;
         push_synced_branch(repo, &verification.branch, &verification.head)?;
+        crate::git::scratch::back_up(repo);
         crate::ops::commit::verify_remote_branch_head(
             repo,
             &verification.branch,
@@ -486,32 +487,33 @@ fn revalidate_start(repo: &Path, owner: &GitOperationOwner, plan: &SyncPlan) -> 
 fn push_synced_branch(repo: &Path, branch: &str, expected_head: &str) -> OpsResult<()> {
     let reference = format!("refs/heads/{branch}");
     let remote = git(repo, &["ls-remote", "--heads", "origin", &reference])?;
-    if remote.split_whitespace().next() != Some(expected_head) {
-        let lease = if remote.trim().is_empty() {
-            // Deletion leaves a stale tracking ref. Require absence atomically so a
-            // concurrently recreated branch cannot be overwritten.
-            format!("--force-with-lease={reference}:")
-        } else {
-            "--force-with-lease".to_string()
-        };
-        // The push holds the sync fence. Bound a stalled HTTP transfer.
-        git(
-            repo,
-            &[
-                "-c",
-                "http.lowSpeedLimit=1",
-                "-c",
-                "http.lowSpeedTime=300",
-                "push",
-                &lease,
-                "-u",
-                "origin",
-                &reference,
-            ],
-        )?;
+    if remote.split_whitespace().next() == Some(expected_head) {
+        return Ok(());
     }
-    crate::git::scratch::back_up(repo);
-    Ok(())
+    let lease = if remote.trim().is_empty() {
+        // Deletion leaves a stale tracking ref. Require absence atomically so a
+        // concurrently recreated branch cannot be overwritten.
+        format!("--force-with-lease={reference}:")
+    } else {
+        "--force-with-lease".to_string()
+    };
+    // The push holds the sync fence, so let Git abort an HTTP transfer that
+    // stalls below 1 B/s for five minutes rather than holding it forever.
+    git(
+        repo,
+        &[
+            "-c",
+            "http.lowSpeedLimit=1",
+            "-c",
+            "http.lowSpeedTime=300",
+            "push",
+            &lease,
+            "-u",
+            "origin",
+            &reference,
+        ],
+    )
+    .map(|_| ())
 }
 
 /// Validate the recorded comparison base before merging a squash-landed parent.

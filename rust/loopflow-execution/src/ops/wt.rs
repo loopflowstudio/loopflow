@@ -7,8 +7,8 @@ use crate::git::worktrees::{
     github_repo_nwo, list_porcelain, main_repo_root, sibling_worktree_name,
 };
 use crate::git::{
-    acquire_worktree_lease, delete_local_branch, get_default_branch, is_clean, ref_exists,
-    rev_parse, worktree_remove_owned,
+    acquire_worktree_lease, delete_local_branch, get_default_branch, is_clean, ref_exists, ref_tip,
+    worktree_remove_owned,
 };
 use crate::ops::{OpsError, OpsResult, Progress};
 
@@ -127,9 +127,7 @@ pub(crate) fn prepare_delete(
     let remote_head = remote_tip(head_ref.as_str());
     let remote_scratch = remote_tip(scratch_ref.as_str());
     Ok(BranchDeletion {
-        local_head: ref_exists(&repo, &head_ref)?
-            .then(|| rev_parse(&repo, &head_ref))
-            .transpose()?,
+        local_head: ref_tip(&repo, &head_ref)?,
         scratch: Some(scratch::Retirement::observe(
             &repo,
             scratch_ref,
@@ -206,9 +204,7 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         .as_ref()
         .map(|path| acquire_worktree_lease(&repo, path, "branch deletion"))
         .transpose()?;
-    let current_head = ref_exists(&repo, &format!("refs/heads/{branch}"))?
-        .then(|| rev_parse(&repo, &format!("refs/heads/{branch}")))
-        .transpose()?;
+    let current_head = ref_tip(&repo, &format!("refs/heads/{branch}"))?;
     if local_head.is_some() && current_head != local_head {
         return Err(OpsError::Message(
             "local branch changed during deletion; retained its branches".into(),

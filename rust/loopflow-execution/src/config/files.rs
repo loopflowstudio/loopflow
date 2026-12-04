@@ -330,9 +330,7 @@ fn diagnose_private_file(path: &Path) -> Result<()> {
         return Ok(());
     }
     ensure!(
-        !git(repo, &["ls-files", "--error-unmatch", PRIVATE_FILE])?
-            .status
-            .success(),
+        !tracked(repo, PRIVATE_FILE)?,
         "{} is tracked; remove it from the index explicitly before writing private settings",
         path.display()
     );

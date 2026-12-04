@@ -30,7 +30,7 @@ Every term the docs use, in one plain sentence.
 | **Data directory** | Local Loopflow state (`~/.lf` by default; `LF_HOME` overrides it). |
 | **Steer** | A message sent to running or idle work to redirect it at its next turn or step. |
 | **Harness** / **provider** | The coding agent Loopflow drives: Claude Code, Codex, OpenCode, Pi, or Antigravity. |
-| **Scratch** | The checkout's Git-ignored working notes directory at `.lf/scratch/`. Moving a checkout between Machines replaces the destination's notes, including deletions. With remote backup enabled, pushing a branch with `lf` backs up its notes to `refs/lf/scratch/<branch>` on `origin`. A backup restores only into an empty `.lf/scratch/` and is deleted when the checkout retires. |
+| **Scratch** | The checkout’s Git-ignored working notes at `.lf/scratch/`, carried across Machines and optionally backed up on `origin`. [Working notes](ops.md#working-notes) |
 
 Work session, worker, chat, and batch are launch kinds; a Session can change
 kind between launches (for example, binding a chat to a Task reopens it as a

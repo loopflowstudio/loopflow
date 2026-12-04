@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
-use std::{fs, path::PathBuf};
 
 use loopflow_execution::git::worktrees::{
     create_named_worktree, list_worktrees, main_repo_root, plan_placement, prune_worktrees,
@@ -304,6 +305,16 @@ fn lf_command(home: &std::path::Path) -> Command {
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("PATH", std::env::var_os("PATH").unwrap());
     command
+}
+
+fn lf_stdout(home: &Path, checkout: &Path, args: &[&str]) -> String {
+    let output = lf_command(home)
+        .current_dir(checkout)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "lf {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
 }
 
 fn git_stdout(repo: &std::path::Path, args: &[&str]) -> String {
@@ -1137,19 +1148,9 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     )
     .unwrap();
     let home = tempfile::tempdir().unwrap();
-    let output = lf_command(home.path())
-        .current_dir(checkout)
-        .args(["set", "scratch.backup", "true"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let output = lf_command(home.path())
-        .current_dir(checkout)
-        .args(["config", "settings"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let settings = String::from_utf8(output.stdout).unwrap();
+    lf_stdout(home.path(), checkout, &["set", "scratch.backup", "true"]);
+    let settings = lf_stdout(home.path(), checkout, &["config", "settings"]);
+
     assert!(
         settings.lines().any(|line| line.contains("scratch.backup")
             && line.contains("true")
@@ -1162,16 +1163,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     fs::write(&attributes, "plan.md text eol=lf\n").unwrap();
     fs::write(checkout.join(".lf/scratch/plan.md"), notes).unwrap();
     fs::write(checkout.join("work.txt"), "feature work").unwrap();
-    let output = lf_command(home.path())
-        .current_dir(checkout)
-        .args(["commit", "-m", "Feature work"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    lf_stdout(home.path(), checkout, &["commit", "-m", "Feature work"]);
     let reference = format!("refs/lf/scratch/{branch}");
     assert_eq!(
         git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
@@ -1183,23 +1175,9 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     git_stdout(repo.path(), &["branch", "-D", branch]);
     // Require the new checkout to read origin rather than a previously cached tip.
     git_stdout(repo.path(), &["update-ref", "-d", &reference]);
-    let output = lf_command(home.path())
-        .current_dir(repo.path())
-        .args(["unset", "scratch.backup"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    lf_stdout(home.path(), repo.path(), &["unset", "scratch.backup"]);
     fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
-    let output = lf_command(home.path())
-        .current_dir(repo.path())
-        .args(["wt", "create", "notes"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    lf_stdout(home.path(), repo.path(), &["wt", "create", "notes"]);
     assert_eq!(
         fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
         notes
@@ -1215,20 +1193,14 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     );
     assert!(!git_stdout(repo.path(), &["branch", "-r"]).contains("scratch"));
 
-    let output = lf_command(home.path())
-        .current_dir(checkout)
-        .args(["set", "--global", "scratch.backup", "true"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    lf_stdout(
+        home.path(),
+        checkout,
+        &["set", "--global", "scratch.backup", "true"],
+    );
     let head = git_stdout(checkout, &["rev-parse", "HEAD"]);
     fs::write(checkout.join(".lf/scratch/plan.md"), "notes after sync").unwrap();
-    let output = lf_command(home.path())
-        .current_dir(checkout)
-        .args(["wt", "sync"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    lf_stdout(home.path(), checkout, &["wt", "sync"]);
     assert_eq!(git_stdout(checkout, &["rev-parse", "HEAD"]), head);
     assert_eq!(
         git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
@@ -1239,12 +1211,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         repo.bare_path(),
         &["update-ref", "-d", &format!("refs/heads/{branch}")],
     );
-    let output = lf_command(home.path())
-        .current_dir(repo.path())
-        .args(["wt", "delete", branch])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    lf_stdout(home.path(), repo.path(), &["wt", "delete", branch]);
     assert!(!checkout.exists());
     assert_eq!(
         git_stdout(repo.bare_path(), &["for-each-ref", &reference]),
@@ -1257,14 +1224,12 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
 fn task_placement_restores_scratch_from_the_branch_fetch() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    let created = lf_command(home.path())
-        .current_dir(repo.path())
-        .args(["task", "create", "--title", "Recover notes", "--json"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    assert!(created.status.success(), "{created:?}");
-    let created: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let created = lf_stdout(
+        home.path(),
+        repo.path(),
+        &["task", "create", "--title", "Recover notes", "--json"],
+    );
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
     let label = created["task"]["identifier"].as_str().unwrap();
     let branch = format!("jack/{}-notes", label.to_ascii_lowercase());
     let reference = format!("refs/lf/scratch/{branch}");
@@ -1321,12 +1286,7 @@ fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
     repo.push_new_branch(branch);
     let old_head = repo.head_sha();
     let home = tempfile::tempdir().unwrap();
-    let output = lf_command(home.path())
-        .current_dir(repo.path())
-        .args(["set", "scratch.backup", "true"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    lf_stdout(home.path(), repo.path(), &["set", "scratch.backup", "true"]);
     let hook = repo.bare_path().join("hooks/pre-receive");
     fs::write(
         &hook,
@@ -1338,12 +1298,11 @@ fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
     repo.create_file(".lf/scratch/plan.md", "working notes");
     repo.create_file("work.txt", "feature work");
 
-    let output = lf_command(home.path())
-        .current_dir(repo.path())
-        .args(["wt", "commit", "-m", "Feature work"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    lf_stdout(
+        home.path(),
+        repo.path(),
+        &["wt", "commit", "-m", "Feature work"],
+    );
     let head = git_stdout(repo.bare_path(), &["rev-parse", branch]);
     assert_ne!(head, old_head);
     assert_eq!(head, repo.head_sha());

@@ -3,7 +3,7 @@
 Choices taken headless from the concept review's recommendations; each is in `scratch/plan.md` under Decisions A–D.
 
 1. **Host publisher and schedule removed in this change** (A). `lf release run` stops publishing at merge either way. Alternative: leave them broken until the follow-up deletes `lf release`. Needs the host crontab line removed *before* merge.
-2. **No direct final** (B): every stable version is a promoted candidate (`candidate=` / `promote=` inputs). Alternative: a direct path for urgent fixes. Hard to change once scripted against — the one irreversible-ish choice here.
+2. **Settled at ship-review (Q1b):** a direct `final=` input for urgent fixes. Still open, see 25.
 3. **Generated notes, edited on GitHub** (C). Alternative: a real version takes a notes file.
 4. **No daily candidate timer** (D). Alternative: keep `schedule:` cutting `-rc.N`.
 5. **R2 DMG copies kept** (concept review Q1, recommended dropping them). Downloads stay on `downloads.loopflow.studio` because the brief lists "R2 uploads". Alternative: appcast and website download from the GitHub Release, one upload and one moment; needs a Cloudflare redirect for `Loopflow-latest.dmg`. Decide at ship-review; dropping later is a small deletion.
@@ -18,7 +18,7 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 13. **Stable stays at `v0.15.1` until `v0.17.0` is promoted** (plan decision F, review Q2). Alternative: mark `v0.16.0` Latest and hand-write `appcast-stable.xml` before merge. Either way, no hand-started website deploy before the first promotion.
 
 14. **`candidate=X.Y.Z` cuts the newest dev build.** Jack Heart chose "newest dev build" on 2026-12-03. The release uses the commit from the newest successful `Packages (main)` run. The release `test` job and `run_acceptance` input go; the workflow is plan → build → sign → publish. A recent merge becomes eligible when its dev build succeeds.
-15. **R2 DMG copies** (third review Q2, same as 5): still open for ship-review.
+15. **Settled at ship-review (Q2b):** DMGs come from the GitHub Release; Cloudflare redirects `Loopflow-latest.dmg` (plan decision G).
 16. **`ref=` cuts a named commit even without a successful dev build** (fourth review Q4a, headless). Alternative: refuse until its dev build succeeds.
 17. **A promotion run ends by deploying the site; a failed deploy turns it red** (fourth review Q1a, headless). Alternative: a separate run triggered by title, as built in pass 5.
 18. **Reusable callers forward named secrets.** GitHub requires each name to be passed. The called jobs supply the values through their environments. The settings check follows same-name arguments to local workflows and checks the jobs that read them. [GitHub reusable workflow secrets](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
@@ -28,3 +28,6 @@ Choices taken headless from the concept review's recommendations; each is in `sc
 22. **`lf release promote` refuses in this repository** (sixth review Q1a, headless; pass 8): `completion: workflow` so only a `promote=` run moves stable. Alternatives: leave it able to mark Latest without app files, or land LOO-1224 here.
 23. **Repo `release-run` skill override** (seventh review Q1). Ship-review chose the override with two dispatches and a wait by run ID. The skill prefers the URL from the dispatch response so simultaneous runs for the same version have distinct IDs. [GitHub CLI dispatch support](https://blog.github.com/changelog/2026-02-19-workflow-dispatch-api-now-returns-run-ids/)
 24. **Deploy receipts stay in Actions logs.** The previous and deployed Fly image names are useful when investigating a promotion. The deploy reads the new image only after the promoted tag is healthy, so that lookup cannot interrupt rollback.
+
+25. **Direct input name: `final=` or `stable=`** (concept-review Q1; irreversible once scripted against). Pass 9 builds `final=`, the name in the recorded answer. The review recommends `stable=`, the name of the stream it moves. A rename before merge is mechanical.
+26. **Direct path default commit** (concept-review Q2a, headless): no `ref` means the newest dev build, as for `candidate=`; the run page names the commit. Alternative: `final=` refuses without `ref`.

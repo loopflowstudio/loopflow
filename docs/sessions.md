@@ -231,6 +231,9 @@ Saved 0199a318 · Task conversation "LOO-15 empty lists" will read it when you s
 $ lf session steers session_21fe…
 1 pending (will read it when you submit your draft)
 0199a318 pending
+
+$ lf steer LOO-18 "add the timeout test"
+Saved 0199a32c · Task conversation "LOO-18 timeouts" is on another Claude account and reads this when you send it a message
 ```
 
 `lf steer` names each reader by title, falling back to its Session ID when the
@@ -271,6 +274,12 @@ pending until delivery is recorded.
   Wave steers, and repository steers wait for your next turn. Waking an
   Antigravity chat restarts `agy` in the same terminal and discards any
   unsent draft. Reopen a chat started before the upgrade to enable idle wake.
+- **Claude conversations on another account** do not wake after you switch
+  Claude logins: steers, Task comments, and settled Graph runs wait until you
+  open the conversation (`lf resume <ID>`) and send a message, or switch back
+  to that login. When Claude copies the conversation onto your active account
+  in place, Loopflow follows the new conversation ID, delivers the waiting
+  steers in that turn, and keeps future `lf resume` calls on the copy.
 - **Reopened work sessions** (`lf resume --task <ID>`) run steers saved while
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the

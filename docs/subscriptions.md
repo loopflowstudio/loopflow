@@ -29,6 +29,20 @@ Claude uses `~/.claude` (or `CLAUDE_CONFIG_DIR`); Codex uses `~/.codex` (or
 `lf resume <session-id>` keeps the native conversation ID without copying
 credentials, and reports missing history instead of starting a blank chat.
 
+Switching Claude logins while interactive Claude conversations are open leaves
+idle conversations on the previous account waiting instead of waking them into
+Claude's account-mismatch refusal:
+
+```console
+$ lf steer LOO-18 "add the timeout test"
+Saved 0199a32c · Task conversation "LOO-18 timeouts" is on another Claude account and reads this when you send it a message
+```
+
+Open one with `lf resume LOO-18` and send a message so Claude copies it onto
+your active account in place; Loopflow follows the copied conversation ID,
+delivers pending steers in that turn, and resumes the copy from then on. See
+[Steer and wake idle conversations](sessions.md#steer-and-wake-idle-conversations).
+
 ## When a provider refuses work
 
 ```bash

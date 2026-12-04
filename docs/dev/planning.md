@@ -105,8 +105,7 @@ provides domain authorship. Local saves and refresh share the typed comment writ
 
 Task and Project rows own identity for both paths. Locally authored Tasks mint a
 UUID before placement and retain it through tracker creation. A Linear Task
-uses the issue UUID on every Machine. The stopped-store cutover rekeys older
-mappings. An Asana Task keeps its Task ID when Asana assigns a GID.
+uses the issue UUID on every Machine. An Asana Task keeps its Task ID when Asana assigns a GID.
 Ticket aliases remain optional mappings. Repeated imports and ticket changes retain
 identity. Unowned events stay in tracker evidence tables. Released-frontier
 migration preserves existing identities, tracker events, PRs, Task graphs and

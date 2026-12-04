@@ -415,25 +415,32 @@ impl super::Launcher for loopflow_harness::OpenCode {
         // only names that start with `ses`.
         format!("ses_{}", assigned.as_str().replace('-', "")).into()
     }
-    fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
+    fn open(
+        &self,
+        launch: &super::Launch<'_>,
+        context: &super::provider_launch::LaunchContext,
+    ) -> Result<super::native_session::Prepared> {
         let (_, input) = launch.terminal_input()?;
-        let mut client = super::native_session::NativeClient::new(launch)?;
+        let mut client = super::native_session::Prepared::new(launch, context)?;
         let thread = client
             .thread
             .clone()
             .ok_or_else(|| anyhow!("OpenCode conversation has no name"))?;
+        let mut config = launch.config.clone();
+        config.cwd = Some(context.cwd.clone());
         client
-            .process
+            .launch
             .env(
                 "OPENCODE_CONFIG_CONTENT",
-                settings(launch.config, launch.context_file, launch.kind, &thread)?,
+                settings(&config, launch.context_file, launch.kind, &thread)?,
             )
             .args(["--standalone", "--session", thread.as_str()]);
         if let Some(prompt) = input.filter(|prompt| !prompt.is_empty()) {
             crate::agent::validate_terminal_turn(&prompt)?;
-            client.process.args(["--prompt", &prompt]);
+            client.launch.args(["--prompt", &prompt]);
         }
-        client.stderr = super::common::diagnostics(launch.config, "opencode")?;
+        client.launch.stderr =
+            super::common::diagnostics_path(&context.home, launch.config, "opencode")?;
         Ok(client)
     }
 }

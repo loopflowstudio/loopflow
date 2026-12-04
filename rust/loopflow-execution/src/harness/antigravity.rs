@@ -87,7 +87,10 @@ impl Driver {
         command.args(options(config, thread, self.kind)?);
         super::configure_agent_env(&mut command, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
-            context.configure_hooks(command.as_std_mut())?;
+            command.env(
+                crate::context_block::CONTEXT_DELIVERY_ENV,
+                context.save_for_launch()?,
+            );
         }
         super::configure_vendor_std_env(command.as_std_mut())?;
         let stderr = Stderr::pipe(
@@ -494,28 +497,31 @@ impl super::Launcher for loopflow_harness::Antigravity {
     ) -> Box<dyn super::Driver> {
         Box::new(Driver::new(launch, events))
     }
-    fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
+    fn open(
+        &self,
+        launch: &super::Launch<'_>,
+        context: &super::provider_launch::LaunchContext,
+    ) -> Result<super::native_session::Prepared> {
         let (mut args, input) = launch.terminal_input()?;
-        let mut client = super::native_session::NativeClient::new(launch)?;
-        args.extend(options(launch.config, client.thread.as_ref(), launch.kind)?);
+        let mut client = super::native_session::Prepared::new(launch, context)?;
+        let mut config = launch.config.clone();
+        config.cwd = Some(context.cwd.clone());
+        args.extend(options(&config, client.thread.as_ref(), launch.kind)?);
         if launch.config.skips_permissions(launch.kind.mode()) {
             args.push("--dangerously-skip-permissions".into());
         }
-        let cwd = client.process.get_current_dir();
-        if let Some(git) = cwd.and_then(main_git_dir) {
+        let cwd = &context.cwd;
+        if let Some(git) = main_git_dir(cwd) {
             args.extend(["--add-dir".into(), git.display().to_string()]);
         }
-        if let Some(trust) = cwd.and_then(trust) {
+        if let Some(trust) = trust(cwd) {
             args.extend(["--settings".into(), trust]);
         }
-        let context = launch.config.conversation_context.as_ref();
+        let delivery = launch.config.conversation_context.as_ref();
         let recording = launch.recording;
-        let opening = match launch.config.env.get(crate::steer::WAKE_STEERS_ENV) {
-            Some(encoded) => Some(serde_json::from_str::<crate::steer::ClaimedSteers>(
-                encoded,
-            )?),
+        let claimed = match &context.steers {
             None if launch.kind == LaunchKind::WorkSession
-                && context.is_some()
+                && delivery.is_some()
                 && input.as_deref().is_none_or(str::is_empty) =>
             {
                 let claim = || {
@@ -524,13 +530,8 @@ impl super::Launcher for loopflow_harness::Antigravity {
                         .store
                         .reserve_steer_adapter(&recording.session, &recording.attachment)?;
                     Ok::<_, anyhow::Error>(
-                        crate::steer::claim_launch(
-                            &recording.store,
-                            cwd.unwrap_or_else(|| Path::new(".")),
-                            &adapter,
-                            false,
-                        )?
-                        .map(|(steers, _)| steers),
+                        crate::steer::claim_launch(&recording.store, cwd, &adapter, false)?
+                            .map(|(steers, _)| steers),
                     )
                 };
                 claim().unwrap_or_else(|error| {
@@ -538,17 +539,17 @@ impl super::Launcher for loopflow_harness::Antigravity {
                     None
                 })
             }
-            None => None,
+            _ => None,
         };
-        client.process.env_remove(crate::steer::WAKE_STEERS_ENV);
+        let opening = context.steers.as_ref().or(claimed.as_ref());
         // Only the IDs need to reach the hook. The text is the opening prompt.
-        if let Some(opening) = &opening {
-            client.process.env(
+        if let Some(opening) = opening {
+            client.launch.env(
                 crate::steer::LAUNCH_STEERS_ENV,
                 serde_json::to_string(&opening.steers)?,
             );
         }
-        let input = opening.map(|steers| steers.text).or(input);
+        let input = opening.map(|steers| steers.text.clone()).or(input);
         if let Some(input) = input.filter(|input| !input.is_empty()) {
             crate::agent::validate_terminal_turn(&input)?;
             args.extend(["-i".into(), input]);
@@ -567,26 +568,16 @@ impl super::Launcher for loopflow_harness::Antigravity {
                 );
             }
         }
-        if let Some(context) = context {
-            let delivery = context.configure_hooks(&mut client.process)?;
+        if let Some(context_delivery) = delivery {
+            let delivery = context_delivery.save_for_launch()?;
             // Hook callbacks keep the conversation the person is in there:
             // a new one, or one `/new`, `/fork` or `/resume` switched to.
             client.reported_thread = Some(crate::context_block::reported_thread_path(&delivery));
-            if launch.kind == LaunchKind::Chat
-                && !launch
-                    .config
-                    .env
-                    .contains_key(crate::steer::WAKE_STEERS_ENV)
-                && crate::transport::current().is_none()
-            {
-                client.chat_wake = ChatWake::listen()
-                    .map_err(|error| {
-                        tracing::warn!(%error, "Antigravity chat wake socket unavailable");
-                    })
-                    .ok();
-            }
+            client
+                .launch
+                .env(crate::context_block::CONTEXT_DELIVERY_ENV, delivery);
         }
-        client.process.args(args);
+        client.launch.args(args);
         Ok(client)
     }
 }
@@ -629,7 +620,7 @@ impl ChatWakeRequest {
 }
 
 impl ChatWake {
-    fn listen() -> Result<Self> {
+    pub(super) fn listen() -> Result<Self> {
         let directory = tempfile::Builder::new()
             .prefix("agy-")
             .tempdir_in(crate::transport::private_directory()?)?;
@@ -859,10 +850,17 @@ mod tests {
             kind: crate::harness::LaunchKind::Chat,
             ..crate::harness::launch_for_test(HarnessKind::Antigravity, config, recording)
         };
-        let client = loopflow_harness::Antigravity.open(&launch).unwrap();
+        let client = loopflow_harness::Antigravity
+            .open(
+                &launch,
+                &super::super::provider_launch::LaunchContext::current(&launch).unwrap(),
+            )
+            .unwrap();
         client
-            .process
-            .get_args()
+            .launch
+            .argv
+            .iter()
+            .skip(1)
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
     }

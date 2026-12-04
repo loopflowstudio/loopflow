@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -69,15 +69,23 @@ where
 /// A provider's stderr, kept beside the launch's capture as
 /// `<harness>.stderr.log`: its own failures and its hooks' recording gaps.
 /// `None` for a launch that has no capture.
-pub(super) fn diagnostics(
+pub(super) fn diagnostics_path(
+    home: &Path,
     config: &crate::agent::AgentConfig,
     harness: &str,
-) -> anyhow::Result<Option<std::fs::File>> {
+) -> anyhow::Result<Option<PathBuf>> {
+    config
+        .env
+        .get(crate::session_record::CAPTURE_KEY_ENV)
+        .map(|key| {
+            Ok(crate::session_record::capture_dir_at(home, key)?
+                .join(format!("{harness}.stderr.log")))
+        })
+        .transpose()
+}
+
+pub(super) fn open_diagnostics(path: &Path) -> anyhow::Result<std::fs::File> {
     use anyhow::Context;
-    let Some(key) = config.env.get(crate::session_record::CAPTURE_KEY_ENV) else {
-        return Ok(None);
-    };
-    let path = crate::session_record::capture_dir(key)?.join(format!("{harness}.stderr.log"));
     let mut options = std::fs::OpenOptions::new();
     options.create(true).append(true).read(true);
     #[cfg(unix)]
@@ -85,10 +93,9 @@ pub(super) fn diagnostics(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let log = options
-        .open(&path)
-        .with_context(|| format!("open {harness} diagnostics {}", path.display()))?;
-    Ok(Some(log))
+    options
+        .open(path)
+        .with_context(|| format!("open provider diagnostics {}", path.display()))
 }
 
 // A harness that runs one process per turn (OpenCode, Antigravity)
@@ -149,8 +156,8 @@ impl Stderr {
         config: &AgentConfig,
         harness: &str,
     ) -> anyhow::Result<Self> {
-        let file = match diagnostics(config, harness)? {
-            Some(log) => log,
+        let file = match diagnostics_path(&crate::store::lf_home_dir(), config, harness)? {
+            Some(path) => open_diagnostics(&path)?,
             None => tempfile::tempfile()?,
         };
         command

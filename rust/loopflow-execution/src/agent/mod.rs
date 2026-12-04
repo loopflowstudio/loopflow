@@ -11,9 +11,7 @@ pub use session::resolve_session_config;
 
 use loopflow_model::id::AgentSessionId;
 use std::collections::BTreeMap;
-use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -618,16 +616,6 @@ fn paths_equal(left: &Path, right: &Path) -> bool {
     }
 }
 
-/// Claude consumes initial stdin and reopens the controlling terminal for keys.
-/// A file avoids blocking on pipe capacity before the native process starts.
-pub(crate) fn configure_native_input(command: &mut Command, prompt: &str) -> std::io::Result<()> {
-    let mut input = tempfile::tempfile()?;
-    input.write_all(prompt.as_bytes())?;
-    input.rewind()?;
-    command.stdin(input);
-    Ok(())
-}
-
 /// Native terminal launch arguments must fit cmux's per-argument transport limit.
 pub(crate) fn validate_terminal_turn(prompt: &str) -> Result<(), CoreError> {
     const CAP: usize = 122_880;
@@ -1209,10 +1197,15 @@ mod tests {
         let launch = crate::harness::launch_for_test(config.agent.harness, config, &admitted);
         launch
             .harness
-            .open(&launch)
+            .open(
+                &launch,
+                &crate::harness::provider_launch::LaunchContext::current(&launch).unwrap(),
+            )
             .unwrap()
-            .process
-            .get_args()
+            .launch
+            .argv
+            .iter()
+            .skip(1)
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
     }
@@ -1746,10 +1739,18 @@ mod tests {
                 &admitted,
             )
         };
-        let command = value.harness.open(&value).unwrap();
+        let command = value
+            .harness
+            .open(
+                &value,
+                &crate::harness::provider_launch::LaunchContext::current(&value).unwrap(),
+            )
+            .unwrap();
         let claude = command
-            .process
-            .get_args()
+            .launch
+            .argv
+            .iter()
+            .skip(1)
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         assert_arg_pair(&claude, "--resume", "session-123");

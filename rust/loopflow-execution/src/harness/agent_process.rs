@@ -13,6 +13,9 @@ use loopflow_model::durable::TaskId;
 use loopflow_storage::process::AgentProcessState;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::fs::File;
+use std::path::Path;
 
 use crate::harness::Recording;
 
@@ -49,18 +52,42 @@ fn admit_worker(owner: &Recording, kind: LaunchKind) -> Result<Option<std::fs::F
 /// through pre-exec recording, and retain failed attempts without inventing an
 /// observed exit. Synchronous admission cannot detach a launch on async cancellation.
 pub fn spawn(
-    mut command: tokio::process::Command,
+    command: tokio::process::Command,
     lifeline: Option<&std::path::Path>,
     owner: &Recording,
     kind: LaunchKind,
 ) -> Result<tokio::process::Child> {
+    let (child, writer) =
+        spawn_with_lifeline(command, lifeline, &crate::store::lf_home_dir(), owner, kind)?;
+    crate::os_process::retain_lifeline(child.id().expect("newly spawned child has a PID"), writer);
+    Ok(child)
+}
+
+pub(super) fn spawn_with_lifeline(
+    mut command: tokio::process::Command,
+    lifeline: Option<&Path>,
+    home: &Path,
+    owner: &Recording,
+    kind: LaunchKind,
+) -> Result<(tokio::process::Child, File)> {
     let Recording {
         store,
         session,
         attachment,
     } = owner;
-    super::dispatch::off_reactor(|| -> Result<tokio::process::Child> {
-        context_environment(command.as_std_mut(), owner, kind)?;
+    super::dispatch::off_reactor(|| {
+        let environment = context_environment(
+            command.as_std().get_envs().find_map(|(name, value)| {
+                (name == crate::context_block::CONTEXT_DELIVERY_ENV)
+                    .then_some(value)
+                    .flatten()
+                    .map(Path::new)
+            }),
+            home,
+            owner,
+            kind,
+        )?;
+        command.envs(environment);
         let program = command
             .as_std()
             .get_program()
@@ -89,7 +116,7 @@ pub fn spawn(
 /// own the provider; owned native launches use the same admission fence and
 /// pre-exec recording as headless launches.
 pub(crate) fn spawn_native(
-    mut command: std::process::Command,
+    command: std::process::Command,
     owner: &Recording,
     kind: LaunchKind,
 ) -> Result<std::process::Child> {
@@ -99,7 +126,6 @@ pub(crate) fn spawn_native(
         attachment,
     } = owner;
     crate::agent_input_timing::record("provider_spawn_begin", session);
-    context_environment(&mut command, owner, kind)?;
     let cwd = command.get_current_dir().map(std::path::Path::to_path_buf);
     let _admission = admit_worker(owner, kind)?;
     let child = store
@@ -154,22 +180,18 @@ pub(crate) fn require_server() -> Result<()> {
 /// Capture identity in the launch's delivery file and give the launch its
 /// steer capability. Reporting hooks use it when talking to the Machine
 /// server. Every launch uses it when reading steers from the store.
-fn context_environment(
-    command: &mut std::process::Command,
+pub(super) fn context_environment(
+    delivery: Option<&Path>,
+    home: &Path,
     owner: &Recording,
     kind: LaunchKind,
-) -> Result<()> {
+) -> Result<Vec<(&'static str, OsString)>> {
     let Recording {
         store,
         session,
         attachment,
     } = owner;
-    if let Some(path) = command.get_envs().find_map(|(name, value)| {
-        (name == crate::context_block::CONTEXT_DELIVERY_ENV)
-            .then_some(value)
-            .flatten()
-    }) {
-        let path = std::path::Path::new(path);
+    if let Some(path) = delivery {
         let mut delivery = crate::context_block::ContextDelivery::load(path)?;
         delivery.identify(store, session)?;
         delivery.save(path)?;
@@ -183,27 +205,29 @@ fn context_environment(
         crate::steer::BARE_STEER_ENV
     };
     let capability = store.reserve_steer_adapter(session, attachment)?;
-    let home = crate::store::lf_home_dir();
-    command.env(capability_env, serde_json::to_string(&capability)?);
-    command.env(
-        crate::steer::STEER_SEEN_ENV,
-        loopflow_storage::steer_markers::seen_marker(&home, &capability.agent_process_id),
-    );
-    command.env(
-        crate::steer::STEP_LINE_ENV,
-        crate::harness::step_lines::file(&home, &capability.agent_process_id),
-    );
-    command.env(
-        crate::steer::STEER_SESSION_ENV,
-        loopflow_storage::steer_markers::session_marker(&home, session),
-    );
+    let mut env = vec![
+        (capability_env, serde_json::to_string(&capability)?.into()),
+        (
+            crate::steer::STEER_SEEN_ENV,
+            loopflow_storage::steer_markers::seen_marker(home, &capability.agent_process_id)
+                .into_os_string(),
+        ),
+        (
+            crate::steer::STEP_LINE_ENV,
+            crate::harness::step_lines::file(home, &capability.agent_process_id).into_os_string(),
+        ),
+        (
+            crate::steer::STEER_SESSION_ENV,
+            loopflow_storage::steer_markers::session_marker(home, session).into_os_string(),
+        ),
+    ];
     if let Some(task) = store.session_task(session)? {
-        command.env(
+        env.push((
             crate::steer::STEER_TASK_ENV,
-            loopflow_storage::steer_markers::task_marker(&home, task.as_str()),
-        );
+            loopflow_storage::steer_markers::task_marker(home, task.as_str()).into_os_string(),
+        ));
     }
-    Ok(())
+    Ok(env)
 }
 
 /// Become the provider: this process is the AgentProcess, recorded under the
@@ -222,9 +246,6 @@ pub(crate) fn exec_native(
         attachment,
     } = owner;
     crate::agent_input_timing::record("provider_exec_begin", session);
-    if let Err(error) = context_environment(&mut command, owner, kind) {
-        return std::io::Error::other(error.to_string());
-    }
     let pid = std::process::id();
     let started_at = match process_started_at(pid) {
         Ok(Some(started_at)) => started_at,
@@ -254,16 +275,12 @@ pub(crate) fn exec_native(
     error
 }
 
-/// Become a client of the provider running beside this process. The client
-/// takes over holding the provider's lifeline, so the provider outlives lf.
+/// Become a client of the provider running beside this process.
 pub(crate) fn exec_client(
     mut command: std::process::Command,
     launch_lock: Option<std::fs::File>,
 ) -> std::io::Error {
     use std::os::unix::process::CommandExt;
-    if let Err(error) = crate::os_process::inherit_lifelines() {
-        return error;
-    }
     drop(launch_lock);
     command.exec()
 }
@@ -1362,6 +1379,7 @@ mod tests {
                 session: session.id.to_string(),
                 attachment,
             };
+            command.envs(super::context_environment(None, home.path(), &owner, kind).unwrap());
             super::spawn_native(command, &owner, kind)
                 .unwrap()
                 .wait()

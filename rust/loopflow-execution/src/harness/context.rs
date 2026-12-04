@@ -306,18 +306,11 @@ mod tests {
         );
         let mut saved = Vec::new();
         for context in &contexts {
-            let mut command = std::process::Command::new("provider");
-            context.configure_hooks(&mut command).unwrap();
-            let path = command
-                .get_envs()
-                .find(|(key, _)| *key == "LF_CONTEXT_DELIVERY")
-                .unwrap()
-                .1
-                .unwrap();
+            let path = context.save_for_launch().unwrap();
             let restored: ContextDelivery =
-                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             assert_eq!(&restored, context);
-            saved.push(path.to_owned());
+            saved.push(path);
         }
         assert_ne!(saved[0], saved[1]);
         // Later launches never overwrite a retained native resume's sources.

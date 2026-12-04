@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::antigravity::{ChatWake, ChatWakeRequest};
+use super::provider_launch::{LaunchContext, ProviderLaunch};
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
 use crate::agent::AgentConfig;
@@ -19,50 +19,26 @@ use loopflow_model::id::AgentSessionId;
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug)]
-pub struct NativeClient {
-    pub process: Command,
+pub struct Prepared {
+    pub launch: ProviderLaunch,
+    pub lifeline: Option<File>,
     pub remote: Option<PathBuf>,
     pub thread: Option<AgentSessionId>,
-    pub(crate) title: Option<crate::terminal_title::TerminalTitle>,
     pub reported_thread: Option<PathBuf>,
-    pub stderr: Option<File>,
-    pub(super) chat_wake: Option<ChatWake>,
+    pub(super) input: Option<tempfile::TempPath>,
+    title: Option<crate::terminal_title::TerminalTitle>,
 }
 
-impl NativeClient {
-    pub(crate) fn new(launch: &Launch<'_>) -> Result<Self> {
-        let cwd = launch
-            .config
-            .cwd
-            .clone()
-            .map(Ok)
-            .unwrap_or_else(std::env::current_dir)?;
-        super::common::prepare_scratch(&cwd);
-        let mut process = Command::new(launch.harness.kind().as_str());
-        crate::agent::remove_caller_session_env(&mut process);
-        process
-            .current_dir(&cwd)
-            .env("PWD", &cwd)
-            .env_remove("LOOPFLOW_DIRECTIVE_FILE")
-            .envs(&launch.config.env);
-        crate::provider_auth::apply_provider_env_to_command(
-            launch.config.agent.harness,
-            &mut process,
-        );
-        let title = crate::terminal_title::TerminalTitle::prepare(
-            &launch.config.env,
-            launch.config.agent.harness,
-            &mut process,
-        );
-        process.env_remove(crate::context_block::CONTEXT_DELIVERY_ENV);
+impl Prepared {
+    pub(super) fn new(launch: &Launch<'_>, context: &LaunchContext) -> Result<Self> {
         Ok(Self {
-            process,
-            title,
+            launch: ProviderLaunch::new(launch, context),
+            lifeline: None,
             remote: None,
             thread: launch.thread()?,
             reported_thread: None,
-            stderr: None,
-            chat_wake: None,
+            input: None,
+            title: None,
         })
     }
 }
@@ -533,8 +509,16 @@ pub fn run(
         require_provider_session_process(&crate::session_record::capture_dir(key)?)?;
     }
     record_direct_placement(owner)?;
-    let mut client = harness.open(launch)?;
-    let result = run_client(launch, &mut client, launch_lock, capture, &mut progress);
+    let context = LaunchContext::current(launch)?;
+    let client = prepare_terminal_client(launch, &context)?;
+    let result = run_client(
+        launch,
+        client,
+        &context,
+        launch_lock,
+        capture,
+        &mut progress,
+    );
     if let Ok(outcome) = &result {
         if let Some(moved) = &outcome.moved {
             eprintln!("{moved}");
@@ -543,17 +527,58 @@ pub fn run(
     result
 }
 
+fn prepare_terminal_client(launch: &Launch<'_>, context: &LaunchContext) -> Result<Prepared> {
+    let title = crate::terminal_title::TerminalTitle::prepare(&launch.config.env);
+    let mut client = launch.harness.open(launch, context)?;
+    if let Some(title) = &title {
+        // Title flags precede subcommands and positional input.
+        client.launch.argv.splice(
+            1..1,
+            title
+                .provider_args(launch.harness.kind())
+                .into_iter()
+                .map(Into::into),
+        );
+    }
+    client.title = title;
+    Ok(client)
+}
+
 fn run_client(
     launch: &Launch<'_>,
-    client: &mut NativeClient,
+    client: Prepared,
+    context: &LaunchContext,
     mut launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
     progress: &mut crate::startup::Startup,
 ) -> Result<NativeOutcome> {
-    let Some(wake) = client.chat_wake.take() else {
-        return run_provider(launch, client, launch_lock, capture, progress, None, None)
-            .map(|(outcome, _)| outcome);
+    let wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
+        && launch.kind == LaunchKind::Chat
+        && launch.config.conversation_context.is_some()
+        && context.steers.is_none()
+        && crate::transport::current().is_none()
+    {
+        ChatWake::listen()
+            .inspect_err(|error| {
+                tracing::warn!(%error, "Antigravity chat wake socket unavailable");
+            })
+            .ok()
+    } else {
+        None
     };
+    let Some(wake) = wake else {
+        return run_provider(
+            launch,
+            client,
+            &context.home,
+            launch_lock,
+            capture,
+            progress,
+            None,
+        )
+        .map(|(outcome, _)| outcome);
+    };
+    let mut initial = Some(client);
     let mut owner = launch.recording.clone();
     let mut config = launch.config.clone();
     let mut opening: Option<ChatWakeRequest> = None;
@@ -566,20 +591,24 @@ fn run_client(
             }),
             ..*launch
         };
-        if opening.is_some() {
-            match next.harness.open(&next) {
-                Ok(replacement) => *client = replacement,
-                Err(error) => break Err(error),
-            }
-        }
+        let client = match initial.take().map_or_else(
+            || {
+                LaunchContext::current(&next)
+                    .and_then(|context| prepare_terminal_client(&next, &context))
+            },
+            Ok,
+        ) {
+            Ok(client) => client,
+            Err(error) => break Err(error),
+        };
         let answer = run_provider(
             &next,
             client,
+            &context.home,
             launch_lock.take(),
             capture,
             progress,
-            Some(&wake),
-            opening.as_ref(),
+            Some((&wake, opening.as_ref())),
         );
         let (status, request) = match answer {
             Ok((status, Some(request))) => (status, request),
@@ -647,21 +676,17 @@ fn record_direct_placement(owner: &Recording) -> Result<()> {
 
 fn run_provider(
     launch: &Launch<'_>,
-    client: &mut NativeClient,
+    mut client: Prepared,
+    home: &Path,
     launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
     progress: &mut crate::startup::Startup,
-    wake: Option<&ChatWake>,
-    opening: Option<&ChatWakeRequest>,
+    wake: Option<(&ChatWake, Option<&ChatWakeRequest>)>,
 ) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
+    let (wake, opening) = wake.map_or((None, None), |(wake, opening)| (Some(wake), opening));
     let environment = &launch.config.env;
     let program = launch.harness.kind().as_str();
-    let cwd = launch
-        .config
-        .cwd
-        .clone()
-        .map(Ok)
-        .unwrap_or_else(std::env::current_dir)?;
+    let cwd = client.launch.cwd.clone();
     let agent_session = client.thread.as_ref();
     let started = std::time::Instant::now();
     let attachment = native_provider_attachment(launch, client.remote.as_deref())?;
@@ -674,8 +699,6 @@ fn run_provider(
     }
     progress.stage(format!("Opening {program} terminal"));
     progress.finish();
-    let process = &mut client.process;
-    let title = &mut client.title;
     // Only an explicit remote connection is a client of a surviving AgentProcess.
     let owned = client.remote.is_none().then_some(&attachment);
     if let (Some(capture_dir), Some(agent_session)) = (capture_dir.as_deref(), agent_session) {
@@ -685,10 +708,29 @@ fn run_provider(
         elapsed_ms = started.elapsed().as_millis(),
         "prepared native provider launch"
     );
+    if let Some(owner) = owned {
+        let delivery = client.launch.env.get(std::ffi::OsStr::new(
+            crate::context_block::CONTEXT_DELIVERY_ENV,
+        ));
+        let environment = super::agent_process::context_environment(
+            delivery.map(Path::new),
+            home,
+            owner,
+            launch.kind,
+        )?;
+        client.launch.env.extend(
+            environment
+                .into_iter()
+                .map(|(name, value)| (name.into(), value)),
+        );
+    }
+    let inherit_stderr = client.launch.stderr.is_none();
+    let mut process = client.launch.into_command()?;
+    drop(client.input);
     let output = crate::terminal_output::TerminalOutput::enter()?;
-    output.configure_child(process)?;
-    if let Some(stderr) = client.stderr.take() {
-        process.stderr(stderr);
+    process.stdout(output.stdout.try_clone()?);
+    if inherit_stderr {
+        process.stderr(output.stderr.try_clone()?);
     }
     record_interactive_opened(environment)?;
     if crate::transport::current().is_some() {
@@ -697,7 +739,7 @@ fn run_provider(
         // Becoming the provider leaves nobody to say it failed, and the
         // announcement below tells the viewer, and an `lf open` behind it, that
         // the provider started. Refuse first what exec would.
-        if crate::os_process::which_command(process).is_none() {
+        if crate::os_process::which_command(&process).is_none() {
             return Err(anyhow!(missing_agent_message(launch.harness.kind())));
         }
         if let Some(capture) = capture {
@@ -717,17 +759,14 @@ fn run_provider(
                 let _native = native_return(&attachment);
                 let error = match owned {
                     Some(owner) => crate::harness::agent_process::exec_native(
-                        std::mem::replace(process, Command::new(program)),
+                        process,
                         owner,
                         launch.kind,
                         launch_lock,
                     ),
                     None => {
                         crate::transport::report_directory(&cwd);
-                        crate::harness::agent_process::exec_client(
-                            std::mem::replace(process, Command::new(program)),
-                            launch_lock,
-                        )
+                        crate::harness::agent_process::exec_client(process, launch_lock)
                     }
                 };
                 crate::transport::drop_exit_record();
@@ -744,16 +783,12 @@ fn run_provider(
         }
     }
     let reported_thread = &client.reported_thread;
-    let foreground = crate::os_process::foreground::hand_to(process);
+    let foreground = crate::os_process::foreground::hand_to(&mut process);
     if foreground.is_none() && wake.is_some() {
         process.process_group(0);
     }
     let spawned = match owned {
-        Some(owner) => crate::harness::agent_process::spawn_native(
-            std::mem::replace(process, Command::new(program)),
-            owner,
-            launch.kind,
-        ),
+        Some(owner) => crate::harness::agent_process::spawn_native(process, owner, launch.kind),
         None => {
             let Recording {
                 store,
@@ -761,10 +796,11 @@ fn run_provider(
                 attachment: expected,
             } = &attachment;
             store
-                .with_session_attachment(session, expected, || Ok(process.spawn()))?
+                .with_session_attachment(session, expected, move || Ok(process.spawn()))?
                 .map_err(Into::into)
         }
     };
+    drop(client.lifeline);
     let mut child = spawned.map_err(|error| {
         if error
             .downcast_ref::<std::io::Error>()
@@ -802,13 +838,13 @@ fn run_provider(
     let mut replacement: Option<ChatWakeRequest> = None;
     // A client's conversation can move to another attachment; this client then
     // stops, so only one writes to it.
-    let client = owned.is_none().then_some(pid);
+    let client_pid = owned.is_none().then_some(pid);
     let mut checked = std::time::Instant::now();
     let status = crate::os_process::wait_for_exit(&mut child, None, || {
         if let Some(foreground) = &foreground {
             foreground.follow_stop(pid);
         }
-        if let Some(title) = title {
+        if let Some(title) = &mut client.title {
             title.refresh();
         }
         if let Some((wake, adapter)) = &wake {
@@ -816,7 +852,7 @@ fn run_provider(
                 tracing::warn!(%error, "Antigravity chat wake could not start");
             }
         }
-        let Some(pid) = client.filter(|_| checked.elapsed() >= CLIENT_ATTACHMENT_CHECK) else {
+        let Some(pid) = client_pid.filter(|_| checked.elapsed() >= CLIENT_ATTACHMENT_CHECK) else {
             return;
         };
         checked = std::time::Instant::now();
@@ -909,7 +945,7 @@ mod tests {
     use crate::process::attachment;
 
     use super::{departure_notice, launch_session, resume_session_with_env};
-    use super::{Launch, NativeClient, Start};
+    use super::{Launch, LaunchContext, Prepared, Start};
     use crate::agent::AgentConfig;
     use crate::harness::LaunchKind;
     use crate::provider_auth::Provider;
@@ -1060,17 +1096,15 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let mut command = NativeClient::new(&launch)?;
-            command.process = Command::new(program);
-            command
-                .process
-                .current_dir(cwd)
-                .envs(&environment)
-                .args(args);
-            command.remote = None;
+            let context = LaunchContext::current(&launch)?;
+            let mut client = Prepared::new(&launch, &context)?;
+            client.launch.argv = std::iter::once(program.into())
+                .chain(args.into_iter().map(Into::into))
+                .collect();
             let result = super::run_client(
                 &launch,
-                &mut command,
+                client,
+                &context,
                 None,
                 capture.as_ref(),
                 &mut crate::startup::Startup::new("fixture"),
@@ -1408,23 +1442,27 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let mut command = NativeClient::new(&launch)?;
-            command.process = Command::new("/usr/bin/true");
-            command.process.current_dir(home).envs(&environment);
-            command.remote = Some(endpoint.clone());
+            let context = LaunchContext::current(&launch)?;
+            let prepared = |endpoint| -> anyhow::Result<_> {
+                let mut client = Prepared::new(&launch, &context)?;
+                client.launch.argv = vec!["/usr/bin/true".into()];
+                client.remote = Some(endpoint);
+                Ok(client)
+            };
             let result = super::run_client(
                 &launch,
-                &mut command,
+                prepared(endpoint.clone())?,
+                &context,
                 None,
                 None,
                 &mut crate::startup::Startup::new("fixture"),
             );
             let alive = provider.try_wait()?.is_none();
             let unchanged = store.agent_process(&attached.agent_process_id)? == Some(before);
-            command.remote = Some(home.join("other.sock"));
             let wrong_endpoint = super::run_client(
                 &launch,
-                &mut command,
+                prepared(home.join("other.sock"))?,
+                &context,
                 None,
                 None,
                 &mut crate::startup::Startup::new("fixture"),
@@ -1494,17 +1532,13 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let mut command = NativeClient::new(&launch)?;
-            command.process = Command::new("/bin/sleep");
-            command
-                .process
-                .current_dir(home)
-                .envs(&environment)
-                .arg("60");
-            command.remote = None;
+            let context = LaunchContext::current(&launch)?;
+            let mut client = Prepared::new(&launch, &context)?;
+            client.launch.argv = vec!["/bin/sleep".into(), "60".into()];
             let error = super::run_client(
                 &launch,
-                &mut command,
+                client,
+                &context,
                 None,
                 None,
                 &mut crate::startup::Startup::new("fixture"),

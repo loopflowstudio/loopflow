@@ -240,13 +240,12 @@ impl ContextDelivery {
     /// Each provider process receives its own saved launch context separately
     /// from the declarations the provider asks a person to trust. Returns the
     /// delivery file the provider's hooks read.
-    pub fn configure_hooks(&self, command: &mut std::process::Command) -> anyhow::Result<PathBuf> {
+    pub fn save_for_launch(&self) -> anyhow::Result<PathBuf> {
         // Provider environments outlive directory moves. Keep their launch
         // description in the Machine, where the hook's address stays valid.
         let directory = self.home.join("context-deliveries");
         let path = directory.join(format!("{}.json", uuid::Uuid::new_v4()));
         self.save(&path)?;
-        command.env(CONTEXT_DELIVERY_ENV, &path);
         Ok(path)
     }
 

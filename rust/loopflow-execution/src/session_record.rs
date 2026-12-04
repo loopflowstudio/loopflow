@@ -604,12 +604,19 @@ pub(crate) fn capture_dir(key: &str) -> StoreResult<PathBuf> {
     resolve_capture(key).map(|(dir, _)| dir)
 }
 
+pub(crate) fn capture_dir_at(home: &Path, key: &str) -> StoreResult<PathBuf> {
+    resolve_capture_at(home, key).map(|(dir, _)| dir)
+}
+
 fn resolve_capture(key: &str) -> StoreResult<(PathBuf, crate::session::LfSession)> {
-    let home = crate::store::lf_home_dir();
-    let dir = record_dir(&home, key)
+    resolve_capture_at(&crate::store::lf_home_dir(), key)
+}
+
+fn resolve_capture_at(home: &Path, key: &str) -> StoreResult<(PathBuf, crate::session::LfSession)> {
+    let dir = record_dir(home, key)
         .ok_or_else(|| record_error(std::io::Error::other("invalid capture key")))?;
     let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
-        &database_in(&home)?,
+        &database_in(home)?,
         crate::store::token_key::encryption_key,
     )?;
     let owner = store.session_for_artifact(key)?.ok_or_else(|| {

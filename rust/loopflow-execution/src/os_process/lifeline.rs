@@ -1,15 +1,16 @@
 //! Start the watchdog before execing an agent, never after spawning it.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 // A connected lf invocation holds its writer until OS exit, including SIGKILL,
 // or explicit settlement of its own naturally exited spawn.
-static HELD_LIFELINES: Mutex<Vec<(Option<u32>, File)>> = Mutex::new(Vec::new());
+static AGENT_LIFELINES: LazyLock<Mutex<HashMap<u32, File>>> = LazyLock::new(Mutex::default);
 
 // stdout acknowledges watchdog startup, not provider output. Ignoring TERM
 // lets the watchdog and its sleep survive the group signal to deliver KILL.
@@ -25,13 +26,13 @@ kill -s KILL -- "-$1" 2>/dev/null"#;
 /// Spawn a headless AgentProcess with its watchdog already running. Consume the
 /// command so its inherited descriptors cannot outlive this spawn or be reused.
 /// Record its OS identity before provider code executes; a failed record refuses
-/// exec. A successful launch holds the lifeline until this lf invocation exits.
+/// exec. The caller owns the writer returned with the child.
 pub fn spawn_agent_process(
     mut command: tokio::process::Command,
     kind: crate::harness::LaunchKind,
     path: Option<&Path>,
     record: impl FnOnce(u32) -> std::io::Result<()> + Send,
-) -> std::io::Result<tokio::process::Child> {
+) -> std::io::Result<(tokio::process::Child, File)> {
     let (reader, writer) = open_lifeline(path)?;
     let null = above_stdio(File::options().write(true).open("/dev/null")?)?;
     let worker = kind == crate::harness::LaunchKind::Worker;
@@ -57,11 +58,7 @@ pub fn spawn_agent_process(
         drop(command);
         spawned
     })?;
-    retain_lifeline(
-        Some(child.id().expect("newly spawned child has a PID")),
-        writer,
-    );
-    Ok(child)
+    Ok((child, writer))
 }
 
 /// Record a foreground provider before exec without changing its inherited
@@ -207,37 +204,20 @@ fn open_lifeline(path: Option<&Path>) -> std::io::Result<(File, File)> {
     }
 }
 
-fn retain_lifeline(group: Option<u32>, writer: File) {
-    HELD_LIFELINES
+pub(crate) fn retain_lifeline(group: u32, writer: File) {
+    AGENT_LIFELINES
         .lock()
-        .expect("lifeline list poisoned")
-        .push((group, writer));
-}
-
-/// Keep this process's lifeline writers across exec, so the program it becomes
-/// holds its provider alive and no lf process has to.
-pub fn inherit_lifelines() -> std::io::Result<()> {
-    for (_, writer) in HELD_LIFELINES
-        .lock()
-        .expect("lifeline list poisoned")
-        .iter()
-    {
-        // SAFETY: the descriptor is open for as long as the list owns it, and
-        // F_SETFD changes only its close-on-exec flag.
-        if unsafe { libc::fcntl(writer.as_raw_fd(), libc::F_SETFD, 0) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
-    Ok(())
+        .expect("agent lifelines poisoned")
+        .insert(group, writer);
 }
 
 /// Release only this process's retained spawn writer. The already-owned watchdog
 /// performs shutdown; no signal authority is inferred from a dead leader.
 pub fn release_agent_lifeline(group: u32) {
-    HELD_LIFELINES
+    AGENT_LIFELINES
         .lock()
-        .expect("lifeline list poisoned")
-        .retain(|(owner, _)| *owner != Some(group));
+        .expect("agent lifelines poisoned")
+        .remove(&group);
 }
 
 // Command installs native stdio before pre_exec. An invocation with a closed
@@ -326,17 +306,14 @@ fn await_ready(fd: libc::c_int) -> std::io::Result<()> {
 
 /// Hold a running AgentProcess across attachment transfer. Absent paths belong
 /// to launches before lifelines; ENXIO means shutdown already began.
-pub fn hold_agent_process_lifeline(path: &Path) -> std::io::Result<bool> {
+pub(crate) fn open_agent_process_lifeline(path: &Path) -> std::io::Result<Option<File>> {
     match File::options()
         .write(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(path)
     {
-        Ok(writer) => {
-            retain_lifeline(None, writer);
-            Ok(true)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Ok(writer) => above_stdio(writer).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -353,9 +330,20 @@ mod tests {
     use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
 
-    use super::{hold_agent_process_lifeline, spawn_agent_process, spawn_native_agent_process};
+    use super::{open_agent_process_lifeline, spawn_native_agent_process};
     use crate::harness::LaunchKind;
     use crate::os_process::{kill_process_group, terminate_process_group};
+
+    fn spawn_agent_process(
+        command: tokio::process::Command,
+        kind: LaunchKind,
+        path: Option<&std::path::Path>,
+        record: impl FnOnce(u32) -> std::io::Result<()> + Send,
+    ) -> std::io::Result<tokio::process::Child> {
+        let (child, writer) = super::spawn_agent_process(command, kind, path, record)?;
+        super::retain_lifeline(child.id().unwrap(), writer);
+        Ok(child)
+    }
 
     #[test]
     fn native_spawn_records_before_exec_and_preserves_terminal_and_group() {
@@ -570,7 +558,7 @@ mod tests {
         let fifo = dir.path().join("agent.lifeline");
         let (mut attached_lf, agent) = spawn_attached_lf("handoff", dir.path(), Some(&fifo));
         // This test process takes the agent over, then the first lf process dies.
-        assert!(hold_agent_process_lifeline(&fifo).unwrap());
+        let _writer = open_agent_process_lifeline(&fifo).unwrap().unwrap();
         // SAFETY: signals only the throwaway lf process this test spawned.
         unsafe { libc::kill(attached_lf.id() as i32, libc::SIGKILL) };
         attached_lf.wait().unwrap();
@@ -579,7 +567,9 @@ mod tests {
         terminate_process_group(agent).unwrap();
         assert!(alive, "agent died although a second lf process held it");
         // An agent with no lifeline predates them; there is nothing to hold.
-        assert!(!hold_agent_process_lifeline(&dir.path().join("absent")).unwrap());
+        assert!(open_agent_process_lifeline(&dir.path().join("absent"))
+            .unwrap()
+            .is_none());
     }
 
     #[test]

@@ -2399,20 +2399,43 @@ pub fn env_var_for_token(token: &ProviderToken) -> Option<(String, String)> {
 /// credentials into agent processes. The env var chosen depends on the token's
 /// credential_type (oauth vs apikey).
 pub async fn provider_env_vars(store: &crate::store::Store) -> Vec<(String, String)> {
-    let tokens = match store.list_provider_tokens().await {
+    token_environment(store.list_provider_tokens().await)
+}
+
+fn token_environment(
+    tokens: crate::store::StoreResult<Vec<ProviderToken>>,
+) -> Vec<(String, String)> {
+    let tokens = match tokens {
         Ok(tokens) => tokens,
         Err(error) => {
             warn!(%error, "stored provider credentials are unavailable");
             return Vec::new();
         }
     };
-    let mut vars = Vec::new();
-    for token in tokens {
-        if let Some(pair) = env_var_for_token(&token) {
-            vars.push(pair);
-        }
+    tokens.iter().filter_map(env_var_for_token).collect()
+}
+
+pub(crate) fn configure_provider_env(
+    harness: HarnessKind,
+    store: &loopflow_storage::sqlite::SqliteStore,
+    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
+) {
+    for name in blocked_api_keys(harness) {
+        env.remove(std::ffi::OsStr::new(name));
     }
-    vars
+    env.extend(
+        token_environment(store.list_provider_tokens())
+            .into_iter()
+            .filter(|(name, _)| provider_env_allowed(harness, name))
+            .map(|(name, value)| (name.into(), value.into())),
+    );
+}
+
+fn blocked_api_keys(harness: HarnessKind) -> impl Iterator<Item = &'static str> {
+    api_key_env_names()
+        .iter()
+        .copied()
+        .filter(move |name| !api_key_env_allowed(harness, name))
 }
 
 /// Apply stored provider credentials allowed for the selected harness.
@@ -2423,10 +2446,8 @@ pub(crate) fn apply_provider_env_to_command(
     harness: HarnessKind,
     command: &mut std::process::Command,
 ) {
-    for env_name in api_key_env_names() {
-        if !api_key_env_allowed(harness, env_name) {
-            command.env_remove(env_name);
-        }
+    for env_name in blocked_api_keys(harness) {
+        command.env_remove(env_name);
     }
 
     let worker = match std::thread::Builder::new()

@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use crate::agent::{AgentConfig, ProcessConfig};
+use crate::harness::provider_launch::LaunchContext;
 use crate::harness::LaunchKind;
 use crate::harness::{Launch, Mode, Recording, Start};
 use crate::process::LfProcessRuntime;
@@ -38,6 +39,9 @@ with (Path(os.environ["LF_HOME"]) / "matrix-argv.jsonl").open("a") as log:
         "inherited": [name for name in {caller_session} if os.environ.get(name) == "{CALLER}"],
         "host": [name for name in {host_context} if name in os.environ],
         "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+        "cwd": os.getcwd(),
+        "fixture": os.environ.get("LF_FIXTURE_LAUNCH"),
+        "ambient": os.environ.get("LF_FIXTURE_AMBIENT"),
     }}) + "\n")
 "#
     );
@@ -47,7 +51,9 @@ with (Path(os.environ["LF_HOME"]) / "matrix-argv.jsonl").open("a") as log:
             r#"#!/usr/bin/python3
 {record}
 if "--version" in sys.argv: print("fixture"); sys.exit(0)
-if "-p" not in sys.argv: sys.stdin.read(); sys.exit(0)
+if "-p" not in sys.argv:
+    (Path(os.environ["LF_HOME"]) / "matrix-stdin").write_text(sys.stdin.read())
+    sys.exit(0)
 thread = "matrix-" + uuid.uuid4().hex
 for line in sys.stdin:
     json.loads(line)
@@ -95,6 +101,122 @@ if "--mode" not in sys.argv and "LF_PROVIDER_CONTEXT" not in os.environ: sys.exi
             include_str!("../../tests/support/agy_cli.py")
         ),
     );
+}
+
+#[test]
+fn native_provider_launch_uses_supplied_environment() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let home = ledger.home().canonicalize().unwrap();
+    providers(&home);
+    let _env = crate::test_ambient::EnvGuard::clear(&["PATH", "LF_BIN", "LF_FIXTURE_AMBIENT"]);
+    std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
+    std::env::set_var("PATH", "/usr/bin:/bin");
+    std::env::set_var("LF_FIXTURE_AMBIENT", "ambient");
+    let checkout = tempfile::tempdir_in(&home).unwrap();
+    let cwd = checkout.path();
+    crate::git::git_stdout(cwd, &["init", "-q"]).unwrap();
+    let context = LaunchContext {
+        env: [
+            ("HOME".into(), home.as_os_str().into()),
+            ("LF_HOME".into(), home.as_os_str().into()),
+            (
+                "PATH".into(),
+                std::env::join_paths([home.join("bin"), "/usr/bin".into(), "/bin".into()]).unwrap(),
+            ),
+            ("LF_FIXTURE_LAUNCH".into(), "supplied".into()),
+        ]
+        .into(),
+        cwd: cwd.to_owned(),
+        home: home.clone(),
+        steers: None,
+    };
+    for kind in HarnessKind::ALL {
+        crate::journal::with_runtime(cwd, &["lf".into(), "launch".into()], || {
+            let capture = SessionRecorder::begin_at(
+                &home,
+                SessionCaptureSpec {
+                    harness: kind.as_str().into(),
+                    model: None,
+                    surface: "tui".into(),
+                    cwd: cwd.into(),
+                    repo: None,
+                    worktree: None,
+                    skill: None,
+                    subjects: vec![],
+                    graph: SessionGraphMembership::Independent,
+                    work: None,
+                },
+            )
+            .map(LfProcessRuntime::new)?;
+            capture.claim_session_attachment()?;
+            let recording = Recording::from_runtime(&capture)?;
+            let config = AgentConfig {
+                agent: crate::config::Agent::parse(kind.as_str())?,
+                // Larger than an individual exec argument's limit.
+                task_prompt: if kind == HarnessKind::Claude {
+                    "opening input\n".repeat(30_000)
+                } else {
+                    "say hi".into()
+                },
+                env: capture.environment(),
+                ..Default::default()
+            };
+            let harness = crate::harness::launcher(kind);
+            let launch = Launch {
+                config: &config,
+                harness,
+                kind: LaunchKind::Chat,
+                recording: &recording,
+                start: Start::New,
+                context_file: None,
+            };
+            let observed = home.join("matrix-argv.jsonl");
+            std::fs::write(&observed, "")?;
+            let prepared = harness.open(&launch, &context)?;
+            let logs_stderr = prepared.launch.stderr.is_some();
+            let mut command = prepared.launch.into_command()?;
+            drop(prepared.input);
+            command.stdout(std::process::Stdio::null());
+            if !logs_stderr {
+                command.stderr(std::process::Stdio::piped());
+            }
+            let child = command.spawn()?;
+            drop(command);
+            drop(prepared.lifeline);
+            let output = child.wait_with_output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "{kind:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let records = std::fs::read_to_string(&observed)?;
+            assert!(!records.is_empty(), "{kind:?} did not start a fixture");
+            if kind == HarnessKind::Codex {
+                assert!(records.contains("\"app-server\"") && records.contains("\"--remote\""));
+            }
+            for record in records.lines() {
+                let observed: serde_json::Value = serde_json::from_str(record)?;
+                assert_eq!(observed["fixture"], "supplied", "{kind:?}");
+                assert!(observed["ambient"].is_null(), "{kind:?}");
+                assert_eq!(observed["cwd"], cwd.to_str().unwrap(), "{kind:?}");
+            }
+            if kind == HarnessKind::Claude {
+                assert_eq!(
+                    std::fs::read_to_string(home.join("matrix-stdin"))?,
+                    config.task_prompt
+                );
+            }
+            if kind == HarnessKind::OpenCode {
+                assert!(std::fs::read_to_string(
+                    capture.artifact_dir().join("opencode.stderr.log")
+                )?
+                .contains("native diagnostic"));
+            }
+            capture.finish("completed")?;
+            Ok(())
+        })
+        .unwrap_or_else(|error| panic!("{kind:?}: {error:#}"));
+    }
 }
 
 #[test]
@@ -529,11 +651,20 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
             // `lf resume` reopens the thread the Session keeps.
             let kept = recording.store.session_thread(&recording.session)?;
             assert_eq!(kept, Some(second.into()));
-            let reopened = launch.harness.open(&Launch {
-                start: Start::from_thread(kept.as_ref()),
-                ..launch
-            })?;
-            let args: Vec<_> = reopened.process.get_args().collect();
+            let reopened = launch.harness.open(
+                &Launch {
+                    start: Start::from_thread(kept.as_ref()),
+                    ..launch
+                },
+                &LaunchContext::current(&launch)?,
+            )?;
+            let args: Vec<_> = reopened
+                .launch
+                .argv
+                .iter()
+                .skip(1)
+                .map(|arg| arg.as_os_str())
+                .collect();
             let named = args.iter().position(|arg| *arg == "--conversation");
             assert_eq!(
                 named.map(|at| args[at + 1]),
@@ -570,7 +701,9 @@ fn native_limits_and_schemas_require_a_headless_run() {
                 start: Start::New,
                 context_file: None,
             };
-            let error = crate::harness::launcher(harness).open(&launch).unwrap_err();
+            let error = crate::harness::launcher(harness)
+                .open(&launch, &LaunchContext::current(&launch).unwrap())
+                .unwrap_err();
             assert!(
                 error.to_string().contains("require a headless Run"),
                 "{harness:?}: {error}"

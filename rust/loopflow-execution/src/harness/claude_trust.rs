@@ -2,11 +2,12 @@
 //! its global config (`projects[<path>].hasTrustDialogAccepted`), so lf sets that
 //! one field for the exact lf-created worktree, in the config the launched child
 //! reads. Main checkouts and hand-made worktrees keep Claude's own dialog.
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{anyhow, Context, Result};
@@ -20,18 +21,15 @@ const LOCK_STALE: Duration = Duration::from_secs(10);
 // so a dead holder clears first and only a live one can still run the wait out.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 
-/// Pre-accept trust when `command` launches Claude in an lf-created worktree.
-pub(crate) fn accept_created_worktree(command: &Command) {
-    let Some(cwd) = command.get_current_dir() else {
-        return;
-    };
+/// Pre-accept trust when Claude launches in an lf-created worktree.
+pub(crate) fn accept_created_worktree(cwd: &Path, config: Option<&Path>) {
     let Some(worktree) = crate::git::lf_created_worktree(cwd) else {
         return;
     };
-    let Some(config) = _config_path(command) else {
+    let Some(config) = config else {
         return;
     };
-    if let Err(error) = _accept(&config, &worktree) {
+    if let Err(error) = _accept(config, &worktree) {
         tracing::warn!(
             config = %config.display(),
             worktree = %worktree.display(),
@@ -43,12 +41,11 @@ pub(crate) fn accept_created_worktree(command: &Command) {
 
 /// Whether Claude will stop on its folder-trust dialog in this launch's cwd. Claude
 /// honors an entry on any ancestor. An unreadable config claims nothing.
-pub(crate) fn awaits_dialog(command: &Command) -> bool {
-    let cwd = command.get_current_dir().map(Path::canonicalize);
-    let (Some(Ok(cwd)), Some(config)) = (cwd, _config_path(command)) else {
+pub(crate) fn awaits_dialog(cwd: &Path, config: Option<&Path>) -> bool {
+    let (Ok(cwd), Some(config)) = (cwd.canonicalize(), config) else {
         return false;
     };
-    let Ok(root) = _read(&config) else {
+    let Ok(root) = _read(config) else {
         return false;
     };
     !cwd.ancestors()
@@ -57,11 +54,13 @@ pub(crate) fn awaits_dialog(command: &Command) -> bool {
 
 /// The global config Claude reads: a non-empty legacy `.config.json` in its
 /// config dir, else `$CLAUDE_CONFIG_DIR/.claude.json`, else `$HOME/.claude.json`.
-fn _config_path(command: &Command) -> Option<PathBuf> {
-    let config_dir = launch_env(command, "CLAUDE_CONFIG_DIR")
+pub(super) fn config_path(env: &BTreeMap<OsString, OsString>) -> Option<PathBuf> {
+    let config_dir = env
+        .get(OsStr::new("CLAUDE_CONFIG_DIR"))
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from);
-    let home = launch_env(command, "HOME")
+    let home = env
+        .get(OsStr::new("HOME"))
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
     let claude_dir = match &config_dir {
@@ -177,21 +176,11 @@ fn _stale(lock: &Path) -> bool {
         .is_some_and(|age| age > LOCK_STALE)
 }
 
-fn launch_env(command: &Command, name: &str) -> Option<std::ffi::OsString> {
-    match command
-        .get_envs()
-        .find(|(key, _)| *key == std::ffi::OsStr::new(name))
-    {
-        Some((_, value)) => value.map(std::ffi::OsString::from),
-        None => std::env::var_os(name),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::process::Command;
     use std::thread;
     use std::time::Duration;
 
@@ -251,13 +240,12 @@ mod tests {
         }
 
         fn launch(&self, cwd: &Path, config_dir: Option<&Path>) {
-            let mut command = Command::new("claude");
-            command.current_dir(cwd).env("HOME", &self.home);
-            match config_dir {
-                Some(dir) => command.env("CLAUDE_CONFIG_DIR", dir),
-                None => command.env_remove("CLAUDE_CONFIG_DIR"),
-            };
-            accept_created_worktree(&command);
+            let mut env = BTreeMap::from([("HOME".into(), self.home.as_os_str().into())]);
+            if let Some(dir) = config_dir {
+                env.insert("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().into());
+            }
+            let config = super::config_path(&env);
+            accept_created_worktree(cwd, config.as_deref());
         }
 
         fn config(&self) -> PathBuf {
@@ -359,20 +347,16 @@ mod tests {
     fn only_a_folder_without_a_trusted_ancestor_awaits_the_dialog() {
         let fixture = Fixture::new();
         let repo = fixture.repo.canonicalize().unwrap();
-        let mut command = Command::new("claude");
-        command
-            .current_dir(&repo)
-            .env("HOME", &fixture.home)
-            .env_remove("CLAUDE_CONFIG_DIR");
-        assert!(awaits_dialog(&command));
+        let config = fixture.config();
+        assert!(awaits_dialog(&repo, Some(&config)));
 
         let parent = repo.parent().unwrap().display().to_string();
         let trusted = json!({"projects": {parent: {"hasTrustDialogAccepted": true}}});
         fs::write(fixture.config(), trusted.to_string()).unwrap();
-        assert!(!awaits_dialog(&command));
+        assert!(!awaits_dialog(&repo, Some(&config)));
 
         fs::write(fixture.config(), "{not json").unwrap();
-        assert!(!awaits_dialog(&command));
+        assert!(!awaits_dialog(&repo, Some(&config)));
     }
 
     #[test]

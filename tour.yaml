@@ -1,17 +1,17 @@
-at: ce5c13e4599f9f34282f45275a8a7999a1b2349a
+at: be10b0e09525997bcd2fae7483936e02c30afef9
 first:
-  - path: docs/sessions.md
-    why: Startup experience and environment expected at completion
+  - path: rust/loopflow-execution/src/os_process/provider_launch.rs
+    why: Shared command data and descriptor setup
   - path: rust/loopflow-execution/src/harness/provider_launch.rs
-    why: Shared provider command data and descriptor setup
+    why: Resolved launch directory and sanitized environment
   - path: rust/loopflow-execution/src/terminal_holder/wire.rs
-    why: Revision five launch paths and child identity
+    why: Existing holder fields carry the shared command
   - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: Provider spawn and controlling terminal setup
-  - path: rust/loopflow-execution/src/transport/registry.rs
-    why: Child identity on start and after readoption
-  - path: rust/loopflow-execution/src/terminal_holder/tests.rs
-    why: Prompt delivery, viewer input, and old wire compatibility
+    why: Provider spawn on the controlling terminal
+  - path: rust/loopflow-execution/src/harness/codex.rs
+    why: App-server preparation and separate terminal client
+  - path: rust/loopflow-execution/src/harness/launch_matrix.rs
+    why: Five providers through the real holder socket
   - path: rust/loopflow-execution/src/transport/registry_tests.rs
-    why: FIFO lifetime through restart and provider exit
+    why: Registry restart preserves the held child
 hide: []

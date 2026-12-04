@@ -440,6 +440,46 @@ fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
 }
 
 #[test]
+fn asana_acknowledges_an_edit_whose_html_round_trip_changes_the_markdown() {
+    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+    use loopflow_storage::work::task::TaskUpdate;
+
+    with_asana(|_, fixture, repo, _| {
+        let task = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Track description".into()),
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let saved = crate::ops::task::task_edit(
+            repo,
+            task.id.as_str(),
+            None,
+            TaskUpdate {
+                description: Some("A paragraph.\n\n".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert!(saved.sync.actions.is_empty(), "{:?}", saved.sync.actions);
+        let sqlite = &fixture.store.sqlite;
+        let actions = sqlite
+            .tracker_actions_for(&ActionOwner::Task(task.id.clone()))
+            .unwrap();
+        assert_eq!(actions.last().unwrap().phase, ActionPhase::Confirmed);
+        assert_eq!(
+            sqlite.task(&task.id).unwrap().unwrap().description,
+            "A paragraph."
+        );
+    });
+}
+
+#[test]
 fn asana_readback_retires_a_rendered_edit_and_sends_the_next_one() {
     use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
     use loopflow_storage::work::task::TaskUpdate;
@@ -750,6 +790,7 @@ fn asana_wave_projects_become_team_projects_holding_their_tasks() {
             .block_on(crate::ops::planning_sync::refresh_wave(
                 &wave,
                 crate::ops::tracker::queued_tracker(repo).unwrap(),
+                crate::ops::planning_sync::WaveInventory::IfStale,
             ))
             .unwrap();
         let local = runtime

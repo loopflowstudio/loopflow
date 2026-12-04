@@ -62,8 +62,8 @@ struct NextPage {
     offset: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct Task {
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub(crate) struct Task {
     gid: String,
     external: Option<External>,
     name: String,
@@ -97,18 +97,18 @@ impl Project {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 struct External {
     gid: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 struct Reference {
     gid: String,
     name: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 struct Membership {
     project: Option<Reference>,
 }
@@ -123,6 +123,9 @@ struct Story {
     created_by: Option<Reference>,
 }
 
+static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
+    std::sync::LazyLock::new(crate::ops::tracker::http_client);
+
 impl AsanaClient {
     pub fn new(token: String, team: &str, repository: String) -> Self {
         Self::with_base_url(token, team, repository, ASANA_BASE_URL.to_string())
@@ -135,7 +138,7 @@ impl AsanaClient {
         base_url: String,
     ) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: HTTP_CLIENT.clone(),
             token,
             team: team_gid(team),
             repository,
@@ -381,7 +384,7 @@ impl AsanaClient {
 
     /// A task in the repository's team project belongs to the team's plan; one
     /// in a mirrored Wave Project too belongs to that Project.
-    async fn issue_unchecked(&self, id: &str, task: Task) -> TrackerResult<TrackerItem> {
+    pub(crate) async fn issue_unchecked(&self, id: &str, task: Task) -> TrackerResult<TrackerItem> {
         let repository = self.project().await?;
         let members: Vec<&str> = task
             .memberships
@@ -484,20 +487,24 @@ impl AsanaClient {
         if let Some(data) = data {
             request = request.json(&json!({"data": data}));
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| message(format!("Asana request failed: {error}")))?;
+        let response = request.send().await.map_err(|error| {
+            message(crate::ops::tracker::http_error(
+                "Asana request failed",
+                error,
+            ))
+        })?;
         let status = response.status();
         let retry_after = response
             .headers()
             .get("retry-after")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<i64>().ok());
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| message(format!("failed to read Asana response: {error}")))?;
+        let body = response.bytes().await.map_err(|error| {
+            message(crate::ops::tracker::http_error(
+                "failed to read Asana response",
+                error,
+            ))
+        })?;
         if status == StatusCode::NOT_FOUND {
             return Err(AsanaFailure::NotFound);
         }

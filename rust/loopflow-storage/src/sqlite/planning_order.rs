@@ -184,10 +184,15 @@ fn current_members(
 // Both the sibling list and the accepted tracker list select current members
 // inside the transaction that writes their ranks.
 fn apply_order(conn: &Connection, order: &[String], origin: WriteOrigin) -> StoreResult<()> {
+    let mut unchanged = conn.prepare_cached("SELECT planning_rank = ?2 FROM tasks WHERE id=?1")?;
     for (rank, id) in order.iter().enumerate() {
+        let rank = rank as u32;
+        if unchanged.query_row(params![id, rank], |row| row.get::<_, bool>(0))? {
+            continue;
+        }
         planning_write::write(
             conn,
-            &crate::work::edit::WorkEdit::for_target(id, &[Edit::TaskRank(rank as u32)]),
+            &crate::work::edit::WorkEdit::for_target(id, &[Edit::TaskRank(rank)]),
             origin,
         )?;
     }

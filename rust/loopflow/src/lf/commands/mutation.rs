@@ -148,7 +148,11 @@ fn local(
             cmd: WaveCommand::Sync { wave, .. },
         } => {
             let wave = wave.as_deref().or(selected_wave);
-            let refreshed = super::ops::refresh_status(directory, wave)?;
+            let refreshed = super::ops::refresh_status(
+                directory,
+                wave,
+                loopflow_execution::ops::planning_sync::WaveInventory::Force,
+            )?;
             writeln!(
                 io.output,
                 "{}",

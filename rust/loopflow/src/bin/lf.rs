@@ -3269,6 +3269,7 @@ fn execute_command(
             let refreshed = loopflow::lf::commands::ops::refresh_status(
                 &std::env::current_dir()?,
                 wave.as_deref(),
+                loopflow_execution::ops::planning_sync::WaveInventory::Force,
             )?;
             loopflow::lf::commands::waves::status(
                 refreshed.as_deref().or(wave.as_deref()),

@@ -3,7 +3,7 @@
 //! Work owns authored Project content and Tasks. Linear refresh accepts tracker
 //! facts through the shared writer; ordinary readers consume saved Work.
 
-use super::planning_sync::{lock_wave_planning, planning_store};
+use super::planning_sync::{lock_wave_planning, planning_store, WaveInventory};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::Path;
@@ -286,8 +286,8 @@ pub(crate) async fn renewed_planning_token(provider: Provider) -> OpsResult<Prov
 }
 
 async fn planning_token(provider: Provider, renew: bool) -> OpsResult<ProviderToken> {
-    let deadline = Instant::now() + LINEAR_REFRESH_TIMEOUT;
-    tokio::time::timeout(LINEAR_REFRESH_TIMEOUT, async {
+    let deadline = Instant::now() + CREDENTIAL_PATIENCE;
+    tokio::time::timeout(CREDENTIAL_PATIENCE, async {
         let config = super::planning_sync::storage_config_from_env()?;
         let store = super::planning_sync::open_planning_store(&config).await?;
         let StorageConfig::Sqlite { path } = config;
@@ -487,24 +487,50 @@ mod task_comments_tests;
 
 /// Past this age an Auto read opportunistically refreshes before serving.
 pub(crate) const LINEAR_SOFT_STALE_SECS: i64 = 60 * 60; // 1 hour
-/// Ceiling on an opportunistic refresh; exceeding it counts as a failure.
-const LINEAR_REFRESH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const CREDENTIAL_PATIENCE: Duration = Duration::from_secs(5);
+const TASK_READ_PATIENCE: Duration = Duration::from_secs(5);
 
-/// Refresh `wave` from the Linear Project it links, bounded by
-/// `LINEAR_REFRESH_TIMEOUT`; `false` when it links none. A timeout, an auth
-/// failure, or any network error surfaces as `Err`; saved Work remains intact.
+/// Force a Wave inventory by name; false when the Wave links no Project.
 pub async fn refresh_wave(repo: &Path, wave: &str) -> OpsResult<bool> {
-    let work = async {
-        let ctx = resolve_repository_context(repo).await?;
-        refresh_inventory(repo, wave, &ctx).await
-    };
-    match tokio::time::timeout(LINEAR_REFRESH_TIMEOUT, work).await {
-        Ok(result) => result,
-        Err(_) => Err(OpsError::Message(format!(
-            "Planning refresh exceeded its {}s deadline. Retry the Linear operation; a pending credential write may still settle and will be re-read",
-            LINEAR_REFRESH_TIMEOUT.as_secs()
-        ))),
+    let store = planning_store().await?;
+    let registered = inventory_wave(&store, repo, wave).await?;
+    refresh_wave_inventory(&store, &registered, WaveInventory::Force).await
+}
+
+pub(super) async fn refresh_wave_inventory(
+    store: &Store,
+    wave: &Wave,
+    inventory: WaveInventory,
+) -> OpsResult<bool> {
+    if linked_project(store, wave.id()).await?.is_none()
+        || inventory_is_current(store, wave, inventory).await?
+    {
+        return Ok(false);
     }
+    let locks = lock_wave_planning(wave.id()).await?;
+    // A concurrent refresh may have acquired the inventory while this one waited.
+    if inventory_is_current(store, wave, inventory).await? {
+        return Ok(false);
+    }
+    let ctx = resolve_repository_context(Path::new(wave.repo())).await?;
+    refresh_inventory_locked(wave, &ctx, store, locks).await
+}
+
+async fn inventory_is_current(
+    store: &Store,
+    wave: &Wave,
+    inventory: WaveInventory,
+) -> OpsResult<bool> {
+    if inventory == WaveInventory::Force {
+        return Ok(false);
+    }
+    let wave = wave.id().clone();
+    Ok(crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::linear_inventory_at(&sqlite, &wave)
+    })
+    .await
+    .map_err(super::tracker::message)?
+    .is_some_and(|at| at > super::tracker::now() - LINEAR_SOFT_STALE_SECS))
 }
 
 pub(crate) async fn refresh_inventory(
@@ -513,9 +539,15 @@ pub(crate) async fn refresh_inventory(
     ctx: &LinearRepository,
 ) -> OpsResult<bool> {
     let store = planning_store().await?;
+    let registered = inventory_wave(&store, repo, wave).await?;
+    let locks = lock_wave_planning(registered.id()).await?;
+    refresh_inventory_locked(&registered, ctx, &store, locks).await
+}
+
+async fn inventory_wave(store: &Store, repo: &Path, wave: &str) -> OpsResult<Wave> {
     let locator = crate::work::wave::discover(repo, wave)
         .map_err(|error| OpsError::Message(error.to_string()))?;
-    let registered = store
+    store
         .get_wave_at(&locator)
         .await
         .map_err(|error| OpsError::Message(error.to_string()))?
@@ -523,9 +555,7 @@ pub(crate) async fn refresh_inventory(
             OpsError::Message(format!(
                 "no Wave {wave} here; run `lf wave add {wave}` first"
             ))
-        })?;
-    let locks = lock_wave_planning(registered.id()).await?;
-    refresh_inventory_locked(&registered, ctx, &store, locks).await
+        })
 }
 
 pub(crate) async fn refresh_inventory_locked(
@@ -738,8 +768,7 @@ pub(crate) async fn inspect_task_planning_async(
         || refresh == LinearRefresh::Never
         || (existing.state == PlanningState::Available
             && refresh == LinearRefresh::Auto
-            && (age.is_some_and(|age| age < LINEAR_SOFT_STALE_SECS)
-                || super::tracker_events::team_current(&store, &scope).await))
+            && age.is_some_and(|age| age < LINEAR_SOFT_STALE_SECS))
     {
         return Ok(TaskPlanningInspection {
             issue_state: existing,
@@ -748,6 +777,12 @@ pub(crate) async fn inspect_task_planning_async(
     }
     let selector = existing.issue_id.as_deref().unwrap_or(issue);
     let fetch = async {
+        if existing.state == PlanningState::Available
+            && refresh == LinearRefresh::Auto
+            && super::tracker_events::team_current(&store, &scope).await
+        {
+            return Ok(true);
+        }
         let repository = resolve_repository_context(repo).await?;
         let mut observed_at = time::OffsetDateTime::now_utc().unix_timestamp();
         let mut observation = repository
@@ -812,11 +847,11 @@ pub(crate) async fn inspect_task_planning_async(
         .map_err(|error| OpsError::Message(error.to_string()))?;
         Ok(true)
     };
-    let result = match tokio::time::timeout(LINEAR_REFRESH_TIMEOUT, fetch).await {
+    let result = match tokio::time::timeout(TASK_READ_PATIENCE, fetch).await {
         Ok(result) => result,
         Err(_) => Err(OpsError::Message(format!(
             "Task planning refresh exceeded its {}s deadline",
-            LINEAR_REFRESH_TIMEOUT.as_secs()
+            TASK_READ_PATIENCE.as_secs()
         ))),
     };
     // Read again: an event may have invalidated the record during the refresh.

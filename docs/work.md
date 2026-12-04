@@ -998,18 +998,21 @@ now. A Machine that is its own hub already holds its plan.
 `lf task sync LOO-12` also asks the hub to exchange that Task with Linear or
 Asana. The local server exchanges plan edits before the hub checks the Task.
 
-`lf wave sync billing` reads tracker changes and gives billing's linked Project
-priority among pending saves. An unlinked nested Wave syncs through its nearest
-linked ancestor and keeps Tasks in the nested Wave. For Linear, the command
-reads the full linked Project and its issues immediately. Each request has a
-15-second timeout.
+`lf wave sync billing` reads tracker changes and gives billing's Project
+priority among pending saves. If billing links to a Linear Project, the command
+reads the full Project and its issues immediately. Each tracker request has up
+to 15 seconds to finish.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
-pending saves on each tick. Edits, comments, completions, and moves arrive on
-every tick. A full scan on first link and once an hour catches issues trashed in
-Linear and manual reorders. `lf wave sync` catches those changes immediately.
-When an issue moves to another Wave's Linear Project, it moves to that Wave
-unless its remote parent issue places it under a parent Task.
+pending saves on each tick. Task edits, comments, completions, and moves arrive
+through the Team feed. Manual reorders catch up on the first Project scan, on
+the hourly scan, or immediately with `lf wave sync`. Loopflow confirms issue
+removal through a tracker event or a direct read of the issue.
+
+Tasks stay in an unlinked nested Wave while their remote Project matches the
+nearest linked ancestor's Project. When an issue moves to another Wave's Linear
+Project, it moves to that Wave unless its remote parent issue places it under a
+parent Task.
 
 A save that stays queued shows in status with its last error when available.
 `lf task sync` shows what is still unsent. If Linear updates an issue or Project

@@ -4,19 +4,111 @@ use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 
 use super::test_fixture::{now, Fixture, PlanningEnvironment};
 use super::LINEAR_TEST_CONTEXT;
+use crate::ops::planning_sync::{refresh_wave, WaveInventory};
 use crate::ops::wave_lifecycle;
 use crate::ops::NullProgress;
 use loopflow_model::durable::WorkStatus;
+use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
 };
 
 use crate::test_support::planning_tasks::*;
+
+#[test]
+fn wave_refresh_scans_inventory_only_when_due_or_forced() {
+    with_planning_task(|runtime, fixture, _, task, state| {
+        runtime.block_on(async {
+            let wave = fixture
+                .store
+                .get_wave(task.wave_id.as_ref().unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let refresh = |inventory| refresh_wave(&wave, TrackerKind::Linear, inventory);
+            state.lock().await.operations.clear();
+            refresh(WaveInventory::IfStale).await.unwrap();
+            assert_eq!(state.lock().await.sent("TeamChanges"), 1);
+            assert_eq!(state.lock().await.sent("ListProjectIssues"), 0);
+
+            let conn = rusqlite::Connection::open(&fixture.database).unwrap();
+            conn.execute(
+                "DELETE FROM tracker_wave_sync WHERE wave_id=?1",
+                [wave.id()],
+            )
+            .unwrap();
+            refresh(WaveInventory::IfStale).await.unwrap();
+            assert_eq!(state.lock().await.sent("ListProjectIssues"), 1);
+
+            conn.execute(
+                "UPDATE tracker_wave_sync SET synced_at=?2 WHERE wave_id=?1",
+                rusqlite::params![wave.id(), now() - super::LINEAR_SOFT_STALE_SECS - 1],
+            )
+            .unwrap();
+            refresh(WaveInventory::IfStale).await.unwrap();
+            assert_eq!(state.lock().await.sent("ListProjectIssues"), 2);
+
+            {
+                let mut provider = state.lock().await;
+                let template = provider.issues[0].clone();
+                for number in 2..=450 {
+                    let mut issue = template.clone();
+                    issue["id"] = json!(format!("issue-{number}"));
+                    issue["identifier"] = json!(format!("FIX-{number}"));
+                    issue["sortOrder"] = json!(number);
+                    provider.issues.push(issue);
+                }
+                provider.inventory_page_delay = Some(Duration::from_secs(3));
+            }
+            refresh(WaveInventory::Force).await.unwrap();
+            assert_eq!(state.lock().await.sent("ListProjectIssues"), 4);
+            assert!(fixture
+                .store
+                .get_task_by_issue("issue-450")
+                .await
+                .unwrap()
+                .is_some());
+        });
+    });
+}
+
+#[test]
+fn a_hung_inventory_request_leaves_the_saved_wave_readable() {
+    with_planning_task(|runtime, fixture, _, task, state| {
+        runtime.block_on(async {
+            let wave = fixture
+                .store
+                .get_wave(task.wave_id.as_ref().unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let acquired = fixture.wave_refresh_at(&wave).unwrap();
+            state.lock().await.inventory_page_delay = Some(Duration::from_secs(60));
+            let error = refresh_wave(&wave, TrackerKind::Linear, WaveInventory::Force)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("timed out"), "{error}");
+            assert_eq!(fixture.wave_refresh_at(&wave), Some(acquired));
+            assert_eq!(
+                fixture
+                    .store
+                    .sqlite
+                    .task(&task.id)
+                    .unwrap()
+                    .unwrap()
+                    .description,
+                task.description
+            );
+        });
+    });
+}
 
 #[test]
 fn connect_links_a_new_wave_without_creating_a_linear_project() {

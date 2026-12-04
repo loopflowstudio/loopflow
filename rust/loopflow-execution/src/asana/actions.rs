@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 
 use super::{completed, rich_text, AsanaClient, Task, IDENTITY_LABEL};
 use crate::ops::tracker::{
-    creation_id, ingest_task, message, now, observed_task, opening_state, remote_parent,
-    remote_project, remote_task, repository_scope, target_state, value, values, visible_text, Sent,
-    TrackerError,
+    creation_id, ingest_project, ingest_task, message, now, observed_task, opening_state,
+    remote_parent, remote_project, remote_task, repository_scope, target_state, value, values,
+    visible_text, MutationReply, Sent, TrackerError,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
@@ -38,7 +38,7 @@ impl AsanaClient {
                 self.create_task(store, repo, task, action).await
             }
             (ActionOwner::Task(task), ActionKind::Field) => {
-                self.task_field(store, repo, task, action).await
+                self.task_field(store, task, action).await
             }
             (ActionOwner::Task(task), ActionKind::State) => self.state(store, task, action).await,
             (ActionOwner::Task(task), ActionKind::Comment) => {
@@ -174,20 +174,19 @@ impl AsanaClient {
             url: None,
             team_ids: vec![repository_scope(repo)?],
         };
-        loopflow_storage::sqlite::linear_events::accept_linear_project_in(
-            &store.sqlite,
-            &project.wave_id,
-            &mirrored,
+        ingest_project(
+            store,
+            project.wave_id.clone(),
+            mirrored,
             now(),
             loopflow_storage::planning_sync::TrackerKind::Asana,
         )
-        .map_err(message)
+        .await
     }
 
     async fn task_field(
         &self,
         store: &Store,
-        repo: &Path,
         task: &TaskId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
@@ -220,7 +219,11 @@ impl AsanaClient {
             }
         };
         match updated {
-            Ok(updated) => self.accepted(store, repo, &external, updated).await,
+            Ok(updated) => Ok(Sent::Acknowledged {
+                revision: Some(updated.modified_at.clone()),
+                remote_id: Some(external.clone()),
+                reply: Some(MutationReply::AsanaTask(external, Box::new(updated))),
+            }),
             Err(error) => Ok(Sent::failed(TrackerError::from(error))),
         }
     }
@@ -230,10 +233,7 @@ impl AsanaClient {
         let external = remote_task(store, task).await?;
         let target = target_state(action)?;
         match self.set_state(&external, &target).await {
-            Ok(item) => Ok(Sent::Acknowledged {
-                revision: item.revision,
-                remote_id: Some(item.id),
-            }),
+            Ok(item) => Ok(Sent::acknowledged(item.revision, Some(item.id))),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -253,10 +253,7 @@ impl AsanaClient {
             .sync_comment(&external, &super::comment_markdown(&visible_text(body)))
             .await
         {
-            Ok(()) => Ok(Sent::Acknowledged {
-                revision: None,
-                remote_id: action.subject.clone(),
-            }),
+            Ok(()) => Ok(Sent::acknowledged(None, action.subject.clone())),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -278,10 +275,7 @@ impl AsanaClient {
             .sync_comment(&external, &super::comment_markdown(&body))
             .await
         {
-            Ok(()) => Ok(Sent::Acknowledged {
-                revision: None,
-                remote_id: None,
-            }),
+            Ok(()) => Ok(Sent::acknowledged(None, None)),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -289,10 +283,7 @@ impl AsanaClient {
     async fn delete(&self, store: &Store, task: &TaskId) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
         match self.delete_task(&external).await {
-            Ok(()) => Ok(Sent::Acknowledged {
-                revision: None,
-                remote_id: Some(external),
-            }),
+            Ok(()) => Ok(Sent::acknowledged(None, Some(external))),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -300,10 +291,7 @@ impl AsanaClient {
     async fn accepted(&self, store: &Store, repo: &Path, id: &str, task: Task) -> OpsResult<Sent> {
         let item = self.issue_unchecked(id, task).await.map_err(message)?;
         ingest_task(store, repo, &item, None, now()).await?;
-        Ok(Sent::Acknowledged {
-            revision: item.revision,
-            remote_id: Some(item.id),
-        })
+        Ok(Sent::acknowledged(item.revision, Some(item.id)))
     }
 
     /// The Asana project gid mirroring Loopflow Project `project`.

@@ -35,6 +35,7 @@ pub struct PlanningState {
     pub operations: BTreeMap<String, usize>,
     /// Added to every answer: a provider taking its time.
     pub response_delay: Option<std::time::Duration>,
+    pub inventory_page_delay: Option<std::time::Duration>,
     pub rate_limit_query: Option<&'static str>,
     pub export_mode: bool,
     pub creation_writes: usize,
@@ -50,6 +51,8 @@ pub struct PlanningState {
     pub field_reads_blocked: bool,
     pub field_writes: usize,
     pub field_reject_write: bool,
+    pub normalize_markdown: bool,
+    pub ignore_next_sort_move: bool,
     pub project_fields: Option<serde_json::Value>,
     pub field_arrived: Option<Arc<tokio::sync::Notify>>,
     pub field_release: Option<Arc<tokio::sync::Notify>>,
@@ -137,7 +140,18 @@ pub async fn planning_graphql(
     if slow_export || slow_team_check {
         tokio::time::sleep(std::time::Duration::from_secs(6)).await;
     }
-    let delay = state.lock().await.response_delay;
+    let delay = {
+        let provider = state.lock().await;
+        if request["query"]
+            .as_str()
+            .unwrap()
+            .contains("query ListProjectIssues")
+        {
+            provider.inventory_page_delay.or(provider.response_delay)
+        } else {
+            provider.response_delay
+        }
+    };
     if let Some(delay) = delay {
         tokio::time::sleep(delay).await;
     }
@@ -261,7 +275,16 @@ pub async fn planning_response(
             .filter(|issue| issue["project"]["id"] == vars["projectId"])
             .cloned()
             .collect::<Vec<_>>();
-        json!({"project":{"issues":page(issues)}})
+        let start = vars["after"]
+            .as_str()
+            .map_or(0, |cursor| cursor.parse().unwrap());
+        let first = vars["first"].as_u64().unwrap() as usize;
+        let end = (start + first).min(issues.len());
+        let next = (end < issues.len()).then(|| end.to_string());
+        json!({"project":{"issues":{
+            "nodes": &issues[start..end],
+            "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next}
+        }}})
     } else if query.contains("query FindProject") {
         let projects = if state.export_mode {
             if state.hide_exports {
@@ -383,6 +406,8 @@ pub async fn planning_response(
         if state.field_reject_write {
             return axum::Json(json!({"errors":[{"message":"write not confirmed"}]}));
         }
+        let normalize_markdown = state.normalize_markdown;
+        let ignore_sort_move = std::mem::take(&mut state.ignore_next_sort_move);
         let target = if is_project {
             state.project_fields.get_or_insert(project)
         } else {
@@ -416,6 +441,10 @@ pub async fn planning_response(
                         json!({"id":value})
                     }
                 }
+                "description" | "content" if normalize_markdown => {
+                    target[field] = json!(value.as_str().unwrap().replace("- ", "* ").trim_end());
+                }
+                "prioritySortOrder" | "sortOrder" if ignore_sort_move => {}
                 _ => target[field] = value.clone(),
             }
         }

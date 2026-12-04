@@ -904,14 +904,15 @@ the turn. The answer carries nothing: `printed` in the request and `steers`,
 `update` and `waiting` in the answer are what conversations started before
 hooks read their own steers still send and parse (LOO-838 deletes them).
 
-The hook renders the context block from the delivery file itself, so a hook
-that gets no answer still prints the block.
+Start and compact hooks render the context block from the delivery file even
+when the server gives no answer. Stop hooks return after reporting to the
+server, which owns turn-end recording.
 
 Claude can copy an open conversation into a new ID in the same process.
 When its next hook reports that ID, Loopflow follows it if the Session's live
 process record confirms the change. The transition and resume reference move
-together. Bare hooks and hooks that get no server answer can record the same
-change directly.
+together. Prompt, tool, and compact hooks can record the change directly in
+bare launches or when the server gives no answer.
 
 ### Every launch reads its own steers
 

@@ -623,6 +623,18 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_claude_config_takes_precedence_when_nonempty() {
+        let config_dir = tempfile::tempdir().unwrap();
+        let current = config_dir.path().join(".claude.json");
+        let legacy = config_dir.path().join(".config.json");
+
+        std::fs::write(&legacy, "").unwrap();
+        assert_eq!(config_path(Some(config_dir.path()), None), Some(current));
+        std::fs::write(&legacy, "{}").unwrap();
+        assert_eq!(config_path(Some(config_dir.path()), None), Some(legacy));
+    }
+
+    #[test]
     fn the_claude_login_ignores_the_readers_config_override() {
         let _lock = crate::journal::test_env_lock();
         let _environment = crate::test_ambient::EnvGuard::clear(&["HOME", "CLAUDE_CONFIG_DIR"]);
@@ -1295,7 +1307,7 @@ pub(crate) fn config_path(config_dir: Option<&Path>, home: Option<&Path>) -> Opt
         Some(dir) => dir.join(".config.json"),
         None => home?.join(".claude/.config.json"),
     };
-    if crate::observe::is_nonempty_file(&legacy) {
+    if crate::observe::file_bytes(&legacy, 0).is_ok_and(|(size, _)| size > 0) {
         return Some(legacy);
     }
     Some(config_dir.or(home)?.join(".claude.json"))

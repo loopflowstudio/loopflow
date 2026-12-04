@@ -68,7 +68,6 @@ enum Fact {
     Bytes(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
-    NonemptyFile(PathBuf),
     Process(u32),
     Deadline(i64),
     Clock,
@@ -190,10 +189,9 @@ fn stat_stamp(path: &Path, include_symlink: bool) -> StatStamp {
 impl Fact {
     fn stat_stamp(&self) -> Option<StatStamp> {
         match self {
-            Self::File(path)
-            | Self::Bytes(path, _)
-            | Self::Directory(path)
-            | Self::NonemptyFile(path) => Some(stat_stamp(path, false)),
+            Self::File(path) | Self::Bytes(path, _) | Self::Directory(path) => {
+                Some(stat_stamp(path, false))
+            }
             Self::Metadata(path) => Some(stat_stamp(path, true)),
             _ => None,
         }
@@ -256,9 +254,6 @@ impl Fact {
                     symlink: std::fs::symlink_metadata(path)?.file_type().is_symlink(),
                 })
             })())),
-            Self::NonemptyFile(path) => {
-                Answer::Bool(std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > 0))
-            }
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
             Self::Deadline(at) => {
@@ -1231,13 +1226,6 @@ fn metadata(path: &Path) -> io::Result<FileMetadata> {
         unreachable!("metadata returns file type")
     };
     restored(answer)
-}
-
-pub(crate) fn is_nonempty_file(path: &Path) -> bool {
-    let Answer::Bool(answer) = read(Fact::NonemptyFile(absolute(path))) else {
-        unreachable!("nonempty file returns a boolean")
-    };
-    answer
 }
 
 pub fn try_exists(path: &Path) -> io::Result<bool> {

@@ -335,10 +335,7 @@ pub fn emit_block(
         }
         _ => false,
     };
-    let unrecorded = !answered || reporting.is_none();
-    if moment == ContextMoment::Stop
-        && (!unrecorded || harness.kind() != loopflow_harness::HarnessKind::Claude)
-    {
+    if moment == ContextMoment::Stop {
         return Ok(());
     }
     // An answering server may have followed a moved checkout.
@@ -348,7 +345,7 @@ pub fn emit_block(
     };
     let news = match (&adapter, input["session_id"].as_str()) {
         (Some(adapter), Some(thread)) => {
-            read_news(&delivery, adapter, thread, &input, unrecorded, prompt)
+            read_news(&delivery, adapter, thread, &input, !answered, prompt)
         }
         _ => Ok(News::default()),
     }
@@ -420,12 +417,6 @@ fn read_news(
         } else {
             loopflow_execution::harness::claude::follow_process(&store, adapter, thread)?;
         }
-    }
-    // Stop records a conversation change but leaves waiting steers for the
-    // next turn, where a hook can deliver them.
-    if event == "Stop" {
-        store.with_provider_context(adapter, thread, NativeBoundary::Turn, || Ok(()))?;
-        return Ok(News::default());
     }
     let opening = prompt
         .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
@@ -911,7 +902,8 @@ mod tests {
         for (thread, event) in [
             ("prompt-copy", "UserPromptSubmit"),
             ("tool-copy", "PostToolUse"),
-            ("stop-copy", "Stop"),
+            ("failed-tool-copy", "PostToolUseFailure"),
+            ("compact-copy", "PreCompact"),
         ] {
             let record = sessions.join(format!("{pid}.json"));
             let name_conversation = |id| {
@@ -934,21 +926,9 @@ mod tests {
                 Some(StoreError::InvalidAuthority(_))
             ));
             name_conversation(thread);
-            let news = read(thread, event).unwrap();
-            if event == "Stop" {
-                assert!(news.steers.is_none());
-                assert!(read(thread, "UserPromptSubmit")
-                    .unwrap()
-                    .steers
-                    .unwrap()
-                    .1
-                    .text
-                    .contains(thread));
-            } else {
-                let (store, claimed) = news.steers.unwrap();
-                assert!(claimed.text.contains(thread));
-                loopflow_execution::steer::delivered(&store, "session", &claimed);
-            }
+            let (reader, claimed) = read(thread, event).unwrap().steers.unwrap();
+            assert!(claimed.text.contains(thread));
+            loopflow_execution::steer::delivered(&reader, "session", &claimed);
             assert_eq!(
                 store.session_thread("session").unwrap().unwrap().as_str(),
                 thread

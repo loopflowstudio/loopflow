@@ -79,16 +79,14 @@ pub(super) fn adopt_wave_in(
         .optional()?;
     let Some(held) = held else { return Ok(false) };
 
-    conn.execute(
-        "UPDATE waves SET retired_at=unixepoch() WHERE id=?1",
-        [&held],
-    )?;
-    planning_write::save_wave_work(conn, held.as_str())?;
-    conn.execute(
-        "UPDATE waves SET superseded_by_wave_id=NULL,retirement_reason=NULL
-         WHERE id=?1 AND superseded_by_wave_id IS NOT NULL",
-        [id],
-    )?;
+    // Release the sibling name before saving the winner. The transaction
+    // restores both identities if any dependent write fails.
+    conn.prepare_cached(
+        "UPDATE tasks SET abandoned_at=unixepoch(),planning_state='canceled'
+         WHERE id=?1",
+    )?
+    .execute([&held])?;
+    planning_write::save_released_wave(conn, held.as_str())?;
     planning_write::create(
         conn,
         repo,
@@ -102,22 +100,7 @@ pub(super) fn adopt_wave_in(
         ),
         origin,
     )?;
-    if let Some(parent) = parent {
-        super::validate_wave_ancestry(conn, id.as_str(), parent)?;
-    }
-    conn.execute(
-        "UPDATE waves SET superseded_by_wave_id=?2,retirement_reason='adopted the shared Wave'
-         WHERE id=?1",
-        params![held, id],
-    )?;
     supersede_work_in(conn, repo, held.as_str(), id.as_str())?;
-    let children = moved_ids(
-        conn,
-        "UPDATE waves SET parent_wave_id=?2 WHERE parent_wave_id=?1 AND retired_at IS NULL
-         RETURNING id",
-        params![held, id],
-    )?;
-    plan_carriers::moved(conn, repo, "waves", "wave_parent", &children)?;
     let previous = super::children::held_wave_project_in(conn, &held)?;
     if let Some(previous) = &previous {
         let mut fields = planning_write::read(conn, "projects", previous.as_str())?;
@@ -181,10 +164,23 @@ fn supersede_work_in(
     previous: &str,
     winner: &str,
 ) -> StoreResult<()> {
-    for sql in [
-        "UPDATE tasks SET superseded_by_id=?2 WHERE id=?1",
+    conn.prepare_cached(
+        "UPDATE tasks SET superseded_by_id=?2,abandon_reason='adopted the shared Wave' WHERE id=?1",
+    )?
+    .execute(params![previous, winner])?;
+    planning_write::save_released_wave(conn, previous)?;
+    let named_children = moved_ids(
+        conn,
         "UPDATE tasks SET parent_task_id=?2
-         WHERE parent_task_id=?1 AND abandoned_at IS NULL AND planning_state IS NOT 'completed'",
+         WHERE parent_task_id=?1 AND abandoned_at IS NULL AND planning_state IS NOT 'completed'
+         RETURNING CASE WHEN short_name IS NOT NULL THEN id END",
+        params![previous, winner],
+    )?;
+    for id in &named_children {
+        planning_write::save_released_wave(conn, id)?;
+    }
+    plan_carriers::moved(conn, repo, "waves", "wave_parent", &named_children)?;
+    for sql in [
         "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at)
          SELECT ?2,key,value_json,updated_at FROM work_settings WHERE work_id=?1",
         "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
@@ -212,9 +208,9 @@ fn moved_ids(
 ) -> StoreResult<Vec<String>> {
     let mut statement = conn.prepare_cached(sql)?;
     let ids = statement
-        .query_map(values, |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(ids)
+        .query_map(values, |row| row.get::<_, Option<String>>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids.into_iter().flatten().collect())
 }
 
 fn move_memory(conn: &Connection, repo: &str, old: &str, new: &str) -> StoreResult<()> {
@@ -307,13 +303,17 @@ impl SqliteStore {
         let at = crate::rows::now_unix();
         for wave in waves {
             let live: bool = tx.query_row(
-                "SELECT retired_at IS NULL FROM waves WHERE id=?1",
+                "SELECT abandoned_at IS NULL FROM tasks WHERE id=?1 AND short_name IS NOT NULL",
                 [wave],
                 |row| row.get(0),
             )?;
             if !live {
                 continue;
             }
+            tx.execute(
+                "UPDATE tasks SET abandon_reason=?2 WHERE id=?1",
+                params![wave, reason],
+            )?;
             planning_write::local(
                 &tx,
                 &crate::work::edit::WorkEdit::for_target(
@@ -321,13 +321,6 @@ impl SqliteStore {
                     &[Edit::WaveRetired(Some(at))],
                 ),
             )?;
-            tx.execute(
-                "UPDATE waves SET retirement_reason=?2, work_state='abandoned',
-                     work_terminal_at=COALESCE(work_terminal_at, ?3)
-                 WHERE id=?1",
-                params![wave, reason, at],
-            )?;
-            planning_write::save_wave_work(&tx, wave.as_str())?;
             // A removed Wave's unsent Project and Task changes never reach the tracker.
             super::tracker_actions::retire_wave_in(&tx, wave)?;
         }

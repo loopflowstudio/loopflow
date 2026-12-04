@@ -945,16 +945,11 @@ impl SqliteStore {
             .map(|dt| dt.unix_timestamp())
             .unwrap_or_else(now_unix);
 
-        validate_wave_parent(
-            &tx,
-            wave.id(),
-            wave.name(),
-            wave.repo(),
-            wave.parent_wave_id(),
-        )?;
+        validate_wave_parent(&tx, wave.name(), wave.repo(), wave.parent_wave_id())?;
         let parent: Option<Option<String>> = tx
             .query_row(
-                "SELECT parent_wave_id FROM waves WHERE id=?1",
+                "SELECT NULLIF(parent_task_id,repository_id) FROM tasks
+                 WHERE id=?1 AND short_name IS NOT NULL",
                 [wave.id()],
                 |r| r.get(0),
             )
@@ -972,6 +967,9 @@ impl SqliteStore {
                 loopflow_model::plan::WorkValue::WaveParent(
                     wave.parent_wave_id().map(ToString::to_string),
                 ),
+                loopflow_model::plan::WorkValue::WaveRetired(
+                    wave.retired_at().map(|at| at.unix_timestamp()),
+                ),
             ]
         };
         planning_write::create(
@@ -985,12 +983,16 @@ impl SqliteStore {
             children::wave_project_in(&tx, wave.id())?;
         }
         if !saved {
-            tx.execute("UPDATE waves SET created_at=?2,retired_at=?3,superseded_by_wave_id=?4,retirement_reason=?5 WHERE id=?1",params![wave.id(),created_at,wave.retired_at().map(|at|at.unix_timestamp()),wave.superseded_by_wave_id(),wave.retirement_reason()])?;
             tx.execute(
-                "UPDATE tasks SET created_at=?2 WHERE id=?1",
-                params![wave.id(), created_at],
+                "UPDATE tasks SET created_at=?2,superseded_by_id=?3,abandon_reason=?4 WHERE id=?1",
+                params![
+                    wave.id(),
+                    created_at,
+                    wave.superseded_by_wave_id(),
+                    wave.retirement_reason()
+                ],
             )?;
-            planning_write::save_wave_work(&tx, wave.id().as_str())?;
+            planning_write::save_released_wave(&tx, wave.id().as_str())?;
         }
         tx.execute(
             "UPDATE waves SET promoted_at=COALESCE(promoted_at,?2) WHERE id=?1",
@@ -1003,7 +1005,6 @@ impl SqliteStore {
 
 fn validate_wave_parent(
     conn: &Connection,
-    id: &WaveId,
     name: &str,
     repo: &str,
     parent: Option<&WaveId>,
@@ -1020,26 +1021,6 @@ fn validate_wave_parent(
                 "Wave directory parent belongs to another repository".into(),
             ));
         }
-        validate_wave_ancestry(conn, id.as_str(), parent.as_str())?;
-    }
-    Ok(())
-}
-
-fn validate_wave_ancestry(conn: &Connection, id: &str, parent: &str) -> StoreResult<()> {
-    let cycle: bool = conn
-        .prepare_cached(
-            "WITH RECURSIVE ancestors(id, parent_wave_id) AS (
-                SELECT id, parent_wave_id FROM waves WHERE id = ?1
-                UNION
-                SELECT w.id, w.parent_wave_id FROM waves w
-                JOIN ancestors a ON w.id = a.parent_wave_id
-             ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ?2)",
-        )?
-        .query_row(params![parent, id], |row| row.get(0))?;
-    if cycle {
-        return Err(StoreError::InvalidData(
-            "Wave parent would create a cycle".into(),
-        ));
     }
     Ok(())
 }
@@ -1495,7 +1476,7 @@ impl SqliteStore {
                 )?),
                 None => None,
             };
-            validate_wave_parent(&tx, &update.wave_id, name, &repo, parent.as_ref())?;
+            validate_wave_parent(&tx, name, &repo, parent.as_ref())?;
             tx.execute(
                 "UPDATE waves SET repo=?2 WHERE id=?1 AND repo IS NOT ?2",
                 params![update.wave_id, repo],

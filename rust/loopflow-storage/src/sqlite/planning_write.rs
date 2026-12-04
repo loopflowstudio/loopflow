@@ -74,9 +74,10 @@ pub(crate) fn table(value: &WorkValue) -> &'static str {
 
 fn column(value: &WorkValue) -> &'static str {
     match value {
-        WorkValue::WaveName(_) => "name",
-        WorkValue::WaveParent(_) => "parent_wave_id",
-        WorkValue::WaveRetired(_) | WorkValue::MemoryRetiredAt(_) => "retired_at",
+        WorkValue::WaveName(_) => "short_name",
+        WorkValue::WaveParent(_) => "parent_task_id",
+        WorkValue::WaveRetired(_) => "abandoned_at",
+        WorkValue::MemoryRetiredAt(_) => "retired_at",
         WorkValue::MemoryText(_) => "body",
         WorkValue::MemorySource(_) => "source",
         WorkValue::MemoryCreatedAt(_) => "created_at",
@@ -114,13 +115,17 @@ fn column(value: &WorkValue) -> &'static str {
 
 pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<WorkValue>> {
     let values = match table {
-        "waves" => read_record(conn, "SELECT name,parent_wave_id,retired_at FROM waves WHERE id=?1", id, |row| {
-                    let retired: Option<i64> = row.get(2)?;
-                    Ok(vec![
-                        WorkValue::WaveName(row.get(0)?),
-                        WorkValue::WaveParent(row.get(1)?),
-                        WorkValue::WaveRetired(retired),
-                    ])
+        "waves" => read_record(conn,
+            "SELECT short_name,NULLIF(parent_task_id,repository_id),abandoned_at
+             FROM tasks WHERE id=?1", id, |row| {
+                let mut fields = vec![
+                    WorkValue::WaveParent(row.get(1)?),
+                    WorkValue::WaveRetired(row.get(2)?),
+                ];
+                if let Some(name) = row.get(0)? {
+                    fields.push(WorkValue::WaveName(name));
+                }
+                Ok(fields)
         }),
         "projects" => read_record(conn, "SELECT wave_id,external_project_id,project_slug,project_name,project_summary,description,status,planning_rank,planning_initiatives,planning_teams FROM projects WHERE id=?1", id, |row| {
                     Ok(vec![
@@ -229,7 +234,7 @@ fn write_record(
         if before.contains(edit) {
             continue;
         }
-        if let WorkValue::TaskParent(Some(parent)) = edit {
+        if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
             if let Some(refusal) = parent_refusal(conn, id, parent)? {
                 // Nobody is there to hear a tracker's or another Machine's
                 // parent refused: the Task keeps the parent it has.
@@ -253,6 +258,13 @@ fn write_record(
                     disposition.planning_completed_at.clone().into(),
                 );
             }
+            WorkValue::WaveRetired(retired) => {
+                columns.insert("abandoned_at".into(), (*retired).into());
+                if retired.is_none() {
+                    columns.insert("abandon_reason".into(), serde_json::Value::Null);
+                    columns.insert("superseded_by_id".into(), serde_json::Value::Null);
+                }
+            }
             WorkValue::MemoryOwner(owner) => {
                 let (kind, id) = super::work_memories::owner_columns(owner);
                 columns.insert("owner_kind".into(), kind.into());
@@ -273,18 +285,42 @@ fn write_record(
     };
     let changed = !columns.is_empty();
     if changed {
-        let assignments = columns
+        let mut assignments = columns
             .keys()
-            .map(|key| format!("{key}=json_extract(?2,'$.{key}')"))
+            .map(|key| match (table, key.as_str()) {
+                ("waves", "parent_task_id") => {
+                    "parent_task_id=COALESCE(json_extract(?2,'$.parent_task_id'),repository_id)"
+                        .into()
+                }
+                _ => format!("{key}=json_extract(?2,'$.{key}')"),
+            })
             .collect::<Vec<_>>()
             .join(",");
-        let revision = match table {
+        let storage = if table == "waves" {
+            if columns.contains_key("short_name") {
+                assignments.push_str(
+                    ",issue_title=CASE WHEN issue_title=short_name
+                    THEN json_extract(?2,'$.short_name') ELSE issue_title END",
+                );
+            }
+            if columns.contains_key("abandoned_at") {
+                assignments.push_str(
+                    ",planning_state=CASE
+                    WHEN json_extract(?2,'$.abandoned_at') IS NOT NULL THEN 'canceled'
+                    WHEN planning_state='canceled' THEN 'planned' ELSE planning_state END",
+                );
+            }
+            "tasks"
+        } else {
+            table
+        };
+        let revision = match storage {
             "tasks" => ",planning_revision=planning_revision+1,updated_at=unixepoch()",
             "projects" => ",updated_at=unixepoch()",
             _ => "",
         };
         conn.execute(
-            &format!("UPDATE {} SET {assignments}{revision} WHERE id=?1", table),
+            &format!("UPDATE {storage} SET {assignments}{revision} WHERE id=?1"),
             params![id, serde_json::to_string(&columns)?],
         )?;
         if table == "tasks"
@@ -304,8 +340,8 @@ fn write_record(
             )?.execute([id])?;
         }
     }
-    if table == "waves" && (changed || created) {
-        save_wave_work(conn, id)?;
+    if table == "waves" && changed {
+        save_released_wave(conn, id)?;
     }
     if table == "tasks" && columns.contains_key("issue_identifier") {
         super::sessions::repair_task_titles_in(
@@ -365,7 +401,7 @@ pub(super) fn parent_refusal(
     Ok(match found {
         None => Some("parent Task is not known to this Machine"),
         Some((false, _)) => Some("parent Task belongs to another repository"),
-        Some((true, true)) => Some("a Task cannot be its own ancestor"),
+        Some((true, true)) => Some("parent would create a cycle"),
         Some((true, false)) => None,
     })
 }
@@ -378,29 +414,25 @@ fn registered_repository_in(
     super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)
 }
 
-/// Materialize Wave edits from protocol 1 into the Work tree in the same
-/// transaction. The carrier keeps its old Wave fields until protocol 2.
-pub(super) fn save_wave_work(conn: &Connection, id: &str) -> StoreResult<()> {
+/// Keep the Wave row used by released queries and foreign keys during the
+/// expand migration. Name, parent and retirement come from Work. Repository
+/// relocation still owns the released checkout address on an existing row.
+pub(super) fn save_released_wave(conn: &Connection, id: &str) -> StoreResult<()> {
     conn.prepare_cached(
-        "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,
-                           issue_title,issue_description,planning_state,abandoned_at,abandon_reason,created_at,updated_at)
-         SELECT w.id,r.id,COALESCE(parent.id,r.id),w.name,w.id,w.name,'',
-                CASE WHEN w.retired_at IS NOT NULL THEN 'canceled' ELSE 'planned' END,
-                w.retired_at,w.retirement_reason,w.created_at,w.created_at
-         FROM waves w JOIN repository_plans r ON r.repo=w.repo AND r.selected=1
-         LEFT JOIN tasks parent ON parent.id=w.parent_wave_id AND parent.repository_id=r.id
-         WHERE w.id=?1
+        "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at,superseded_by_wave_id,
+                           retirement_reason,work_state,work_terminal_at)
+         SELECT w.id,w.short_name,r.repo,w.created_at,NULLIF(w.parent_task_id,w.repository_id),
+                w.abandoned_at,w.superseded_by_id,w.abandon_reason,
+                CASE WHEN w.abandoned_at IS NOT NULL THEN 'abandoned' ELSE 'ready' END,w.abandoned_at
+         FROM tasks w JOIN repository_plans r ON r.id=w.repository_id WHERE w.id=?1
          ON CONFLICT(id) DO UPDATE SET
-             parent_task_id=CASE WHEN excluded.repository_id=tasks.repository_id
-                                 THEN excluded.parent_task_id ELSE tasks.parent_task_id END,
-             short_name=excluded.short_name,
-             issue_title=CASE WHEN tasks.issue_title=tasks.short_name
-                              THEN excluded.short_name ELSE tasks.issue_title END,
-             abandoned_at=excluded.abandoned_at,abandon_reason=excluded.abandon_reason,
-             planning_state=CASE WHEN excluded.abandoned_at IS NOT NULL THEN 'canceled'
-                                 WHEN tasks.planning_state='canceled' THEN 'planned'
-                                 ELSE tasks.planning_state END
-         WHERE tasks.superseded_by_id IS NULL",
+             name=excluded.name,created_at=excluded.created_at,
+             parent_wave_id=excluded.parent_wave_id,retired_at=excluded.retired_at,
+             superseded_by_wave_id=excluded.superseded_by_wave_id,retirement_reason=excluded.retirement_reason,
+             work_state=CASE WHEN excluded.retired_at IS NOT NULL OR waves.retired_at IS NOT NULL
+                             THEN excluded.work_state ELSE waves.work_state END,
+             work_terminal_at=CASE WHEN excluded.retired_at IS NOT NULL OR waves.retired_at IS NOT NULL
+                                   THEN excluded.work_terminal_at ELSE waves.work_terminal_at END",
     )?.execute([id])?;
     Ok(())
 }
@@ -412,8 +444,9 @@ fn ensure_record(
     id: &str,
     fields: &[&WorkValue],
 ) -> StoreResult<bool> {
+    let storage = if table == "waves" { "tasks" } else { table };
     let exists = conn.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM {} WHERE id=?1)", table),
+        &format!("SELECT EXISTS(SELECT 1 FROM {storage} WHERE id=?1)"),
         [id],
         |r| r.get::<_, bool>(0),
     )?;
@@ -434,15 +467,23 @@ fn ensure_record(
         "waves" => {
             loopflow_model::id::WaveId::parse(id)
                 .map_err(|e| StoreError::InvalidData(e.to_string()))?;
-            registered_repository_in(conn, repo)?;
+            let repository = registered_repository_in(conn, repo)?;
             let name = last!(WaveName).ok_or_else(missing)?;
             let parent = last!(WaveParent).and_then(Option::as_deref);
             let retired = last!(WaveRetired).copied().flatten();
             conn.execute(
-                "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at)
-                          VALUES(?1,?2,?3,unixepoch(),?4,?5)",
-                params![id, name, repo, parent, retired],
+                "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,
+                                   issue_title,issue_description,abandoned_at,planning_state,created_at,updated_at)
+                 VALUES(?1,?2,COALESCE(?4,?2),?3,?1,?3,'',?5,
+                        CASE WHEN ?5 IS NULL THEN 'planned' ELSE 'canceled' END,unixepoch(),unixepoch())",
+                params![id, repository.as_str(), name, parent, retired],
             )?;
+            if let Some(parent) = parent {
+                if let Some(refusal) = parent_refusal(conn, id, parent)? {
+                    return Err(StoreError::InvalidAuthority(refusal.into()));
+                }
+            }
+            save_released_wave(conn, id)?;
         }
         "projects" => {
             let wave = last!(ProjectWave).ok_or_else(missing)?;

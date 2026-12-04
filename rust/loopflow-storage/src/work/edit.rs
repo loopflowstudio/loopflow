@@ -88,7 +88,7 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
 }
 
 pub(crate) fn validate_wave_name(name: &str) -> StoreResult<()> {
-    if name.is_empty() || name.contains(['/', '\\']) || matches!(name, "." | "..") {
+    if name.is_empty() || name.contains(['/', '\\', '\0']) || matches!(name, "." | "..") {
         return Err(StoreError::InvalidData(format!(
             "Wave name must be one segment: {name:?}"
         )));

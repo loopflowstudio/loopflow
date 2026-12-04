@@ -204,10 +204,12 @@ that arrive from spokes over SSH and exposes changes through a sequence.
   records and offers the records it lacks. The spoke protects pending fields
   on later reads.
 
-A Wave at the same repository path adopts the hub's ID. The spoke retires
-its former Wave with a successor and moves the Tasks, memory notes, and child
-Waves in the transaction that imports the hub's Wave. `lf repo tracker` describes
-refusals and outages. The spoke prepares and pairs a hub checkout on the first exchange.
+A named Work at the same address adopts the hub's ID. The spoke ends its former
+Work with a successor and moves open children, memory notes, settings, pins and
+links in the import transaction. Running Graphs keep their Task IDs. The Wave
+row carries the address and retirement for released readers and foreign keys
+during the schema transition. `lf repo tracker` shows refusals and outages.
+The spoke prepares and pairs a hub checkout on the first exchange.
 `lf config repo --bind <id>` pairs clones by hand when there is no origin.
 
 Arriving comments carry ownership entries and can steer the Task. Claims use

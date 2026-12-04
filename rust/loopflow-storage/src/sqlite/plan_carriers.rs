@@ -1118,11 +1118,6 @@ fn apply_records(
             )?;
         }
     }
-    for edit in &edits {
-        if let WorkValue::WaveParent(Some(parent)) = &edit.change {
-            super::validate_wave_ancestry(conn, &edit.target, parent)?;
-        }
-    }
     Ok(edits)
 }
 
@@ -2352,6 +2347,38 @@ mod tests {
             hub.task(&child).unwrap().unwrap().parent_task_id,
             Some(parent)
         );
+    }
+
+    #[test]
+    fn a_named_works_hub_snapshot_and_retirement_follow_its_work_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (wave, _) = task(&hub, "A Task");
+
+        // A process launched before the upgrade changed the released row
+        // after the Work row was backfilled.
+        hub.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE waves SET name='released-name',retired_at=1 WHERE id=?1",
+                [&wave],
+            )
+            .unwrap();
+
+        exchange(&laptop, &hub);
+        let local = laptop.get_wave(&wave).unwrap().unwrap();
+        assert_eq!(local.name(), hub.list_waves(Some(REPO)).unwrap()[0].name());
+        assert!(!local.is_retired());
+
+        hub.retire_waves(std::slice::from_ref(&wave), "removed")
+            .unwrap();
+        assert_eq!(
+            hub.get_wave(&wave).unwrap().unwrap().retirement_reason(),
+            Some("removed")
+        );
+        exchange(&laptop, &hub);
+        assert!(laptop.get_wave(&wave).unwrap().unwrap().is_retired());
     }
 
     #[test]

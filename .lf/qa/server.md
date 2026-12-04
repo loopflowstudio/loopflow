@@ -19,7 +19,8 @@ server uses a short hashed socket. Use that built
 binary for every command below. Unset inherited
 `LF_*`; close CLI stdin. A private Machine initializes through ordinary commands:
 `lf task create --title 'Recover a report' --request-id qa-report --json`.
-Run `lf server run` in the foreground and read its socket from `lf server status`;
+Create `$LF_HOME` first: in a missing home `lf server run` exits at once and
+`lf server status` says only "No such file or directory". Run `lf server run` in the foreground and read its socket from `lf server status`;
 the socket is hashed under `/tmp`, not inside `LF_HOME`. Speak the documented
 newline JSON protocol, disconnect before an answer, then look up
 `lf server receipt qa-report --json` before retrying identical content.

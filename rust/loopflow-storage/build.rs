@@ -58,7 +58,18 @@ fn emit_migration_catalog(
                 let directory = directory
                     .canonicalize()
                     .expect("canonicalize migrations directory");
-                migration_build::merged_order(&root, &directory)
+                let packaged_path = manifest_dir.join("migration-order.txt");
+                println!("cargo:rerun-if-changed={}", packaged_path.display());
+                let packaged: Vec<String> = fs::read_to_string(&packaged_path)
+                    .map(|text| {
+                        text.lines()
+                            .map(str::trim)
+                            .filter(|line| !line.is_empty())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                migration_build::merged_order_with_packaged(&root, &directory, &packaged)
             }
             None => {
                 let path = manifest_dir.join("migration-order.txt");

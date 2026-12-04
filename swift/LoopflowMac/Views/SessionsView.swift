@@ -1364,7 +1364,8 @@ final class SessionsStore {
         guard let machineId = record.workspace?.machineId else { return nil }
         let session = TerminalIdentity.session(record.id, machineId: machineId)
         if surfaces.hasSurface(session) { return session }
-        return record.terminalIds.lazy.map { TerminalIdentity.shell($0, machineId: machineId) }
+        return record.terminalIds.lazy.compactMap(DesktopPlacement.paneMarker)
+            .map { TerminalIdentity.shell($0, machineId: machineId) }
             .first(where: surfaces.hasSurface)
     }
 

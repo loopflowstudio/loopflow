@@ -90,9 +90,8 @@ pub struct Launch {
     pub cwd: PathBuf,
     /// The child's whole environment; nothing is inherited from the holder.
     pub env: Vec<(String, String)>,
-    /// A Desktop pane the child continues: it gets `LF_TERMINAL_ID` and its
-    /// PTY's name as `LF_TERMINAL_TTY`, so native admission links its first
-    /// Session to the pane.
+    /// A Desktop pane the child continues. The child gets `LF_TERMINAL_ID`
+    /// and its PTY's name as `LF_TERMINAL_TTY` for departure reporting.
     pub placement: Option<String>,
 }
 

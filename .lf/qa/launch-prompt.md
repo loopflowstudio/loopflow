@@ -43,3 +43,30 @@ warning twice on the installed build too. For the `GOAL.md` fallback, delete
 `config.yaml` and put the keys in `GOAL.md` frontmatter;
 `lf --wave <name> config set --shared <key> <value>` then writes a
 `config.yaml` holding every frontmatter key the build keeps.
+
+# Terminal-host variables
+
+Source a file exporting every `HOST_CONTEXT` name from
+`rust/loopflow-execution/src/terminal_host.rs` with fake values before each
+launch. Real providers settle batches: `lf -b -a claude|codex : 'Run exactly
+this shell command and reply with only its output: printenv | grep -E
+"^(REX_|CMUX_|HERDR_|TMUX|LF_DESKTOP|TERM_PROGRAM)" || echo clean'`. The
+installed `lf` with its own `LF_HOME` is the leaking control.
+
+For everything else, a stand-in `claude` writes `env` to a file named by its
+PID (`$$`); the held conversation and Graph worker each get one. `ps eww`
+shows environment for `lf server run`, `lf holder run` and detached
+`lf task run`/`graph run`/`--batch`, not for a holder's child: read that from
+the stand-in's file. A direct Codex chat needs a Python `pty.fork()` driver
+answering `ESC[6n`; find its app-server by walking the driver's process tree,
+since `pgrep -f 'codex.*app-server'` matches every other agent's Codex too.
+
+Viewer placement is `agent_sessions.attached_terminal_id`, readable with
+`sqlite3 -readonly` while the private server runs. Attach with
+`(sleep 8) | <host vars> perl -e 'alarm 8; exec @ARGV' script -q /dev/null
+lf session resume <id>`. Rex needs `REX_BIN_DIR` pointing at a fake `rex`
+that prints `{"endpoint":"unix:///…","principal":{"transport":"unix"}}` for
+`whoami`; tmux needs a fake `tmux` logging its arguments first on `PATH`. To
+act as the held agent, replay the stand-in's env file with `os.execvpe` from
+the Task worktree; `lf open --focus` answers "Not open" unless a viewer is
+attached at that moment.

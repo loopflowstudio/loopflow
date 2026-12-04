@@ -2,7 +2,7 @@
 
 use crate::sqlite::{repositories::repository_id_in, SqliteStore};
 use crate::StoreResult;
-use loopflow_model::durable::{TaskId, WorkRef};
+use loopflow_model::durable::{ProjectId, RepositoryId, TaskId, WorkRef};
 use loopflow_model::id::WaveId;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -25,6 +25,49 @@ const LINEAGE: &str = "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
     SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
     FROM lineage l CROSS JOIN tasks t ON t.id=l.parent AND t.repository_id=l.repository
 )";
+
+// WorkRef is still the shape of the released CLI, Desktop, and Hub v1.
+// Derive it from the Work row when one is present.
+fn work_ref(id: String, root: bool, named: bool) -> StoreResult<WorkRef> {
+    if root {
+        Ok(WorkRef::Repository(RepositoryId::from_raw(id)))
+    } else if named {
+        WaveId::parse(&id)
+            .map(WorkRef::Wave)
+            .map_err(|error| crate::StoreError::InvalidData(error.to_string()))
+    } else {
+        Ok(WorkRef::Task(TaskId::from_raw(id)))
+    }
+}
+
+pub(crate) fn memory_owner_ref(
+    conn: &Connection,
+    owner_id: Option<String>,
+    repository: Option<&RepositoryId>,
+) -> StoreResult<WorkRef> {
+    let Some(id) = owner_id else {
+        return repository
+            .cloned()
+            .map(WorkRef::Repository)
+            .ok_or_else(|| crate::StoreError::InvalidData("missing memory owner id".into()));
+    };
+    let role = conn
+        .prepare_cached("SELECT id=repository_id,short_name IS NOT NULL FROM tasks WHERE id=?1")?
+        .query_row([&id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    if let Some((root, named)) = role {
+        return work_ref(id, root, named);
+    }
+    // Hub v1 can deliver a note before its owner. Its legacy Project IDs
+    // and Wave IDs can still be resolved after the rest of the page arrives.
+    if id.starts_with("proj_") {
+        Ok(WorkRef::Project(ProjectId::from_raw(id)))
+    } else if let Ok(id) = WaveId::parse(&id) {
+        Ok(WorkRef::Wave(id))
+    } else {
+        Ok(WorkRef::Task(TaskId::from_raw(id)))
+    }
+}
 
 /// The selected Wave first, followed by the named ancestors that supply defaults.
 pub(crate) fn wave_lineage(conn: &Connection, id: &WaveId) -> StoreResult<Vec<WaveAncestor>> {
@@ -117,37 +160,9 @@ impl<'a> WorkAncestry<'a> {
             let id = row.get::<_, String>(0)?;
             let root = row.get::<_, bool>(1)?;
             let named = row.get::<_, Option<String>>(2)?.is_some();
-            chain.push(match (root, named) {
-                (true, _) => {
-                    WorkRef::Repository(loopflow_model::durable::RepositoryId::from_raw(id))
-                }
-                (_, true) => WorkRef::Wave(
-                    WaveId::parse(&id)
-                        .map_err(|error| crate::StoreError::InvalidData(error.to_string()))?,
-                ),
-                _ => WorkRef::Task(TaskId::from_raw(id)),
-            });
+            chain.push(work_ref(id, root, named)?);
         }
         Ok(chain)
-    }
-
-    /// Retired Waves' notes read at their nearest surviving ancestor.
-    pub(crate) fn source_owner_ids(&self, work: &WorkRef) -> StoreResult<Vec<Option<String>>> {
-        let mut result = vec![(!matches!(work, WorkRef::Repository(_))).then(|| work.id().into())];
-        let mut query = self.conn.prepare_cached(
-            "WITH RECURSIVE removed(id) AS (
-                SELECT id FROM tasks
-                WHERE parent_task_id=?1 AND short_name IS NOT NULL AND abandoned_at IS NOT NULL
-                UNION
-                SELECT t.id FROM removed r CROSS JOIN tasks t ON t.parent_task_id=r.id
-                WHERE t.short_name IS NOT NULL AND t.abandoned_at IS NOT NULL
-            ) SELECT id FROM removed",
-        )?;
-        let rows = query.query_map([work.id()], |row| row.get::<_, String>(0))?;
-        for id in rows {
-            result.push(Some(id?));
-        }
-        Ok(result)
     }
 }
 

@@ -1922,6 +1922,42 @@ mod tests {
     }
 
     #[test]
+    fn a_note_uses_its_works_role_when_exchanged() {
+        use loopflow_model::durable::WorkRef;
+        use loopflow_model::plan::PlanRecordKind;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (wave, _) = task(&laptop, "A Task");
+        let owner = WorkRef::Wave(wave);
+        let id = laptop
+            .add_memory(REPO, &owner, "Remember this", "cli")
+            .unwrap();
+        laptop
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE work_memories SET owner_kind='task' WHERE id=?1",
+                [id.as_str()],
+            )
+            .unwrap();
+
+        let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let sent = page
+            .records
+            .iter()
+            .find(|record| record.kind == PlanRecordKind::Memory)
+            .unwrap();
+        assert!(sent.fields.contains(&WorkValue::MemoryOwner(owner.clone())));
+
+        exchange(&laptop, &hub);
+        let note = hub.show_memory(REPO, id.as_str()).unwrap();
+        assert_eq!(note.owner, owner);
+        assert_eq!(note.body, "Remember this");
+    }
+
+    #[test]
     fn memory_edits_follow_hub_order_with_skewed_saved_times() {
         use loopflow_model::durable::WorkRef;
 

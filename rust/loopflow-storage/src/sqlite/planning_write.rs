@@ -176,10 +176,15 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         }),
                     ])
         }),
-        "work_memories" => read_record(conn, "SELECT m.owner_kind,
-            COALESCE(m.owner_id,(SELECT r.id FROM repository_plans r WHERE r.repo=m.repo AND r.selected=1)),
-            m.body,m.source,m.created_at,m.retired_at FROM work_memories m WHERE m.id=?1", id, |row| {
-            let owner = super::work_memories::decode_owner(row.get(0)?, row.get(1)?)?;
+        "work_memories" => read_record(conn, "SELECT owner_id,repo,body,source,created_at,retired_at
+            FROM work_memories WHERE id=?1", id, |row| {
+            let owner_id: Option<String> = row.get(0)?;
+            let repository = if owner_id.is_none() {
+                super::repositories::repository_id_in(conn, &row.get::<_, String>(1)?)?
+            } else {
+                None
+            };
+            let owner = crate::work::ancestry::memory_owner_ref(conn, owner_id, repository.as_ref())?;
             Ok(vec![
                 WorkValue::MemoryOwner(owner),
                 WorkValue::MemoryText(row.get(2)?),

@@ -152,7 +152,7 @@ pub(super) fn adopt_wave_in(
             params![previous.as_str(), project.as_str()],
         )?;
         plan_carriers::moved(conn, repo, "tasks", "task_project", &tasks)?;
-        move_memory(conn, repo, "project", previous.as_str(), project.as_str())?;
+        move_memory(conn, repo, previous.as_str(), id.as_str())?;
         super::tracker_actions::retire_wave_in(conn, &held)?;
     } else {
         super::children::wave_project_in(conn, id)?;
@@ -202,7 +202,7 @@ fn supersede_work_in(
     ] {
         conn.prepare_cached(sql)?.execute(params![previous, winner])?;
     }
-    move_memory(conn, repo, "wave", previous, winner)
+    move_memory(conn, repo, previous, winner)
 }
 
 fn moved_ids(
@@ -217,12 +217,12 @@ fn moved_ids(
     Ok(ids)
 }
 
-fn move_memory(conn: &Connection, repo: &str, kind: &str, old: &str, new: &str) -> StoreResult<()> {
+fn move_memory(conn: &Connection, repo: &str, old: &str, new: &str) -> StoreResult<()> {
     let notes = moved_ids(
         conn,
-        "UPDATE work_memories SET owner_id=?4 WHERE repo=?1 AND owner_kind=?2 AND owner_id=?3
+        "UPDATE work_memories SET owner_id=?3,owner_kind='wave' WHERE repo=?1 AND owner_id=?2
          RETURNING id",
-        params![repo, kind, old, new],
+        params![repo, old, new],
     )?;
     plan_carriers::moved(conn, repo, "work_memories", "memory_owner", &notes)
 }

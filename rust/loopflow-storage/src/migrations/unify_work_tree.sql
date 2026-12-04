@@ -296,6 +296,8 @@ CREATE UNIQUE INDEX tasks_sibling_work_name ON tasks(parent_task_id,lower(short_
     WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_state IS NOT 'completed');
 CREATE INDEX tasks_repository_work_name ON tasks(repository_id,lower(short_name))
     WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_state IS NOT 'completed');
+CREATE INDEX tasks_retired_names_by_parent ON tasks(parent_task_id)
+    WHERE short_name IS NOT NULL AND abandoned_at IS NOT NULL;
 CREATE INDEX work_memories_work_owner ON work_memories(repo,owner_id,retired_at);
 
 INSERT INTO work_pins(work_id,pinned_at)
@@ -365,6 +367,50 @@ UPDATE work_memories AS m SET owner_kind='repository',owner_id=NULL
 WHERE m.owner_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.id=m.owner_id)
     AND EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=m.repo AND r.selected=1);
+
+-- A tracker action keeps its destination through the upgrade. Project actions
+-- belong to the Work that absorbed the Project, even when the Work's tracker
+-- link has changed. An unsent action for a discarded link cannot be delivered.
+ALTER TABLE tracker_actions ADD COLUMN work_id TEXT REFERENCES tasks(id);
+WITH actions AS MATERIALIZED (
+    SELECT a.seq,COALESCE(a.task_id,s.work_id) AS work_id,
+        a.phase IN ('queued','sent','conflicted') AND a.project_id IS NOT NULL AND
+        (h.project_id IS NULL OR (s.wave_id<>s.work_id AND (l.id IS NULL OR l.unlinked_at IS NOT NULL))) AS displaced
+    FROM tracker_actions a LEFT JOIN projects p ON p.id=a.project_id
+    LEFT JOIN held_projects h ON h.project_id=p.id
+    LEFT JOIN wave_survivors s ON s.wave_id=COALESCE(a.wave_id,p.wave_id)
+    LEFT JOIN work_links l ON l.id='link_' || p.id
+)
+UPDATE tracker_actions AS a SET
+    work_id=c.work_id,
+    phase=CASE WHEN c.displaced THEN 'retired' ELSE a.phase END,
+    error=CASE WHEN c.displaced THEN 'the original Project link did not survive the Work upgrade' ELSE a.error END,
+    retired_at=CASE WHEN c.displaced THEN unixepoch() ELSE a.retired_at END
+FROM actions c WHERE a.seq=c.seq;
+CREATE INDEX tracker_actions_work ON tracker_actions(work_id,subject,seq);
+
+-- Released writers still address the tracker destination with its old ID.
+CREATE TRIGGER tracker_action_legacy_owner AFTER INSERT ON tracker_actions
+WHEN NEW.work_id IS NULL
+BEGIN
+    UPDATE tracker_actions SET work_id=(
+        SELECT COALESCE(w.superseded_by_id,w.id) FROM tasks w
+        WHERE w.id=COALESCE(NEW.task_id,NEW.wave_id,(SELECT p.wave_id FROM projects p WHERE p.id=NEW.project_id))
+    ) WHERE seq=NEW.seq;
+END;
+DROP TRIGGER store_revision_tracker_actions_update;
+CREATE TRIGGER store_revision_tracker_actions_update AFTER UPDATE ON tracker_actions
+WHEN NEW.seq IS NOT OLD.seq OR NEW.id IS NOT OLD.id OR NEW.work_id IS NOT OLD.work_id OR
+    NEW.wave_id IS NOT OLD.wave_id OR NEW.project_id IS NOT OLD.project_id OR
+    NEW.task_id IS NOT OLD.task_id OR NEW.subject IS NOT OLD.subject OR
+    NEW.kind IS NOT OLD.kind OR NEW.value_json IS NOT OLD.value_json OR
+    NEW.base_json IS NOT OLD.base_json OR NEW.retired_at IS NOT OLD.retired_at OR
+    NEW.conflict_json IS NOT OLD.conflict_json OR
+    NEW.phase IS NOT OLD.phase OR NEW.tracker IS NOT OLD.tracker OR
+    NEW.remote_id IS NOT OLD.remote_id OR NEW.confirmed_revision IS NOT OLD.confirmed_revision OR
+    NEW.error IS NOT OLD.error OR NEW.sent_at IS NOT OLD.sent_at OR
+    (NEW.looked_at IS NULL) IS NOT (OLD.looked_at IS NULL)
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
 DROP TABLE wave_survivors;
 DROP TABLE held_projects;

@@ -294,12 +294,10 @@ pub(super) const COLUMNS: &str =
     e.base_json,e.phase,e.tracker,e.remote_id,e.confirmed_revision,e.error,
     e.sent_at,e.looked_at,e.retired_at";
 
-// Every action owner reaches its repository through one of these joins. Each
-// is a lookup per unconfirmed row, so a pass costs its queue, not the repository's
-// Task count.
-pub(super) const IN_REPO: &str = "(EXISTS(SELECT 1 FROM tasks t JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=e.task_id AND r.repo=?1)
-    OR EXISTS(SELECT 1 FROM projects p JOIN waves w ON w.id=p.wave_id WHERE p.id=e.project_id AND w.repo=?1)
-    OR EXISTS(SELECT 1 FROM waves w WHERE w.id=e.wave_id AND w.repo=?1))";
+// Each queued action finds its repository by its Work's primary key.
+pub(super) const IN_REPO: &str =
+    "EXISTS(SELECT 1 FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+            WHERE w.id=e.work_id AND r.repo=?1)";
 
 /// A row and its owner; the action is `Err` for a kind a later lf wrote.
 pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, ActionOwner>> {

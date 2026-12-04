@@ -1951,6 +1951,53 @@ mod tests {
     }
 
     #[test]
+    fn unify_work_tree_keeps_tracker_delivery_on_the_work_that_absorbed_a_project() {
+        use crate::sqlite::tracker_actions::ActionPhase;
+        use crate::sqlite::SqliteStore;
+
+        let conn = upgrade_work_tree(
+            "INSERT INTO tracker_actions(id,project_id,subject,kind,value_json,phase,tracker) VALUES
+              ('held-edit','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name',
+               'field','{\"field\":\"project_name\",\"value\":\"Held\"}','sent','linear'),
+              ('extra-edit','proj_eeeeeeeeeeee4eee8eeeeeeeeeeeeeee','project_name',
+               'field','{\"field\":\"project_name\",\"value\":\"Extra\"}','queued','linear');",
+        );
+        conn.execute(
+            "INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
+             VALUES('released-edit','task_11111111111111111111111111111111','task_title',
+               'field','{\"field\":\"task_title\",\"value\":\"Released edit\"}','queued','linear')",
+            [],
+        )
+        .unwrap();
+        let held_owner: String = conn
+            .query_row(
+                "SELECT work_id FROM tracker_actions WHERE id='held-edit'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(held_owner, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let queue = store.unconfirmed_tracker_actions("/repo").unwrap();
+        assert_eq!(
+            queue
+                .iter()
+                .map(|action| action.id.as_str())
+                .collect::<Vec<_>>(),
+            ["held-edit", "released-edit"]
+        );
+        assert_eq!(queue[0].phase, ActionPhase::Sent);
+        assert!(store
+            .unconfirmed_tracker_actions("/elsewhere")
+            .unwrap()
+            .is_empty());
+        let extra = store.tracker_action("extra-edit").unwrap().unwrap();
+        assert_eq!(extra.phase, ActionPhase::Retired);
+        assert!(extra.error.unwrap().contains("original Project link"));
+    }
+
+    #[test]
     fn unify_work_tree_keeps_pending_fields_and_the_hub_read_position() {
         let conn = upgrade_work_tree(
             "UPDATE tasks SET planning_branch_name='branch-without-a-checkout'

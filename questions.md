@@ -72,3 +72,9 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 ## LOO-1197 sync
 
 - Kept the shorter developer docs from the parent branch. Moved the Hub v2 details into Planning and repointed the architecture link when accepting the deletion of `docs/dev/wire.md`.
+
+## Work configuration cutover
+
+- Work settings use Hub v2's existing settings map. Edits at the same Work follow that field's Hub ordering. An explicit Machine-file declaration wins at the same scope and target. A directory outside Git keeps the file destination.
+- The first CLI slice gives config get, set, unset, explain, and settings a repository-scoped Work selector. The legacy Wave spelling still reaches authored files until the import pass. Scope-relative lookup and the other command families move in Pass 4.
+- An authored Wave can exist before its Work row. Its file settings still inherit the selected repository's stored root declarations. The import must preserve that result.

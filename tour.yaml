@@ -1,18 +1,26 @@
-at: 0f7478b7b6f5cfb61024d07a130aa1ea05b02ee9
+at: 8e0f8b717286579f248aeff3c78980eb74737c34
 first:
+  - path: docs/config.md
+    why: Shows scoped settings, Machine overrides, and precedence
   - path: docs/work.md
     why: Nested areas share tracker placement, search, and rank
   - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
     why: Extends saved Work and retains outstanding tracker destinations
   - path: rust/loopflow-storage/src/work/ancestry.rs
-    why: Traverses Work placement and selects the closest Project
+    why: Resolves Work addresses and walks their ownership
+  - path: rust/loopflow-storage/src/sqlite/work_records.rs
+    why: Reads inherited settings and queues transactional setting edits
+  - path: rust/loopflow-execution/src/engine/config.rs
+    why: Validates and edits declarations at their selected destination
+  - path: rust/loopflow-execution/src/config.rs
+    why: Resolves Work settings with inherited files and overrides
+  - path: rust/loopflow/src/lf/commands/config.rs
+    why: Routes config commands and prints declaration sources
   - path: rust/loopflow-storage/src/sqlite/planning_order.rs
     why: Reads Project members and saves their shared order
-  - path: rust/loopflow-storage/src/sqlite/children.rs
-    why: Lists and filters Tasks using Work placement
-  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
-    why: Queues creation and records each Project action's destination
-  - path: rust/loopflow-execution/src/linear/actions.rs
-    why: Reads back against the Project actually addressed
   - path: rust/loopflow-storage/src/sqlite/linear_events.rs
     why: Exercises nested board order and replacement link readback
+  - path: rust/loopflow/tests/settings_launch_tests.rs
+    why: Exercises Work overrides through config and Task inventory
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Covers synced root settings, overrides, and removals

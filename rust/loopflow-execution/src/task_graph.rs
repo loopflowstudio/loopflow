@@ -1579,10 +1579,11 @@ pub(crate) mod tests {
         assert!(!post_merge.reaches_landing(&post_stop, true, test_merges));
 
         // XOR: any branch reaching land returns true; a trailing land is only blocked when every branch stops.
+        write(repo.path(), ".lf/graphs/ship.yaml", "- cmd: land\n");
         write(
             repo.path(),
             ".lf/graphs/xor-merge.yaml",
-            "- xor:\n    paths:\n      ship:\n        description: Land it\n        steps:\n          - cmd: land\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
+            "- xor:\n    paths:\n      ship:\n        description: Land it\n        graph: ship\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
         );
         let xor_merge = load("xor-merge");
         assert!(xor_merge.reaches_landing(&xor_merge.find("start").unwrap(), false, test_merges));

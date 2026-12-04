@@ -3529,8 +3529,9 @@ fn completion_is_independent_of_graph_position() {
 
 #[test]
 fn end_is_retained_while_the_tasks_pr_blocks_completion() {
-    let task = GraphTask::new();
+    let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
+    support::set_fixture_github_origin(&task.repo);
     task.publish(false);
     // Reaching end requests completion; the unmerged PR refuses it.
     let error = refusal(task.run(&["task", "run", "INF-123"]));

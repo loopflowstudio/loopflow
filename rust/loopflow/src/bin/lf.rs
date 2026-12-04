@@ -262,9 +262,11 @@ fn join_args(args: &[String]) -> Option<String> {
 
 fn in_repo_runtime<T>(
     command: &[String],
+    operation: &str,
     run: impl FnOnce(&std::path::Path) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let repo_root = loopflow_execution::repo::find_repo_root()?;
+    let repo_root =
+        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, operation)?;
     with_runtime(&repo_root, command, || run(&repo_root))
 }
 
@@ -801,9 +803,9 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
         RepoCommand::Path => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
-        RepoCommand::Release { cmd } => {
-            in_repo_runtime(args, |_| loopflow::lf::commands::ops::run_release(cmd))
-        }
+        RepoCommand::Release { cmd } => in_repo_runtime(args, "lf release", |_| {
+            loopflow::lf::commands::ops::run_release(cmd)
+        }),
         RepoCommand::Ci {
             since,
             wave,
@@ -3186,9 +3188,16 @@ fn execute_command(
         Some(Commands::Machine { cmd }) => {
             loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..])
         }
-        Some(Commands::Wt { cmd }) => in_repo_runtime(args, |repo| {
-            loopflow::lf::commands::ops::run_wt(repo, cmd, cli.agent.as_deref())
-        }),
+        Some(Commands::Wt { cmd }) => {
+            let operation = if matches!(cmd, loopflow::lf::WtCommand::Sync(_)) {
+                "lf sync"
+            } else {
+                "lf wt"
+            };
+            in_repo_runtime(args, operation, |repo| {
+                loopflow::lf::commands::ops::run_wt(repo, cmd, cli.agent.as_deref())
+            })
+        }
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args),
         // Bare `lf repo`: the identity read `lf config repo` keeps for its edits.
         Some(Commands::Repo { cmd: None, json }) => in_directory_runtime(args, |_| {
@@ -3318,7 +3327,9 @@ fn execute_command(
         }) => {
             loopflow::lf::commands::waves::show(wave.as_deref(), task.as_deref(), *json, *all, true)
         }
-        Some(Commands::Wave { cmd }) => in_repo_runtime(args, |repo| run_wave_command(repo, cmd)),
+        Some(Commands::Wave { cmd }) => {
+            in_repo_runtime(args, "lf wave", |repo| run_wave_command(repo, cmd))
+        }
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {

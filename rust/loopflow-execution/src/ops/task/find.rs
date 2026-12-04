@@ -17,6 +17,7 @@ const MATCH_LIMIT: usize = 100;
 pub struct TaskFileInventory {
     pub paths: Vec<String>,
     pub scratch: Vec<String>,
+    pub scratch_directory: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub latest_scratch_page: Option<String>,
     pub truncated: bool,
@@ -100,6 +101,7 @@ impl TaskFileInventory {
         Ok(Self {
             paths: files,
             scratch,
+            scratch_directory: directory.relative().to_string_lossy().into_owned(),
             latest_scratch_page: latest.map(|(_, path)| path),
             truncated,
         })
@@ -146,6 +148,7 @@ impl TaskFileInventory {
         Self {
             paths,
             scratch: self.scratch.clone(),
+            scratch_directory: self.scratch_directory.clone(),
             latest_scratch_page: self.latest_scratch_page.clone(),
             truncated: self.truncated || omitted,
         }

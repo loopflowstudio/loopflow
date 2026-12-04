@@ -4,7 +4,7 @@ import Loopflow
 
 /// What the tour says about reading a change: which files come first and
 /// which are not worth opening, each with an optional reason. Read from
-/// `scratch/tour.yaml` in the Task's checkout, written by the `tour`
+/// `tour.yaml` in the Task's scratch directory, written by the `tour`
 /// skill at the head commit it read:
 ///
 ///     at: 81d3fa5973e63a4394a25357502e635a3baf5d5b
@@ -24,8 +24,6 @@ struct DiffTour: Equatable, Sendable {
             file == path || file.hasPrefix(path.hasSuffix("/") ? path : path + "/")
         }
     }
-
-    static let path = "scratch/tour.yaml"
 
     /// The head commit the tour was written at; nil when the file does not say.
     var at: String?

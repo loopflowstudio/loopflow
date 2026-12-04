@@ -391,19 +391,4 @@ mod tests {
         assert!(super::get_builtin_doc("reference").is_none());
         assert!(super::get_builtin_doc("missing-topic").is_none());
     }
-
-    #[test]
-    fn review_page_skills_build_and_open_with_lf_page() {
-        for name in ["explore", "concept-review", "qa", "demo", "ship-review"] {
-            let skill = get_builtin_skill(name).unwrap_or_else(|| panic!("missing skill {name}"));
-            assert!(
-                skill.contains(&format!("lf page build scratch/{name}.page.html")),
-                "{name} must compile `scratch/{name}.page.html`"
-            );
-            assert!(
-                skill.contains(&format!("lf page open scratch/{name}.html")),
-                "{name} must open `scratch/{name}.html` with `lf page open`"
-            );
-        }
-    }
 }

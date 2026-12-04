@@ -62,7 +62,7 @@ pub fn attributed_context(
         let source_path = std::path::Path::new(&components.repo_root)
             .join("rust/loopflow-definitions/src/builtins/LOOPFLOW.md");
         push(
-            &crate::prompt::loopflow_section(),
+            &crate::prompt::loopflow_section(components),
             Kind::OperatingInstructions,
             Scope::Global,
             "LOOPFLOW.md".to_string(),
@@ -87,7 +87,7 @@ pub fn attributed_context(
         );
     }
     push(
-        components.mode.instructions(),
+        &components.render_instructions(components.mode.instructions()),
         Kind::SurfaceInstructions,
         Scope::Global,
         format!("{:?} mode", components.mode),
@@ -181,7 +181,7 @@ pub fn attributed_context(
     if let Some(skill) = &components.skill {
         if let Some(content) = &skill.content {
             push(
-                content,
+                &components.render_instructions(content),
                 Kind::SkillInstructions,
                 Scope::Step,
                 skill.name.clone(),

@@ -110,6 +110,10 @@ continue remaining steps with `lf task run INF-123`.
 
 ## Ship
 
+Working notes live in the directory named by the context manifest's `scratch`
+field. Git ignores new files there, so agents can commit the project changes
+and publish the branch while keeping their notes with the checkout.
+
 Pick the verb by who merges and whether the branch is synced:
 
 ```bash

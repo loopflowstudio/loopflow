@@ -1483,102 +1483,6 @@
       ],
       "type": "object"
     },
-    "CodeNode": {
-      "description": "One directory or file in the codebase tree. Wire type: every field required.",
-      "properties": {
-        "children": {
-          "items": {
-            "$ref": "#/$defs/CodeNode"
-          },
-          "type": "array"
-        },
-        "lines": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "name": {
-          "type": "string"
-        },
-        "path": {
-          "description": "Repo-relative path. Empty at the root.",
-          "type": "string"
-        },
-        "tokens": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "path",
-        "name",
-        "lines",
-        "tokens",
-        "children"
-      ],
-      "type": "object"
-    },
-    "CodeSlice": {
-      "description": "One file extension's weight in a snapshot. `ext` is lowercase and carries no\ndot; a file with no extension is `(none)`, and the long tail is `other`.",
-      "properties": {
-        "ext": {
-          "type": "string"
-        },
-        "lines": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "tokens": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "ext",
-        "lines",
-        "tokens"
-      ],
-      "type": "object"
-    },
-    "CodeSnapshot": {
-      "description": "How big the codebase was, per top-level directory, on each day it changed.",
-      "properties": {
-        "commit": {
-          "type": "string"
-        },
-        "date": {
-          "description": "`YYYY-MM-DD`, the day of the sampled commit.",
-          "type": "string"
-        },
-        "lines": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "slices": {
-          "items": {
-            "$ref": "#/$defs/CodeSlice"
-          },
-          "type": "array"
-        },
-        "tokens": {
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "date",
-        "commit",
-        "lines",
-        "tokens",
-        "slices"
-      ],
-      "type": "object"
-    },
     "Combination": {
       "enum": [
         "replace",
@@ -7497,46 +7401,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> repo tokens [--days <days>]`: the codebase's size.",
-          "properties": {
-            "days": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.tokens",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "days"
-          ],
-          "type": "object",
-          "x-result": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/CodeNode"
-              },
-              {
-                "items": {
-                  "$ref": "#/$defs/CodeSnapshot"
-                },
-                "type": "array"
-              }
-            ]
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf session retention`: how much Session history providers keep.",
           "properties": {
             "kind": {
@@ -12047,7 +11911,6 @@
     "SyncClass": {
       "enum": [
         "stale_empty",
-        "scratch_only",
         "clean_authored",
         "protected"
       ],
@@ -12082,9 +11945,6 @@
           "description": "The commit the plan classified; the sync refuses if HEAD moved since.",
           "type": "string"
         },
-        "scratch_stashed": {
-          "type": "boolean"
-        },
         "strategy": {
           "$ref": "#/$defs/SyncStrategy"
         },
@@ -12102,8 +11962,7 @@
         "class",
         "strategy",
         "unique_commits",
-        "changed_files",
-        "scratch_stashed"
+        "changed_files"
       ],
       "type": "object"
     },
@@ -13806,6 +13665,9 @@
           },
           "type": "array"
         },
+        "scratch_directory": {
+          "type": "string"
+        },
         "truncated": {
           "type": "boolean"
         }
@@ -13813,6 +13675,7 @@
       "required": [
         "paths",
         "scratch",
+        "scratch_directory",
         "latest_scratch_page",
         "truncated"
       ],
@@ -13940,7 +13803,7 @@
       "type": "string"
     },
     "TaskFilesRevision": {
-      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_pages` tracks ignored `scratch/`\nMarkdown/HTML writes independently so remote readers skip `git diff`.",
+      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.",
       "properties": {
         "checkout": {
           "type": [
@@ -13963,9 +13826,9 @@
             "null"
           ]
         },
-        "scratch_pages": {
+        "scratch_files": {
           "items": {
-            "$ref": "#/$defs/TaskScratchPage"
+            "$ref": "#/$defs/TaskScratchFile"
           },
           "type": "array"
         },
@@ -13979,7 +13842,7 @@
         "machine_label",
         "checkout",
         "revision",
-        "scratch_pages"
+        "scratch_files"
       ],
       "type": "object"
     },
@@ -14989,8 +14852,8 @@
       ],
       "type": "object"
     },
-    "TaskScratchPage": {
-      "description": "One eligible Markdown or HTML page under `scratch/` with a metadata stamp\nderived from modification time and byte length.",
+    "TaskScratchFile": {
+      "description": "A scratch page or the review tour with a metadata stamp\nderived from modification time and byte length.",
       "properties": {
         "path": {
           "type": "string"
@@ -18763,7 +18626,6 @@
               "class": "clean_authored",
               "fork_base": null,
               "head": "4567def4567def4567def4567def4567def45678",
-              "scratch_stashed": false,
               "strategy": "merge_target",
               "unique_commits": 3
             },

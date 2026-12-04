@@ -86,7 +86,7 @@ self-contained child-specific design and transfer it with
 `--design`; its receipt retains source Task, commit and content hash. Identical
 retries do not reset the child; changed content at an occupied destination is a
 handoff conflict, with both versions retained.
-The child starts with the parent’s tracked files and any `--design` handoff. Working notes stay in the parent checkout.
+A stacked checkout starts with the parent's tracked files and any `--design` handoff. The parent's scratch directory stays with its checkout.
 After the parent merges, `lf sync` merges current main using the recorded fork
 as the comparison base. Child edits and original commit identities survive squash
 landing without replay.
@@ -121,10 +121,10 @@ still cannot form a PR. Root Tasks save the resolved base; stacked Tasks retain
 their integration fork until explicit sync so squash-parent comparison preserves
 child edits.
 
-`submit` and `land` merge current main when needed, untrack committed scratch
-additions from older branches while keeping them on disk, and verify and push
-the exact head. Branch commits and merge resolutions retain their identities.
-GitHub applies the repository’s allowed merge method or merge queue policy.
+`submit` and `land` merge current main when needed, verify and push the
+integrated head, and mark the PR ready. Branch commits and merge resolutions
+retain their identities. GitHub applies the repository’s allowed merge method or
+merge queue policy.
 `lf land` records the exact-head auto-merge request and watches and repairs
 until merge. `lf land --no-wait` returns once the request is armed.
 `lf submit` prepares the exact head for a person to merge. These commands

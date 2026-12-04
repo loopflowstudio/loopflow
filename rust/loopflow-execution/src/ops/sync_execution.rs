@@ -175,7 +175,6 @@ pub(crate) fn run_sync_in(
             "unique_commits": verification.unique_commits,
             "changed_files": plan.changed_files.len(),
             "protected": matches!(plan.class, crate::ops::SyncClass::Protected),
-            "scratch_stashed": plan.scratch_stashed,
             "agent_launched": agent_launched,
             "duration_ms": started.elapsed().as_millis(),
             "exit_status": "ok",

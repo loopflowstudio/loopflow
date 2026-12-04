@@ -139,6 +139,7 @@ pub struct PromptComponents {
     pub diff_files: Vec<Document>,
     pub skill: Option<Skill>,
     pub repo_root: String,
+    pub(crate) scratch: Option<PathBuf>,
     pub clipboard: Option<String>,
     pub summaries: Vec<Document>,
     pub wave: Option<String>,
@@ -149,6 +150,20 @@ pub struct PromptComponents {
     /// Semantic attribution for generated intent carried in `message`.
     /// Ordinary CLI speech leaves this absent and is attributed to the user.
     pub message_context: Option<(crate::trace::ContextAssetKind, crate::trace::ContextScope)>,
+}
+
+impl PromptComponents {
+    pub(crate) fn render_instructions(&self, text: &str) -> String {
+        let default;
+        let scratch = match self.scratch.as_deref() {
+            Some(scratch) => scratch,
+            None => {
+                default = crate::config::Config::default().scratch;
+                &default
+            }
+        };
+        crate::skills::invocation::render_scratch(text, scratch)
+    }
 }
 
 /// Count tokens using tiktoken (cl100k_base encoding).
@@ -287,7 +302,8 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
     // Gather document sources through a single pipeline.
     let docs_start = Instant::now();
-    let gathered_docs = gather_documents(&spec)?;
+    let scratch = crate::git::scratch::ScratchDir::resolve(repo_root)?;
+    let gathered_docs = gather_documents_with_scratch(&spec, &scratch)?;
     debug!(
         elapsed_ms = docs_start.elapsed().as_millis(),
         count = gathered_docs.len(),
@@ -346,6 +362,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
         diff_files,
         skill,
         repo_root: repo_root.to_string_lossy().to_string(),
+        scratch: Some(scratch.relative().to_path_buf()),
         clipboard,
         summaries,
         wave: opts.wave.clone(),
@@ -358,7 +375,14 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 /// Gather all requested document sources in stable prompt order.
 pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     let scratch = crate::git::scratch::ScratchDir::resolve(&spec.repo_root)?;
-    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref(), &scratch)?;
+    gather_documents_with_scratch(spec, &scratch)
+}
+
+fn gather_documents_with_scratch(
+    spec: &GatherSpec,
+    scratch: &crate::git::scratch::ScratchDir,
+) -> Result<Vec<Document>, CoreError> {
+    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref(), scratch)?;
     let memory = gather_work_memory(&spec.repo_root, spec.task.as_deref(), spec.wave.as_deref());
     docs.extend(memory.iter().flatten().map(memory_document));
     if !spec.docs.is_empty() {
@@ -1398,7 +1422,7 @@ pub fn format_system_sections(components: &PromptComponents) -> Vec<String> {
     let mut parts = Vec::new();
 
     if components.operate {
-        parts.push(loopflow_section());
+        parts.push(loopflow_section(components));
     }
 
     let user = render_user_context(components.user_name.as_deref());
@@ -1406,16 +1430,16 @@ pub fn format_system_sections(components: &PromptComponents) -> Vec<String> {
         parts.push(user);
     }
 
-    parts.push(components.mode.instructions().to_string());
+    parts.push(components.render_instructions(components.mode.instructions()));
 
     parts
 }
 
 /// The launcher contract every launch carries: how to work, Tasks and notes.
-pub fn loopflow_section() -> String {
+fn loopflow_section(components: &PromptComponents) -> String {
     format!(
         "<lf:loopflow>\n{}\n</lf:loopflow>",
-        loopflow_definitions::builtins::LOOPFLOW_DOC
+        components.render_instructions(loopflow_definitions::builtins::LOOPFLOW_DOC)
     )
 }
 
@@ -1439,11 +1463,13 @@ pub fn render_user_context(name: Option<&str>) -> String {
 }
 
 /// Format skill tag.
-fn format_skill_tag(skill: &Skill) -> String {
+fn format_skill_tag(components: &PromptComponents, skill: &Skill) -> String {
     if let Some(ref content) = skill.content {
         format!(
             "<lf:skill:{}>\n{}\n</lf:skill:{}>",
-            skill.name, content, skill.name
+            skill.name,
+            components.render_instructions(content),
+            skill.name
         )
     } else {
         format!("<lf:skill:{}>\n</lf:skill:{}>", skill.name, skill.name)
@@ -1489,7 +1515,7 @@ pub(crate) fn format_task_prompt(
     match native_arguments {
         None => {
             if let Some(skill) = &components.skill {
-                parts.push(format_skill_tag(skill));
+                parts.push(format_skill_tag(components, skill));
             }
             if let Some(message) = &components.message {
                 parts.push(format!(
@@ -1782,7 +1808,7 @@ mod tests {
         let prompt = render_full_prompt(components);
         assert!(prompt.contains("Run mode is headless"));
         assert!(prompt.contains("headless"));
-        assert!(prompt.contains("scratch/questions.md"));
+        assert!(prompt.contains(".lf/scratch/questions.md"));
         assert!(prompt.contains("Output is logged, not"));
         assert!(!prompt.contains("<lf:voice>"));
     }
@@ -1794,9 +1820,10 @@ mod tests {
             ..Default::default()
         };
 
+        let section = super::loopflow_section(&components);
         let prompt = render_full_prompt(components);
         assert!(prompt.contains("<lf:loopflow>"));
-        assert!(prompt.contains(loopflow_definitions::builtins::LOOPFLOW_DOC.trim()));
+        assert!(prompt.contains(&section));
         assert!(prompt.contains("</lf:loopflow>"));
     }
 
@@ -1835,6 +1862,7 @@ mod tests {
                 ..Default::default()
             })
             .expect("assemble customer skill in a neutral repository");
+            let section = super::loopflow_section(&components);
             let prompt = render_full_prompt(components);
             assert_eq!(prompt.matches("<lf:loopflow>").count(), 1);
             assert!(!prompt.contains("scripts/dev-lf"));
@@ -1844,8 +1872,7 @@ mod tests {
             let orchestrates = scope.is_some();
             // LOOPFLOW.md hands a person's change off as a Task in every prompt;
             // advancing existing Tasks is the orchestrating skills' procedure.
-            let procedures =
-                prompt.replace(loopflow_definitions::builtins::LOOPFLOW_DOC.trim(), "");
+            let procedures = prompt.replace(&section, "");
             let advances_tasks =
                 procedures.contains("lf task run") || procedures.contains("lf task-operate");
             assert_eq!(advances_tasks, orchestrates, "{name}");

@@ -398,10 +398,14 @@ What enters a launch:
 - Each checkout keeps working notes in `.lf/scratch/` by default. Set `scratch:`
   in `.lf/config.yaml` to choose another repository-relative directory dedicated
   to working notes. Loopflow creates a `.gitignore` inside that directory with a
-  `*` rule. Git continues tracking files already in its index, and notes stay
+  `*` rule. Git continues tracking files already in its index. A custom directory is
+  reserved for working notes, which stay
   visible to agents, `lf task files`, `lf task find`, `lf task grep`, and
-  `lf page open`. The context manifest gives the resolved directory in its
-  `scratch` field. The untracked notes travel with the checkout through
+  `lf page open` and Desktop. Use `<scratch>` in skill instructions. Loopflow replaces
+  it with the checkout-relative directory when preparing the prompt. Quote paths
+  in shell examples, for example `lf page open "<scratch>/review.html"`.
+  The context manifest gives the resolved directory in its `scratch` field.
+  The untracked notes travel with the checkout through
   `lf task move`, `lf session send` and `lf session receive`, and rented runs.
 
 ## Skill and Graph discovery

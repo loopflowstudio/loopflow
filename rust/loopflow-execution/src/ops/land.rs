@@ -24,8 +24,8 @@ pub struct LandOptions {
     pub agent: Option<String>,
 }
 
-/// Prepare one PR: commit, merge main when GitHub needs it, clear branch-added
-/// scratch, mark ready, and record the merge mode. `arm` requests auto-merge;
+/// Prepare one PR: commit, merge main when GitHub needs it, push, mark ready,
+/// and record the merge mode. `arm` requests auto-merge;
 /// `submit` leaves the PR for manual merge. Neither rotates the worktree.
 fn prepare_pr(
     repo_root: &Path,
@@ -69,12 +69,6 @@ fn prepare_pr(
                 if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
                     if pr.head_sha.as_deref() == Some(head.as_str())
                         && crate::ops::pr::observe_merge_request(repo_root, pr.number)?.is_some()
-                        && crate::git::scratch::added(
-                            repo_root,
-                            &crate::git::scratch::base(repo_root)?,
-                            "HEAD",
-                        )?
-                        .is_empty()
                     {
                         update_pr_copy(
                             repo_root,
@@ -122,7 +116,7 @@ fn prepare_pr(
         }
         Integration::Completed => {}
     }
-    // Refuse an already-empty Task before cleanup or any GitHub command observes it.
+    // Refuse an already-empty Task before preparing PR copy.
     crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
     let was_open = crate::ops::pr::current_pr(repo_root)?.is_some();
     let copy_head = crate::git::rev_parse(repo_root, "HEAD")?;
@@ -146,8 +140,9 @@ fn prepare_pr(
             sync_land(repo_root, progress)?;
         }
         Integration::Required => {
-            let base = crate::git::scratch::base(repo_root)?;
-            crate::ops::scratch::clear_for_delivery(repo_root, &base)?;
+            let target = crate::git::integration_base(repo_root)?;
+            let base = crate::git::merge_base(repo_root, "HEAD", &target)?;
+            crate::ops::sync::require_authored_changes(repo_root, &base)?;
             crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
             crate::ops::commit::push_with_upstream_if_needed(repo_root, &|_| {})?;
         }

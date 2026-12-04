@@ -5,7 +5,7 @@ action_style: procedural
 ---
 Review a plan, design or branch diff for security mistakes before building or shipping.
 
-- **On a plan or design** (`scratch/plan.md` or a proposed change before code is
+- **On a plan or design** (`<scratch>/plan.md` or a proposed change before code is
   written): trace the proposed flows, callers, inputs, secrets and outbound
   data against the existing codebase to flag concrete design risks to settle
   before building.
@@ -44,6 +44,6 @@ Focus on what applies here and skip the rest:
   hold—negative auth cases, injection or abuse inputs, permission checks, and
   leak checks on logs, errors or outbound payloads.
 
-Write the report to `scratch/security-review.md`. When no issues turn up, say
+Write the report to `<scratch>/security-review.md`. When no issues turn up, say
 what you traced and why it holds alongside any tests worth keeping. Don't
 change code unless asked.

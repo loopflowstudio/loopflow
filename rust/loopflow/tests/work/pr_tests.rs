@@ -1650,8 +1650,8 @@ fn persistent_publication_pushes_committed_docs_and_preserves_local_files() {
         loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
     )
     .unwrap();
-    fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-    fs::write(persistent.path.join("scratch/design.md"), "private\n").unwrap();
+    fs::create_dir_all(persistent.path.join(".lf/scratch")).unwrap();
+    fs::write(persistent.path.join(".lf/scratch/design.md"), "private\n").unwrap();
     fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
     loopflow_execution::ops::commit_selected(
         &persistent.path,
@@ -1684,7 +1684,7 @@ fn persistent_publication_pushes_committed_docs_and_preserves_local_files() {
             "--name-only",
             &format!("origin/{}", persistent.branch),
             "--",
-            "scratch",
+            ".lf/scratch",
             "unrelated.md",
         ])
         .output()
@@ -1694,6 +1694,6 @@ fn persistent_publication_pushes_committed_docs_and_preserves_local_files() {
         fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
         "next decision\n"
     );
-    assert!(persistent.path.join("scratch/design.md").exists());
+    assert!(persistent.path.join(".lf/scratch/design.md").exists());
     assert!(persistent.path.join("unrelated.md").exists());
 }

@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::graph::Skill;
 use crate::skills::catalog::SkillDialect;
 
+pub(crate) fn render_scratch(text: &str, scratch: &Path) -> String {
+    text.replace("<scratch>", &scratch.to_string_lossy())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillInvocation {
     pub skill: Skill,

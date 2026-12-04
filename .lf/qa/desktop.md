@@ -44,6 +44,23 @@ focus or copy/Find. Keep display diagnostics optional in
 headless runs; record those limits and leave the full Swift suite and Xcode
 fallback build to CI. See `swift/README.md` for the supported checks.
 
+# Library requests without a window
+
+When the change is in `swift/Loopflow` and someone is at the keyboard, drive
+the app's request path without mounting a window: a probe package under the
+private Machine's directory with `.package(path: "<checkout>/swift")`,
+`swift-tools-version: 6.2` and `.macOS(.v26)` (the library's floor). Its
+executable builds `RegistryQuery.served(readDeadline:link:)` over
+`ServerLink.open(ServerEndpoint(...))`, with a small blocking `ServerCarrier`
+on the private server's socket: Desktop's `UnixSocketCarrier` lives in the
+app target and cannot be imported. Public `RegistryQuery` methods and
+`ServerLink.write(_:requestID:)` then send the same bytes Desktop sends.
+A server that cannot decode an operation answers "this server has no
+operation"; a `conflict` answer means it decoded. `ServedRead` cases take
+their `directory`: `.taskDetail(directory:issue:)`, `.skillList(directory:path:)`.
+This is a component probe, not a mounted check: it says nothing about views.
+Check `HIDIdleTime` (`ioreg -c IOHIDSystem`) before choosing a mounted run.
+
 # Launching Loopflow Desktop
 
 The snapshot and quit probe below needs a display; use the headless checks above
@@ -711,7 +728,7 @@ newly mounted long file (`scrolls` shows the clip's y).
 WebKit pages only right after a load and goes blank once the display sleeps;
 `web <png>` takes WebKit's own snapshot and writes body text and `scrollY` beside
 it, and `webscroll <y>` scrolls the page, which is how the settled HTML reload and
-its scroll restore are checked. BSD `sed -i` writes `scratch/.!<pid>!<page>` and
+its scroll restore are checked. BSD `sed -i` writes `.lf/scratch/.!<pid>!<page>` and
 renames it: a quick atomic-save check for the scratch rail.
 `scrolls` lists every scroll view's visible rect and document size. It tells a
 scroll that never happened from content too narrow to scroll: the code reader's
@@ -777,3 +794,21 @@ Works on an unlocked display with the window behind others; no real pointer.
 - Teardown: the app by PID, then each stand-in, `server connect`, holder and
   server under the private paths, children first. A held step on mini can
   start a fresh holder while its server stops; list again before deleting.
+
+# Telemetry window (Go → Telemetry)
+
+Test mode opens no secondary window: `LOOPFLOW_UI_TEST_VIEW=telemetry` only
+captures a Telemetry window the bundle's saved state restored, else it prints
+"target window did not open" to stderr (run the bundle's executable directly to
+see it; `open` drops it). Launch in production mode with the QA hook, send
+`menu Telemetry`, wait about a minute for the reads, then `snap`. A theme set
+with `lf set --global theme` reaches the open window.
+
+Real history: `sqlite3 'file:~/.lf/loopflow.db?mode=ro' ".backup <home>/loopflow.db"`
+(and `history.db`) into a private `LF_HOME`. That copy holds `provider_tokens`;
+delete the home when done. Usage rows are `session_events` with
+`kind='captured'`; the `preserve_capture_delete` trigger refuses deletes. Drop it
+to trim, then recreate it from the source schema, or the server refuses the
+store as a different schema. `session.usage` answers over 32 MB (`MAX_BULK`)
+fail with "server message exceeds its carrier limit". 30 days on the main
+laptop was 55 MB; 3 days (20 MB) fits.

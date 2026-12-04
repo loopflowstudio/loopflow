@@ -17,8 +17,8 @@ How we build Loopflow. Contributors and agents follow it.
 
 **Both:**
 - Mock side effects; don't test mock wiring or reshape production code for tests
-- Write design docs in the checkout's scratch directory. Delivery untracks
-  committed notes from older branches and leaves the files on disk.
+- Write design docs in the checkout's scratch directory, named by the context
+  manifest's `scratch` field. The default is `.lf/scratch/`.
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern. Other agents and the person's own apps run on this Machine
 - Context too large for a prompt: give the agent the whole index (every file, with sizes) and the command that reads any piece, and let it choose what to read. lf never cuts, ranks or picks for an agent that can run commands
 
@@ -47,7 +47,7 @@ quote it plainly without upgrading it into a stronger verdict, and skip casual
 nods or quick navigation ("looks fine", "lgtm", "go") rather than turning them
 into formal approval or archiving them in notes and PRs. To get a real answer,
 ask a specific question rather than "is this plan good?". Exact quotes with
-names belong in `scratch/` and design notes, not in anything meant to last. Agents work for people; never write a person up as a
+names belong in the scratch directory and design notes, not in anything meant to last. Agents work for people; never write a person up as a
 blocker or as owing an agent attention.
 
 Name conversations for the work in two or three words, Task ID first when
@@ -286,7 +286,7 @@ copy with `lf skill customize`, so keep them short and plain.
 does; one good example beats three; no preamble; write for users; update when
 user-facing behavior changes.
 
-**`scratch/`:** what's left to build, not what's done. `lf realign` updates the
+**Scratch directory:** what's left to build, not what's done. `lf realign` updates the
 plan and keeps open findings with the work.
 
 **SQLite schema:**
@@ -422,7 +422,7 @@ def open_warp(path: Path) -> None:
     """Open Warp terminal at path."""
 ```
 
-Start features with a design doc under `scratch/`.
+Start features with a design doc in the scratch directory.
 
 User docs use the shortest command that resolves (`lf land`, `lf wt create`);
 keep canonical paths in command references. `documented_commands` checks

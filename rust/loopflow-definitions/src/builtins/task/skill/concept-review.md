@@ -36,7 +36,7 @@ Open by naming the area you took, the use it serves and why, so a wrong
 reading is caught in one line. A request that names a narrower area is
 followed.
 
-When `scratch/plan.md` has `## Review targets`, check those first: each one
+When `<scratch>/plan.md` has `## Review targets`, check those first: each one
 met or not, with what you saw. They are what the last review asked for, and
 the loop stops when they hold.
 
@@ -81,7 +81,7 @@ page as a recommendation with what was passed over and why, flagging any
 choice that can't be undone once shipped or that asks to revisit a prior
 constraint.
 
-Show it. Write `scratch/concept-review.page.html` following `lf help page`,
+Show it. Write `<scratch>/concept-review.page.html` following `lf help page`,
 built around one question: do the concepts people work with and the code's
 concepts line up?
 
@@ -97,11 +97,11 @@ concepts line up?
 - findings and numbered questions at the end, speculative cases marked as
   notes.
 
-Compile with `lf page build scratch/concept-review.page.html` and present with
-`lf page open scratch/concept-review.html`.
+Compile with `lf page build "<scratch>/concept-review.page.html"` and present with
+`lf page open "<scratch>/concept-review.html"`.
 
-`scratch/concept-review.page.html` (compiled to `scratch/concept-review.html`)
-is the only artifact this skill writes; it does not edit `scratch/plan.md`, code
+`<scratch>/concept-review.page.html` (compiled to `<scratch>/concept-review.html`)
+is the only artifact this skill writes; it does not edit `<scratch>/plan.md`, code
 or docs, and it does not decide a loop. With nobody there, the questions stay on
 the page; the reply gives its path and what it found.
 

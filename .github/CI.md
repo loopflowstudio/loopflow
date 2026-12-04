@@ -8,23 +8,15 @@ gh pr ready --undo   # convert it to a draft to defer the full matrix
 lf submit            # sync, push the exact head, and mark ready
 ```
 
-For draft PRs, `scratch-clear` reports deferred tests, and `tests-result` and
-the matrix jobs skip. The `ready_for_review` event starts the matrix when
-`lf submit`, `lf land`, or `gh pr ready` marks a draft ready.
+The matrix and `tests-result` skip draft pull requests. Ready PRs, merge
+groups, and pushes to `main` report the required check.
 
-`lf submit` and `lf land` sync first, untrack committed `scratch/` additions on
-older branches while leaving the files on disk, push once, and mark the PR
-ready. Implement/compress only build changed code and run its focused test.
-CI runs the suites and `lf land` runs `ci-fix` to repair failures. See the
-verification cadence in [AGENTS.md](../AGENTS.md#when-to-run-what).
-Required checks run unattended.
+`lf submit` and `lf land` sync when needed, push the exact head, and mark the
+PR ready. The `ready_for_review` event starts the full matrix.
 
-Until older branches with committed notes drain, `scratch-clear` still checks
-the tree on ready PRs, merge-queue runs, and `main`, rejecting committed files
-under `scratch/` outside `scratch/.gitkeep`. Run `lf scratch clear` before
-`lf publish` on an older branch with committed notes to pass this check.
-Missing `scratch/`, classifier failures, and unexpected skipped candidate jobs
-still fail the aggregate. The repository owns the `scratch-clear` classifier.
+Local implementation checks build changed code and run focused tests. CI runs
+the suites, and `lf land` repairs failures. See the verification cadence in
+[AGENTS.md](../AGENTS.md#when-to-run-what).
 
 A new PR update cancels the previous CI run for that PR. Main and merge-group
 runs remain independent, except that a merge-queue entry's earlier runs are
@@ -111,7 +103,6 @@ Rust partitions wait for one shared build; the other suites run independently.
 | Job | Runner | Command |
 |-----|--------|---------|
 | `architecture-check` | ubuntu-latest | map every durable owner, public boundary, provider edge, and named shim; reject stale control vocabulary |
-| `scratch-clear` | ubuntu-latest | defer draft PR tests; reject committed scratch artifacts on ready PRs, queue, and main |
 | `rust-lint` | ubuntu-latest | `cargo fmt`, `cargo clippy --all-targets -- -D warnings` |
 | `rust-build` | ubuntu-latest | compile and archive Rust tests once |
 | `rust-test` | ubuntu-latest | five library and three integration partitions; partition zero proves quietness and checkout refresh |

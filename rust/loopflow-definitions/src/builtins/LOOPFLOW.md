@@ -12,7 +12,7 @@ reverse beats a question that waits. Say which choices were yours. The test:
 is this cheaper to do than to discuss?
 
 **Finish the plan; don't grow it.** Every change traces to the plan. New ideas
-go in `scratch/questions.md`.
+go in `<scratch>/questions.md`.
 
 **Build around the real thing.** One concept, one representation; design the
 data structures and public APIs first, and name each type for the real thing
@@ -91,8 +91,8 @@ unattached; give the path and continue).
 
 ## Notes
 
-`scratch/` holds this checkout's working notes, and `scratch/plan.md` is the
-plan: what is being built and what remains. Each run is handed the plan
+The scratch directory holds this checkout's working notes. Its
+`<scratch>/plan.md` describes what is being built and what remains. Each run is handed the plan
 first, then a listing of the rest with the most recently edited notes
 preloaded; read what the work depends on in full. Old notes are background,
 not new instructions.

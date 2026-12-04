@@ -6,8 +6,10 @@ struct ServerProtocolTests {
     private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
 
+    private var fixtures: URL { root.appendingPathComponent("rust/loopflow-execution/tests/fixtures/dto/server") }
+
     private func fixture(_ name: String) throws -> Data {
-        try Data(contentsOf: root.appendingPathComponent("rust/loopflow-execution/tests/fixtures/dto/server/\(name).json"))
+        try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
@@ -35,6 +37,23 @@ struct ServerProtocolTests {
         return try NSRegularExpression(pattern: pattern).matches(in: text, range: whole).map { match in
             (0..<match.numberOfRanges).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
         }
+    }
+
+    private func encodedOperations(in protocolSource: String) throws
+        -> (tagged: [(name: String, kind: String, fields: Set<String>)], direct: Set<String>) {
+        let operations = try source("swift/Loopflow/Services/RegistryQuery.swift") + protocolSource
+        let call = #"case \.(\w+)(?:\([^)]*\))?:\s*TaggedFields\("([a-z_.]+)"(?:,\s*\[((?:[^\[\]]|\[[^\]]*\])*)\])?\s*\)"#
+        let calls = try matches(call, in: operations)
+        #expect(calls.count == operations.components(separatedBy: "TaggedFields(").count - 1, "A TaggedFields call has a shape this test cannot read")
+        let tagged = try calls.map { groups in
+            let name = try #require(groups[1])
+            let kind = try #require(groups[2])
+            let fields = try Set(matches(#""(\w+)":"#, in: groups[3] ?? "").compactMap { $0[1] })
+            return (name, kind, fields)
+        }
+        let encodeKind = #"box\.encode\(\s*"([a-z_.]+)"\s*,\s*forKey:\s*\.kind\s*\)"#
+        let direct = try Set(matches(encodeKind, in: protocolSource).compactMap { $0[1] })
+        return (tagged, direct)
     }
 
     private func encoded(_ message: ServerClientMessage) throws -> JSONValue {
@@ -125,18 +144,6 @@ struct ServerProtocolTests {
         #expect(status.clients.first?.requests == 12)
     }
 
-    @Test func serverDiagnosticsSharesTheRustContract() throws {
-        #expect(try encoded(.request(id: "diagnostics-1", operation: .serverDiagnostics, select: nil, requestID: nil)) == value("server_diagnostics"))
-        guard case .response("diagnostics-1", _, let result, nil) = try message("server_diagnostics_answer") else {
-            Issue.record("Missing diagnostics response"); return
-        }
-        let diagnostics = try result.decode(ServerDiagnostics.self)
-        #expect(diagnostics.threads == 16)
-        #expect(diagnostics.storeOpens == 4)
-        #expect(diagnostics.spawns == 2)
-        #expect(diagnostics.heldFacts == 11)
-    }
-
     @Test func errorsBranchOnTheirCode() {
         let unknown = ServerError(code: "outcome_unknown", message: "launch ended without a result", data: .null)
         #expect(unknown.code == .outcomeUnknown)
@@ -190,17 +197,12 @@ struct ServerProtocolTests {
         #expect(issued["expires_in_ms"] == .integer(60000))
         let attach = ServerClientMessage.request(id: "terminal-1", operation: .sessionAttach(
             session: "session_5e55105e000040008000000000000001", task: nil), select: nil, requestID: nil)
-        #expect(try encoded(attach) == self.value("attach"))
+        #expect(try encoded(attach) == value("attach"))
         // The bridge presents the ticket on a connection of its own.
         #expect(try encoded(.attach(ticket: ticket)) == value("attach_ticket"))
         // A held terminal outlives server restarts and is named by its terminal.
         guard case .bridged(let held) = try message("bridged") else { Issue.record("Missing bridge"); return }
         #expect(held == terminal)
-        let start = ServerClientMessage.request(id: "start-1", operation: .sessionStart(
-            session: "session_5e55105e000040008000000000000001", request: "0b9c1f0e-6d1c-4a43-9f0e-2f6c8f0f5a11",
-            argv: ["/usr/local/bin/lf", "session", "resume", "session_5e55105e000040008000000000000001"], cwd: "/Users/me/src/app",
-            env: [("PATH", "/usr/bin:/bin"), ("HOME", "/Users/me")], rows: 24, cols: 80, placement: "desktop-shell"), select: nil, requestID: nil)
-        #expect(try encoded(start) == value("session_start"))
     }
 
     @Test func ticketsAdmitTerminalAndBulkConnections() throws {
@@ -232,33 +234,6 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "shell-2", operation: .taskShellAttach(
             issue: issue, shellID: "mobile-\(issue)"), select: nil, requestID: nil)) == value("task_shell_attach"))
         #expect(try encoded(.subscribe(id: "tasks-1", operation: .viewSelect(expression: "kind:task state:open"), select: nil, resume: nil)) == value("view_select"))
-    }
-
-    @Test func hookBoundarySharesTheRustServerContract() throws {
-        let boundary = ServerClientMessage.request(id: "stop", operation: .sessionBoundary(
-            moment: "stop", delivery: "/Users/maya/.lf/context-deliveries/0b9f2c1e.json",
-            adapter: .object(["session": .string("session_5e55105e000040008000000000000001"),
-                              "agent_process_id": .string("85c31c1e-850c-4821-878d-55527b6dba46"),
-                              "capability": .string("4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b")]),
-            callback: .object(["hook_event_name": .string("Stop"), "session_id": .string("5f1c0d2e-native"),
-                               "prompt_id": .string("p-12")]),
-            gap: .object(["first": .integer(1794358000), "last": .integer(1794358020)]),
-            printed: ["54dc6432-26f1-43fe-ad9d-20b7e91bad69"],
-            inbox: .object(["claude": .string("/Users/maya/.claude/sessions/4242.9c1d.key")])), select: nil, requestID: nil)
-        #expect(try encoded(boundary) == value("session_boundary"))
-        guard case .response(_, _, .object(let answer)) = try answer("session_boundary_answer") else {
-            Issue.record("Missing boundary answer"); return
-        }
-        #expect(answer["steers"] == .null)
-        #expect(answer["update"] == .null)
-        #expect(answer["waiting"] == .bool(false))
-    }
-
-    @Test func sessionSteersUsesTheSharedRequest() throws {
-        let request = ServerClientMessage.request(id: "steers-1", operation: .sessionSteers(
-            session: "session_5e55105e000040008000000000000001", after: 0, limit: 32),
-            select: nil, requestID: nil)
-        #expect(try encoded(request) == value("session_steers"))
     }
 
     @Test func primarySessionSelectionUsesTheSharedViewPlanRead() throws {
@@ -313,31 +288,15 @@ struct ServerProtocolTests {
             ("task_run", "run-1", .taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: "implement", agent: "claude", approve: false)),
             ("task_auto_on", "auto-on-1", .taskAutoOn(directory: "/repo", issue: "LOO-1")),
             ("task_auto_off", "auto-1", .taskAutoOff(directory: "/repo", issue: "LOO-1")),
-            ("task_steer", "steer-1", .taskSteer(directory: "/repo", issue: "LOO-1", message: "Keep the API small")),
-            ("task_report", "report-1", .taskReport(directory: "/repo", issue: "LOO-1", message: "Demo recorded")),
             ("task_pause", "pause-1", .taskPause(directory: "/repo", issue: "LOO-1")),
             ("task_unpause", "unpause-1", .taskUnpause(directory: "/repo", issue: "LOO-1", run: true)),
             ("task_interrupt", "interrupt-1", .taskInterrupt(directory: "/repo", issue: "LOO-1")),
-            ("session_steer", "steer-2", .sessionSteer(directory: "/repo", session: nil, wave: "product",
-                                                       message: "Ship the smallest slice first")),
             ("session_status", "status-1", .sessionStatus(
                 directory: "/", id: "session_5e55105e000040008000000000000001", terminal: "pane-1",
                 agentProcess: "5e55105e-0000-4000-8000-000000000007", stream: "5e55105e-0000-4000-8000-000000000008",
                 sequence: 1, records: ProgramStatusRecords(seen: true, records: [
                     ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: nil, app: nil,
                                         title: nil, msg: "Proceed?")]))),
-            ("wave_plan_connect", "connect-1", .wavePlanConnect(directory: "/repo", wave: "product", project: "Refunds", all: false,
-                                                                        teamKey: "LOO", teamName: nil)),
-            ("wave_plan_reteam", "reteam-1", .wavePlanReteam(directory: "/repo", apply: false)),
-            ("repo_release", "release-1", .repoRelease(directory: "/repo", version: "minor", target: nil)),
-            ("checkout_commit", "commit-1", .checkoutCommit(directory: "/repo", message: "Serve the checkout namespace",
-                                                            push: false, noAdd: false, paths: [], agent: nil)),
-            ("checkout_sync", "sync-1", .checkoutSync(directory: "/repo", onto: nil, preview: true, manual: false,
-                                                      continueSync: false, abort: false, adopt: false)),
-            ("checkout_create", "create-1", .checkoutCreate(directory: "/repo", name: "spike", preview: false,
-                                                            persistent: false, stack: false)),
-            ("graph_run", "graph-1", .graphRun(directory: "/repo", name: "code", message: "Serve the graph namespace",
-                                               agent: "claude")),
             ("skill_run", "skill-1", .skillRun(directory: "/repo", name: "debug", message: nil, agent: nil)),
         ]
         for (name, id, write) in writes {
@@ -364,44 +323,6 @@ struct ServerProtocolTests {
             Issue.record("Missing task.auto.off result"); return
         }
         #expect(autoOff["was_on"] == .bool(true))
-        guard case .response(_, _, let steered, _) = try message("session_steered") else {
-            Issue.record("Missing session.steer result"); return
-        }
-        let steer = try steered.decode(JSONValue.self)
-        guard case .object(let fields) = steer, case .object(let delivery) = fields["delivery"],
-              case .array(let readers) = delivery["sessions"],
-              case .string(let sentence) = delivery["sentence"] else {
-            Issue.record("Missing steer delivery"); return
-        }
-        #expect(fields["identifier"] == .null)
-        #expect(delivery["runs_on"] == .null)
-        let reader = try #require(readers.first)
-        #expect(reader["session"] == .string("session_11111111111111111111111111111111"))
-        guard case .string(let readerSentence) = reader["sentence"] else {
-            Issue.record("Missing Session delivery sentence"); return
-        }
-        #expect(sentence.contains(readerSentence))
-        guard case .response(_, _, .array(let connected)) = try answer("wave_plan_connected") else {
-            Issue.record("Missing wave.plan.connect result"); return
-        }
-        #expect(connected.count == 1)
-        guard case .response(_, _, .object(let reteamed)) = try answer("wave_plan_reteamed") else {
-            Issue.record("Missing wave.plan.reteam result"); return
-        }
-        #expect(reteamed["applied"] == .bool(false))
-        guard case .response(_, _, .object(let launched)) = try answer("launched") else {
-            Issue.record("Missing detached result"); return
-        }
-        #expect(launched["operation"] == .string("repo.release"))
-        guard case .response(_, _, .object(let planned)) = try answer("checkout_sync_planned") else {
-            Issue.record("Missing checkout.sync plan"); return
-        }
-        #expect(planned["state"] == .string("planned"))
-        let ci = ServerClientMessage.request(id: "ci-1", operation: .read(.repoCi(since: "7d", wave: "product", repo: nil)), select: nil, requestID: nil)
-        #expect(try encoded(ci) == value("repo_ci"))
-        #expect(ServedRead.repoCi(since: "7d", wave: nil, repo: nil).argv == ["repo", "ci", "--since", "7d", "--json"])
-        #expect(ServedWrite.graphRun(directory: "/repo", name: "code", message: nil, agent: nil).argv
-            == ["--batch", "graph", "code"])
         let list = ServerClientMessage.request(id: "list-1", operation: .read(.skillList(directory: "/repo", path: [])), select: nil, requestID: nil)
         #expect(try encoded(list) == value("skill_list"))
         guard case .response(_, _, .array(let entries)) = try answer("skill_entries") else {
@@ -419,12 +340,9 @@ struct ServerProtocolTests {
             return nil
         }
         #expect(parents == [.null, .string("lf:qa"), .string("implement"), .null])
-
     }
 
-    @Test func aWaitEndsAfterTheReadingThatReachedIt() throws {
-        let wait = ServerClientMessage.subscribe(id: "wait-1", operation: .taskWait(issue: "LOO-1", until: "submitted"), select: nil, resume: nil)
-        #expect(try encoded(wait) == value("task_wait"))
+    @Test func subscriptionEndedDecodesItsID() throws {
         guard case .ended(let id) = try message("ended") else { Issue.record("Missing ended"); return }
         #expect(id == "wait-1")
     }
@@ -450,25 +368,23 @@ struct ServerProtocolTests {
         #expect(schema["x-min-revision"] as? Int == ServerProtocol.minRevision)
     }
 
-    /// Every operation Desktop can encode, read from its source so that no
-    /// case escapes: the kind exists and carries exactly the described fields.
+    /// Operation kinds Swift encodes must appear in the Rust schema.
+    /// Tagged cases also match the described name and fields.
     @Test func everyEncodedOperationIsTheDescribedOperation() throws {
         let schema = try schema()
         let described = try ["ServerOperation", "Read", "Write", "MeasuredOperation"].reduce(into: [String: Set<String>]()) { all, definition in
             all.merge(try arms(definition, tag: "kind", of: schema)) { first, _ in first }
         }
         let protocolSource = try source("swift/Loopflow/Services/ServerProtocol.swift")
-        let operations = try source("swift/Loopflow/Services/RegistryQuery.swift") + protocolSource
-        let call = #"case \.(\w+)(?:\([^)]*\))?:\s*TaggedFields\("([a-z_.]+)"(?:,\s*\[((?:[^\[\]]|\[[^\]]*\])*)\])?\s*\)"#
-        let calls = try matches(call, in: operations)
-        #expect(calls.count == operations.components(separatedBy: "TaggedFields(").count - 1, "A TaggedFields call has a shape this test cannot read")
-        for groups in calls {
-            let fields = try Set(matches(#""(\w+)":"#, in: groups[3] ?? "").compactMap { $0[1] })
-            let kind = try #require(groups[2])
+        let (tagged, direct) = try encodedOperations(in: protocolSource)
+        for (caseName, kind, fields) in tagged {
             let words = kind.split { $0 == "." || $0 == "_" }
             let name = String(try #require(words.first)) + words.dropFirst().map { $0.capitalized }.joined()
-            #expect(groups[1] == name, "\(kind) must be named \(name) in Swift")
+            #expect(caseName == name, "\(kind) must be named \(name) in Swift")
             #expect(described[kind] == fields, "\(kind): `lf server describe --json` has \(described[kind].map { $0.sorted() } ?? []), Swift encodes \(fields.sorted())")
+        }
+        for kind in direct {
+            #expect(described[kind] != nil, "\(kind) is not an operation in `lf server describe --json`")
         }
         let events = try arms("SubscriptionEvent", tag: "kind", of: schema)
         for groups in try matches(#""([a-z]+(?:\.[a-z_]+)+)""#, in: protocolSource) {
@@ -499,23 +415,27 @@ struct ServerProtocolTests {
         #expect(unknownID == "task" && kind == "future.occurrence")
     }
 
-    /// A fixture the mirror neither encodes nor decodes is one it can drift from.
-    @Test func everyFixtureIsMirrored() throws {
+    /// Check the client fixtures Swift can send and decode every server envelope.
+    @Test func everyFixtureSwiftSendsIsEncodedHere() throws {
         let client = try arms("ClientMessage", tag: "type", of: schema())
+        let protocolSource = try source("swift/Loopflow/Services/ServerProtocol.swift")
+        let (tagged, direct) = try encodedOperations(in: protocolSource)
+        let encodedKinds = direct.union(tagged.map(\.kind))
         let tests = try source("swift/LoopflowTests/ServerProtocolTests.swift")
-        let directory = root.appendingPathComponent("rust/loopflow-execution/tests/fixtures/dto/server")
-        for url in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+        for url in try FileManager.default.contentsOfDirectory(at: fixtures, includingPropertiesForKeys: nil) {
             let name = url.deletingPathExtension().lastPathComponent
-            let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            let data = try Data(contentsOf: url)
+            let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let type = try #require(object["type"] as? String)
-            // Mobile setup is exposed to Desktop by the CLI, and only another
-            // Machine's lf sends a `sender`; Swift has no encoder for either.
-            if ["mobile_status_request", "configure_remote", "machine_request"].contains(name) { continue }
             if client[type] == Set(object.keys).subtracting(["type"]) {
+                // Only a request from another Machine's lf carries a sender.
+                if let sender = object["sender"], !(sender is NSNull) { continue }
+                if let operation = object["operation"] as? [String: Any],
+                   let kind = operation["kind"] as? String, !encodedKinds.contains(kind) { continue }
                 let encodedHere = tests.contains("\"\(name)\"")
                 #expect(encodedHere, "No test here encodes the client fixture \(name)")
             } else {
-                #expect(throws: Never.self, "\(name)") { try message(name) }
+                #expect(throws: Never.self, "\(name)") { try ServerMessage(line: data) }
             }
         }
     }

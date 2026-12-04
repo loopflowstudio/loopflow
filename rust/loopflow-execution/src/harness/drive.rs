@@ -1,5 +1,5 @@
 //! One headless provider turn from an already admitted launch.
-use super::{ApprovalPolicy, Launch};
+use super::Launch;
 use crate::agent::{AgentFailure, AgentProcessResult, ProcessConfig};
 use crate::error::CoreError;
 use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
@@ -23,9 +23,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             config: &config,
             ..*launch
         };
-        let mut harness = launch
-            .harness
-            .driver(&launch, event_tx, ApprovalPolicy::AutoApprove);
+        let mut harness = launch.harness.driver(&launch, event_tx);
         harness.set_runtime(process.runtime.clone());
         harness
             .start()

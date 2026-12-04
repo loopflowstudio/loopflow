@@ -17,7 +17,7 @@ with what you passed over.
 
 ## Method
 
-1. **Read the intent, then the system.** The brief, `scratch/` and the agent
+1. **Read the intent, then the system.** The brief, the scratch directory and the agent
    guide say what is wanted. Then follow the affected behavior through its
    docs, code, callers and tests until you know what constrains this change.
 
@@ -42,7 +42,7 @@ with what you passed over.
    interaction that now works. If you can't describe it, the slice stops one
    step short; carry it to where it shows itself.
 
-7. **Write the plan** to `scratch/plan.md`, the one file every later step is
+7. **Write the plan** to `<scratch>/plan.md`, the one file every later step is
    handed first. Every other scratch file is input to reconcile; an older,
    worse design doesn't win by being there first.
 

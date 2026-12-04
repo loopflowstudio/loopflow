@@ -1,10 +1,10 @@
 ---
 requires: none
-produces: scratch/simplification-opportunities.md and an unstarted Task per opportunity
+produces: <scratch>/simplification-opportunities.md and an unstarted Task per opportunity
 ---
 Find the highest-leverage simplifications in the area you are given.
 
-Read `scratch/` first. Your area is whatever the request names: a
+Read the scratch directory first. Your area is whatever the request names: a
 subsystem, a surface, a directory, recent work. In a Wave with no request, it
 is what the Wave's goal says it owns. Otherwise it is the whole codebase.
 
@@ -36,7 +36,7 @@ APIs everything else is built on, in the system and in its infrastructure.
    below), the fix is usually in the core, not the layer.
 4. Pick 2–3 places where realigning would cascade into simpler code. Each is
    one big piece of work, not a list of small ones.
-5. Write `scratch/simplification-opportunities.md`.
+5. Write `<scratch>/simplification-opportunities.md`.
 
 "Is this called?" is too weak a test. Code can be called, tested and
 documented and still produce behavior nobody cares about. The test is whether

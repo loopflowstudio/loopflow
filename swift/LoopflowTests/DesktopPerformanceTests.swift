@@ -1037,7 +1037,7 @@ struct DesktopPerformanceTests {
             case "task" where args.dropFirst().first == "changes":
                 return #"{"issue_identifier":"PERF-0","task_id":"perf-task-0","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commits":[],"files":[{"path":"notes.txt","old_path":null,"committed":true,"staged":false,"unstaged":false,"untracked":false,"lines":{"added":2,"removed":1},"changes":1}],"scratch":[],"scratch_truncated":false,"recovery_directory":null}"#
             case "task" where args.dropFirst().first == "find":
-                return #"{"paths":["notes.txt"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#
+                return #"{"paths":["notes.txt"],"scratch":[],"scratch_directory":".lf/scratch","latest_scratch_page":null,"truncated":false}"#
             case "task" where args.dropFirst().first == "files":
                 return #"{"path":"","entries":[{"path":"notes.txt","kind":"file"}],"next_cursor":null}"#
             case "task" where args.dropFirst().first == "file":
@@ -1506,11 +1506,8 @@ actor SnapshotReads {
     }
 
     func records(binary: String, home: String, cwd: String, fixture: DesktopNativeSessionFixture? = nil) async throws -> [SessionRecord] {
-        let ids = try snapshotSessionIDs(home: home)
-        var records: [SessionRecord] = []
-        for id in ids {
-            let output = try await read(binary: binary, home: home, args: ["session", "card", id, "--json"], cwd: cwd).get()
-            records.append(try JSONDecoder().decode(SessionCard.self, from: Data(output.utf8)).session)
+        var records = try await snapshotSessionRecords(home: home) { args in
+            try await self.read(binary: binary, home: home, args: args, cwd: cwd).get()
         }
         if let fixture { records += try await fixture.records() }
         return records
@@ -1522,7 +1519,18 @@ actor SnapshotReads {
     }
 }
 
-func snapshotSessionIDs(home: String) throws -> [String] {
+func snapshotSessionRecords(home: String, read: @Sendable ([String]) async throws -> String) async throws -> [SessionRecord] {
+    struct Card: Decodable { let session: SessionRecord }
+    let decoder = JSONDecoder()
+    var records: [SessionRecord] = []
+    for id in try snapshotSessionIDs(home: home) {
+        let card = try await read(["session", "card", id, "--json"])
+        records.append(try decoder.decode(Card.self, from: Data(card.utf8)).session)
+    }
+    return records
+}
+
+private func snapshotSessionIDs(home: String) throws -> [String] {
     var database: OpaquePointer?
     guard sqlite3_open_v2(home + "/loopflow.db", &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
         if let database { sqlite3_close(database) }

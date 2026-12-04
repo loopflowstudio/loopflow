@@ -86,14 +86,17 @@ gh pr close                                      # close the PR and keep the Tas
 
 ### Working notes
 
-Working notes travel with the checkout. By default they live in
-`.lf/scratch/`. Choose another directory with the repository’s `scratch` setting.
-[Context budgets and assembly](config.md#context-budgets-and-assembly)
+Working notes travel with the checkout. The scratch directory defaults to
+`.lf/scratch/`. Set `scratch: work/notes` in `.lf/config.yaml` to use another
+repository-relative directory. Loopflow writes an ignore rule inside the
+chosen directory. Git keeps tracking existing files. Top-level `scratch/`
+is an ordinary project directory by default.
 
-`lf submit`, `lf land`, and `lf scratch clear` untrack files added under
-`scratch/` on older branches and leave the files on disk. During a merge
-conflict the notes stay available to `sync-conflicts`. Conflicts limited to
-notes inherited from a landed stack parent resolve automatically.
+`lf task files`, `lf task find`, `lf task grep`, and Desktop’s Open & Scratch
+rail still show the working notes. Recent edits postpone stale checkout pruning.
+Task moves, Session send and receive with a checkout, and rented runs carry
+untracked notes, including binary files and deletions.
+[Context budgets and assembly](config.md#context-budgets-and-assembly)
 
 ## Checkouts and stacked PRs
 
@@ -352,7 +355,6 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
-| `lf scratch clear` | Untrack committed scratch additions while keeping them on disk |
 | `lf task auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf repo release run\|check\|status\|regress\|promote` | End-to-end releases and stable promotion |

@@ -25,7 +25,6 @@ mod release;
 mod release_lock;
 mod run;
 pub use run::WORK_DECLARATION_ENV;
-pub mod scratch;
 mod sync;
 pub(crate) mod sync_execution;
 pub use sync::landed_at;
@@ -44,7 +43,6 @@ pub mod tracker_events;
 pub mod util;
 pub mod wave_lifecycle;
 pub mod wt;
-pub mod wt_timing;
 
 pub use commit::{
     commit_selected, commit_step, commit_workflow, step_commit_pending, CommitOptions, CommitPush,

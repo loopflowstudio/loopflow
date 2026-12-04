@@ -26,7 +26,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "scripts/screenshots.yaml"
 OUTPUT_DIR = REPO_ROOT / "docs/screenshots"
-LOG_DIR = REPO_ROOT / "scratch/screenshot-logs"
+LOG_DIR = REPO_ROOT / ".lf/logs/screenshots"
 
 XCODE_LOCAL_SIGNING = [
     "CODE_SIGNING_ALLOWED=YES",

@@ -11,10 +11,10 @@ detached with Python (`os.fork`, `os.setsid`, `execvp`). Its `lf.log` prints
 stamps `work.kind = task`.
 
 In the Task checkout, edit a tracked file, add an untracked one, and write
-`scratch/ship-review.page.html` with an `<lf-diff>` for each, an `<lf-file>`,
+`.lf/scratch/ship-review.page.html` with an `<lf-diff>` for each, an `<lf-file>`,
 a `decision` component, `data-choice` / `data-multiselect` / `data-question`
 groups with `data-label`, and a `data-lf` `task.create`. `lf page build` it,
-then `lf page open scratch/ship-review.html --print` prints the loopback URL.
+then `lf page open .lf/scratch/ship-review.html --print` prints the loopback URL.
 
 Drive it with the `browse` MCP (Claude in Chrome may be disconnected).
 `browse` refuses `file:` URLs: serve the page from `python3 -I -m http.server

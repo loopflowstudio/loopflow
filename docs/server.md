@@ -120,7 +120,7 @@ lf server diagnostics --json
 Beside the private Unix socket, `lf server` listens on a loopback-only TCP port
 (`127.0.0.1`, the same port each start when it is free) with a 32-byte random
 token held only in memory. Running
-`lf page open scratch/ship-review.html` outside Desktop asks the server over
+`lf page open .lf/scratch/ship-review.html` outside Desktop asks the server over
 the local Unix socket for a capability URL
 (`http://127.0.0.1:<port>/<token>/f/<path>`) and opens it in your browser so
 `⌘↩` and action buttons speak directly to `lf server` over WebSocket.

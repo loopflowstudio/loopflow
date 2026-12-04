@@ -532,13 +532,7 @@ pub fn run(
     {
         require_provider_session_process(&crate::session_record::capture_dir(key)?)?;
     }
-    owner.store.record_session_terminal(
-        &owner.session,
-        &owner.attachment,
-        crate::session_record::current_terminal_id()
-            .or_else(crate::terminal_host::host_placement)
-            .as_deref(),
-    )?;
+    record_direct_placement(owner)?;
     let mut client = harness.open(launch)?;
     let result = run_client(launch, &mut client, launch_lock, capture, &mut progress);
     if let Ok(outcome) = &result {
@@ -631,18 +625,23 @@ fn replace_chat_provider(
             owner.attachment.clone(),
         );
     }
-    owner.store.record_session_terminal(
-        &owner.session,
-        &owner.attachment,
-        crate::session_record::current_terminal_id()
-            .or_else(crate::terminal_host::host_placement)
-            .as_deref(),
-    )?;
+    record_direct_placement(owner)?;
     config.task_prompt.clear();
     config.skill_invocation = None;
     config
         .env
         .insert(crate::steer::WAKE_STEERS_ENV.into(), new_input);
+    Ok(())
+}
+
+fn record_direct_placement(owner: &Recording) -> Result<()> {
+    if crate::transport::current().is_none() {
+        owner.store.record_session_terminal(
+            &owner.session,
+            &owner.attachment,
+            crate::terminal_host::current_placement().as_deref(),
+        )?;
+    }
     Ok(())
 }
 

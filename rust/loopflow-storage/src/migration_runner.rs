@@ -1726,26 +1726,33 @@ mod tests {
         assert_eq!(store.task_completion_pending(&pending).unwrap(), None);
     }
 
-    fn rehearse_work_tree() -> rusqlite::Connection {
-        let mut conn = open();
-        apply_sqlite(&conn).unwrap();
+    fn rehearse_work_tree(seed: &str) -> rusqlite::Connection {
+        let conn = open();
+        let slug = "unify_work_tree";
+        apply_before_migration(&observers(), &build(), &conn, slug);
         conn.execute_batch(include_str!(
             "../tests/fixtures/migrations/unify_work_tree_seed.sql"
         ))
         .unwrap();
-        let tx = conn.transaction().unwrap();
-        tx.execute_batch(include_str!(
-            "../tests/fixtures/migrations/unify_work_tree.sql"
-        ))
+        conn.execute_batch(seed).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        super::_migration_transaction(&conn, |conn, _| {
+            apply_newer_migration(
+                &observers(),
+                &build(),
+                conn,
+                include_str!("../tests/fixtures/migrations/work_tree_cutover.sql"),
+            )?;
+            validate_foreign_keys(conn)?;
+            validate_persisted_json(conn)
+        })
         .unwrap();
-        validate_foreign_keys(&tx).unwrap();
-        tx.commit().unwrap();
         conn
     }
 
     #[test]
     fn unify_work_tree_merges_the_held_project_and_keeps_both_projects_tasks() {
-        let conn = rehearse_work_tree();
+        let conn = rehearse_work_tree("");
         let differences: i64 = conn
             .query_row(
                 "WITH board AS (SELECT id FROM works WHERE parent_id IS NOT NULL AND short_name IS NULL),
@@ -1828,14 +1835,159 @@ mod tests {
     }
 
     #[test]
+    fn unify_work_tree_keeps_the_saved_branch_and_active_graph_when_a_wave_is_superseded() {
+        let conn = rehearse_work_tree(include_str!(
+            "../tests/fixtures/migrations/work_tree_colliding_waves.sql"
+        ));
+        let root: (String, i64) = conn
+            .query_row(
+                "SELECT title,created_at FROM works WHERE parent_id IS NULL",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(root, ("repo".into(), 1));
+
+        let saved: (String, String, String, String, String) = conn
+            .query_row(
+                "SELECT g.task_id,w.branch,c.branch,p.short_name,ancestor.short_name
+                 FROM graph_processes g JOIN works w ON w.id=g.task_id
+                 JOIN task_checkouts c ON c.task_id=w.id JOIN works p ON p.id=w.parent_id
+                 JOIN works ancestor ON ancestor.id=p.parent_id WHERE g.lf_process_id='running-graph'",
+                [],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            saved,
+            (
+                "task_44444444444444444444444444444444".into(),
+                "saved-branch".into(),
+                "checkout-branch".into(),
+                "sync".into(),
+                "platform".into(),
+            )
+        );
+
+        let identities: (i64, i64, i64) = conn.query_row(
+            "SELECT (SELECT count(*) FROM works WHERE end_reason='superseded' AND ended_at IS NOT NULL),
+                    (SELECT count(*) FROM work_pins p JOIN works w ON w.id=p.work_id
+                        WHERE w.superseded_by_id IS NOT NULL),
+                    (SELECT count(*) FROM work_memories m JOIN works w ON w.id=m.work_id
+                        WHERE w.short_name='sync' AND m.body='Keep the discarded name’s note')",
+            [],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+        ).unwrap();
+        assert_eq!(identities, (2, 0, 1));
+
+        let links: (String, String) = conn
+            .query_row(
+                "SELECT l.external_id,a.phase FROM work_links l JOIN tracker_actions a ON a.work_id=l.work_id
+                 WHERE l.unlinked_at IS NULL AND a.error='the original Project link did not survive the Work upgrade'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(links, ("held-project".into(), "retired".into()));
+
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        conn.execute_batch(
+            "INSERT INTO works(id,repo_id,parent_id,title,status,created_at,updated_at)
+             SELECT 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',id,id,'Fresh Work','started',8,8
+             FROM works WHERE parent_id IS NULL;
+             INSERT INTO task_checkouts(task_id,worktree) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','/fresh');
+             INSERT INTO task_completion_requests(task_id,request) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd',42);
+             INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at)
+             VALUES('fresh-graph','code','{}','dddddddd-dddd-4ddd-8ddd-dddddddddddd',8);",
+        )
+        .unwrap();
+        assert!(conn
+            .execute(
+                "INSERT INTO task_checkouts(task_id,worktree) VALUES('absent-work','/absent')",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn unify_work_tree_keeps_pending_fields_and_the_hub_read_position() {
+        let conn = rehearse_work_tree(
+            "UPDATE tasks SET planning_branch_name='branch-without-a-checkout'
+             WHERE id='task_11111111111111111111111111111111';
+             INSERT INTO plan_changes(seq,repo,owner_table,owner_id) VALUES
+              (11,'/repo','waves','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+              (12,'/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa'),
+              (13,'/repo','tasks','task_11111111111111111111111111111111');
+             INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES
+              ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_description'),
+              ('/repo','tasks','task_11111111111111111111111111111111','task_branch');
+             INSERT INTO plan_carriers(repo,carrier,peer,seen_seq) VALUES('/repo','hub','hub',12);
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
+              ('repo_11111111111111111111111111111111','hub',7,'{\"records\":[],\"next\":null}');",
+        );
+        let read_position: i64 = conn
+            .query_row("SELECT seen_seq FROM plan_carriers", [], |row| row.get(0))
+            .unwrap();
+        let unread = conn
+            .prepare("SELECT owner_table,owner_id FROM plan_changes WHERE seq>?1 ORDER BY seq")
+            .unwrap()
+            .query_map([read_position], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            unread,
+            [
+                (
+                    "works".into(),
+                    "task_11111111111111111111111111111111".into()
+                ),
+                (
+                    "work_links".into(),
+                    "link_task_11111111111111111111111111111111".into()
+                ),
+            ]
+        );
+        let pending = conn
+            .prepare("SELECT field FROM plan_unsent WHERE owner_table='works' ORDER BY field")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(pending, ["branch", "description"]);
+        let branch: String = conn
+            .query_row(
+                "SELECT w.branch FROM works w LEFT JOIN task_checkouts c ON c.task_id=w.id
+                 WHERE w.id='task_11111111111111111111111111111111' AND c.task_id IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(branch, "branch-without-a-checkout");
+        let outgoing: (i64, Option<String>) = conn
+            .query_row("SELECT seq,page FROM plan_outgoing", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(outgoing, (7, None));
+    }
+
+    #[test]
     fn unify_work_tree_addresses_use_indexes_at_ten_thousand_rows() {
-        let conn = rehearse_work_tree();
+        let conn = rehearse_work_tree("");
         conn.execute_batch(
             "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
              INSERT INTO works(id,repo_id,parent_id,short_name,title,status,created_at,updated_at)
              SELECT printf('f0000000-0000-4000-8000-%012x',i),root.id,root.id,
                     printf('area-%d',i),'Synthetic area','planned',1,1
              FROM n CROSS JOIN works root WHERE root.parent_id IS NULL;
+             INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                    external_identifier,created_at,updated_at)
+             SELECT 'link_' || id,repo_id,id,'tracker','linear','project',id,short_name,1,1
+             FROM works WHERE id BETWEEN 'f0000000-' AND 'f0000000-~';
              ANALYZE main;",
         )
         .unwrap();
@@ -1856,6 +2008,14 @@ mod tests {
                      UNION ALL SELECT w.id FROM children p JOIN works w ON w.parent_id=p.id
                  ) SELECT id FROM children",
                 "idx_works_parent",
+            ),
+            (
+                "SELECT work_id FROM work_links WHERE repo_id=?1 AND external_id=?2 AND unlinked_at IS NULL",
+                "idx_work_links_external",
+            ),
+            (
+                "SELECT work_id FROM work_links WHERE repo_id=?1 AND external_identifier=?2 AND unlinked_at IS NULL",
+                "idx_work_links_identifier",
             ),
         ] {
             let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();

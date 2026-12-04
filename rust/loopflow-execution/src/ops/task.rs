@@ -2215,7 +2215,7 @@ async fn place_prepared_task(
         )));
     }
     if task.worktree.is_some() {
-        restore_task_checkout(store, &task, None, !options.from_last_fetch).await?;
+        restore_task_checkout(store, &task, None, false).await?;
         return Ok(task);
     }
     let pr = prepared.pr(task_id);
@@ -2233,9 +2233,9 @@ async fn place_prepared_task(
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
-    // A competing reservation may have won. Restore its persisted placement,
-    // never the losing caller's plan or PR.
-    if let Err(error) = restore_task_checkout(store, &task, None, !options.from_last_fetch).await {
+    // A competing reservation may have won. Restore its persisted placement
+    // using the branch and scratch refs already available to placement.
+    if let Err(error) = restore_task_checkout(store, &task, None, false).await {
         if let Err(event_error) = store
             .append_task_event(
                 &task.id,

@@ -30,11 +30,14 @@ remote.origin.fetch` stay untouched.
 
 Against a bare `origin`, enable backup with
 `lf set scratch.backup true`, write `.lf/scratch/plan.md`,
-push with `lf commit` (or `lf sync` / `lf publish`), verify `git diff main...<branch>` and
-`git status --porcelain` omit `.lf/scratch/`, delete the worktree and branch,
-and re-place with `lf wt create <name>` or `lf task checkout <ID>` to confirm
-`plan.md` returns. Pre-populating `.lf/scratch/` before placement must leave
-existing notes untouched.
+push with `lf commit` (or `lf sync` / `lf publish`), and verify that
+`git diff main...<branch>` and `git status --porcelain` omit `.lf/scratch/`.
+Remove the local checkout with `git worktree remove --force <path>` and its
+local branch with `git branch -D <branch>`. Clear the cached backup with
+`git update-ref -d refs/lf/scratch/<branch>` so placement reads origin.
+Re-place with `lf wt create <name>` or `lf task checkout <ID>` to confirm
+`plan.md` returns. Edit the restored note and rerun placement to confirm
+the edit stays in the checkout.
 
 Install a `pre-receive` hook in the bare `origin` that rejects
 `refs/lf/scratch/*` to confirm the branch push still exits 0 and advances the

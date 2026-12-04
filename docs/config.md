@@ -403,7 +403,7 @@ What enters a launch:
   for this clone and its linked worktrees, or `lf set --global scratch.backup true`
   for all clones on this Machine. The preference belongs in
   `.lf/config.local.yaml` or `~/.lf/config.yaml`.
-  [Working notes and CI](ops.md#working-notes-and-ci)
+  [Working notes](ops.md#working-notes)
 
 ## Skill and Graph discovery
 

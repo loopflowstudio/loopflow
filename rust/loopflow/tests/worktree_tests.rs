@@ -1249,6 +1249,64 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
 }
 
 #[test]
+fn task_placement_restores_scratch_from_the_branch_fetch() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let created = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["task", "create", "--title", "Recover notes", "--json"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{created:?}");
+    let created: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let label = created["task"]["identifier"].as_str().unwrap();
+    let branch = format!("jack/{}-notes", label.to_ascii_lowercase());
+    let reference = format!("refs/lf/scratch/{branch}");
+    repo.create_branch("saved-notes");
+    repo.create_file("plan.md", "survived checkout removal\n");
+    repo.stage_all();
+    repo.commit("Snapshot notes");
+    git_stdout(
+        repo.path(),
+        &["push", "origin", &format!("HEAD:{reference}")],
+    );
+    repo.checkout("main");
+
+    let trace = home.path().join("git.jsonl");
+    let placed = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["task", "checkout", label, "--name", "notes", "--json"])
+        .env("GIT_TRACE2_EVENT", &trace)
+        .output()
+        .unwrap();
+    assert!(placed.status.success(), "{placed:?}");
+    let placed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
+    let checkout = std::path::Path::new(placed["worktree"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(checkout.join(".lf/scratch/plan.md")).unwrap(),
+        "survived checkout removal\n"
+    );
+
+    let trace = fs::read_to_string(trace).unwrap();
+    let scratch_fetches = trace
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|event| event["event"] == "start")
+        .filter(|event| {
+            event["argv"].as_array().is_some_and(|argv| {
+                argv.iter().any(|arg| arg == "fetch")
+                    && argv.iter().any(|arg| {
+                        arg.as_str()
+                            .is_some_and(|arg| arg.starts_with("+refs/lf/scratch/"))
+                    })
+            })
+        })
+        .count();
+    assert_eq!(scratch_fetches, 1);
+}
+
+#[test]
 fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
     use std::os::unix::fs::PermissionsExt;
 

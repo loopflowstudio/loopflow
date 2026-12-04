@@ -2,8 +2,11 @@
 description: Cut a candidate, promote one, or cut a final through GitHub Actions.
 diff_files: false
 ---
-Use the version or candidate tag named in the request. Dispatch one operation
-on `main`. `lf repo release run` does not release this repository.
+A version alone ("cut 0.17.0", "release 0.17.0") means a candidate. To ship a
+version whose candidates are on preview, promote the newest one. Use `final`
+only when the request says to skip the candidate, as for an urgent fix; it
+moves stable and the website in one run and uses up the number. Dispatch one
+operation on `main`. `lf repo release run` does not release this repository.
 
 ```bash
 gh workflow run release.yml --ref main -f candidate=X.Y.Z

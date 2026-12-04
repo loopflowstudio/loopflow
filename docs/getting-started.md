@@ -149,7 +149,7 @@ lf land --wait-and-fix           # stay until merged, repairing CI failures alon
 
 ```bash
 lf install                       # update to the latest stable build
-lf install --preview             # follow release candidates and releases
+lf install --preview             # follow candidates and finals
 lf install --dev                 # follow green main builds (needs gh auth)
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)
 lf doctor                        # check installation, store, and process health

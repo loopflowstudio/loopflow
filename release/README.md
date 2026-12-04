@@ -21,6 +21,8 @@ support stamping the release tag as the version.
 Loopflow publishes through manual `.github/workflows/release.yml` runs on
 `main`. The daily host schedule and `lf release run` have been retired for
 this repository. Pass exactly one of `candidate`, `promote`, or `final`.
+A version alone means a candidate, and a version with candidates on preview
+ships by promoting the newest one. `final` skips the candidate.
 For an urgent fix, cut a final in one run. Both `candidate` and `final` use
 the newest dev build by default. Pass the fix's SHA on `origin/main` to
 include it before its dev build finishes.
@@ -105,7 +107,7 @@ Apple requires numeric components.
 
 ```bash
 lf install --dev        # follow green main (needs gh auth)
-lf install --preview    # follow release candidates and releases
+lf install --preview    # follow candidates and finals
 lf install --stable     # back to the default
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```

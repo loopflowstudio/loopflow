@@ -26,3 +26,7 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 4. **Offline `scripts/context_ablation.py`**
    - **Chosen:** Exclude from LOO-1259 scope (continues working on historical `$LF_HOME/runs/` directories).
    - **Reversible:** Easy follow-up to read `history.db::session_history` directly if still actively used.
+
+7. **Provider launch handoff**
+   - Keep argv and environment as OS strings in the launch value so the local path can preserve non-UTF-8 shell values.
+   - Claude's first message uses a mode-0600 temporary file under `$LF_HOME/tmp/` in the CLI runner. Opening its descriptor lets the runner unlink it immediately. The holder pass will place its file beside the terminal's receipts.

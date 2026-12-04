@@ -1,0 +1,12 @@
+at: d0a41f08683935ebc8480e8b3ef972a38f43cd66
+first:
+  - path: docs/sessions.md
+    why: Target behavior for the held Session redesign
+  - path: rust/loopflow-execution/src/harness/provider_launch.rs
+    why: Provider arguments, environment and file paths
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Terminal launch and attachment through the existing runner
+  - path: rust/loopflow-execution/src/harness/codex.rs
+    why: Native client and app-server share launch context
+  - path: rust/loopflow-execution/src/harness/launch_matrix.rs
+    why: Five providers start with the supplied environment

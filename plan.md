@@ -263,13 +263,13 @@ The concept review found Pass 1 is the concept; `CaptureHandoff` and the launch-
 
 ### Pass 1 — One door: direct provider spawn, one settlement, one launch lock (riskiest)
 
-**State:** not started in code. The first attempt stopped before writing any: the planned `argv/cwd/env` copy cannot express Claude's opening prompt on stdin, and the holder claims the terminal through fd 0. The second concept review (`.lf/scratch/concept-review.html`) traced it to one concept with three lossy representations and replaced `PreparedProvider` with `ProviderLaunch` (above). Its findings 1–3 are folded into Pillar 1.
+**State:** Step 1 is committed. The next slice starts at holder revision 5 and the server's `session.continue` path.
 
 **Delivers:** every held launch goes through `session.continue` into one server `session_runtime`, the provider is the holder's child, and the person sees preparation progress and failure from the reply. **Teaches:** whether five harnesses run from a launch value under an empty process environment, and whether Codex's lifeline survives a server restart when the holder opens it.
 
 Order matters:
-1. **Launch as data.** Change `NativeClient.process: Command` / `stderr: Option<File>` to `ProviderLaunch` across the five `open` implementations and their environment helpers (`configure_hooks`, `TerminalTitle::prepare`, `apply_provider_env_to_command`, `context_environment`). `open` takes `LaunchContext { env, cwd, home, steers }`. The lifeline writer moves onto `Prepared`; the ownerless `HELD_LIFELINES` branch and `inherit_lifelines` go. Land on the bare `Chat` path alone (`into_command().spawn()`), where nothing a person sees changes. Harness-interface test: every `HarnessKind::ALL` launch runs correctly under an empty process environment.
-2. **Holder rev 5 + server runtime.** `Launch` gains `stdin`/`stderr`/`lifeline` paths; `TIOCSCTTY` on the slave; `Started { pid, started_at }`. Server `session_runtime` calls `open` for `session.continue`, `server::recovery` and `server::wake`. `session.continue` gains nullable `env`/`placement`, `progress` frames and a typed `error`; the `ask_there` forward nulls `env`. Delete `session.start`. Check note D below while here.
+1. **Launch as data — done in `d0a41f0868`.** Five harnesses build `ProviderLaunch` with explicit cwd and environment. The supplied-environment fixture, large Claude Chat CLI test, and four-kind launch matrix passed.
+2. **Holder rev 5 + server runtime.** `Launch` gains `stdin`/`stderr`/`lifeline` paths; `TIOCSCTTY` on the slave; `Started { pid, started_at }`. Server `session_runtime` calls `open` for `session.continue`, `server::recovery` and `server::wake`. `session.continue` gains nullable `env`/`placement`, `progress` frames and a typed `error`; the `ask_there` forward nulls `env`. Delete `session.start`. Check note D below while here. Carry the supplied provider home into Claude's personal status-line lookup and Codex transcript adoption as startup moves to the server. Resolve the hook executable and socket using Machine context.
 3. Server takes `lock_session_process` on a blocking thread per start; delete `ConversationLaunch.lock` / `Cli.launch_lock` / `AgentConfig.launch_lock` threading.
 4. Unify exit settlement (`ExitSettlement` / `settle_exit()`, `LegacyExitRecord` read fallback marked with its removal Task); `ExitSettlement` carries `capture_key`/`captured_event`, so `CaptureHandoff` goes here. Delete `harness/native_exit.rs`, `Handoff`, `transport::current()` (14 production sites), `LF_TRANSPORT_*`, `LF_WAKE_STEERS`, `replacing_held_provider()`, `exec_native`, `exec_client`, `Request::{ExitRecord,NativeStarted,Directory}`.
 5. Move raw held-terminal tests in `transport_tests.rs` onto `Registry` or `TaskShellStart`.
@@ -300,7 +300,7 @@ Order matters:
 
 ## Review targets
 
-For the review after Pass 1 (from concept review 2; none met yet — no code built):
+For review after Pass 1:
 
 1. `Harness::open` returns no `std::process::Command`; one `ProviderLaunch` is what the chat path spawns and what the holder is sent.
 2. Each `HarnessKind::ALL` launch runs correctly under an empty process environment (the harness-interface test fails for any member that inherits).

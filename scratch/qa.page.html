@@ -1,75 +1,66 @@
-<h1>LOO-1225 QA: delivery verbs on a private Machine</h1>
+<h1>LOO-1225 QA: delivery under <code>lf wt</code>, the prompt migration, and <code>-w</code></h1>
 
-<p>Branch <code>lf</code> (debug build of HEAD) on two private homes under <code>/tmp/lf-qa-1225*</code>: a disposable repository whose GitHub-shaped origin rewrites to a local bare repository, and <code>.lf/qa/gh-standin.py</code> as <code>gh</code>. A second home was built by the released <code>lf</code> (0.16.0+9e35958c5) and then opened by the branch. Every process started was stopped by PID at the end.</p>
+<p>Debug build of <code>48644f46d0</code> on two private homes under <code>/tmp/lf-qa-1225*</code>, with a GitHub-shaped origin rewritten to a local bare repository and <code>.lf/qa/gh-standin.py</code> as <code>gh</code>. One home was built by the released <code>lf</code> (0.16.0+03907e431) and then opened by the branch. This pass covers what changed since the run at <code>c3146a0128</code>: the regrouping under <code>wt</code>, the <code>review-and-publish</code> skill, captured prompt migration, removal of <code>--local</code>, and compress's single <code>--worktree</code> resolution. All processes I started were stopped by PID.</p>
 
-<p><strong>Short version.</strong> Everything a person types works: <code>lf publish</code>, bare <code>lf land</code> watching to merge, <code>lf land --no-wait</code>, <code>lf task complete</code> after a hand merge, Graph <code>cmd: land</code>, and every retired spelling exits 2. One real bug: the stored-Graph migration only rewrote a landing step spelled exactly <code>land --wait-and-fix</code>. A Task captured with <code>land --wait-and-fix --title … --body …</code> (or any extra argument) failed three times at landing and stopped there for good. Fixed in the migration; the upgrade then landed and the Task read <code>done</code>.</p>
+<p><strong>Short version.</strong> Everything here works as a person would expect: the short and <code>wt</code> spellings, <code>-w</code> from the main checkout, conflict recovery inside that checkout, and a Task captured by the released <code>lf</code> with <code>pr-publish</code>, <code>lf pr publish</code> prose and <code>land --wait-and-fix</code>, which delivered to <code>done</code> after the upgrade. I fixed one problem: <code>--json</code> on <code>publish</code>, <code>submit</code> and <code>land</code> printed progress lines to stdout ahead of the JSON, so piping it to <code>jq</code> broke.</p>
 
 <h2>Fixed here</h2>
 
-<h3>1. Captured landing steps with more arguments stayed broken after the upgrade</h3>
+<h3>1. <code>--json</code> output wasn't JSON</h3>
 
-<p>Released home, repository Graph <code>- cmd: help task</code>, <code>- interactive: hold</code>, <code>- cmd: land --wait-and-fix --title Upgrade --body Body</code>. The Task waited at <code>hold</code>; the branch then opened the home and <code>lf task run</code> moved on:</p>
-
-<pre>74c047 · oldland from land --wait-and-fix --title Upgrade --body Body running as Graph run 669d89fc-…
-error: unexpected argument '--wait-and-fix' found
-Error: land --wait-and-fix --title Upgrade --body Body process exited with exit status: 2
-The run of oldland … failed (attempt 1 of 3); starting it again at land --wait-and-fix --title Upgrade --body Body.
-The run of oldland … failed (attempt 2 of 3); …
-the run of oldland … failed 3 times with the same error; this Task run stops here: command exited with status 2
-  Graph oldland: Stopped at land --wait-and-fix --title Upgrade --body Body. `lf task run` starts it again.</pre>
-
-<p>A captured Graph can't be replaced in place, so <code>lf task run</code> only repeats this. The migration matched the whole args list <code>["--wait-and-fix"]</code>. It now drops the <code>"--wait-and-fix"</code> element wherever it sits in an args array and removes it from the saved <code>land …</code> position, which <code>display_name</code> builds as <code>command args…</code> joined by spaces. Skill prose stores the flag with escaped quotes, so it can't match an unescaped <code>"--wait-and-fix"</code> element.</p>
-
-<lf-diff path="rust/loopflow-storage/src/migrations/retire_github_people_and_update_land_steps.sql"></lf-diff>
-
-<p>The upgrade fixture gained a Task captured with the flag first among other arguments, a second step with it last (<code>-a claude --wait-and-fix</code>), and a prose-only Graph that must stay byte-for-byte the same. <code>a_saved_waiting_land_step_still_resumes_after_upgrade</code> passes. Against this Machine's store (read-only), the new <code>WHERE</code> selects the same 589 Graphs the old pattern did, and the 2 prose-only Graphs stay out. Here the fix only matters for Graph files on other Machines.</p>
-
-<p>Repeated from a copy of the released home, using the rebuilt branch:</p>
-
-<pre>hold|"command":"land","args":["--title","Upgrade","--body","Body"]},…
-74c047 · oldland from land --title Upgrade --body Body running as Graph run 49ec4e58-…
-  merges: this run may merge the PR; `lf task auto off 74c047` stops it
+<pre>$ lf publish --json --title 'Add a greeting' --body b 2>/dev/null
+Staging changes...
+Nothing to commit
 Updating PR...
-Enabling auto-merge...
-https://github.com/qa/repo/pull/100
-Pull request merged; Task completion can proceed.
-74c047  done</pre>
+{"url":"https://github.com/qa/repo/pull/100","created":false,"pr":{…}}</pre>
 
-<h3>2. The GitHub stand-in couldn't answer the landing watcher</h3>
+<p><code>lf submit --json</code> also printed "Ready to merge — click merge…" after the JSON. The same <code>CliProgress</code> exists on <code>main</code>, so the bug predates this branch. These commands belong to this Task, though, and <code>--json</code> is useless when stdout carries progress. With <code>--json</code>, progress now goes to stderr through a <code>JsonProgress</code>, and stdout carries only the receipt. <code>lf publish --help</code> also described nothing for <code>--title</code>, <code>--body</code> and <code>--json</code>, while compress had just documented them on <code>submit</code> and <code>land</code>. Those descriptions are added now.</p>
 
-<p><code>.lf/qa/gh-standin.py</code> returned <code>mergeCommit: null</code> for merged PRs (the watcher printed "merged without a merge commit; checking again" forever) and had no answer for <code>LoopflowPrChecks</code>. It now reports the merge commit, and a PR's optional <code>checks</code> list in the state file answers the checks query. <code>.lf/qa/stacked-tasks.md</code> describes how to drive a watched land and a failing check.</p>
+<lf-diff path="rust/loopflow/src/lf/commands/ops/mod.rs"></lf-diff>
+
+<p>After the fix, stdout from all three parses (<code>publish json ok 100</code>, <code>land json ok {'pr': …, 'merged': False}</code>, <code>submit json ok ['pr']</code>), and progress appears on stderr. <code>task_delivery_works_on_an_ordinary_branch_without_registration</code> now republishes with <code>--json</code> and parses stdout. It fails on the old code and passed in 91 s.</p>
+
+<lf-diff path="rust/loopflow/tests/work/pr_tests.rs"></lf-diff>
 
 <h2>Scenarios</h2>
 
 <table>
 <thead><tr><th>Journey</th><th>What I did</th><th>What I saw</th></tr></thead>
 <tbody>
-<tr><td>Help and retired spellings</td><td><code>lf --help</code>; <code>lf pr</code>, <code>lf pr publish</code>, <code>lf pr reconcile</code>, <code>lf arm</code>, <code>lf land --wait-and-fix</code>, <code>lf publish --draft</code>, <code>lf repo people</code></td><td>Help lists <code>publish submit land</code>. Each retired form exits 2 (skill/graph not found, unexpected argument, unrecognized subcommand). <code>lf land --help</code> explains <code>--no-wait</code>, <code>--local</code>, <code>--strict</code>.</td></tr>
-<tr><td>Publish</td><td>Task checkout, commit, <code>lf publish --title … --body …</code></td><td><code>created #100 open https://github.com/qa/repo/pull/100</code> in 1.7 s; ready, not draft; no browser.</td></tr>
-<tr><td>Arm and return</td><td><code>lf land --no-wait</code></td><td><code data-no-check>PR #100 armed for auto-merge at 952fb1bd…; nothing is watching. Run `lf land` to watch and repair CI.</code> The stand-in shows <code>--match-head-commit</code> on that head.</td></tr>
-<tr><td>Watch to merge</td><td>Bare <code>lf land</code> in the background; squash-merged on the "GitHub" side</td><td>"Pull request is already armed for this exact head", then "Pull request merged; Task completion can proceed." exit 0 on the next 15 s check.</td></tr>
-<tr><td>Already merged</td><td><code>lf land</code> and <code>lf land --no-wait</code> in a merged Task's checkout</td><td><code>Pull request already merged. Task 289231 is complete.</code></td></tr>
-<tr><td>Hand-merged PR</td><td>Publish, merge outside lf, <code>lf task complete ece764</code></td><td><code>ece764 done</code> on the first try; one fresh <code>gh api …/pulls/101</code> read, no reconcile.</td></tr>
-<tr><td>Complete too early</td><td><code>lf task complete</code> with the PR open, then with <code>gh</code> failing</td><td>"cannot complete: its pull request has not merged; merge it or abandon the Task" / "GitHub read for PR #102 failed: error connecting to api.github.com"; exit 1 both.</td></tr>
-<tr><td>Graph landing step</td><td>Graph <code>- cmd: help task</code>, <code>- cmd: land --title … --body …</code> via <code>lf task run</code></td><td>Registration printed the <code>merges:</code> line. The step armed and watched. When a required check failed, it launched a <code>ci-fix</code> batch. Once merged, the Graph finished and the Task read <code>done</code>.</td></tr>
-<tr><td>Interrupt and resume</td><td>SIGINT to a watching <code>lf land</code>, then <code>lf land --no-wait</code></td><td>"Landing wait interrupted; merge intent retained.", exit 130, auto-merge still armed on the head. Re-run: "already armed for this exact head".</td></tr>
-<tr><td>Wire</td><td>Revision-12 hello, then <code>pr.land</code>, <code>pr.reconcile</code>, <code>repo.people</code>, <code>pr.publish</code></td><td>Each: <code>{"code":"invalid","message":"this server has no operation `pr.land`; update the selected installation","data":{"kind":"pr.land"}}</code>.</td></tr>
-<tr><td>Docs</td><td><code>git grep</code> for retired spellings</td><td>Only <code>release/*/NOTES.md</code>; <code>ci-fix.md</code> re-arms with <code>lf land --no-wait</code>.</td></tr>
+<tr><td>Where the verbs live</td><td><code>lf wt --help</code>, <code>lf --help</code>, <code>lf land --help</code></td><td><code>wt</code> lists <code>commit sync publish submit land</code> before <code>create … delete</code>. Root help keeps the six short forms and says "Omit owners when a command is unique: lf land → lf wt land." Landing help shows <code>Usage: lf wt land</code>, without <code>--local</code>.</td></tr>
+<tr><td>Retired spellings</td><td><code>land --local</code>, <code>wt land --local</code>, <code>pr</code>, <code>pr land</code>, <code>land --wait-and-fix</code>, <code>publish --draft</code>, <code>arm</code>, <code>repo people</code></td><td>All exit 2 ("unexpected argument", "skill or graph not found: pr", "unrecognized subcommand").</td></tr>
+<tr><td>Skills</td><td><code>lf list skill</code></td><td><code>review-and-publish</code> is listed; <code>pr-publish</code>, <code>pr-land</code> and <code>pr-submit</code> are gone.</td></tr>
+<tr><td>Publish</td><td>Task checkout, <code>lf wt publish --title … --body …</code></td><td><code>created #100 open https://github.com/qa/repo/pull/100</code> in 4.2 s; ready, not a draft.</td></tr>
+<tr><td><code>-w</code> from the main checkout</td><td><code>lf land --no-wait -w ed0876-add-a-greeting</code>, then <code>-w /tmp/…/repo.ed0876-add-a-greeting</code>, then <code>-w nope</code></td><td>Name: armed #100 at the Task head; nothing changed in the main checkout. Path: "already armed for this exact head". Unknown: <code>Error: worktree not found: nope</code>, exit 1.</td></tr>
+<tr><td>Submit from elsewhere</td><td><code>lf submit -w ../repo.ed0876-add-a-greeting</code></td><td>"Ready to merge — click merge on the PR once checks pass."; the stand-in shows auto-merge cleared on #100.</td></tr>
+<tr><td>Conflict recovery with <code>-w</code></td><td>Second Task edits <code>greet.txt</code>; <code>main</code> edits it too; from the main checkout <code>lf land --no-wait -w c39868-change-greeting -a claude</code> with a stand-in <code>claude</code> that logs where it runs</td><td><pre>Merging origin/main...
+Launching sync agent to resolve conflicts...
+Error: agent exited with code 1 while resolving sync-conflicts</pre>Stand-in log: <code>cwd=/private/tmp/lf-qa-1225w/repo.c39868-change-greeting</code>, <code>UU greet.txt</code>; the main checkout stayed clean. That's compress's fix: recovery runs in the delivered checkout.</td></tr>
+<tr><td>Recover by hand</td><td><code>lf sync --abort</code>, <code>lf sync origin/main --manual</code>, edit, <code>lf sync --continue</code>, <code>lf land --no-wait -w …</code></td><td>Merge commit on the branch; <code data-no-check>PR #101 armed for auto-merge at 634c8d6e…</code>.</td></tr>
+<tr><td>Upgrade: captured Graph</td><td>Released <code>lf</code>: Graph <code>help task</code> → <code>interactive: demo</code> → <code>pr-publish</code> → <code>cmd: land --wait-and-fix</code>, run to <code>demo</code>. Then the branch server opened the home.</td><td>Before: step <code>pr-publish</code>, prose "Then run `lf pr publish`", <code>"args":["--wait-and-fix"]</code>. After: <code>review-and-publish</code>, "Then run `lf publish`", <code>"args":[]</code>; saved position still <code>demo</code>.</td></tr>
+<tr><td>Upgrade: deliver it</td><td><code>lf task run 3c77a7</code> with a stand-in <code>claude</code> that runs <code>lf publish</code> and returns a result; squash-merge on the stand-in</td><td><pre>3c77a7 · oldship from review-and-publish running as Graph run fddc3171-…
+  merges: this run may merge the PR; `lf task auto off 3c77a7` stops it
+[3/4] review-and-publish
+op: land
+Keeping published PR copy for this head
+Enabling auto-merge...
+Pull request merged; Task completion can proceed.</pre>The prompt the agent received contained <code>`lf publish`</code> and <code>review-and-publish</code>, with no <code>lf pr</code>. The Task reads <code>done</code>.</td></tr>
 </tbody>
 </table>
 
 <h2>Not reached</h2>
 
 <ul>
-<li><strong>A successful CI repair.</strong> The watcher started <code>ci-fix</code> on a failing check, but this PATH had no Claude. It fell back to the installed OpenCode, which hit its free-usage limit and scheduled a retry in 5 min. I killed that batch. The watcher printed "ci-fix run ended without a repair: … recorded no final answer" and kept watching until the merge. A repair that pushes a fix needs a signed-in provider.</li>
-<li><strong>Real GitHub.</strong> The stand-in only models what lf asks for; branch protection and real auto-merge timing are untested.</li>
-<li><strong>Desktop.</strong> Nothing in Desktop sent the removed operations, so I didn't open it.</li>
+<li><strong>Real GitHub.</strong> The stand-in always reports <code>CLEAN</code>. As a result, <code>lf submit</code> on #100 said "Ready to merge" while the branch conflicted with <code>main</code>, and a PR already armed at its head skips the sync. GitHub would report <code>DIRTY</code> there and lf would resync. That path is untested here.</li>
+<li><strong>A real agent resolving the conflict.</strong> The stand-in exits 1 on purpose. A resolution that succeeds needs a signed-in provider.</li>
+<li><strong>Desktop.</strong> Nothing in this pass reaches it.</li>
 </ul>
 
 <h2>Still rough (not changed here)</h2>
 
 <ol>
-<li>The removed-kind refusal says "update the selected installation". An older client sending a retired kind to this newer server needs the opposite: update the client.</li>
-<li>Every <code>lf publish</code> / <code>lf land</code> prints "Nothing to commit" first when the tree is clean.</li>
-<li>Recovery silently started a Task conversation on OpenCode when Claude was missing. It's logged only in <code>detached.log</code> ("continuing on opencode").</li>
+<li>When the sync agent fails, <code>lf land</code> leaves the merge in progress in the Task checkout. The error doesn't mention <code>lf sync --abort</code> or <code>--continue</code>.</li>
+<li><code>lf sync main --manual</code> merges the local <code>main</code>, which can be stale behind <code>origin/main</code>. It said "Synced onto main" while the landing that followed still conflicted.</li>
+<li><code>lf wt pr</code> resolves to <code>prune</code> by abbreviation (already listed in the plan's deferred findings).</li>
+<li>From the earlier run: the refusal for a removed operation says "update the selected installation", even when the older client is the one to update.</li>
 </ol>

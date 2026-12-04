@@ -3253,10 +3253,13 @@ pub enum WtCommand {
     Sync(SyncArgs),
     /// Push and create or update a ready PR, targeting the stack parent
     Publish {
+        /// Pull request title
         #[arg(long = "title")]
         title: Option<String>,
+        /// Pull request body
         #[arg(long = "body")]
         body: Option<String>,
+        /// Print the published PR as JSON
         #[arg(long)]
         json: bool,
     },

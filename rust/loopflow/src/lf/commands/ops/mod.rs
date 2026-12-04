@@ -58,24 +58,28 @@ impl DeliveryArgs {
 }
 
 fn run_submit(repo: &Path, args: &DeliveryArgs, agent: Option<&str>) -> Result<()> {
-    let prepared = pr::submit(&args.checkout(repo)?, &args.options(agent), &CliProgress)?;
+    let checkout = args.checkout(repo)?;
+    let options = args.options(agent);
     if args.json {
-        print_json(&prepared)?;
+        return print_json(&pr::submit(&checkout, &options, &JsonProgress)?);
     }
+    pr::submit(&checkout, &options, &CliProgress)?;
     CliProgress.status("Ready to merge — click merge on the PR once checks pass.");
     Ok(())
 }
 
 fn run_land(repo: &Path, args: &DeliveryArgs, no_wait: bool, agent: Option<&str>) -> Result<()> {
-    let landed = pr::carry_land(
-        &args.checkout(repo)?,
-        &args.options(agent),
-        no_wait,
-        &CliProgress,
-    )?;
+    let checkout = args.checkout(repo)?;
+    let options = args.options(agent);
     if args.json {
-        print_json(&landed)?;
+        return print_json(&pr::carry_land(
+            &checkout,
+            &options,
+            no_wait,
+            &JsonProgress,
+        )?);
     }
+    pr::carry_land(&checkout, &options, no_wait, &CliProgress)?;
     Ok(())
 }
 
@@ -91,10 +95,10 @@ fn run_publish(
     agent: Option<&str>,
     json: bool,
 ) -> Result<()> {
-    let published = pr::publish(repo, title, body, agent, &CliProgress)?;
     if json {
-        return print_json(&published);
+        return print_json(&pr::publish(repo, title, body, agent, &JsonProgress)?);
     }
+    let published = pr::publish(repo, title, body, agent, &CliProgress)?;
     let verb = if published.created {
         "created"
     } else {
@@ -163,6 +167,24 @@ pub fn run_release(cmd: &ReleaseCommand) -> Result<()> {
         ReleaseCommand::Promote { dry_run, target } => {
             release_promote_cmd(*dry_run, target.as_deref(), &progress)
         }
+    }
+}
+
+/// Progress for `--json` runs: stdout carries only the JSON.
+#[derive(Debug)]
+struct JsonProgress;
+
+impl Progress for JsonProgress {
+    fn status(&self, msg: &str) {
+        eprintln!("{}", msg);
+    }
+
+    fn error(&self, msg: &str) {
+        eprintln!("{}", msg);
+    }
+
+    fn confirm(&self, _msg: &str) -> bool {
+        false
     }
 }
 

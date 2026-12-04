@@ -96,3 +96,31 @@ resolve and fails with no harness selected. `lf sync --plan` prints `base:`.
 then `git remote set-head origin trunk`: `get_default_branch` reads
 `refs/remotes/origin/HEAD`, and without it falls back to `init.defaultBranch`
 or `main`. Use a second `GH_QA_STATE` file per world so PR numbers don't mix.
+
+# Delivery from another checkout, conflicts and upgrades
+
+`lf land -w <name|path>` and `lf submit -w …` run from the main checkout
+against a Task checkout. The stand-in always reports `mergeStateStatus: CLEAN`,
+and a PR already armed at its exact head returns before any sync, so a sync
+conflict needs a Task with no PR yet: commit to the file on the branch, push a
+conflicting change to `main` from a clone of `origin.git`, then `lf land`. The
+sync agent is `claude -p … stream-json`; a stand-in that logs `pwd` and
+`git status --short`, does `read -r line` once and exits 1 shows where recovery
+ran (`cat > /dev/null` waits forever: lf keeps stdin open). Resolve with
+`lf sync --abort`, `lf sync origin/main --manual` (bare `main` is the stale
+local branch), edit, `git add`, `lf sync --continue`.
+
+A stand-in that drives a skill step to completion: answer `--version` and
+`auth`, `read -r line`, do the work (`lf publish --title … --body …`), then print
+`{"type":"system","subtype":"init","session_id":"x"}` and
+`{"type":"result","subtype":"success","session_id":"x","result":"done"}` and
+exit 0. The prompt is the first stdin line; the context block is the
+`--append-system-prompt-file` argument.
+
+For a captured-Graph upgrade, build the home with the installed `lf` (copy
+`/Applications/Loopflow.app/Contents/MacOS/lf`, symlink `bin/lf` to it, start
+its `lf server run`), Graph `- cmd: help task`, `- interactive: demo`, then the
+steps under test. `lf task run` stops at `demo` with the Graph captured in
+`task_graphs.graph`. Stop that server and the home's `lf holder run` by PID,
+point the symlink at the branch build, start its server (the migration runs on
+open) and read `task_graphs` again; `lf task run` continues after `demo`.

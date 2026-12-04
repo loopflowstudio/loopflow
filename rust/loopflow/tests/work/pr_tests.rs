@@ -140,6 +140,16 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
         Some("created #1 open https://example.com/pr/1")
     );
     assert_eq!(presentation_attempts(&marker), 0);
+    let updated: serde_json::Value = serde_json::from_slice(&run(&[
+        "publish",
+        "--json",
+        "--title",
+        "Ordinary branch",
+        "--body",
+        "No Task required.",
+    ]))
+    .expect("publish --json prints only JSON on stdout");
+    assert_eq!(updated["created"], false);
     let remote = Command::new("git")
         .args(["ls-remote", "origin", "refs/heads/ordinary"])
         .current_dir(repo.path())

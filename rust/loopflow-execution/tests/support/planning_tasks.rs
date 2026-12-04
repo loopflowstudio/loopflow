@@ -657,6 +657,7 @@ pub async fn planning_response(
 
 pub fn seed_provider_task(
     runtime: &tokio::runtime::Runtime,
+    fixture: &Fixture,
     state: &Arc<tokio::sync::Mutex<PlanningState>>,
     repo: &Path,
     title: &str,
@@ -674,7 +675,7 @@ pub fn seed_provider_task(
             "team":{"id":"team-1"},"project":{"id":"project-1","name":"Project"}
         }));
         drop(state);
-        crate::ops::linear::refresh_wave(repo, "product").await?;
+        fixture.force_wave_inventory(repo).await?;
         Ok(
             crate::ops::linear::test_fixture::refresh_task_input(repo, &id, LinearRefresh::Force)
                 .await?
@@ -704,6 +705,7 @@ pub fn with_planning_task(
     LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
         let item = seed_provider_task(
             &runtime,
+            &fixture,
             &state,
             &repo,
             "Deliver locally",

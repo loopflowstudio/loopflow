@@ -17,7 +17,7 @@ use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, Resolution, TaskLink, TrackerAction,
 };
 
-use super::{message, value, values, Sent, Tracker, TrackerError};
+use super::{ingest_reply, message, value, values, Sent, Tracker, TrackerError};
 use crate::ops::{OpsError, OpsResult};
 use crate::store::Store;
 
@@ -521,9 +521,7 @@ impl Drain<'_> {
                     },
                 )?;
                 if let Some(reply) = reply {
-                    self.tracker
-                        .ingest_reply(self.store, self.repo, reply)
-                        .await?;
+                    ingest_reply(self.store, self.repo, action.tracker, reply).await?;
                 }
             }
             Sent::Rejected(error) => {

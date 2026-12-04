@@ -219,11 +219,22 @@ impl AsanaClient {
             }
         };
         match updated {
-            Ok(updated) => Ok(Sent::Acknowledged {
-                revision: Some(updated.modified_at.clone()),
-                remote_id: Some(external.clone()),
-                reply: Some(MutationReply::AsanaTask(external, Box::new(updated))),
-            }),
+            Ok(updated) => {
+                let revision = Some(updated.modified_at.clone());
+                let reply = self
+                    .issue_unchecked(&external, updated)
+                    .await
+                    .inspect_err(
+                        |error| tracing::debug!(%error, "Asana field reply could not be projected"),
+                    )
+                    .ok()
+                    .map(|item| MutationReply::Task(Box::new(item), None));
+                Ok(Sent::Acknowledged {
+                    revision,
+                    remote_id: Some(external),
+                    reply,
+                })
+            }
             Err(error) => Ok(Sent::failed(TrackerError::from(error))),
         }
     }

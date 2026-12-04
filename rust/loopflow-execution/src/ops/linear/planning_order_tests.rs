@@ -4,7 +4,6 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::{mark_issue_updated, seed_provider_task, with_planning_task, PlanningState};
-use crate::ops::linear::refresh_wave;
 use crate::ops::linear::test_fixture::Fixture;
 use crate::store::Store;
 use loopflow_storage::sqlite::tracker_actions::{
@@ -25,7 +24,8 @@ fn with_order(
     with_planning_task(|runtime, fixture, repo, first, state| {
         let mut tasks = vec![first.clone()];
         for name in ["B", "C", "D"] {
-            let item = seed_provider_task(runtime, &state, repo, name, "Keep notes").unwrap();
+            let item =
+                seed_provider_task(runtime, fixture, &state, repo, name, "Keep notes").unwrap();
             tasks.push(
                 runtime
                     .block_on(fixture.store.get_task_by_issue(&item.id))
@@ -41,7 +41,7 @@ fn with_order(
                 mark_issue_updated(issue);
             }
             drop(provider);
-            refresh_wave(repo, "product").await.unwrap();
+            fixture.force_wave_inventory(repo).await.unwrap();
         });
         test(runtime, fixture, repo, tasks, state);
     });
@@ -146,7 +146,7 @@ fn planning_order_equal_keys_preserve_groups_through_intermediate_moves() {
                     mark_issue_updated(issue);
                 }
             }
-            refresh_wave(repo, "product").await.unwrap();
+            fixture.force_wave_inventory(repo).await.unwrap();
             reorder(&fixture.store, &tasks[3], 1);
             deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
             assert_eq!(
@@ -168,8 +168,15 @@ fn planning_order_equal_keys_preserve_groups_through_intermediate_moves() {
 fn planning_order_new_member_survives_pending_reorder() {
     with_order(|runtime, fixture, repo, tasks, state| {
         reorder(&fixture.store, &tasks[3], 0);
-        let new =
-            seed_provider_task(runtime, &state, repo, "New member", "Do not lose this").unwrap();
+        let new = seed_provider_task(
+            runtime,
+            fixture,
+            &state,
+            repo,
+            "New member",
+            "Do not lose this",
+        )
+        .unwrap();
         runtime.block_on(async {
             deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
             let ordered = remote_order(&state).await;

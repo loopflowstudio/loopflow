@@ -30,6 +30,7 @@ struct Asana {
     clock: u32,
     offline: bool,
     lose_next_update: bool,
+    project_listing_unavailable: bool,
 }
 
 impl Asana {
@@ -151,7 +152,11 @@ async fn update(
 
 async fn team_projects(State(state): State<Shared>, Segment(team): Segment<String>) -> Response {
     assert_eq!(team, TEAM);
-    data(json!(state.lock().await.projects))
+    let asana = state.lock().await;
+    if asana.project_listing_unavailable {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    data(json!(asana.projects))
 }
 
 async fn create_project(
@@ -476,6 +481,42 @@ fn asana_acknowledges_an_edit_whose_html_round_trip_changes_the_markdown() {
             sqlite.task(&task.id).unwrap().unwrap().description,
             "A paragraph."
         );
+    });
+}
+
+#[test]
+fn asana_confirms_field_edits_when_the_project_lookup_fails() {
+    use loopflow_storage::work::task::TaskUpdate;
+
+    with_asana(|runtime, _fixture, repo, state| {
+        let task = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Old title".into()),
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        runtime.block_on(state.lock()).project_listing_unavailable = true;
+        let saved = crate::ops::task::task_edit(
+            repo,
+            task.id.as_str(),
+            None,
+            TaskUpdate {
+                title: Some("New title".into()),
+                description: Some("New notes".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+
+        assert!(saved.sync.actions.is_empty(), "{:?}", saved.sync.actions);
+        let remote = mirrored(runtime, &state, task.tracker_id.as_ref().unwrap().as_str());
+        assert_eq!(remote["name"], "New title");
+        assert_eq!(remote["html_notes"], "<body>New notes</body>");
     });
 }
 

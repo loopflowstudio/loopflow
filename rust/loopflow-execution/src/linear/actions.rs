@@ -202,7 +202,7 @@ impl LinearClient {
             Ok(PlanningResponse::Task { issue, project }) => Ok(Sent::Acknowledged {
                 revision: issue.item.revision.clone(),
                 remote_id: Some(issue.item.id.clone()),
-                reply: Some(MutationReply::LinearTask(Box::new(issue.item), project)),
+                reply: Some(MutationReply::Task(Box::new(issue.item), project)),
             }),
             Ok(PlanningResponse::Project { .. }) => {
                 Ok(Sent::Unknown("Task update returned a Project".into()))
@@ -233,7 +233,7 @@ impl LinearClient {
         Ok(Sent::Acknowledged {
             revision: observed.revision.clone(),
             remote_id: Some(external),
-            reply: Some(MutationReply::LinearProject(wave, observed)),
+            reply: Some(MutationReply::Project(wave, observed)),
         })
     }
 

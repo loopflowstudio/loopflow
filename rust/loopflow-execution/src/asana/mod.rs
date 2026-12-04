@@ -62,8 +62,8 @@ struct NextPage {
     offset: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub(crate) struct Task {
+#[derive(Debug, Clone, Deserialize)]
+struct Task {
     gid: String,
     external: Option<External>,
     name: String,
@@ -97,18 +97,18 @@ impl Project {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct External {
     gid: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Reference {
     gid: String,
     name: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Membership {
     project: Option<Reference>,
 }
@@ -384,7 +384,7 @@ impl AsanaClient {
 
     /// A task in the repository's team project belongs to the team's plan; one
     /// in a mirrored Wave Project too belongs to that Project.
-    pub(crate) async fn issue_unchecked(&self, id: &str, task: Task) -> TrackerResult<TrackerItem> {
+    async fn issue_unchecked(&self, id: &str, task: Task) -> TrackerResult<TrackerItem> {
         let repository = self.project().await?;
         let members: Vec<&str> = task
             .memberships

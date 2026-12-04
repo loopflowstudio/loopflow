@@ -686,8 +686,15 @@ esac
         let state = Arc::new(tokio::sync::Mutex::new(PlanningState::default()));
         let (url, server) = runtime.block_on(serve(state.clone()));
         LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
-            let item =
-                seed_provider_task(&runtime, &state, &repo, "Cancel me", "Keep history").unwrap();
+            let item = seed_provider_task(
+                &runtime,
+                &fixture,
+                &state,
+                &repo,
+                "Cancel me",
+                "Keep history",
+            )
+            .unwrap();
             let timestamp = time::OffsetDateTime::now_utc();
             let project = runtime
                 .block_on(fixture.store.project_of_wave(wave.id()))
@@ -912,6 +919,7 @@ fn foreign_projects_do_not_block_refresh() {
         // Import owned planning while foreign Projects remain independently unavailable.
         seed_provider_task(
             &runtime,
+            &fixture,
             &state,
             &repo,
             "Eligible work",
@@ -1257,7 +1265,7 @@ async fn steer_from_sibling(selector: &str, text: &str) {
     sibling.seed(now() + 86_400).await;
     LINEAR_TEST_CONTEXT
         .scope(sibling.context(&url), async {
-            super::refresh_wave(&repo, "product").await.unwrap();
+            sibling.force_wave_inventory(&repo).await.unwrap();
             let (store, task) = crate::ops::task::resolve_saved_task(&repo, None, selector)
                 .await
                 .unwrap();

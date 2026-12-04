@@ -490,13 +490,6 @@ pub(crate) const LINEAR_SOFT_STALE_SECS: i64 = 60 * 60; // 1 hour
 const CREDENTIAL_PATIENCE: Duration = Duration::from_secs(5);
 const TASK_READ_PATIENCE: Duration = Duration::from_secs(5);
 
-/// Force a Wave inventory by name; false when the Wave links no Project.
-pub async fn refresh_wave(repo: &Path, wave: &str) -> OpsResult<bool> {
-    let store = planning_store().await?;
-    let registered = inventory_wave(&store, repo, wave).await?;
-    refresh_wave_inventory(&store, &registered, WaveInventory::Force).await
-}
-
 pub(super) async fn refresh_wave_inventory(
     store: &Store,
     wave: &Wave,

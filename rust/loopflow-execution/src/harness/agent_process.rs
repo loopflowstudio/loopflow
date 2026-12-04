@@ -1262,10 +1262,8 @@ mod tests {
         let mut child = super::spawn_native(command, &owner, LaunchKind::Batch).unwrap();
         // Reap only this throwaway child outside its handle, forcing ECHILD.
         // SAFETY: waitpid observes the exact fixture child; it signals nothing.
-        assert_eq!(
-            unsafe { libc::waitpid(child.id() as i32, std::ptr::null_mut(), 0) },
-            child.id() as i32
-        );
+        let reaped = unsafe { libc::waitpid(child.id() as i32, std::ptr::null_mut(), 0) };
+        assert_eq!(reaped, child.id() as i32);
         assert!(super::stop_native(&mut child, Some(&owner)).is_err());
         let retained = store
             .agent_process(&attachment.agent_process_id)

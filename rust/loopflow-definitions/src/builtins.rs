@@ -391,4 +391,31 @@ mod tests {
         assert!(super::get_builtin_doc("reference").is_none());
         assert!(super::get_builtin_doc("missing-topic").is_none());
     }
+
+    #[test]
+    fn builtin_skills_omit_identity_framing_and_the_user() {
+        for (name, content) in BUILTIN_SKILLS.iter() {
+            for (index, line) in content.lines().enumerate() {
+                let trimmed = line.trim();
+                assert!(
+                    !trimmed.starts_with("You are a ")
+                        && !trimmed.starts_with("This prompt helps with"),
+                    "builtin skill `{name}` line {} uses identity/preamble framing: {trimmed}",
+                    index + 1
+                );
+                let lower = trimmed.to_ascii_lowercase();
+                if let Some(pos) = lower.find("the user") {
+                    let tail = &lower[pos..];
+                    let allowed = tail.starts_with("the user docs")
+                        || tail.starts_with("the user guide")
+                        || tail.starts_with("the user-facing");
+                    assert!(
+                        allowed,
+                        "builtin skill `{name}` line {} refers to 'the user': {trimmed}",
+                        index + 1
+                    );
+                }
+            }
+        }
+    }
 }

@@ -46,3 +46,29 @@ explicit Task adoption, scratch ownership and instruction opt-out. They score
 proposed actions; lifecycle integration tests remain the proof of tool effects.
 
 Both macOS CI hosts run native process identity tests.
+
+## Factory & Setup Evals (`factory_eval.py`)
+
+Repo-agnostic benchmark runner for comparing context sets (`AGENTS.md`, skills, docs), Wave/repository work memory (`wave`, `memory_file`, `memory_entries`), skill-to-agent bindings (`--setting skills.<name>.agent=...`), and Graphs across any Git repository with hidden holdout probes, multi-checkpoint slop tracking, transcript leak audits, and blinded cross-provider judging.
+
+```bash
+# Inspect tasks, arms, and pre-registered prune rule (zero spend)
+uv run python scripts/evals/factory_eval.py list \
+  --suite scripts/evals/suites/loopflow/suite.yaml
+
+# Run isolated replicates (works on any repo via --repo ~/src/other)
+uv run python scripts/evals/factory_eval.py run \
+  --suite scripts/evals/suites/loopflow/suite.yaml \
+  --repo . --out /tmp/lf-eval-out \
+  --tasks wire_dto_unhinted --arms cond-c-minimal cond-b-domain lf-implement-codex
+
+# Re-run holdout probes on existing completed sandboxes without re-running agents
+uv run python scripts/evals/factory_eval.py reprobe \
+  --suite scripts/evals/suites/loopflow/suite.yaml --out /tmp/lf-eval-out
+
+# Grade anonymized diffs with a separate judge provider and emit scorecard
+uv run python scripts/evals/factory_eval.py grade \
+  --suite scripts/evals/suites/loopflow/suite.yaml --out /tmp/lf-eval-out
+```
+
+Unit tests: `uv run pytest python/tests/test_factory_eval.py`.

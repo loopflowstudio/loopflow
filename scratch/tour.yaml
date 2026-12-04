@@ -1,23 +1,23 @@
-at: e2052cbb03be943abcc1e305b3690168d702810a
+at: 44285b9d55ce6cfc6a35fd3125c5297b0e0310bd
 first:
   - path: docs/getting-started.md
-    why: Private installs and release stream behavior
+    why: Private installs, Desktop pairing and release streams
   - path: scratch/plan.md
     why: Remaining installer decisions and acceptance checks
   - path: scratch/security-review.md
     why: Store compatibility across legacy release and retained binaries
+  - path: release/install.sh
+    why: Private placement, legacy preflight and Desktop notice
   - path: rust/loopflow/src/lf/commands/install.rs
-    why: Install dispatch and candidate store compatibility
+    why: Install dispatch, store compatibility and removed rollback
   - path: rust/loopflow-storage/src/migration_runner.rs
     why: Detect migrations applied beyond the catalogue
   - path: rust/loopflow/src/lf/commands/install/published.rs
     why: Stream comparison, verified downloads, and config recording
-  - path: release/install.sh
-    why: Private placement and preflight for older releases
   - path: rust/loopflow/tests/one_machine_tests.rs
     why: Real CLI promotion and private stream install
   - path: python/tests/test_shell_installer.py
-    why: Incident replays and shell promotion checks
+    why: Incident replays and Desktop pairing notice
 hide:
   - path: scratch/concept-review.html
     why: Compiled copy of the concept review page

@@ -198,3 +198,21 @@ identity, and capture again after startup settles. Attachment at the sign-in
 screen does not establish authenticated conversation behavior. Stop native
 servers and their terminal descendants, including detached owners recorded in
 the private store.
+
+## A conversation from another Claude account
+
+Claude stamps each transcript with a `session-owner` line naming the stored
+login's account and organization (`claudeAiOauth` in the Keychain item
+`Claude Code-credentials`, reported by `claude auth status --json` as
+`storedLoginOrganizationUuid`). `.claude.json`'s `oauthAccount` can name a
+different account; compare hashes, never print the UUIDs. No second login is
+needed: start a Task conversation (`lf task checkout`), `/exit` it, rewrite its
+transcript's `session-owner` lines with any other account and organization
+(another transcript's owner or `oauthAccount`), then `lf resume --task`.
+Claude shows "This session belongs to another account" at once; a wake sent
+then waits as "Message from @Loopflow". "Copy to … and continue", then
+Continue, makes the in-place copy: `~/.claude/sessions/<pid>.json` gets the new
+`sessionId` and the old one in `formerNames`, and the copy's first hook moves
+`agent_sessions.provider_thread` (`lf session show` lists a `started`
+transition within the same agent process). Keep the original transcript to
+restore if the repository is reused.

@@ -9,7 +9,7 @@ Read `.lf/scratch/plan.md`, the agent guide, and any affected user docs (keep th
 
 ## Build one end-to-end slice
 
-- **Pick the slice that teaches the most** — the join, data shape, or risky path that could prove the plan wrong. Carry it from caller to storage in one pass (~2,000 non-test lines soft ceiling); stop cleanly before context gets heavy or when a decision is needed.
+- **Pick the slice that teaches the most** — the join, data shape, or risky path that could prove the plan wrong. Carry it end to end (~2,000 non-test lines soft ceiling); continue into the next slice only while your context window is still fresh.
 - **Search by job, not location** before writing code. Unify duplicated helpers when copies diverge on nuance; leave simple copies independent rather than coupling unrelated areas.
 - **Reshape what exists.** Move real consumers and data migrations in the same slice. No flags, `v2` types, fallbacks, or dual writes unless the plan names their deletion date.
 - **Design for real load:** inspect query plans, bound hot-path reads, keep writes short.
@@ -29,5 +29,7 @@ Run only the narrowest test targeting what changed — never whole packages, wor
 
 ## Loop verdict (when asked to decide)
 
-- **With `.lf/scratch/plan.md`:** collapse the finished pass to one line with its commit; return `iterate` while planned passes remain, `advance` when passes are built or a counterexample requires replanning.
-- **Without `plan.md`:** the brief is the plan. Return `blocked` if it isn't one reviewable slice or a counterexample contradicts it; otherwise build it and return `advance`.
+The loop exists to trade a heavy context window for a fresh one. Stop before context goes stale with old file reads or build chatter — commit your working slice, collapse the finished pass in `.lf/scratch/plan.md` to one line with its commit plus any finding for the next pass, and hand a clean window to the next turn.
+
+- **With `.lf/scratch/plan.md`:** return `iterate` while planned work remains; return `advance` when all passes are built or a counterexample requires replanning.
+- **Without `plan.md`:** the brief is the plan. Return `blocked` if it isn't one reviewable slice or a counterexample contradicts it; otherwise build it and return `advance`, returning `iterate` only if context gets heavy with a concrete piece still left.

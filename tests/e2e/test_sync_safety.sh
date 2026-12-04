@@ -42,9 +42,6 @@ case "${SENTINEL_MODE:-noop}" in
     while [ ! -e "$SENTINEL_RELEASE" ]; do sleep 0.05; done
     exit 7
     ;;
-  noop)
-    :
-    ;;
   nested_sync)
     "$LF_TEST_BIN" sync
     ;;
@@ -72,7 +69,7 @@ create_conflict_repo() {
   git clone "$REMOTE" "$REPO" >/dev/null
   configure_repo "$REPO"
   printf 'base\n' >"$REPO/conflict.txt"
-  git -C "$REPO" add conflict.txt
+  git -C "$REPO" add .lf/config.yaml conflict.txt
   git -C "$REPO" commit -m base >/dev/null
   git -C "$REPO" push -u origin main >/dev/null
   git -C "$REPO" checkout -b feature >/dev/null
@@ -281,7 +278,8 @@ foreign_sync_status=$?
 foreign_agent_status=$?
 set -e
 test "$foreign_sync_status" -ne 0
-grep -q 'a merge operation already exists' "$TMP_ROOT/foreign.sync.out"
+# The checkout lock or the stopped merge can refuse the competing sync.
+grep -Eq 'another checkout update owns|a merge operation already exists' "$TMP_ROOT/foreign.sync.out"
 test "$foreign_agent_status" -eq 0
 test "$(git -C "$REPO" rev-parse HEAD)" = "$owned_head"
 test -f "$(git -C "$REPO" rev-parse --absolute-git-dir)/MERGE_HEAD"

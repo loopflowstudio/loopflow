@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::{ffi::OsStrExt, process::CommandExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
@@ -640,7 +640,7 @@ pub(crate) fn has_staged_changes(
 
 /// Stage all changes.
 pub fn stage_all(repo: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
-    scratch::ensure(repo)?;
+    scratch::exclude(repo)?;
     git_stdout_inheriting(repo, &["add", "-A"], inherit)?;
     Ok(())
 }
@@ -1515,47 +1515,59 @@ pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Git
 ///
 /// # Errors
 /// Returns the I/O failure when Git can't run or the exclude file can't be written.
-pub fn exclude(repo_root: &Path, entry: &str) -> Result<(), std::io::Error> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "info/exclude",
-        ])
-        .output()?;
-    // Outside a Git checkout nothing can commit the file.
-    if !output.status.success() {
-        return Ok(());
-    }
-    let path = Path::new(std::ffi::OsStr::from_bytes(
-        output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout),
-    ));
-    let read = || match fs::read(path) {
+pub fn exclude(repo_root: &Path, entry: &str) -> io::Result<()> {
+    replace_exclude(repo_root, None, entry)
+}
+
+pub(crate) fn replace_exclude(
+    repo_root: &Path,
+    former: Option<&str>,
+    entry: &str,
+) -> io::Result<()> {
+    let path = match worktrees::git_common_dir(repo_root) {
+        Ok(common) => common.join("info/exclude"),
+        // Outside a Git checkout nothing can commit the file.
+        Err(GitError::CommandFailed { .. }) => return Ok(()),
+        Err(error) => return Err(io::Error::other(error)),
+    };
+    let read = || match fs::read(&path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         result => result,
     };
-    let has_entry = |bytes: &[u8]| {
-        bytes
-            .split(|byte| *byte == b'\n')
-            .any(|line| line.strip_suffix(b"\r").unwrap_or(line) == entry.as_bytes())
+    if updated_excludes(read()?, former, entry).is_some() {
+        // Another worktree may install a different rule before we hold the lock.
+        let _lock = crate::config::files::lock(&path).map_err(io::Error::other)?;
+        if let Some(bytes) = updated_excludes(read()?, former, entry) {
+            crate::config::files::atomic_write(&path, &bytes).map_err(io::Error::other)?;
+        }
+    }
+    Ok(())
+}
+
+fn updated_excludes(mut bytes: Vec<u8>, former: Option<&str>, entry: &str) -> Option<Vec<u8>> {
+    let lines = bytes.split_inclusive(|byte| *byte == b'\n');
+    let matches = |line: &[u8], rule: &str| {
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        line.strip_suffix(b"\r").unwrap_or(line) == rule.as_bytes()
     };
-    if has_entry(&read()?) {
-        return Ok(());
+    let present = lines.clone().any(|line| matches(line, entry));
+    if let Some(old) = former.filter(|old| lines.clone().any(|line| matches(line, old))) {
+        bytes = lines
+            .filter(|line| !matches(line, old))
+            .flatten()
+            .copied()
+            .collect();
+    } else if present {
+        return None;
     }
-    let _lock = crate::config::files::lock(path).map_err(io::Error::other)?;
-    let mut bytes = read()?;
-    if has_entry(&bytes) {
-        return Ok(());
-    }
-    if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+    if !present {
+        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+            bytes.push(b'\n');
+        }
+        bytes.extend(entry.as_bytes());
         bytes.push(b'\n');
     }
-    bytes.extend(entry.as_bytes());
-    bytes.push(b'\n');
-    crate::config::files::atomic_write(path, &bytes).map_err(io::Error::other)
+    Some(bytes)
 }
 
 #[cfg(test)]

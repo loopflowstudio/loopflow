@@ -119,10 +119,7 @@ fn directory_snapshot(
             crate::git::ignored_paths(&root, entries.iter().map(|entry| entry.path.as_str()))
                 .map_err(task_error)?;
         entries.retain(|entry| {
-            let path = Path::new(&entry.path);
-            !ignored.contains(&entry.path)
-                || path.starts_with(crate::git::scratch::DIRECTORY)
-                || Path::new(crate::git::scratch::DIRECTORY).starts_with(path)
+            !ignored.contains(&entry.path) || crate::git::scratch::overlaps(Path::new(&entry.path))
         });
     }
     entries.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
@@ -158,7 +155,6 @@ mod tests {
     fn task_files_lists_scratch_notes_even_when_git_ignores_them() {
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".gitignore", ".lf/\n");
-        crate::git::scratch::ensure(repo.path()).unwrap();
         repo.create_file(".lf/scratch/nested/notes.md", "notes\n");
         for (directory, path) in [
             ("", ".lf"),

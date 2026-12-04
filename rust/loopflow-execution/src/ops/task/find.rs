@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -116,7 +116,6 @@ impl TaskFileInventory {
                 self.paths.len() > limit,
             )
         } else {
-            let scratch: HashSet<_> = self.scratch.iter().collect();
             let mut matches: Vec<_> = self
                 .paths
                 .iter()
@@ -124,7 +123,12 @@ impl TaskFileInventory {
                     let lower = path.to_lowercase();
                     let span = match_span(&lower, &query)?;
                     let name = lower.rsplit('/').next().expect("a path has a filename");
-                    Some((!scratch.contains(path), !name.contains(&query), span, path))
+                    Some((
+                        !Path::new(path).starts_with(scratch::DIRECTORY),
+                        !name.contains(&query),
+                        span,
+                        path,
+                    ))
                 })
                 .collect();
             let omitted = matches.len() > limit;

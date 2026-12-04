@@ -3,7 +3,7 @@
 pub const TASK_SOURCE_ENV: &str = "LF_TASK_SOURCE";
 pub(crate) const TASK_SCRATCH_ENV: &str = "LF_TASK_SCRATCH";
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -37,7 +37,7 @@ impl TaskSource {
         let Some(worktree) = task.worktree.as_deref() else {
             return Ok(None);
         };
-        crate::git::scratch::ensure(worktree)?;
+        crate::git::scratch::exclude(worktree)?;
         if !crate::git::is_clean(worktree)? {
             return Err(task_error(format!("Task {} has uncommitted work on branch {}; commit and push it before running it on another machine", task.identifier, task.branch)));
         }
@@ -113,16 +113,7 @@ pub(super) fn install_launch_scratch(worktree: &Path, already_placed: bool) -> O
     let Some(path) = std::env::var_os(TASK_SCRATCH_ENV) else {
         return Ok(());
     };
-    let pending = crate::git::git_stdout(
-        worktree,
-        &[
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "lf-launch-scratch-pending",
-        ],
-    )?;
-    let pending = PathBuf::from(pending.trim_end_matches('\n'));
+    let pending = crate::git::absolute_git_dir(worktree)?.join("lf-launch-scratch-pending");
     let _lock = crate::config::files::lock(&pending).map_err(task_error)?;
     if !already_placed || pending.try_exists()? {
         // A checkout can already exist on retry after note installation failed.

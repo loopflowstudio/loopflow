@@ -54,7 +54,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
         .canonicalize()?
         .starts_with(repo_root.join(loopflow_execution::git::scratch::DIRECTORY))
     {
-        loopflow_execution::git::scratch::ensure(&repo_root)?;
+        loopflow_execution::git::scratch::exclude(&repo_root)?;
     }
 
     check_forbidden_tags(&source_text)?;

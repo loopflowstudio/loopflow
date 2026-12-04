@@ -72,7 +72,7 @@ pub(super) fn write_design(task: &Task, design: &DesignHandoff) -> OpsResult<()>
         return Ok(());
     }
 
-    let scratch = crate::git::scratch::ensure(task.worktree()?)?;
+    let scratch = crate::git::scratch::checked_path(task.worktree()?)?;
     let destination = scratch.join(format!("{}.md", task.workspace_slug));
     match write_new(&destination, design.content.as_bytes()) {
         Ok(()) => {}

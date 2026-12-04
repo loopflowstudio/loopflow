@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -253,7 +254,8 @@ pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
         });
     }
-    let common_dir = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let common_dir = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
     if common_dir.is_absolute() {
         Ok(common_dir)
     } else {

@@ -14,15 +14,25 @@ use crate::machine::files::{regular_files, write_file, MovedFile};
 pub const DIRECTORY: &str = ".lf/scratch";
 const ENTRY_LIMIT: usize = 2_000;
 
+/// A change here can affect the notes, including replacement of a parent directory.
+pub(crate) fn overlaps(path: &Path) -> bool {
+    path.starts_with(DIRECTORY) || Path::new(DIRECTORY).starts_with(path)
+}
+
 pub(crate) fn checked_path(checkout: &Path) -> io::Result<PathBuf> {
     check_directories(checkout, Path::new(DIRECTORY))?;
     Ok(checkout.join(DIRECTORY))
 }
 
-/// Create scratch with a Git exclude rule shared by all linked worktrees.
+/// Install the clone-wide rule without touching the worktree.
+pub fn exclude(checkout: &Path) -> io::Result<()> {
+    super::exclude(checkout, &format!("/{DIRECTORY}/"))
+}
+
+/// Prepare the directory for a note writer.
 pub fn ensure(checkout: &Path) -> io::Result<PathBuf> {
     let directory = checked_path(checkout)?;
-    super::exclude(checkout, &format!("/{DIRECTORY}/"))?;
+    exclude(checkout)?;
     fs::create_dir_all(&directory)?;
     Ok(directory)
 }
@@ -96,20 +106,18 @@ fn reserved(path: &Path) -> bool {
     })
 }
 
-fn not_regular(path: &Path, expected: &str) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!("{} must be {expected}", path.display()),
-    )
-}
-
 fn check_directories(root: &Path, relative: &Path) -> io::Result<()> {
     let mut path = root.to_path_buf();
     for part in relative.components() {
         path.push(part);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => return Err(not_regular(&path, "a directory")),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{} must be a directory", path.display()),
+                ))
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => break,
             Err(error) => return Err(error),
         }

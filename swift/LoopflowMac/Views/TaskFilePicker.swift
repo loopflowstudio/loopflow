@@ -99,7 +99,7 @@ final class TaskFilePicker {
                 let opened = Set(open)
                 results = (open + inventory.paths.filter { !opened.contains($0) }).map(Result.file)
             } else {
-                results = ranked(inventory.paths, scratch: Set(inventory.scratch)).map(Result.file)
+                results = ranked(inventory.paths).map(Result.file)
             }
         } else {
             results = []
@@ -115,7 +115,7 @@ final class TaskFilePicker {
             case .files:
                 let result = try await query.taskFind(issue: issue, query: needle)
                 guard !Task.isCancelled, remoteSearch == needle else { return }
-                results = ranked(result.paths, scratch: Set(result.scratch)).map(Result.file)
+                results = ranked(result.paths).map(Result.file)
                 truncated = result.truncated
             case .grep:
                 let result = try await query.taskGrep(issue: issue, query: needle, wholeWord: false)
@@ -131,7 +131,7 @@ final class TaskFilePicker {
         loading = false
     }
 
-    private func ranked(_ candidates: [String], scratch: Set<String> = []) -> [String] {
+    private func ranked(_ candidates: [String]) -> [String] {
         let needle = text.lowercased()
         return candidates.compactMap { path -> (Int, Int, Int, String)? in
             let lower = path.lowercased()
@@ -143,7 +143,8 @@ final class TaskFilePicker {
                 if i == 0 { start = hit }
                 cursor = scalars.index(after: hit)
             }
-            let priority = scratch.contains(path) ? 0 : preferred.contains(path) ? 1 : 2
+            let scratch = mode == .files && path.hasPrefix(TaskFilesStore.scratchDirectory + "/")
+            let priority = scratch ? 0 : preferred.contains(path) ? 1 : 2
             let name = (lower as NSString).lastPathComponent
             return (priority, name.contains(needle) ? 0 : 1, lower.utf8.distance(from: start, to: cursor), path)
         }.sorted(by: <).map(\.3)

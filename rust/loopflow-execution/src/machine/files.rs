@@ -72,8 +72,7 @@ pub(crate) fn regular_files(
     let mut directories = vec![PathBuf::new()];
     let mut files = Vec::new();
     let mut visited = 0;
-    let mut truncated = false;
-    'scan: while let Some(directory) = directories.pop() {
+    while let Some(directory) = directories.pop() {
         let absolute = root.join(&directory);
         if !directory.as_os_str().is_empty()
             && !existing(fs::symlink_metadata(&absolute))?.is_some_and(|meta| meta.is_dir())
@@ -88,8 +87,7 @@ pub(crate) fn regular_files(
                 continue;
             };
             if visited == entry_limit {
-                truncated = true;
-                break 'scan;
+                return Ok((files, true));
             }
             visited += 1;
             let path = directory.join(entry.file_name());
@@ -106,7 +104,7 @@ pub(crate) fn regular_files(
             }
         }
     }
-    Ok((files, truncated))
+    Ok((files, false))
 }
 
 fn existing<T>(result: io::Result<T>) -> io::Result<Option<T>> {

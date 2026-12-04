@@ -540,7 +540,7 @@ fn checkpoint(
     let branch = crate::git::current_branch(root)?.ok_or_else(|| {
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
-    crate::git::scratch::ensure(root)?;
+    crate::git::scratch::exclude(root)?;
     let clean = crate::git::is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
@@ -918,7 +918,7 @@ pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf
         }
     };
     if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
-        crate::git::scratch::ensure(&path)?;
+        crate::git::scratch::exclude(&path)?;
         anyhow::ensure!(
             crate::git::is_clean(&path)?
                 && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,

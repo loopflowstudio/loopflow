@@ -195,10 +195,9 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
             scratch: true,
         };
     }
-    let scratch = paths.iter().any(|path| {
-        let path = Path::new(path);
-        path.starts_with(DIRECTORY) || Path::new(DIRECTORY).starts_with(path)
-    });
+    let scratch = paths
+        .iter()
+        .any(|path| crate::git::scratch::overlaps(Path::new(path)));
     if paths
         .iter()
         .any(|p| p == ".git" || p.starts_with(".git/") || p == ".lf/config.yaml")
@@ -325,7 +324,6 @@ mod tests {
             }
         );
 
-        std::fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         std::fs::write(repo.path().join(".lf/scratch/page.html"), "<p>v1</p>").unwrap();
         std::fs::write(repo.path().join(".lf/scratch/notes.tmp"), "ignore").unwrap();
         std::fs::write(repo.path().join(".lf/scratch/tour.yaml"), "first: []\n").unwrap();

@@ -1,12 +1,14 @@
 # LOO-1237: A sandboxed install stays in its sandbox; no build goes behind the store
 
-Shell and Rust isolation and the store rule are built (passes 1-2). The
-concept review at `417f6c4fb0` (`scratch/concept-review.html`) found both
-passes match their concepts and shrank pass 3 to a deletion, doc corrections,
-one printed line and a renamed word. The stream comparison keeps a normally
-installed newer build. Legacy activation cases remain for ship-review (see
-Deferred findings). The public installer and preview release also need
-follow-up (see Steps left outside).
+Passes 1-3 are built. The concept review at `37ce6bee2e`
+(`scratch/concept-review.html`, reviewing `f9f5bed481`) found every review
+target met and the concepts aligned inside the repository. What remains is
+three ship-review decisions (Q3, Q8 and runtime `HOME` in
+`scratch/questions.md`), small cleanups in Deferred findings, and steps
+outside the repository. The biggest remaining gap is outside this diff:
+`curl loopflow.studio/install.sh` serves stable's script, so the title's
+promise holds for the public command only after the follow-up Task and a
+release (see Steps left outside).
 
 **Brief collision, surfaced for ship-review (Q3).** Task item 1 reads
 "`--cli-only` … must keep install.sh and `lf install promote` away from
@@ -177,8 +179,18 @@ failures. The process scan reported a stopped `lf` (PID 20480, started
 December 1) without a resolvable executable path. Cleanup retains bundles
 when process ownership is unknown. Verify those checks on a clean CI host.
 
+Realign after pass 3 (docs only): `docs/getting-started.md` lost the
+checkout-only "Try a release in isolation" bullet and the store-frontier half
+of "No silent downgrades"; `release/README.md` links to the private-Home rule in
+`docs/dev/machines.md` (One main Machine) instead of restating it, and the
+default `bin` directories moved there. `environment.md` keeps one row per
+variable.
+
 ## Steps left outside the repository (PR body, post-merge)
 
+- Merge this before the next release is cut: a tag cut from main without the
+  fix would sit above the installed dev build, so the stream keep would not
+  hold it back.
 - Cut a release from main once this lands, so preview serves a candidate with
   private install dispatch and the store compatibility check.
 - Keep v0.16.0 from becoming stable: a `regressed-in:v0.16.0` issue holds
@@ -212,20 +224,27 @@ Checks for ship-review:
 
 ## Deferred findings
 
-- **Release handoff (security finding 1).** The stream comparison keeps
-  an installed `0.16.0+rev` or later ahead of every pre-fix tag. It can still
-  select a pre-fix tag when the installed entry is missing, cannot report a
-  version, or reports a version that lags the store. Bring these cases to
-  ship-review before claiming every main-Machine path is covered.
-- **Receipt recovery (security finding 2).** Recovery may delegate to a
-  candidate from a pre-fix switch that reached store advance before the fix
-  was installed. Receipts which never reached store advance can still be
-  cleared. Recovery of the advancing pre-fix case remains for ship-review.
-- **Published fallback (remaining part of security finding 3).** Bootstrap
-  can read a pre-fix retained executable's `Promote` verdict. The direct
-  rollback command is gone and the published fallback still uses
-  `validate_rollback_verdict`. Review bootstrap with the release handoff and
-  receipt cases.
+- **Security findings 1-3 remainder (release handoff, receipt recovery,
+  published fallback).** Concept review at `37ce6bee2e` recommends dropping:
+  handoff needs a pre-fix tag above `0.16.0+rev`, which only cutting a release
+  without this fix creates (covered by the merge-before-release step); recovery
+  needs a pre-fix switch already under way, which only that same release or
+  this checkout's script (which checks first) can start; a stricter fallback
+  check would refuse the repair of the incident's own state. Speculative
+  leftovers: installed entry missing or unable to answer `--version` while the
+  store is ahead of the stream; a switch killed between the script's check and
+  settling. Ship-review decides drop or Task.
+- **Rename the leftover rollback words** (review: fix here, small).
+  `validate_rollback_verdict` and its two messages in
+  `rust/loopflow/src/lf/commands/install.rs`, and the module header's
+  "retains immutable rollback bytes", describe a command that no longer
+  exists; the check asks whether the replaced build still reads its store.
+- **Private Home records `stream:` only when chosen** (review: fix here,
+  small). `release/install.sh` (`follow=$stream` when private) and
+  `published.rs` (`switch.is_some() || private`) write `stream: stable` into a
+  private Home nobody pointed at a stream; an absent line already means stable.
+  Dropping the private clause also drops the "record `stream:`" phrase in
+  `docs/dev/machines.md`.
 - **Strict `--cli-only` with a recorded Machine setting** (Q3 option b), if
   ship-review chooses it. Scheduled updates currently select the existing
   app, and already-shipped installers also select it.
@@ -233,8 +252,9 @@ Checks for ship-review:
 - **`Behind` variant instead of reusing `Incompatible`** (concept review: drop).
   Truer name, but a new variant breaks older readers of the preview JSON and
   nothing a person sees differs beyond the reason text.
-- **Runtime `lf` honoring `HOME`** so a sandboxed binary run with only `HOME`
-  set doesn't forward to the installed CLI. Reverses the stated `LF_HOME`-only
+- **Runtime `lf` honoring `HOME`** (concept review Q3; taken: a, installer
+  only) so a sandboxed binary run with only `HOME` set doesn't forward to the
+  installed CLI and write the real plan. Reverses the stated `LF_HOME`-only
   principle; the private branch prints the `LF_HOME` to use instead.
 - **`LF_INSTALL_DIR=/tmp/x` alone in the real home** is the main Machine with a
   moved entry; the store rule bounds the damage. No heuristic.

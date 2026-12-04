@@ -48,18 +48,8 @@ Explicit private Homes migrate themselves. Promotion also snapshots the shared s
 copy, and expands every lifecycle reachable by placed open Work. An unresolved
 flow or skill rejects the candidate before the installed binaries move.
 
-When `LF_HOME` names a directory other than the account's `~/.lf`, or `HOME`
-differs from the OS account's home, `install.sh` and `lf install` place a
-standalone CLI, record `stream:` in the selected home's `config.yaml`, and
-print `Run it with LF_HOME=<private-home>`. Direct `lf install promote` copies
-the running executable to `--cli-target`. These installs skip Desktop,
-installation receipts, account-wide scheduling and server refresh.
-
-With no `LF_INSTALL_DIR`, the installers use `$HOME/.local/bin` for an
-alternate `HOME` and `$LF_HOME/bin` for a private `LF_HOME` under the account's
-usual `HOME`. An alternate `HOME` uses `$HOME/.lf` when `LF_HOME` is unset or
-still points to the main Machine. Setting `LF_INSTALL_DIR` alone moves the
-entry on the main Machine.
+A private `LF_HOME` or an alternate `HOME` makes `install.sh` and `lf install`
+place only a standalone CLI; see [One main Machine](../docs/dev/machines.md#one-main-machine).
 
 On a Mac with Loopflow.app, `~/.local/bin/lf` links to the app's bundled
 `Contents/MacOS/lf`, so the terminal and Desktop always run one build; elsewhere

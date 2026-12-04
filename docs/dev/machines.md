@@ -702,7 +702,10 @@ receipts, store migration, account-wide scheduling, and server restarts.
 Running the installed binary still requires `LF_HOME`: runtime `lf` ignores
 `HOME` and forwards to the main Machine's CLI without `LF_HOME`. Setting
 `LF_INSTALL_DIR` alone moves the CLI entry on the main Machine without selecting
-a private Home.
+a private Home. Without it, the CLI goes to `$HOME/.local/bin` for an alternate
+`HOME` and to `$LF_HOME/bin` for a private `LF_HOME` under the account's usual
+`HOME`; an alternate `HOME` uses `$HOME/.lf` when `LF_HOME` is unset or still
+points to the main Machine.
 
 Loopflow Dev opens the main Machine through the installed server and CLI,
 using the Swift app from the current checkout. See [Loopflow for macOS](../../swift/README.md).

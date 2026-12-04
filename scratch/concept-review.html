@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1237 concept review: installing into a Machine, before pass 3</title>
+<title>LOO-1237 concept review: installing into a Machine, as built</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,25 +847,28 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1237 concept review: installing into a Machine, before pass 3</h1>
+<h1>LOO-1237 concept review: installing into a Machine, as built</h1>
 
-<p><strong>Area taken:</strong> everything that decides <em>which Machine an install changes</em> and <em>whether a build may become that Machine's build</em>: <code>release/install.sh</code>, the <code>lf install</code> group, the script served at loopflow.studio, and the docs that tell people how to sandbox an install. <strong>Use served:</strong> one Mac on the dev stream running Desktop and real work, agents on that Mac trying the installer in a throwaway directory, plus Linux rentals and the Docker release smoke. Reviewed at <code>69efccfc82</code> against base <code data-no-check>a702a339</code>, whole branch.</p>
+<p><strong>Area taken:</strong> everything that decides <em>which Machine an install changes</em> and <em>whether a build may become that Machine's build</em>: the script people curl, <code>release/install.sh</code>, the <code>lf install</code> group, and the docs that introduce them. <strong>Use served:</strong> one Mac on the dev stream running Desktop and real work, agents on that Mac trying an installer in a throwaway directory, plus Linux rentals and the Docker release smoke. Reviewed at <code>f9f5bed481</code> against base <code data-no-check>a702a339</code>, the whole branch, read as if for the first time.</p>
 
-<p><strong>Built and committed:</strong> private installs in the shell and in Rust, the candidate's own store check, the "not newer" stream keep, the replacement line. <strong>Not built:</strong> pass 3, which the plan now describes as three more store checks (release handoff, receipt recovery, legacy rollback) plus the <code>--cli-only</code> ruling.</p>
+<p><strong>Built and committed:</strong> private installs in the shell and in Rust, the candidate refusing a store ahead of it, the shell check for candidates already shipped, the stream keep, the replacement line, <code>lf install rollback</code> deleted, the <code>--cli-only</code> pairing line and docs. <strong>Nothing is planned and unbuilt.</strong> What waits is three decisions (questions 1 to 3) and steps outside the repository.</p>
 
-<p><strong>Verdict:</strong> passes 1 and 2 match their concepts. Pass 3 as planned adds checks for candidates this code can no longer be asked to activate; it should shrink to a deletion, a doc correction and one printed line. The part of the incident still open is outside the code: the public installer and the preview release are both pre-fix, and two doc examples on this branch tell people to run a command that is only safe once that changes.</p>
+<p><strong>What it found:</strong> inside the repository the concepts line up. The promise in the Task's title does not yet hold for the command people type, because that command runs a different script. Smaller things: the same rule is written out in four docs, two words outlived the rollback command, and a private Home records a stream nobody chose.</p>
+
+<p>Not rerun here: the installer suites execute <code>release/install.sh</code>, and the standing rule on this Machine is to run installers only on a rental or in a container. Targets below were checked by reading the code and tests at this commit.</p>
 
 <h2>Review targets</h2>
 
 <table>
 <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What was seen</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Sandboxed shell commands place only the CLI and <code>config.yaml</code>, never request the DMG, never execute the candidate</td><td>Yes</td><td><code>uv run pytest python/tests/test_shell_installer.py</code> rerun at this HEAD: 37 passed, including the alternate <code>HOME</code> with inherited <code>LF_HOME</code>.</td></tr>
-<tr><td>2</td><td><code>lf install</code> decides private once at group dispatch; no inline copy in <code>schedule()</code>; no <code>LF_INSTALL_DIR</code> heuristic</td><td>Yes, by reading</td><td><code>install::run</code> is the one decision; every main-only subcommand sits behind <code>None</code>. <code>schedule()</code> lost its predicate. One leftover word: the private branch still prints "disposable home". Rust not rerun; no Rust changed since <code>ab0e642edb</code>.</td></tr>
-<tr><td>3</td><td>New builds classify an unknown applied tail as <code>Incompatible</code>; <code>install.sh</code> still refuses <code>current</code> with a different frontier</td><td>Yes, by reading</td><td><code>unknown_applied_tail</code> feeds <code>classify_compatibility</code>; the old test that expected <code>Promote</code> now expects <code>Reject</code>. <code>check_candidate</code> runs before <code>recover-switch</code>.</td></tr>
-<tr><td>4</td><td><code>0.16.0+rev</code> against preview <code>v0.16.0</code> downloads nothing and prints the keep line</td><td>Yes, by reading</td><td><code>kept_release_version</code> runs before <code>install_release</code>; <code>a_release_stream_keeps_a_newer_installed_build</code> covers the same-version <code>+rev</code> row.</td></tr>
-<tr><td>5</td><td><code>replacing A with B</code>, no semver in awk, no <code>--allow-downgrade</code> or <code>source_committed_at</code></td><td>Yes</td><td><code>report_replacement</code> compares labels only. Neither name is in the tree.</td></tr>
-<tr><td>6</td><td>Docker smoke takes the main path</td><td>CI</td><td>Not run here.</td></tr>
+<tr><td>1</td><td>Sandboxed shell commands place only the CLI and <code>config.yaml</code>, never request the DMG, never execute the candidate; <code>--cli-only</code> with an app prints the pairing line</td><td>Yes</td><td><code>test_private_home_installs_without_running_the_candidate</code> covers alternate <code>HOME</code>, explicit <code>LF_HOME</code>, and an inherited main <code>LF_HOME</code>, with an existing app and a link into it. <code>test_existing_app_stays_in_the_update</code> asserts the notice.</td></tr>
+<tr><td>2</td><td>Private decided once in <code>install::run</code>; no <code>installation::root()</code> on the private path; "private Home" in the schedule message</td><td>Yes</td><td>One match in <code>run</code>; every arm that reads the account's root sits behind <code>None</code>. <code>published::install</code> skips <code>recover_switch</code> and the app when private.</td></tr>
+<tr><td>3</td><td>Unknown applied tail is <code>Incompatible</code>; the shell refuses <code>current</code> with a different frontier</td><td>Yes</td><td><code>unknown_applied_tail</code> feeds <code>classify_compatibility</code>. <code>check_candidate</code> runs before <code>promote_candidate</code>, so before <code>recover-switch</code> and the DMG.</td></tr>
+<tr><td>4</td><td><code>lf install rollback</code> is gone</td><td>Yes</td><td>No variant, no function, a parse test expects an unknown subcommand, <code>machines.md</code> no longer names it. Two words remain; finding 3.</td></tr>
+<tr><td>5</td><td>Docs say <code>--cli-only</code> skips first-time Desktop setup; the private example uses the checkout script</td><td>Yes</td><td><code>getting-started.md</code>, <code>release/README.md</code>, <code>environment.md</code> agree.</td></tr>
+<tr><td>6</td><td>Every security finding has a recorded answer</td><td>Yes</td><td>Finding 3 deleted, finding 4 answered by the pairing line, 1, 2 and the fallback deferred with their reasons. Finding 5 below gives a read on those three.</td></tr>
+<tr><td>7</td><td>Docker smoke takes the main path</td><td>CI</td><td>Not run here.</td></tr>
 </tbody>
 </table>
 
@@ -874,103 +877,23 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td><strong>The Machine I am installing into</strong></td><td>Shell: <code>private</code>, set once. Rust: <code>install::run</code>, set once, <code>HOME</code> translated to <code>LF_HOME</code>.</td><td>Yes</td><td></td></tr>
-<tr><td><strong>A sandbox</strong></td><td>Docs: "private Home". Shell: <code>private</code>. Rust: <code>private_bin</code>, and one message that says "disposable home".</td><td>Nearly</td><td>One word. Finding 5.</td></tr>
-<tr><td><strong>"Can this build run my Machine?"</strong></td><td>The candidate's <code>classify_compatibility</code>, under the promotion lock. An awk fence in <code>install.sh</code> for v0.16.0. Pass 3 plans the same question in three more places.</td><td>Built: yes. Planned: no</td><td>Biggest mismatch.</td></tr>
-<tr><td><strong>Older / newer build</strong></td><td><code>version_key</code> in <code>published.rs</code>; the shell only names both builds.</td><td>Yes</td><td>Desktop's Sparkle orders by bundle version, where a dev build equals its release. Both keep the installed build, so the two orderings agree where it matters. Note.</td></tr>
-<tr><td><strong>Going back to an earlier build</strong></td><td>Docs: switch stream; retained bytes are not a rollback path. Code: a hidden <code>lf install rollback</code> with no caller.</td><td>No</td><td>A concept the code has and nobody uses. Finding 2.</td></tr>
-<tr><td><strong><code>--cli-only</code></strong>: "don't touch the app"</td><td>Shell and Rust: skip first-time Desktop setup, an installed app still updates, with a test named for it. <code>lf install</code> does not carry the flag at all: it derives it from whether an app exists. Three doc passages: "never download or replace <code>Loopflow.app</code>".</td><td>No</td><td>Docs state a rule the code cannot keep past the next daily update. Mismatch 3.</td></tr>
-<tr><td><strong>The installer at loopflow.studio</strong></td><td>A redirect to GitHub Latest's <code>install.sh</code>: stable's copy, v0.15.1 today.</td><td>No</td><td>The sandbox example in the docs pipes that script. Mismatch 2.</td></tr>
-<tr><td><strong>A stream</strong></td><td><code>stream:</code> in the Home's <code>config.yaml</code>, written after the install or keep succeeds</td><td>Yes</td><td></td></tr>
-<tr><td><strong>Loopflow.app and <code>lf</code> are one build</strong></td><td>The public entry links into the bundle; <code>app_destination</code>, <code>include_installed_app</code></td><td>Yes</td><td></td></tr>
+<tr><td><strong>The installer I curl</strong></td><td><code>website/main.py</code> redirects to GitHub Latest's <code>install.sh</code>: stable's copy, v0.15.1 today</td><td>No</td><td>The script that knows about sandboxes is not the one the URL serves. Biggest mismatch.</td></tr>
+<tr><td><strong>The Machine I am installing into</strong>: my real one, or a sandbox</td><td>Shell: <code>private</code>, set once before any download. Rust: <code>install::run</code>, set once, <code>HOME</code> translated to <code>LF_HOME</code></td><td>Yes</td><td>Two implementations of one decision, and both are needed: the shell one protects against candidates already shipped, the Rust one against scripts already shipped.</td></tr>
+<tr><td><strong>My sandbox, when I run the <code>lf</code> I just put there</strong></td><td>Runtime <code>lf</code> selects a Machine by <code>LF_HOME</code> only. An alternate <code>HOME</code> made the install private; the same <code>HOME</code> does not make the run private</td><td>No</td><td>One variable means "sandbox" at install and nothing at run. The installer prints <code>Run it with LF_HOME=…</code>. Question 3.</td></tr>
+<tr><td><strong>"Can this build run my Machine?"</strong></td><td>The candidate's <code>classify_compatibility</code>; a two-field awk check in <code>install.sh</code> for v0.16.0, which answers wrongly</td><td>Yes</td><td></td></tr>
+<tr><td><strong>Newer and older builds</strong></td><td><code>version_key</code> in <code>published.rs</code> keeps a newer installed build; the shell names both builds and orders nothing</td><td>Yes</td><td></td></tr>
+<tr><td><strong>Going back to an earlier build</strong></td><td>No command. <code>install.sh --version X</code> works while X still knows the whole store</td><td>Yes</td><td>The word "rollback" survives in one function name and the module header. Finding 3.</td></tr>
+<tr><td><strong>A stream</strong></td><td><code>stream:</code> in the Home's <code>config.yaml</code>. <code>lf install --preview</code> prints <code>stream: preview</code>; <code>install.sh --channel preview</code> prints <code>Following preview</code></td><td>Nearly</td><td>One idea, two words at the two front doors. Older than this branch. Note.</td></tr>
+<tr><td><strong><code>--cli-only</code></strong>: "leave the app alone"</td><td>Skips first-time Desktop setup; an installed app updates with the CLI and the installer now says so</td><td>No, by choice</td><td>The name promises more than the flag does. Question 2.</td></tr>
+<tr><td><strong><code>LF_INSTALL_DIR</code></strong>: where <code>lf</code> goes</td><td>Where the entry goes, never which Machine</td><td>Yes</td><td></td></tr>
+<tr><td><strong>Loopflow.app and <code>lf</code> are one build</strong></td><td>The public entry links into the bundle</td><td>Yes</td><td></td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: pass 3 asks the store question in three more places</h2>
+<h2>Biggest mismatch: the command people type runs a script this branch does not change</h2>
 
-<p>The security review is right about the code it read: a v0.16.0 candidate's <code>Promote</code> verdict is not trustworthy, and release handoff, receipt recovery and legacy rollback all accept it. The question for the design is whether this build can still be handed such a candidate. Follow how one would arrive:</p>
+<p>First contact is one line in <code>README.md</code> and <code>docs/getting-started.md</code>: <code>curl -fsSL https://loopflow.studio/install.sh | sh</code>. An agent sandboxing an install reaches for the same line with a throwaway <code>HOME</code>. This is what serves it:</p>
 
-<table>
-<thead><tr><th>Path</th><th>What it needs</th><th>Can it happen on a Machine running this code?</th></tr></thead>
-<tbody>
-<tr><td><code>lf install</code> runs a pre-fix release's script</td><td>The stream's tag is at or above the installed version, and the tag is v0.16.0 or older</td><td>No. This code is stamped <code>0.16.0+rev</code> or later, which <code>version_key</code> orders above every pre-fix tag. A tag above it was cut after the fix and judges itself.</td></tr>
-<tr><td>Receipt recovery reactivates a pre-fix candidate</td><td>A switch to that candidate was started on this Machine</td><td>Only through the row above, or by hand with <code>install.sh --version 0.16.0</code>, where <code>check_candidate</code> runs first.</td></tr>
-<tr><td>Legacy rollback repoints at retained pre-fix bytes</td><td>Someone runs a hidden command, on an install with no receipts</td><td>Nothing calls it. A Machine that has promoted once is receipt-managed and the command refuses.</td></tr>
-<tr><td>The store got ahead of the installed build some other way</td><td>A build with its own migration was promoted, then replaced</td><td>No. <code>decide</code> rejects a candidate carrying migrations origin/main lacks, so the main store only ever holds merged migrations, and every later main or release build knows them.</td></tr>
-</tbody>
-</table>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:290-300</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>        Compatibility::Incompatible { reason } =&gt; reasons.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>            &quot;candidate cannot operate the shared store: {reason}&quot;</td></tr>
-<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>        )),</td></tr>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>        Compatibility::Current { .. } =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>        Compatibility::AheadPending { unmerged, .. } if !unmerged.is_empty() =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>            reasons.push(format!(</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>                &quot;candidate carries migrations origin/main has not added ({}); the shared store applies only merged migrations — install a main build with `lf install --dev`&quot;,</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>                unmerged.join(&quot;, &quot;)</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>            ))</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        Compatibility::AheadPending { .. } =&gt; migrate = true,</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-<p><strong>Plan, pass 3.</strong> "Enforce the candidate's store compatibility in the current install code before authorizing a legacy promotion or repair", again where recovery takes over an advancing switch, and again in rollback and the published fallback. The rule "a build never goes behind its store" ends up owned by the candidate, the awk fence, <code>published.rs</code>, <code>recover_switch</code>, <code>rollback</code> and <code>bootstrap_published_install</code>, each reading a legacy verdict it has decided not to trust.</p>
-<div class="lf-codeblock" data-path="scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scratch/plan.md:175-181</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>- Replan the main-Machine store check around the code that authorizes each</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>  switch. A release tag can compare at least as new as the installed CLI and</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>  still be behind the store. The current `install.sh` check does not run when</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>  `lf install` executes the old tagged script, and the retained binary&#39;s</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>  `Promote` verdict can also pass legacy rollback and receipt recovery.</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>  Keep the original sandboxed replay and add the retained-candidate checks in</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>  [the security review](security-review.md).</td></tr>
-</tbody></table></div></div>
-
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-<p><strong>Proposed.</strong> No new checks. Two owners stay: the candidate answers for the store, the stream comparison answers for direction. The awk fence stays for people who run a script by hand against v0.16.0. <code>lf install rollback</code> is deleted, since the docs already say there is no rollback path and the only state it serves is one this Machine left long ago. Pass 3 becomes: that deletion, the <code>--cli-only</code> docs, one printed line, one renamed word.</p>
-
-  </div>
-</div>
-
-
-<p><strong>Tested on the normal path and the likely failure.</strong> Dev Machine, <code>lf install --preview</code> at v0.16.0: kept, nothing downloaded, no legacy script. Same Machine when v0.16.1 ships: installs, and v0.16.1 refuses itself if the store has moved past it. A sandboxed agent running an old script with a new candidate: the candidate's <code>recover-switch</code> and <code>promote</code> are private. The 14:39 command with this checkout's script: private before any download.</p>
-
-<p><strong>Counterexamples kept, as notes, not fixed:</strong></p>
-<ul>
-<li>The installed <code>lf</code> entry is missing or cannot answer <code>--version</code>, a store ahead of the stream exists, and someone runs <code>lf install --preview</code> from another build. <code>kept_release_version</code> returns nothing and the release installs. Needs a broken entry beside a live store. If it ever shows up, the fix is to fall back to the running build's own version, not a new checker.</li>
-<li>A switch to v0.16.0 interrupted after <code>check_candidate</code> passed and before settling, on a store that then moves. Needs a kill inside that window.</li>
-</ul>
-
-<h2>Mismatch 2: the sandbox example in the docs is the incident command</h2>
-
-<p>Two places on this branch show how to try a release in isolation, and both pipe the public script:</p>
-
-<div class="lf-codeblock" data-path="docs/getting-started.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/getting-started.md:175-191</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -151,14 +151,45 @@ lf land --wait-and-fix           # stay until merged, repairing CI failures alon</td></tr>
-<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>- **CLI-only installs.** Pass `--cli-only` to `install.sh` (or set</td></tr>
-<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>  `LF_INSTALL_CLI_ONLY=1`) to install or update only `lf` without downloading</td></tr>
-<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>  or replacing `Loopflow.app`.</td></tr>
-<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>- **Try a release in isolation.** Set `LF_HOME` (or an alternate `HOME`) with</td></tr>
-<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>  `LF_INSTALL_DIR` to place a standalone `lf` without touching</td></tr>
-<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>  `/Applications/Loopflow.app`, `~/.local/bin/lf`, `~/.lf`, schedules, or the</td></tr>
-<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>  running server. With only a private `LF_HOME`, `install.sh` and `lf install`</td></tr>
-<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>  place `lf` under `$LF_HOME/bin`.</td></tr>
-<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="184"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign">+</td><td>```console</td></tr>
-<tr class="lf-add lf-code-row" data-line="185"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign">+</td><td>$ curl -fsSL https://loopflow.studio/install.sh | \</td></tr>
-<tr class="lf-add lf-code-row" data-line="186"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign">+</td><td>    LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh -s -- --channel preview</td></tr>
-<tr class="lf-add lf-code-row" data-line="187"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">187</td><td class="lf-sign">+</td><td>Installing lf (aarch64-apple-darwin)...</td></tr>
-<tr class="lf-add lf-code-row" data-line="188"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign">+</td><td>Following preview (recorded in /tmp/lf-test/.lf/config.yaml)</td></tr>
-<tr class="lf-add lf-code-row" data-line="189"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign">+</td><td>Installed to /tmp/lf-test/bin/lf</td></tr>
-<tr class="lf-add lf-code-row" data-line="190"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign">+</td><td>Run it with LF_HOME=/tmp/lf-test/.lf</td></tr>
-<tr class="lf-add lf-code-row" data-line="191"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign">+</td><td>```</td></tr>
-</tbody></table></div></div>
 <div class="lf-codeblock" data-path="website/main.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">website/main.py:896-901</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="896"><td class="lf-ln lf-ln-single">896</td><td>@rt(&quot;/install.sh&quot;)</td></tr>
 <tr class="lf-code-row" data-line="897"><td class="lf-ln lf-ln-single">897</td><td>def get():</td></tr>
@@ -980,53 +903,189 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-code-row" data-line="901"><td class="lf-ln lf-ln-single">901</td><td>    )</td></tr>
 </tbody></table></div></div>
 
-<p>That redirect serves stable's script, v0.15.1, which has no private branch. Run today, the documented command downloads the DMG and calls v0.16.0's <code>promote --app-target /Applications/Loopflow.app</code>; v0.16.0 ignores <code>LF_HOME</code>. It is the 14:47 rerun from the Task. After a release carrying this branch reaches preview the candidate half is safe (the new candidate's whole <code>install</code> group is private), but stable's script still writes <code>stream: preview</code> to <code>$HOME/.lf/config.yaml</code>, and with only <code>LF_HOME</code> set that is the real Machine's file: Desktop and the daily update start following preview. The example is true only once this script is the stable one.</p>
+<p>So a sandboxed install is the product of two things that ship separately, the script and the candidate it downloads. The 14:39 command, by pairing:</p>
 
-<p>The same lag is the open half of the incident on the main Machine. <code>curl … | sh -s -- --channel preview</code> on a Machine ahead of v0.16.0 runs an old script and an old candidate; nothing in the installed build takes part, so nothing on this branch can stop it. What closes it is outside the diff:</p>
+<table>
+<thead><tr><th>Script</th><th>Candidate</th><th>When</th><th>What the sandboxed command does</th></tr></thead>
+<tbody>
+<tr><td>This checkout's</td><td>any, including v0.16.0</td><td>after merge, from a checkout only</td><td>Private before any download. Places <code>lf</code>, writes the sandbox's <code>config.yaml</code>, stops.</td></tr>
+<tr><td>Stable's (curl)</td><td>v0.16.0 with <code>--channel preview</code></td><td>today, and after merge until a release is cut</td><td>The incident. Nothing on this branch takes part.</td></tr>
+<tr><td>Stable's (curl)</td><td>a preview cut after merge</td><td>from the next release</td><td>The new candidate's <code>recover-switch</code>, <code>promote</code> and <code>schedule</code> are private, so only <code>lf</code> is copied. The old script still downloads the DMG and writes <code>stream:</code> to <code>$HOME/.lf/config.yaml</code>. With only <code>LF_HOME</code> set that is the real Machine's file, and Desktop and the daily update start following preview.</td></tr>
+<tr><td>Stable's (curl)</td><td>stable's own, the default</td><td>until a release carrying this branch finishes soaking</td><td>Old script, old candidate, real Machine. On the dev Mac v0.15.1 refuses because the store is ahead of it. On a Mac whose store it can read, it replaces the app.</td></tr>
+</tbody>
+</table>
+
+<p>The candidate half closes with the next release. The script half waits a full soak behind stable, and the script is the only part that can protect against candidates already out.</p>
+
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+<p><strong>Today.</strong> <code>/install.sh</code> hands out stable's copy. A fix to the installer reaches the public command weeks after it merges. Until then the only safe sandbox example is from a checkout, which is why the docs on this branch say:</p>
+<div class="lf-codeblock" data-path="release/README.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/README.md:19-23</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -18,6 +18,8 @@ launchctl list | grep loopflow.cron            # macOS: LaunchAgents; Linux: cro</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>lf install                                   # your stream&#39;s newest build (stable by default)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="20" data-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign"> </td><td>lf install --preview                         # switch to every release as it ships</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>lf install --stable                          # switch back (keeps a newer installed build)</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh release/install.sh --channel preview  # run from the checkout</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="21" data-line="23"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>uv run python scripts/install.py local        # build only under local-bin/</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="22" data-line="24"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td>LF_HOME=&quot;$(mktemp -d)&quot; local-bin/lf wave list --json # explicit disposable experiment</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="25"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign"> </td><td>cat release/SCHEDULE.md      # hosted-build and cron-host release boundaries</td></tr>
+</tbody></table></div></div>
+
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    
+<p><strong>Proposed, as its own Task.</strong> <code>/install.sh</code> hands out the newest release's copy. That script still installs stable by default, and it already installs older candidates (<code>test_bootstrap_can_still_install_an_older_published_candidate</code>). One release after merge, every row above becomes the first row, and the curl sandbox example can return to the docs. <code>lf install</code> is unaffected: it runs the script published with the release it is installing.</p>
+
+  </div>
+</div>
+
+
+<p><strong>Tested on the normal path and a likely failure.</strong> New user, <code>curl … | sh</code>: newest script, stable candidate, same result as today. Agent with a throwaway <code>HOME</code> and <code>--channel preview</code>: private before any download, whatever the candidate. <strong>Counterexample kept:</strong> a release ships a broken <code>install.sh</code>; every new install breaks at once instead of only preview's. The Docker release smoke runs that script before the release is published, and a <code>regressed-in</code> issue would need to hold the script as well as the stream. That check is part of the Task.</p>
+
+<p>Until then, three steps outside the repository carry the outcome. They are in the plan; the first is new:</p>
 <ul>
-<li><strong>Cut a release from main once this lands.</strong> Preview then serves a candidate that checks itself and stays private, whichever script calls it.</li>
-<li><strong>Keep v0.16.0 from becoming stable.</strong> If its soak ends first, the default <code>curl … | sh</code> installs it. A <code>regressed-in:v0.16.0</code> issue holds stable below it (<code>release/README.md</code>).</li>
-<li><strong>Hold the two curl sandbox examples</strong> until the release carrying this script is stable. Until then the true example is <code>sh release/install.sh</code> from a checkout, in <code>release/README.md</code> only.</li>
+<li><strong>Merge this before the next release is cut.</strong> A tag cut from main without this fix would sit above the installed dev build, so the stream keep would not hold it back, and <code>lf install --preview</code> on the main Machine would run a script and candidate that both predate the store check.</li>
+<li><strong>Cut a release from main once this lands</strong>, so preview serves a candidate that stays private and checks its store whichever script calls it.</li>
+<li><strong>Keep v0.16.0 from becoming stable</strong> with a <code>regressed-in:v0.16.0</code> issue.</li>
 </ul>
+<p>The standing rule for agents on this Machine (installers only on a rental or in a container) stays true for the curl command until the script it serves is this one.</p>
 
-<h2>Mismatch 3: <code>--cli-only</code> cannot mean "strict" without new state</h2>
+<h2>The two front doors agree</h2>
 
-<p>The docs written ahead of the ruling state strict behaviour as fact. The code pairs, and <code>lf install</code> never sees the flag a person passed. It sets the variable itself from whether an app is there:</p>
+<p>The decision the incident lacked now exists once per front door, ahead of everything that could reach the account:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs:236-246</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>    let installed = super::installed_app(cli);</td></tr>
-<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>    let app = std::env::var_os(&quot;LF_APPLICATIONS_DIR&quot;)</td></tr>
-<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>        .filter(|value| !value.is_empty())</td></tr>
-<tr class="lf-code-row" data-line="239"><td class="lf-ln lf-ln-single">239</td><td>        .map(|directory| PathBuf::from(directory).join(&quot;Loopflow.app&quot;))</td></tr>
-<tr class="lf-code-row" data-line="240"><td class="lf-ln lf-ln-single">240</td><td>        .unwrap_or_else(|| installed.clone());</td></tr>
-<tr class="lf-code-row" data-line="241"><td class="lf-ln lf-ln-single">241</td><td>    (cfg!(target_os = &quot;macos&quot;)</td></tr>
-<tr class="lf-code-row" data-line="242"><td class="lf-ln lf-ln-single">242</td><td>        &amp;&amp; (std::env::var(&quot;LF_INSTALL_CLI_ONLY&quot;).as_deref() != Ok(&quot;1&quot;)</td></tr>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>            || installed.exists()</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>            || app.exists()))</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>    .then_some(app)</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="release/install.sh"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/install.sh:197-221</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -130,6 +194,32 @@ main() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="197"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">197</td><td class="lf-sign">+</td><td>  account=$(account_home)</td></tr>
+<tr class="lf-add lf-code-row" data-line="198"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">198</td><td class="lf-sign">+</td><td>  home=${HOME:-$account}</td></tr>
+<tr class="lf-add lf-code-row" data-line="199"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">199</td><td class="lf-sign">+</td><td>  alternate_home=0</td></tr>
+<tr class="lf-add lf-code-row" data-line="200"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">200</td><td class="lf-sign">+</td><td>  private=0</td></tr>
+<tr class="lf-add lf-code-row" data-line="201"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">201</td><td class="lf-sign">+</td><td>  lf_home=${LF_HOME:-$home/.lf}</td></tr>
+<tr class="lf-add lf-code-row" data-line="202"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">202</td><td class="lf-sign">+</td><td>  if [ -n &quot;$account&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="203"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">203</td><td class="lf-sign">+</td><td>    account=$(physical_dir &quot;$account&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="204"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">204</td><td class="lf-sign">+</td><td>    account_lf_home=$(physical_dir &quot;$account/.lf&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="205"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">205</td><td class="lf-sign">+</td><td>    if [ &quot;$(physical_dir &quot;$home&quot;)&quot; != &quot;$account&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="206"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">206</td><td class="lf-sign">+</td><td>      alternate_home=1</td></tr>
+<tr class="lf-add lf-code-row" data-line="207"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">207</td><td class="lf-sign">+</td><td>      private=1</td></tr>
+<tr class="lf-add lf-code-row" data-line="208"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">208</td><td class="lf-sign">+</td><td>      if [ &quot;$(physical_dir &quot;$lf_home&quot;)&quot; = &quot;$account_lf_home&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="209"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">209</td><td class="lf-sign">+</td><td>        lf_home=&quot;$home/.lf&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="210"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">210</td><td class="lf-sign">+</td><td>      fi</td></tr>
+<tr class="lf-add lf-code-row" data-line="211"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">211</td><td class="lf-sign">+</td><td>    elif [ &quot;$(physical_dir &quot;$lf_home&quot;)&quot; != &quot;$account_lf_home&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="212"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">212</td><td class="lf-sign">+</td><td>      private=1</td></tr>
+<tr class="lf-add lf-code-row" data-line="213"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">213</td><td class="lf-sign">+</td><td>    fi</td></tr>
+<tr class="lf-add lf-code-row" data-line="214"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">214</td><td class="lf-sign">+</td><td>  elif [ -n &quot;${LF_HOME:-}&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="215"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">215</td><td class="lf-sign">+</td><td>    private=1</td></tr>
+<tr class="lf-add lf-code-row" data-line="216"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">216</td><td class="lf-sign">+</td><td>  fi</td></tr>
+<tr class="lf-add lf-code-row" data-line="217"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">217</td><td class="lf-sign">+</td><td>  if [ &quot;$private&quot; = &quot;0&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="218"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">218</td><td class="lf-sign">+</td><td>    : &quot;${home:?Set HOME to the installation home}&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="219"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">219</td><td class="lf-sign">+</td><td>  fi</td></tr>
+<tr class="lf-add lf-code-row" data-line="220"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">220</td><td class="lf-sign">+</td><td>  stream_config=&quot;$lf_home/config.yaml&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="221"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">221</td><td class="lf-sign">+</td><td>  install_dir=&quot;$(resolve_install_dir)&quot;</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -197,13 +287,21 @@ main() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="197" data-line="287"><td class="lf-ln lf-ln-old">197</td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign"> </td><td>  echo &quot;Installing lf ($target)...&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="198" data-line="288"><td class="lf-ln lf-ln-old">198</td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign"> </td><td>  mkdir -p &quot;$install_dir&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="199" data-line="289"><td class="lf-ln lf-ln-old">199</td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="200"><td class="lf-ln lf-ln-old">200</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>  tmpdir=&quot;$(mktemp -d)&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="201" data-line="296"><td class="lf-ln lf-ln-old">201</td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign"> </td><td>  mounted=&quot;0&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="202" data-line="297"><td class="lf-ln lf-ln-old">202</td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign"> </td><td>  cleanup() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="203" data-line="298"><td class="lf-ln lf-ln-old">203</td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign"> </td><td>    if [ &quot;$mounted&quot; = &quot;1&quot; ]; then</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="204" data-line="299"><td class="lf-ln lf-ln-old">204</td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign"> </td><td>      hdiutil detach &quot;$tmpdir/mount&quot; &gt;/dev/null 2&gt;&amp;1 || true</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="205" data-line="300"><td class="lf-ln lf-ln-old">205</td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign"> </td><td>    fi</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="206" data-line="301"><td class="lf-ln lf-ln-old">206</td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign"> </td><td>    rm -rf &quot;$tmpdir&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="207" data-line="305"><td class="lf-ln lf-ln-old">207</td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign"> </td><td>  }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="208" data-line="306"><td class="lf-ln lf-ln-old">208</td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign"> </td><td>  trap cleanup EXIT INT TERM</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="209" data-line="307"><td class="lf-ln lf-ln-old">209</td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign"> </td><td></td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs:695-699</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="695"><td class="lf-ln lf-ln-single">695</td><td>    command</td></tr>
-<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>        .arg(path)</td></tr>
-<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>        .args([&quot;--version&quot;, tag])</td></tr>
-<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>        .env(&quot;LF_INSTALL_DIR&quot;, directory)</td></tr>
-<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>        .env(&quot;LF_INSTALL_CLI_ONLY&quot;, if app.is_some() { &quot;0&quot; } else { &quot;1&quot; });</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:44-93</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -35,11 +33,114 @@ use sha2::{Digest, Sha256};</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>pub fn run(stream: Option&lt;Stream&gt;, command: Option&lt;&amp;InstallCommand&gt;) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>    let account_home = installation::account_home()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>    let canonical_home = account_home</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>        .canonicalize()</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>        .unwrap_or_else(|_| account_home.clone());</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>    let alternate_home = std::env::var_os(&quot;HOME&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>        .filter(|home| !home.is_empty())</td></tr>
+<tr class="lf-add lf-code-row" data-line="51"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign">+</td><td>        .map(PathBuf::from)</td></tr>
+<tr class="lf-add lf-code-row" data-line="52"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign">+</td><td>        .filter(|home| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="53"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign">+</td><td>            *home != account_home &amp;&amp; !home.canonicalize().is_ok_and(|path| path == canonical_home)</td></tr>
+<tr class="lf-add lf-code-row" data-line="54"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign">+</td><td>        });</td></tr>
+<tr class="lf-add lf-code-row" data-line="55"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign">+</td><td>    let custom_home = store::custom_home_selected();</td></tr>
+<tr class="lf-add lf-code-row" data-line="56"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign">+</td><td>    if let Some(home) = alternate_home.as_ref().filter(|_| !custom_home) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>        std::env::set_var(&quot;LF_HOME&quot;, home.join(&quot;.lf&quot;));</td></tr>
+<tr class="lf-add lf-code-row" data-line="58"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="59"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign">+</td><td>    let private_bin = alternate_home</td></tr>
+<tr class="lf-add lf-code-row" data-line="60"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign">+</td><td>        .map(|home| home.join(&quot;.local/bin&quot;))</td></tr>
+<tr class="lf-add lf-code-row" data-line="61"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">61</td><td class="lf-sign">+</td><td>        .or_else(|| custom_home.then(|| store::lf_home_dir().join(&quot;bin&quot;)));</td></tr>
+<tr class="lf-add lf-code-row" data-line="62"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">62</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="63"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">63</td><td class="lf-sign">+</td><td>    // Server bootstrap already handles private Homes. Preflight remains an</td></tr>
+<tr class="lf-add lf-code-row" data-line="64"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign">+</td><td>    // observation of the main Machine&#39;s store for release installers.</td></tr>
+<tr class="lf-add lf-code-row" data-line="65"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign">+</td><td>    match (private_bin.as_deref(), command) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="66"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign">+</td><td>        (private_bin, None) =&gt; published::install(stream, private_bin),</td></tr>
+<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>        (_, Some(InstallCommand::Preflight { json })) =&gt; preflight(*json),</td></tr>
+<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>        (_, Some(InstallCommand::Server { profile_stdin })) =&gt; ensure_server(*profile_stdin),</td></tr>
+<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>        (</td></tr>
+<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>            Some(_),</td></tr>
+<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>            Some(InstallCommand::Promote {</td></tr>
+<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>                cli_target,</td></tr>
+<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>                preview,</td></tr>
+<tr class="lf-add lf-code-row" data-line="74"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign">+</td><td>                ..</td></tr>
+<tr class="lf-add lf-code-row" data-line="75"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign">+</td><td>            }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="76"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign">+</td><td>        ) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="77"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">77</td><td class="lf-sign">+</td><td>            if *preview {</td></tr>
+<tr class="lf-add lf-code-row" data-line="78"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">78</td><td class="lf-sign">+</td><td>                println!(&quot;Would install a standalone CLI at {}&quot;, cli_target.display());</td></tr>
+<tr class="lf-add lf-code-row" data-line="79"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">79</td><td class="lf-sign">+</td><td>            } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="80"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">80</td><td class="lf-sign">+</td><td>                install_private_cli(&amp;std::env::current_exe()?, cli_target)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="81"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">81</td><td class="lf-sign">+</td><td>                println!(&quot;Run it with LF_HOME={}&quot;, store::lf_home_dir().display());</td></tr>
+<tr class="lf-add lf-code-row" data-line="82"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">82</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="83"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">83</td><td class="lf-sign">+</td><td>            Ok(())</td></tr>
+<tr class="lf-add lf-code-row" data-line="84"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">84</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="85"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">85</td><td class="lf-sign">+</td><td>        (Some(_), Some(InstallCommand::Schedule { .. })) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="86"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">86</td><td class="lf-sign">+</td><td>            println!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="87"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign">+</td><td>                &quot;Not scheduling installation or cleanup for private Home {}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="88"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">88</td><td class="lf-sign">+</td><td>                store::lf_home_dir().display()</td></tr>
+<tr class="lf-add lf-code-row" data-line="89"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">89</td><td class="lf-sign">+</td><td>            );</td></tr>
+<tr class="lf-add lf-code-row" data-line="90"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">90</td><td class="lf-sign">+</td><td>            Ok(())</td></tr>
+<tr class="lf-add lf-code-row" data-line="91"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">91</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="92"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">92</td><td class="lf-sign">+</td><td>        (Some(_), _) =&gt; Ok(()),</td></tr>
+<tr class="lf-add lf-code-row" data-line="93"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">93</td><td class="lf-sign">+</td><td>        (None, Some(InstallCommand::Schedule { frequency })) =&gt; published::schedule(*frequency),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="145"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign"> </td><td>/// The candidate binary&#39;s identity. The process running `lf install` *is* the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="45" data-line="146"><td class="lf-ln lf-ln-old">45</td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign"> </td><td>/// candidate, so every field comes from its own compiled-in build metadata.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -75,14 +176,11 @@ impl CandidateIdentity {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="75" data-line="176"><td class="lf-ln lf-ln-old">75</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="76" data-line="177"><td class="lf-ln lf-ln-old">76</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="77" data-line="178"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>/// How the candidate&#39;s migration registry relates to the shared store&#39;s applied</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="78"><td class="lf-ln lf-ln-old">78</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// frontier. `Incompatible`/`Unreadable` carry the store&#39;s own message so the</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="79"><td class="lf-ln lf-ln-old">79</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// refusal names the exact database evidence.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="80" data-line="180"><td class="lf-ln lf-ln-old">80</td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="181"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign"> </td><td>#[serde(tag = &quot;kind&quot;, rename_all = &quot;snake_case&quot;)]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="182"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign"> </td><td>pub enum Compatibility {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="83"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// The store has applied everything the candidate knows, and a newer build</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="84"><td class="lf-ln lf-ln-old">84</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// may have extended it. Selecting the candidate applies nothing, so</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="85"><td class="lf-ln lf-ln-old">85</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// rollback stays possible.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="86" data-line="184"><td class="lf-ln lf-ln-old">86</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>    Current { frontier: String },</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="87" data-line="185"><td class="lf-ln lf-ln-old">87</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td>    /// The candidate knows migrations the store has not applied. Safe to</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="88" data-line="186"><td class="lf-ln lf-ln-old">88</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>    /// advance when origin/main carries every one of them.</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -93,7 +191,7 @@ pub enum Compatibility {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="93" data-line="191"><td class="lf-ln lf-ln-old">93</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>        unmerged: Vec&lt;String&gt;,</td></tr>
 </tbody></table></div></div>
 
-<p>So a strict <code>install.sh --cli-only</code> on a Mac with the app would hold until the next scheduled <code>lf install</code>, which finds the app and re-pairs it. Making strict stick needs a recorded "this Machine is CLI-only" setting that every update and Desktop's adoption read, and it still cannot reach releases already shipped, whose script and binary both select an existing app. Meanwhile the split it creates is the incident in small: terminal and server on one build, Desktop's bundled <code>lf</code> on another, one store. Sandboxes no longer depend on the flag. Recommendation unchanged and now firmer: keep the pairing, print <code>Loopflow.app is part of this install; updating it too</code>, and correct the three passages. Question 1.</p>
+<p>Walked with the three commands from the Task: alternate <code>HOME</code> alone, alternate <code>HOME</code> with a private <code>LF_HOME</code>, and a private <code>LF_HOME</code> under the real <code>HOME</code> all reach <code>private=1</code> before the first download, and in Rust reach the <code>Some(_)</code> arms. A subcommand added later falls into <code>(Some(_), _) => Ok(())</code>, so the default for new code is to do nothing in a sandbox. Docker's <code>HOME=/root</code> matches the passwd entry and stays main.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Pass 3 adds no store checks to release handoff, recovery or the published fallback</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">Serve the public installer from the newest release</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p>This work, by not building it. Security findings 1 and 2 describe a candidate that the version rule and the merged-migrations rule already keep away from this code. Keep the two counterexamples above as notes in the plan. The security review's fixture list shrinks to what exists: the candidate refusing an unknown tail, and the shell fence.</p>
+<p>Separate outcome; the biggest mismatch above. A route change in <code>website/main.py</code> that resolves the newest non-prerelease tag, a check that its script installs the stable candidate, and the curl sandbox example restored in <code>docs/getting-started.md</code> and <code>release/README.md</code> once it serves this script. Question 1. Hard to undo in one respect: saved commands keep hitting whichever copy the URL serves.</p>
+<button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.loo-1237-sandboxed-install-sh","request_id":"__LF_REQUEST_ID__","title":"Serve loopflow.studio/install.sh from the newest release so installer fixes reach the public command in one release","request":null,"wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File this Task</button>
 </div>
-  <div data-choice="f1" data-label="Pass 3 adds no store checks to release handoff, recovery or the published fallback">
+  <div data-choice="f1" data-label="Serve the public installer from the newest release">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1036,46 +1095,47 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Delete lf install rollback</span>
+    <span class="lf-decision-title">Say the private-install rule once; take the checkout recipe out of the first-hour doc</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work. Answers security finding 3 by removing the path. Hidden, no caller in scripts, tests, Swift or the shell installer, refuses every receipt-managed install, and <code>docs/dev/machines.md</code> already says retained bytes are not a rollback path. Goes with it: the <code>Rollback</code> variant, <code>rollback</code>, <code>rollback_from_store</code>, <code>activate_rollback</code> if nothing else uses it, and the sentence in <code>machines.md</code>. <code>validate_rollback_verdict</code> stays for the published fallback.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:3110-3140</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="3110"><td class="lf-ln lf-ln-single">3110</td><td>/// Activate retained immutable bytes only when that binary&#39;s own preflight</td></tr>
-<tr class="lf-code-row" data-line="3111"><td class="lf-ln lf-ln-single">3111</td><td>/// recognizes the current store exactly. The exclusive lock keeps artifact and</td></tr>
-<tr class="lf-code-row" data-line="3112"><td class="lf-ln lf-ln-single">3112</td><td>/// store selection serialized through the symlink commit.</td></tr>
-<tr class="lf-code-row" data-line="3113"><td class="lf-ln lf-ln-single">3113</td><td>fn rollback(cli_target: &amp;Path, candidate: &amp;Path) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="3114"><td class="lf-ln lf-ln-single">3114</td><td>    let _lock = loopflow_execution::promotion_lock::acquire_exclusive()</td></tr>
-<tr class="lf-code-row" data-line="3115"><td class="lf-ln lf-ln-single">3115</td><td>        .context(&quot;acquire the exclusive promotion lock&quot;)?;</td></tr>
-<tr class="lf-code-row" data-line="3116"><td class="lf-ln lf-ln-single">3116</td><td>    match loopflow_execution::installation::read_state(&amp;loopflow_execution::installation::root()?)? {</td></tr>
-<tr class="lf-code-row" data-line="3117"><td class="lf-ln lf-ln-single">3117</td><td>        loopflow_execution::installation::InstallationState::Legacy =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="3118"><td class="lf-ln lf-ln-single">3118</td><td>        loopflow_execution::installation::InstallationState::Settled(active) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="3119"><td class="lf-ln lf-ln-single">3119</td><td>            return Err(anyhow!(</td></tr>
-<tr class="lf-code-row" data-line="3120"><td class="lf-ln lf-ln-single">3120</td><td>                &quot;installation {} is receipt-managed; use published promotion or switch recovery instead of legacy rollback&quot;,</td></tr>
-<tr class="lf-code-row" data-line="3121"><td class="lf-ln lf-ln-single">3121</td><td>                active.selection.installation_id</td></tr>
-<tr class="lf-code-row" data-line="3122"><td class="lf-ln lf-ln-single">3122</td><td>            ))</td></tr>
-<tr class="lf-code-row" data-line="3123"><td class="lf-ln lf-ln-single">3123</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="3124"><td class="lf-ln lf-ln-single">3124</td><td>        loopflow_execution::installation::InstallationState::Switching(receipt) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="3125"><td class="lf-ln lf-ln-single">3125</td><td>            return Err(anyhow!(</td></tr>
-<tr class="lf-code-row" data-line="3126"><td class="lf-ln lf-ln-single">3126</td><td>                &quot;install switch {} is unsettled; legacy rollback is fenced&quot;,</td></tr>
-<tr class="lf-code-row" data-line="3127"><td class="lf-ln lf-ln-single">3127</td><td>                receipt.id</td></tr>
-<tr class="lf-code-row" data-line="3128"><td class="lf-ln lf-ln-single">3128</td><td>            ))</td></tr>
-<tr class="lf-code-row" data-line="3129"><td class="lf-ln lf-ln-single">3129</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="3130"><td class="lf-ln lf-ln-single">3130</td><td>        state =&gt; return Err(anyhow!(&quot;unsupported installation state: {state:?}&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="3131"><td class="lf-ln lf-ln-single">3131</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="3132"><td class="lf-ln lf-ln-single">3132</td><td>    let candidate = rollback_from_store(cli_target, candidate, &amp;lf_bin_dir())?;</td></tr>
-<tr class="lf-code-row" data-line="3133"><td class="lf-ln lf-ln-single">3133</td><td>    println!(</td></tr>
-<tr class="lf-code-row" data-line="3134"><td class="lf-ln lf-ln-single">3134</td><td>        &quot;rolled back: {} -&gt; {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="3135"><td class="lf-ln lf-ln-single">3135</td><td>        cli_target.display(),</td></tr>
-<tr class="lf-code-row" data-line="3136"><td class="lf-ln lf-ln-single">3136</td><td>        candidate.display()</td></tr>
-<tr class="lf-code-row" data-line="3137"><td class="lf-ln lf-ln-single">3137</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="3138"><td class="lf-ln lf-ln-single">3138</td><td>    Ok(())</td></tr>
-<tr class="lf-code-row" data-line="3139"><td class="lf-ln lf-ln-single">3139</td><td>}</td></tr>
-<tr class="lf-code-row" data-line="3140"><td class="lf-ln lf-ln-single">3140</td><td></td></tr>
+<p>This work. The same paragraph (which variables make an install private, what it places, what it skips, the two default <code>bin</code> directories) now appears in <code>docs/dev/machines.md</code>, <code>docs/dev/environment.md</code> and twice in <code>release/README.md</code>; the store rule appears in three. They already differ in small ways and will drift. Keep the full rule in <code>machines.md</code> under private Homes, keep one row per variable in <code>environment.md</code>, and link from the README.</p>
+<p><code>docs/getting-started.md</code> is the first hour for someone with no checkout. Two of its three new bullets are for people working on the installer:</p>
+<div class="lf-codeblock" data-path="docs/getting-started.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/getting-started.md:158-183</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -151,14 +151,36 @@ lf land --wait-and-fix           # stay until merged, repairing CI failures alon</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="157" data-line="158"><td class="lf-ln lf-ln-old">157</td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>```console</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>$ lf install --stable</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>stable v0.16.0 is not newer than the installed 0.17.0; keeping it</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>stream: stable (recorded in ~/.lf/config.yaml)</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>```</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="158" data-line="165"><td class="lf-ln lf-ln-old">158</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>`lf install` also keeps the local client server (used by Loopflow Desktop and</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="159" data-line="166"><td class="lf-ln lf-ln-old">159</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>held Task conversations) in sync without interrupting running agents. Check it</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="160" data-line="167"><td class="lf-ln lf-ln-old">160</td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign"> </td><td>with `lf server status`, or see [Connect clients](server.md).</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="161" data-line="168"><td class="lf-ln lf-ln-old">161</td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>- **No silent downgrades.** Switching to a stream behind the installed build</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>  records the stream and keeps the current `lf` until that stream catches up.</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>  Installs refuse any build behind the migrations already applied to</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>  `~/.lf/loopflow.db`; installing an explicit older version at the same</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td>  migration frontier (`install.sh --version &lt;X&gt;`) prints both builds as it</td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>  replaces `lf`.</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>- **Skip Desktop setup.** Pass `--cli-only` to `install.sh` or set</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>  `LF_INSTALL_CLI_ONLY=1` to skip first-time Desktop setup. An existing</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>  Loopflow.app updates with the CLI.</td></tr>
+<tr class="lf-add lf-code-row" data-line="178"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign">+</td><td>- **Try a release in isolation.** From a checkout, run `sh release/install.sh`</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>  with a private `LF_HOME` (or an alternate `HOME`) and `LF_INSTALL_DIR` to</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>  place a standalone `lf` without touching `/Applications/Loopflow.app`,</td></tr>
+<tr class="lf-add lf-code-row" data-line="181"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">181</td><td class="lf-sign">+</td><td>  `~/.local/bin/lf`, `~/.lf`, schedules, or the running server. With only a</td></tr>
+<tr class="lf-add lf-code-row" data-line="182"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">182</td><td class="lf-sign">+</td><td>  private `LF_HOME`, the installer places `lf` under `$LF_HOME/bin`.</td></tr>
+<tr class="lf-add lf-code-row" data-line="183"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">183</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="162" data-line="184"><td class="lf-ln lf-ln-old">162</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>## Common flags</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="163" data-line="185"><td class="lf-ln lf-ln-old">163</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="164" data-line="186"><td class="lf-ln lf-ln-old">164</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>| Flag | What it does |</td></tr>
 </tbody></table></div></div>
+<p>Keep the <code>lf install --stable</code> example, which shows the keep line, and the <code>--cli-only</code> sentence. Drop "Try a release in isolation" (it needs a checkout, and <code>release/README.md</code> has it) and the migration-frontier half of "No silent downgrades".</p>
 </div>
-  <div data-choice="f2" data-label="Delete lf install rollback">
+  <div data-choice="f2" data-label="Say the private-install rule once; take the checkout recipe out of the first-hour doc">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1085,13 +1145,28 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Hold the curl sandbox examples until this script is the stable one</span>
+    <span class="lf-decision-title">Rename the two leftover rollback words</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work for the docs: remove the example from <code>docs/getting-started.md</code> and switch the one in <code>release/README.md</code> to the checkout's script. The release and the <code>regressed-in:v0.16.0</code> hold are steps left outside the repository; they belong in the PR body as post-merge steps.</p>
+<p>This work. With the command deleted, nothing in the install code rolls back. What remains is the published fallback asking whether the build being replaced still reads its store exactly. The function name and its two error messages still describe a rollback, and the module header says promotion "retains immutable rollback bytes" while <code>machines.md</code> says retained bytes are for recovery.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:1620-1632</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1620"><td class="lf-ln lf-ln-single">1620</td><td>fn validate_rollback_verdict(verdict: &amp;Verdict) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1621"><td class="lf-ln lf-ln-single">1621</td><td>    match verdict {</td></tr>
+<tr class="lf-code-row" data-line="1622"><td class="lf-ln lf-ln-single">1622</td><td>        Verdict::Promote =&gt; Ok(()),</td></tr>
+<tr class="lf-code-row" data-line="1623"><td class="lf-ln lf-ln-single">1623</td><td>        Verdict::PromoteAndMigrate =&gt; Err(anyhow!(</td></tr>
+<tr class="lf-code-row" data-line="1624"><td class="lf-ln lf-ln-single">1624</td><td>            &quot;retained executable is ahead of the current store; rollback never advances migrations&quot;</td></tr>
+<tr class="lf-code-row" data-line="1625"><td class="lf-ln lf-ln-single">1625</td><td>        )),</td></tr>
+<tr class="lf-code-row" data-line="1626"><td class="lf-ln lf-ln-single">1626</td><td>        Verdict::Reject { reasons } =&gt; Err(anyhow!(</td></tr>
+<tr class="lf-code-row" data-line="1627"><td class="lf-ln lf-ln-single">1627</td><td>            &quot;retained executable is not rollback-compatible with the current store:\n  - {}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="1628"><td class="lf-ln lf-ln-single">1628</td><td>            reasons.join(&quot;\n  - &quot;)</td></tr>
+<tr class="lf-code-row" data-line="1629"><td class="lf-ln lf-ln-single">1629</td><td>        )),</td></tr>
+<tr class="lf-code-row" data-line="1630"><td class="lf-ln lf-ln-single">1630</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1631"><td class="lf-ln lf-ln-single">1631</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="1632"><td class="lf-ln lf-ln-single">1632</td><td></td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="Hold the curl sandbox examples until this script is the stable one">
+  <div data-choice="f3" data-label="Rename the two leftover rollback words">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1101,13 +1176,36 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Correct the three strict --cli-only passages; print the pairing</span>
+    <span class="lf-decision-title">A private Home records a stream only when one is chosen, like the main Machine</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>This work, pending question 1. <code>docs/getting-started.md</code> 175, <code>release/README.md</code> 69 and <code>docs/dev/environment.md</code> 135 go back to "skips first-time Desktop setup; an installed app updates with the CLI". The shell prints one line when the flag is passed and an app is present.</p>
+<p>This work, small. The main Machine writes <code>stream:</code> when a flag switches it and otherwise follows <code>stable</code> without writing anything. A private Home writes <code>stream: stable</code> even when nobody chose a stream, through a second variable in the shell and an extra clause in Rust. An absent line already means stable in both places, so the record adds nothing and the private path differs from the main one in one more way than it must. With the incident's <code>--channel preview</code> the sandbox's <code>config.yaml</code> is still written.</p>
+<div class="lf-codeblock" data-path="release/install.sh"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/install.sh:368-376</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -259,11 +357,47 @@ main() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="368"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">368</td><td class="lf-sign">+</td><td>  follow=&quot;$channel&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="369"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">369</td><td class="lf-sign">+</td><td>  if [ &quot;$private&quot; = &quot;1&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="370"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">370</td><td class="lf-sign">+</td><td>    follow=&quot;$stream&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="371"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">371</td><td class="lf-sign">+</td><td>  fi</td></tr>
+<tr class="lf-add lf-code-row" data-line="372"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">372</td><td class="lf-sign">+</td><td>  if [ -n &quot;$follow&quot; ]; then</td></tr>
+<tr class="lf-add lf-code-row" data-line="373"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">373</td><td class="lf-sign">+</td><td>    record_stream &quot;$follow&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="374"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">374</td><td class="lf-sign">+</td><td>    echo &quot;Following $follow (recorded in $stream_config)&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="375"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">375</td><td class="lf-sign">+</td><td>  fi</td></tr>
+<tr class="lf-add lf-code-row" data-line="376"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">376</td><td class="lf-sign">+</td><td>  if [ &quot;$private&quot; = &quot;1&quot; ]; then</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs:97-104</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -51,34 +51,102 @@ impl Stream {</td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>    if switch.is_some() || private {</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>        record_stream(&amp;home, stream)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>        println!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign">+</td><td>            &quot;stream: {} (recorded in {})&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign">+</td><td>            stream.as_str(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign">+</td><td>            home.join(&quot;config.yaml&quot;).display()</td></tr>
+<tr class="lf-add lf-code-row" data-line="103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">103</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f4" data-label="Correct the three strict --cli-only passages; print the pairing">
+  <div data-choice="f4" data-label="A private Home records a stream only when one is chosen, like the main Machine">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1117,22 +1215,19 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f5">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Say private Home, not disposable home</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">No more store checks in release handoff, receipt recovery or the published fallback</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p>This work, one string in <code>install::run</code>. The docs, the shell and the rest of the dispatch call it private.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs:85-91</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>        (Some(_), Some(InstallCommand::Schedule { .. })) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>            println!(</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                &quot;Not scheduling installation or cleanup for disposable home {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                store::lf_home_dir().display()</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>            Ok(())</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>        }</td></tr>
-</tbody></table></div></div>
+<p>This work, by not building it. The plan carries three deferred security findings to ship-review. Read again at this commit:</p>
+<ul>
+<li><strong>Release handoff.</strong> Needs a pre-fix tag above the installed version. Every existing tag is at or below <code>0.16.0</code>, and the installed build is <code>0.16.0+rev</code>. The one way to create such a tag is the release-ordering step above, which is a step, not a checker.</li>
+<li><strong>Receipt recovery.</strong> Needs a switch to a pre-fix candidate already under way on this Machine. Only the row above, or this checkout's script, can start one, and the script checks first.</li>
+<li><strong>Published fallback.</strong> <code>bootstrap_published_install</code> runs while a newer build is being promoted over an install that has no receipts. If the build being replaced is v0.16.0 behind its store, that is the incident's own state being repaired. A stricter check there would refuse the repair.</li>
+</ul>
+<p>Speculative cases, kept as notes: the installed entry is missing or cannot answer <code>--version</code> while a store ahead of the stream exists; a switch killed between the script's check and settling.</p>
 </div>
-  <div data-choice="f5" data-label="Say private Home, not disposable home">
+  <div data-choice="f5" data-label="No more store checks in release handoff, receipt recovery or the published fallback">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1142,13 +1237,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Serve the public installer from the newest release</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">--cli-only keeps the app paired and says so</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>Separate outcome. The script is the only part of an install that can protect against candidates already shipped, and it is the part that reaches people last: a fix waits a full soak behind stable. Pointing <code>/install.sh</code> at the newest release's copy shortens that to one release. It is a route change in <code>website/main.py</code> plus a check that the newest script still installs the stable candidate. Question 2.</p>
+<p>Built as taken. It stays on the page because the Task's wording asks for the stricter reading, and because the flag is public in every release's script. Sandboxes no longer depend on it. Question 2.</p>
 </div>
-  <div data-choice="f6" data-label="Serve the public installer from the newest release">
+  <div data-choice="f6" data-label="--cli-only keeps the app paired and says so">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1158,27 +1253,33 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <h3>Notes</h3>
 <ul>
-<li>Two orderings of "newer": <code>lf</code> counts <code>0.16.0+rev</code> above <code>0.16.0</code>; Sparkle compares bundle versions, where a dev app and its release are both <code>0.16.0</code>. After a keep records <code>stream: preview</code>, Sparkle sees nothing newer and also keeps. They diverge only if a dev app were stamped below its release, which the stamping script does not do.</li>
-<li><code>preflight</code> reads the main Machine's store from any Home. Right: it is an observation, and the private branch never calls it.</li>
-<li>Two default private <code>bin</code> directories (<code>$HOME/.local/bin</code>, <code>$LF_HOME/bin</code>). Left as reviewed before.</li>
-<li>The dev stream has no keep rule; it relies on the main artifact judging itself. Holds once this fix's own main build is green.</li>
+<li><code>--channel</code> and "Following preview" in the shell, <code>--preview</code> and <code>stream: preview</code> in <code>lf install</code>, <code>stream:</code> in the file. Accepting <code>--stream</code> in <code>install.sh</code> would be one more case arm, but the flag ships with every release, so it is its own small Task if wanted.</li>
+<li><code>lf install --stable</code> on a newer preview build now keeps the build. Going back means <code>install.sh --version X</code>, which the keep line does not mention. Nobody in the use served goes back this way today.</li>
+<li>In a private Home, bare <code>lf install</code> fetches and places a CLI (about forty lines in <code>published.rs</code>). No shipped script calls it; it serves someone updating a sandbox in place. Small, and it accepts the context where the alternative would refuse it.</li>
+<li><code>preflight</code> reads the main Machine's store from any Home. It is an observation, and the private branch never calls it.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. --cli-only on a Mac whose install includes Loopflow.app">
-<p><strong>1. Someone runs the installer with <code>--cli-only</code> on a Mac that already has Loopflow.app.</strong> (a) The app updates along with <code>lf</code> and the installer says so; terminal and Desktop stay on one build. (b) Only <code>lf</code> changes; Desktop stays on the old build. To last past the next daily update, (b) also needs the Machine to remember it is CLI-only, and releases already out would still update the app. Recommended: a. The Task's wording reads like (b); sandboxed installs are protected without the flag either way.</p>
+<div data-choice="q1" data-label="1. Which script loopflow.studio/install.sh serves">
+<p><strong>1. Which copy of the installer does <code>curl loopflow.studio/install.sh</code> hand out?</strong> (a) Stable's, as today: an installer fix reaches the public command only after its release finishes soaking, and until then sandboxing the curl command is unsafe on a Mac with Loopflow.app. (b) The newest release's: a fix reaches everyone with the next release; stable users run a script that has not soaked, though it still installs the stable build by default. Recommended: b, as its own Task. Saved commands keep hitting whichever copy the URL serves, so this is slow to reverse.</p>
+<button data-value="a">a: stable's script</button>
+<button data-value="b">b: newest release's script</button>
+</div>
+
+<div data-choice="q2" data-label="2. --cli-only on a Mac whose install includes Loopflow.app">
+<p><strong>2. Someone runs the installer with <code>--cli-only</code> on a Mac that already has Loopflow.app.</strong> (a) Built: the app updates along with <code>lf</code> and the installer says so; terminal and Desktop stay on one build. (b) Only <code>lf</code> changes and Desktop stays on the old build. To outlast the next daily update, (b) needs the Mac to remember it is CLI-only, releases already out would still update the app, and it leaves two builds on one store, which is the incident in small. Recommended: a. The Task's wording reads like (b).</p>
 <button data-value="a">a: keep the app paired, say so</button>
 <button data-value="b">b: strict, with a remembered setting</button>
 </div>
 
-<div data-choice="q2" data-label="2. Which script loopflow.studio/install.sh serves">
-<p><strong>2. Which copy of the installer does <code>curl loopflow.studio/install.sh</code> hand out?</strong> (a) Stable's, as today: a fix to the installer reaches new users only after its release finishes soaking, weeks after it merges. (b) The newest release's: a fix reaches everyone with the next release, and stable users run a script that has not soaked, though it still installs the stable build by default. Recommended: b, as its own Task. Not undone easily in one respect: people's saved commands keep hitting whichever copy the URL serves.</p>
-<button data-value="a">a: stable's script</button>
-<button data-value="b">b: newest release's script</button>
+<div data-choice="q3" data-label="3. Running lf from a sandbox that only changed HOME">
+<p><strong>3. An agent installs with a throwaway <code>HOME</code> and then runs the <code>lf</code> it just installed, same environment.</strong> (a) Built: the install is sandboxed, but that <code>lf</code> hands the command to the Mac's installed <code>lf</code> and works on the real Tasks and store, unless <code>LF_HOME</code> is also set. The installer prints the <code>LF_HOME</code> to use. No build is swapped, but <code>lf task create</code> in the "sandbox" lands in the real plan. (b) A <code>HOME</code> that is not the account's own makes every <code>lf</code> command private, not only the installer. That reverses the written rule that <code>LF_HOME</code> is the only Machine selector, and changes what <code>lf</code> does inside any agent sandbox that rewrites <code>HOME</code>. Recommended: a for this Task; (b) only as its own outcome, if sandboxes that set only <code>HOME</code> are meant to be real.</p>
+<button data-value="a">a: installer only; print the LF_HOME to use</button>
+<button data-value="b">b: HOME selects a private Home everywhere</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1237"},"directory":"/Users/jack/src/loopflow.loo-1237-sandboxed-install-sh","base":"a702a33944","head":"69efccfc82","path":"scratch/concept-review.html","build_id":"c7d051365f63f88c","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1237"},"directory":"/Users/jack/src/loopflow.loo-1237-sandboxed-install-sh","base":"a702a3394452ba8a3880626975388a1334161b1f","head":"f9f5bed481","path":"scratch/concept-review.html","build_id":"6a2c27f8ba164684","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

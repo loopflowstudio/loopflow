@@ -1019,13 +1019,16 @@ fn attached_session(
     let attachment =
         attachment::claim_session_attachment(&store, "conversation", None, &first).unwrap();
     // The `sleep` stands in for the lf holding the attachment.
-    store.test_set_holder(
-        "conversation",
-        process.id(),
-        crate::process::os_process::process_started_at(process.id())
-            .unwrap()
-            .unwrap(),
-    );
+    store
+        .record_attachment_holder(
+            "conversation",
+            &attachment,
+            process.id(),
+            crate::process::os_process::process_started_at(process.id())
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
     (store, attachment, process, second)
 }
 

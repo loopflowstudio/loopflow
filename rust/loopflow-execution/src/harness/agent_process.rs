@@ -600,8 +600,8 @@ pub fn reap_agent_processes(database: &std::path::Path) -> Result<AgentProcessRe
     Ok(reap_in(&store)?)
 }
 
-/// A Session agent's holder is dead when no lf holds its attachment, or the
-/// lf holding it no longer runs.
+/// An agent's holder is dead when its attachment has been released or the OS
+/// process holding it no longer runs.
 fn holder_dead(agent: &crate::process::AgentProcessState) -> bool {
     agent.holder.as_ref().is_none_or(|holder| {
         RecordedProcess::from(holder).evidence() == ProcessIdentityEvidence::Dead
@@ -620,7 +620,7 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
     for agent in &agents {
         let Some((pid, start)) = agent.pid.zip(agent.os_started_at) else {
             // A reservation never requested a launch. Serialize with launch/takeover,
-            // and require the lf holding it to be dead before retiring it.
+            // and require the holder to be dead before retiring it.
             if agent.spawn_reserved && holder_dead(agent) {
                 match attachment::settle_agent_process(store, agent, || {
                     if !holder_dead(agent) {
@@ -1077,11 +1077,14 @@ mod tests {
             let birth = crate::process::os_process::process_started_at(std::process::id())
                 .unwrap()
                 .unwrap();
-            store.test_set_holder(
-                &session.id,
-                std::process::id(),
-                if ended { birth - 3600 } else { birth },
-            );
+            store
+                .record_attachment_holder(
+                    &session.id,
+                    &attachment,
+                    std::process::id(),
+                    if ended { birth - 3600 } else { birth },
+                )
+                .unwrap();
             sql.execute(
                 "UPDATE agent_sessions SET agent_spawn_state=?2 WHERE agent_process_id=?1",
                 rusqlite::params![attachment.agent_process_id, state],
@@ -1124,11 +1127,14 @@ mod tests {
             let birth = crate::process::os_process::process_started_at(std::process::id())
                 .unwrap()
                 .unwrap();
-            store.test_set_holder(
-                &session.id,
-                std::process::id(),
-                if ended { birth - 3600 } else { birth },
-            );
+            store
+                .record_attachment_holder(
+                    &session.id,
+                    &attachment,
+                    std::process::id(),
+                    if ended { birth - 3600 } else { birth },
+                )
+                .unwrap();
             let mut command = Command::new("/usr/bin/true");
             command.env_clear();
             let mut child = super::spawn_native(

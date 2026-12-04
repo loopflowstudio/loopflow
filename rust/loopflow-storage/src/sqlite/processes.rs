@@ -290,7 +290,7 @@ impl AgentProcessSettlement<'_> {
     }
 }
 
-/// An lf an owner record says runs.
+/// An OS process recorded by an active execution or Session owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedLf {
     /// What it runs as: `Graph run`, `Session` and the like.
@@ -611,9 +611,8 @@ impl SqliteStore {
         unfinished_processes(&self.conn.lock().expect("store mutex poisoned"))
     }
 
-    /// Every lf an owner record says runs, with the OS process it recorded:
-    /// unended runs, carriers and CI repairs, and the lf attached to each
-    /// Session.
+    /// OS identities for unended runs, carriers, CI repairs, and Session
+    /// attachment holders. A held Session records its terminal's child here.
     pub fn recorded_lfs(&self) -> StoreResult<Vec<RecordedLf>> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
@@ -948,26 +947,6 @@ impl SqliteStore {
         id
     }
 
-    /// Record `pid` started at `os_started_at` as the OS process of the lf
-    /// holding `session`'s attachment, for fixtures whose holder is not the
-    /// test's own journal Process.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn test_set_holder(&self, session: &str, pid: u32, os_started_at: i64) {
-        self.conn
-            .lock()
-            .expect("store mutex poisoned")
-            .execute(
-                "UPDATE agent_sessions SET attached_pid=?2,attached_os_started_at=?3
-                 WHERE id=?1 AND attached_lf_process_id IS NOT NULL",
-                params![
-                    loopflow_model::id::canonical_session(session),
-                    pid,
-                    os_started_at
-                ],
-            )
-            .expect("record fixture holder");
-    }
-
     #[cfg(any(test, feature = "test-support"))]
     pub fn agent_process_identity(&self, session: &str) -> StoreResult<Option<(u32, i64)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -1048,6 +1027,25 @@ impl SqliteStore {
             params![agent, code],
         )?;
         Ok(())
+    }
+
+    /// Hand the attachment from its launcher to the OS process that now holds
+    /// it. The agent may be a different process, as with Codex app-server.
+    pub fn record_attachment_holder(
+        &self,
+        session: &str,
+        expected: &SessionAttachment,
+        pid: u32,
+        started_at: i64,
+    ) -> StoreResult<()> {
+        let session = loopflow_model::id::canonical_session(session);
+        self.with_session_attachment(session.as_str(), expected, || {
+            self.conn.lock().expect("store mutex poisoned").execute(
+                "UPDATE agent_sessions SET attached_pid=?2,attached_os_started_at=?3 WHERE id=?1",
+                params![session, pid, started_at],
+            )?;
+            Ok(())
+        })
     }
 
     pub fn record_agent_process_identity(
@@ -1331,14 +1329,17 @@ impl SqliteStore {
                 "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE agent_process_id=?1
               AND agent_pid IS ?2 AND agent_os_started_at IS ?3 AND attached_lf_process_id IS ?4
               AND attachment_token IS ?5 AND agent_ended_at IS NULL
-              AND (agent_spawn_state IS 'reserved' AND agent_pid IS NULL)=?6)",
+              AND (agent_spawn_state IS 'reserved' AND agent_pid IS NULL)=?6
+              AND attached_pid IS ?7 AND attached_os_started_at IS ?8)",
                 params![
                     expected.id,
                     expected.pid,
                     expected.os_started_at,
                     expected.attached_lf_process_id,
                     expected.attachment_token,
-                    expected.spawn_reserved
+                    expected.spawn_reserved,
+                    expected.holder.and_then(|holder| holder.pid),
+                    expected.holder.and_then(|holder| holder.os_started_at),
                 ],
                 |row| row.get(0),
             )?

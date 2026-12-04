@@ -240,7 +240,9 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             store
                 .record_agent_process_identity(&session.id, &attachment, pid, started)
                 .unwrap();
-            store.test_set_holder(&session.id, pid, started);
+            store
+                .record_attachment_holder(&session.id, &attachment, pid, started)
+                .unwrap();
             store
                 .bind_session_terminal(&session.id, &attachment, &terminal)
                 .unwrap();

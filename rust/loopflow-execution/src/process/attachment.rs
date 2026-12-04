@@ -4,7 +4,9 @@ use crate::process::{AgentProcessState, AttachingLf, Departure, SessionAttachmen
 use crate::session::LfSession;
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::id::{AgentSessionId, LfProcessId};
-use loopflow_storage::sqlite::{PreviousAgentDisposition, SessionTransfer, SqliteStore};
+use loopflow_storage::sqlite::{
+    PreviousAgentDisposition, SessionCaller, SessionTransfer, SqliteStore,
+};
 
 pub fn session_connection(
     store: &SqliteStore,
@@ -32,15 +34,15 @@ pub(crate) fn resume_session_attachment(
     store: &SqliteStore,
     session: &str,
     process: &LfProcessId,
+    start: Option<&AttachingLf>,
+    caller: &SessionCaller,
     close: impl FnOnce() -> StoreResult<bool>,
 ) -> StoreResult<SessionAttachment> {
-    let caller = crate::store::sessions::session_caller()?;
     let canonical = loopflow_model::id::canonical_session(session);
     let session = canonical.as_str();
     let resume = store.begin_session_resume(session)?;
     let previous = prepare_resume(store, &resume, close)?;
-    let start = current_start(process);
-    resume.claim_attachment(process, previous, start.as_ref(), &caller)
+    resume.claim_attachment(process, previous, start, caller)
 }
 
 /// Input replacement and attachment admission commit together. The caller
@@ -165,7 +167,7 @@ fn prepare_resume(
 }
 
 /// This lf, when `process` is this lf: the holder its attachment records.
-fn current_start(process: &LfProcessId) -> Option<AttachingLf> {
+pub(super) fn current_start(process: &LfProcessId) -> Option<AttachingLf> {
     crate::journal::current_holder(process).map(|holder| AttachingLf {
         lf_process_id: process.clone(),
         holder,

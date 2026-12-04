@@ -109,9 +109,11 @@ fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
     let home = ledger.home().canonicalize().unwrap();
     providers(&home);
     let _env = crate::test_ambient::EnvGuard::clear(&["PATH", "LF_BIN", "LF_FIXTURE_AMBIENT"]);
-    std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
+    std::env::set_var("LF_BIN", "/usr/bin/false");
     std::env::set_var("PATH", "/usr/bin:/bin");
     std::env::set_var("LF_FIXTURE_AMBIENT", "ambient");
+    let _machine =
+        loopflow_test_support::MachineServer::start(loopflow_test_support::lf_binary(), &home);
     let checkout = tempfile::tempdir_in(&home).unwrap();
     let cwd = checkout.path();
     crate::git::git_stdout(cwd, &["init", "-q"]).unwrap();
@@ -170,11 +172,20 @@ fn check_prepared_providers(
     context: &LaunchContext,
     place: &crate::terminal_holder::Place,
 ) {
+    use crate::process::{AttachingLf, AttachmentHolder};
     use crate::terminal_holder::{client::Client, wire};
+    use loopflow_model::id::{LfProcessId, TerminalId};
+    use loopflow_storage::sqlite::SessionCaller;
     use std::time::Duration;
 
+    let store = crate::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let launcher_pid = std::process::id();
+    let launcher = AttachmentHolder {
+        pid: Some(launcher_pid),
+        os_started_at: crate::process::os_process::process_started_at(launcher_pid).unwrap(),
+    };
     for kind in HarnessKind::ALL {
-        crate::journal::with_runtime(cwd, &["lf".into(), "launch".into()], || {
+        let result = (|| -> anyhow::Result<()> {
             let capture = SessionRecorder::begin_at(
                 home,
                 SessionCaptureSpec {
@@ -191,8 +202,46 @@ fn check_prepared_providers(
                 },
             )
             .map(LfProcessRuntime::new)?;
-            capture.claim_session_attachment()?;
-            let recording = Recording::from_runtime(&capture)?;
+            let key = capture.artifact_key();
+            let session = store.session_for_artifact(&key)?.unwrap().id;
+            let terminal = TerminalId::new();
+            let start = AttachingLf {
+                lf_process_id: LfProcessId::new(),
+                holder: launcher,
+                terminal: Some(terminal.clone()),
+            };
+            let attachment = crate::process::resume_session_as(
+                &store,
+                &session,
+                &start.lf_process_id,
+                Some(&start),
+                &SessionCaller {
+                    agent: None,
+                    capture_key: Some(key),
+                },
+            )?;
+            assert_eq!(attachment.launcher_lf_process_id, start.lf_process_id);
+            assert!(store.lf_process(&start.lf_process_id)?.is_none());
+            assert_eq!(
+                store
+                    .agent_state(&attachment.agent_process_id)?
+                    .unwrap()
+                    .holder,
+                Some(launcher)
+            );
+            store.make_session_interactive(&session, &attachment)?;
+            store.create_terminal(&terminal, "fixture")?;
+            store.bind_session_terminal(&session, &attachment, &terminal)?;
+            let recording = Recording {
+                store: store.clone(),
+                session: session.to_string(),
+                attachment,
+            };
+            let mut env = capture.environment();
+            env.insert(
+                crate::process::AGENT_CALLER_ENV.into(),
+                serde_json::to_string(&recording.attachment.caller(session, None))?,
+            );
             let config = AgentConfig {
                 agent: crate::config::Agent::parse(kind.as_str())?,
                 // Larger than an individual exec argument's limit.
@@ -202,14 +251,14 @@ fn check_prepared_providers(
                     "say hi".into()
                 },
                 system_prompt: "These instructions belong to the supplied checkout.".into(),
-                env: capture.environment(),
+                env,
                 ..Default::default()
             };
             let harness = crate::harness::launcher(kind);
             let launch = Launch {
                 config: &config,
                 harness,
-                kind: LaunchKind::Chat,
+                kind: LaunchKind::WorkSession,
                 recording: &recording,
                 start: Start::New,
                 context_file: None,
@@ -217,10 +266,18 @@ fn check_prepared_providers(
             let observed = home.join("matrix-argv.jsonl");
             std::fs::write(&observed, "")?;
             let prepared = harness.open(&launch, context)?;
-            let terminal = kind.as_str().to_owned();
+            let before_start = store
+                .agent_state(&recording.attachment.agent_process_id)?
+                .expect("the launcher has claimed an attachment");
+            let app_server = prepared.remote.as_ref().map(|_| {
+                before_start
+                    .pid
+                    .zip(before_start.os_started_at)
+                    .expect("remote server identity")
+            });
             let child = Client::connect(place)?.start(wire::Start {
-                request: terminal.clone(),
-                terminal: terminal.clone(),
+                request: terminal.to_string(),
+                terminal: terminal.to_string(),
                 launch: wire::Launch {
                     command: prepared.launch,
                     placement: None,
@@ -230,25 +287,45 @@ fn check_prepared_providers(
             })?;
             drop(prepared.input);
             drop(prepared.lifeline);
-            assert!(child.started_at.is_some(), "{kind:?}: {child:?}");
-            if kind == HarnessKind::Codex {
-                let app_server = recording
-                    .store
-                    .agent_state(&recording.attachment.agent_process_id)?
-                    .expect("Codex owns its app-server");
-                assert!(app_server.pid.is_some());
-                assert_ne!(app_server.pid, Some(child.pid));
-                assert!(matches!(
-                    recording.store.record_agent_process_identity(
-                        &recording.session,
-                        &recording.attachment,
-                        child.pid,
-                        child.started_at.unwrap(),
-                    ),
-                    Err(crate::store::StoreError::InvalidAuthority(_))
-                ));
+            let birth = child
+                .started_at
+                .expect("holder records child before reaping");
+            store.record_attachment_holder(
+                &recording.session,
+                &recording.attachment,
+                child.pid,
+                birth,
+            )?;
+            assert!(store.begin_agent_settlement(&before_start)?.is_none());
+            if app_server.is_none() {
+                store.record_agent_process_identity(
+                    &recording.session,
+                    &recording.attachment,
+                    child.pid,
+                    birth,
+                )?;
             }
-            let mut reader = Client::connect(place)?.read(&terminal, 0)?;
+            let agent = store
+                .agent_state(&recording.attachment.agent_process_id)?
+                .unwrap();
+            assert_eq!(
+                agent.holder,
+                Some(AttachmentHolder {
+                    pid: Some(child.pid),
+                    os_started_at: Some(birth)
+                }),
+                "{kind:?}"
+            );
+            assert_eq!(
+                agent.pid.zip(agent.os_started_at),
+                Some(app_server.unwrap_or((child.pid, birth))),
+                "{kind:?}"
+            );
+            assert_eq!(app_server.is_some(), kind == HarnessKind::Codex);
+            if let Some((pid, _)) = app_server {
+                assert_ne!(pid, child.pid);
+            }
+            let mut reader = Client::connect(place)?.read(terminal.as_str(), 0)?;
             let _ = reader
                 .socket
                 .set_read_timeout(Some(Duration::from_secs(10)));
@@ -265,7 +342,7 @@ fn check_prepared_providers(
                 "{kind:?}: {}",
                 String::from_utf8_lossy(&output)
             );
-            Client::connect(place)?.forget(&terminal)?;
+            Client::connect(place)?.forget(terminal.as_str())?;
             let records = std::fs::read_to_string(&observed)?;
             assert!(!records.is_empty(), "{kind:?} did not start a fixture");
             if kind == HarnessKind::Codex {
@@ -309,10 +386,25 @@ fn check_prepared_providers(
                 )?
                 .contains("native diagnostic"));
             }
+            crate::process::finish_session_attachment(
+                &store,
+                &recording.session,
+                &recording.attachment,
+                "completed",
+            )?;
+            assert!(matches!(
+                store.record_attachment_holder(
+                    &recording.session,
+                    &recording.attachment,
+                    child.pid,
+                    birth
+                ),
+                Err(crate::store::StoreError::InvalidAuthority(_))
+            ));
             capture.finish("completed")?;
             Ok(())
-        })
-        .unwrap_or_else(|error| panic!("{kind:?}: {error:#}"));
+        })();
+        result.unwrap_or_else(|error| panic!("{kind:?}: {error:#}"));
     }
 }
 

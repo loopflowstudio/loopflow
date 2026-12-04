@@ -16,7 +16,7 @@ never as zero, and a process with no exit record is unknown, not still running.
 
 ```bash
 lf session usage --task LOO-12            # every Session that worked on LOO-12
-lf session usage --days 0 --wave infra    # all-time usage for one Wave (default window: 30 days)
+lf session usage --days 0 --wave platform # all-time usage for a Wave and its descendants (default window: 30 days)
 lf session usage --task LOO-12 --context  # each step's input by source, flagging over-budget items with *
 lf session usage --weekly                 # weekly trend by step, harness, Task, and turn time vs. context size
 ```
@@ -26,6 +26,11 @@ reports it: Pi and OpenCode report per-turn cost; Claude, Codex and Antigravity
 report tokens, plus Claude's running `total_cost_usd`; an Antigravity row
 counts the conversation lf started, not its subagents'), finished streams (`FINAL`),
 and any recording gaps (`GAPS`).
+
+`lf task status <ID>` and `lf wave status <wave>` also roll up recorded spend
+across the selected Work and all of its descendants (nested Waves and child
+Tasks). When no turn under that subtree recorded a cost, spend is omitted
+(`null` in JSON), never `$0.00`.
 
 When a rental disappears, its inputs and provider turns still appear under
 their original Work and date. An input counts the turns recorded for the

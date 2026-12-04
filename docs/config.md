@@ -147,6 +147,7 @@ lf config settings --skill implement           # effective values and where they
 lf config settings --skill implement --explain # every candidate, file, and why it won
 lf config settings --skill implement --all     # include built-in defaults
 lf config settings --graph release --step write-code --json
+lf --wave platform/sync config explain agent --json # trace one key up nested Waves
 lf config catalog --json                       # every supported key, type, and scope
 lf config scope --json                         # checkout settings and editable declarations
 lf --wave frontend config scope --skill design --json
@@ -172,7 +173,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 | `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | No |
 | `.lf/config.local.yaml` | Your private repo and Wave preferences (shared across Task worktrees, auto-excluded from Git) | No |
 | `.lf/config.yaml` | Team repo defaults | Yes |
-| `.lf/wave/<name>/config.yaml` | Team Wave defaults | Yes |
+| `.lf/wave/<path>/config.yaml` | Team Wave defaults (inherited by nested Waves and Tasks) | Yes |
 
 ## Which value wins
 
@@ -181,11 +182,15 @@ Each setting resolves independently:
 1. Command-line flags (`-a`, `--setting`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Personal config (`.lf/config.local.yaml`, `~/.lf/config.yaml`)
-4. Repository config (`.lf/wave/<name>/config.yaml`, `.lf/config.yaml`, Skill frontmatter, Graph step)
+4. Repository config (`.lf/wave/<path>/config.yaml`, `.lf/config.yaml`, Skill frontmatter, Graph step)
 5. Built-in defaults
 
-Within one source: **Wave > repository > global**, and **Graph step > Skill >
-general**.
+Within one source: **child Wave > parent Wave > repository > global**, and
+**Graph step > Skill > general**. Both committed (`.lf/wave/<path>/config.yaml`)
+and personal (`.lf/config.local.yaml`) Wave settings inherit down nested Waves;
+a child Wave's declaration outranks its parent's across related keys too (for
+example, a child's `machine.tasks` beats a parent's `machine.capacity`, and a
+child's `default_agent` beats a parent's `agents`).
 
 For agent selection, every applicable `agent` (pinned choice) beats every
 `default_agent` (preferred starting agent). Within each class, the order above
@@ -365,7 +370,7 @@ lf context --task LOO-14           # measure inherited Task + Wave + repo memory
 ```
 
 ```yaml
-# .lf/config.yaml or .lf/wave/<name>/config.yaml
+# .lf/config.yaml or .lf/wave/<path>/config.yaml
 context:
   budgets:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)

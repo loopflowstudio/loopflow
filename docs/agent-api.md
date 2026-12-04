@@ -42,7 +42,9 @@ blocker in front of you; resolve that inline.
 
 **Children:** pass `--parent <ID>` on `lf task create` (or `lf task update <ID>
 --parent <parent|none>`) to attach or detach a child Task; plain `lf task
-create` always files top-level work. The parent's interactive conversations
+create` always files top-level work. A child lives under its parent Task and
+inherits its parent's Wave, settings, memory, and tracker projection (`--wave`
+cannot be combined with `--parent`). The parent's interactive conversations
 conduct its direct children: they hear when a child stops at an interactive
 step, a run of it fails or stops, its PR merges, or it is completed or
 abandoned. Acting on that notice is in scope. Steers saved for a child are not
@@ -130,7 +132,7 @@ Every read surface returns structured JSON, and works remotely with
 
 ```bash
 lf wave list --json                                   # Waves and runtime status
-lf wave status <wave> --json                          # its Project, Tasks and execution evidence
+lf wave status <wave> --json                          # its tracker link, Tasks, subtree spend, and execution evidence
 lf wave show --json                                   # every Wave's plan joined to runtime state
 lf task list --json                                   # open Tasks (same records Desktop renders)
 lf task status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
@@ -155,8 +157,11 @@ schemas.
 
 ## The owners
 
-Tracked Work follows Wave → Task in navigation. A Wave owns its objective and
-memory. Its Project groups all its Tasks.
+Tracked Work forms one tree per repository: repository → Waves (arbitrarily
+nested) → Tasks (with optional child Tasks). A Wave owns its objective,
+defaults, and memory, all inherited by its descendants. In a connected tracker,
+a Wave links to an external Project; unlinked nested Waves project through
+their nearest linked ancestor.
 A Task owns its checkout and its PR history, with one current PR. Every
 conversation and Graph attributed to it is part of its work. The Task has one
 captured graph and position, advanced by `lf task run` and `lf task auto on`; independent
@@ -203,10 +208,10 @@ in its agent guide.
 
   Target resolution defaults to the current Task checkout or Session owner,
   then the repository (`--task`, `--wave`, or `--repository` override it).
-  `lf memory list --json` identifies `selected` and each entry's `owner` with
-  a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`).
+  `lf memory list --json` identifies `selected` and each entry's `owner` by
+  `WorkId` (`"repo_…"`, a Wave UUID, or `"task_…"`).
   `selected` is null for a repository-wide list.
-  `lf memory show --json` uses the same shape for `owner`, as does `work` in
+  `lf memory show --json` uses the same ID for `owner`, as does `work` in
   `lf session list --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
   (run `lf task sync` to exchange now). See [Memory](work.md#memory).

@@ -323,8 +323,8 @@ stands: the status word its sidebar row would show, then its step and its PR.
 A Task that is blocked or waiting adds a line with the reason. The backlog
 doesn't run a started Task: its button reads **Open**.
 
-**Objective ›** expands the Wave's objective and shows its Project's name,
-status and tracker sync, as on the Portfolio page.
+**Objective ›** expands the Wave's objective and shows its linked tracker
+Project, status, and sync, as on the Portfolio page.
 
 - **Find.** Search matches titles and briefs. **Mine** is what you've claimed;
   **Available** is everything not claimed by someone else. Changing the filter
@@ -623,7 +623,7 @@ filters; see [Work](work.md#see-where-everything-stands)).
 
 ```json
 {"id": "session_…", "title": "Search transcripts", "provider": "claude", "interactive": true,
- "state": "active", "availability": "available", "work": {"kind": "task", "id": "task_…"},
+ "state": "active", "availability": "available", "work": "task_…",
  "cwd": "/src/loopflow.loo-12",
  "turn": {"id": "5b0c…", "state": "ended", "started_at": "2026-11-10T16:25:37Z",
           "ended_at": "2026-11-10T16:27:51Z", "model": "claude-opus-5-5",

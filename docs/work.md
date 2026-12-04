@@ -18,7 +18,8 @@ lf capture-tasks                             # talk through an idea; the agent f
 Each Task gets its own sibling worktree (`../<repo>.<task>`), its own branch,
 and at most one open pull request. Every agent working on a Task starts from
 the same shared context: the Task's title, notes, thread, checkout, the scratch directory,
-[work memory](#memory), and (when in a Wave) the Wave's goal.
+[work memory](#memory), and (when in a Wave) the Wave's goal and any parent
+Waves' goals.
 
 A new Task branches from `origin/<default>` as of the
 last background fetch (its first `lf sync` catches up). Loopflow keeps one
@@ -164,8 +165,8 @@ Filter the flat Task inventory:
 ```bash
 lf task list                                   # open Tasks in this repository
 lf task list loo-60                            # filter by identifier or title
-lf task list --wave infra --state idle
-lf task list --closed --wave infra --since 7d  # closed in the last week
+lf task list --wave platform --state idle      # includes nested Waves and child Tasks under platform
+lf task list --closed --wave platform --since 7d  # closed in the last week
 lf task list --subscribe --json                # stream a JSON line on every change
 ```
 
@@ -176,6 +177,10 @@ available in Desktop’s workflow tooltip:
 LOO-12  moving
   Graph code: build is running implement. You are next needed at ship-review.
 ```
+
+When turns under a Task or its descendants have recorded provider cost,
+`lf task status` (and `lf wave status`) also shows the rolled-up subtree spend;
+with nothing recorded it stays omitted (`null` in JSON), never `$0.00`.
 
 With auto on, the second clause names auto: "Auto stands in next at
 ship-review." A stopped Graph reads "Stopped in build at implement. `lf task run` starts it
@@ -281,9 +286,12 @@ Retry budget per host · LOO-14
 Passing `--parent <ID>` on `lf task create` (or `lf task update <ID> --parent
 <parent|none>`) links a child Task under its parent. Plain `lf task create`
 always files top-level work, even inside an existing Task's conversation or
-worktree. Each child is an ordinary Task with its own worktree, branch and pull
-request; on creation it joins its parent's Wave unless you pass `--wave`.
-Tasks can nest at any depth within a repository. Loopflow refuses cycles. A parent says who conducts the
+worktree. Each child is an ordinary Task with its own worktree, branch, and pull
+request; it lives under its parent Task in the Work tree, inheriting its
+parent's Wave, settings, memory, and tracker link (`--wave` cannot be combined
+with `--parent`). A Task keeps its ID, checkout, PR, Graph, Sessions, and memory
+when it acquires children. Tasks can nest at any depth within a repository.
+Loopflow refuses cycles. A parent says who conducts the
 work, a stack says which branch it starts from, and neither sets the other: add
 `--stack-on LOO-12` when a child needs LOO-12's unmerged code.
 
@@ -422,7 +430,7 @@ and the Desktop dashboard.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
-Waves, Projects, Tasks, their last published pull requests,
+Waves, Tasks, their tracker links, last published pull requests,
 comments, ordering, and [work memory](#memory) created or edited on either
 Machine appear on the other through the hub. In a fresh clone, create the
 Wave before filing a Task in it:
@@ -569,21 +577,28 @@ tracker:
 | Start work on the Task | Issue moves to In Progress |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
-In Linear, a Wave is one Linear Project and its Tasks are that Project's
-issues. In Asana, it is a team project.
+In Linear, a top-level Wave links to one Linear Project and its Tasks sync as
+that Project's issues. In Asana, it links to a team project. A nested Wave
+(such as `platform/sync`) creates no second Project by default: its Tasks
+project into its nearest linked ancestor's Project, and child Tasks become
+Linear sub-issues (or Asana subtasks) under their parent Task's issue.
 
 ```bash
 lf wave plan connect billing                       # make billing's Project in Linear
 lf wave plan connect billing 'Refunds'             # or link the Linear Project named Refunds
 lf wave plan connect billing https://linear.app/acme/project/refunds-1a2b3c4d5e6f
+lf wave plan connect platform/sync                 # explicitly give a nested Wave its own Project
 ```
 
-You can connect a new Wave directly to an existing Linear Project. A Linear
-Project no Wave links stays out of Loopflow.
+You can connect a Wave directly to an existing Linear Project. A Linear Project
+no Wave links stays out of Loopflow. Syncing back from Linear or Asana keeps
+Tasks inside their nested Wave instead of flattening them into the linked
+ancestor; when a remote issue has both a parent issue and a Project, its parent
+issue determines where it sits in the Work tree.
 
 Loopflow registers Waves from an existing checkout's `.lf/wave/` files
 without editing those files. When renting a Machine for a Linear Task,
-Loopflow connects the Task's Wave to its linked Project on the rental.
+Loopflow carries the Wave's tracker link onto the rental.
 
 ### Offline tracker queue
 
@@ -625,9 +640,12 @@ Tracker: linear. 3 open · 1 recently retired.
   lf task create            DeliverTaskCreation                  1         0         30
   ```
 
-In a connected repository a new Wave's Project goes to Linear with it. If that
-send fails, `lf wave status` shows `Project … (local)` and its Tasks wait in the
-queue until `lf wave create <wave>` makes it. Linking another Linear Project
+In a connected repository, a new top-level Wave creates and links its Linear
+Project with it; nested Waves project through their nearest linked ancestor
+unless you link them with `lf wave plan connect`. If creating a Wave's Linear
+Project fails, `lf wave status` notes that the Wave has no tracker link yet,
+and its Tasks wait in the queue until `lf wave plan connect <wave>` (or
+re-running `lf wave create <wave>`) makes it. Linking another Linear Project
 replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
 A Task in no Wave goes to Linear right away, as a team issue.
 
@@ -636,9 +654,10 @@ the [hub](#through-a-hub-machine).
 
 ## Waves
 
-A Wave groups related Tasks under a lasting objective (`GOAL.md`), curated
-[memory](#memory), its Project, and shared defaults. Every Task in the Wave
-starts with that context.
+Waves and Tasks form one tree per repository, rooted at the repository itself
+(`repository → Waves → … → Tasks → …`). A Wave groups related work under a
+lasting objective (`GOAL.md`), curated [memory](#memory), and shared defaults.
+Every nested Wave and Task under it inherits that context.
 
 ### Goal and memory
 
@@ -690,16 +709,23 @@ lf wave status billing                          # shows every effective setting 
 
 Wave `config.yaml` overrides `.lf/config.yaml`, and your private
 `.lf/config.local.yaml` (edited by `lf set`, shared across this clone's
-worktrees) overrides both. Use `lf unset <key>` to remove a personal override.
-See [Configuration](config.md) for the complete precedence rules.
+worktrees) overrides both. Both committed (`.lf/wave/<path>/config.yaml`) and
+personal (`.lf/config.local.yaml`) settings inherit down nested Waves, with
+child Waves beating parent Waves. Use `lf unset <key>` to remove a personal
+override. See [Configuration](config.md) for the complete precedence rules.
 
 ### Operate a Wave
 
 ```bash
 lf --wave billing wave-operate "invoices first"   # one finite pass over its Tasks
 lf resume --wave billing                          # open the Wave's ongoing conversation
-lf wave status billing                            # the Wave's Project, Tasks and runtime state
+lf wave status billing                            # tracker link, Tasks, subtree spend, and runtime state
 ```
+
+Operating a parent Wave includes its descendants: `lf task list --wave platform`,
+`lf session list --wave platform`, `lf wave status platform`, and
+`lf --wave platform --task <child>` reach Tasks and Sessions inside nested
+Waves and child Tasks under `platform`.
 
 `wave-operate` reviews every started Task you own (leaving running Graphs alone
 and continuing stopped ones), skips paused Tasks, lists unstarted backlog for
@@ -713,53 +739,79 @@ you to pick, and leaves teammates' Tasks untouched. Run it on a schedule with yo
 On macOS, scheduled commands that need Keychain credentials belong in a
 LaunchAgent under `~/Library/LaunchAgents` rather than cron.
 
-### Projects
+### Nested Waves and inheritance
 
-```text
-$ lf wave create billing ; lf wave create billing/refunds
-$ lf task create --wave billing/refunds --title "Refund a mischarged invoice"
-Refund a mischarged invoice · LOO-14
-$ lf wave status billing/refunds
-…
-  Refund a mischarged invoice   LOO-14   unstarted
+Organize large areas into nested Waves at any depth (`platform/sync`,
+`platform/sync/retry`). Settings, `GOAL.md`, [memory](#memory), tracker
+projection, and spend all walk the same Work tree:
+
+```bash
+lf wave create platform
+lf --wave platform set agent codex
+lf memory add --wave platform "Sync transport stays independent of SSH."
+lf wave create platform/sync                        # inherits platform's settings, memory, and tracker link
+lf --wave platform/sync config explain agent --json # agent=codex, inherited from platform
+lf memory list --wave platform/sync                 # sync → platform → repository
+lf task create --wave platform/sync --title "Unify Work tree"        # prints LOO-42
+lf task create --parent LOO-42 --title "Project via nearest linked ancestor"
+lf task list --wave platform                        # shows both Tasks
+lf task status LOO-42                               # same task ID, checkout, and PR; includes subtree spend
 ```
 
-A Wave is one Project, made with the Wave: `lf wave create billing/refunds`
-makes the Project `refunds`, and in a repository with Linear or Asana makes it
-there too before it returns. Can't reach the tracker? The command fails and
-says to run it again, which makes it. A Wave that arrived without one (from
-an upgrade) gets its tracker Project from that command or the first Task sent
-into it; `lf wave sync` and Desktop's refresh never make one. Until then `lf
-wave status` and Desktop say the Project is not in the tracker yet and name
-the command that makes it. Tasks reordered meanwhile keep that order in the
-tracker. A Task
-in a Wave is in its Project, and lists under that Wave only. A Task in no
-Wave is in no Project.
+```text
+$ lf memory list --wave platform/sync
+mem_4d8b10e7  inherited  platform    Sync transport stays independent of SSH.
+mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
 
-The Project has a name, a summary and a status, and `lf wave status` and
-`lf wave plan billing --json` show it. It starts and ends in the tracker:
-rename it or mark it completed in Linear, and `lf wave sync` shows the same
-here. An ended Project is still the Wave's, and new Tasks still join it.
+$ lf task list --wave platform
+LOO-42 · — · Unify Work tree
+LOO-43 · — · Project via nearest linked ancestor
+```
 
-In Linear, an issue in a linked Project appears under that Project's Wave on
-other Machines. A Task with no Wave goes to Linear as a Team issue with no
-Project. Other Machines syncing the Team import it as a Task with no Wave.
-Issues in unlinked Linear Projects stay out of Loopflow.
+- **Files on disk:** a nested Wave lives at `.lf/wave/<path>/` (for example,
+  `.lf/wave/platform/sync/GOAL.md` and `config.yaml`). Agents read ancestor
+  `GOAL.md` files from parent to child; sibling Waves stay out.
+- **Settings:** every shared and personal setting inherits down the tree, with
+  child Waves outranking parent Waves—including across related keys such as
+  `machine.tasks` over `machine.capacity` and `default_agent` over `agents`.
+- **Memory:** `lf memory list` and agent launches walk up
+  `Task → parent Tasks → Wave → parent Waves → repository`.
+- **Subtree spend:** `lf task status` and `lf wave status` roll up recorded
+  turn cost across the selected Work and all of its descendants (`null` when
+  nothing is recorded, never `$0.00`).
+- **Addressable Waves:** a Wave can nest under the repository or another Wave
+  (not under a Task).
 
-`lf task move` puts a Task in the new Wave's Project. A started Task keeps its
-worktree and PR wherever it is.
+### Tracker links
 
-### Nested Waves
+"Project" in Loopflow means only the external Linear Project or Asana project
+a Wave links to; Loopflow has no separate Project layer of its own.
 
-Create `.lf/wave/infrastructure/release/GOAL.md` and address it as
-`infrastructure/release`. Agents read the parent's `GOAL.md`, then the child's
-(siblings stay out), and inherit [work memory](#memory) up through parent Waves
-to the repository.
+- **Top-level Waves** link a tracker Project when created in a connected
+  repository (`lf wave create platform` creates `platform` in Linear or Asana
+  before returning). If the tracker is unreachable, the command fails and says
+  to run it again; `lf wave sync` and Desktop's refresh never create a tracker
+  Project on their own.
+- **Nested Waves** create no second Project by default. In the example above,
+  `LOO-42` and `LOO-43` both land in `platform`'s Linear Project, with `LOO-43`
+  linked as a sub-issue of `LOO-42`. To give a nested Wave its own Project,
+  link it explicitly with `lf wave plan connect platform/sync [project]`.
+- **Round-trip sync:** `lf wave status` and `lf wave plan <wave> --json` show
+  the linked tracker Project's name and status. Renaming or completing it in
+  Linear updates on `lf wave sync`; an ended Project stays linked so new Tasks
+  can still join it. Delta sync keeps Tasks in their nested Wave as long as
+  their remote Project still matches their nearest linked ancestor.
+- **Standalone Tasks and unlinked Projects:** a Task with no Wave goes to
+  Linear as a team issue with no Project and imports the same way on other
+  Machines. Issues in Linear Projects that no Wave links stay out of Loopflow.
+- **Moving Tasks:** `lf task move` updates the Task's parent in the Work tree
+  and moves its tracker issue to the destination's linked Project. A started
+  Task keeps its worktree and PR wherever it moves.
 
 ### Rename or remove a Wave
 
 ```bash
-lf wave rename billing payments          # moves files on main; keeps Tasks, ID, and memory; renames its Project
+lf wave rename billing payments          # moves files on main; keeps Tasks, ID, memory, and tracker link; renames its linked Project
 lf wave remove payments --preview        # preview what happens to Tasks, Sessions, and active memory
 lf wave remove payments                  # moves open Tasks and carries active memory to the parent Wave or repository
 lf wave remove payments --delete-backlog # delete unstarted Tasks instead; started ones always move
@@ -775,8 +827,8 @@ connect another Wave to the same Linear Project.
 
 ## Memory
 
-Record decisions, constraints, and dead ends on any work node—a repository,
-Wave, sub-Wave, or Task—with `lf memory`:
+Record decisions, constraints, and dead ends on any Work node—a repository,
+Wave, nested Wave, or Task—with `lf memory`:
 
 ```bash
 lf memory add --wave billing "Round line items to minor units before summing taxes."
@@ -798,7 +850,7 @@ any unique prefix:
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
 lf memory search "idempotency"             # search notes across the repository
 lf memory edit mem_4d8b "Round each line item before summing taxes."
-lf memory promote mem_9a1c                  # Task → Project billing (keeps ID and source)
+lf memory promote mem_9a1c                  # Task → parent Task or Wave (keeps ID and source)
 lf memory promote mem_9a1c --repository     # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
 lf memory list --wave billing --local       # only entries owned directly by billing
@@ -820,8 +872,8 @@ With no scope selected, `lf memory list` shows active notes across the
 repository, including notes on Waves. `--local` in that context shows only
 repository notes.
 
-Memory inherits up the chain:
-**Task → parent Tasks → Project → Wave → parent Waves → repository**.
+Memory inherits up the Work tree:
+**Task → parent Tasks → Wave → parent Waves → repository**.
 For selected Work, `lf memory list` shows local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
@@ -842,7 +894,7 @@ non-ancestor returns an error.
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
 a terminal or another client. The JSON reading identifies `selected` and each
-entry's `owner` with a `WorkRef` (`{"kind": "repository" | "wave" | "project" | "task", "id": "…"}`),
+entry's `owner` by `WorkId` (`"repo_…"`, a Wave UUID, or `"task_…"`),
 and includes the repository's delivery status in `hub`, with its Machine ID
 in `machine_id`. An unregistered repository returns an empty list with
 `selected: null` and `hub: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)
@@ -886,9 +938,10 @@ Wave keeps its memory attached.
 unique prefixes of four or more hex digits (`abcd`, `lf-abcd`, `task_abcd`).
 
 **Parent.** `--parent <ID>` on `lf task create` or `lf task update` names the
-parent; plain `lf task create` files top-level work, and `--parent none` on
-`lf task update` clears the parent. An unknown ID is an error naming it, and so
-is a parent that would be its own descendant. `lf task create --json`,
+parent Task; `--parent` cannot be combined with `--wave` because every Work
+has one parent in the tree. Plain `lf task create` files top-level work, and
+`--parent none` on `lf task update` clears the parent. An unknown ID is an
+error naming it, and so is a parent that would be its own descendant. `lf task create --json`,
 `lf task status --json` and `lf task show --json` carry `parent`, the
 parent's row as `lf task list --json` prints it, or `null`, so
 `.parent.identifier` reads the same from all three. The last two also carry
@@ -902,10 +955,12 @@ the one named on `lf task run LOO-12 GRAPH`, then its Wave's default, then
 demo` starts at any step; starting from an interactive step only puts the Task
 there. See [Orchestration](orchestration.md#where-a-person-takes-part).
 
-**Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) is
-filed in its parent's Wave and Project, and stays there if the parent later
-moves. `lf task move LOO-12 --wave billing` (or `--no-wave`) moves a Task while
-keeping its Session, checkout, PR, and Graph. A Task keeps one worktree and one current PR at a time, with PRs over time:
+**Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) lives
+under its parent Task, inheriting its parent's Wave, settings, memory, and
+tracker link. Moving a parent Task moves its children with it;
+`lf task move LOO-14 --wave billing` (or `--no-wave`) detaches a child from its
+parent Task and places it directly under that Wave (or the repository). Moving
+a Task keeps its Session, checkout, PR, and Graph. A Task keeps one worktree and one current PR at a time, with PRs over time:
 once a PR merges on a Task that stays open (conducting children, or after
 `lf task reopen`), `lf task run <ID> --from <step>` (or `lf pr submit`) starts
 the next pass and opens the next PR linked to the same issue.
@@ -940,12 +995,15 @@ now. A Machine that is its own hub already holds its plan.
 `lf task sync LOO-12` also asks the hub to exchange that Task with Linear or
 Asana. The local server exchanges plan edits before the hub checks the Task.
 `lf wave sync billing` reads tracker changes and
-gives billing's Project priority among pending saves there. A
+gives billing's linked Project priority among pending saves there. A
 save that stays queued shows in status with its last error when available. A
-linked Linear Wave also reads its Project and issues. `lf task sync` shows what
+linked Linear Wave also reads its linked Project and issues; an unlinked nested
+Wave syncs through its nearest linked ancestor without flattening Tasks into
+that ancestor. `lf task sync` shows what
 is still unsent. If Linear updates an issue or Project without bumping
 `updatedAt`, Loopflow adopts the fresh reading and keeps your local edits
-queued. An issue moved into another Wave's Linear Project moves to that Wave.
+queued. An issue moved into another Wave's Linear Project moves to that Wave
+unless its remote parent issue places it under a parent Task.
 
 Every flag: [`lf task`](lf-reference.md#lf-task), [`lf wave`](lf-reference.md#lf-wave), [`lf memory`](lf-reference.md#lf-memory).
 

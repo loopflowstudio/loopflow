@@ -12,12 +12,13 @@ Every term the docs use, in one plain sentence.
 | **Interactive step** | A Graph step written `interactive: <skill>`, where work pauses for human input (`-b` runs it headless). |
 | **Loopflow** | A graph that can go back and try again. Exactly: a graph with at least one backward edge. |
 | **Deciding step** | The final Skill of a `loop:` block, returning `advance`, `iterate`, or `blocked`. |
-| **Task** | One unit of work with its own worktree, branch, persistent conversation, workflow, and pull request. |
-| **Parent** / **child** | A Task linked under another Task (`--parent <ID>`); the parent's conversation hears when a direct child stops, fails or lands. Separate from a stack, which says whose branch a Task starts from. |
-| **Wave** | An ongoing area of work with a `GOAL.md`, curated memory, its Project, and shared defaults for its Tasks. |
-| **Plan** | Shared Waves, Projects, and Tasks (`lf wave plan`, `lf plan list`). |
-| **Project** | A Wave's Tasks as one thing that starts and ends, with a name and a status; each Wave is exactly one, a Linear Project when Linear is connected. |
-| **Memory** | Discrete notes attached to a repository, Wave, Project, or Task (`lf memory`), inherited by descendant work and synced across Machines through the configured hub. |
+| **Work** | A node in a repository's work tree: the repository root (`repo_…`), a Wave, or a Task. Settings, memory, tracker projection, and spend inherit along this tree. |
+| **Task** | One unit of work with its own worktree, branch, persistent conversation, workflow, and pull request. Can hold child Tasks without changing identity. |
+| **Parent** / **child** | A node nested under another in the Work tree—a nested Wave under a Wave, or a Task under a Task (`--parent <ID>`). A parent Task's conversation hears when a direct child stops, fails, or lands. Separate from a stack, which says whose branch a Task starts from. |
+| **Wave** | A named area of work in the Work tree (optionally nested, like `platform/sync`) with a `GOAL.md`, curated memory, and shared defaults inherited by its descendants. |
+| **Plan** | Shared Waves, Tasks, tracker links, comments, and memory (`lf wave plan`, `lf plan list`). |
+| **Project** | An external Linear Project or Asana project linked to a Wave (not a separate Loopflow object). Unlinked nested Waves project their Tasks into their nearest linked ancestor's Project. |
+| **Memory** | Discrete notes attached to any Work node—a repository, Wave, or Task (`lf memory`)—inherited by descendant work and synced across Machines through the configured hub. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
 | **Work session** | A Task, Wave, or repository conversation running in a held terminal; survives window close and `lf install`, and wakes on steers. |
 | **Worker** | A headless step of a Task Graph whose turns are reported to the server. |

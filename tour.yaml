@@ -1,17 +1,18 @@
-at: 85390956e70a27cc12f785fabeb243f19dd3cc52
+at: 0f7478b7b6f5cfb61024d07a130aa1ea05b02ee9
 first:
-  - path: docs/dev/wire.md
-    why: What the Hub exchanges in protocol 2
-  - path: rust/loopflow-model/src/plan.rs
-    why: Work records, conflict fields and link identity
+  - path: docs/work.md
+    why: Nested areas share tracker placement, search, and rank
   - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Conversion of pending fields and saved cursors
-  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Paging, receipts and transaction boundaries
-  - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Work storage and tracker delivery during exchange
-  - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
-    why: Moving children, notes and links to the winner
-hide:
-  - path: tests/fixtures/dto/server_schema.json
-    why: Generated from the Rust wire types
+    why: Extends saved Work and retains outstanding tracker destinations
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: Traverses Work placement and selects the closest Project
+  - path: rust/loopflow-storage/src/sqlite/planning_order.rs
+    why: Reads Project members and saves their shared order
+  - path: rust/loopflow-storage/src/sqlite/children.rs
+    why: Lists and filters Tasks using Work placement
+  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
+    why: Queues creation and records each Project action's destination
+  - path: rust/loopflow-execution/src/linear/actions.rs
+    why: Reads back against the Project actually addressed
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Exercises nested board order and replacement link readback

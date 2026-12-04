@@ -63,3 +63,8 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Incoming Work applies parent placement before links and notes. The released board mirrors the parent's nearest Project while its readers move to Work. Section and tracker destination reads still need their own pass.
 - A replacement link can arrive before the old link's tombstone. The receiving Machine retires the previous active binding in the same transaction. Fresh Work and links can carry observed tracker fields without queuing edits to write those observations back.
 - The initial wire contract carries saved settings grouped on Work. Check conflict granularity when Pass 3 adds settings writes so a later whole-Work reading can incorporate edits to distinct settings keys.
+
+## Work placement and tracker order
+
+- An area without a linked ancestor ranks its own Tasks. Once there is a link, rank covers that Project's subtree and stops at nested links for the same tracker.
+- Project actions keep the tracker object's ID in their existing receipt field. A read of a replacement link cannot answer a send to the previous Project.

@@ -489,7 +489,12 @@ fn every_harness_reads_a_synced_skill() {
     let repo = tempfile::TempDir::new().unwrap();
     fs::create_dir_all(repo.path().join(".lf/skills")).unwrap();
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
-    fs::write(repo.path().join(".lf/skills/audit.md"), "Audit the change.").unwrap();
+    fs::write(repo.path().join(".lf/config.yaml"), "scratch: work/notes\n").unwrap();
+    fs::write(
+        repo.path().join(".lf/skills/audit.md"),
+        "Audit the change.\n\nRead `<scratch>/plan.md`.\n",
+    )
+    .unwrap();
     fs::write(
         repo.path().join(".lf/graphs/proof.yaml"),
         "- step: {name: audit, id: work}\n",
@@ -524,14 +529,34 @@ fn every_harness_reads_a_synced_skill() {
                 global.display()
             );
         }
-        for (base, directory, skill, graph) in [
-            (home.path(), installed.global, "implement", "code"),
-            (repo.path(), installed.repository, "audit", "proof"),
+        for (base, directory, skill, graph, plan) in [
+            (
+                home.path(),
+                installed.global,
+                "implement",
+                "code",
+                ".lf/scratch/plan.md",
+            ),
+            (
+                repo.path(),
+                installed.repository,
+                "audit",
+                "proof",
+                "work/notes/plan.md",
+            ),
         ] {
             for name in [skill, graph] {
                 let path = base.join(directory).join(name).join("SKILL.md");
                 let content = fs::read_to_string(&path)
                     .unwrap_or_else(|error| panic!("{harness:?}: {}: {error}", path.display()));
+                if name == skill {
+                    assert!(content.contains(plan), "{harness:?}: {}", path.display());
+                    assert!(
+                        !content.contains("<scratch>"),
+                        "{harness:?}: {}",
+                        path.display()
+                    );
+                }
                 let (frontmatter, _) = split_frontmatter(&content).expect("export has frontmatter");
                 let frontmatter: serde_yaml_ng::Value =
                     serde_yaml_ng::from_str(frontmatter).unwrap();

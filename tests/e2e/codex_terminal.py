@@ -286,13 +286,14 @@ def _case(
 ) -> None:
     root.mkdir()
     Model.requests.clear()
-    scratch = root / "scratch"
-    scratch.mkdir()
+    scratch = root / ".lf/scratch"
+    scratch.mkdir(parents=True)
     if context_repo:
         if (context_repo / "AGENTS.md").is_file():
             shutil.copyfile(context_repo / "AGENTS.md", root / "AGENTS.md")
-        if (context_repo / "scratch").is_dir():
-            shutil.copytree(context_repo / "scratch", scratch, dirs_exist_ok=True)
+        source_scratch = context_repo / ".lf/scratch"
+        if source_scratch.is_dir():
+            shutil.copytree(source_scratch, scratch, dirs_exist_ok=True)
         goal = context_repo / ".lf/wave/runtime/GOAL.md"
         if goal.is_file():
             shutil.copyfile(goal, scratch / "native-GOAL.md")
@@ -417,7 +418,7 @@ trust_level="trusted"
     skill_marker = b"Demonstrate the changed behavior" if context_repo else b"NATIVE_SKILL_STARTUP"
     assert any(skill_marker in request for request in Model.requests)
     binding.unlink()  # Reconnect must restore this Session's context, not another's.
-    (root / "scratch/context.md").write_text("NATIVE_CONTEXT_AFTER_RESUME")
+    (scratch / "context.md").write_text("NATIVE_CONTEXT_AFTER_RESUME")
     # Prompt and tool hooks deliver a steer saved between turns.
     subprocess.run(
         [str(lf), "steer", session_id, "NATIVE_STEER_BETWEEN_TURNS"],

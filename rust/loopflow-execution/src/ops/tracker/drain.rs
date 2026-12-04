@@ -1,14 +1,13 @@
 //! One bounded pass over the outbound queue. Owners go in order of their
 //! oldest unconfirmed action; within an owner actions go strictly in `seq`
 //! order, so an owner whose head waits holds its later actions and no one
-//! else's. A pass stops after its request or time budget, whichever is first;
-//! the request budget counts only requests that leave for the tracker.
+//! else's. The pass limits delivery attempts and readbacks; each HTTP request
+//! has its tracker's own timeout.
 
 use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use loopflow_model::plan::WorkValue;
@@ -18,42 +17,15 @@ use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, Resolution, TaskLink, TrackerAction,
 };
 
-use super::{message, value, values, Sent, Tracker, TrackerError};
+use super::{ingest_reply, message, value, values, Sent, Tracker, TrackerError};
 use crate::ops::{OpsError, OpsResult};
 use crate::store::Store;
 
 /// The shortest wait between looks for one lost reply.
 const LOOK_WINDOW_SECS: i64 = 600;
 
-/// Each request keeps its own deadline: a shared one once let a slow first
-/// creation starve every later Task, so the pass bound counts requests.
-const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
-
-#[derive(Debug, Clone, Copy)]
-pub struct Bound {
-    pub requests: usize,
-    pub time: Duration,
-    pub concurrency: usize,
-    /// `lf task sync` looks now instead of waiting for a lost reply's window.
-    pub windows: bool,
-}
-
-impl Bound {
-    /// One pass after a save or at a planning boundary.
-    pub const PASS: Self = Self {
-        requests: 20,
-        time: Duration::from_secs(5),
-        concurrency: 4,
-        windows: true,
-    };
-    /// `lf task sync <id>`: one owner, now.
-    pub const NOW: Self = Self {
-        requests: 20,
-        time: Duration::from_secs(30),
-        concurrency: 1,
-        windows: false,
-    };
-}
+const ATTEMPTS_PER_PASS: usize = 20;
+const CONCURRENT_OWNERS: usize = 4;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Pass {
@@ -77,7 +49,6 @@ pub(crate) async fn drain_repository(
     store: &Store,
     repo: &str,
     scope: Scope<'_>,
-    bound: Bound,
 ) -> OpsResult<Pass> {
     let Some(tracker) = super::local_tracker(&store.sqlite, Path::new(repo)) else {
         return Ok(Pass::default());
@@ -112,7 +83,7 @@ pub(crate) async fn drain_repository(
         }
     };
     create_named_projects(store, Path::new(repo), &tracker, &actions).await;
-    drain(store, repo, &tracker, actions, scope, bound).await
+    drain(store, repo, &tracker, actions, scope).await
 }
 
 /// A live Wave's Project the tracker does not hold yet (the upgrade made it
@@ -176,14 +147,13 @@ fn queued(store: &Store, repo: &str, tracker: TrackerKind) -> OpsResult<Vec<Trac
     Ok(actions)
 }
 
-/// Drain `actions` to `tracker` within `bound`.
+/// Drain `actions` to `tracker` in one pass.
 async fn drain(
     store: &Store,
     repo: &str,
     tracker: &Tracker,
     actions: Vec<TrackerAction>,
     scope: Scope<'_>,
-    bound: Bound,
 ) -> OpsResult<Pass> {
     let creating: HashSet<ActionOwner> = actions
         .iter()
@@ -195,17 +165,14 @@ async fn drain(
         repo: Path::new(repo),
         tracker,
         creating,
-        limit: bound.requests,
-        until: Instant::now() + bound.time,
-        window: if bound.windows {
-            LOOK_WINDOW_SECS.max(crate::linear::delta_fresh_secs())
-        } else {
-            0
+        window: match scope {
+            Scope::Only(_) => 0,
+            Scope::All | Scope::First(_) => LOOK_WINDOW_SECS.max(crate::linear::delta_fresh_secs()),
         },
         used: AtomicUsize::new(0),
         resolved: AtomicUsize::new(0),
     };
-    pass.round(grouped(actions, scope), bound.concurrency).await;
+    pass.round(grouped(actions, scope)).await;
     // Owners run concurrently, so a Task can wait on a parent created in the
     // same round; those get one more turn once it has resolved.
     if !pass.creating.is_empty() {
@@ -224,7 +191,7 @@ async fn drain(
                     && !pass.parent_uncreated(action)
             })
         });
-        pass.round(owners, bound.concurrency).await;
+        pass.round(owners).await;
     }
     Ok(Pass {
         requests: pass.used.load(Ordering::SeqCst),
@@ -339,8 +306,6 @@ struct Drain<'a> {
     tracker: &'a Tracker,
     /// Tasks whose creation is queued.
     creating: HashSet<ActionOwner>,
-    limit: usize,
-    until: Instant,
     /// Seconds between looks for one lost reply; 0 looks now.
     window: i64,
     used: AtomicUsize,
@@ -348,10 +313,10 @@ struct Drain<'a> {
 }
 
 impl Drain<'_> {
-    async fn round(&self, owners: Vec<(ActionOwner, Vec<TrackerAction>)>, concurrency: usize) {
+    async fn round(&self, owners: Vec<(ActionOwner, Vec<TrackerAction>)>) {
         let results: Vec<OpsResult<()>> = futures_util::stream::iter(owners)
             .map(|(owner, queued)| self.owner(owner, queued))
-            .buffer_unordered(concurrency.max(1))
+            .buffer_unordered(CONCURRENT_OWNERS)
             .collect()
             .await;
         for error in results.into_iter().filter_map(Result::err) {
@@ -359,24 +324,13 @@ impl Drain<'_> {
         }
     }
 
-    /// Spend one request of the pass, if any is left.
+    /// Reserve one send or readback, up to the shared pass limit.
     fn take(&self) -> bool {
-        if Instant::now() >= self.until {
-            return false;
-        }
-        let mut used = self.used.load(Ordering::SeqCst);
-        while used < self.limit {
-            match self.used.compare_exchange_weak(
-                used,
-                used + 1,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            ) {
-                Ok(_) => return true,
-                Err(current) => used = current,
-            }
-        }
-        false
+        self.used
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                (used < ATTEMPTS_PER_PASS).then_some(used + 1)
+            })
+            .is_ok()
     }
 
     /// Whether this action names a parent Task being created that has no
@@ -492,12 +446,7 @@ impl Drain<'_> {
         if !self.take() {
             return Ok(Err(Step::Spent));
         }
-        let observed = tokio::time::timeout(
-            REQUEST_DEADLINE,
-            self.tracker.look(self.store, self.repo, action),
-        )
-        .await
-        .unwrap_or_else(|_| Err("Look timed out; the action waits for the next pass".into()));
+        let observed = self.tracker.look(self.store, self.repo, action).await;
         if action.phase == ActionPhase::Sent {
             self.store
                 .sqlite
@@ -525,23 +474,23 @@ impl Drain<'_> {
         {
             return Ok(Step::Done);
         }
-        let sent = tokio::time::timeout(
-            REQUEST_DEADLINE,
-            self.tracker.send(self.store, self.repo, action),
-        )
-        .await
-        .unwrap_or_else(|_| Sent::Unknown("Request timed out; its reply is unknown".into()));
-        match sent {
+        match self.tracker.send(self.store, self.repo, action).await {
             Sent::Acknowledged {
                 revision,
                 remote_id,
-            } => self.resolve(
-                action,
-                &Resolution::Confirmed {
-                    revision,
-                    remote_id,
-                },
-            )?,
+                reply,
+            } => {
+                self.resolve(
+                    action,
+                    &Resolution::Confirmed {
+                        revision,
+                        remote_id,
+                    },
+                )?;
+                if let Some(reply) = reply {
+                    ingest_reply(self.store, self.repo, action.tracker, reply).await?;
+                }
+            }
             Sent::Rejected(error) => {
                 self.store
                     .sqlite
@@ -588,7 +537,7 @@ mod tests {
     use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
     use serde_json::json;
 
-    use super::{drain, queued, Bound, Pass, Scope};
+    use super::{drain, queued, Pass, Scope};
     use crate::ops::tracker::fake::Fake;
     use crate::ops::tracker::Tracker;
     use crate::store::Store;
@@ -677,16 +626,9 @@ mod tests {
 
         async fn drain(&self, scope: Scope<'_>) -> Pass {
             let actions = queued(&self.store, "/repo", TrackerKind::Linear).unwrap();
-            drain(
-                &self.store,
-                "/repo",
-                &self.tracker,
-                actions,
-                scope,
-                Bound::PASS,
-            )
-            .await
-            .unwrap()
+            drain(&self.store, "/repo", &self.tracker, actions, scope)
+                .await
+                .unwrap()
         }
 
         fn phases(&self, task: &TaskId) -> Vec<ActionPhase> {
@@ -788,16 +730,9 @@ mod tests {
 
         let owner = ActionOwner::Task(task.clone());
         let actions = queued(&f.store, "/repo", TrackerKind::Linear).unwrap();
-        drain(
-            &f.store,
-            "/repo",
-            &f.tracker,
-            actions,
-            Scope::Only(&owner),
-            Bound::NOW,
-        )
-        .await
-        .unwrap();
+        drain(&f.store, "/repo", &f.tracker, actions, Scope::Only(&owner))
+            .await
+            .unwrap();
         assert_eq!(f.fake.requests(), 1);
         assert_eq!(f.phases(&task), [ActionPhase::Confirmed]);
     }
@@ -813,7 +748,7 @@ mod tests {
             "UPDATE tracker_actions SET phase='sent',sent_at=?1,looked_at=?1",
             &[&now],
         );
-        drain(&f.store, "/repo", &f.tracker, read, Scope::All, Bound::PASS)
+        drain(&f.store, "/repo", &f.tracker, read, Scope::All)
             .await
             .unwrap();
         assert_eq!(f.fake.requests(), 0);

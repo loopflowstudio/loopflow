@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "skills/loopflow/SKILL.md"
 LOOPFLOW = ROOT / "rust/loopflow-definitions/src/builtins/LOOPFLOW.md"
+SOUL = ROOT / "rust/loopflow-definitions/src/builtins/SOUL.md"
 DOCS = ROOT / "docs"
 
 
@@ -35,10 +36,8 @@ def test_skill_is_self_contained() -> None:
     assert "scratch/website-docs-redo" not in body
 
 
-def test_how_to_work_matches_loopflow_doc_verbatim() -> None:
-    assert _section(SKILL.read_text(), "How to work") == _section(
-        LOOPFLOW.read_text(), "How to work"
-    )
+def test_how_to_work_matches_soul_doc_verbatim() -> None:
+    assert _section(SKILL.read_text(), "How to work") == SOUL.read_text().strip()
 
 
 def test_routed_docs_topics_exist() -> None:
@@ -73,6 +72,6 @@ def test_launcher_surfaces_leave_wave_reads_to_help() -> None:
 def test_placeholders_never_sit_inside_double_quotes() -> None:
     """The person's words are data, never shell: a `"<…>"` placeholder teaches
     agents to paste text where the shell expands `$` and backticks."""
-    for path in (SKILL, LOOPFLOW):
+    for path in (SKILL, LOOPFLOW, SOUL):
         found = re.findall(r'"<[^>"]+>"', path.read_text())
         assert not found, f"{path.name} double-quotes placeholders: {found}"

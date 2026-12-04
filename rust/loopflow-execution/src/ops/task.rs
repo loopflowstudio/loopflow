@@ -3335,7 +3335,6 @@ async fn sync_tracked_task(
             store,
             repo,
             super::tracker::drain::Scope::Only(owner),
-            super::tracker::drain::Bound::NOW,
         )
         .await?;
     }

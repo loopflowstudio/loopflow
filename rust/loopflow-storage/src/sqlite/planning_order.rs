@@ -125,7 +125,7 @@ pub fn include_members(desired: &[String], observed: &[String]) -> Vec<String> {
 pub(crate) fn observe_in(
     conn: &Connection,
     project: &ProjectId,
-    observed: Vec<String>,
+    observed: &[String],
 ) -> StoreResult<bool> {
     if let Some(previous) = observed_order(conn, project)? {
         // List omission proves neither deletion nor a completed membership move.
@@ -143,7 +143,7 @@ pub(crate) fn observe_in(
         }
         if action.phase == tracker_actions::ActionPhase::Sent {
             let seen = crate::planning::rules::Observed {
-                order: Some(observed.clone()),
+                order: Some(observed.to_vec()),
                 ..Default::default()
             };
             if let crate::planning::rules::Decision::Resolve(resolution) =
@@ -155,14 +155,16 @@ pub(crate) fn observe_in(
         }
         pending = Some(action);
     }
-    let order = match pending {
-        Some(action) => include_members(
-            &current_members(conn, project, serde_json::from_value(action.value)?)?,
-            &observed,
-        ),
-        None => observed,
-    };
-    apply_order(conn, &order, WriteOrigin::Tracker)?;
+    if let Some(action) = pending {
+        let desired = current_members(conn, project, serde_json::from_value(action.value)?)?;
+        apply_order(
+            conn,
+            &include_members(&desired, observed),
+            WriteOrigin::Tracker,
+        )?;
+    } else {
+        apply_order(conn, observed, WriteOrigin::Tracker)?;
+    }
     Ok(true)
 }
 
@@ -184,10 +186,15 @@ fn current_members(
 // Both the sibling list and the accepted tracker list select current members
 // inside the transaction that writes their ranks.
 fn apply_order(conn: &Connection, order: &[String], origin: WriteOrigin) -> StoreResult<()> {
+    let mut unchanged = conn.prepare_cached("SELECT planning_rank = ?2 FROM tasks WHERE id=?1")?;
     for (rank, id) in order.iter().enumerate() {
+        let rank = rank as u32;
+        if unchanged.query_row(params![id, rank], |row| row.get::<_, bool>(0))? {
+            continue;
+        }
         planning_write::write(
             conn,
-            &crate::work::edit::WorkEdit::for_target(id, &[Edit::TaskRank(rank as u32)]),
+            &crate::work::edit::WorkEdit::for_target(id, &[Edit::TaskRank(rank)]),
             origin,
         )?;
     }

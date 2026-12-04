@@ -323,7 +323,7 @@ pub(crate) async fn check_owned_work(
             if super::tracker::local_tracker(&store.sqlite, Path::new(&repo)).is_none() {
                 return next_inventory;
             }
-            check_repository_bounded(store, &repo, window).await;
+            try_check_scope(store, &repo, window).await;
             let next = super::tracker::delta_scope(Path::new(&repo))
                 .and_then(|scope| store.sqlite.last_scope_attempt(&scope).map_err(message));
             // Wake when the shared attempt expires, even if another reader made it.
@@ -357,7 +357,7 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
     {
         return false;
     }
-    check_repository_bounded(store, repository, fresh_for(repository)).await;
+    try_check_scope(store, repository, fresh_for(repository)).await;
     let Ok(scope) = super::tracker::delta_scope(std::path::Path::new(repository)) else {
         return false;
     };
@@ -371,24 +371,18 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Bring the repository's scope delta up to date within five seconds; whether
-/// it changed local state. Unavailable or slow trackers leave state as it is.
-async fn check_repository_bounded(store: &Store, repository: &str, fresh_for: i64) -> bool {
-    let check = tokio::time::timeout(
-        Duration::from_secs(5),
-        check_scope(store, repository, fresh_for),
-    )
-    .await;
-    match check {
-        Ok(Ok(changed)) => changed,
-        result => {
-            tracing::debug!(%repository, ?result, "tracker check pending");
+/// A failed scope check leaves the saved plan available.
+async fn try_check_scope(store: &Store, repository: &str, fresh_for: i64) -> bool {
+    match check_scope(store, repository, fresh_for).await {
+        Ok(changed) => changed,
+        Err(error) => {
+            tracing::debug!(%repository, %error, "tracker check pending");
             false
         }
     }
 }
 
-/// Bound on-demand work and retain local planning when Linear is unavailable.
+/// Exchange changes and retain local planning when the tracker is unavailable.
 pub async fn sync_repository(store: &Store, repository: &str) -> bool {
     sync_scope(store, repository, fresh_for(repository), Scope::All).await
 }
@@ -402,15 +396,8 @@ pub(crate) async fn refresh_repository(store: &Store, repository: &str, scope: S
 }
 
 async fn sync_scope(store: &Store, repository: &str, fresh_for: i64, scope: Scope<'_>) -> bool {
-    let changed = check_repository_bounded(store, repository, fresh_for).await;
-    if let Err(error) = super::tracker::drain::drain_repository(
-        store,
-        repository,
-        scope,
-        super::tracker::drain::Bound::PASS,
-    )
-    .await
-    {
+    let changed = try_check_scope(store, repository, fresh_for).await;
+    if let Err(error) = super::tracker::drain::drain_repository(store, repository, scope).await {
         tracing::debug!(%error, "tracker actions pending");
     }
     changed

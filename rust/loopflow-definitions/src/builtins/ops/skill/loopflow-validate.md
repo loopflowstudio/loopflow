@@ -2,29 +2,11 @@
 requires: none
 produces: validation report
 ---
-Validate graphs and skills. Report broken references.
+Validate graphs and skills and report broken references.
 
-## Workflow
+1. Inspect every graph in `.lf/graphs/` and builtins.
+2. Verify every `step:` or `- skillname` resolves to an existing skill file.
+3. Verify every referenced subgraph exists.
+4. Flag cyclic graph references.
 
-1. List every graph in `.lf/graphs/` and the builtins.
-2. Check that each `step:` or `- skillname` resolves to an existing skill file.
-3. Check that each graph named by another graph exists.
-4. Flag graphs that call each other in an endless loop.
-
-## Output
-
-```
-Validating graphs...
-
-✓ task/build.yaml
-  - implement ✓
-  - compress ✓
-
-✗ task/broken.yaml
-  - implement ✓
-  - nonexistent ✗ (step not found)
-
-Summary: 1 error found
-```
-
-Exit 0 when every reference resolves, 1 otherwise.
+Report broken references with file and step name (or confirm everything resolves) and exit 0 when clean, 1 otherwise.

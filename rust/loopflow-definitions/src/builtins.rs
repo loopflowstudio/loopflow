@@ -5,8 +5,11 @@
 
 use crate::name::portable_name;
 
-/// Launcher guidance every launch carries: how to work, Tasks and notes.
+/// Launcher guidance every launch carries: driving lf, Tasks, delegation and notes.
 pub const LOOPFLOW_DOC: &str = include_str!("builtins/LOOPFLOW.md");
+
+/// Default engineering principles and voice; repositories and homes may replace or extend it via SOUL.md.
+pub const SOUL_DOC: &str = include_str!("builtins/SOUL.md");
 
 /// What a headless launch is told: nobody is in the conversation.
 pub const MODE_HEADLESS: &str = include_str!("builtins/modes/headless.md");

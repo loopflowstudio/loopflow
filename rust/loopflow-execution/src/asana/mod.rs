@@ -40,7 +40,6 @@ const PAGE_LIMIT: &str = "100";
 
 #[derive(Debug, Clone)]
 pub struct AsanaClient {
-    client: reqwest::Client,
     token: String,
     /// The repository's Asana team: its planning scope, like a Linear Team.
     team: String,
@@ -123,6 +122,9 @@ struct Story {
     created_by: Option<Reference>,
 }
 
+static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
+    std::sync::LazyLock::new(crate::ops::tracker::http_client);
+
 impl AsanaClient {
     pub fn new(token: String, team: &str, repository: String) -> Self {
         Self::with_base_url(token, team, repository, ASANA_BASE_URL.to_string())
@@ -135,7 +137,6 @@ impl AsanaClient {
         base_url: String,
     ) -> Self {
         Self {
-            client: reqwest::Client::new(),
             token,
             team: team_gid(team),
             repository,
@@ -474,8 +475,7 @@ impl AsanaClient {
         } else {
             format!("{query}&")
         };
-        let mut request = self
-            .client
+        let mut request = HTTP_CLIENT
             .request(
                 method,
                 format!("{}{route}?{query}opt_fields={fields}", self.base_url),
@@ -484,20 +484,24 @@ impl AsanaClient {
         if let Some(data) = data {
             request = request.json(&json!({"data": data}));
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| message(format!("Asana request failed: {error}")))?;
+        let response = request.send().await.map_err(|error| {
+            message(crate::ops::tracker::http_error(
+                "Asana request failed",
+                error,
+            ))
+        })?;
         let status = response.status();
         let retry_after = response
             .headers()
             .get("retry-after")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<i64>().ok());
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| message(format!("failed to read Asana response: {error}")))?;
+        let body = response.bytes().await.map_err(|error| {
+            message(crate::ops::tracker::http_error(
+                "failed to read Asana response",
+                error,
+            ))
+        })?;
         if status == StatusCode::NOT_FOUND {
             return Err(AsanaFailure::NotFound);
         }

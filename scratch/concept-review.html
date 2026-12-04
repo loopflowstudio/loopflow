@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: Task identity after the rekey script is gone</title>
+<title>Concept review: Task identity with the rekey script gone</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,26 +847,27 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: Task identity after the rekey script is gone</h1>
+<h1>Concept review: Task identity with the rekey script gone</h1>
 
-<p><strong>Area taken:</strong> how a Linear issue gets its Task ID, and how a store that predates that rule
-reaches it. The branch (LOO-1247) deletes the one-off script that carried the laptop and mini across; the
-review is of the identity rule as it stands with the script removed, against <code data-no-check>fbe3d74cba</code> (#2076).
-<strong>Use it serves:</strong> one laptop and one always-on mini sharing a plan through a hub. Both ran the rekey on
-2026-12-03 (laptop 533 IDs, then 0; mini 0).</p>
+<p><strong>Area taken:</strong> how a tracker issue gets its Task ID, and how a store that predates that rule
+reaches it. The branch (LOO-1247) deletes the one-off script that carried the laptop and mini across; this
+review reads the identity rule as it stands at <code data-no-check>8acfdc2189</code>, with main merged in, against
+#2076 (<code>fbe3d74cba</code>), which introduced both the rule and the script.
+<strong>Use it serves:</strong> one laptop and one always-on mini sharing a plan through a hub.</p>
 
-<p><strong>Verdict:</strong> the deletion is right and complete for that use. One sentence in the docs now claims more
-than the code delivers for a store that never ran the script, and the plan's acceptance command fails on its own plan
-file. Neither needs new machinery.</p>
+<p><strong>Verdict:</strong> the concepts line up on every store that exists, and the deletion is complete. What is
+off is in the record, not the product: the plan justifies its one open decision with a fact that is wrong, and the
+wrong fact makes the open question look bigger than it is. One doc line also lost its wrapping.</p>
 
 <h2>Review targets</h2>
-<p><code>scratch/plan.md</code> has no <code>## Review targets</code> section. Its "Done when" list, checked at <code data-no-check>ef870866ea</code>:</p>
+<p>The plan's <code>## Review targets</code> holds results of the last pass, not open asks. Each re-checked here:</p>
 <table>
-  <tr><th>Target</th><th>Met</th><th>Seen</th></tr>
-  <tr><td>Script absent</td><td>yes</td><td>238 lines deleted; no test, workflow or <code>scripts/README.md</code> entry named it.</td></tr>
-  <tr><td>No reference to <code>rekey_linear_tasks</code> or the stopped-store cutover</td><td>yes, outside <code>scratch/</code></td><td><code>git grep -i -E 'rekey|stopped-store'</code> matches only <code>scratch/plan.md</code> and two unrelated Swift test comments.</td></tr>
-  <tr><td><code>DECISIONS.md</code> steps numbered 1–3</td><td>yes</td><td>See the diff below.</td></tr>
-  <tr><td>Suites pass</td><td>not run here</td><td>This review ran no suites; the plan leaves them to <code>build</code>.</td></tr>
+  <tr><th>Target</th><th>Met</th><th>Seen at <code data-no-check>8acfdc2189</code></th></tr>
+  <tr><td>Script absent</td><td>yes</td><td><code>scripts/rekey_linear_tasks.py</code> does not exist.</td></tr>
+  <tr><td>No references outside <code>scratch/</code></td><td>yes</td><td><code>git grep -i -E 'rekey_linear|stopped-store|rekey'</code> matches two unrelated Swift test lines only.</td></tr>
+  <tr><td>Hub upgrade steps numbered 1–3</td><td>yes</td><td>Diff below.</td></tr>
+  <tr><td><code>check_architecture.py</code> passes</td><td>yes</td><td>Re-run: "Zero unexplained owners, mirrors, shims, or stale vocabulary."</td></tr>
+  <tr><td>Website <code>/architecture/planning</code> renders; suite selection</td><td>not re-run</td><td>Recorded by the last pass; nothing changed since except the merge of main.</td></tr>
 </table>
 
 <h2>Do the concepts line up?</h2>
@@ -874,42 +875,59 @@ file. Neither needs new machinery.</p>
   <tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is off</th></tr>
   <tr>
     <td>A Linear issue is one Task, with the same ID on every Machine.</td>
-    <td><code>TaskId::from_issue</code> derives <code>task_&lt;issue uuid&gt;</code>; ingestion, comments and hub records all call it.</td>
+    <td><code>TaskId::from_issue</code> gives <code>task_&lt;issue uuid&gt;</code>; ingestion uses it for every Linear item, held already or not.</td>
+    <td>yes</td>
+    <td>Measured on the laptop store, read-only: 1,953 Tasks linked to a UUID issue, 0 whose ID differs from the derived one.</td>
+  </tr>
+  <tr>
+    <td>A Task I write locally keeps its ID when it reaches Linear.</td>
+    <td>The Task's own UUID is sent as the creation ID (<code>creation_id</code> in <code>ops/tracker.rs</code>), so <code>from_issue</code> returns the same Task.</td>
     <td>yes</td>
     <td>—</td>
   </tr>
   <tr>
-    <td>A Task I wrote locally keeps its ID when it reaches Linear.</td>
-    <td>The Task's minted UUID is the creation UUID sent to Linear (<code>ops/tracker.rs</code>), so <code>from_issue</code> returns the same ID.</td>
+    <td>An Asana Task keeps its Task ID when Asana assigns a GID.</td>
+    <td>The one branch in ingestion: an Asana item already held by a Task keeps that Task's ID.</td>
     <td>yes</td>
     <td>—</td>
   </tr>
   <tr>
-    <td>My existing Tasks survive an upgrade.</td>
-    <td>For Linear Tasks made before #2076, nothing. Ingestion ignores the stored ID for Linear and writes under the derived one; the script was the only bridge.</td>
-    <td>no</td>
-    <td>A concept the docs state as unconditional ("on every Machine") that holds only for stores born after #2076 or rekeyed by hand. True on both Machines today.</td>
+    <td>My Tasks survive an upgrade.</td>
+    <td>Holds for any Linear Task first imported on v0.14.0 or later. A Task imported before that and never rekeyed has no path.</td>
+    <td>yes, for the use served</td>
+    <td>The plan and <code>scratch/questions.md</code> describe this as "anyone on v0.16.0". It is narrower (finding 1).</td>
   </tr>
   <tr>
-    <td>Upgrade steps for moving to a hub.</td>
+    <td>Steps for moving plan sync to a hub.</td>
     <td><code>release/unreleased/DECISIONS.md</code>, three steps.</td>
     <td>yes</td>
-    <td>The steps now read as complete for any reader, though they cover only stores without older Linear Tasks.</td>
+    <td>—</td>
   </tr>
   <tr>
     <td>—</td>
-    <td><code>tasks.external_issue_id</code> beside <code>tasks.id</code> for Linear rows.</td>
+    <td><code>tasks.external_issue_id</code> beside <code>tasks.id</code> on Linear rows.</td>
     <td>note</td>
-    <td>For Linear the two now carry the same UUID. Asana still needs the column (GID ≠ Task ID). Not this work.</td>
+    <td>The two carry the same UUID for Linear. Asana needs the column and dozens of joins read it. Separate outcome, not worth a pass.</td>
   </tr>
 </table>
 
-<h2>Biggest mismatch: the rule has no path for a store that skipped the script</h2>
+<h2>Biggest mismatch: the record says v0.16.0 has no derived IDs. It does.</h2>
 
-<p>Ingestion keeps a stored ID only for Asana. For Linear it always uses the derived ID, even when a Task already
-holds that issue under another ID:</p>
+<p>The plan's decision reads "v0.16.0 (2026-11-15, the last release) predates <code>TaskId::from_issue</code>", and
+question 1 asks what "someone on v0.16.0 with Linear connected" should find. The earlier version of this page said
+the same. All three are wrong. <code>from_issue</code> arrived in <code>d1973e5942</code> (#1491, 2026-10-12) and is in
+every tag from v0.14.0 on; v0.16.0's ingestion already minted <code>task_&lt;issue uuid&gt;</code> for each new issue:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:657-680</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<pre><code data-no-check>v0.16.0:rust/loopflow/src/linear/acceptance.rs
+801         let id = existing.as_ref().map_or_else(
+802             || crate::durable::TaskId::from_issue(&amp;external),
+803             crate::durable::TaskId::from_raw,
+804         );</code></pre>
+
+<p>What #2076 changed is the other arm: a Linear issue a Task already holds no longer keeps that Task's stored ID.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/linear_events.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/linear_events.rs:656-664</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>    drop(query);</td></tr>
 <tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>    for (existing, observed_at, external, revision, mut edits, disposition) in observations {</td></tr>
 <tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>        let id = match existing.as_ref() {</td></tr>
 <tr class="lf-code-row" data-line="659"><td class="lf-ln lf-ln-single">659</td><td>            Some(local) if tracker == TrackerKind::Asana.as_str() =&gt; {</td></tr>
@@ -918,48 +936,41 @@ holds that issue under another ID:</p>
 <tr class="lf-code-row" data-line="662"><td class="lf-ln lf-ln-single">662</td><td>            _ =&gt; loopflow_model::durable::TaskId::from_issue(&amp;external),</td></tr>
 <tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>        };</td></tr>
 <tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>        edits.push(Edit::Disposition(disposition.clone()));</td></tr>
-<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>        if existing.is_some() {</td></tr>
-<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>            let retired = tracker_actions::reconcile_in(</td></tr>
-<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>                tx,</td></tr>
-<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td>                &amp;tracker_actions::ActionOwner::Task(id.clone()),</td></tr>
-<tr class="lf-code-row" data-line="669"><td class="lf-ln lf-ln-single">669</td><td>                revision.as_deref(),</td></tr>
-<tr class="lf-code-row" data-line="670"><td class="lf-ln lf-ln-single">670</td><td>                &amp;mut edits,</td></tr>
-<tr class="lf-code-row" data-line="671"><td class="lf-ln lf-ln-single">671</td><td>                state_history,</td></tr>
-<tr class="lf-code-row" data-line="672"><td class="lf-ln lf-ln-single">672</td><td>            )?;</td></tr>
-<tr class="lf-code-row" data-line="673"><td class="lf-ln lf-ln-single">673</td><td>            record_retirements(tx, &amp;id, &amp;retired, Some(&amp;disposition))?;</td></tr>
-<tr class="lf-code-row" data-line="674"><td class="lf-ln lf-ln-single">674</td><td>            edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));</td></tr>
-<tr class="lf-code-row" data-line="675"><td class="lf-ln lf-ln-single">675</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="676"><td class="lf-ln lf-ln-single">676</td><td>        planning_write::create(</td></tr>
-<tr class="lf-code-row" data-line="677"><td class="lf-ln lf-ln-single">677</td><td>            tx,</td></tr>
-<tr class="lf-code-row" data-line="678"><td class="lf-ln lf-ln-single">678</td><td>            repo,</td></tr>
-<tr class="lf-code-row" data-line="679"><td class="lf-ln lf-ln-single">679</td><td>            &amp;crate::work::edit::WorkEdit::for_target(id.as_str(), &amp;edits),</td></tr>
-<tr class="lf-code-row" data-line="680"><td class="lf-ln lf-ln-single">680</td><td>            crate::sqlite::planning_write::WriteOrigin::Tracker,</td></tr>
 </tbody></table></div></div>
-
-<p><code>tasks.external_issue_id</code> is <code>UNIQUE</code>, so on an un-rekeyed store the <code>planning_write::create</code>
-under the derived ID meets the row that already holds the issue. Read from the code, not run. v0.16.0 (2026-11-15) is the
-last release and has no <code>from_issue</code>; the laptop's 533 rewritten IDs show earlier builds minted differently.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>At #2076</strong></p>
-    <p>Docs: "A Linear Task uses the issue UUID on every Machine. The stopped-store cutover rekeys older mappings."</p>
-    <p>A store with older Linear Tasks had a named, backed-up way across.</p>
+    <p><strong>v0.14.0 through v0.16.0</strong></p>
+    <p>New issue: derived ID. Issue already held: the stored ID stays, whatever it is.</p>
+    <p>A Task imported before v0.14.0 kept its older ID indefinitely, and could differ between Machines.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>On this branch</strong></p>
-    <p>Docs: "A Linear Task uses the issue UUID on every Machine."</p>
-    <p>Correct for both Machines. A third store with older Linear Tasks gets no step and no mention.</p>
+    <p><strong>#2076 and this branch</strong></p>
+    <p>Linear: always the derived ID. Asana: the stored ID stays.</p>
+    <p>Identical to the left on any store whose Linear Tasks were all imported on v0.14.0 or later, or rekeyed. The
+    laptop's 533 rewritten IDs were the pre-v0.14.0 remainder; the mini had none.</p>
   
   </div>
 </div>
 
 
+<p>So the store that would miss the script is one that connected Linear before mid-October 2026, still holds those
+Tasks, and is not the laptop. On such a store the derived ID meets the row already holding the issue on the
+<code>UNIQUE</code> <code>tasks.external_issue_id</code>; that is read from the code, not run.</p>
+
+<p><strong>Recommendation:</strong> keep the deletion and the always-derive rule; correct the record. Passed over:
+restoring "a held issue keeps its stored ID" for Linear. It would delete the tracker branch above and let a
+pre-v0.14.0 single-Machine store run untouched, but it brings back the state #2076 removed, one issue under two
+IDs on two Machines, and it changes nothing on any store that exists. Also passed over, as before: a migration (the
+script rewrote JSON in 24 tables with triggers dropped and every agent stopped) and keeping the script, which is pinned
+to the schema of 2026-12-03.</p>
+
+<h2>What the branch changes</h2>
 <div class="lf-codeblock" data-path="release/unreleased/DECISIONS.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/unreleased/DECISIONS.md</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -5,26 +5,12 @@ Development builds that shared a plan through Git refs move to an SSH hub.</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="5" data-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign"> </td><td>1. If you used Git refs to share the plan, let all Machines exchange with</td></tr>
@@ -1004,25 +1015,20 @@ last release and has no <code>from_issue</code>; the laptop's 533 rewritten IDs 
 <tr class="lf-ctx lf-code-row" data-old-line="112" data-line="111"><td class="lf-ln lf-ln-old">112</td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign"> </td><td>migration preserves existing identities, tracker events, PRs, Task graphs and</td></tr>
 </tbody></table></div></div>
 
-<p><strong>Recommendation:</strong> keep the deletion. Do not move the rekey into a migration: it rewrote JSON in 24
-tables with triggers dropped and needed every agent stopped, which is the wrong thing to run unattended for a
-population that today is zero. If v0.16.0 stores with Linear Tasks are meant to upgrade, the honest minimum is one
-sentence in <code>DECISIONS.md</code> saying they are not carried and where the script lives in history
-(<code data-no-check>git show fbe3d74cba:scripts/rekey_linear_tasks.py</code>). Passed over: keeping the script "just in case" —
-it is pinned to the schema of 2026-12-03 and rots with the next migration.</p>
-
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Upgrade notes are silent about Linear Tasks from v0.16.0 and earlier</span>
+    <span class="lf-decision-title">The plan&#39;s decision and question 1 rest on a wrong fact about v0.16.0</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. One sentence under step 1 of <code>DECISIONS.md</code>, or nothing at all if no store outside the two
-  Machines holds Linear Tasks (question 1). It is a doc line either way; no code.</p>
+  <p>This work, record only. In <code>scratch/plan.md</code> replace "v0.16.0 … predates <code>TaskId::from_issue</code>"
+  with: derived IDs shipped in v0.14.0; only Linear Tasks first imported before it, on a store that never ran the rekey,
+  differ. Reword question 1 in <code>scratch/questions.md</code> the same way (below). The PR body should carry the
+  corrected sentence if it carries the decision at all.</p>
 </div>
-  <div data-choice="f1" data-label="Upgrade notes are silent about Linear Tasks from v0.16.0 and earlier">
+  <div data-choice="f1" data-label="The plan&#39;s decision and question 1 rest on a wrong fact about v0.16.0">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1032,14 +1038,14 @@ it is pinned to the schema of 2026-12-03 and rots with the next migration.</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The plan&#39;s acceptance command fails on the plan itself</span>
+    <span class="lf-decision-title">docs/dev/planning.md line 108 runs to 96 columns in an 80-column paragraph</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. <code>! git grep -n -E 'rekey_linear_tasks|stopped-store'</code> matches <code>scratch/plan.md</code>, which is
-  committed, so the demo exits non-zero until <code>lf scratch clear</code> runs at submit. Add <code>-- ':!scratch'</code>.</p>
+  <p>This work. Removing the sentence joined two lines; rewrap "An Asana Task keeps its Task ID when Asana assigns a
+  GID." into the paragraph.</p>
 </div>
-  <div data-choice="f2" data-label="The plan&#39;s acceptance command fails on the plan itself">
+  <div data-choice="f2" data-label="docs/dev/planning.md line 108 runs to 96 columns in an 80-column paragraph">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1049,15 +1055,15 @@ it is pinned to the schema of 2026-12-03 and rots with the next migration.</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Ingestion writes a second ID for an issue a Task already holds</span>
+    <span class="lf-decision-title">Ingestion on a store with pre-v0.14.0 Linear Tasks that skipped the rekey</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Note, speculative for the setup served: reachable only on a store that skipped the rekey, and neither Machine is
-  one. If question 1 says such stores exist, this becomes a separate Task: on a Linear row whose stored ID differs from
-  the derived one, say so and name the fix rather than fail on the unique link.</p>
+  <p>Note, speculative for the use served: both Machines are rekeyed and the laptop measures 0 mismatches. If
+  question 1 is answered c, this is a separate Task: where a Linear row's stored ID differs from the derived one, say
+  so and name the fix, in place of the unique-link failure.</p>
 </div>
-  <div data-choice="f3" data-label="Ingestion writes a second ID for an issue a Task already holds">
+  <div data-choice="f3" data-label="Ingestion on a store with pre-v0.14.0 Linear Tasks that skipped the rekey">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1067,14 +1073,13 @@ it is pinned to the schema of 2026-12-03 and rots with the next migration.</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">For Linear, the issue link column repeats the Task ID</span>
+    <span class="lf-decision-title">For Linear rows, the issue link column repeats the Task ID</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Note, separate outcome. <code>external_issue_id</code> is derivable for Linear rows now, but Asana needs it and
-  dozens of joins read it. Not worth a pass.</p>
+  <p>Note, separate outcome, already in the plan's deferred findings.</p>
 </div>
-  <div data-choice="f4" data-label="For Linear, the issue link column repeats the Task ID">
+  <div data-choice="f4" data-label="For Linear rows, the issue link column repeats the Task ID">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1084,15 +1089,16 @@ it is pinned to the schema of 2026-12-03 and rots with the next migration.</p>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Older Linear Tasks on other installs">
-  <p>1. Someone installed v0.16.0, connected Linear, and upgrades to the next release. Their existing Tasks have IDs
-  the new build no longer uses. What should they find?</p>
-  <button data-value="a">a. Nothing — nobody else has Linear Tasks; ship as is</button>
-  <button data-value="b">b. One sentence in the upgrade notes: older Linear Tasks are not carried; the script is in Git history</button>
-  <button data-value="c">c. A Task to make the new build say so when it meets one</button>
+<div data-choice="q1" data-label="1. Linear Tasks older than v0.14.0 on other installs">
+  <p>1. Someone connected Linear before v0.14.0 (mid-October 2026), still has Tasks from then, and upgrades to the next
+  release. Those Tasks carry IDs the new build will not use, and their tracker refresh is expected to fail. Tasks
+  imported on v0.14.0 or later are unaffected. What should that person find? Taken so far: a.</p>
+  <button data-value="a">a. Nothing: no such install is known besides the laptop, which is rekeyed (recommended)</button>
+  <button data-value="b">b. One sentence in the upgrade notes saying those Tasks are not carried and the script is in Git history</button>
+  <button data-value="c">c. A Task so the new build names the problem and the fix when it meets one</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1247"},"directory":"/Users/jack/src/loopflow.e4a308-delete-scripts-rekey","base":"fbe3d74cba","head":"d25769ec2c","path":"scratch/concept-review.html","build_id":"7f3dac9a2b8e8a20","protocol":{"revision":14,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1247"},"directory":"/Users/jack/src/loopflow.e4a308-delete-scripts-rekey","base":"f6fedc12fdff4c85433559dd730a206c0a875933","head":"8acfdc2189","path":"scratch/concept-review.html","build_id":"d0f03cc864c04b92","protocol":{"revision":14,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

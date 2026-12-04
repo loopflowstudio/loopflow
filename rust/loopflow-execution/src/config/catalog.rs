@@ -165,7 +165,11 @@ impl Definition {
     }
 
     pub fn accepts(&self, path: &[&str]) -> bool {
-        let fields = &path[self.key.split('.').count()..];
+        // A dotted YAML key (`scratch.backup: true`) is one path part shorter
+        // than the setting it spells; it is not a known structure.
+        let Some(fields) = path.get(self.key.split('.').count()..) else {
+            return false;
+        };
         if fields.is_empty() {
             return true;
         }

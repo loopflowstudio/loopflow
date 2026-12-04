@@ -44,3 +44,12 @@ Install a `pre-receive` hook in the bare `origin` that rejects
 branch while `$LF_HOME/logs/lf.log` records one warning. Retiring the checkout
 with `lf wt delete` or Task cleanup deletes the remote ref even if the branch
 head is already gone. A merged, still-open Task keeps its ref until retirement.
+
+`lf wt create <name>` names the branch from Git `user.name`
+(`qa/feat-off`), so a second clone standing in for another Machine needs the
+same `user.name` to place the same branch. `lf wt create` fetches
+`origin main` first and fails when origin is unreachable, notes or not.
+`lf task abandon` deletes branches and refs only for a Task with a PR; a
+PR-less Task keeps its checkout, branch and scratch ref (`lf wt delete`
+removes them). Write settings nested (`scratch: {backup: true}`): a dotted
+YAML key is skipped as unknown.

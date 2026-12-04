@@ -1391,21 +1391,17 @@ pub fn follow_process(
     store: &SqliteStore,
     adapter: &SteerAdapter,
     thread: &str,
-) -> StoreResult<bool> {
-    let Some(process) = store.provider_session_process(adapter)? else {
-        return Ok(false);
-    };
-    if process.provider.as_deref() != Some("claude")
-        || process.thread.as_deref() == Some(thread)
-        || thread.is_empty()
-    {
-        return Ok(false);
+) -> StoreResult<()> {
+    if thread.is_empty() {
+        return Ok(());
     }
-    let Some((pid, started_at)) = process.pid.zip(process.os_started_at) else {
-        return Ok(false);
+    let Some(process) = store.claude_process_for_switch(adapter, thread)? else {
+        return Ok(());
     };
+    let pid = process.pid;
+    let started_at = process.os_started_at;
     if !crate::steer::is_live(Some((pid, started_at))) {
-        return Ok(false);
+        return Ok(());
     }
     let sessions = process
         .inbox
@@ -1413,20 +1409,19 @@ pub fn follow_process(
         .and_then(Path::parent)
         .map_or_else(|| Claude.transcript_home().join("sessions"), Path::to_owned);
     let record = read_session_record(&sessions.join(format!("{pid}.json")));
-    if !record
+    if record
         .ok()
         .flatten()
         .is_some_and(|record| record.session_id == thread && record.belongs_to(pid, started_at))
     {
-        return Ok(false);
+        store.with_provider_context(
+            adapter,
+            thread,
+            NativeBoundary::Select { source: "in-place" },
+            || Ok(()),
+        )?;
     }
-    store.with_provider_context(
-        adapter,
-        thread,
-        NativeBoundary::Select { source: "in-place" },
-        || Ok(()),
-    )?;
-    Ok(true)
+    Ok(())
 }
 
 /// The conversation each live Claude process has open, from the

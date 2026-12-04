@@ -67,13 +67,11 @@ impl std::fmt::Debug for SteerAdapter {
     }
 }
 
-/// The provider process an active context capability belongs to.
+/// The Claude process whose record can confirm an in-place switch.
 #[derive(Debug)]
-pub struct ProviderSessionProcess {
-    pub provider: Option<String>,
-    pub thread: Option<String>,
-    pub pid: Option<u32>,
-    pub os_started_at: Option<i64>,
+pub struct ClaudeProcess {
+    pub pid: u32,
+    pub os_started_at: i64,
     pub inbox: Option<std::path::PathBuf>,
 }
 

@@ -60,17 +60,13 @@ finishes recovery before considering another update. `--cli-only` and
 `LF_INSTALL_CLI_ONLY=1` skip first-time Desktop setup. An existing Loopflow.app
 updates with the CLI. Direct promotion can reuse an installed bundle only when
 its helper matches the candidate.
-Ordinary updates follow the app reached by the public `lf` entry, preserving custom
-locations through ordinary and scheduled updates. `LF_APPLICATIONS_DIR` supplies
+Scheduled and manual updates follow the public `lf` entry to its app, including
+in custom locations. `LF_APPLICATIONS_DIR` supplies
 an explicit destination; `/Applications` is the default for initial setup.
 Freshness checks the public link, bundled helper identity and store compatibility,
 as well as the app's release version. A matching version string alone is insufficient.
 
 ```console
-$ lf install --stable
-stable v0.16.0 is not newer than the installed 0.17.0; keeping it
-stream: stable (recorded in ~/.lf/config.yaml)
-
 $ sh release/install.sh --version 0.16.0
 Installing lf (aarch64-apple-darwin)...
 replacing 0.16.1 with 0.16.0
@@ -79,10 +75,9 @@ Installed to ~/.local/bin/lf
 
 `lf install` on `stable` or `preview` compares the stream's tag against the
 installed version before downloading. It keeps newer builds, including a dev
-build with the same package version as the release. It records the stream and
-prints both versions. Installing an explicit older version on the main Machine
-(`install.sh --version <X>`) succeeds only while it is still at the store's
-migration frontier and prints both builds.
+build with the same package version as the release, and prints both versions.
+Installing an explicit older version on the main Machine (`install.sh --version <X>`)
+prints both builds and requires the candidate to know the store's applied migrations.
 
 Running holders and Graphs keep their process images. Promotion never kills
 bundled `lf` processes; renamed bundles remain while they are in use. An earlier
@@ -167,10 +162,9 @@ lf install --stable     # back to the default
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
-A Machine follows one stream, recorded as `stream:` in `~/.lf/config.yaml` (or
-`${LF_HOME:-$HOME/.lf}/config.yaml` in a private Home) once the install or keep
-succeeds. A flag switches it; `lf install` with no flag, `lf schedule` and a rerun of
-`install.sh` follow it, `stable` when none is recorded. `install.sh` installs
+Selecting a stream records `stream:` in the Home's `config.yaml` after the
+install succeeds or keeps a newer build. Subsequent installs follow the
+recorded stream. With no setting, the default is `stable`. `install.sh` installs
 `stable` or `preview`; `dev` comes from CI artifacts through `lf install --dev`,
 which on a Mac installs that run's signed, notarized Loopflow.app with its `lf`.
 Installation schedules `lf install` daily with launchd or cron, keeping any

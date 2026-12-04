@@ -147,12 +147,12 @@ esac
         f.chmod(0o755)
 
 
-def _run(script: Path, args: list[str], env_extra: dict[str, str]) -> subprocess.CompletedProcess:
+def _run(script: Path, args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["sh", str(script), *args],
         capture_output=True,
         text=True,
-        env=env_extra,
+        env=env,
     )
 
 
@@ -554,7 +554,7 @@ def test_private_lf_home_defaults_to_its_own_bin(
 
     assert result.returncode == 0, result.stderr
     assert (lf_home / "bin/lf").is_file()
-    assert (lf_home / "config.yaml").read_text() == "stream: stable\n"
+    assert not (lf_home / "config.yaml").exists()
     assert not Path(private_env["LFTEST_CANDIDATE_LOG"]).exists()
 
 

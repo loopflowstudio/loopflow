@@ -148,10 +148,10 @@ lf land --wait-and-fix           # stay until merged, repairing CI failures alon
 ## Keep Loopflow updated
 
 ```bash
-lf install                       # update to the latest stable build
+lf install                       # update on the recorded stream (stable by default)
 lf install --preview             # follow every release as it ships
 lf install --dev                 # follow green main builds (needs gh auth)
-lf install --stable              # switch back to stable (keeps a newer installed build)
+lf install --stable              # follow stable again
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)
 lf doctor                        # check installation, store, and process health
 ```
@@ -166,11 +166,8 @@ stream: stable (recorded in ~/.lf/config.yaml)
 held Task conversations) in sync without interrupting running agents. Check it
 with `lf server status`, or see [Connect clients](server.md).
 
-- **No silent downgrades.** Switching to a stream behind the installed build
-  records the stream and keeps the current `lf` until that stream catches up.
-- **Skip Desktop setup.** Pass `--cli-only` to `install.sh` or set
-  `LF_INSTALL_CLI_ONLY=1` to skip first-time Desktop setup. An existing
-  Loopflow.app updates with the CLI.
+Pass `--cli-only` to `install.sh` or set `LF_INSTALL_CLI_ONLY=1` to skip
+first-time Desktop setup. An existing Loopflow.app updates with the CLI.
 
 ## Common flags
 

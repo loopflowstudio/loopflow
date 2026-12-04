@@ -1,23 +1,23 @@
-at: 44285b9d55ce6cfc6a35fd3125c5297b0e0310bd
+at: a5ffb74bdf68c163d3cbd8c830562fdecd034495
 first:
-  - path: docs/getting-started.md
-    why: Private installs, Desktop pairing and release streams
+  - path: docs/dev/machines.md
+    why: Private install destinations and main Machine recovery
   - path: scratch/plan.md
-    why: Remaining installer decisions and acceptance checks
-  - path: scratch/security-review.md
-    why: Store compatibility across legacy release and retained binaries
+    why: Release handoff and remaining policy decisions
   - path: release/install.sh
-    why: Private placement, legacy preflight and Desktop notice
+    why: Select the Home before running downloaded code
   - path: rust/loopflow/src/lf/commands/install.rs
-    why: Install dispatch, store compatibility and removed rollback
+    why: Dispatch private installs and authorize main promotions
   - path: rust/loopflow-storage/src/migration_runner.rs
-    why: Detect migrations applied beyond the catalogue
+    why: Compare the applied ledger with the candidate catalogue
   - path: rust/loopflow/src/lf/commands/install/published.rs
-    why: Stream comparison, verified downloads, and config recording
-  - path: rust/loopflow/tests/one_machine_tests.rs
-    why: Real CLI promotion and private stream install
+    why: Select and install a stream build
+  - path: rust/loopflow-execution/src/installation.rs
+    why: Shared file digest for staging and recovery
   - path: python/tests/test_shell_installer.py
-    why: Incident replays and Desktop pairing notice
+    why: Replay sandbox installs and legacy preflight
+  - path: rust/loopflow/tests/one_machine_tests.rs
+    why: Exercise private installation through the real CLI
 hide:
   - path: scratch/concept-review.html
-    why: Compiled copy of the concept review page
+    why: Generated from the review page source

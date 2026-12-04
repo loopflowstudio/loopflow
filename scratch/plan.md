@@ -2,10 +2,9 @@
 
 Passes 1-3 are built. The concept review at `37ce6bee2e`
 (`scratch/concept-review.html`, reviewing `f9f5bed481`) found every review
-target met and the concepts aligned inside the repository. What remains is
-three ship-review decisions (Q3, Q8 and runtime `HOME` in
-`scratch/questions.md`), small cleanups in Deferred findings, and steps
-outside the repository. The biggest remaining gap is outside this diff:
+target met and the concepts aligned inside the repository. Three decisions
+remain for ship-review (Q3, Q8 and runtime `HOME` in `scratch/questions.md`),
+along with steps outside the repository. The biggest remaining gap is outside this diff:
 `curl loopflow.studio/install.sh` serves stable's script, so the title's
 promise holds for the public command only after the follow-up Task and a
 release (see Steps left outside).
@@ -49,7 +48,7 @@ ship-review decision.
 
 - **Private Home** — `LF_HOME` names a directory other than the account's
   `~/.lf`, or `$HOME` is not the account's home: `install.sh` verifies the
-  archive, puts `lf` at `$install_dir/lf`, writes `stream:` into that home's
+  archive, puts `lf` at `$install_dir/lf`, records an explicitly chosen stream in that home's
   `config.yaml` (`${LF_HOME:-$HOME/.lf}`), prints `Run it with
   LF_HOME=<home>/.lf`, and stops. No DMG, no `recover-switch`, no `promote`, no
   `schedule`; the candidate is copied, never executed for promotion. Same for
@@ -68,10 +67,9 @@ ship-review decision.
 
 ### One install target per front door
 
-- `install.sh`: early in `main()`, after argument parsing and before any
-  download, decide `private` once. `account_home` via `id -un` and a validated
+- `install.sh`: before any download, resolve the private CLI directory once. `account_home` via `id -un` and a validated
   `eval "acct=~$user"` (username allowlist `[A-Za-z0-9._-]`); empty when `id`
-  or the passwd entry is missing, so Docker's `HOME=/root` stays main. `private`
+  or the passwd entry is missing, so Docker's `HOME=/root` stays main. The install is private
   when `LF_HOME` is non-empty and differs from `$acct/.lf`, or `$HOME` differs
   from `$acct`. Compare after `cd -P` normalization (no `readlink -f`). Handle
   `env -i` with `${HOME:-}`. No `LF_INSTALL_DIR` heuristic: it says where the
@@ -95,11 +93,10 @@ ship-review decision.
 
 ### One store rule
 
-- `loopflow_storage::migration_runner::unknown_applied_tail(conn)` lists
-  applied migrations outside `MIGRATIONS`. `install.rs:classify_compatibility`
-  returns `Incompatible { reason }` when it is non-empty, so `Current` means
-  "at the frontier" again. Ordinary `open_sqlite` stays tolerant so live
-  holders and Graphs survive additive upgrades.
+- `pending_install_migrations` rejects a ledger extending beyond the build's
+  catalogue and returns the pending slice for an exact or earlier store.
+  Preflight checks schema and ledger in one read transaction. Ordinary store
+  opens still tolerate additive upgrades for live holders and Graphs.
 - For candidates already shipped, `install.sh` (main path, before
   `recover-switch` and the DMG) runs `"$src" install preflight --json` and
   refuses when it fails, or when `compatibility.kind` is `current` and
@@ -234,17 +231,6 @@ Checks for ship-review:
   leftovers: installed entry missing or unable to answer `--version` while the
   store is ahead of the stream; a switch killed between the script's check and
   settling. Ship-review decides drop or Task.
-- **Rename the leftover rollback words** (review: fix here, small).
-  `validate_rollback_verdict` and its two messages in
-  `rust/loopflow/src/lf/commands/install.rs`, and the module header's
-  "retains immutable rollback bytes", describe a command that no longer
-  exists; the check asks whether the replaced build still reads its store.
-- **Private Home records `stream:` only when chosen** (review: fix here,
-  small). `release/install.sh` (`follow=$stream` when private) and
-  `published.rs` (`switch.is_some() || private`) write `stream: stable` into a
-  private Home nobody pointed at a stream; an absent line already means stable.
-  Dropping the private clause also drops the "record `stream:`" phrase in
-  `docs/dev/machines.md`.
 - **Strict `--cli-only` with a recorded Machine setting** (Q3 option b), if
   ship-review chooses it. Scheduled updates currently select the existing
   app, and already-shipped installers also select it.

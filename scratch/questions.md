@@ -11,3 +11,5 @@ Raised by `scratch/concept-review.html`; taken headless, flagged for ship-review
 7. **Which CLI does the release stream compare?** Taken: the main Machine's installed CLI, with the target entry as fallback. For a private Home use its target entry so an empty Home can fetch a release from a newer invoking build. A keep records the requested stream without scheduling an update at a target it did not install.
 8. **Which installer does `curl loopflow.studio/install.sh` serve?** Concept review Q2 recommends the newest release's script, as its own Task. Deferred in the plan; not decided here.
 9. **Runtime `lf` with only an alternate `HOME`** (concept review Q3). Taken: (a) the installer alone treats `HOME` as private and prints the `LF_HOME` to use; runtime `lf` still forwards to the installed CLI, so `lf task create` in a HOME-only sandbox reaches the real plan. Passed over (b): `HOME` selects a private Home everywhere, reversing "LF_HOME is the only Machine selector"; its own outcome if wanted.
+
+10. **Private installs with no stream flag.** Follow the recorded stream, defaulting to stable. Only an explicit selection writes the setting, as on the main Machine.

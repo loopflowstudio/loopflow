@@ -62,39 +62,14 @@ pub(super) fn install(switch: Option<Stream>, private_bin: Option<&Path>) -> Res
         super::recover_switch(None)?;
     }
     let directory = install_dir(private_bin)?;
-    let cli = directory.join("lf");
     eprintln!("Checking the {} stream…", stream.as_str());
-    let kept = if stream == Stream::Dev {
-        let app = if private { None } else { app_destination(&cli) };
-        main_build(&directory, app.as_deref(), private)?;
-        false
+    let updated = if stream == Stream::Dev {
+        main_build(&directory, private)?;
+        true
     } else {
-        let client = http_client()?;
-        let tag = stream_release(&client, stream)?;
-        let installed = if private {
-            cli.clone()
-        } else {
-            loopflow_execution::installation::installed_cli().unwrap_or_else(|_| cli.clone())
-        };
-        let keep = kept_release_version(&installed, &tag, private)?;
-        if let Some(version) = &keep {
-            println!(
-                "{} {tag} is not newer than the installed {version}; keeping it",
-                stream.as_str()
-            );
-        } else if private {
-            let temporary = tempfile::tempdir()?;
-            let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
-                .context("no release package is built for this platform")?;
-            let candidate = download_release_cli(&client, &tag, target, temporary.path())?;
-            super::install_private_cli(&candidate, &cli)?;
-        } else {
-            let app = app_destination(&cli);
-            install_release(&client, stream, &tag, &directory, app.as_deref())?;
-        }
-        keep.is_some()
+        install_release(stream, &directory, private)?
     };
-    if switch.is_some() || private {
+    if switch.is_some() {
         record_stream(&home, stream)?;
         println!(
             "stream: {} (recorded in {})",
@@ -104,12 +79,10 @@ pub(super) fn install(switch: Option<Stream>, private_bin: Option<&Path>) -> Res
     }
     if private {
         println!("Run it with LF_HOME={}", home.display());
-        return Ok(());
+    } else if updated {
+        schedule_after_install(schedule(None))?;
     }
-    if kept {
-        return Ok(());
-    }
-    schedule_after_install(schedule(None))
+    Ok(())
 }
 
 fn kept_release_version(cli: &Path, tag: &str, private: bool) -> Result<Option<String>> {
@@ -178,30 +151,52 @@ fn stream_release(client: &Client, stream: Stream) -> Result<String> {
     release_tag(latest.url().path())
 }
 
-fn install_release(
-    client: &Client,
-    stream: Stream,
-    tag: &str,
-    directory: &Path,
-    app: Option<&Path>,
-) -> Result<()> {
+/// Returns whether the selected release was installed or repaired.
+fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bool> {
+    let client = http_client()?;
+    let tag = stream_release(&client, stream)?;
     let stream = stream.as_str();
-    if is_current(directory, tag, app) {
+    let cli = directory.join("lf");
+    let installed = if private {
+        None
+    } else {
+        loopflow_execution::installation::installed_cli().ok()
+    };
+    if let Some(version) =
+        kept_release_version(installed.as_deref().unwrap_or(&cli), &tag, private)?
+    {
+        println!("{stream} {tag} is not newer than the installed {version}; keeping it");
+        return Ok(false);
+    }
+    if private {
+        let temporary = tempfile::tempdir()?;
+        let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
+            .context("no release package is built for this platform")?;
+        let candidate = download_release_cli(&client, &tag, target, temporary.path())?;
+        super::install_private_cli(&candidate, &cli)?;
+        return Ok(true);
+    }
+    let app = app_destination(&cli);
+    if is_current(directory, &tag, app.as_deref()) {
         // Matching files can still have an interrupted receipt or a stale gate.
         // Let the same promotion owner reconcile them before reporting success.
-        promote_build(&directory.join("lf"), directory, app.map(|app| (app, app)))?;
+        promote_build(&cli, directory, app.as_deref().map(|app| (app, app)))?;
         println!("{stream} {tag} is already installed.");
-        return Ok(());
+        return Ok(true);
     }
-    let manifest = release_manifest(client, tag)?;
-    let installer = release_asset(client, tag, "install.sh")?;
+    let manifest = release_manifest(&client, &tag)?;
+    let installer = release_asset(&client, &tag, "install.sh")?;
     let temporary = tempfile::tempdir()?;
-    run_verified_installer(directory, app, temporary.path(), tag, &manifest, &installer)?;
-    println!(
-        "{stream}: {tag}\ninstalled: {}",
-        directory.join("lf").display()
-    );
-    Ok(())
+    run_verified_installer(
+        directory,
+        app.as_deref(),
+        temporary.path(),
+        &tag,
+        &manifest,
+        &installer,
+    )?;
+    println!("{stream}: {tag}\ninstalled: {}", cli.display());
+    Ok(true)
 }
 
 /// Record the installed Loopflow.app, which updated itself in place (Sparkle), as
@@ -313,7 +308,7 @@ fn record_stream(home: &Path, stream: Stream) -> Result<()> {
 /// Install the package CI built for the newest green main commit, with its
 /// Loopflow.app on a Mac. GitHub keeps those artifacts behind authentication,
 /// so this uses the `gh` login.
-fn main_build(directory: &Path, app: Option<&Path>, private: bool) -> Result<()> {
+fn main_build(directory: &Path, private: bool) -> Result<()> {
     let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
         .ok_or_else(|| anyhow!("no main package is built for this platform"))?;
     let (run, revision) = main_run(None)?;
@@ -323,12 +318,14 @@ fn main_build(directory: &Path, app: Option<&Path>, private: bool) -> Result<()>
         println!("main: {revision}");
         return super::install_private_cli(&candidate, &directory.join("lf"));
     }
+    let app = app_destination(&directory.join("lf"));
     // Mounted until promotion has copied the app out of it.
     let image = app
+        .as_ref()
         .map(|_| DiskImage::download(run, temporary.path()))
         .transpose()?;
     let source = image.as_ref().map(DiskImage::app);
-    promote_build(&candidate, directory, source.as_deref().zip(app))?;
+    promote_build(&candidate, directory, source.as_deref().zip(app.as_deref()))?;
     println!(
         "main: {revision}\ninstalled: {}",
         directory.join("lf").display()

@@ -109,9 +109,12 @@ fn private_install_promotes_only_the_cli_and_skips_global_commands() {
         success(run(&["schedule"]));
 
         assert!(fs::symlink_metadata(&cli).unwrap().is_file());
-        assert_eq!(
-            fs::read(&cli).unwrap(),
-            fs::read(env!("CARGO_BIN_EXE_lf")).unwrap()
+        success(
+            Command::new("/usr/bin/cmp")
+                .arg(&cli)
+                .arg(env!("CARGO_BIN_EXE_lf"))
+                .output()
+                .unwrap(),
         );
         assert_eq!(
             fs::metadata(&cli).unwrap().permissions().mode() & 0o111,
@@ -158,8 +161,8 @@ esac
     };
     let archive = root.join("archive.tar.gz");
     let stream = home.join("config.yaml");
-    let run = || {
-        command(&account_home, root, &["install", "--dev"])
+    let run = |args: &[&str]| {
+        command(&account_home, root, args)
             .env("LF_HOME", &home)
             .env("PATH", format!("{}:/usr/bin:/bin", stubs.display()))
             .env("TEST_ARTIFACT", format!("lf-{arch}-{platform}"))
@@ -171,7 +174,7 @@ esac
 
     fs::create_dir(&home).unwrap();
     fs::write(&stream, "stream: stable\n").unwrap();
-    assert!(!run().status.success());
+    assert!(!run(&["install", "--dev"]).status.success());
     assert_eq!(fs::read_to_string(&stream).unwrap(), "stream: stable\n");
     success(
         Command::new("/usr/bin/tar")
@@ -180,7 +183,11 @@ esac
             .output()
             .unwrap(),
     );
-    success(run());
+    success(run(&["install", "--dev"]));
+    fs::remove_file(home.join("bin/lf")).unwrap();
+    let output = run(&["install"]);
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("recorded in"));
+    success(output);
     assert_eq!(fs::read_to_string(home.join("bin/lf")).unwrap(), candidate);
     assert_eq!(fs::read_to_string(&stream).unwrap(), "stream: dev\n");
     assert!(!root.join("candidate-ran").exists());

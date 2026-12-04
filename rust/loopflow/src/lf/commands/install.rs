@@ -10,13 +10,12 @@
 //! applied frontier and its own migration registry, applies its migrations to
 //! an isolated snapshot, resolves every placed open Work's
 //! executable lifecycle, and renders a verdict. `promote` consumes that verdict
-//! under the installation promotion lock, retains immutable rollback bytes,
+//! under the installation promotion lock, retains the prior build for recovery,
 //! and activates the candidate before any migration advances the frontier.
 //!
 //! Promotion uses the runtime's migration catalogue and also refuses a store
 //! with migrations the candidate has yet to learn.
 
-use loopflow_execution::installation::active_install_from_switch;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -29,11 +28,11 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use rusqlite::OpenFlags;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::build_info;
 use crate::lf::InstallCommand;
+use loopflow_execution::installation::{active_install_from_switch, file_sha256, tree_sha256};
 use loopflow_execution::store::migrations;
 use loopflow_execution::{installation, store};
 
@@ -42,6 +41,62 @@ pub(crate) use published::rental_cli;
 pub use published::Stream;
 
 pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<()> {
+    let private_bin = select_private_bin()?;
+    let Some(command) = command else {
+        return published::install(stream, private_bin.as_deref());
+    };
+    let private = private_bin.is_some();
+    match command {
+        // Server bootstrap supports private Homes. Preflight observes the main store.
+        InstallCommand::Server { profile_stdin } => ensure_server(*profile_stdin),
+        InstallCommand::Preflight { json } => preflight(*json),
+        InstallCommand::Promote {
+            cli_target,
+            preview,
+            ..
+        } if private => {
+            if *preview {
+                println!("Would install a standalone CLI at {}", cli_target.display());
+            } else {
+                install_private_cli(&std::env::current_exe()?, cli_target)?;
+                println!("Run it with LF_HOME={}", store::lf_home_dir().display());
+            }
+            Ok(())
+        }
+        InstallCommand::Schedule { .. } if private => {
+            println!(
+                "Not scheduling installation or cleanup for private Home {}",
+                store::lf_home_dir().display()
+            );
+            Ok(())
+        }
+        _ if private => Ok(()),
+        InstallCommand::Schedule { frequency } => published::schedule(*frequency),
+        InstallCommand::Adopt => published::adopt(),
+        InstallCommand::RecoverSwitch { switch } => recover_switch(switch.as_deref()),
+        InstallCommand::AdvanceSwitch { switch } => advance_switch(switch),
+        InstallCommand::Promote {
+            cli_target,
+            app_source,
+            app_target,
+            legacy_app_target,
+            sync_skills,
+            preview,
+        } => promote(
+            PromotionArtifacts {
+                cli_target,
+                app_source: app_source.as_deref(),
+                app_target: app_target.as_deref(),
+                legacy_app_target: legacy_app_target.as_deref(),
+            },
+            *sync_skills,
+            *preview,
+        ),
+    }
+}
+
+/// An alternate HOME selects a private install even with an inherited main LF_HOME.
+fn select_private_bin() -> Result<Option<PathBuf>> {
     let account_home = installation::account_home()?;
     let canonical_home = account_home
         .canonicalize()
@@ -53,68 +108,13 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<(
             *home != account_home && !home.canonicalize().is_ok_and(|path| path == canonical_home)
         });
     let custom_home = store::custom_home_selected();
-    if let Some(home) = alternate_home.as_ref().filter(|_| !custom_home) {
-        std::env::set_var("LF_HOME", home.join(".lf"));
-    }
-    let private_bin = alternate_home
-        .map(|home| home.join(".local/bin"))
-        .or_else(|| custom_home.then(|| store::lf_home_dir().join("bin")));
-
-    // Server bootstrap already handles private Homes. Preflight remains an
-    // observation of the main Machine's store for release installers.
-    match (private_bin.as_deref(), command) {
-        (private_bin, None) => published::install(stream, private_bin),
-        (_, Some(InstallCommand::Preflight { json })) => preflight(*json),
-        (_, Some(InstallCommand::Server { profile_stdin })) => ensure_server(*profile_stdin),
-        (
-            Some(_),
-            Some(InstallCommand::Promote {
-                cli_target,
-                preview,
-                ..
-            }),
-        ) => {
-            if *preview {
-                println!("Would install a standalone CLI at {}", cli_target.display());
-            } else {
-                install_private_cli(&std::env::current_exe()?, cli_target)?;
-                println!("Run it with LF_HOME={}", store::lf_home_dir().display());
-            }
-            Ok(())
+    if let Some(home) = alternate_home {
+        if !custom_home {
+            std::env::set_var("LF_HOME", home.join(".lf"));
         }
-        (Some(_), Some(InstallCommand::Schedule { .. })) => {
-            println!(
-                "Not scheduling installation or cleanup for private Home {}",
-                store::lf_home_dir().display()
-            );
-            Ok(())
-        }
-        (Some(_), _) => Ok(()),
-        (None, Some(InstallCommand::Schedule { frequency })) => published::schedule(*frequency),
-        (None, Some(InstallCommand::Adopt)) => published::adopt(),
-        (None, Some(InstallCommand::RecoverSwitch { switch })) => recover_switch(switch.as_deref()),
-        (None, Some(InstallCommand::AdvanceSwitch { switch })) => advance_switch(switch),
-        (
-            None,
-            Some(InstallCommand::Promote {
-                cli_target,
-                app_source,
-                app_target,
-                legacy_app_target,
-                sync_skills,
-                preview,
-            }),
-        ) => promote(
-            PromotionArtifacts {
-                cli_target,
-                app_source: app_source.as_deref(),
-                app_target: app_target.as_deref(),
-                legacy_app_target: legacy_app_target.as_deref(),
-            },
-            *sync_skills,
-            *preview,
-        ),
+        return Ok(Some(home.join(".local/bin")));
     }
+    Ok(custom_home.then(|| store::lf_home_dir().join("bin")))
 }
 
 fn ensure_server(profile_stdin: bool) -> Result<()> {
@@ -346,40 +346,22 @@ fn classify_compatibility(conn: &rusqlite::Connection) -> Compatibility {
             }
         }
     };
-    match migrations::unknown_applied_tail(conn) {
-        Ok(tail) if !tail.is_empty() => {
-            return Compatibility::Incompatible {
-                reason: format!(
-                    "store has applied migrations unknown to this build ({}). Candidate knows through {}",
-                    tail.join(", "),
-                    migrations::latest_known_version(),
-                ),
-            };
-        }
-        Err(error) => {
-            return Compatibility::Unreadable {
-                reason: error.to_string(),
-            }
-        }
-        Ok(_) => {}
-    }
-    if let Err(error) = migrations::validate_sqlite(conn) {
-        return Compatibility::Incompatible {
-            reason: error.to_string(),
-        };
-    }
-    match migrations::requires_migration_sqlite(conn)
-        .and_then(|owed| Ok((owed, migrations::pending_unmerged(conn)?)))
-    {
-        Ok((false, _)) => Compatibility::Current {
+    // Refuse a newer ledger before scanning the store's schema and foreign keys.
+    match migrations::pending_install_migrations(conn).and_then(|pending| {
+        migrations::validate_sqlite(conn)?;
+        Ok(pending)
+    }) {
+        Ok([]) => Compatibility::Current {
             frontier: frontier.unwrap_or_default(),
         },
-        Ok((true, unmerged)) => Compatibility::AheadPending {
-            // `validate_sqlite` refuses an empty store, so `Ok` with no frontier
-            // is unreachable in practice; treat it as ahead-of-empty.
+        Ok(pending) => Compatibility::AheadPending {
             applied_frontier: frontier.unwrap_or_else(|| "(uninitialized)".to_string()),
             latest_known: migrations::latest_known_version(),
-            unmerged,
+            unmerged: pending
+                .iter()
+                .filter(|migration| !migration.merged)
+                .map(|migration| migration.version())
+                .collect(),
         },
         Err(error) => Compatibility::Incompatible {
             reason: error.to_string(),
@@ -400,18 +382,19 @@ fn read_store_evidence(store_path: &Path) -> Compatibility {
                 .collect(),
         };
     }
-    let conn = match rusqlite::Connection::open_with_flags(
+    let connection = rusqlite::Connection::open_with_flags(
         store_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) {
-        Ok(conn) => conn,
-        Err(error) => {
-            return Compatibility::Unreadable {
-                reason: error.to_string(),
-            }
-        }
-    };
-    classify_compatibility(&conn)
+    );
+    // Keep the frontier and schema validation on the same ledger revision.
+    connection
+        .and_then(|conn| {
+            let snapshot = conn.unchecked_transaction()?;
+            Ok(classify_compatibility(&snapshot))
+        })
+        .unwrap_or_else(|error| Compatibility::Unreadable {
+            reason: error.to_string(),
+        })
 }
 
 fn _read_executable_references(
@@ -934,13 +917,7 @@ mod compatibility_tests {
     }
 }
 
-// -- Promotion publication (PR2) ---------------------------------------------
-//
-// The mutating half consumes the merged `decide()` verdict and performs every
-// installation mutation under the same exclusive promotion lock.
-// Python stages
-// branch-local artifacts only; Rust owns CLI activation, app replacement,
-// migration advancement, rollback validation, and post-commit skill sync.
+// -- Promotion publication ----------------------------------------------------
 
 /// The installation’s content-addressed binary store.
 fn lf_bin_dir() -> PathBuf {
@@ -949,66 +926,45 @@ fn lf_bin_dir() -> PathBuf {
         .join(".lf/bin")
 }
 
-/// SHA-256 of a file's bytes, hex-encoded — the content address of a binary.
-fn binary_digest(path: &Path) -> Result<String> {
-    let bytes = fs::read(path).with_context(|| format!("read binary {}", path.display()))?;
-    Ok(hex::encode(Sha256::digest(bytes)))
-}
-
-fn tree_digest(path: &Path) -> Result<String> {
-    loopflow_execution::installation::tree_sha256(path)
-}
-
-fn artifact_set_digest(cli: &Path, app: Option<&Path>) -> Result<String> {
-    loopflow_execution::installation::artifact_set_sha256(cli, None, app)
-}
-
 /// Copy `source` into `bin_dir` under its byte digest and return the path.
 /// An existing digest path is reused after a byte-for-byte check; a mismatch is
-/// refused rather than overwrite a retained (possibly rollback) artifact. The
+/// refused rather than overwrite a retained artifact. The
 /// staged file is read-only (`0o555`), fsynced, digested from the copied bytes,
 /// and published by atomic rename.
-fn stage_binary_as(source: &Path, bin_dir: &Path, name: &str) -> Result<PathBuf> {
-    fs::create_dir_all(bin_dir).with_context(|| format!("create {}", bin_dir.display()))?;
-    let tmp = bin_dir.join(format!(
-        ".lf-stage-{}-{}",
-        std::process::id(),
-        Uuid::new_v4()
-    ));
-    let result = (|| {
-        fs::copy(source, &tmp)
-            .with_context(|| format!("stage {} -> {}", source.display(), tmp.display()))?;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o555))?;
-        fs::File::open(&tmp).and_then(|file| file.sync_all())?;
-
-        let digest = binary_digest(&tmp)?;
-        let dest = bin_dir.join(format!("{name}-{digest}"));
-        if dest.exists() {
-            if binary_digest(&dest)? != digest {
-                return Err(anyhow!(
-                    "content-addressed binary {} exists with different bytes; refusing to overwrite a retained artifact",
-                    dest.display()
-                ));
-            }
-            fs::set_permissions(&dest, fs::Permissions::from_mode(0o555))?;
-            fs::File::open(&dest).and_then(|file| file.sync_all())?;
-            fs::remove_file(&tmp)?;
-            return Ok(dest);
-        }
-
-        fs::rename(&tmp, &dest)
-            .with_context(|| format!("publish staged binary {}", dest.display()))?;
-        fs::File::open(bin_dir).and_then(|directory| directory.sync_all())?;
-        Ok(dest)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
 fn stage_binary(source: &Path, bin_dir: &Path) -> Result<PathBuf> {
-    stage_binary_as(source, bin_dir, "lf")
+    if !fs::metadata(source)
+        .with_context(|| format!("inspect {}", source.display()))?
+        .is_file()
+    {
+        return Err(anyhow!(
+            "{} does not point to a regular file",
+            source.display()
+        ));
+    }
+    fs::create_dir_all(bin_dir).with_context(|| format!("create {}", bin_dir.display()))?;
+    let temporary = tempfile::tempdir_in(bin_dir)?;
+    let staged = temporary.path().join("lf");
+    fs::copy(source, &staged).with_context(|| format!("stage {}", source.display()))?;
+    fs::set_permissions(&staged, fs::Permissions::from_mode(0o555))?;
+    let digest = file_sha256(&staged)?;
+    let dest = bin_dir.join(format!("lf-{digest}"));
+    if dest.exists() {
+        if file_sha256(&dest)? != digest {
+            return Err(anyhow!(
+                "content-addressed binary {} exists with different bytes; refusing to overwrite a retained artifact",
+                dest.display()
+            ));
+        }
+        fs::set_permissions(&dest, fs::Permissions::from_mode(0o555))?;
+        fs::File::open(&dest)?.sync_all()?;
+        return Ok(dest);
+    }
+
+    fs::File::open(&staged)?.sync_all()?;
+    fs::rename(&staged, &dest)
+        .with_context(|| format!("publish staged binary {}", dest.display()))?;
+    fs::File::open(bin_dir)?.sync_all()?;
+    Ok(dest)
 }
 
 fn prepare_artifacts(
@@ -1049,46 +1005,6 @@ fn prepare_artifacts(
         cli_binary,
         staged_app,
     })
-}
-
-/// Copy the prior global executable into immutable content-addressed storage.
-/// Symlink targets are resolved relative to the link's parent; regular files are
-/// copied directly. The returned path owns rollback bytes independently of a
-/// mutable worktree or a target that is about to be replaced.
-fn preserve_prior_binary(cli_target: &Path, bin_dir: &Path) -> Result<Option<PathBuf>> {
-    preserve_prior_binary_as(cli_target, bin_dir, "lf")
-}
-
-fn preserve_prior_binary_as(target: &Path, bin_dir: &Path, name: &str) -> Result<Option<PathBuf>> {
-    let metadata = match fs::symlink_metadata(target) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => {
-            return Err(error).with_context(|| format!("inspect prior {name} {}", target.display()))
-        }
-    };
-    let source = if metadata.file_type().is_symlink() {
-        let linked = fs::read_link(target)
-            .with_context(|| format!("read prior {name} symlink {}", target.display()))?;
-        if linked.is_absolute() {
-            linked
-        } else {
-            target
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(linked)
-        }
-    } else if metadata.is_file() {
-        target.to_path_buf()
-    } else {
-        return Err(anyhow!(
-            "prior {name} {} is neither a file nor a symlink",
-            target.display()
-        ));
-    };
-    stage_binary_as(&source, bin_dir, name)
-        .map(Some)
-        .with_context(|| format!("preserve prior {name} binary from {}", source.display()))
 }
 
 /// Point `cli_target` at `dest_binary` by an atomic temp-symlink + rename, so the
@@ -1617,14 +1533,14 @@ fn validate_staged_app_helper(
     Ok(())
 }
 
-fn validate_rollback_verdict(verdict: &Verdict) -> Result<()> {
+fn validate_fallback_verdict(verdict: &Verdict) -> Result<()> {
     match verdict {
         Verdict::Promote => Ok(()),
         Verdict::PromoteAndMigrate => Err(anyhow!(
-            "retained executable is ahead of the current store; rollback never advances migrations"
+            "published fallback requires pending store migrations"
         )),
         Verdict::Reject { reasons } => Err(anyhow!(
-            "retained executable is not rollback-compatible with the current store:\n  - {}",
+            "published fallback cannot serve the current store:\n  - {}",
             reasons.join("\n  - ")
         )),
     }
@@ -2055,7 +1971,7 @@ fn retain_bundle_artifacts(
         .with_context(|| format!("create retained artifact directory {}", parent.display()))?;
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o700))?;
     let destination = parent.join("Loopflow.app");
-    let source_digest = tree_digest(source)?;
+    let source_digest = tree_sha256(source)?;
     if !destination.exists() {
         let temporary = parent.join(format!(".Loopflow.app.{}", Uuid::new_v4().simple()));
         copy_tree(source, &temporary)?;
@@ -2068,7 +1984,7 @@ fn retain_bundle_artifacts(
         })?;
         fs::File::open(&parent)?.sync_all()?;
     }
-    let retained_digest = tree_digest(&destination)?;
+    let retained_digest = tree_sha256(&destination)?;
     if retained_digest != source_digest {
         return Err(anyhow!(
             "retained app {} digest mismatch for artifact set {set_id}",
@@ -2106,8 +2022,8 @@ fn capture_bundle_artifacts(
 }
 
 fn verify_matching_bundles(source: &Path, target: &Path) -> Result<()> {
-    let source_digest = tree_digest(source)?;
-    let target_digest = tree_digest(target)?;
+    let source_digest = tree_sha256(source)?;
+    let target_digest = tree_sha256(target)?;
     if source_digest != target_digest {
         return Err(anyhow!(
             "activated app {} does not match retained artifact {}",
@@ -2125,7 +2041,7 @@ fn installation_artifact_set(
     cli: &Path,
     app: Option<&Path>,
 ) -> Result<loopflow_execution::installation::ArtifactSet> {
-    let digest = artifact_set_digest(cli, app)?;
+    let digest = installation::artifact_set_sha256(cli, None, app)?;
     let label = source.as_str();
     let id = format!("{label}-{digest}");
     let mut artifacts = vec![loopflow_execution::installation::ArtifactIdentity::capture(
@@ -2158,11 +2074,15 @@ fn bootstrap_published_install(
             store.display()
         ));
     }
-    let cli = preserve_prior_binary(artifacts.cli_target, &lf_bin_dir())?
-        .ok_or_else(|| anyhow!("the published CLI fallback is missing; {repair}"))?;
+    let cli = stage_binary(artifacts.cli_target, &lf_bin_dir()).with_context(|| {
+        format!(
+            "retain published CLI fallback at {}; {repair}",
+            artifacts.cli_target.display()
+        )
+    })?;
     let preflight = read_binary_preflight(&cli)
         .with_context(|| format!("validate published CLI fallback; {repair}"))?;
-    validate_rollback_verdict(&preflight.verdict).with_context(|| {
+    validate_fallback_verdict(&preflight.verdict).with_context(|| {
         format!("the published fallback does not recognize its store; {repair}")
     })?;
     let fallback = installation_artifact_set(
@@ -2173,7 +2093,6 @@ fn bootstrap_published_install(
         artifacts.app_target,
     )
     .with_context(|| format!("retain the complete published fallback; {repair}"))?;
-    let active_set = fallback.clone();
     if let Some(app_target) = artifacts.app_target {
         let retained_app = fallback
             .artifact(&loopflow_execution::installation::ArtifactRole::App)
@@ -2183,7 +2102,7 @@ fn bootstrap_published_install(
     let selection = loopflow_execution::installation::InstallSelection {
         installation_id: format!("published-{}", &fallback.id[fallback.id.len() - 16..]),
         source: loopflow_execution::installation::InstallSource::Published,
-        artifact_set: active_set,
+        artifact_set: fallback.clone(),
         store,
     };
     let active = loopflow_execution::installation::ActiveInstall {
@@ -2249,7 +2168,7 @@ fn active_install_matches_candidate(
     {
         return Ok(false);
     }
-    let digest = artifact_set_digest(candidate_binary, artifacts.app_source)?;
+    let digest = installation::artifact_set_sha256(candidate_binary, None, artifacts.app_source)?;
     if set.content_sha256 != digest {
         return Ok(false);
     }
@@ -3128,7 +3047,7 @@ mod artifact_tests {
     use super::{
         activate_cli_targets, commit_app_bundle, commit_cli_symlink, converge_release_app,
         copy_tree, desktop_executable_paths, include_installed_app, prune_superseded_artifacts,
-        stage_app_copy, stage_binary, tree_digest, verify_cli_target, CandidateIdentity,
+        stage_app_copy, stage_binary, tree_sha256, verify_cli_target, CandidateIdentity,
         PromotionArtifacts,
     };
     use loopflow_execution::installation::{
@@ -3314,6 +3233,19 @@ mod artifact_tests {
     }
 
     #[test]
+    fn staging_the_published_link_retains_independent_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let cli = directory.path().join("lf");
+        let helper = directory.path().join("bundled-lf");
+        fs::write(&helper, b"old build").unwrap();
+        std::os::unix::fs::symlink("bundled-lf", &cli).unwrap();
+
+        let retained = stage_binary(&cli, &directory.path().join("store")).unwrap();
+        fs::remove_file(&helper).unwrap();
+        assert_eq!(fs::read(&retained).unwrap(), b"old build");
+    }
+
+    #[test]
     fn entry_symlink_switches_to_the_complete_target() {
         let directory = tempfile::tempdir().unwrap();
         let first = directory.path().join("first");
@@ -3488,7 +3420,7 @@ mod artifact_tests {
         fs::write(&executable, b"helper").unwrap();
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
         copy_tree(&source, &target).unwrap();
-        assert_eq!(tree_digest(&source).unwrap(), tree_digest(&target).unwrap());
+        assert_eq!(tree_sha256(&source).unwrap(), tree_sha256(&target).unwrap());
         assert_eq!(
             fs::metadata(target.join("helper"))
                 .unwrap()

@@ -692,20 +692,18 @@ directory is removed or after 10 minutes with no clients, held terminals, or
 unfinished Graphs or agents, and its holders close their PTYs and exit when the
 directory is removed.
 
-Private Homes cover installation as well. When `LF_HOME` differs from `~/.lf`,
-or `HOME` differs from the OS account's home (translated to `LF_HOME=$HOME/.lf`
-at the installer front door), `release/install.sh`, `lf install` and `lf install
-promote` verify and place only the `lf` binary at the target CLI path, record
-`stream:` in that Home's `config.yaml`, print `Run it with
-LF_HOME=<private-home>`, and stop. They skip `Loopflow.app`, promotion locks,
-receipts, store migration, account-wide scheduling, and server restarts.
-Running the installed binary still requires `LF_HOME`: runtime `lf` ignores
-`HOME` and forwards to the main Machine's CLI without `LF_HOME`. Setting
-`LF_INSTALL_DIR` alone moves the CLI entry on the main Machine without selecting
-a private Home. Without it, the CLI goes to `$HOME/.local/bin` for an alternate
-`HOME` and to `$LF_HOME/bin` for a private `LF_HOME` under the account's usual
-`HOME`; an alternate `HOME` uses `$HOME/.lf` when `LF_HOME` is unset or still
-points to the main Machine.
+In a private Home, `release/install.sh`, `lf install` and `lf install promote`
+place a standalone CLI and print the `LF_HOME` to use when running it. The
+main Machine's app, store, server and scheduled jobs stay in place.
+
+| Install environment | Default CLI directory | Home to use when running `lf` |
+|---|---|---|
+| Private `LF_HOME` under the account's usual `HOME` | `$LF_HOME/bin` | `$LF_HOME` |
+| Alternate `HOME` | `$HOME/.local/bin` | An explicit private `LF_HOME`, otherwise `$HOME/.lf` |
+
+`LF_INSTALL_DIR` overrides the CLI directory. On its own it installs on the
+main Machine. Only the installer infers a private Home from an alternate
+`HOME`. Other commands need `LF_HOME` to select it.
 
 Loopflow Dev opens the main Machine through the installed server and CLI,
 using the Swift app from the current checkout. See [Loopflow for macOS](../../swift/README.md).

@@ -24,12 +24,8 @@ resolve_install_dir() {
     return
   fi
 
-  if [ "$private" = "1" ]; then
-    if [ "$alternate_home" = "1" ]; then
-      printf '%s\n' "$home/.local/bin"
-    else
-      printf '%s\n' "$lf_home/bin"
-    fi
+  if [ -n "$private_bin" ]; then
+    printf '%s\n' "$private_bin"
     return
   fi
 
@@ -196,25 +192,21 @@ main() {
 
   account=$(account_home)
   home=${HOME:-$account}
-  alternate_home=0
-  private=0
+  private_bin=""
   lf_home=${LF_HOME:-$home/.lf}
   if [ -n "$account" ]; then
     account=$(physical_dir "$account")
-    account_lf_home=$(physical_dir "$account/.lf")
+    if [ "$(physical_dir "$lf_home")" != "$(physical_dir "$account/.lf")" ]; then
+      private_bin="$lf_home/bin"
+    fi
     if [ "$(physical_dir "$home")" != "$account" ]; then
-      alternate_home=1
-      private=1
-      if [ "$(physical_dir "$lf_home")" = "$account_lf_home" ]; then
-        lf_home="$home/.lf"
-      fi
-    elif [ "$(physical_dir "$lf_home")" != "$account_lf_home" ]; then
-      private=1
+      # An inherited main LF_HOME must follow the alternate HOME.
+      if [ -z "$private_bin" ]; then lf_home="$home/.lf"; fi
+      private_bin="$home/.local/bin"
     fi
   elif [ -n "${LF_HOME:-}" ]; then
-    private=1
-  fi
-  if [ "$private" = "0" ]; then
+    private_bin="$lf_home/bin"
+  else
     : "${home:?Set HOME to the installation home}"
   fi
   stream_config="$lf_home/config.yaml"
@@ -287,7 +279,7 @@ main() {
   echo "Installing lf ($target)..."
   mkdir -p "$install_dir"
 
-  if [ "$private" = "1" ]; then
+  if [ -n "$private_bin" ]; then
     tmpdir=$(mktemp -d "$install_dir/.install.XXXXXX")
   else
     tmpdir=$(mktemp -d)
@@ -357,23 +349,18 @@ main() {
   src="$tmpdir/lf"
   dst="$install_dir/lf"
   chmod +x "$src"
-  if [ "$private" = "1" ]; then
+  if [ -n "$private_bin" ]; then
     # Replace the entry itself, including an existing link into an app bundle.
     mv -f "$src" "$install_dir/"
   else
-    check_candidate
     promote_candidate
   fi
 
-  follow="$channel"
-  if [ "$private" = "1" ]; then
-    follow="$stream"
+  if [ -n "$channel" ]; then
+    record_stream "$channel"
+    echo "Following $channel (recorded in $stream_config)"
   fi
-  if [ -n "$follow" ]; then
-    record_stream "$follow"
-    echo "Following $follow (recorded in $stream_config)"
-  fi
-  if [ "$private" = "1" ]; then
+  if [ -n "$private_bin" ]; then
     echo "Installed to $dst"
     echo "Run it with LF_HOME=$lf_home"
     return
@@ -392,13 +379,14 @@ main() {
 }
 
 promote_candidate() {
+  check_candidate
   # Published older candidates require a receipt id and recover during promotion.
   # New candidates can finish that switch before destination discovery as well.
   if ! "$src" install recover-switch --help | grep -q '^Usage:.*--switch'; then
     "$src" install recover-switch
   fi
   report_replacement
-  app_source=""
+  set -- install promote --cli-target "$dst"
   existing_app=$(linked_app)
   applications_dir="${LF_APPLICATIONS_DIR:-${existing_app%/Loopflow.app}}"
   applications_dir="${applications_dir:-/Applications}"
@@ -429,17 +417,11 @@ promote_candidate() {
     fi
     codesign --verify --deep --strict "$app_source"
     spctl --assess --type execute "$app_source"
-    "$src" install promote \
-      --cli-target "$dst" \
-      --app-source "$app_source" \
+    set -- "$@" --app-source "$app_source" \
       --app-target "$applications_dir/Loopflow.app" \
-      --legacy-app-target "$applications_dir/Concerto.app" \
-      --sync-skills
-  else
-    "$src" install promote \
-      --cli-target "$dst" \
-      --sync-skills
+      --legacy-app-target "$applications_dir/Concerto.app"
   fi
+  "$src" "$@" --sync-skills
 }
 
 main "$@"

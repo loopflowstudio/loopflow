@@ -210,7 +210,7 @@ conventions; `release-run` reads them and drives the release end to end.
 ```bash
 lf release-run 'ship 0.17.0'          # draft/land notes, dispatch workflow, watch to completion
 lf release-notes 0.17.0               # draft release/v0.17.0/NOTES.md in this checkout
-lf release-notes 0.17.0 <commit>      # pin the upper bound to a specific commit
+lf release-notes 0.17.0 <commit>      # pin the upper bound before a tag exists
 ```
 
 ```text
@@ -222,12 +222,14 @@ Wrote release/v0.17.0/NOTES.md (folded and removed release/unreleased/MIGRATION.
 - **`lf release-notes <version> [<ref>]`** writes `release/v<version>/NOTES.md`
   in the current checkout without creating a branch or PR. It resolves the range
   from the previous final through `v<version>` if published, else the newest
-  `v<version>-rc.N`, else the commit you pass, else `HEAD`, and reports that
-  range. It grounds the notes in merged PRs, the Tasks they delivered, and any
-  files added under `release/unreleased/` in range — folding their operational
-  guidance into the notes and deleting them. Edit the draft like any other file
-  and land it from a branch (`lf land`). To update notes on an already-published
-  GitHub Release:
+  `v<version>-rc.N`, else the commit you pass, else the default branch tip,
+  and reports that range. If you pass a commit that differs from the selected
+  tag, the skill stops and reports the mismatch. It grounds the notes in
+  merged PRs, the Tasks they delivered, and files added under
+  `release/unreleased/` in range. It folds their operational guidance into the
+  notes and removes the absorbed files, keeping any with newer edits. Edit the
+  draft like any other file and land it from a branch (`lf land`). To update
+  notes on an already-published GitHub Release:
 
   ```bash
   gh release edit v0.17.0 --notes-file release/v0.17.0/NOTES.md

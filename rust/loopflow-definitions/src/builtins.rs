@@ -322,6 +322,27 @@ mod tests {
     }
 
     #[test]
+    fn release_notes_names_its_standalone_contract() {
+        let skill = get_builtin_skill("release-notes").expect("release-notes skill");
+        let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+
+        for contract in [
+            "published final tag, then try the newest `vX.Y.Z-rc.N` in numeric order, then the supplied commit, then the default branch tip",
+            "git log --first-parent",
+            "gh pr list",
+            "gh pr view",
+            "lf task list --closed --json",
+            "lf task status <ID> --json",
+            "release/unreleased/",
+            "release/vX.Y.Z/NOTES.md",
+            "range you used in your reply",
+        ] {
+            assert!(skill.contains(contract), "release-notes omits {contract:?}");
+        }
+        assert!(!skill.contains("LF_RELEASE_NOTES_"));
+    }
+
+    #[test]
     fn release_run_names_its_durable_restart_contract() {
         let skill = get_builtin_skill("release-run").expect("release-run skill");
         let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");

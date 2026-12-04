@@ -1,73 +1,52 @@
 ---
-requires: LF_RELEASE_NOTES_CONTEXT env var pointing to JSON release context
-produces: RELEASE_NOTES.md
+description: Write release notes for a version from what shipped.
 diff_files: false
 ---
-Write release notes that tie why the release changed to what actually shipped.
+Write `release/vX.Y.Z/NOTES.md` in this checkout. Take a version and an
+optional commit, as in `lf release-notes X.Y.Z SHA`. Draft locally and leave
+committing, landing, and publishing to the caller.
 
-## Workflow
+## Resolve the range
 
-1. Read the JSON at `LF_RELEASE_NOTES_CONTEXT`. `source_limits` gives the
-   context and output limits; `omissions` counts source that didn't fit. Never
-   guess at behavior from omitted source.
-2. `decisions` says what changed this cycle in product direction, release
-   policy, operations and user experience.
-3. `commits` is what shipped: the exact first-parent range for the target
-   area. `merged_prs` explains why. The JSON is the whole input; don't query
-   git or GitHub for more.
-4. Combine them: what users, operators and contributors can do differently
-   now. Ground every claim in a commit or PR.
-5. Keep the voice of `previous_release_notes` if present, but fix structure
-   when they were too raw.
-6. Write to `LF_RELEASE_NOTES_OUTPUT` when set, otherwise `RELEASE_NOTES.md`.
-   A preview passes a temporary path; don't edit the repository's release
-   files or publish anything.
+Refresh tags and the remote default branch. For version `X.Y.Z`, end at its
+published final tag, then try the newest `vX.Y.Z-rc.N` in numeric order, then
+the supplied commit, then the default branch tip. If a supplied commit
+conflicts with the selected tag, stop and report the mismatch.
+Start at the closest earlier final version on the target's first-parent
+history, skipping prereleases. For the first release, use the full history
+through the target. Say which range you used in your reply.
 
-## Output
+## Read what shipped
 
-Raw markdown only. No JSON, no code fence around it. Stay under
-`source_limits.release_notes_bytes`; Loopflow rejects bigger notes because the
-file also becomes release-queue metadata.
+- Use `git log --first-parent` to account for the whole range. Use the PR
+  numbers and merge commits in that log to match metadata from
+  `gh pr list` and `gh pr view`. Page through large ranges and resolve
+  missing matches individually. Merge dates help find PRs, but the
+  commit range decides which ones shipped. Read PR bodies and diffs to
+  understand important changes and reconcile reversals within the range.
+- Match PRs to their Loopflow Tasks using links in PR bodies and
+  `lf task list --closed --json`. Bound the list by date with `--since`,
+  follow each `next` with `--after`, and read relevant Tasks with
+  `lf task status <ID> --json`. Use Tasks for decisions and rollout context.
+  If the Task store is unavailable or empty, use the Git and GitHub history.
+- Read the prior `release/TAG/NOTES.md` or `gh release view TAG` for the
+  project's voice and structure. Use the current range for shipped claims.
+- Find files added under `release/unreleased/` in the range that exist at
+  its end. Read their contents at the target commit. Fold their operational
+  guidance into the notes, retaining commands and prerequisites. Once the
+  notes are written, delete the absorbed files from the checkout if they
+  still match the released content and have no later history or local edits.
+  Leave newer or edited files in place and mention them in your reply.
 
-First line must be exactly:
+## Write the notes
 
-```markdown
-# v<version>
-```
+Start with `# vX.Y.Z`. Tell readers in a few sentences what makes this
+release worth upgrading to. Group changes by what people can do now.
+Open each theme with what changed, then give concrete details and links to
+the PRs behind the claims. Describe the behavior at the end of the range.
+Use **Operational notes** for migration, compatibility, or upgrade steps
+and **Small changes** for minor fixes worth calling out. Keep the prose
+plain and skip internal churn with no release impact.
 
-Structure:
-
-1. **Opening story**: 2-4 sentences of narrative, not a list. Why upgrade, and
-   what ties the release together.
-2. **Thematic sections**: named after outcomes, not implementation buckets.
-   Each opens with a short paragraph linking the decisions to what shipped,
-   then concise bullets.
-3. **Operational notes**: only when needed: release process, deployment,
-   migration, billing, TestFlight, compatibility, manual steps.
-4. **Small changes**: minor fixes and polish.
-
-## Sources
-
-- Decisions and PR titles are inputs, not notes. Don't paste the ledger or
-  list PRs in order.
-- When decisions and commits disagree, commits say what shipped; decisions
-  say why.
-- Future work that didn't ship: leave it out or mark it "not included."
-- With non-zero `omissions`, write only from what's included. Mention the
-  sample limit only when it weakens a specific claim.
-- With no decisions, build the story from commits, merged PRs and diffs.
-- Minor notes cover the whole cycle since the preceding `.0` tag. Some
-  features already shipped in patches; describe progress across the cycle,
-  reconcile later changes with earlier ones, and describe the final behavior.
-- Decisions with no shipped behavior: describe the policy or intent change,
-  not an implementation that isn't there.
-
-## Style
-
-- Outcomes first, mechanisms second.
-- Specific and factual. No marketing filler.
-- A few strong themes beat many headings.
-- Write for someone deciding whether to upgrade, and for the operator
-  debugging the release six weeks later.
-- `RELEASE_NOTES.md` is the interpreted story, not a changelog. Good notes
-  could not be written from PR titles alone.
+Write the finished Markdown directly to `release/vX.Y.Z/NOTES.md` and
+report the file and range.

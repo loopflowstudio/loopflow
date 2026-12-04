@@ -32,11 +32,13 @@ behind it. [v0.16.0](v0.16.0/NOTES.md) is the model.
 
 `lf release-notes 0.17.0` writes `release/v0.17.0/NOTES.md` in the current
 checkout. It resolves the range from the previous final through `v0.17.0` if
-published, else the newest `v0.17.0-rc.N`, else a commit you pass, else `HEAD`,
-and reports that range. It reads every PR merged in range, the Tasks those PRs
-delivered, and any files added under `release/unreleased/` in range — folding
-their operational guidance into the notes and deleting them. Read the draft,
-edit it like any other file, and land it from a branch.
+published, else the newest `v0.17.0-rc.N`, else a commit you pass, else the
+default branch tip, and reports that range. If you pass a commit that differs
+from the selected tag, the skill stops and reports the mismatch. It reads
+every PR merged in range, the Tasks those PRs delivered, and files added under
+`release/unreleased/` in range. It folds their operational guidance into the
+notes and removes the absorbed files, keeping any with newer edits. Read the
+draft, edit it like any other file, and land it from a branch.
 
 Promotion and `final` publish `release/vX.Y.Z/NOTES.md` from `main` as the
 GitHub Release body, which is also the "what's new" page Sparkle shows in
@@ -61,9 +63,10 @@ Loopflow publishes through manual `.github/workflows/release.yml` runs on
 `main`. Pass exactly one of `candidate`, `promote`, or `final`.
 A version alone means a candidate, and a version with candidates on preview
 ships by promoting the newest one. `final` skips the candidate.
-For an urgent fix, write and land the notes for that commit, then cut a final
-in one run. Both `candidate` and `final` use the newest dev build by default.
-Pass the fix's SHA on `origin/main` to include it before its dev build finishes.
+For an urgent fix on a version without a candidate, write and land the notes
+for that commit, then cut a final in one run. Both `candidate` and `final`
+use the newest dev build by default. Pass the fix's SHA on `origin/main` to
+include it before its dev build finishes.
 Every final must be newer than all published finals.
 
 ```bash

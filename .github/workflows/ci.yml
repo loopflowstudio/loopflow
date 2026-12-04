@@ -84,7 +84,7 @@ jobs:
       - name: Verify the architecture map
         run: uv run --managed-python python scripts/check_architecture.py
 
-  # Draft PRs are checkpoints. Queue and main still enforce cleanup for older branches.
+  # Draft PRs defer the hosted matrix. Queue and main always evaluate the required checks.
   # Lint and test are split so the clippy compile and the test compile run on
   # separate runners in parallel instead of back-to-back on one critical path.
   # Distinct cache keys keep the clippy-artifact and rustc-artifact caches apart.

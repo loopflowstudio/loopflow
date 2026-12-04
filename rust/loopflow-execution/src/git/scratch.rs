@@ -1,15 +1,21 @@
 //! Working notes in a checkout.
+mod backup;
+
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{ensure, Context};
 
 use crate::error::GitError;
-use crate::git::git_stdout;
-use crate::machine::files::{regular_files, write_file, MovedFile};
+use crate::git::{run_git, successful_output};
+use crate::machine::files::{regular_files, relative_path, write_file, MovedFile};
+
+pub(crate) use backup::{back_up, fetch_refs, restore_if_empty};
 
 pub const DIRECTORY: &str = ".lf/scratch";
 const ENTRY_LIMIT: usize = 2_000;
@@ -58,25 +64,43 @@ fn relative_files(checkout: &Path) -> io::Result<(Vec<PathBuf>, bool)> {
 }
 
 fn tracked_paths(checkout: &Path) -> Result<HashSet<PathBuf>, GitError> {
-    let paths = git_stdout(checkout, &["ls-files", "-z", "--", DIRECTORY])?;
+    listed_paths(checkout, "--cached")
+}
+
+fn listed_paths(checkout: &Path, kind: &str) -> Result<HashSet<PathBuf>, GitError> {
+    let args = ["ls-files", "-z", kind, "--", DIRECTORY];
+    let paths = successful_output(&args, run_git(checkout, &args)?)?;
     Ok(paths
-        .split_terminator('\0')
-        .filter_map(|path| Path::new(path).strip_prefix(DIRECTORY).ok())
+        .split(|byte| *byte == 0)
+        .filter_map(|path| {
+            Path::new(OsStr::from_bytes(path))
+                .strip_prefix(DIRECTORY)
+                .ok()
+        })
         .map(Path::to_path_buf)
         .collect())
 }
 
-fn untracked_files(checkout: &Path, tracked: &HashSet<PathBuf>) -> anyhow::Result<Vec<PathBuf>> {
+fn untracked_files(checkout: &Path) -> anyhow::Result<Vec<PathBuf>> {
     let (paths, truncated) = relative_files(checkout)?;
     ensure!(
         !truncated,
         "{} has more than {ENTRY_LIMIT} scratch entries",
         checkout.join(DIRECTORY).display()
     );
-    Ok(paths
+    if paths.is_empty() {
+        return Ok(paths);
+    }
+    // Let Git resolve index membership using this checkout's filename rules.
+    // --others without --exclude-standard includes the ignored scratch files.
+    let root = checkout.join(DIRECTORY);
+    let mut notes: Vec<_> = listed_paths(checkout, "--others")?
         .into_iter()
-        .filter(|path| !tracked.contains(path))
-        .collect())
+        .filter(|path| !reserved(path))
+        .filter(|path| fs::symlink_metadata(root.join(path)).is_ok_and(|entry| entry.is_file()))
+        .collect();
+    notes.sort();
+    Ok(notes)
 }
 
 pub(crate) fn latest_edit(checkout: &Path) -> Result<Option<SystemTime>, GitError> {
@@ -128,7 +152,7 @@ fn check_directories(root: &Path, relative: &Path) -> io::Result<()> {
 /// Read the untracked regular files, with paths relative to scratch.
 pub fn read_scratch(checkout: &Path) -> anyhow::Result<Vec<MovedFile>> {
     let root = checkout.join(DIRECTORY);
-    untracked_files(checkout, &tracked_paths(checkout)?)?
+    untracked_files(checkout)?
         .into_iter()
         .map(|path| MovedFile::read(&root, &root.join(path)))
         .collect()
@@ -137,37 +161,14 @@ pub fn read_scratch(checkout: &Path) -> anyhow::Result<Vec<MovedFile>> {
 /// Replace the destination's untracked scratch with a complete snapshot.
 pub(crate) fn write_scratch(checkout: &Path, files: &[MovedFile]) -> anyhow::Result<()> {
     let tracked = tracked_paths(checkout)?;
-    let mut incoming = BTreeMap::new();
-    for file in files {
-        let path = file.relative()?;
-        ensure!(
-            !reserved(path),
-            "moved scratch path {} names reserved metadata",
-            file.path
-        );
-        if tracked
-            .iter()
-            .any(|entry| entry.starts_with(path) || path.starts_with(entry))
-        {
-            continue;
-        }
-        ensure!(
-            incoming.insert(path, file.bytes()?).is_none(),
-            "duplicate moved scratch path {}",
-            file.path
-        );
-    }
-    for path in incoming.keys() {
-        ensure!(
-            !path
-                .ancestors()
-                .skip(1)
-                .any(|parent| incoming.contains_key(parent)),
-            "moved scratch path {} has a file as parent",
-            path.display()
-        );
-    }
-    let existing = untracked_files(checkout, &tracked)?;
+    let incoming = snapshot_paths(
+        &tracked,
+        files.iter().map(|file| (Path::new(&file.path), file)),
+    )?
+    .into_iter()
+    .map(|(path, file)| Ok((path, file.bytes()?)))
+    .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+    let existing = untracked_files(checkout)?;
     let root = ensure(checkout)?;
     for path in existing {
         if incoming.contains_key(path.as_path()) {
@@ -186,9 +187,7 @@ pub(crate) fn write_scratch(checkout: &Path, files: &[MovedFile]) -> anyhow::Res
     }
 
     for (path, bytes) in incoming {
-        let parent = path.parent().context("scratch file has no parent")?;
-        check_directories(&root, parent)?;
-        let target = root.join(path);
+        let target = snapshot_target(&root, path)?;
         if let Ok(metadata) = fs::symlink_metadata(&target) {
             ensure!(
                 metadata.is_file(),
@@ -199,6 +198,48 @@ pub(crate) fn write_scratch(checkout: &Path, files: &[MovedFile]) -> anyhow::Res
         write_file(&target, &bytes)?;
     }
     Ok(())
+}
+
+fn snapshot_paths<'a, T>(
+    tracked: &HashSet<PathBuf>,
+    files: impl Iterator<Item = (&'a Path, T)>,
+) -> anyhow::Result<BTreeMap<&'a Path, T>> {
+    let mut incoming = BTreeMap::new();
+    for (path, file) in files {
+        let path = relative_path(path)?;
+        ensure!(
+            !reserved(path),
+            "scratch path {} names reserved metadata",
+            path.display()
+        );
+        if tracked
+            .iter()
+            .any(|entry| entry.starts_with(path) || path.starts_with(entry))
+        {
+            continue;
+        }
+        ensure!(
+            incoming.insert(path, file).is_none(),
+            "duplicate scratch path {}",
+            path.display()
+        );
+    }
+    for path in incoming.keys() {
+        ensure!(
+            !path
+                .ancestors()
+                .skip(1)
+                .any(|parent| incoming.contains_key(parent)),
+            "scratch path {} has a file as parent",
+            path.display()
+        );
+    }
+    Ok(incoming)
+}
+
+fn snapshot_target(root: &Path, path: &Path) -> anyhow::Result<PathBuf> {
+    check_directories(root, path.parent().context("scratch file has no parent")?)?;
+    Ok(root.join(path))
 }
 
 #[cfg(test)]

@@ -15,7 +15,6 @@ pub use checkout_explain::{
 };
 mod explain;
 pub use explain::{explain_task_run, TaskRunAction, TaskRunExplanation};
-mod checkout_file;
 mod directory;
 mod find;
 mod grep;
@@ -1465,7 +1464,7 @@ fn prepare_task_with<T>(
                     task.worktree()?.display()
                 );
             }
-            restore_task_checkout(&store, &task, recover_from).await?;
+            restore_task_checkout(&store, &task, recover_from, !options.from_last_fetch).await?;
             task
         };
         if let Some(source) = &source {
@@ -1505,6 +1504,7 @@ async fn restore_task_checkout(
     store: &SharedStore,
     task: &Task,
     recover_from: Option<&str>,
+    fetch_from_origin: bool,
 ) -> OpsResult<()> {
     let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
     let worktree = task.worktree()?;
@@ -1552,7 +1552,8 @@ async fn restore_task_checkout(
     // A different registered path was rejected above; no branch is reset.
     if !crate::git::worktrees::branch_exists(&repo, &task.branch)? {
         let remote = format!("refs/remotes/origin/{}", task.branch);
-        if recovered.is_none()
+        if fetch_from_origin
+            && recovered.is_none()
             && !ref_exists(&repo, &remote)?
             && store
                 .active_task_pr(&task.id)
@@ -1578,6 +1579,7 @@ async fn restore_task_checkout(
         };
         if crate::git::worktrees::take_ready_checkout(&repo, worktree, &task.branch, &base) {
             crate::git::mark_lf_created(worktree, &|_| {});
+            crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
             return finish_task_checkout(store, task).await;
         }
         args.extend([
@@ -1592,6 +1594,7 @@ async fn restore_task_checkout(
     }
     git_output_bytes(&repo, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
     crate::git::mark_lf_created(worktree, &|_| {});
+    crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
     finish_task_checkout(store, task).await
 }
 
@@ -2212,7 +2215,7 @@ async fn place_prepared_task(
         )));
     }
     if task.worktree.is_some() {
-        restore_task_checkout(store, &task, None).await?;
+        restore_task_checkout(store, &task, None, !options.from_last_fetch).await?;
         return Ok(task);
     }
     let pr = prepared.pr(task_id);
@@ -2232,7 +2235,7 @@ async fn place_prepared_task(
     }
     // A competing reservation may have won. Restore its persisted placement,
     // never the losing caller's plan or PR.
-    if let Err(error) = restore_task_checkout(store, &task, None).await {
+    if let Err(error) = restore_task_checkout(store, &task, None, !options.from_last_fetch).await {
         if let Err(event_error) = store
             .append_task_event(
                 &task.id,

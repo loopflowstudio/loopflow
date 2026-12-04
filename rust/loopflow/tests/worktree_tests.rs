@@ -1122,6 +1122,71 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
 }
 
 #[test]
+fn cli_restores_published_scratch_when_replacing_a_worktree() {
+    let repo = TestRepo::new();
+    let planned = plan_placement(repo.path(), WorktreeSegment::parse("notes").unwrap()).unwrap();
+    let branch = &planned.branch;
+    let checkout = &planned.worktree_path;
+    worktree_add(
+        repo.path(),
+        checkout,
+        branch,
+        WorktreeBranch::New {
+            start_point: "main",
+        },
+    )
+    .unwrap();
+    fs::write(checkout.join(".lf/scratch/plan.md"), "working notes").unwrap();
+    fs::write(checkout.join("work.txt"), "feature work").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = lf_command(home.path())
+        .current_dir(checkout)
+        .args(["commit", "-m", "Feature work"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reference = format!("refs/lf/scratch/{branch}");
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
+        "working notes"
+    );
+    assert_eq!(git_stdout(checkout, &["status", "--porcelain"]), "");
+
+    worktree_remove(repo.path(), checkout, true).unwrap();
+    git_stdout(repo.path(), &["branch", "-D", branch]);
+    // Require the new checkout to read origin rather than a previously cached tip.
+    git_stdout(repo.path(), &["update-ref", "-d", &reference]);
+    let output = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["wt", "create", "notes"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
+        b"working notes"
+    );
+    assert_eq!(
+        git_stdout(checkout, &["diff", "--name-only", "main...HEAD"]),
+        "work.txt"
+    );
+    assert_eq!(git_stdout(checkout, &["status", "--porcelain"]), "");
+    assert_eq!(
+        git_stdout(repo.path(), &["config", "--get-all", "remote.origin.fetch"]),
+        "+refs/heads/*:refs/remotes/origin/*"
+    );
+    assert!(!git_stdout(repo.path(), &["branch", "-r"]).contains("scratch"));
+}
+
+#[test]
 fn cli_creates_from_local_master_without_a_remote_or_lf_config() {
     let repo = TestRepo::new();
     git_stdout(repo.path(), &["remote", "remove", "origin"]);

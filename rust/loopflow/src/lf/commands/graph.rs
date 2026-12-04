@@ -1,7 +1,6 @@
-use crate::lf::{Cli, Commands, PrCommand};
+use crate::lf::Cli;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use clap::Parser;
 use loopflow_execution::config::environment::EnvVarGuard;
 use loopflow_execution::engine::task::TaskRun;
 use loopflow_execution::graph::compile_graph;
@@ -1466,36 +1465,11 @@ impl SkillExecutor for &RunningGraph<'_> {
         .await;
         eprintln!("op: {label}");
         let argv = ops.item.argv();
-        let parsed = crate::lf::navigation::normalize_args(argv.clone())
-            .and_then(Cli::try_parse_from)
-            .ok();
-        let handoff_checkout = match parsed.and_then(|cli| cli.command) {
-            Some(Commands::Pr {
-                cmd:
-                    Some(PrCommand::Land {
-                        local: false,
-                        wait_and_fix: false,
-                        worktree,
-                        ..
-                    }),
-            }) => {
-                Some(loopflow_execution::ops::land::resolve_repos(self.cwd, worktree.as_deref())?.0)
-            }
-            _ => None,
-        };
         let args: Vec<String> = argv.into_iter().skip(1).collect();
         match self.spawn(&label, StepKind::Operation, &args).await?.0 {
             StepExit::Finished => {}
             StepExit::Held => return Ok(SkillOutcome::Waiting),
             StepExit::Interrupted => return Ok(SkillOutcome::Interrupted),
-        }
-        // Only a nonwaiting land hands delivery off. A recent landing in the
-        // same checkout says nothing about an unrelated command's result.
-        if let Some(checkout) = handoff_checkout {
-            if let Some(landing) = self.store.sqlite.pending_landing_at(&checkout)? {
-                eprintln!("Landing {landing} is still being watched; the Graph stops here.");
-                return Ok(SkillOutcome::Waiting);
-            }
         }
         Ok(SkillOutcome::Completed)
     }

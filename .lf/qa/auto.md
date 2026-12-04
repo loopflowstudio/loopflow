@@ -92,8 +92,7 @@ The `merges:` line needs no provider work: `lf task run <id> <graph> --from
 --from reflect` prints it and plain `code` does not; `pursue` never does.
 To reach a builtin Graph's `end` without `gh pr merge`, open the Task's PR
 through the GitHub stand-in, squash it into `main`, mark it `MERGED` with
-`merge_commit` and `merged_head`, then `lf task run <id> code --from 'land
---wait-and-fix'`: land reports it merged and the Task reads `done`. Two Task
+`merge_commit` and `merged_head`, then `lf task run <id> code --from land`: land reports it merged and the Task reads `done`. Two Task
 branches adding the same file conflict in that squash; give each its own file.
 
 Before a first run: `lf task auto off <id>` on a fresh `lf task create`, then

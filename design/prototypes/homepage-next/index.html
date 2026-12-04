@@ -1804,8 +1804,8 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
      -b \                     <span class="c"># headless, or -i to talk</span>
      graph pursue             <span class="c"># Skills in sequence: a Graph</span>
 
-<span class="p">$</span> <b>lf</b> pr open                  <span class="c"># a draft PR, opened for you</span>
-<span class="p">$</span> <b>lf</b> land --wait-and-fix      <span class="c"># merge when checks pass; fix if not</span>
+<span class="p">$</span> <b>lf</b> publish                  <span class="c"># push and publish a ready PR</span>
+<span class="p">$</span> <b>lf</b> land      <span class="c"># merge when checks pass; fix if not</span>
 
 <span class="p">$</span> <b>lf</b> usage --wt cpu-pods
 <span class="c">  3 sessions · 2 agents · 412k tokens · $4.18</span>
@@ -1850,7 +1850,7 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
     <li><h3>Steer a running Task</h3><p>Leave a comment. It reaches the next step, in the Task’s own context.</p><code>lf comment ETU-14 &quot;keep the retry budget at 3&quot;</code></li>
     <li><h3>Get pinged when it needs you</h3><p>Loopflow for Mac and your phone tell you the moment a Task reaches a step that’s yours.</p><code>lf task status</code></li>
     <li><h3>Pick up any conversation</h3><p>Close the window and come back next week, from any terminal.</p><code>lf resume --task ETU-14</code></li>
-    <li><h3>Review and land</h3><p>Each Task ends in a pull request. It merges when checks pass, fixing them first if they fail.</p><code>lf land --wait-and-fix</code></li>
+    <li><h3>Review and land</h3><p>Each Task ends in a pull request. It merges when checks pass, fixing them first if they fail.</p><code>lf land</code></li>
     <li><h3>Bring your Conductor workspaces</h3><p>Every worktree becomes a Task, with its branch, uncommitted files and setup scripts.</p><code>lf import conductor</code></li>
     <li><h3>Use every login you pay for</h3><p>Claude and Codex logins, routed to whichever has room.</p><code>lf account</code></li>
     <li><h3>Any agent, per run or per step</h3><p>Claude Code, Codex, OpenCode or Pi. A workflow step can name its own.</p><code>lf -a codex : &quot;fix the flaky retry test&quot;</code></li>

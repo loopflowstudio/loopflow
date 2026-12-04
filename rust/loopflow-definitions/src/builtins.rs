@@ -197,7 +197,7 @@ mod tests {
             .contains("cmd: sync"));
         assert!(get_builtin_graph("deliver")
             .expect("Task final graph")
-            .contains("- cmd: land --wait-and-fix"));
+            .contains("- cmd: land"));
         assert!(get_builtin_graph("finish-delivery").is_none());
         assert!(get_builtin_skill("follow-through").is_none());
 
@@ -207,12 +207,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_skills_do_not_name_retired_child_controls() {
+    fn builtin_skills_do_not_name_retired_commands() {
         let retired = [
             "lf session ready",
             "lf session complete",
             "lf handoff",
             "lf reviews",
+            "lf pr ",
+            "lf arm",
+            "--wait-and-fix",
             "lf task receipt",
             "lf task acknowledge",
             "lf task decide",
@@ -313,7 +316,7 @@ mod tests {
     fn optimize_is_a_subroutine_that_leaves_delivery_to_its_caller() {
         let graph = get_builtin_graph("optimize").expect("optimize graph");
         let steps: Vec<_> = graph.lines().filter(|l| !l.starts_with('#')).collect();
-        for delivery in ["deliver", "pr-publish", "land", "interactive:"] {
+        for delivery in ["deliver", "review-and-publish", "land", "interactive:"] {
             assert!(!steps.iter().any(|s| s.contains(delivery)), "{delivery}");
         }
     }

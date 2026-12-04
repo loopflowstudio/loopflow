@@ -147,7 +147,7 @@ branch:
 git fetch origin main
 git switch -c <user>/hotfix-<slug>-main origin/main
 git cherry-pick <hotfix sha>
-lf pr publish
+lf publish
 ```
 
 Resolve conflicts against main's code, rerun step 3's focused test there, and

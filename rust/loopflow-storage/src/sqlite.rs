@@ -22,7 +22,6 @@ pub mod command_answers;
 pub mod creation;
 pub mod desktop_shells;
 pub mod durable;
-mod github_people;
 mod graph_inventory;
 pub mod linear_events;
 mod linear_issue_state;

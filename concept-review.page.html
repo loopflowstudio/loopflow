@@ -1,0 +1,54 @@
+<h1>Can an older <code>lf</code> keep using the Machine’s store?</h1>
+<p>LOO-757 reviews the path from choosing an update to reopening a Session on the upgraded store. The checkout contains the plan. The migration writer still carries the old reader floor forward.</p>
+
+<h2>One store through an update</h2>
+<p>A person installs an update while a Session is running. The install previews and applies any pending migrations to the Machine’s store. An older process that still understands the data can keep working. If a Session needs a new process, <code>lf resume</code> can reopen it with a compatible build after its old client exits.</p>
+<table>
+  <thead><tr><th scope="col">What the person does or sees</th><th scope="col">What the code represents</th><th scope="col">Match?</th></tr></thead>
+  <tbody>
+    <tr><td>Update Loopflow and keep the same store</td><td><code>Sqlite::open_prepared</code> delegates advancement of an existing shared store to the install path. An ordinary open checks the store. A private <code>LF_HOME</code> can migrate on open.</td><td>Yes. The Machine install owns shared store advancement.</td></tr>
+    <tr><td>Know what advanced the store</td><td>The ordered migration catalog identifies the steps. <code>schema_migrations</code> records each applied step and, where available, its checksum, parent history and writing build.</td><td>Yes. The receipt can identify what ran and which executable ran it.</td></tr>
+    <tr><td>Keep using a store after an additive update</td><td>Current readers accept a ledger that extends their known prefix. v0.15.1 also interprets the newest row’s <code>reader_floor</code> as a condition for opening.</td><td>No. A blank field in a migration receipt can make the entire store unavailable to v0.15.1, even when its tables still work.</td></tr>
+    <tr><td>Get a working build through the normal update</td><td>Publishing a release makes it available to preview. GitHub’s Latest marker selects stable. A process keeps the executable it started with.</td><td>No. The Task’s publication date does not say when the fix reaches stable or when the last old process exits. An old reader’s <code>run lf install</code> instruction can still resolve to a build with the same rule.</td></tr>
+    <tr><td>Retry a failed upgrade or reopen work afterward</td><td>An exclusive transaction ties the schema change to the receipt. The installer backs up the existing store before changing it and checks a rollback candidate against the live store.</td><td>Yes. A failed migration can be retried. After a commit, reopening requires a build that can read the resulting store.</td></tr>
+  </tbody>
+</table>
+
+<h2>The migration receipt still doubles as an admission decision</h2>
+<p>Since v0.15.2, an older reader can open a store whose ledger extends the migration history it knows. The writer still copies a floor for v0.15.1. The simpler model is one receipt per applied change, with compatible changes reviewed before they ship. Removing the copy completes that model once the v0.15.1 reader can be retired.</p>
+<lf-component name="before-after">
+  <slot name="before">
+    <h3>Today</h3>
+    <p>After inserting a receipt, the writer probes for the retired field and copies the newest recorded floor into it.</p>
+    <lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="1005-1032"></lf-file>
+  </slot>
+  <slot name="after">
+    <h3>Proposed after the release window</h3>
+    <p>Keep the existing receipt insert below and return <code>Ok(())</code> after it. Remove the floor probe and copy together. The nullable column remains in the shipped SQL, and rows appended by this writer leave it blank.</p>
+    <lf-file path="rust/loopflow-storage/src/migration_runner.rs" lines="977-1004"></lf-file>
+  </slot>
+</lf-component>
+
+<h2>Opening the same store in three cases</h2>
+<ol>
+  <li><strong>Normal update.</strong> Add a nullable <code>colour</code> column to <code>waves</code>. One migration transaction changes the schema and appends its receipt. An older reader using the v0.15.2 rule opens the store if its catalog is a matching prefix and its known checksums match. The Wave row, earlier floor values and new receipt’s provenance survive.</li>
+  <li><strong>Failure before commit.</strong> If a SQL statement or validation fails after the insert, rollback removes both the schema change and the new receipt. Reopening sees the prior store. Retrying with a working candidate can apply the same migration once.</li>
+  <li><strong>Failure after commit.</strong> Start with a ledger v0.15.1 accepts and append one additive migration without a floor. v0.15.1 treats that blank value as the migration’s own ID, sees an ID beyond its catalog on the newest row, and refuses the next validated open. Launching a compatible build can reopen the same store and resume the Session after the old client exits. Reinstalling an old executable alone cannot repair those rows. Reverting the code only affects subsequent writes, and restoring a pre-upgrade backup would omit later writes.</li>
+</ol>
+<p>An isolated SQLite check used the current insert, carry-forward SQL and shipped column definition. It exercised the additive change, rollback, retry and persisted receipts. The open decisions were checked against the tagged reader logic and current prefix rule. No installed <code>lf</code> was run against the fixture.</p>
+
+<h2>Findings</h2>
+<ul>
+  <li><strong>This Task · Keep the shim until the recovery path works.</strong> The Task’s 30-day window from the first release carrying the reader change ends on <strong>December 8, 2026 at 04:51:34 UTC</strong>. On December 2 UTC, GitHub still marked v0.15.1 Latest. After the stated date, the review recommends waiting until stable serves a build with the new reader and using process inventory on Machines in scope to check for any pre-v0.15.2 processes. Calendar age alone misses both. The stable tag identifies what new installations select. Fleet adoption was not measured. <a href="https://github.com/loopflowstudio/loopflow/pull/1830">Reader change</a> · <a href="https://github.com/loopflowstudio/loopflow/releases/tag/v0.15.2">First release carrying it</a> · <a href="https://github.com/loopflowstudio/loopflow/releases/latest">Stable release pointer</a></li>
+  <li><strong>This Task · Describe the old refusal precisely.</strong> The current comment says any blank floor in the newer tail causes refusal. In v0.15.1, a blank floor resolves to that row’s ID, which is a valid ID within the tail. The final row’s floor must be known to the reader. A later row that carries a known floor can clear that check even if an earlier row was blank. This Task leaves every new floor blank, so the latest appended row trips the check each time. <a href="https://github.com/loopflowstudio/loopflow/blob/v0.15.1/rust/loopflow/src/store/migrations.rs#L1152-L1187">The v0.15.1 reader</a></li>
+  <li><strong>This Task · Remove the writer with one regression check.</strong> Seed a ledger with a historical non-null floor, apply an additive migration, and assert that the historical values remain and the new row has a blank floor. A test with only blank history would also pass with the old writer. Keep the frozen SQL and receipt fields. Dropping the column would add a schema change without making this write removal any more complete.</li>
+  <li><strong>Separate outcome · Show when a retired reader can be dropped.</strong> A release or retirement report could put the first compatible publication, the current stable choice and observed old processes alongside each other. The schema checker’s clock starts from the expand merge and answers when a column may be dropped. This Task’s clock starts from a published executable and answers when a compatibility write may be retired. Surface both where relevant and keep the store’s open path free of release checks.</li>
+</ul>
+
+<h2>Open question</h2>
+<div data-choice="q1" data-label="1. When should older installs stop being able to reopen an upgraded store?">
+  <p>1. Once December 8 has passed and a normal update installs a compatible build, how much time should people on stable have to update before this change ships?</p>
+  <button data-value="a">1a. Confirm the Machines in scope have moved off the old build</button>
+  <button data-value="b">1b. Give stable installs 30 days from promotion</button>
+  <p>1a lets the change go sooner when the remaining old processes are accounted for. 1b gives Machines outside that inventory a full stable update window, and a process can still outlive it. The review recommends 1a where the inventory is available.</p>
+</div>

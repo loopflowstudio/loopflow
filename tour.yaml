@@ -1,17 +1,23 @@
-at: 40d4ca74920ac9e5f4e0705aa35b45a59f13552a
+at: 2f9343904b9997a34d1a6c9f98834a58421797d5
 first:
   - path: docs/dev/planning.md
-    why: Describes what moves when the hub supplies an identity
+    why: Describes Work content and its tracker link
   - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Extends Task rows and backfills the Work tree
+    why: Extends Task rows and keeps open names reserved
   - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Saves named placement and retirement on Work
+    why: Saves Project content and bindings through Work
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Retains link history when a Project moves
+  - path: rust/loopflow-storage/src/sqlite/tracker_actions.rs
+    why: Reads providers and delivery baselines from links
   - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
     why: Moves open children and attachments during identity replacement
   - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Exercises Work snapshots and interrupted exchange
+    why: Shows the remaining Hub exchange to convert
   - path: rust/loopflow-storage/src/migration_runner.rs
     why: Exercises populated upgrades and released writers
+  - path: rust/loopflow/tests/work/local_planning.rs
+    why: Checks CLI URLs after tracker observations disappear
 hide:
   - path: rust/loopflow-storage/SCHEMA.md
     why: Generated from the migration and architecture map

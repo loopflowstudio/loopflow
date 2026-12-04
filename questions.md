@@ -49,3 +49,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 
 - Split the writer cutover at named Work. The existing Hub v1 Wave fields read the Work row. Project delivery and the upload format switch together in the next slice.
 - Keep the released Wave row for its live foreign keys until their callers move or LOO-1261 contracts the schema. On the expanded fixture, a named Work with no Wave row fails creation of a `wave_lifecycle_operations` receipt. `agent_sessions`, `session_events`, `projects` and `tracker_actions` also retain Wave foreign keys. Project and tracker writes still need a destination identity during that same transition.
+
+## Pass 2c Project writes
+
+- A linked tracker Project can report `completed` while its named Work still has an open name and children. Filter and reserve names by recorded ending time. The physical fields are `abandoned_at` and `planning_completed_at`; the latter is filled for a completed Wave on upgrade.
+- Preserve an existing WorkLink's provider and URL when the tracker observation is unavailable. Relinking tombstones the old link. The first link retains the deterministic `link_<legacy Project ID>` used in the upgrade, and a new link can coexist with that ID's tombstone.
+- Hub v1 still carries released Project fields. When switching to v2, carry the link owner move and any tombstones, including when two Machines made separate link IDs before a Wave supersede. Keep tracker action destination IDs through the schema transition.
+- The link read, write and unlink used indexed lookups with 10,000 linked Projects and 77 repository roots. In-memory edit transactions measured 49 µs median with a retained observation and 92 µs without one, with zero foreign-key violations.

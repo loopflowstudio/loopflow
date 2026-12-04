@@ -149,7 +149,9 @@ def main() -> int:
             conn.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, repository_id TEXT NOT NULL)")
             # Extract ALTER TABLE tasks and CREATE INDEX statements to verify index plan
             for stmt in mig_sql.split(";"):
-                s = stmt.strip()
+                s = "\n".join(
+                    line for line in stmt.splitlines() if not line.strip().startswith("--")
+                ).strip()
                 if re.match(r"^(ALTER\s+TABLE\s+tasks|CREATE\s+(?:UNIQUE\s+)?INDEX)", s, re.I):
                     try:
                         conn.execute(s)

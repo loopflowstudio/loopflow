@@ -49,7 +49,7 @@ Both macOS CI hosts run native process identity tests.
 
 ## Factory & Setup Evals (`factory_eval.py`)
 
-Repo-agnostic benchmark runner for comparing context sets (`AGENTS.md`, skills, docs), skill-to-agent bindings (`--setting skills.<name>.agent=...`), and Graphs across any Git repository with hidden holdout probes, multi-checkpoint slop tracking, transcript leak audits, and blinded cross-provider judging.
+Repo-agnostic benchmark runner for comparing context sets (`AGENTS.md`, skills, docs), Wave/repository work memory (`wave`, `memory_file`, `memory_entries`), skill-to-agent bindings (`--setting skills.<name>.agent=...`), and Graphs across any Git repository with hidden holdout probes, multi-checkpoint slop tracking, transcript leak audits, and blinded cross-provider judging.
 
 ```bash
 # Inspect tasks, arms, and pre-registered prune rule (zero spend)

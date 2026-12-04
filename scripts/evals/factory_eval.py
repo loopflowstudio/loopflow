@@ -53,6 +53,9 @@ class Arm:
     skill: str | None = None
     graph: str | None = None
     graph_yaml: str | None = None
+    wave: str | None = None
+    memory_file: str | None = None
+    memory_entries: tuple[str, ...] = ()
     settings: dict[str, Any] = field(default_factory=dict)
     append_files: tuple[str, ...] = ()
     overlay_files: dict[str, str] = field(default_factory=dict)
@@ -125,6 +128,9 @@ def load_suite(path: Path) -> Suite:
                 skill=item.get("skill"),
                 graph=item.get("graph"),
                 graph_yaml=item.get("graph_yaml"),
+                wave=item.get("wave"),
+                memory_file=item.get("memory_file"),
+                memory_entries=tuple(item.get("memory_entries") or ()),
                 settings=dict(item.get("settings") or {}),
                 append_files=tuple(item.get("append_files") or ()),
                 overlay_files=dict(item.get("overlay_files") or {}),
@@ -193,6 +199,80 @@ def _git(cwd: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
     ).stdout
+
+
+def load_memory_bodies(arm: Arm, suite_root: Path) -> list[str]:
+    """Resolve active memory entry bodies from arm.memory_file and arm.memory_entries."""
+    bodies: list[str] = []
+    if arm.memory_file:
+        path = _resolve_path(suite_root, arm.memory_file)
+        if path is None or not path.is_file():
+            raise FileNotFoundError(f"Arm {arm.name!r} memory_file not found: {arm.memory_file}")
+        raw_text = path.read_text()
+        parsed = json.loads(raw_text) if path.suffix == ".json" else yaml.safe_load(raw_text)
+        entries = parsed.get("entries", []) if isinstance(parsed, dict) else parsed
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, str):
+                    if entry.strip():
+                        bodies.append(entry)
+                elif isinstance(entry, dict):
+                    if entry.get("retired_at") is not None:
+                        continue
+                    body = entry.get("body")
+                    if not isinstance(body, str) or not body.strip():
+                        continue
+                    if arm.wave:
+                        owner = entry.get("owner") or {}
+                        kind = owner.get("kind") if isinstance(owner, dict) else None
+                        owner_name = entry.get("owner_name")
+                        if kind == "wave" and owner_name != arm.wave:
+                            continue
+                        if kind == "task":
+                            continue
+                    bodies.append(body)
+    bodies.extend(b for b in arm.memory_entries if b.strip())
+    return bodies
+
+
+def _seed_lf_memory(
+    checkout: Path,
+    lf_home: Path,
+    arm: Arm,
+    bodies: list[str],
+    lf_bin: str,
+) -> tuple[int, int]:
+    """Register arm.wave and seed work memory into the disposable LF_HOME via `lf memory add`."""
+    if arm.mode not in {"lf-skill", "lf-graph"} or (not bodies and not arm.wave):
+        return 0, 0
+    lf_path = shutil.which(lf_bin) or lf_bin
+    env = _clean_env({"LF_HOME": str(lf_home)})
+    if arm.wave:
+        # Register the Wave in disposable LF_HOME; tracker-credential errors are non-fatal here.
+        subprocess.run(
+            [lf_path, "wave", "create", arm.wave],
+            cwd=checkout,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+        )
+    if not bodies:
+        return 0, 0
+    scope = ["--wave", arm.wave] if arm.wave else ["--repository"]
+    total_bytes = 0
+    for body in bodies:
+        subprocess.run(
+            [lf_path, "memory", "add", *scope],
+            cwd=checkout,
+            env=env,
+            input=body,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        total_bytes += len(body.encode("utf-8"))
+    return len(bodies), total_bytes
 
 
 def _stage_sandbox(
@@ -556,6 +636,7 @@ def _run_checkpoint(
     run_dir: Path,
     cp_index: int,
     lf_bin: str,
+    memory_bodies: list[str] | None = None,
 ) -> tuple[int | str, float, Path]:
     transcript = run_dir / f"transcript_cp{cp_index}.jsonl"
     stderr_log = run_dir / f"stderr_cp{cp_index}.log"
@@ -580,16 +661,19 @@ def _run_checkpoint(
         ]
         if arm.model:
             cmd.extend(["--model", arm.model])
-        if arm.append_files:
-            parts = []
-            for rel in arm.append_files:
-                fp = checkout / rel
-                if fp.is_file():
-                    parts.append(f"<!-- source: {rel} -->\n{fp.read_text()}")
-            if parts:
-                append_path = run_dir / f"append_cp{cp_index}.md"
-                append_path.write_text("\n\n".join(parts))
-                cmd.extend(["--append-system-prompt-file", str(append_path)])
+        parts: list[str] = []
+        for rel in arm.append_files:
+            fp = checkout / rel
+            if fp.is_file():
+                parts.append(f"<!-- source: {rel} -->\n{fp.read_text()}")
+        if memory_bodies:
+            label = f"Wave {arm.wave}" if arm.wave else "Repository"
+            for idx, body in enumerate(memory_bodies, start=1):
+                parts.append(f"<!-- work_memory ({label} #{idx}) -->\n{body}")
+        if parts:
+            append_path = run_dir / f"append_cp{cp_index}.md"
+            append_path.write_text("\n\n".join(parts))
+            cmd.extend(["--append-system-prompt-file", str(append_path)])
     elif arm.mode == "codex":
         cmd = [
             "codex",
@@ -605,6 +689,8 @@ def _run_checkpoint(
         env["LF_HOME"] = str(lf_home)
         lf_path = shutil.which(lf_bin) or lf_bin
         cmd = [lf_path, "-b"]
+        if arm.wave:
+            cmd.extend(["--wave", arm.wave])
         if arm.agent:
             cmd.extend(["-a", arm.agent])
         for key, value in arm.settings.items():
@@ -694,6 +780,12 @@ def run_replicate(
 ) -> dict[str, Any]:
     run_dir = out_root / task.id / f"{arm.name}_r{rep}"
     checkout, lf_home, start_sha = _stage_sandbox(repo, task, arm, run_dir, suite.root)
+    memory_bodies = load_memory_bodies(arm, suite.root)
+    if arm.mode in {"lf-skill", "lf-graph"}:
+        mem_count, mem_bytes = _seed_lf_memory(checkout, lf_home, arm, memory_bodies, lf_bin)
+    else:
+        mem_count = len(memory_bodies)
+        mem_bytes = sum(len(b.encode("utf-8")) for b in memory_bodies)
 
     checkpoints_out: list[dict[str, Any]] = []
     total_wall = 0.0
@@ -706,7 +798,7 @@ def run_replicate(
     for idx, prompt_path in enumerate(task.prompts, start=1):
         prompt_text = prompt_path.read_text()
         exit_code, elapsed, transcript = _run_checkpoint(
-            arm, prompt_text, checkout, lf_home, run_dir, idx, lf_bin
+            arm, prompt_text, checkout, lf_home, run_dir, idx, lf_bin, memory_bodies=memory_bodies
         )
         total_wall += elapsed
         final_exit = exit_code
@@ -758,6 +850,9 @@ def run_replicate(
         "tier": task.tier,
         "arm": arm.name,
         "mode": arm.mode,
+        "wave": arm.wave,
+        "memory_entries_seeded": mem_count,
+        "memory_bytes_seeded": mem_bytes,
         "rep": rep,
         "start_sha": start_sha,
         "exit_code": final_exit,

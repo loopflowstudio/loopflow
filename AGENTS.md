@@ -17,6 +17,7 @@ cargo fmt
 - From an `lf`-launched shell, run `cargo test` with `LF_*` unset and `< /dev/null`:
   `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test … < /dev/null`
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern.
+- Never run `release/install.sh`, `lf install`, or `lf install promote` on the live Machine — only on a rental or container (promotion can overwrite `/Applications/Loopflow.app` even with temporary homes).
 - Write design docs and plans in `.lf/scratch/`.
 
 ## Secrets
@@ -47,9 +48,11 @@ cargo fmt
 **SQLite migrations:**
 - One migration per Task via `uv run python scripts/new_migration.py <name>` (edit in place until merged; immutable on `origin/main`).
 - Destructive changes are staged (expand → wait → contract); mark retired members `-- leaving: <table>[.<column>] <Task ID>` and check `rust/loopflow-storage/SCHEMA.md`.
+- Tables read by Work projections advance `store_revisions` via `store_revision_<table>_*` triggers; any new column joins the planning update trigger's `WHEN` clause (`planning_update_triggers_compare_every_column`).
 
 **Harnesses & transport:**
 - `lf` is never a middleman that can break a conversation; recording at turn/tool boundaries is best-effort via `store::RecordingGap`.
+- Context too large for a prompt: give the agent the whole index (every file with size) and the command to read any piece; `lf` never cuts, ranks, or picks for an agent that can run commands.
 - Test every user-facing harness behavior across `HarnessKind::ALL`.
 - Settle permission/sandbox choices in order: agent not handcuffed → simplest → match other harnesses.
 

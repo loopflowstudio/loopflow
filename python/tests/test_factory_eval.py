@@ -5,12 +5,14 @@ from pathlib import Path
 import pytest
 
 from scripts.evals.factory_eval import (
+    Arm,
     PruneRule,
     audit_transcript,
     capture_clean_diff,
     compute_slop_metrics,
     evaluate_prune_rule,
     format_markdown_report,
+    load_memory_bodies,
     load_suite,
     sanitize_diff,
 )
@@ -212,3 +214,54 @@ def test_sanitize_diff_and_prune_rule_verdict() -> None:
     md = format_markdown_report({"suite": "demo", "summary": summary, "verdict": verdict})
     assert "| `domain` |" in md
     assert "**Prune-rule winner:** `domain`" in md
+
+
+def test_load_memory_bodies_filters_wave_and_retired(tmp_path: Path) -> None:
+    snap = tmp_path / "memory.json"
+    snap.write_text(
+        json.dumps(
+            {
+                "entries": [
+                    {
+                        "body": "runtime active",
+                        "owner": {"kind": "wave", "id": "w1"},
+                        "owner_name": "runtime",
+                        "retired_at": None,
+                    },
+                    {
+                        "body": "runtime retired",
+                        "owner": {"kind": "wave", "id": "w1"},
+                        "owner_name": "runtime",
+                        "retired_at": 1700000000,
+                    },
+                    {
+                        "body": "apps active",
+                        "owner": {"kind": "wave", "id": "w2"},
+                        "owner_name": "apps",
+                        "retired_at": None,
+                    },
+                    {
+                        "body": "task note",
+                        "owner": {"kind": "task", "id": "t1"},
+                        "owner_name": "LOO-1",
+                        "retired_at": None,
+                    },
+                    {
+                        "body": "repo active",
+                        "owner": {"kind": "repository", "id": "r1"},
+                        "owner_name": "loopflow",
+                        "retired_at": None,
+                    },
+                ]
+            }
+        )
+    )
+    arm = Arm(
+        name="rt-mem",
+        mode="lf-skill",
+        skill="implement",
+        wave="runtime",
+        memory_file="memory.json",
+        memory_entries=("inline extra",),
+    )
+    assert load_memory_bodies(arm, tmp_path) == ["runtime active", "repo active", "inline extra"]

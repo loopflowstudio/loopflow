@@ -1,0 +1,31 @@
+at: 5e35a2fcdb7dbcbee67994c37ffc65ba12556964
+first:
+  - path: docs/subscriptions.md
+    why: what a person does and sees when renting
+  - path: docs/security.md
+    why: what a rental holds and what installing trusts
+  - path: rust/loopflow-storage/src/migrations/github_rental_grants.sql
+    why: the grant table and two rental columns
+  - path: rust/loopflow-storage/src/rental.rs
+    why: grant, holder and delivery types
+  - path: rust/loopflow-storage/src/sqlite/rentals.rs
+    why: reads and writes of grants and holders
+  - path: rust/loopflow-execution/src/rental/github.rs
+    why: approve, renew, check reach, settle; most of the change
+  - path: rust/loopflow-execution/src/machine/credentials.rs
+    why: a rental's GitHub sign-in leaves the gh token path
+  - path: rust/loopflow/src/lf/commands/rental.rs
+    why: placement order, first contact, logins, list text
+  - path: rust/loopflow-execution/src/rental/recovery.rs
+    why: an ending settles its repository's token
+  - path: rust/loopflow-execution/src/machine/connection.rs
+    why: route user elided from errors
+  - path: rust/loopflow-execution/src/os_process/detached.rs
+    why: launcher tells its detached run a terminal watches
+  - path: .lf/qa/rented-machines.md
+    why: how the approval was run by hand
+hide:
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: table listing follows the migration
+  - path: docs/dev/reference.md
+    why: one index line

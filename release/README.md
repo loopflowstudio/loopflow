@@ -36,6 +36,9 @@ Use an explicit disposable `LF_HOME` for schema work.
 Older installed CLIs still call `scripts/install.py refresh` after updating
 main. That upgrade entry point delegates to `release/install.sh`, which verifies
 the published artifacts and promotes them through the same transaction.
+Stable and preview updates use the running CLI's bundled copy of this script
+with the selected release's checksums, so older packages get the current
+installer's store check.
 
 Promotion refuses a candidate carrying migrations origin/main has not added, as
 well as any candidate whose known migrations are behind the store's applied

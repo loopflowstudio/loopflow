@@ -17,6 +17,7 @@ use crate::lf::InstallFrequency;
 
 const REPOSITORY: &str = "loopflowstudio/loopflow";
 const RELEASES: &str = "https://github.com/loopflowstudio/loopflow/releases";
+const RELEASE_INSTALLER: &[u8] = include_bytes!("../../../../../../release/install.sh");
 /// Packages every green main commit (`.github/workflows/main-packages.yml`).
 const MAIN_PACKAGES: &str = "main-packages.yml";
 /// The artifact holding that run's signed, notarized Loopflow.dmg.
@@ -184,16 +185,13 @@ fn install_release(stream: Stream, directory: &Path, private: bool) -> Result<bo
         println!("{stream} {tag} is already installed.");
         return Ok(true);
     }
-    let manifest = release_manifest(&client, &tag)?;
-    let installer = release_asset(&client, &tag, "install.sh")?;
     let temporary = tempfile::tempdir()?;
-    run_verified_installer(
+    run_release_installer(
         directory,
         app.as_deref(),
         temporary.path(),
         &tag,
-        &manifest,
-        &installer,
+        RELEASE_INSTALLER,
     )?;
     println!("{stream}: {tag}\ninstalled: {}", cli.display());
     Ok(true)
@@ -318,6 +316,7 @@ fn main_build(directory: &Path, private: bool) -> Result<()> {
         println!("main: {revision}");
         return super::install_private_cli(&candidate, &directory.join("lf"));
     }
+    super::read_binary_preflight(&candidate)?.require_promotable()?;
     let app = app_destination(&directory.join("lf"));
     // Mounted until promotion has copied the app out of it.
     let image = app
@@ -613,7 +612,7 @@ fn is_current(directory: &Path, tag: &str, app: Option<&Path>) -> bool {
     }) && inspect(&lf, &["install", "preflight", "--json"])
         .filter(|output| output.status.success())
         .and_then(|output| serde_json::from_slice::<super::BinaryPreflight>(&output.stdout).ok())
-        .is_some_and(|preflight| preflight.verdict == super::Verdict::Promote)
+        .is_some_and(|preflight| preflight.is_exact())
 }
 
 // Installed binaries can be stale or broken; update detection must not hang.
@@ -677,15 +676,15 @@ fn verify_asset(manifest: &str, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn run_verified_installer(
+fn run_release_installer(
     directory: &Path,
     app: Option<&Path>,
     temporary: &Path,
     tag: &str,
-    manifest: &str,
     installer: &[u8],
 ) -> Result<()> {
-    verify_asset(manifest, "install.sh", installer)?;
+    // The invoking lf supplies the store check even when installing an older release.
+    // The script verifies the package assets against the selected release's manifest.
     let path = temporary.join("install.sh");
     fs::write(&path, installer)?;
     let mut command = Command::new("/bin/sh");
@@ -1114,10 +1113,9 @@ mod tests {
     use super::{checked, launchd_schedule, DiskImage, RETIRED_RENEWAL_LABEL};
     use super::{
         cron_table, cron_without, is_current, newest_release, newest_run, package_target,
-        record_stream, recorded_stream, release_tag, run_verified_installer, InstallFrequency,
+        record_stream, recorded_stream, release_tag, run_release_installer, InstallFrequency,
         Stream, CRON_MARKER, RETIRED_RENEWAL_CRON_MARKER,
     };
-    use sha2::{Digest, Sha256};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -1125,11 +1123,14 @@ mod tests {
     use std::process::Command;
 
     fn binary(path: &Path, name: &str) {
-        let candidate =
-            serde_json::to_string(&crate::lf::commands::install::CandidateIdentity::current())
-                .unwrap();
+        let candidate = crate::lf::commands::install::CandidateIdentity::current();
+        let preflight = serde_json::json!({
+            "candidate": candidate,
+            "compatibility": {"kind": "current", "frontier": candidate.latest_known_migration},
+            "verdict": {"kind": "promote"},
+        });
         fs::write(path, format!(
-            "#!/bin/sh\ncase \"$*\" in\n  --version) echo '{name} 9.9.9' ;;\n  'install preflight --json') echo '{{\"candidate\":{candidate},\"verdict\":{{\"kind\":\"promote\"}}}}' ;;\n  *) exit 2 ;;\nesac\n"
+            "#!/bin/sh\ncase \"$*\" in\n  --version) echo '{name} 9.9.9' ;;\n  'install preflight --json') echo '{preflight}' ;;\n  *) exit 2 ;;\nesac\n"
         )).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -1264,28 +1265,18 @@ mod tests {
         assert!(super::app_destination(&temp.path().join("lf")).is_none());
         let payload =
             b"#!/bin/sh\nprintf '%s' \"$LF_INSTALL_CLI_ONLY\" > \"$LF_INSTALL_DIR/mode\"\n";
-        let manifest = format!("{:x}  install.sh\n", Sha256::digest(payload));
-        run_verified_installer(temp.path(), None, temp.path(), "v9.9.9", &manifest, payload)
-            .unwrap();
+        run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload).unwrap();
         assert_eq!(fs::read_to_string(temp.path().join("mode")).unwrap(), "1");
         fs::create_dir(temp.path().join("Loopflow.app")).unwrap();
         let app = super::app_destination(&temp.path().join("lf"));
         assert!(app.is_some());
-        run_verified_installer(
-            temp.path(),
-            app.as_deref(),
-            temp.path(),
-            "v9.9.9",
-            &manifest,
-            payload,
-        )
-        .unwrap();
+        run_release_installer(temp.path(), app.as_deref(), temp.path(), "v9.9.9", payload).unwrap();
         assert_eq!(fs::read_to_string(temp.path().join("mode")).unwrap(), "0");
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn ordinary_and_scheduled_updates_pass_the_custom_destination_to_older_installers() {
+    fn ordinary_and_scheduled_updates_pass_the_custom_destination_to_the_installer() {
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = crate::test_ambient::EnvGuard::clear(&[
             "LF_INSTALL_CLI_ONLY",
@@ -1305,13 +1296,11 @@ mod tests {
         )
         .unwrap();
         let app = app.canonicalize().unwrap();
-        // An older installer only understands its environment, not link discovery.
         let payload = br##"#!/bin/sh
 set -eu
 [ "$LF_INSTALL_CLI_ONLY" = 0 ]
 printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
 "##;
-        let manifest = format!("{:x}  install.sh\n", Sha256::digest(payload));
         let plist = temp.path().join("schedule.plist");
         fs::write(
             &plist,
@@ -1346,12 +1335,11 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
                 let destination = super::app_destination(&directory.join("lf"));
                 assert_eq!(destination.as_deref(), Some(app.as_path()));
                 fs::write(&helper, "old helper").unwrap();
-                run_verified_installer(
+                run_release_installer(
                     &directory,
                     destination.as_deref(),
                     temp.path(),
                     "v9.9.9",
-                    &manifest,
                     payload,
                 )
                 .unwrap();
@@ -1407,6 +1395,16 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         fs::write(
             temp.path().join("lf"),
             script.replace("\"promote\"", "\"promote_and_migrate\""),
+        )
+        .unwrap();
+        assert!(!is_current(temp.path(), "v9.9.9", None));
+        let known = crate::lf::commands::install::CandidateIdentity::current();
+        fs::write(
+            temp.path().join("lf"),
+            script.replace(
+                &format!("\"frontier\":\"{}\"", known.latest_known_migration),
+                "\"frontier\":\"newer_migration\"",
+            ),
         )
         .unwrap();
         assert!(!is_current(temp.path(), "v9.9.9", None));
@@ -1567,28 +1565,15 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
     }
 
     #[test]
-    fn installer_verifies_bytes_and_passes_the_pinned_release() {
+    fn installer_receives_the_pinned_release() {
         let temp = tempfile::tempdir().unwrap();
         let payload = b"#!/bin/sh\nprintf '%s' \"$2\" > \"$LF_INSTALL_DIR/installed\"\n";
-        let manifest = format!("{:x}  install.sh\n", Sha256::digest(payload));
         let tag = release_tag("/loopflowstudio/loopflow/releases/tag/v9.9.9").unwrap();
-        run_verified_installer(temp.path(), None, temp.path(), &tag, &manifest, payload).unwrap();
+        run_release_installer(temp.path(), None, temp.path(), &tag, payload).unwrap();
         assert_eq!(
             fs::read_to_string(temp.path().join("installed")).unwrap(),
             "v9.9.9"
         );
-        fs::remove_file(temp.path().join("installed")).unwrap();
-        let error = run_verified_installer(
-            temp.path(),
-            None,
-            temp.path(),
-            &tag,
-            "00 install.sh",
-            payload,
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("digest mismatch"));
-        assert!(!temp.path().join("installed").exists());
         assert!(release_tag("/loopflowstudio/loopflow/releases/latest").is_err());
     }
 
@@ -1758,10 +1743,8 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
     fn failed_installer_remains_a_failure() {
         let temp = tempfile::tempdir().unwrap();
         let payload = b"#!/bin/sh\nexit 23\n";
-        let manifest = format!("{:x} *install.sh\n", Sha256::digest(payload));
         let error =
-            run_verified_installer(temp.path(), None, temp.path(), "v9.9.9", &manifest, payload)
-                .unwrap_err();
+            run_release_installer(temp.path(), None, temp.path(), "v9.9.9", payload).unwrap_err();
         assert!(error.to_string().contains("published installation failed"));
     }
 

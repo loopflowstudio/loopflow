@@ -112,13 +112,15 @@ ship-review decision.
   - tag version below this build's: keep;
   - same version and this build carries `+rev`: keep;
   - same version, this build is the release: today's `is_current` repair path;
-  - tag version above: select the release for installation. See Deferred
-    findings for cases where the installed version lags the store.
+  - tag version above: select the release for installation. The selected
+    candidate still has to pass the store check.
   Prints `<stream> <tag> is not newer than the installed <version>; keeping it`.
-  The version rule selects the release before any download. The candidate's
-  `classify_compatibility` checks the store, and the current `install.sh`
-  compares the frontier when it downloads an older candidate. That shell
-  check applies when the current checkout's script is the entry point.
+  The version rule selects the release before any download. Stable and preview
+  use the current CLI's bundled `install.sh`, which checks even older
+  candidates against the store. The same comparison applies before a local
+  release repair, promotion of a green main build, and recovery after a
+  receipt starts advancing the store. Recovery can still clear an unstarted
+  switch through its coordinator.
 - A replaced build is named, not ordered: `install.sh` prints
   `replacing <installed> with <candidate>` whenever the two `--version` labels
   differ. `report_downgrade`'s semver awk goes. No `--allow-downgrade`, no
@@ -183,6 +185,15 @@ of "No silent downgrades"; `release/README.md` links to the private-Home rule in
 default `bin` directories moved there. `environment.md` keeps one row per
 variable.
 
+Publish review closed the old release handoff and recovery paths. The running
+CLI bundles the checkout installer for stable and preview, and verifies the
+frontier before a local release repair or recovery delegation. The recovery
+fixture covers an exact frontier, a false `Current` result and an unstarted
+receipt returning control to its coordinator. All 38 shell tests, 22 published
+install tests and the recovery fixture passed. The broader interrupted-switch
+fixture still retains the old bundle on this Mac, where a stopped `lf` has
+no resolvable executable path. Check bundle cleanup on CI.
+
 ## Steps left outside the repository (PR body, post-merge)
 
 - Merge this before the next release is cut: a tag cut from main without the
@@ -221,16 +232,9 @@ Checks for ship-review:
 
 ## Deferred findings
 
-- **Security findings 1-3 remainder (release handoff, receipt recovery,
-  published fallback).** Concept review at `37ce6bee2e` recommends dropping:
-  handoff needs a pre-fix tag above `0.16.0+rev`, which only cutting a release
-  without this fix creates (covered by the merge-before-release step); recovery
-  needs a pre-fix switch already under way, which only that same release or
-  this checkout's script (which checks first) can start; a stricter fallback
-  check would refuse the repair of the incident's own state. Speculative
-  leftovers: installed entry missing or unable to answer `--version` while the
-  store is ahead of the stream; a switch killed between the script's check and
-  settling. Ship-review decides drop or Task.
+- **Retained published fallback.** The prior artifact set is retained as bytes.
+  Removing legacy rollback removes its activation path. A stricter check at
+  retention would block some repairs, including the incident's own state.
 - **Strict `--cli-only` with a recorded Machine setting** (Q3 option b), if
   ship-review chooses it. Scheduled updates currently select the existing
   app, and already-shipped installers also select it.
@@ -244,8 +248,6 @@ Checks for ship-review:
   principle; the private branch prints the `LF_HOME` to use instead.
 - **`LF_INSTALL_DIR=/tmp/x` alone in the real home** is the main Machine with a
   moved entry; the store rule bounds the damage. No heuristic.
-- **Dev stream fetching a pre-fix main artifact** after a branch build
-  advanced the store. Closes when this fix's main build goes green.
 - **Two default private `bin` directories** (`$HOME/.local/bin` vs
   `$LF_HOME/bin`): review says leave; each is where that variable's user looks.
 - **Store exists, no `lf` installed**: only the candidate's own check and the

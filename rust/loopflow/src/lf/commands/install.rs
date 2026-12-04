@@ -1463,7 +1463,33 @@ fn lsregister(flag: &str, app: &Path) {
 #[derive(Debug, Deserialize)]
 struct BinaryPreflight {
     candidate: CandidateIdentity,
+    compatibility: Compatibility,
     verdict: Verdict,
+}
+
+impl BinaryPreflight {
+    fn require_promotable(&self) -> Result<()> {
+        if let Verdict::Reject { reasons } = &self.verdict {
+            anyhow::bail!(
+                "promotion preflight refused:\n  - {}",
+                reasons.join("\n  - ")
+            );
+        }
+        // Released candidates through v0.16.0 can report an unknown tail as current.
+        if let Compatibility::Current { frontier } = &self.compatibility {
+            let known = &self.candidate.latest_known_migration;
+            if frontier != known {
+                anyhow::bail!("store is at {frontier}, candidate knows through {known}");
+            }
+        }
+        Ok(())
+    }
+
+    fn is_exact(&self) -> bool {
+        matches!(&self.compatibility, Compatibility::Current { frontier }
+            if frontier == &self.candidate.latest_known_migration)
+            && store_is_exact(&self.verdict)
+    }
 }
 
 fn read_binary_preflight(binary: &Path) -> Result<BinaryPreflight> {
@@ -2289,6 +2315,9 @@ fn delegate_switch_recovery(
     if current == recovery.path {
         return recover_switch(Some(&receipt.id));
     }
+    if receipt.target_store_advance_started {
+        preflight_switch_candidate(receipt)?;
+    }
     // The pinned owner can predate the machine rename; resolve the operation
     // without coupling recovery to its command group.
     let status = Command::new(&recovery.path)
@@ -2427,16 +2456,11 @@ fn advance_switch_store(
     }
 }
 
-fn exact_published_switch_candidate(
+fn preflight_switch_candidate(
     receipt: &loopflow_execution::installation::SwitchReceipt,
-) -> Result<Option<CandidateIdentity>> {
-    if receipt.target.source != loopflow_execution::installation::InstallSource::Published {
-        return Ok(None);
-    }
+) -> Result<BinaryPreflight> {
+    receipt.candidate.verify()?;
     let preflight = read_binary_preflight(&receipt.candidate.path)?;
-    if !store_is_exact(&preflight.verdict) {
-        return Ok(None);
-    }
     if preflight.candidate.source_revision != receipt.target.artifact_set.source_revision
         || preflight.candidate.source_identity != receipt.target.artifact_set.source_identity
     {
@@ -2445,7 +2469,16 @@ fn exact_published_switch_candidate(
             receipt.id
         ));
     }
-    Ok(Some(preflight.candidate))
+    preflight
+        .require_promotable()
+        .with_context(|| format!("install switch {} cannot recover its candidate", receipt.id))?;
+    if receipt.target_store_advanced && !preflight.is_exact() {
+        anyhow::bail!(
+            "install switch {} candidate still has pending migrations",
+            receipt.id
+        );
+    }
+    Ok(preflight)
 }
 
 fn settle_switch(
@@ -2625,7 +2658,14 @@ fn recover_switch(switch_id: Option<&str>) -> Result<()> {
     } else {
         &receipt.candidate
     };
-    let exact_candidate = exact_published_switch_candidate(&receipt)?;
+    let exact_candidate = if receipt.target_store_advance_started || current != expected.path {
+        let preflight = preflight_switch_candidate(&receipt)?;
+        (receipt.target.source == loopflow_execution::installation::InstallSource::Published
+            && preflight.is_exact())
+        .then_some(preflight.candidate)
+    } else {
+        None
+    };
     if current != expected.path && exact_candidate.is_none() {
         return Err(anyhow!(
             "install switch {} must recover with {}",
@@ -3053,7 +3093,8 @@ mod artifact_tests {
     use loopflow_execution::installation::{
         active_install_from_switch, entry_gate_path, read_state, retained_published_sets,
         write_switch, ActivationTargets, ActiveInstall, ArtifactIdentity, ArtifactRole,
-        ArtifactSet, InstallSelection, InstallSource, InstallationState, SwitchPhase,
+        ArtifactSet, InstallSelection, InstallSource, InstallationState, RecoveryOwner,
+        SwitchPhase, SwitchReceipt,
     };
     use std::fs;
     use std::io::{BufRead, BufReader};
@@ -3293,6 +3334,90 @@ mod artifact_tests {
         assert_eq!(fs::read(&public).unwrap(), b"selected");
     }
 
+    fn advancing_switch(target: InstallSelection, activation: ActivationTargets) -> SwitchReceipt {
+        let set = target.artifact_set.clone();
+        let candidate = set.artifact(&ArtifactRole::Cli).unwrap().clone();
+        SwitchReceipt {
+            schema_version: 1,
+            id: "switch-fixture".into(),
+            prior: None,
+            target,
+            published_fallback: None,
+            target_published_fallback: Some(set),
+            phase: SwitchPhase::Advancing,
+            recovery_owner: RecoveryOwner::Candidate,
+            target_store_advance_started: true,
+            target_store_advanced: true,
+            active_selection_committed: false,
+            coordinator: candidate.clone(),
+            candidate,
+            activation,
+            app_was_running: false,
+            disposable_store_owned: false,
+        }
+    }
+
+    #[test]
+    fn recovery_checks_the_legacy_candidates_frontier_after_store_advance_starts() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let cli = home.join("candidate");
+        let delegated = home.join("delegated");
+        let candidate = CandidateIdentity::current();
+        let mut preview = serde_json::json!({
+            "candidate": candidate,
+            "compatibility": {"kind": "current", "frontier": candidate.latest_known_migration},
+            "verdict": {"kind": "promote"},
+        });
+        for frontier in [candidate.latest_known_migration.as_str(), "newer_migration"] {
+            preview["compatibility"]["frontier"] = serde_json::json!(frontier);
+            fs::write(
+                &cli,
+                format!(
+                    "#!/bin/sh\ncase \"$2\" in\npreflight) echo '{preview}' ;;\nrecover-switch) touch '{}' ;;\nesac\n",
+                    delegated.display()
+                ),
+            )
+            .unwrap();
+            fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+            let artifact_set = super::installation_artifact_set(
+                &home,
+                InstallSource::Published,
+                &candidate,
+                &cli,
+                None,
+            )
+            .unwrap();
+            let mut receipt = advancing_switch(
+                InstallSelection {
+                    installation_id: "published-fixture".into(),
+                    source: InstallSource::Published,
+                    artifact_set,
+                    store: home.join("loopflow.db"),
+                },
+                ActivationTargets {
+                    cli: home.join("lf"),
+                    daemon: None,
+                    app: None,
+                    legacy_app: None,
+                },
+            );
+            if frontier != candidate.latest_known_migration {
+                let error = super::delegate_switch_recovery(&receipt).unwrap_err();
+                assert!(format!("{error:#}").contains("store is at newer_migration"));
+                assert!(!delegated.exists());
+
+                receipt.target_store_advance_started = false;
+                receipt.target_store_advanced = false;
+                receipt.recovery_owner = RecoveryOwner::Coordinator;
+                receipt.phase = SwitchPhase::Planned;
+            }
+            super::delegate_switch_recovery(&receipt).unwrap();
+            assert!(delegated.exists());
+            fs::remove_file(&delegated).unwrap();
+        }
+    }
+
     #[test]
     fn interrupted_switch_uses_the_receipts_bundle_targets_through_settlement() {
         let _lock = loopflow_execution::journal::test_env_lock();
@@ -3307,7 +3432,11 @@ mod artifact_tests {
         std::env::set_var("LF_APPLICATIONS_DIR", directory.path().join("Other Tools"));
         let public = directory.path().join("bin/lf");
         let candidate = CandidateIdentity::current();
-        let preview = serde_json::json!({"candidate": candidate, "verdict": {"kind": "promote"}});
+        let preview = serde_json::json!({
+            "candidate": candidate,
+            "compatibility": {"kind": "current", "frontier": candidate.latest_known_migration},
+            "verdict": {"kind": "promote"},
+        });
         fs::create_dir_all(source.join("Contents/MacOS")).unwrap();
         let helper = source.join("Contents/MacOS/lf");
         let program = directory.path().join("candidate.c");
@@ -3344,29 +3473,15 @@ mod artifact_tests {
             artifact_set: set.clone(),
             store: home.join("loopflow.db"),
         };
-        let mut receipt = loopflow_execution::installation::SwitchReceipt {
-            schema_version: 1,
-            id: "switch-fixture".into(),
-            prior: None,
+        let mut receipt = advancing_switch(
             target,
-            published_fallback: None,
-            target_published_fallback: Some(set.clone()),
-            phase: SwitchPhase::Advancing,
-            recovery_owner: loopflow_execution::installation::RecoveryOwner::Candidate,
-            target_store_advance_started: true,
-            target_store_advanced: true,
-            active_selection_committed: false,
-            coordinator: set.artifact(&ArtifactRole::Cli).unwrap().clone(),
-            candidate: set.artifact(&ArtifactRole::Cli).unwrap().clone(),
-            activation: ActivationTargets {
+            ActivationTargets {
                 cli: public.clone(),
                 daemon: None,
                 app: Some(app.clone()),
                 legacy_app: Some(legacy.clone()),
             },
-            app_was_running: false,
-            disposable_store_owned: false,
-        };
+        );
         fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         fs::write(app.join("Contents/MacOS/lf"), "old helper").unwrap();
         fs::write(app.join("Contents/MacOS/Loopflow"), "old Desktop").unwrap();

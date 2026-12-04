@@ -173,7 +173,7 @@ pub fn commit(
 /// `directory`, following its layout, as `lf wt create <name>` does. With
 /// `preview`, the placement only. With `persistent`, a workspace kept after
 /// delivery. With `stack`, a new branch starts from the branch checked out in
-/// `directory` and records it as its base, so `lf sync` and `lf pr` follow it.
+/// `directory` and records it as its base, so `lf sync` and `lf publish` follow it.
 pub fn create(
     directory: &Path,
     name: &str,

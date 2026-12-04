@@ -5,81 +5,96 @@ landed, with failing CI repaired for you, then released. It also covers the
 environment that work runs in: checkouts, other Machines, native provider logins
 and service authentication.
 
-Land, publish, CI repair and release are Loopflow's own verbs, so Skills and
-Graphs that use them don't care which code host is behind them. GitHub is the
-code host today; you need [`gh`](https://cli.github.com) signed in.
-
 ## Pull requests
+
+Run these commands on a branch with `gh` signed in. In a Task checkout,
+publication includes the Task link and targets the stack parent when there is one.
+
+```bash
+lf publish          # push the current branch and create or update a ready PR
+lf submit           # sync and publish the exact head for a person to merge
+lf land             # arm exact-head auto-merge and repair CI until merged
+lf land --no-wait   # arm the exact head and return
+```
 
 ### Land and repair CI automatically
 
-```bash
-lf land --wait-and-fix                 # sync, mark ready, enable auto-merge, repair CI until merged
-lf --task LOO-12 land --wait-and-fix   # same, from any directory
-lf task auto on LOO-12                 # auto on, then remaining Graph steps: reflect → land --wait-and-fix
+Run `lf --task LOO-12 land` from any directory to land that Task. To run
+its remaining Graph steps through delivery, use `lf task auto on LOO-12`.
+
+```text
+$ lf land
+Updating PR...
+Enabling auto-merge...
+
+https://github.com/acme/app/pull/1972
+
+Pull request merged; Task completion can proceed.
 ```
 
-`lf land --wait-and-fix` polls the PR every 15 seconds and launches a `ci-fix`
-agent whenever a required check fails or GitHub drops auto-merge. It stays
-until the PR merges, closes, hits a blocker `ci-fix` cannot clear, or you press
-`Ctrl+C` (which leaves the landing intent recorded so a later waited landing
-picks it up). Bare `lf land` requests auto-merge and returns immediately with
-no repair watcher.
+The watcher checks GitHub every 15 seconds until the PR merges or closes.
+It launches `ci-fix` for a failed required check or a merge request GitHub
+evicted. A blocked repair leaves the watcher running. Press `Ctrl+C` to
+stop watching and keep the merge request. Run `lf land` again to resume.
 
-If a Task's run dies, auto on or not, the Machine server starts it again as
-`lf task run` within a minute, up to five times before it waits for you. Repeated failed repairs back off from 1 to 30 minutes; cap startup
-retries per repair with `automation: {retries: 1}` in `.lf/config.yaml`, or
-stop repair on one Task with `lf task unassign LOO-12`. Inspect past repairs
-with `lf repo ci --since 7d`.
+With `--no-wait`, the last line identifies the armed head.
 
-Auto-merge uses the repository's allowed merge method (squash, then merge, then
-rebase); set `merge_method` in `.lf/config.yaml` to prefer one. Branch
-protection and merge queues remain GitHub's job.
-
-### Stop short of landing
-
-Pick the commitment level you want (all work on ordinary branches without a
-Task too):
-
-```bash
-lf pr open                          # draft PR, opened in your browser (keeps a ready PR ready)
-lf pr publish                       # draft PR, prints state + URL; keeps a ready PR ready
-lf pr submit                        # sync, mark ready for human merge
-lf pr arm                           # submit, then enable auto-merge (no CI repair)
-lf pr abandon                       # close the PR, remove the worktree, delete the branch
+```text
+PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-Teammates review on GitHub without installing `lf`:
+If a Task's run dies, the Machine server starts it again as `lf task run`
+within a minute, up to five times. Repeated failed repairs back off from 1
+to 30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
+startup retries per repair. To stop repairs on one Task, use
+`lf task unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
 
-```bash
-lf request-review -r alice -r acme/platform   # request or re-request review
-lf reviews                                    # each review and the exact commit it approved
-lf checks --required                          # required checks only (exits 8 while pending; --logs for failures)
+Auto-merge uses the repository's allowed merge method (squash, then merge,
+then rebase). Set `merge_method` in `.lf/config.yaml` to prefer one. GitHub
+enforces branch protection and merge queues.
+
+### Publish, submit, or use `gh`
+
+`lf publish` leaves the branch on its current base and prints the PR URL.
+`lf submit` prepares it for a reviewer to merge and keeps its reviewers and
+assignees.
+
+```text
+$ lf publish
+created #1972 open https://github.com/acme/app/pull/1972
+
+$ lf submit
+Updating PR...
+
+https://github.com/acme/app/pull/1972
+
+Ready to merge — click merge on the PR once checks pass.
 ```
 
-### Working notes and CI
+Use `gh` to work with the PR. To abandon the Task along with its PR,
+worktree and branch, use `lf task abandon <ID>`.
 
 ```bash
-lf task checkout LOO-12
-printf '# Plan\n' > .lf/scratch/plan.md
-git add -A && git commit -m "retry budget"  # working notes stay local
-lf task files LOO-12 .lf/scratch            # lists .lf/scratch/plan.md
-lf pr publish                              # draft PR, full CI deferred
-lf pr submit                               # push and mark ready for review
+gh pr view                                       # PR state, reviews, and URL
+gh pr view --web                                 # open the PR in your browser
+gh pr checks --required                          # required checks for this branch
+gh run view --log-failed                         # failing CI logs
+gh pr edit --add-reviewer alice,acme/platform    # request or re-request review
+gh pr ready --undo                               # turn the published PR into a draft
+gh pr close                                      # close the PR and keep the Task
 ```
+
+### Working notes
 
 Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
 to every linked worktree. Git keeps tracking existing files, and top-level
 `scratch/` remains ordinary project content.
 
-`lf task files`, `lf task find`, `lf task grep`, and Desktop's Open & Scratch
+`lf task files`, `lf task find`, `lf task grep`, and Desktop’s Open & Scratch
 rail still show the working notes. Recent edits postpone stale checkout pruning.
 Task moves, Session send and receive with a checkout, and rented runs carry
 untracked notes, including binary files and deletions.
-
-`lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
-`lf pr submit`, `lf pr arm`, and `lf land` integrate, push, and mark the PR
-ready so repositories that defer CI for drafts can start it.
+[Context budgets and assembly](config.md#context-budgets-and-assembly)
 
 ## Checkouts and stacked PRs
 
@@ -131,7 +146,7 @@ Synced onto origin/jack/loo-12-retry-budget.
   child's own work, preserving the Task, branch, and PR identity.
 - A stack names a Task, not one of its PRs. When LOO-12's PR closes without
   merging and LOO-12 opens another, the next `lf sync` in LOO-13 follows it and
-  records the new PR; landing and `lf pr publish` follow the same way, and a
+  records the new PR; landing and `lf publish` follow the same way, and a
   new PR that has already merged carries the child onto the default branch.
   When LOO-12 has no PR left to follow, sync stops and names both ways forward:
 
@@ -141,8 +156,8 @@ Synced onto origin/jack/loo-12-retry-budget.
   ```
 - Always record stacks with `lf task run --stack-on`, `lf task checkout --stack-on`,
   or `lf sync <ID>`, not manual `git merge` or `gh pr edit --base`. If a PR's
-  base disagrees with the recorded stack, `lf pr publish` leaves the base
-  untouched and prints the command to reconcile either side.
+  base disagrees with the recorded stack, `lf publish` leaves the base
+  untouched and prints the command to align either side.
 - If the parent has unpublished local commits, stacking bases on
   `origin/<branch>` and reports how many local commits were left out; run
   `lf commit` in the parent checkout to include them.
@@ -333,11 +348,10 @@ updates and cleanup are unscheduled. An explicit `lf install schedule`
 reports the missing command. On a container without a systemd user manager,
 the first connection starts a detached server and logs to `~/.lf/logs/server.log`.
 
-For any other recurring job, such as settling landings with Desktop closed
-(`lf pr reconcile`) or running a daily `wave-operate` or release, use your OS
-scheduler. On Linux, crontab works directly; on macOS, use a LaunchAgent in
-`~/Library/LaunchAgents` whenever the job needs Keychain credentials or runs an
-agent.
+For any other recurring job, such as running a daily `wave-operate` or release,
+use your OS scheduler. On Linux, crontab works directly; on macOS, use a
+LaunchAgent in `~/Library/LaunchAgents` whenever the job needs Keychain
+credentials or runs an agent.
 
 ## Authentication
 
@@ -355,9 +369,9 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 
 | Command | What it does |
 |---|---|
-| `lf land [--wait-and-fix]` | Enable auto-merge; with `--wait-and-fix`, watch and repair CI until merged |
-| `lf pr publish` / `open` / `submit` / `arm` / `abandon` | PR lifecycle at each commitment level |
-| `lf pr reconcile` | Settle recorded landings once; recover a Task's missing PR |
+| `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
+| `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
+| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
 | `lf task auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf repo release run\|check\|status\|regress\|promote` | End-to-end releases and stable promotion |
@@ -366,7 +380,8 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |
 | `lf server status`, `lf server diagnostics`, `lf install` | Local client server, runtime counters, and updates |
 
-Full flags: [`lf pr`](lf-reference.md#lf-pr), [`lf repo`](lf-reference.md#lf-repo),
+Full flags: [`lf publish`](lf-reference.md#lf-wt-publish), [`lf submit`](lf-reference.md#lf-wt-submit),
+[`lf land`](lf-reference.md#lf-wt-land), [`lf repo`](lf-reference.md#lf-repo),
 [`lf wt`](lf-reference.md#lf-wt), [`lf machine`](lf-reference.md#lf-machine).
 
 Next: [Surfaces](surfaces.md): Loopflow Desktop, Rex, cmux, Herdr, tmux, and

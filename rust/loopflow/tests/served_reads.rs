@@ -733,8 +733,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         .unwrap();
     let mut lines = BufReader::new(socket.try_clone().unwrap()).lines();
     let mut writer = socket;
-    // `described` is false only for the line that deliberately names an
-    // operation the description lacks.
+    // `described` is false for retired operations the description omits.
     let mut write = |message: Value, described: bool| {
         if described {
             conforms(&client, &message);
@@ -794,26 +793,38 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     }
     write(serde_json::json!({"type": "cancel", "id": "history"}), true);
 
-    // An operation this server lacks fails alone; the connection keeps working.
-    write(
-        serde_json::json!({"type": "request", "id": "newer", "operation": {"kind": "task.teleport"}, "select": null, "sender": null, "request_id": null}),
-        false,
-    );
-    let refused = loop {
-        let message = receive().unwrap();
-        if message["id"] == "newer" {
-            break message;
-        }
-        assert_eq!(
-            message["id"], "history",
-            "only the cancelled subscription may still speak"
+    for kind in [
+        "pr.abandon",
+        "pr.arm",
+        "pr.checks",
+        "pr.land",
+        "pr.open",
+        "pr.publish",
+        "pr.reconcile",
+        "pr.request_review",
+        "pr.reviews",
+        "pr.submit",
+        "repo.people",
+    ] {
+        assert!(["Read", "Write", "ServerOperation"]
+            .iter()
+            .flat_map(|group| schema["$defs"][*group]["oneOf"].as_array().unwrap())
+            .all(|arm| arm["properties"]["kind"]["const"] != kind));
+        write(
+            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "request_id": null}),
+            false,
         );
-    };
-    assert_eq!(
-        (&refused["type"], &refused["code"]),
-        (&"error".into(), &"invalid".into())
-    );
-    assert_eq!(refused["data"]["kind"], "task.teleport");
+        let refused = loop {
+            let message = receive().unwrap();
+            if message["id"] == kind {
+                break message;
+            }
+            assert_eq!(message["id"], "history");
+        };
+        assert_eq!(refused["type"], "error");
+        assert_eq!(refused["code"], "invalid");
+        assert_eq!(refused["data"]["kind"], kind);
+    }
     write(
         serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "request_id": null}),
         true,
@@ -1371,7 +1382,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::ConfigGet { .. }
         | Read::ConfigExplain { .. }
         | Read::DesktopLayout { .. }
-        | Read::RepoPeople { .. }
         | Read::GraphList { .. }
         | Read::DesktopViewGet { .. }
         | Read::TaskRuns { .. }
@@ -1393,8 +1403,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::MachineDoctor
         | Read::RepoCi { .. }
         | Read::SkillList { .. }
-        | Read::PrChecks { .. }
-        | Read::PrReviews { .. }
         | Read::TaskWait { .. } => (
             [
                 plans(),
@@ -1485,9 +1493,6 @@ fn server_operations_match_their_lf_commands() {
                             repository: repo.path().to_owned(),
                         },
                     key: "agent".into(),
-                },
-                Read::RepoPeople {
-                    directory: repo.path().to_owned(),
                 },
                 Read::GraphList {
                     directory: repo.path().to_owned(),
@@ -1782,14 +1787,6 @@ fn server_operations_match_their_lf_commands() {
 
         | Write::GraphRun { .. }
         | Write::SkillRun { .. }
-        | Write::PrPublish { .. }
-        | Write::PrOpen { .. }
-        | Write::PrSubmit { .. }
-        | Write::PrArm { .. }
-        | Write::PrLand { .. }
-        | Write::PrAbandon { .. }
-        | Write::PrReconcile { .. }
-        | Write::PrRequestReview { .. }
         | Write::DesktopPortfolioSet { .. }
         | Write::DesktopDashboardQuery { .. }
         | Write::DesktopDashboardPin { .. }
@@ -3049,166 +3046,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.extend(words(&[noun, name]));
             spelled.extend(message.clone());
-            (path(directory), spelled)
-        }
-        Write::PrPublish {
-            directory,
-            title,
-            body,
-            agent,
-        }
-        | Write::PrOpen {
-            directory,
-            title,
-            body,
-            agent,
-        } => {
-            let verb = if matches!(write, Write::PrOpen { .. }) {
-                "open"
-            } else {
-                "publish"
-            };
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", verb]));
-            for (flag, value) in [("--title", title), ("--body", body)] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrSubmit {
-            directory,
-            strict,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", "submit"]));
-            if *strict {
-                spelled.push("--strict".into());
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrArm {
-            directory,
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", "arm"]));
-            for (flag, on) in [("--strict", strict), ("--local", local)] {
-                if *on {
-                    spelled.push(flag.into());
-                }
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrLand {
-            directory,
-            wait_and_fix,
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", "land"]));
-            for (flag, on) in [
-                ("--wait-and-fix", wait_and_fix),
-                ("--strict", strict),
-                ("--local", local),
-            ] {
-                if *on {
-                    spelled.push(flag.into());
-                }
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrAbandon {
-            directory,
-            branch,
-            force,
-        } => {
-            let mut spelled = words(&["pr", "abandon"]);
-            spelled.extend(branch.clone());
-            if *force {
-                spelled.push("--force".into());
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrReconcile { directory } => {
-            (path(directory), words(&["pr", "reconcile", "--json"]))
-        }
-        Write::PrRequestReview {
-            directory,
-            pr,
-            reviewers,
-        } => {
-            let mut spelled = words(&["pr", "request-review"]);
-            spelled.extend(pr.clone());
-            for reviewer in reviewers {
-                spelled.extend(words(&["-r", reviewer]));
-            }
-            spelled.push("--json".into());
             (path(directory), spelled)
         }
         Write::CheckoutCreate {

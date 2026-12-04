@@ -150,16 +150,6 @@ pub(crate) fn branch_copies_at(
     }
 }
 
-pub(crate) fn prepare_landed_delete(
-    repo: &Path,
-    branch: &str,
-    merged_head: &str,
-) -> OpsResult<BranchDeletion> {
-    let deletion = prepare_delete(repo, branch, false)?;
-    deletion.require_merged_head(merged_head)?;
-    Ok(deletion)
-}
-
 /// Completed Task retirement may discard files, while retaining the landed
 /// head checks and exact checkout identity of the ordinary deletion path.
 pub(crate) fn prepare_task_retirement(
@@ -285,9 +275,8 @@ pub fn delete_worktree(
 ) -> OpsResult<()> {
     let deletion = prepare_delete(repo, selector, force)?;
     super::task::notice_retained_task(&deletion.repo, &deletion.branch, progress)?;
-    progress.status(
-        "PR and Task outcomes are unchanged; use pr abandon or task abandon to close them.",
-    );
+    progress
+        .status("Use lf task abandon to abandon the Task, or gh pr close to close only its PR.");
     apply_delete(deletion, progress)
 }
 

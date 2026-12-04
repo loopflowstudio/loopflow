@@ -486,7 +486,7 @@ or behind-the-checkout reading stays readable but loses its colors, and merged
 never reads as a finished Task.
 
 The files read in the tour's order when the checkout has
-`tour.yaml` in its scratch directory (`.lf/scratch/` by default). The `tour` skill writes it:
+`.lf/scratch/tour.yaml`. The `tour` skill writes it:
 
 ```yaml
 at: 81d3fa5973e63a4394a25357502e635a3baf5d5b

@@ -536,8 +536,9 @@ async fn pm_read_linear_oauth_sqlite_contention_has_bounded_failure_and_recovers
     assert!(result.is_err());
     assert!(start.elapsed() < Duration::from_secs(6));
     assert_eq!(requests.lock().await.len(), 1);
-    // Keep SQLite blocked until the cancelled persistence closure settles;
-    // releasing it first races the closure's own deadline and can permit a commit.
+    // Inventory now waits for credential resolution's own deadline. Once that
+    // attempt ends, an expired write will decline to commit after SQLite wakes.
+    conn.execute_batch("ROLLBACK").unwrap();
     let guard = planning_refresh_lock(
         Provider::Linear,
         &fixture.database,
@@ -545,7 +546,6 @@ async fn pm_read_linear_oauth_sqlite_contention_has_bounded_failure_and_recovers
     )
     .await
     .unwrap();
-    conn.execute_batch("ROLLBACK").unwrap();
     fixture.assert_token(&original).await;
     assert_eq!(fixture.wave_refresh_at(&wave), previous);
     drop(guard);

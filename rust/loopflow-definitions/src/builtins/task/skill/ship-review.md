@@ -11,13 +11,11 @@ Concept review and CI own whether the change is right; this is not a code review
 
 Read `.lf/scratch/plan.md` (including `## Deferred findings`), `.lf/scratch/concept-review.html`, QA findings, `.lf/scratch/questions.md`, `git log` against base, and PR status. Update `.lf/scratch/tour.yaml` (`lf help tour`) if missing or stale.
 
-Write `.lf/scratch/ship-review.page.html` (`lf help page`) in this order (omit routine passing test counts):
-1. **What was built** — what changes for the person, with real output and a one-line "How to try it" command.
-2. **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts.
-3. **Key data structures & APIs** — types, schemas, wire formats, or tables future work builds on.
-4. **Trade-offs & invariants** — choices made on their behalf, alternatives passed over, intentional behavior changes; flag security-relevant areas and suggest `lf security-review` when relevant.
-5. **Findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), adding a `data-lf` action button only where direct action helps.
-6. **Numbered questions** so `"2b"` is a complete answer.
+Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters for this change (omit routine passing test counts and empty sections):
+- **What changes for the person** — real output and a one-line command to try it when helpful.
+- **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts, plus key types, schemas, wire formats, or tables future work builds on.
+- **Trade-offs & security** — choices made on their behalf, alternatives passed over, intentional behavior changes; flag security-relevant areas and suggest `lf security-review` when relevant.
+- **Outside findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), adding a `data-lf` action button only where direct action helps, plus any specific open questions.
 
 Compile with `lf page build ".lf/scratch/ship-review.page.html"` and present with `lf page open ".lf/scratch/ship-review.html"`.
 

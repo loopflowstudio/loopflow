@@ -75,5 +75,5 @@ Don't overwrite newer work there, and don't pipe the design into
 `task create`. If the implementation already exists in another checkout, say so
 before launching a competing one.
 
-Finish with the work kept here and its design path, the Tasks launched and
-what each launch printed, and the follow-ups deferred.
+Report what stays here (with its design path), any Tasks launched (with what
+each launch printed), and what is deferred.

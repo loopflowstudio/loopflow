@@ -107,6 +107,6 @@ Realignments, not cleanup tasks.
 
 Then file each opportunity as a Task, following `lf help capture-tasks`: the
 misalignment, the symptom, what it removes and the cascade are its brief, and
-its "Done when" says the code ends smaller. Two or three Tasks
+its acceptance check requires the code to end smaller. Two or three Tasks
 that each change the shape of something; never a list of small ones. They wait
 unstarted until someone picks them.

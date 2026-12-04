@@ -13,4 +13,4 @@ Write or update an incident note in `.lf/scratch/` covering:
 - The causal chain with supporting observations and anything contradicting the leading theory.
 - Sized prevention (keeping proposals separate from fixes already made) and how to verify it worked.
 
-End with the note's path and the next useful action.
+Share the note's path and the next useful action.

@@ -17,8 +17,8 @@ so a crashed Session loses no decisions, and open questions to
 without inflating casual nods into decisions.
 
 With someone here, work in the conversation: find out what they want to build
-and show the exact design. Ask specific numbered questions so "2b" is a
-complete answer, never "does this look good?". Headless, write the best
+and show the exact design. Ask specific questions about the real choices, never
+"does this look good?". Headless, write the best
 complete draft from the brief and the words quoted in it, and record real
 ambiguity as open; a draft is not a decision.
 
@@ -55,7 +55,7 @@ follow-ups; keep an indivisible change whole.
 - **Data structures** — core domain values.
 - **Key functions** — signatures and intent.
 - **Constraints** — choices that force a rewrite if guessed wrong.
-- **Done when** — a headless command and its expected result.
+- **How to verify** — a headless command and its expected result.
 - **Delete — do not maintain** — removal targets and what must survive.
 - **Slices** — a suggested order to build in, each running end to end; the
   first is the one that could prove the plan wrong.

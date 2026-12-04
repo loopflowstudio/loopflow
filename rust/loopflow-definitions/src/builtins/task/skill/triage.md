@@ -14,7 +14,7 @@ Turn findings into an accurate, ordered list of remaining work.
 
 3. **Edit the findings where they live.** Blockers first, ordered by impact,
    then improvements. For each: the affected behavior, the reproduction and
-   the next action. Keep open counterexamples and dependencies. No second
+   the next action. Keep open failure cases and dependencies. No second
    assessment file, and no copying findings into a guessed backlog.
 
 Return the remaining blockers and the next action. Findings that exist only in

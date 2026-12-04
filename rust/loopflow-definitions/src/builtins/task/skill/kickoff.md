@@ -16,7 +16,7 @@ Build on any existing design — don't reopen settled direction or swap in somet
 ## `.lf/scratch/plan.md`
 
 Include only the sections that matter for this change:
-- **Done when & demo** — user-visible outcome and one concrete headless acceptance check.
+- **Outcome & demo** — user-visible outcome and one concrete headless acceptance check.
 - **Source of truth & affected surfaces** — canonical record/API, every consumer, and what absent/error states mean.
 - **Boundaries & security** — concrete latency/scale/recovery limits; note if `lf security-review` is needed for auth, secrets, outbound data, or untrusted input.
 - **What goes** — files, symbols, tests, and fixtures deleted in the same change (never plan repairs to deleted paths) plus exclusions.

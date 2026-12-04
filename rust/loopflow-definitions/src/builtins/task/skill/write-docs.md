@@ -32,6 +32,5 @@ surprising prerequisite is design feedback.
    If Desktop is unattached (exit 4), give the paths and continue. Record the
    changed paths in the plan so the next step reads them.
 
-Finish with the paths and any open question, and an invitation to edit the
-docs or discuss them while work continues. Don't wait for a review nobody
-asked for; silence is not approval.
+Share the edited paths and any open question, then move on without waiting for
+an unasked review; silence is not approval.

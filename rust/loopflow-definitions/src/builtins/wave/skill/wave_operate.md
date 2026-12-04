@@ -12,7 +12,7 @@ Operate the named or bound Wave (if missing or ambiguous, say so and stop). Read
 
 Match `runtime.owner` against `lf config user`:
 - **Yours** (matches you or names no person): check and advance it if needed. If its Machine differs from `lf machine self`, delegate via `lf --machine <machine> task-operate <issue>` or report its state unknown — never run, repair, or complete it locally.
-- **Theirs:** list with person and Machine as `theirs · left alone`. Do not run, repair, complete, interrupt, or judge its liveness.
+- **Theirs:** note who owns it and which Machine it is on, and leave it alone — do not run, repair, complete, interrupt, or judge its liveness.
 - **Unowned:** backlog (list due/overdue items separately; due dates never auto-run or auto-complete).
 
 For each remaining Task of yours:

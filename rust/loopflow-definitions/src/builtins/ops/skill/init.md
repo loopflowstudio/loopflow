@@ -114,7 +114,7 @@ Run the smallest reads that show the chosen path works: `lf machine logins --jso
 `lf machine self --json`, plus `lf wave status <wave> --json` or
 `lf task status <ISSUE-ID> --json`. Don't start work as a test.
 
-Finish with what you saw and one next command. Name anything still missing and
+Report what you saw and one next command. Name anything still missing and
 the command that fixes it; never hide a gap behind "setup complete".
 
 ```text

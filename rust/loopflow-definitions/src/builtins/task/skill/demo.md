@@ -26,13 +26,13 @@ Get out of the way. Answer questions and follow where they go. Reactions tell
 you more than verdicts: a pause, a surprise, "huh", "oh nice", the thing they
 reach for that isn't there.
 
-When a question helps, make it specific and number it so "2b" is a complete
-answer: "does the shortcut or the menu feel more natural?", "was the result
-where you expected it?". Never "does this look good?".
+When a question helps, make it specific ("does the shortcut or the menu feel
+more natural?", "was the result where you expected it?"), never "does this look
+good?".
 
 A page helps when there's something to compare. Write `.lf/scratch/demo.page.html`
 following `lf help page` with `<lf-component name="before-after">` or variants
-side by side and numbered questions, compile with
+side by side and any open questions, compile with
 `lf page build ".lf/scratch/demo.page.html"`, and present with
 `lf page open ".lf/scratch/demo.html"`.
 

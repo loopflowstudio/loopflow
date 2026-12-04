@@ -24,7 +24,7 @@ rewrite around the current diff rather than keeping a diary.
 
 Test, lint and QA results never go in the body; CI shows them. A check that
 can only run after merge stays: what is untried, the environment it needs and
-what to look for. End with **Try it** when a walkthrough helps: a concrete
+what to look for. Include a short walkthrough when helpful: a concrete
 action and what appears, never a test command. Say which steps were actually
 run.
 

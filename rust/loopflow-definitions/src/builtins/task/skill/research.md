@@ -43,6 +43,6 @@ alone carries nothing to another checkout.
 
 When someone is reviewing the answer, show it as a page in the scratch directory: the
 answer first, the system as a diagram, sources linked to claims, then
-counterexamples and open questions. One self-contained file, readable in light
-and dark, ending with numbered questions so "2b" is a complete answer. Say its
+what breaks the model and any open questions. One self-contained file, readable in light
+and dark. Say its
 path. A one-line answer needs no page.

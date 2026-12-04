@@ -1,6 +1,6 @@
 ---
 requires: a number to establish, or a change to compare against one
-produces: a vetted measurement with its verdict and limiter
+produces: a vetted measurement with its result and limiter
 action_style: procedural
 ---
 Get a number you can trust, and say what limits it.
@@ -32,7 +32,7 @@ Answer each question from a run, not from reading code:
 8. **Did behavior hold?** Compare outputs or a digest. Changed behavior
    invalidates the speed comparison.
 
-Lead with the verdict: better, worse, no measurable difference or inconclusive.
+Lead with the result: better, worse, no measurable difference or inconclusive.
 Give the number with its unit, run count, range and limiter. Missing runs are
 missing, never zero. Inconclusive is a valid result; say what would settle it.
 
@@ -43,7 +43,7 @@ when it clears the noise and behavior holds. Otherwise return the tree to the
 last kept commit, including anything the change motivated. Simplicity counts: an
 equal number with less code is a keep, and a tiny gain that adds real complexity
 is not. Add one row to the table in `.lf/scratch/measure.html` either way: commit,
-value, verdict, hypothesis, limiter. Keep it one self-contained page, with the
-latest verdict above the table. When the repository has a visual language (a
+value, result, hypothesis, limiter. Keep it one self-contained page, with the
+latest result above the table. When the repository has a visual language (a
 design system, the app, its docs, internal tools), borrow its palette, type
 and layout.

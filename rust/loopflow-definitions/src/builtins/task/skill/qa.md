@@ -56,6 +56,6 @@ Durable launch and environment recipes belong in `.lf/qa/<surface>.md` (first li
 
 Show the run in `.lf/scratch/qa.page.html` following `lf help page`: each scenario,
 what you did, what you saw with screenshots or real transcripts, and what you
-fixed. Finish with what works now, what you couldn't reach and why, and what is
-still wrong, worst first. Compile with `lf page build ".lf/scratch/qa.page.html"` and
+fixed. Include what works, anything you couldn't reach and why, and what is
+still broken, worst first. Compile with `lf page build ".lf/scratch/qa.page.html"` and
 present with `lf page open ".lf/scratch/qa.html"`.

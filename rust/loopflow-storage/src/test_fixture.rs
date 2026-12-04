@@ -606,13 +606,13 @@ pub fn retirement() -> (
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,
-                 workspace_slug,created_at,updated_at,planning_state,planning_completed_at)
-             VALUES(?1,?2,'PLAN-1','Plan','','plan',1,1,'completed','done')",
+                 created_at,updated_at,planning_state,planning_completed_at)
+             VALUES(?1,?2,'PLAN-1','Plan','',1,1,'completed','done')",
             rusqlite::params![task.as_str(), repo.as_str()],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.task','task')",
+            "INSERT INTO task_checkouts(task_id,worktree,branch,workspace_slug) VALUES(?1,'/repo.task','task','plan')",
             [task.as_str()],
         )
         .unwrap();

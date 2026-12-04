@@ -398,7 +398,7 @@ fn ensure_record(
             let project = last!(TaskProject).ok_or_else(missing)?;
             let identifier = last!(TaskIdentifier).ok_or_else(missing)?;
             let repository = registered_repository_in(conn, repo)?;
-            conn.execute("INSERT INTO tasks(id,project_id,issue_identifier,created_at,updated_at,workspace_slug,repository_id) VALUES(?1,?2,?3,unixepoch(),unixepoch(),'',?4)",params![id,project,identifier,repository.as_str()])?;
+            conn.execute("INSERT INTO tasks(id,project_id,issue_identifier,created_at,updated_at,repository_id) VALUES(?1,?2,?3,unixepoch(),unixepoch(),?4)",params![id,project,identifier,repository.as_str()])?;
         }
         "task_comments" => {
             let task = last!(CommentTask).ok_or_else(missing)?;

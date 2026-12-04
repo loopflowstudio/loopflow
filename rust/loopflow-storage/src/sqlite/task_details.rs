@@ -187,8 +187,8 @@ impl SqliteStore {
             )?,
             completion_pending: keyed(
                 &snapshot,
-                "SELECT id,COALESCE(completion_error,'Completion requested') FROM tasks
-                 WHERE id IN (SELECT value FROM json_each(?1)) AND completion_request IS NOT NULL",
+                "SELECT task_id,COALESCE(error,'Completion requested') FROM task_completion_requests
+                 WHERE task_id IN (SELECT value FROM json_each(?1))",
                 &json,
                 |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, String>(1)?)),
             )?,

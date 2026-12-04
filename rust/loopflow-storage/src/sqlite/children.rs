@@ -132,16 +132,18 @@ fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreResult<()> {
         return Ok(());
     };
     conn.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id)
-         VALUES(?1,?2,?3,?4,?5) ON CONFLICT(task_id) DO UPDATE SET
+        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id,workspace_slug)
+         VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(task_id) DO UPDATE SET
          worktree=excluded.worktree,branch=excluded.branch,
-         base_commit=excluded.base_commit,parent_pr_id=excluded.parent_pr_id",
+         base_commit=excluded.base_commit,parent_pr_id=excluded.parent_pr_id,
+         workspace_slug=excluded.workspace_slug",
         params![
             task.id.as_str(),
             root,
             task.branch,
             task.base_commit,
-            task.parent_pr_id.as_ref().map(TaskPrId::as_str)
+            task.parent_pr_id.as_ref().map(TaskPrId::as_str),
+            task.workspace_slug,
         ],
     )?;
     Ok(())
@@ -307,8 +309,8 @@ fn place_task_in(
     task.parent_pr_id = pr.parent_pr_id.clone();
     validate_placement_pr(&task, pr)?;
     conn.execute(
-        "UPDATE tasks SET workspace_slug=?2,updated_at=?3 WHERE id=?1",
-        params![task_id.as_str(), workspace_slug, now_unix()],
+        "UPDATE tasks SET updated_at=?2 WHERE id=?1",
+        params![task_id.as_str(), now_unix()],
     )?;
     write_task_checkout_in(conn, &task)?;
     if pr.publication.is_some() {
@@ -564,7 +566,7 @@ impl SqliteStore {
     pub fn task_completion_pending(&self, task: &TaskId) -> StoreResult<Option<(i64, String)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
-            "SELECT completion_request,COALESCE(completion_error,'Completion requested') FROM tasks WHERE id=?1 AND completion_request IS NOT NULL",
+            "SELECT request,COALESCE(error,'Completion requested') FROM task_completion_requests WHERE task_id=?1",
             [task.as_str()], |row| Ok((row.get(0)?,row.get(1)?))).optional()?)
     }
 
@@ -588,7 +590,7 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE tasks SET completion_error=?3 WHERE id=?1 AND completion_request=?2",
+            "UPDATE task_completion_requests SET error=?3 WHERE task_id=?1 AND request=?2",
             params![task.as_str(), request, error],
         )?;
         Ok(())
@@ -692,7 +694,7 @@ impl SqliteStore {
         let (completed, abandoned, pending): (bool, bool, bool) = tx.query_row(
             "SELECT planning_state IS 'completed',
                     abandoned_at IS NOT NULL OR planning_state IS 'canceled',
-                    completion_request IS NOT NULL
+                    EXISTS(SELECT 1 FROM task_completion_requests WHERE task_id=?1)
              FROM tasks WHERE id=?1",
             [id.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -700,9 +702,10 @@ impl SqliteStore {
         super::task_pause::clear_in(&tx, id)?;
         if completed || abandoned || pending {
             tx.execute(
-                "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL,completion_request=NULL,completion_error=NULL WHERE id=?1",
+                "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL WHERE id=?1",
                 [id.as_str()],
             )?;
+            clear_completion_request(&tx, id)?;
             // Check before deleting a removed checkout so prior work still reopens as started.
             let target = if has_prior_work(&tx, id)? {
                 "started"
@@ -1092,10 +1095,7 @@ impl SqliteStore {
                     "UPDATE task_prs SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
-                tx.execute(
-                    "UPDATE tasks SET completion_request=NULL,completion_error=NULL WHERE id=?1",
-                    [pr.task_id.as_str()],
-                )?;
+                clear_completion_request(&tx, &pr.task_id)?;
                 // A new PR respects completion; only `lf task reopen` uncompletes.
             }
         }
@@ -1734,9 +1734,15 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
         ),
         crate::sqlite::planning_write::WriteOrigin::Local,
     )?;
-    conn.execute("UPDATE tasks SET pm_snapshot_synced_at=?2,workspace_slug=?3,created_at=?4,updated_at=?5 WHERE id=?1",params![
-        task.id.as_str(),task.tracker_synced_at,task.workspace_slug,
-        task.created_at.unix_timestamp(),task.updated_at.unix_timestamp()])?;
+    conn.execute(
+        "UPDATE tasks SET pm_snapshot_synced_at=?2,created_at=?3,updated_at=?4 WHERE id=?1",
+        params![
+            task.id.as_str(),
+            task.tracker_synced_at,
+            task.created_at.unix_timestamp(),
+            task.updated_at.unix_timestamp()
+        ],
+    )?;
     write_task_checkout_in(conn, task)
 }
 
@@ -1899,7 +1905,7 @@ pub(super) fn cached_short_task_id(
 
 const TASK_COLUMNS: &str = "SELECT t.id,t.external_issue_id,
     t.issue_title, t.issue_description,
-    p.wave_id, c.worktree, t.workspace_slug,
+    p.wave_id, c.worktree, COALESCE(c.workspace_slug,''),
     t.created_at, t.updated_at, t.pm_snapshot_synced_at,
     COALESCE((SELECT json_object('state','pending','operation',
         CASE json_extract(e.value_json,'$.value.planning_state') WHEN 'completed' THEN 'complete_task' WHEN 'canceled' THEN 'cancel_task' ELSE 'reopen_task' END,
@@ -2729,7 +2735,8 @@ pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreRe
 
 fn completion_request(conn: &Connection, task: &TaskId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
-        "SELECT completion_request,planning_state IS 'completed' FROM tasks WHERE id=?1",
+        "SELECT r.request,t.planning_state IS 'completed' FROM tasks t
+         LEFT JOIN task_completion_requests r ON r.task_id=t.id WHERE t.id=?1",
         [task.as_str()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
@@ -2753,7 +2760,7 @@ pub(super) fn request_completion_in(
     insert_task_event_in(conn, task, &event)?;
     let request = conn.last_insert_rowid();
     conn.execute(
-        "UPDATE tasks SET completion_request=?2,completion_error=NULL WHERE id=?1",
+        "INSERT INTO task_completion_requests(task_id,request) VALUES(?1,?2)",
         params![task.as_str(), request],
     )?;
     Ok(Some(request))
@@ -2761,7 +2768,7 @@ pub(super) fn request_completion_in(
 
 fn clear_completion_request(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     conn.execute(
-        "UPDATE tasks SET completion_request=NULL,completion_error=NULL WHERE id=?1",
+        "DELETE FROM task_completion_requests WHERE task_id=?1",
         [task.as_str()],
     )?;
     Ok(())
@@ -2994,10 +3001,6 @@ impl SqliteStore {
         if task_on(&tx, &task.id)?.is_none() {
             insert_task_row(&tx, task)?;
         } else {
-            tx.execute(
-                "UPDATE tasks SET workspace_slug=?2 WHERE id=?1",
-                params![task.id.as_str(), task.workspace_slug],
-            )?;
             write_task_checkout_in(&tx, task)?;
         }
         insert_task_pr(&tx, pr)?;

@@ -1670,6 +1670,62 @@ mod tests {
         rusqlite::Connection::open_in_memory().unwrap()
     }
 
+    #[test]
+    fn unify_work_tree_keeps_pending_completion_without_a_checkout() {
+        use crate::sqlite::SqliteStore;
+        use loopflow_model::durable::TaskId;
+
+        let conn = open();
+        let slug = "unify_work_tree";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/unify_work_tree_seed.sql"
+        ))
+        .unwrap();
+        let placed = TaskId::from_raw("task_11111111111111111111111111111111");
+        let pending = TaskId::from_raw("task_22222222222222222222222222222222");
+        conn.execute(
+            "UPDATE tasks SET issue_description='',updated_at=created_at",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_events(id,task_id,kind_json,created_at)
+             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',7)",
+            [pending.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET workspace_slug='held-work' WHERE id=?1",
+            [placed.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.held','branch')",
+            [placed.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET completion_request=42,completion_error='Waiting for merge' WHERE id=?1",
+            [pending.as_str()],
+        )
+        .unwrap();
+
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        assert_eq!(
+            store.task(&placed).unwrap().unwrap().workspace_slug,
+            "held-work"
+        );
+        assert!(store.task(&pending).unwrap().unwrap().worktree.is_none());
+        assert_eq!(
+            store.task_completion_pending(&pending).unwrap(),
+            Some((42, "Waiting for merge".into()))
+        );
+        store.reopen_task(&pending, None, false).unwrap();
+        assert_eq!(store.task_completion_pending(&pending).unwrap(), None);
+    }
+
     fn rehearse_work_tree() -> rusqlite::Connection {
         let mut conn = open();
         apply_sqlite(&conn).unwrap();
@@ -6185,8 +6241,9 @@ mod tests {
 
         let task: (String, String, String, String) = conn
             .query_row(
-                "SELECT t.id, t.issue_identifier, t.workspace_slug, w.step
+                "SELECT t.id, t.issue_identifier, c.workspace_slug, w.step
                  FROM tasks t JOIN task_graphs w ON w.task_id=t.id
+                 JOIN task_checkouts c ON c.task_id=t.id
                  WHERE t.external_issue_id='issue-1'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

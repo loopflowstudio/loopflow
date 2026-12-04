@@ -322,7 +322,7 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         .expect("move persisted Task into the current PM Project");
     connection.execute(
         "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
-         SELECT 'pr-copy-fixture',tasks.id,1,workspace_slug,coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
+         SELECT 'pr-copy-fixture',tasks.id,1,coalesce(c.workspace_slug,''),coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
          FROM tasks LEFT JOIN task_checkouts c ON c.task_id=tasks.id WHERE tasks.id=?1",
         rusqlite::params![PERSISTED_TASK_ID, now],
     ).unwrap();

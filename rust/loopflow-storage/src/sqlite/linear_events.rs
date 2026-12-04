@@ -438,9 +438,10 @@ fn put_item(
                 params![item.id,repo,observed_at])?;
         }
         conn.execute(
-            "UPDATE tasks SET completion_request=NULL,completion_error=NULL
-             WHERE external_issue_id=?1 AND repository_id IN
-             (SELECT id FROM repository_plans WHERE repo=?2)",
+            "DELETE FROM task_completion_requests WHERE task_id=(
+                 SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
+                 WHERE t.external_issue_id=?1 AND r.repo=?2
+             )",
             params![item.id, repo],
         )?;
     }

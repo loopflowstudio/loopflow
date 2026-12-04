@@ -745,15 +745,10 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         let branch = format!("pr-{number}");
         database
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,?2,?3,'base')
-                 ON CONFLICT(task_id) DO UPDATE SET branch=excluded.branch,base_commit=excluded.base_commit",
+                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug)
+                 VALUES(?1,?2,?3,'base',?3) ON CONFLICT(task_id) DO UPDATE SET
+                 branch=excluded.branch,base_commit=excluded.base_commit,workspace_slug=excluded.workspace_slug",
                 rusqlite::params![task, home.path().join(&branch).to_str(), branch],
-            )
-            .unwrap();
-        database
-            .execute(
-                "UPDATE tasks SET workspace_slug=?2 WHERE id=?1",
-                [task, &branch],
             )
             .unwrap();
         let at = time::OffsetDateTime::UNIX_EPOCH;
@@ -853,8 +848,9 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     assert_ne!(status["task"]["state"], "done");
     let written: (Option<i64>, i64) = database
         .query_row(
-            "SELECT completion_request,(SELECT COUNT(*) FROM task_events WHERE task_id=?1
-                AND json_extract(kind_json,'$.kind') LIKE '%complet%') FROM tasks WHERE id=?1",
+            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1),
+                    (SELECT COUNT(*) FROM task_events WHERE task_id=?1
+                         AND json_extract(kind_json,'$.kind') LIKE '%complet%')",
             [&parent_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -1043,7 +1039,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     }
     let request: Option<i64> = database
         .query_row(
-            "SELECT completion_request FROM tasks WHERE id=?1",
+            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1)",
             [&unmerged_id],
             |row| row.get(0),
         )
@@ -1096,8 +1092,8 @@ fn a_closed_tasks_conversation_resumes_in_the_main_checkout() {
     let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     database
         .execute(
-            "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,workspace_slug,planning_state,planning_completed_at)
-             VALUES('task_00000000000000000000000000000001',?1,'INF-1','Closed work','',1,1,'closed-work','completed','2026-11-03T00:00:00Z')",
+            "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,planning_state,planning_completed_at)
+             VALUES('task_00000000000000000000000000000001',?1,'INF-1','Closed work','',1,1,'completed','2026-11-03T00:00:00Z')",
             [repository.as_str()],
         )
         .unwrap();

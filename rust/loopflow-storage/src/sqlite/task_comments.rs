@@ -420,8 +420,8 @@ mod tests {
             let conn = store.conn.lock().unwrap();
             conn.execute("INSERT OR REPLACE INTO projects(id,wave_id,created_at,updated_at,project_slug,project_name,description)
                 VALUES(?1,?2,1,1,'planning','Planning','')", rusqlite::params![project.as_str(), wave.id()]).unwrap();
-            conn.execute("INSERT INTO tasks(repository_id,id,project_id,issue_identifier,issue_title,issue_description,created_at,updated_at,workspace_slug)
-                VALUES((SELECT id FROM repository_plans WHERE selected=1),?1,?2,'FIX-2','Attribute','',1,1,'attribute')", rusqlite::params![task.as_str(), project.as_str()]).unwrap();
+            conn.execute("INSERT INTO tasks(repository_id,id,project_id,issue_identifier,issue_title,issue_description,created_at,updated_at)
+                VALUES((SELECT id FROM repository_plans WHERE selected=1),?1,?2,'FIX-2','Attribute','',1,1)", rusqlite::params![task.as_str(), project.as_str()]).unwrap();
         }
         let comment = TaskComment {
             id: uuid::Uuid::new_v4().to_string(),
@@ -467,8 +467,8 @@ mod tests {
             conn.execute("INSERT OR REPLACE INTO projects(id,wave_id,created_at,updated_at,project_slug,project_name,description)
                 VALUES(?1,?2,1,1,'planning','Planning','')", rusqlite::params![project.as_str(), wave.id()]).unwrap();
             conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
-            conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,issue_title,issue_description,created_at,updated_at,workspace_slug)
-                VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?2),?1,?2,'linear-task','FIX-1','Keep identity','',1,1,'keep-identity')", rusqlite::params![task.as_str(), project.as_str()]).unwrap();
+            conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,issue_title,issue_description,created_at,updated_at)
+                VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?2),?1,?2,'linear-task','FIX-1','Keep identity','',1,1)", rusqlite::params![task.as_str(), project.as_str()]).unwrap();
         }
         let original = TaskComment {
             id: uuid::Uuid::new_v4().to_string(),

@@ -640,6 +640,7 @@ mod tests {
             "tracker_projects",
             "projects",
             "tasks",
+            "task_completion_requests",
             "task_changes",
             "task_state_deliveries",
             "tracker_actions",

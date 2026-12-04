@@ -157,12 +157,10 @@ def plan_release(
     if final_tag in tags:
         raise ValueError(f"{final_tag} already exists")
 
-    tag = final_tag
     if candidate:
         number = max((value[3] for value in tags.values() if value[:3] == key[:3]), default=0) + 1
         if number == 999:
             raise ValueError(f"{final_tag} has used all 998 candidate numbers")
-        tag = f"{final_tag}-rc.{number}"
 
     if promote:
         candidate_tag = f"v{version}"
@@ -185,18 +183,16 @@ def plan_release(
     if not candidate:
         _check_new_final(final_tag, releases if promote else _releases())
         _read_release_notes(final_tag)
-    # The next candidate follows every existing tag on its version line. Finals skip candidates.
+        return ReleasePlan(final_tag, commit)
+
+    # Only candidates ask GitHub to generate notes from a previous tag.
     reachable = _git("tag", "--merged", commit).splitlines()
     previous = max(
-        (
-            tag
-            for tag in reachable
-            if tag in tags and tags[tag][:3] <= key[:3] and (candidate or "-rc." not in tag)
-        ),
+        (tag for tag in reachable if tag in tags and tags[tag][:3] <= key[:3]),
         key=tags.__getitem__,
         default="",
     )
-    return ReleasePlan(tag, commit, previous)
+    return ReleasePlan(f"{final_tag}-rc.{number}", commit, previous)
 
 
 def _sha256(path: Path) -> str:

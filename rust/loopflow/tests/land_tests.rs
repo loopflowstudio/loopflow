@@ -5,7 +5,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 
 use loopflow_execution::git::scratch;
-use loopflow_execution::git::worktrees::create_named_worktree;
 use loopflow_execution::ops::{
     arm as land, create_or_update_pr, submit, LandOptions, NullProgress, OpsError, PrOptions,
 };
@@ -1215,25 +1214,24 @@ fn submit_does_not_rotate_worktree() {
     let script = gh_land_script(log_path.to_string_lossy().as_ref());
     let _env = EnvGuard::new(&[("gh", script.as_str()), ("open", noop_open_script())]);
 
-    let worktree =
-        create_named_worktree(repo.path(), "sub", None, &|_| {}).expect("create worktree");
-    fs::write(worktree.path.join("feature.txt"), "feature").expect("write feature file");
+    let worktree = repo.create_named_worktree("sub");
+    fs::write(worktree.join("feature.txt"), "feature").expect("write feature file");
     let status = Command::new("git")
         .args(["add", "."])
-        .current_dir(&worktree.path)
+        .current_dir(&worktree)
         .status()
         .expect("git add");
     assert!(status.success(), "git add should succeed");
     let status = Command::new("git")
         .args(["commit", "-m", "feature work"])
-        .current_dir(&worktree.path)
+        .current_dir(&worktree)
         .status()
         .expect("git commit");
     assert!(status.success(), "git commit should succeed");
-    push_branch(&repo, &worktree.branch);
+    push_branch(&repo, "sub");
 
     submit(
-        &worktree.path,
+        &worktree,
         &LandOptions {
             strict: true,
             commit_message: None,
@@ -1246,7 +1244,7 @@ fn submit_does_not_rotate_worktree() {
     .expect("submit from worktree");
 
     // The worktree stays put — no preserve, no next-item rotation.
-    assert!(worktree.path.exists());
+    assert!(worktree.exists());
 }
 
 #[test]

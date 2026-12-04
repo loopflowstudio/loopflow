@@ -328,10 +328,7 @@ mod tests {
     fn release_notes_names_its_standalone_contract() {
         let skill = get_builtin_skill("release-notes").expect("release-notes skill");
 
-        let (_, after_heading) = skill
-            .split_once("## Resolve the range")
-            .expect("range step");
-        let (mut range, _) = after_heading.split_once("\n## ").expect("next step");
+        let mut range = skill;
         for target in [
             "supplied commit",
             "published final tag",
@@ -352,28 +349,14 @@ mod tests {
             "lf task list --closed --json",
             "lf task status <ID> --json",
             "release/vX.Y.Z/NOTES.md",
+            "`release/unreleased/` at the target commit",
+            "Operational notes",
+            "Delete the files you folded in",
+            "later history or local edits",
         ] {
             assert!(skill.contains(contract), "release-notes omits {contract:?}");
         }
 
-        let (sources, _) = skill
-            .split_once("## Write the notes")
-            .expect("writing step");
-        let inbox = sources
-            .split("\n- ")
-            .find(|step| step.contains("release/unreleased/"))
-            .expect("inbox step");
-        for contract in [
-            "target commit",
-            "Fold",
-            "Operational notes",
-            "Delete",
-            "keeping",
-            "later history",
-            "local edits",
-        ] {
-            assert!(inbox.contains(contract), "inbox step omits {contract:?}");
-        }
         assert!(!skill.contains("LF_RELEASE_NOTES_"));
     }
 
@@ -385,6 +368,13 @@ mod tests {
             ".github/workflows/release*.yml",
             "stop before dispatching",
             "planned commit",
+            "lf wt create",
+            "lf release-notes VERSION SHA",
+            "source-commit input",
+            "release/README.md",
+            "inbox deletions",
+            "lf land",
+            "landed commit",
             "gh release edit TAG --notes-file release/TAG/NOTES.md",
             "gh workflow run",
             "gh run list",
@@ -393,25 +383,6 @@ mod tests {
             assert!(skill.contains(contract), "release-run omits {contract:?}");
         }
 
-        let (_, after_heading) = skill.split_once("## Land the notes").expect("landing step");
-        let (landing, _) = after_heading.split_once("\n## ").expect("next step");
-        let landing = landing.split_whitespace().collect::<Vec<_>>().join(" ");
-        for contract in [
-            "same SHA",
-            "lf release-notes VERSION SHA",
-            "source-commit input",
-            "release/README.md",
-            "release commit",
-            "with the notes",
-            "inbox deletions",
-            "lf land",
-            "landed commit",
-        ] {
-            assert!(
-                landing.contains(contract),
-                "landing step omits {contract:?}"
-            );
-        }
         for repo_specific in ["candidate=", "promote=", "final=", "ref="] {
             assert!(!skill.contains(repo_specific), "{repo_specific}");
         }

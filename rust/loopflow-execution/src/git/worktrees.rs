@@ -3,7 +3,7 @@ use crate::git::worktree_name::WorktreeName;
 use crate::git::{
     acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch, git_stdout,
     has_commits_beyond, is_clean, rev_parse, stash_including_untracked, stash_pop, worktree_add,
-    worktree_add_inheriting, worktree_remove, worktree_remove_owned, WorktreeBranch,
+    worktree_remove, worktree_remove_owned, WorktreeBranch,
 };
 use crate::naming::git_user;
 use serde::{Deserialize, Serialize};
@@ -1672,85 +1672,6 @@ pub fn prune_worktrees(
         }
     }
     Ok(report)
-}
-
-/// Create a local named worktree; the caller owns publishing its branch.
-///
-/// Source selection belongs to the caller. Wave and Project runtimes use the canonical
-/// main checkout; Task placement uses [`plan_placement`].
-pub fn create_named_worktree(
-    repo: &Path,
-    name: &str,
-    base: Option<&str>,
-    inherit_creation: &impl Fn(&mut Command),
-) -> Result<Worktree, GitError> {
-    let user = git_user(repo)?;
-    let segment = WorktreeSegment::parse(name).map_err(|error| GitError::CommandFailed {
-        command: "git worktree add".to_string(),
-        stderr: error.to_string(),
-    })?;
-    let id = WorktreeName::new(&user, segment).ok_or_else(|| GitError::CommandFailed {
-        command: "git worktree add".to_string(),
-        stderr: format!("invalid worktree author: {user}"),
-    })?;
-    let branch = id.branch();
-    let worktree_path = worktree_dir(repo, &id);
-
-    if worktree_path.exists() {
-        return Err(GitError::CommandFailed {
-            command: "git worktree add".to_string(),
-            stderr: format!("worktree path already exists: {worktree_path:?}"),
-        });
-    }
-    if list_porcelain(repo)?
-        .into_iter()
-        .filter_map(|(_, existing)| existing)
-        .any(|existing| existing == branch)
-    {
-        return Err(GitError::CommandFailed {
-            command: "git worktree add".to_string(),
-            stderr: format!("branch already checked out: {branch}"),
-        });
-    }
-
-    let remote_branch = format!("origin/{branch}");
-    if rev_parse(repo, &remote_branch).is_ok() {
-        let mode = if branch_exists(repo, &branch)? {
-            WorktreeBranch::Existing
-        } else {
-            WorktreeBranch::Track {
-                remote: &remote_branch,
-            }
-        };
-        worktree_add_inheriting(repo, &worktree_path, &branch, mode, inherit_creation)?;
-        return Ok(Worktree {
-            path: worktree_path,
-            branch,
-        });
-    }
-
-    if branch_exists(repo, &branch)? {
-        return Err(GitError::CommandFailed {
-            command: "git worktree add".to_string(),
-            stderr: format!("branch exists without worktree: {branch}"),
-        });
-    }
-
-    let default_branch = get_default_branch(repo)?;
-    let base_ref = base.unwrap_or(default_branch.as_str());
-    worktree_add_inheriting(
-        repo,
-        &worktree_path,
-        &branch,
-        WorktreeBranch::New {
-            start_point: base_ref,
-        },
-        inherit_creation,
-    )?;
-    Ok(Worktree {
-        path: worktree_path,
-        branch,
-    })
 }
 
 pub fn plan_placement(repo: &Path, segment: WorktreeSegment) -> Result<PlacementPlan, GitError> {

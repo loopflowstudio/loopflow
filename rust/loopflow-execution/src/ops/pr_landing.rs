@@ -122,7 +122,7 @@ fn observe_github(landing: &PrLanding) -> OpsResult<LandingObservation> {
 }
 
 /// Why this PR has no merge request, judged against its recorded CI repairs.
-pub(crate) fn read_merge_request_removal(
+fn read_merge_request_removal(
     worktree: &Path,
     repo: &str,
     pr_number: u32,
@@ -161,7 +161,7 @@ fn repair_windows(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<
 
 /// The one decision over a PR read, its merge-request removal and its head
 /// checks. Each reader runs only when the decision needs it.
-pub(crate) fn decide_merge(
+fn decide_merge(
     observation: &PrMergeObservation,
     fallback_head: &str,
     removal: impl FnOnce() -> OpsResult<MergeRequestRemoval>,
@@ -778,10 +778,10 @@ impl std::fmt::Debug for LandingIo {
 }
 
 impl LandingIo {
-    fn github(repair: RepairCi) -> Self {
+    fn github() -> Self {
         Self {
             observe: Arc::new(observe_github),
-            repair,
+            repair: Arc::new(admit_ci_fix),
         }
     }
 }
@@ -1141,7 +1141,7 @@ pub(crate) fn repair_running(store: &SharedStore, repo: &str, pr_number: u32) ->
 pub(crate) fn wait_for_merge(id: &PrLandingId) -> OpsResult<()> {
     crate::runtime::block_on(async {
         let store = landing_store().await?;
-        wait_for_landing(&store, id, LandingIo::github(Arc::new(admit_ci_fix))).await
+        wait_for_landing(&store, id, LandingIo::github()).await
     })
 }
 
@@ -1540,12 +1540,7 @@ mod tests {
     async fn landing_wait_missing_record_is_a_failure_not_a_hold() {
         let (_directory, store, _) = fixture().await;
         let missing = loopflow_storage::pr_landing::PrLandingId::from_raw("missing");
-        let result = wait_for_landing(
-            &store,
-            &missing,
-            LandingIo::github(Arc::new(super::admit_ci_fix)),
-        )
-        .await;
+        let result = wait_for_landing(&store, &missing, LandingIo::github()).await;
         assert!(matches!(result, Err(OpsError::Message(reason)) if reason.contains("disappeared")));
     }
 

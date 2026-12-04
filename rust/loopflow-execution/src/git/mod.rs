@@ -137,13 +137,23 @@ fn run_git(repo: &Path, args: &[&str]) -> Result<Output, GitError> {
     Ok(crate::observe::git(repo, args)?)
 }
 
+fn git_command(repo: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(repo).args(args);
+    command
+}
+
+// Mutations must execute even when the caller is observing repository state.
+pub(crate) fn git_mutation(repo: &Path, args: &[&str]) -> Result<(), GitError> {
+    successful_output(args, git_command(repo, args).output()?).map(|_| ())
+}
+
 fn run_git_inheriting(
     repo: &Path,
     args: &[&str],
     inherit: &impl Fn(&mut Command),
 ) -> Result<Output, GitError> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(repo).args(args);
+    let mut command = git_command(repo, args);
     inherit(&mut command);
     Ok(command.output()?)
 }
@@ -206,14 +216,7 @@ fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
 
 /// Fetch a remote ref (e.g., "origin/main").
 pub fn fetch(repo: &Path, remote: &str, refspec: &str) -> Result<(), GitError> {
-    let output = run_git(repo, &["fetch", remote, refspec])?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git fetch {} {}", remote, refspec),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    Ok(())
+    git_mutation(repo, &["fetch", remote, refspec])
 }
 
 pub(crate) fn has_origin(repo: &Path) -> Result<bool, GitError> {
@@ -339,31 +342,12 @@ pub(crate) fn ref_tip(repo: &Path, ref_name: &str) -> Result<Option<String>, Git
 }
 
 /// Push and set upstream tracking.
-pub fn push_with_upstream(
-    repo: &Path,
-    remote: &str,
-    branch: &str,
-    inherit: &impl Fn(&mut Command),
-) -> Result<(), GitError> {
-    let output = run_git_inheriting(repo, &["push", "-u", remote, branch], inherit)?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git push -u {} {}", remote, branch),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    Ok(())
+pub fn push_with_upstream(repo: &Path, remote: &str, branch: &str) -> Result<(), GitError> {
+    git_mutation(repo, &["push", "-u", remote, branch])
 }
 
 pub fn delete_local_branch(repo: &Path, branch: &str) -> Result<(), GitError> {
-    let output = run_git(repo, &["branch", "-D", branch])?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git branch -D {}", branch),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    Ok(())
+    git_mutation(repo, &["branch", "-D", branch])
 }
 
 /// Delete only the local ref observed by a completed-work cleanup.
@@ -576,10 +560,9 @@ pub(crate) fn has_staged_changes(
 }
 
 /// Stage all changes.
-pub fn stage_all(repo: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
+pub fn stage_all(repo: &Path) -> Result<(), GitError> {
     scratch::exclude(repo)?;
-    git_stdout_inheriting(repo, &["add", "-A"], inherit)?;
-    Ok(())
+    git_mutation(repo, &["add", "-A"])
 }
 
 /// Committer identity used when the environment configures none.
@@ -605,12 +588,7 @@ fn has_git_identity(repo: &Path) -> bool {
     configured("user.name") && configured("user.email")
 }
 
-/// Commit with message.
-///
-/// When the environment has no git identity configured, supplies a fallback
-/// committer via `-c user.name/-c user.email` so headless commits (e.g. the
-/// release version bump on a CI runner) succeed. A configured identity is
-/// never overridden.
+/// Use the configured identity, falling back to Loopflow for headless commits.
 pub fn commit(repo: &Path, message: &str, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
     if has_git_identity(repo) {
         git_stdout_inheriting(repo, &["commit", "-m", message], inherit)?;
@@ -992,16 +970,6 @@ pub fn worktree_add(
     branch: &str,
     mode: WorktreeBranch<'_>,
 ) -> Result<(), GitError> {
-    worktree_add_inheriting(repo, path, branch, mode, &|_| {})
-}
-
-pub(crate) fn worktree_add_inheriting(
-    repo: &Path,
-    path: &Path,
-    branch: &str,
-    mode: WorktreeBranch<'_>,
-    inherit: &impl Fn(&mut Command),
-) -> Result<(), GitError> {
     let path_str = path.to_string_lossy();
     let existing_branch = !matches!(mode, WorktreeBranch::New { .. });
     let args: Vec<&str> = match mode {
@@ -1031,7 +999,7 @@ pub(crate) fn worktree_add_inheriting(
             vec!["worktree", "add", path_str.as_ref(), branch]
         }
     };
-    let output = run_git_inheriting(repo, &args, inherit)?;
+    let output = git_command(repo, &args).output()?;
     if !output.status.success() {
         return Err(GitError::CommandFailed {
             command: format!("git {}", args.join(" ")),
@@ -1047,7 +1015,7 @@ pub(crate) fn worktree_add_inheriting(
             ),
         });
     }
-    mark_lf_created(path, inherit);
+    mark_lf_created(path);
     scratch::ensure(path)?;
     if existing_branch {
         scratch::restore_if_empty(path, true);
@@ -1061,18 +1029,14 @@ const LF_CREATED_MARKER: &str = "loopflow-created";
 
 /// Record that lf just created the worktree at `path`. Every creation calls
 /// this; a checkout lf adopted stays unmarked and keeps Claude's own dialog.
-pub(crate) fn mark_lf_created(path: &Path, inherit: &impl Fn(&mut Command)) {
-    if let Err(error) = _write_lf_created(path, inherit) {
+pub(crate) fn mark_lf_created(path: &Path) {
+    if let Err(error) = _write_lf_created(path) {
         tracing::warn!(path = %path.display(), %error, "failed to mark worktree as lf-created");
     }
 }
 
-fn _write_lf_created(path: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
-    let marker = git_stdout_inheriting(
-        path,
-        &["rev-parse", "--git-path", LF_CREATED_MARKER],
-        inherit,
-    )?;
+fn _write_lf_created(path: &Path) -> Result<(), GitError> {
+    let marker = git_stdout(path, &["rev-parse", "--git-path", LF_CREATED_MARKER])?;
     fs::write(path.join(marker.trim()), "")?;
     Ok(())
 }
@@ -1391,19 +1355,6 @@ pub fn create_branch(worktree: &Path, name: &str) -> Result<BranchInfo, GitError
     })
 }
 
-pub fn push(
-    worktree: &Path,
-    force_with_lease: bool,
-    inherit: &impl Fn(&mut Command),
-) -> Result<(), GitError> {
-    let mut args = vec!["push"];
-    if force_with_lease {
-        args.push("--force-with-lease");
-    }
-    git_stdout_inheriting(worktree, &args, inherit)?;
-    Ok(())
-}
-
 /// List file paths changed between two commits.
 pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, GitError> {
     let output = git_stdout(repo, &["diff", "--name-only", old, new])?;
@@ -1640,7 +1591,7 @@ mod tests {
         );
 
         fs::write(dir.path().join("README.md"), "hello").expect("write file");
-        stage_all(dir.path(), &|_| {}).expect("stage");
+        stage_all(dir.path()).expect("stage");
         commit(dir.path(), "add readme", &|_| {})
             .expect("commit should succeed without configured identity");
 
@@ -1710,33 +1661,6 @@ mod tests {
             fs::read_to_string(repo.path().join("README.md")).unwrap(),
             "main\nfeature\n"
         );
-    }
-
-    #[test]
-    fn git_push_force_with_lease() {
-        let repo = init_repo();
-        commit_file(repo.path(), "README.md", "hello");
-
-        let remote_dir = tempfile::tempdir().expect("remote dir");
-        git_stdout(remote_dir.path(), &["init", "--bare"]).expect("init bare");
-
-        git_stdout(
-            repo.path(),
-            &[
-                "remote",
-                "add",
-                "origin",
-                remote_dir.path().to_str().expect("remote path"),
-            ],
-        )
-        .expect("add remote");
-
-        // Initial push to set upstream
-        push_with_upstream(repo.path(), "origin", "main", &|_| {}).expect("initial push");
-
-        // Now test force-with-lease push
-        commit_file(repo.path(), "second.txt", "second commit");
-        push(repo.path(), true, &|_| {}).expect("push force-with-lease");
     }
 
     #[test]
@@ -1852,7 +1776,7 @@ mod tests {
         let path = repo.path().join("stage.txt");
         fs::write(&path, "staged").expect("write file");
 
-        stage_all(repo.path(), &|_| {}).expect("stage all");
+        stage_all(repo.path()).expect("stage all");
         commit(repo.path(), "add staged", &|_| {}).expect("commit");
         assert!(is_clean(repo.path()).expect("clean after commit"));
     }
@@ -1877,7 +1801,7 @@ mod tests {
 
         git_stdout(repo.path(), &["checkout", "-b", "feature"]).expect("create feature");
         commit_file(repo.path(), "feature.txt", "feature");
-        push_with_upstream(repo.path(), "origin", "feature", &|_| {}).expect("push with upstream");
+        push_with_upstream(repo.path(), "origin", "feature").expect("push with upstream");
 
         // Verify upstream is set
         let tracking = git_stdout(

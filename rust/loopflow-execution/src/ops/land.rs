@@ -73,7 +73,6 @@ fn prepare_pr(
                             pr.number,
                             options.pr_title.as_deref(),
                             options.pr_body.as_deref(),
-                            &|_| {},
                         )?;
                         progress.status("Pull request is already armed for this exact head");
                         return Ok(pr);
@@ -85,7 +84,7 @@ fn prepare_pr(
         // eviction that may be the only record of a conflict.
         let resync = matches!(integration, Integration::Required) && needs_resync(repo_root)?;
         let cleared_task_request =
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true, &|_| {})?;
+            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true)?;
         if !cleared_task_request {
             // Wave and other non-Task PRs have no durable Task request to
             // revoke, but GitHub may still have this branch in its merge queue.
@@ -98,7 +97,7 @@ fn prepare_pr(
                         pr.number
                     ))
                 })?;
-                crate::ops::pr::disable_auto_merge(repo_root, number, &|_| {})?;
+                crate::ops::pr::disable_auto_merge(repo_root, number)?;
             }
         }
         resync
@@ -141,7 +140,7 @@ fn prepare_pr(
             let base = crate::git::merge_base(repo_root, "HEAD", &target)?;
             crate::ops::sync::require_authored_changes(repo_root, &base)?;
             crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
-            crate::ops::commit::push_with_upstream_if_needed(repo_root, &|_| {})?;
+            crate::ops::commit::push_with_upstream_if_needed(repo_root)?;
         }
         Integration::Completed => {}
     }
@@ -155,7 +154,7 @@ fn prepare_pr(
     let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
     let existing = crate::ops::pr::current_pr(repo_root)?;
     if let Some(pr) = &existing {
-        crate::ops::pr::retarget_pr(repo_root, pr.number, &main_branch, &|_| {})?;
+        crate::ops::pr::retarget_pr(repo_root, pr.number, &main_branch)?;
     } else if was_open {
         // A PR closed during preparation must not be recreated by this delivery.
         return Err(OpsError::Message(
@@ -171,12 +170,11 @@ fn prepare_pr(
             &copy.title,
             &copy.body,
             &main_branch,
-            &|_| {},
         )?
     };
-    crate::ops::task::attach_task_github_pr(repo_root, Some(&pr), &|_| {})?;
+    crate::ops::task::attach_task_github_pr(repo_root, Some(&pr))?;
     crate::ops::task::record_task_pr_presentation(repo_root, &copy.title, &copy.body)?;
-    crate::ops::task::request_task_pr_merge(repo_root, mode, pr.head_sha.as_deref(), &|_| {})?;
+    crate::ops::task::request_task_pr_merge(repo_root, mode, pr.head_sha.as_deref())?;
     if let Err(finalize_error) = finalize_remote(repo_root, &copy, mode, &pr, progress) {
         // The durable request is written before its remote executor. If any
         // later step fails, revoke a possibly-armed Auto request and clear the
@@ -184,7 +182,7 @@ fn prepare_pr(
         // command did not complete. A failed revocation leaves the durable
         // request intact and reports both failures rather than guessing.
         if let Err(clear_error) =
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true, &|_| {})
+            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true)
         {
             return Err(OpsError::Message(format!(
                 "{finalize_error}; failed to reconcile the durable merge request: {clear_error}"
@@ -270,7 +268,7 @@ fn prepare_land(
             agent: options.agent.as_deref(),
             ..CommitOptions::for_task("land")
         };
-        commit_workflow(repo_root, &commit_options, progress, &|_| {})?;
+        commit_workflow(repo_root, &commit_options, progress)?;
     }
 
     Ok(())
@@ -316,14 +314,8 @@ fn finalize_remote(
     progress: &impl Progress,
 ) -> OpsResult<()> {
     progress.status("Updating PR...");
-    update_pr_copy(
-        repo_root,
-        pr.number,
-        Some(&copy.title),
-        Some(&copy.body),
-        &|_| {},
-    )?;
-    mark_ready(repo_root, pr.number, &|_| {})?;
+    update_pr_copy(repo_root, pr.number, Some(&copy.title), Some(&copy.body))?;
+    mark_ready(repo_root, pr.number)?;
 
     if mode == PrMergeMode::Auto {
         let head_sha = pr.head_sha.as_deref().ok_or_else(|| {
@@ -333,7 +325,7 @@ fn finalize_remote(
             )
         })?;
         progress.status("Enabling auto-merge...");
-        crate::ops::pr::enable_auto_merge(repo_root, pr.number, Some(copy), head_sha, &|_| {})?;
+        crate::ops::pr::enable_auto_merge(repo_root, pr.number, Some(copy), head_sha)?;
     }
 
     Ok(())

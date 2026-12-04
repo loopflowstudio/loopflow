@@ -24,24 +24,20 @@ where the repository or request calls for it.
 
 ## Land the notes
 
-Before any final, resolve the source commit the notes should cover. For
-promotion, use the candidate's commit. For a direct final, pass the same SHA
-to `lf release-notes VERSION SHA` and to the workflow's source-commit input
-if it has one. Check that the range the notes skill reports ends at the
-chosen source commit before landing the notes.
+Before any final, create a separate checkout from the remote default branch
+with `lf wt create`. Use the candidate's commit for promotion or pin the
+source commit for a direct final. Confirm existing notes cover that commit.
+To draft or update them, run `lf release-notes VERSION SHA`, preserve edits,
+and check that the reported range ends at the selected SHA.
 
-Write or update `release/vX.Y.Z/NOTES.md` on a branch from the remote default
-branch, in a separate checkout from `lf wt create` so the checkout the
-request came from keeps its branch and edits; remove that checkout once the
-notes land. Keep existing edits to the notes and confirm that any existing notes cover the
-selected commit. For a new release, make any changes `release/README.md`
-calls for in a release commit, such as updating a manifest version or
-regenerating a file. Commit those changes with the notes and any inbox
-deletions, run `lf land`, and verify the changes reached the remote default
-branch before starting the final. If the workflow builds the release commit,
-use the landed commit for the final run. If editing a published release,
-land the notes and update its body with
-`gh release edit TAG --notes-file release/TAG/NOTES.md`.
+For a new release, include any prep that `release/README.md` requires, such
+as updating a manifest version. Commit the prep, notes and inbox deletions
+together. Run `lf land` and verify they reached the remote default branch.
+If the workflow builds the release commit, use the landed commit. Otherwise,
+for a direct final with a source-commit input, pass the SHA used to draft the notes.
+For a published release, update the body from the landed notes with
+`gh release edit TAG --notes-file release/TAG/NOTES.md`. Remove the notes
+checkout when finished.
 
 ## Start and watch the run
 

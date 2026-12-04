@@ -13,7 +13,7 @@ given. Otherwise, for version `X.Y.Z`, use its published final tag, then the
 newest `vX.Y.Z-rc.N` in numeric order, then the default branch tip.
 Start at the closest earlier final version on the target's first-parent
 history, skipping prereleases. For the first release, use the full history
-through the target. Say which range you used in your reply.
+through the target.
 
 ## Read what shipped
 
@@ -46,5 +46,4 @@ Use **Operational notes** for migration, compatibility, or upgrade steps
 and **Small changes** for minor fixes worth calling out. Keep the prose
 plain and skip internal churn with no release impact.
 
-Write the finished Markdown directly to `release/vX.Y.Z/NOTES.md` and
-report the file and range.
+Report the file and range.

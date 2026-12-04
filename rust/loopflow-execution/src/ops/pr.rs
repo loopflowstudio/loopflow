@@ -125,14 +125,14 @@ pub fn create_or_update_pr(
         ..CommitOptions::for_task("commit")
     };
     if !crate::git::worktrees::is_persistent_worktree(repo)? {
-        commit_workflow(repo, &commit_options, progress, &|_| {})?;
+        commit_workflow(repo, &commit_options, progress)?;
     }
     crate::ops::task::require_task_pr_range_nonempty(repo)?;
     require_non_task_pr_range_nonempty(repo, stack.is_some(), &base_branch)?;
     let branch =
         current_branch(repo)?.ok_or_else(|| OpsError::Message("not on a branch".to_string()))?;
     let published_head = rev_parse(repo, "HEAD")?;
-    crate::ops::commit::push_with_upstream_if_needed(repo, &|_| {})?;
+    crate::ops::commit::push_with_upstream_if_needed(repo)?;
 
     let copy = resolve_pr_copy(repo, options, progress)?;
     let current_branch_state = current_branch(repo)?;
@@ -176,7 +176,7 @@ pub fn create_or_update_pr(
     let (url, created) = if let Some(pr) = existing_pr {
         attach_published_pr(repo, &branch, &pr)?;
         progress.status("Updating PR...");
-        update_pr_copy(repo, pr.number, Some(title), Some(body), &|_| {})?;
+        update_pr_copy(repo, pr.number, Some(title), Some(body))?;
         let record = PublicationRecord {
             identifier: task_context
                 .as_ref()
@@ -191,7 +191,7 @@ pub fn create_or_update_pr(
         };
         match pr_base_update(pr.base_ref_name.as_deref(), &record) {
             PrBaseUpdate::Keep => {}
-            PrBaseUpdate::Retarget => retarget_pr(repo, pr.number, &base_branch, &|_| {})?,
+            PrBaseUpdate::Retarget => retarget_pr(repo, pr.number, &base_branch)?,
             PrBaseUpdate::Disagree(pr_base) => {
                 let owner = crate::ops::task::open_task_named(repo, pr_base)?;
                 eprintln!(
@@ -204,7 +204,7 @@ pub fn create_or_update_pr(
         (pr.url, false)
     } else {
         progress.status("Creating PR...");
-        let url = create_pr(repo, title, body, &base_branch, &|_| {})?;
+        let url = create_pr(repo, title, body, &base_branch)?;
         crate::ops::task::record_task_pr_presentation(repo, title, body)?;
         let acknowledged = pr_number_from_url(&url).map(|number| PrInfo {
             number,
@@ -218,12 +218,12 @@ pub fn create_or_update_pr(
         });
         // Creation identity survives a later read, readiness or linking failure.
         if let Some(info) = acknowledged.as_ref() {
-            crate::ops::task::attach_task_github_pr(repo, Some(info), &|_| {})?;
+            crate::ops::task::attach_task_github_pr(repo, Some(info))?;
         }
         if let Some(pr) = find_open_branch_pr(repo, &branch)? {
             attach_published_pr(repo, &branch, &pr)?;
         } else if acknowledged.is_none() {
-            crate::ops::task::attach_task_github_pr(repo, None, &|_| {})?;
+            crate::ops::task::attach_task_github_pr(repo, None)?;
         }
         (url, true)
     };
@@ -916,16 +916,11 @@ pub(crate) fn observe_merge_request(repo: &Path, number: u64) -> OpsResult<Optio
 
 /// Revoke GitHub auto-merge or queue membership before a stored request is cleared.
 /// The read makes replay idempotent after a prior disable succeeded.
-pub(crate) fn disable_auto_merge(
-    repo: &Path,
-    number: u32,
-    inherit: &impl Fn(&mut Command),
-) -> OpsResult<()> {
+pub(crate) fn disable_auto_merge(repo: &Path, number: u32) -> OpsResult<()> {
     let Some(request) = observe_merge_request(repo, u64::from(number))? else {
         return Ok(());
     };
     let mut command = Command::new("gh");
-    inherit(&mut command);
     let description = match request {
         MergeRequest::Auto | MergeRequest::AwaitingQueue => {
             command.args(["pr", "merge", &number.to_string(), "--disable-auto"]);
@@ -954,13 +949,11 @@ pub(crate) fn disable_auto_merge(
     })
 }
 
-/// Inherit the caller's capabilities in both replacement and arming children.
 pub(crate) fn enable_auto_merge(
     repo: &Path,
     number: u64,
     copy: Option<&PrCopy>,
     head_sha: &str,
-    inherit: &impl Fn(&mut Command),
 ) -> OpsResult<()> {
     let observation = observe_pr_merge(repo, number)?;
     // A queue entry tests the head it was queued with, and any push dequeues it.
@@ -987,11 +980,10 @@ pub(crate) fn enable_auto_merge(
         // A pre-existing remote arm carries no durable Loopflow head binding.
         // Replace it so every accepted Auto request crosses our exact-head
         // command boundary, even when GitHub already reports auto-merge.
-        disable_auto_merge(repo, number, inherit)?;
+        disable_auto_merge(repo, number)?;
     }
 
     let mut command = Command::new("gh");
-    inherit(&mut command);
     command.arg("pr").arg("merge").arg(number.to_string());
     if let Some(method) = method {
         command.arg(match method {
@@ -1878,7 +1870,6 @@ pub(super) fn update_pr_copy(
     number: u64,
     title: Option<&str>,
     body: Option<&str>,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<()> {
     if title.is_none() && body.is_none() {
         return Ok(());
@@ -1893,7 +1884,6 @@ pub(super) fn update_pr_copy(
     if let Some(body) = body {
         cmd.args(["--body", body]);
     }
-    inherit_pr(&mut cmd);
     let output = cmd.output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
@@ -1993,21 +1983,15 @@ fn pr_base_disagreement(
     )
 }
 
-pub(crate) fn retarget_pr(
-    repo: &Path,
-    number: u64,
-    base: &str,
-    inherit_pr: &impl Fn(&mut Command),
-) -> OpsResult<()> {
-    let mut cmd = Command::new("gh");
-    cmd.arg("pr")
+pub(crate) fn retarget_pr(repo: &Path, number: u64, base: &str) -> OpsResult<()> {
+    let output = Command::new("gh")
+        .arg("pr")
         .arg("edit")
         .arg(number.to_string())
         .arg("--base")
         .arg(base)
-        .current_dir(repo);
-    inherit_pr(&mut cmd);
-    let output = cmd.output()?;
+        .current_dir(repo)
+        .output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
             command: "gh pr edit --base".to_string(),
@@ -2019,24 +2003,19 @@ pub(crate) fn retarget_pr(
 
 fn attach_published_pr(repo: &Path, branch: &str, pr: &GhPr) -> OpsResult<()> {
     // A failed promotion can retry against the same recorded PR.
-    crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(branch, pr)), &|_| {})?;
+    crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(branch, pr)))?;
     if pr.is_draft {
-        mark_ready(repo, pr.number, &|_| {})?;
+        mark_ready(repo, pr.number)?;
     }
     Ok(())
 }
 
-pub(super) fn mark_ready(
-    repo: &Path,
-    number: u64,
-    inherit_pr: &impl Fn(&mut Command),
-) -> OpsResult<()> {
-    let mut cmd = Command::new("gh");
-    cmd.args(["pr", "ready"])
+pub(super) fn mark_ready(repo: &Path, number: u64) -> OpsResult<()> {
+    let output = Command::new("gh")
+        .args(["pr", "ready"])
         .arg(number.to_string())
-        .current_dir(repo);
-    inherit_pr(&mut cmd);
-    let output = cmd.output()?;
+        .current_dir(repo)
+        .output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
             command: "gh pr ready".to_string(),
@@ -2046,24 +2025,18 @@ pub(super) fn mark_ready(
     Ok(())
 }
 
-fn create_pr(
-    repo: &Path,
-    title: &str,
-    body: &str,
-    base: &str,
-    inherit_pr: &impl Fn(&mut Command),
-) -> OpsResult<String> {
-    let mut cmd = Command::new("gh");
-    cmd.arg("pr")
+fn create_pr(repo: &Path, title: &str, body: &str, base: &str) -> OpsResult<String> {
+    let output = Command::new("gh")
+        .arg("pr")
         .arg("create")
         .arg("--title")
         .arg(title)
         .arg("--body")
         .arg(body)
         .arg("--base")
-        .arg(base);
-    inherit_pr(&mut cmd);
-    let output = cmd.current_dir(repo).output()?;
+        .arg(base)
+        .current_dir(repo)
+        .output()?;
     if !output.status.success() {
         return Err(OpsError::CommandFailed {
             command: "gh pr create".to_string(),
@@ -2080,9 +2053,8 @@ pub(crate) fn create_pr_from_pushed_branch(
     title: &str,
     body: &str,
     base: &str,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<PrInfo> {
-    let url = create_pr(repo, title, body, base, inherit_pr)?;
+    let url = create_pr(repo, title, body, base)?;
     let number = pr_number_from_url(&url).ok_or_else(|| {
         OpsError::Message(format!("could not read PR number from created URL {url}"))
     })?;
@@ -2513,7 +2485,7 @@ mod tests {
     }
 
     #[test]
-    fn release_merge_observation_respects_queue_membership() {
+    fn pr_resync_respects_queue_membership() {
         for (entry, auto, queue_enabled, behind, dirty) in [
             (
                 serde_json::json!({"id":"queue"}),
@@ -2819,7 +2791,7 @@ esac
             observe_merge_request(repo, 1329).unwrap(),
             Some(MergeRequest::AwaitingQueue)
         ));
-        disable_auto_merge(repo, 1329, &|_| {}).unwrap();
+        disable_auto_merge(repo, 1329).unwrap();
         assert!(observe_merge_request(repo, 1329).unwrap().is_none());
     }
 
@@ -2864,7 +2836,7 @@ esac
         );
         let repo = fixture.directory.path();
         std::fs::write(repo.join("queued"), "").unwrap();
-        enable_auto_merge(repo, 1329, None, "head-1", &|_| {}).unwrap();
+        enable_auto_merge(repo, 1329, None, "head-1").unwrap();
         assert!(matches!(
             observe_merge_request(repo, 1329).unwrap(),
             Some(MergeRequest::Queued(_))
@@ -2880,7 +2852,7 @@ esac
             "if [ -f \"$fixture/asked\" ]; then touch \"$fixture/armed\"; else touch \"$fixture/asked\"; fi",
         );
         let repo = fixture.directory.path();
-        enable_auto_merge(repo, 1329, None, "head-1", &|_| {}).unwrap();
+        enable_auto_merge(repo, 1329, None, "head-1").unwrap();
         assert!(observe_merge_request(repo, 1329).unwrap().is_some());
     }
 
@@ -2892,7 +2864,7 @@ esac
             "armed",
             "echo '! Pull request #1329 is already queued to merge' >&2",
         );
-        let error = enable_auto_merge(fixture.directory.path(), 1329, None, "head-1", &|_| {})
+        let error = enable_auto_merge(fixture.directory.path(), 1329, None, "head-1")
             .unwrap_err()
             .to_string();
         assert!(error.contains("no auto-merge request"), "{error}");

@@ -269,7 +269,7 @@ def test_dispatch_cuts_the_selected_commit(
     assert output.read_text().splitlines() == [
         f"tag={tag}",
         f"commit={commit}",
-        "previous_tag=v0.16.0",
+        "previous_tag=v0.16.0" if operation == "CANDIDATE" else "previous_tag=",
     ]
     assert capsys.readouterr().out == output.read_text() + f"::notice::{tag} from {commit}\n"
 

@@ -1,0 +1,337 @@
+# LOO-1259: Collapse held-terminal CLI re-exec, on-disk capture manifests, and the 4-lock process stack into one Session runtime
+
+## User-visible outcome
+
+Every interactive work session (`lf resume`, Desktop panes, Mobile `session.continue`, server recovery, and Antigravity idle wakes) resolves once and launches its provider directly inside `terminal_holder` with no nested `lf` process sitting in the PTY or re-parsing CLI flags. Held terminals continue surviving Machine server restarts and `lf install` upgrades, multi-viewer attachment and Ghostty repaint behave identically, and `lf history replay` / `lf history show` / `lf session usage` read new captures from SQLite without creating `$LF_HOME/runs/` files (while still reading historical `$LF_HOME/runs/` records on disk). Idle held sessions stop polling SQLite every two seconds, and the codebase drops ~5,000+ production lines across transport, recording, and process management.
+
+### Choices made for review (headless kickoff)
+
+1. **Direct provider spawn from `terminal_holder` (zero `lf` inside the PTY) instead of a narrow internal `lf holder exec` wrapper.**
+   - *Passed over:* Keeping a thin internal `lf` binary spawned by `terminal_holder` that reads a JSON launch spec and `exec`s the provider. That would still keep `Handoff`, `LF_TRANSPORT_*`, child control requests (`Request::ExitRecord`, `Request::NativeStarted`, `Request::Directory`), `exec_native`/`exec_client`, and cross-process lock drop/reacquire.
+   - *Why direct spawn wins:* Probes verified that Codex already uses a named FIFO (`attachment.lifeline`, `rust/loopflow-execution/src/harness/codex.rs:660`) rather than an anonymous pipe, OpenCode only needs a stderr file path, and hook admission (`rust/loopflow-storage/src/sqlite/steers.rs:45-105`) validates `steer_adapters` + `agent_ended_at IS NULL` (both set before spawn) without requiring `agent_pid`. Adding optional `stderr_path` and `lifeline_path` to `terminal_holder` rev 5 lets the server prepare the provider once, spawn the provider directly in `terminal_holder`, and hand `ExitSettlement` directly to `Hosted` in memory.
+2. **Delete `ServerOperation::SessionStart` (arbitrary `argv`) and unify held launches on `ServerOperation::SessionContinue`.**
+   - *Passed over:* Keeping `session.start` with a new typed payload beside `session.continue`.
+   - *Why:* `Swift` (`swift/Loopflow/Services/ServerProtocol.swift:270`) already sends only `session.continue` (never `session.start`), and Desktop shells use `task.shell.start`. Adding `env: Option<Vec<(String, String)>>` and `placement: Option<String>` to `SessionContinue` gives CLI `lf resume`, Desktop, Mobile, recovery, and wake one server entrypoint and removes arbitrary `argv` execution from the server protocol.
+3. **Store new capture manifests (with `process`), lightweight context attribution (`assets` + `decisions`, no duplicate prompt text), and terminal receipts in `history.db::session_history`, with `prepared` state on `loopflow.db::session_events`.**
+   - *Passed over:* Writing large prompt blobs into `loopflow.db::session_events` (would bloat WAL and contend on the hot single-writer store lock under 100s of concurrent agents) or creating a new `history.db` table when `session_history` already holds `<key>:manifest.json`, `<key>:terminal.json`, export triggers (`session_export_changes`), and 90-day retention.
+   - *Why:* `context_usage.rs:237-252` reads only `assets` and `decisions` (zero prompt text), so prompt text is stored once (inside `<key>:manifest.json` `process`), never duplicated, and off `loopflow.db`'s write lock. `session_events.prepared` (`INTEGER NOT NULL DEFAULT 0`) holds active preparation state in `loopflow.db` so deleting `history.db` never loses active state.
+4. **Three locks, one job each: the launch flock (`lock_session_process`, who may launch), `fence_locator` RW flock (`LOCK_SH` dispatch/hooks + `LOCK_EX` transitions, who may write), and `attachment_token` CAS (which attachment is current). The server takes the same launch flock on a blocking thread for the length of one start; no in-server mutex. The `prepared`→`launching` rename lock and the `Option<File>` threading go.** (Changed by concept review, finding 3.)
+   - *Passed over:* the kickoff's server mutex for held launches beside a "scoped local advisory lock" for everything else. Two mechanisms for one rule that do not exclude each other: `lf -b steer SESSION` or a chat takeover holding the flock would not exclude a server launch holding the mutex. flock excludes between two opens in one process too, so one lock serializes server starts with each other and with local launches.
+   - *Also passed over:* merging the launch lock into `fence_locator` or dropping `attachment_token` CAS. Claude 2.1.296 deadlocks large inputs (>512 B) unless stdin dispatch and `SessionStart` hooks both hold `LOCK_SH` concurrently (`rust/loopflow-storage/src/sqlite/processes.rs:1251-1253`, `rust/loopflow-execution/src/harness/dispatch.rs:144-206`). Holding `fence_locator` across slow launch setup (up to 20s for Codex `open_native`) would deadlock hooks, and because the flock is transient, `attachment_token` CAS is still required to fence stale writers and exit settlers.
+5. **Environment: keep both doors' answers (question 1, option a).** A terminal open carries the caller's shell environment as a nullable `env` on `session.continue`; Desktop, phone, recovery and wake use the Machine server's. This changes nothing a person relies on today.
+   - *Passed over for this Task:* (b) always the Machine's environment: the simpler model, removes `env` from the wire and the forwarding rule below, but shell-only variables stop reaching work sessions. (c) remember the first open's environment: stores secrets at rest. Surfaced for `ship-review`; choosing (b) later is a deletion.
+6. **Starting is an operation with an answer.** `session.continue` replies with zero or more `progress {step, seconds}` frames on the same request ID, then `{terminal_id}` or `error {code, message}`. The CLI, the Desktop relay and the phone print progress and the error from the reply where they print `Preparing conversation` now. A failed start leaves no held terminal; the failure is still recorded on the Task by `stopped()`. (Concept review, finding 1.)
+   - *Passed over:* the server writing those lines into a childless held terminal before the agent starts (keeps today's look, but puts `lf` text back into the provider's stream); the thin `lf holder exec` launcher (keeps the lines for free, but keeps the child control channel and the lock drop/retake).
+
+---
+
+## Demo and acceptance check
+
+**Demo:** Start the Machine server, open a work session (`lf resume --task <ID>`), verify `ps` shows the provider (e.g. `claude` or `codex --remote`) as a direct child of `lf holder run` with no intermediate `lf` process, restart `lf server` while the provider stays alive, reattach a second viewer (`lf resume <SESSION>`), steer an idle Antigravity session to wake it in-place without CLI re-exec, quit the provider, and inspect `lf history show <SESSION> --context` and `lf history replay <RUN>` with `$LF_HOME/runs/` empty.
+
+**Headless acceptance check (exercises source of truth + every consumer):**
+
+```bash
+# 1. Focused unit & integration suite across all 5 harnesses, holder survival, replay, locking, and wire fixtures
+cargo test -p loopflow-storage --lib session_events::
+cargo test -p loopflow-execution --lib terminal_holder:: transport:: harness:: process:: session_record:: context_usage::
+cargo test -p loopflow --test transport_tests --test session_launch_contract --test session_steers --test machine_commands
+
+# 2. End-to-end headless verification in an isolated LF_HOME (automated as an integration test):
+#    - Start lf server; launch a work session for each HarnessKind::ALL stub via SessionContinue
+#    - Assert holder's direct child argv[0] is the provider binary (never `lf`)
+#    - Assert zero files created under $LF_HOME/runs/
+#    - For Codex: restart lf server, assert codex app-server stays alive via holder-inherited FIFO lifeline,
+#      and reattach viewer receives screen output
+#    - For Antigravity: enqueue a steer while idle, assert wake cycles the held PTY directly into `agy -i <steer>`
+#      with no `LF_WAKE_STEERS` or `lf resume` child
+#    - Quit provider; assert unified exit settlement updates agent_sessions, held_terminals, history.turns,
+#      and history.session_history (`<key>:terminal.json`), and removes <terminal>/ receipt dir
+#    - Run `lf history show <run> --context`, `lf history show <run> --instructions`, and `lf history replay <run>`
+#      against both the new SQLite-only capture and a seeded legacy `$LF_HOME/runs/` capture
+#    - Run Swift protocol & owner-wire tests:
+#      swift test --package-path swift --filter 'ServerProtocolTests|OwnerStreamTests'
+```
+
+Expected result: all tests pass; zero files written under `$LF_HOME/runs/` for new captures; legacy `$LF_HOME/runs/` captures remain readable and replayable; `ps`/holder child inspection confirms direct provider children; Codex app-server survives server restart; Swift protocol description and binary wire fixtures match bit-for-bit.
+
+---
+
+## Source of truth
+
+| Concern | Authoritative owner | Stored where |
+|---|---|---|
+| Live Session state, attachment CAS, held terminal link, prepared capture flag | `loopflow.db` (`agent_sessions`, `held_terminals`, `session_events`, `steer_adapters`, `session_activity`) | `$LF_HOME/loopflow.db` |
+| Capture manifest (including `AgentProcessRequest` for replay/resume), context attribution (`assets` + `decisions`), terminal receipts, silences, retry attempts, turn usage | `history.db` (`session_history`, `turns`) | `$LF_HOME/history.db` (separate write lock, 90-day `session_history` retention, auto-exported by `machine_records.rs`) |
+| Historical captures written by earlier builds | Read-only fallback on disk | `$LF_HOME/runs/<ab>/<key>/` and `$LF_HOME/machines/<origin>/runs/<ab>/<key>/` (never written by new code) |
+| Live PTY master, child PID, 2 MiB output ring, exit receipt (`exit.json`) | `terminal_holder` (`lf holder run`, one per build SHA-256, store-free) | `<private>/holder-<sha12>.sock`, `$LF_HOME/holders/<sha12>/<terminal>/exit.json` |
+| Server-restart terminal adoption metadata & last screen | Machine server (`transport::registry`) | `$LF_HOME/holders/<sha12>/<terminal>/{meta,exit-record,native-client}.json`, `$LF_HOME/screens/<session>.ghostsnp` |
+| Runtime provider logs, Claude plugin temp dirs, cross-provider continuation logs | Ephemeral runtime files (pruned by `file_retention.rs`) | `$LF_HOME/logs/`, `$LF_HOME/tmp/skills/`, `$LF_HOME/handoffs/` |
+
+---
+
+## Architecture and de-risked findings
+
+### Why this is a redesign (git history)
+
+Recent history (`#1958`, `#1965`, `#1966`, `#1972`, `#1974`, `#2009`, `#2040`, `#2064`, `#2072`, `#2085`) migrated Loopflow through three architectural shifts — `lf session serve` → `lf holder run`, `loopflow.db` history → `history.db`, and `processes` table → owner columns — while leaving the old bridges in place: CLI argv re-exec (`delegate` → `SessionStart`), on-disk `$LF_HOME/runs/` staging mirrored into `history.db`, and four separate process/locking modules. Patching another edge case onto this stack would be the fourth patch on top of replaced models; collapsing each bridge removes the indirection at the root.
+
+### Pillar 1: Single-entry held Session runtime
+
+**Current flow (`ops/human_session.rs:1201-1334`, `transport.rs:308-465`, `server/service.rs:1093-1632`, `harness/native_session.rs:648-745`):**
+`lf resume` resolves the Session, takes `LaunchLock`, drops it, copies `std::env::args()` into `ServerOperation::SessionStart`, starts `lf holder run` → spawns a second `lf resume` inside the PTY with `LF_TRANSPORT_{HELD,PARENT,CONTROL}`, re-resolves the Session, runs `harness.open()`, sends `Request::{ExitRecord,NativeStarted,Directory}` back over `held.sock` to `Hosted`, and `exec`s the provider. Exit settlement is duplicated in `native_session.rs` (direct `Chat`) vs `harness/native_exit.rs` (held `WorkSession`).
+
+**Target flow:**
+1. **Caller resolves once:**
+   - CLI `lf resume` calls `ops::human_session::open()` to handle `--prepare`, `--json`, `fork`, `NewThread`, external `provider_conversation::admit`, and `session_kind()` (`Chat` vs `WorkSession`).
+   - Bare `Chat` stays in the caller's process (`process::foreground::hand_to` + `spawn_native`) and settles exit via the single `settle_exit()`.
+   - `WorkSession`: if already live (`Intent::View` + `session_terminal`), attaches directly (`transport::attach`). Otherwise sends `ServerOperation::SessionContinue` (carrying `session`, `request`, `rows`, `cols`, `task`, `machine`, `agent`, plus optional `env` and `placement` — no `argv`), previews `<session>.ghostsnp`, and `exec`s into `lf session attach`.
+2. **Server prepares and launches the provider directly (`rust/loopflow/src/server/session_runtime.rs`):**
+   - One entrypoint serves `SessionContinue`, `server::recovery`, and `server::wake` (Antigravity).
+   - Takes the Session's launch flock (`lock_session_process`) on a blocking thread for the length of the start (eliminating concurrent duplicate starts and the loser-exits-inside-PTY / relay-hop dance, and excluding local `lf -b steer` / chat takeovers of the same Session) + `fence_locator` `LOCK_EX` around attachment transitions.
+   - Re-checks live `session_terminal` under lock: if another caller just started it, returns that `TerminalId` immediately.
+   - Runs `setup::finish` / `primary::admit_workspace` / `TakeOver` (`stop_session_agent`), streaming what they print today (request line, `Checkout ready 1.2 s`, "Stopped the provider client that had this conversation; continuing here.", failures) as `progress`/`error` reply frames instead of `println!` into a PTY. Six sites in `setup.rs` and `native_session.rs`.
+   - Calls the shared `prepare_provider(store, session, LaunchContext { env, cwd, home, steers }) -> PreparedProvider` (the same function bare `Chat` uses before `spawn_native`): builds prompt/context if fresh, runs `admit()`, binds `session_terminal(&session, &attachment, &terminal_id)`, calls `harness.open()`. **It reads no process environment or cwd.** The kickoff check (no `set_var`/`set_current_dir`) looked at writes; the risk is reads: 33 env/cwd reads under `harness/` and 20 under `ops/` (PATH lookup in `claude.rs:608`, `native_session.rs:1159`, `antigravity.rs:741`; `PI_CODING_AGENT_DIR`; `current_dir()` in `antigravity.rs:174`), every `Command` inheriting the process environment, and `admit_current` requiring "an admitted invocation". Inside the server each of those silently answers with launchd's environment. Codex `open_native` spawning `codex app-server` during preparation is the likely first casualty.
+   - Produces `PreparedProvider { argv, cwd, env, stderr_path, lifeline_path, settlement: ExitSettlement, native_return, provider_thread }`.
+   - Writes `meta.json`, `exit-record.json`, and `native-client.json` in `<LF_HOME>/holders/<sha12>/<terminal>/` for server-restart survival.
+   - Calls `holder.start(terminal, launch)` (holder wire **revision 5** adds optional `stderr_path: Option<PathBuf>` and `lifeline_path: Option<PathBuf>` to `terminal_holder::wire::Launch`).
+     - In `pre_exec`, if `stderr_path` is set (OpenCode), holder opens `O_CREAT|O_WRONLY|O_APPEND` (`0600`) and `dup2`s to stderr.
+     - Compatibility is simpler than rev-by-rev: the server sends starts only to the holder of its own build, so no older holder ever sees the new fields. Older holders still answer `List`/`Read`/`Write`/`Resize`/`Restore`/`Forget`/`Retire`/`Cycle` for terminals they already hold.
+     - In `pre_exec`, if `lifeline_path` is set (Codex's `attachment.lifeline` FIFO), holder opens `O_WRONLY|O_NONBLOCK` without `FD_CLOEXEC` (this fails with `ENXIO` unless `codex app-server` already holds the read end; the Codex test starts from a cold app-server) so `codex --remote` inherits the open lifeline writer FD. Once `Answer::Started { pid }` returns, the server drops its own temporary lifeline FD; `codex app-server` now survives Machine server restarts and `lf install` upgrades, and shuts down automatically if `codex --remote` or the holder dies.
+   - Immediately records `agent_pid` + `agent_os_started_at` in SQLite from `Answer::Started { pid }` while still holding the Session lock (hook callbacks in `steers.rs:45-105` check `steer_adapters` + `agent_ended_at IS NULL`, both written before spawn, so there is no startup-hook race; if the server crashes before writing `agent_pid`, `readopt()` backfills it from `holder.list()`).
+   - Installs `ExitSettlement` + `NativeClient` directly on `Hosted` in memory — **no child control requests over `held.sock`**.
+3. **Unified exit settlement:**
+   - Delete `harness/native_exit.rs`. One `ExitSettlement` struct and one `settle_exit(store, &settlement, status) -> Settled` function handles both direct `Chat` waits and held `WorkSession` exits (`Hosted` + `registry::settle`).
+   - Keep a read-only `LegacyExitRecord` serde fallback in `Hosted` so a build upgraded via `lf install` can still settle an in-flight `exit-record.json` written by a pre-LOO-1259 build.
+4. **Sibling variants across `HarnessKind::ALL` and `LaunchKind`:**
+   - **Claude (`claude.rs:1298-1386`):** Direct spawn of `claude`; wakes via Claude inbox socket (`Reach::Inbox`), no cycling.
+   - **Codex (`codex.rs:1081-1250`):** Server runs `open_native()` on `spawn_blocking` (starts `codex app-server` with FIFO `attachment.lifeline`, recovers history, opens thread, binds hooks, reports first boundary, optional opening turn), passes `lifeline_path` to holder rev 5, spawns `codex --remote unix://<endpoint> resume -- <thread>`. Wakes via app-server RPC (`Reach::Codex`), no cycling. Departure of evicted remote client uses `read_stream::follow_revisions` (Pillar 3) instead of 2s SQLite polling.
+   - **OpenCode (`opencode.rs:372-438`):** Direct spawn of `opencode --standalone --session ses_<id>` with `stderr_path` pointing to `$LF_HOME/logs/opencode-<key>.stderr.log`. Wakes via plugin Unix socket (`Reach::Inbox`), no cycling.
+   - **Pi (`pi.rs:641-715`):** Direct spawn of `pi` with `context_pi.mjs`. Wakes via extension Unix socket (`Reach::Inbox`), no cycling.
+   - **Antigravity (`antigravity.rs:510-592`, `server/wake.rs:376-422`):** Direct spawn of `agy`. For held-PTY idle wake (`Reach::Terminal`), `wake::cycle()` claims steers, calls `prepare_provider` with `WakeSteers(claimed)` as a Rust parameter (no `LF_WAKE_STEERS` env var, no `replacing_held_provider()`), gets `agy -i <text>` with `LF_LAUNCH_STEERS`, and sends `Request::Cycle` to the holder. Holder reaps old `agy`, calls `reopen_slave()` (handling macOS BSD PTY slave revocation after session-leader exit, `terminal_holder.rs:972-998`), and spawns new `agy` directly. Because `agy` uses neither `stderr_path` nor `lifeline_path`, this works seamlessly even on **pre-upgrade rev-4 holders**! Unheld `Chat` keeps in-process `ChatWake` passing `ClaimedSteers` directly without `LF_WAKE_STEERS`.
+   - **Headless (`Batch`, `Worker`):** Unchanged lifetime (no holder/PTY); benefit from Pillars 2 & 3 (no `$LF_HOME/runs/` writes, single `FactWriter`, unified `process` layer, no `dispatch.rs` poller).
+   - **Desktop shells (`desktop::shells`):** Continue using `TaskShellStart` and `terminal_holder` directly, unchanged.
+5. **Wire framing & `Hosted` reduction:**
+   - Extract one small shared 5-byte `tag: u8 | len: u32 BE` frame codec (`FrameDecoder` / `encode_frame`) reused by `transport/wire.rs` (4 MiB limit) and `terminal_holder/wire.rs` (64 KiB limit). Wire bytes remain 100% identical for Swift `OwnerProtocol.swift` and rev 1–5 holders.
+   - Strip `Hosted` (`transport/hosted.rs`) of `control_key`, `Request::{ExitRecord,NativeStarted,Directory}`, `execution_directory_requested`, `CaptureHandoff`, and `lifetime.rs` polling. Split `transport.rs`'s 436-line raw-TTY poll loop into focused relay helpers while keeping DEC 1004 focus, `CSI 5 n` catch-up drain, `Paste` framing, and `LF_SERVER_STATUS` Desktop status intact.
+
+### Pillar 2: Single SQLite recording pipeline (`FactWriter` + `history.db`)
+
+**Current state (`session_record.rs` 1,089 prod, `capture.rs` 349 prod, `activity.rs` 208 prod, `loopflow-storage/src/session_record.rs` 616 prod, `fact_writer.rs` 396 prod):**
+Every launch stages `manifest.json`, `context.json` (duplicating full `system_prompt` and `task_prompt`), `prepared`→`launching` rename locks, and `terminal.json` under `$LF_HOME/runs/<ab>/<key>/`, then copies `manifest.json` (with `process: None` stripped!) and `terminal.json` into `history.db::session_history`. Meanwhile `SessionRecorder::record_conversation` observes the same `ConversationEvent` stream beside `FactWriter`.
+
+**Target state:**
+1. **Additive SQLite migration (`scripts/new_migration.py capture_prepared_state`):**
+   - Add `prepared INTEGER NOT NULL DEFAULT 0` to `loopflow.db::session_events`. `preserve_capture_update` (`process_rows_on_owners.sql:1068-1075`) explicitly lists immutable columns, so updating `prepared` from `1` to `0` is allowed without rebuilding triggers. Verify `EXPLAIN QUERY PLAN` and `query_plans::GROWING` (no new partial index needed; lookups key on `seq` / `session_id` / `receipt_key`).
+   - `prepare` inserts the `session_events` `kind='captured'` row with `prepared = 1` (writing NO premature `<key>:manifest.json` to `history.db`, avoiding `append_in` payload conflicts; `pending_inputs` in `sqlite/sessions.rs:1400-1403` already includes prepared captures via `s.input_published = 1`).
+   - `claim_prepared` runs an atomic `IMMEDIATE` `UPDATE session_events SET prepared = 0 WHERE seq = ?1 AND prepared = 1`, replacing the `prepared`→`launching` filesystem rename lock.
+   - `ops/human_session.rs` (`launch_consumed`, `capture_is_prepared`) reads `session_events.prepared` from SQLite, falling back to on-disk `dir.join("prepared").is_file()` only for legacy rows created before the migration.
+2. **Write capture payloads once to `history.db::session_history`:**
+   - `<key>:manifest.json` now retains `process: Option<AgentProcessRequest>` (full prompt text stored **once**, on `history.db`'s independent write lock).
+   - `<key>:context.json` stores lightweight `RecordedContext` (`assets` + `decisions`, matching `context_usage.rs:237-252` — no duplicate `system.text` / `task.text`).
+   - `<key>:terminal.json` writes `TerminalReceipt` via stateless `record_terminal(store, session, key, captured_event, outcome)` — **deleting `SessionRecorder` and `CaptureHandoff`** (`ExitSettlement` carries only `capture_key: Option<String>` and `captured_event: Option<i64>`).
+   - Drop obsolete `SessionGraphStep` / `SessionGraphMembership` from write paths (`SessionCaptureSpec`), keeping read-only serde tolerance for historical manifests.
+   - Move the 3 non-manifest runtime files out of `$LF_HOME/runs/`:
+     - `<harness>.stderr.log` → `$LF_HOME/logs/<harness>-<key>.stderr.log` (pruned by `file_retention.rs`)
+     - Claude `skill-<random>/` → `$LF_HOME/tmp/skills/skill-<random>/` (pruned by `file_retention.rs` instead of leaking `.keep()` forever)
+     - `conversation.md` → `$LF_HOME/handoffs/<key>.md`
+   - **Read-only legacy fallback** for `$LF_HOME/runs/` (and `$LF_HOME/machines/<origin>/runs/`) stays in one small helper (`session_record::legacy`) called by: `replay.rs`, `agent/session.rs` (`resolve_session_config`), `ops/human_session.rs:2086`, `context_usage.rs`, `session_history.rs:173`, and `machine_records.rs` export.
+3. **Fold `SessionRecorder` observation into `FactWriter`:**
+   - Move the 4 unique behaviors from `SessionRecorder` into `FactWriter` / stateless helpers:
+     1. Silence detection (>600s gap → `<key>:silence:{seq}` in `history.session_history`, read by `lf session usage --weekly`) → `FactWriter`.
+     2. `record_input_error` (`session_events.turn_error` on `ConversationEvent::Error`, read by Graph runner `graph.rs:1156`) → `FactWriter`.
+     3. `observe_provider` (`session_events.provider_thread`/`provider_account`) → `FactWriter::select_session` + `native_session`.
+     4. Failed/retried `ProviderAttempt{Started,Finished}` → direct store call in `agent/mod.rs` retry loop.
+   - Remove `SessionRecorder::record_conversation` from `harness/drive.rs` so `FactWriter` is the sole conversation-event observer. Keep `session_record/activity.rs` CPU quietness sampler wired to `FactWriter`'s activity updates instead of a duplicate event channel.
+
+### Pillar 3: Unified `process` layer, no manual Future poller, no 2s SQLite poll
+
+**Current state (`process/` 1,821 prod, `os_process/` 1,457 prod, `harness/agent_process.rs` 778 prod, `harness/dispatch.rs` 89 prod, `transport/lifetime.rs` 282 prod, `agent/mod.rs` signal hooks):**
+Lifecycle, OS inspection, spawning, lifelines, signal hooks, and attachment fencing are split across four modules with circular dependencies (`os_process` → `agent::register_interrupt_cleanup` → `os_process::foreground::end_leader`; `process/attachment` taking `close: impl FnOnce()` closures to avoid importing `harness/agent_process`).
+
+**Target state:**
+1. **One `process/` module (`rust/loopflow-execution/src/process/`):**
+   - `process/os.rs` (+ `macos.{rs,c}`): OS inspection (`OsProcess`, `RecordedProcess`), group/session signaling & termination (`ProcessGroupGuard`, `terminate_*`), PATH/binary resolution.
+   - `process/spawn.rs` (or `detached.rs`, `foreground.rs`, `lifeline.rs`, `signals.rs`): detached launch (`LF_LAUNCHER_FD`), bare-terminal `Foreground`, `WATCHDOG` + `SpawnRecording` + FIFO lifelines, and `INTERRUPT_HOOKS` moved out of `agent/mod.rs` (breaking all circular dependencies).
+   - `process/lifecycle.rs`: merges `process/attachment.rs` + `process/runtime.rs` + `harness/agent_process.rs` — eliminates `close: impl FnOnce()` closure inversion, `exec_native`, `exec_client`, and `inherit_lifelines`. `agent/mod.rs` keeps only headless retry/failover/config logic.
+2. **Collapse the 4 concurrency controls cleanly:**
+   - **Deleted:** `prepared`→`launching` disk rename lock (now atomic SQLite `UPDATE`).
+   - **Deleted:** 5-layer `LaunchLock` `Option<File>` threading (`ConversationLaunch.lock` → `Cli.launch_lock` → `AgentConfig.launch_lock` → `native_session` → `exec_native`), because no launch crosses a process any more. The lock itself stays: the server and every local transition (`Chat`, `primary`, `provider_conversation`, `lf -b steer`) take the same `lock_session_process` flock where they launch. This lands with Pass 1, not Pass 3.
+   - **Kept & focused:** `fence_locator` advisory flock (`LOCK_SH` for dispatch + hooks; `LOCK_EX` for attachment transitions) + `attachment_token` DB CAS — preserving the Claude 2.1.296 >512 B concurrent startup-hook/dispatch fix.
+3. **Delete `harness/dispatch.rs`'s hand-rolled `Wake`/`thread::park_timeout` poller and `off_reactor`:**
+   - **Pipe harnesses (`claude.rs`, `pi.rs`, `common.rs`):** Keep synchronous/nonblocking `OwnedFd` stdin and write with a ~25-line `write_with_timeout(fd, bytes, 2s)` using `libc::poll(POLLOUT)` + `libc::write` inside `spawn_blocking` under `LOCK_SH`. Works 100% off-reactor (even succeeds under a stalled Tokio reactor, where `within()` could only time out).
+   - **Codex WebSocket (`codex.rs`):** Expose RAII `SessionDispatchGuard` acquired via `tokio::task::spawn_blocking` (so no async task ever blocks a Tokio worker on `flock`/SQLite, making `off_reactor` obsolete), then run standard `tokio::time::timeout(DISPATCH_LIMIT, writer.send(message)).await` while holding the guard.
+   - Keep `harness/dispatch_tests.rs` scenarios (reactor stall, Claude 2.1.296 >512 B concurrent hook + write, takeover waits for both) passing against the new primitives.
+4. **Delete `transport/lifetime.rs`'s 2-second SQLite poll:**
+   - Subscribe `Registry` / `Hosted` remote-client departure checks to the existing `read_stream::follow_revisions` (`store-observer` kqueue/notify stream on `revisions.sessions`, already used by `TitleReader`), plus direct in-server push when a takeover runs through the server.
+   - Move `ViewerHold` persistence to event-driven `StoreWork` (retrying with backoff only while a write failed, zero timer ticks when synced).
+
+---
+
+## Affected surfaces and consumers
+
+- **CLI (`rust/loopflow`):** `lf resume`, `lf open`, `lf session *`, `lf history show/replay`, `lf session usage`, `lf graph`, `lf doctor`, `lf server`, `lf holder run`. All public CLI flags and JSON outputs stay compatible.
+- **Server wire (`rust/loopflow-execution/src/machine/wire.rs`, `rust/loopflow/src/server/service.rs`, `swift/Loopflow/Services/ServerProtocol.swift`):** Delete `ServerOperation::SessionStart`; add nullable `env` and `placement` to `ServerOperation::SessionContinue` (no defaults per DTO rules; Swift encodes `nil` for both); add `progress` reply frames and a typed start `error`, which Desktop's relay and the phone render. Update schema/fixture tests and run `ServerProtocolTests/everyEncodedOperationIsTheDescribedOperation`.
+- **Viewer wire (`transport/wire.rs`, `swift/Loopflow/Services/OwnerProtocol.swift`):** Wire bytes and `tests/fixtures/dto/owner/*.bin` remain **unchanged**; `OwnerStreamTests` must pass unchanged.
+- **Holder wire (`terminal_holder/wire.rs`):** Bump `REVISION` from `4` to `5` adding optional `stderr_path` and `lifeline_path` to `Launch`. Server remains backward-compatible with rev 1–4 holders running across `lf install` (only rev 5 holders receive new starts; rev 4 holders handle `List`, `Read`, `Write`, `Resize`, `Restore`, `Forget`, `Retire`, and Antigravity `Cycle`).
+- **Desktop (`swift/LoopflowMac/`):** `GhosttyTerminalView.swift` continues launching `lf session resume <id>` with `LF_SERVER_STATUS` and `LF_TERMINAL_ID`; no Swift UI changes required beyond `ServerProtocol.swift`.
+- **Rental export/import (`machine_records.rs`):** New captures automatically export via existing `history.session_history` triggers; legacy `$LF_HOME/runs/` export/import keeps working.
+- **Overlapping open PRs to respect:**
+  - `#2042` (touches `harness/native_exit.rs`, `ops/human_session/moves.rs`, `store/file_retention.rs`) — keep `moves.rs` and `file_retention.rs` edits minimal.
+  - `#2031` (Antigravity idle wake on top of `#2064`) — preserve all Antigravity idle-wake behavior on direct `Cycle`.
+  - `#2058` (touches `transport.rs`, `os_process/detached.rs`) — keep `detached` API surface clean when moving under `process/`.
+
+---
+
+## Absent and error states
+
+- **First open whose checkout (or any preparation step) fails:** the same error text reaches a terminal `lf resume`, a Desktop pane and a client that speaks only `session.continue`, as the reply's `error`; no held terminal is left; `stopped()` records the failure on the Task as today. A slow checkout shows its progress lines in all three.
+- **Server unreachable on `lf resume` (work session):** Fails fast with `Loopflow server is not running; run lf server status` (unchanged); never falls back to unheld launch.
+- **Store locked/unavailable during hook (`lf context`) or exit settlement:** Records a `RecordingGap` in `logs/lf.log`; never fails the turn or blocks quit past `SETTLE_WAIT` (800 ms). Unsettled terminal directories stay under `holders/<sha12>/<terminal>/` and retry via `held-status` until SQLite accepts the exit.
+- **Server crash between `holder.start()` and `record_agent_process_identity()`:** Next server startup calls `holder.list()`, reconciles the running terminal by `meta.json` + `exit-record.json`, and backfills `agent_pid` + `agent_os_started_at` if still `NULL`.
+- **Lost `SessionContinue` reply:** Repeating `SessionContinue` with the same `request` ID returns the already-started `TerminalId` without spawning a second provider.
+- **Missing/pruned capture or unreadable legacy `$LF_HOME/runs/`:** `lf history show` reports `Replay: unavailable` and context gaps (`None`, never `0`); `lf history replay` fails with a clear message naming the missing capture; `resolve_session_config` falls back to `agent_sessions` columns.
+- **Older rev 1–3 holder on Antigravity wake:** `supports_cycle_state()` returns false and wake skips cycling (unchanged).
+- **Pre-upgrade `exit-record.json` during `lf install`:** Deserialized via `LegacyExitRecord` fallback so in-flight exits settle cleanly.
+- **Stale attachment takeover:** `attachment_token` CAS returns `InvalidAuthority`; evicted Codex remote client receives immediate `follow_revisions` / server-push notification and exits with its departure notice.
+
+---
+
+## Operational boundary
+
+- **SQLite write-lock contention (100s of concurrent agents over ~10k Tasks):** Full prompt text (`manifest.process`) and `context` attribution write to `history.db` (separate file + write lock), never `loopflow.db`. `session_events.prepared` adds zero new indexes and updates a single PK row once per prepared Session.
+- **Idle CPU/IO:** Zero 2-second SQLite polling when held sessions are idle (`transport/lifetime.rs` deleted; `follow_revisions` uses existing kqueue/notify observer).
+- **Bounded responsiveness:** Quit returns provider exit to viewers within `SETTLE_WAIT` (800 ms; background linger up to `SETTLE_LINGER` = 20 s). Fenced dispatch times out at `DISPATCH_LIMIT` (2 s) on the OS clock independent of Tokio's reactor.
+- **Holder limits:** 2 MiB output ring per PTY; 60 s idle exit after last child and reader; private `0700` socket dir under `/tmp/lf-<uid>-<hash16>`.
+
+---
+
+## Security and privacy
+
+- **No attack-surface claim.** Deleting `session.start` removes client-supplied `argv`, but a caller-supplied `env` chooses `PATH` and so chooses which `claude` runs. The socket is same-user and private, so nothing is lost and nothing is gained; the PR says only that the server launches resolved Sessions.
+- **Forwarded starts carry no caller environment.** `session.continue` for a Task another Machine runs is forwarded with `ask_there`. Today the forwarded operation has no environment; the forward must null `env`, or the laptop's shell (API keys included) travels to the peer. A wire fixture test covers it.
+- **Private state & permissions:** `terminal_holder` sockets, lock files, `stderr_path`, and `handoffs/` stay `0700`/`0600` same-user private. `stderr_path` and `lifeline_path` are constructed solely by the server inside `$LF_HOME` (never accepted from external wire clients).
+- **Prompt/secret hygiene:** No provider credentials or raw tokens are added to `history.db`, `exit-record.json`, or logs. Removing `LF_TRANSPORT_CONTROL` / `control_key` eliminates an unnecessary ambient secret env var in provider environments.
+- **`lf security-review`:** **Run before delivery** — this change modifies `ServerOperation::SessionContinue` admission, `terminal_holder` process spawning (`stderr_path` / `lifeline_path` in `pre_exec`), and advisory lock boundaries.
+
+---
+
+## Exclusions
+
+- Splitting the 50-column `agent_sessions` table or dropping leaving SQLite columns (handled separately with staged migrations such as `LOO-965`).
+- Replacing Desktop's embedded Ghostty `lf session resume` spawn or changing Mobile's `OwnerProtocol` binary frame format.
+- Migrating existing historical `$LF_HOME/runs/` directories on disk into `history.db` (they remain readable via the read-only fallback).
+- Rewriting `scripts/context_ablation.py` beyond keeping it compatible with legacy files or documenting its SQLite source (offline developer analysis script).
+
+---
+
+## What goes
+
+**Deleted files:**
+- `rust/loopflow-execution/src/harness/native_exit.rs` (233 prod + 290 test) — merged into unified `ExitSettlement`
+- `rust/loopflow-execution/src/session_record/capture.rs` (349 prod + 51 test) — replaced by stateless SQLite capture functions
+- `rust/loopflow-execution/src/harness/dispatch.rs` (89 prod + 199 test) — replaced by `poll(POLLOUT)` + RAII `SessionDispatchGuard`
+- `rust/loopflow-execution/src/transport/lifetime.rs` (282 prod + 115 test) — replaced by `follow_revisions` + `StoreWork`
+- `rust/loopflow-execution/src/process/attachment.rs` (174 prod) & `rust/loopflow-execution/src/harness/agent_process.rs` (778 prod + 952 test) — merged into `process/lifecycle.rs`
+- Top-level `rust/loopflow-execution/src/os_process.rs` + `os_process/{detached,foreground,lifeline}.rs` (1,457 prod + 1,123 test) — consolidated into `process/` (deleting cross-module wrappers and `inherit_lifelines`)
+
+**Deleted symbols, wire ops, env vars, and state machines:**
+- Wire op: `ServerOperation::SessionStart` (arbitrary `argv`)
+- Child control protocol: `Request::{ExitRecord,NativeStarted,Directory}`, `control_key`, `Handoff`, `LF_TRANSPORT_HELD`, `LF_TRANSPORT_PARENT`, `LF_TRANSPORT_CONTROL`, `transport::current()`, `hand_exit_record`, `drop_exit_record`, `native_return`, `report_directory`
+- Re-exec & wake indirection: `delegate()`, `delegate_session()`, `delegate_prepared_session()`, `start_held()`, `admit_current()`, `replacing_held_provider()`, `LF_WAKE_STEERS`, `exec_native()`, `exec_client()`, `inherit_lifelines()`
+- Recording indirection: `SessionRecorder`, `CaptureHandoff`, `SessionGraphStep`/`SessionGraphMembership` write paths, `$LF_HOME/runs/*/{manifest.json,context.json,terminal.json,prepared,launching}` writer + staging/fsync state machine, `SessionRecorder::record_conversation`
+- Concurrency/polling indirection: `prepared`→`launching` rename lock, 5-layer `LaunchLock` `Option<File>` threading (`ConversationLaunch.lock`, `Cli.launch_lock`, `AgentConfig.launch_lock`), `dispatch::{within, Unpark, send_fenced, write_fenced, off_reactor}`, `lifetime::{Watcher, Client, Viewing}` 2s SQLite poll
+- Duplicate framing: separate 5-byte `encode`/`Decoder` copy in `terminal_holder/wire.rs` vs `transport/wire.rs`
+
+**Behavior and data that MUST survive:**
+- Held terminals surviving Machine server restarts and `lf install` upgrades (including rev 1–4 running holders and in-flight `exit-record.json`)
+- Codex `app-server` surviving Machine server restarts via FIFO lifeline held by `codex --remote`
+- Antigravity held-PTY idle wake via `Request::Cycle` + macOS `reopen_slave` (including on rev 4 holders)
+- Claude 2.1.296 >512 B stdin write + concurrent `SessionStart` hook (`LOCK_SH`) + exclusive takeover (`LOCK_EX`)
+- Multi-viewer attachment, sizing ownership, Ghostty VT snapshots (`.ghostsnp`), paste closing on disconnect, Desktop `LF_SERVER_STATUS`, Mobile `OwnerProtocol.swift`
+- `lf history replay`, `lf history show --context/--instructions`, `lf session usage --weekly`, rental export/import, and read-only access to historical `$LF_HOME/runs/` records
+
+---
+
+## Passes
+
+The concept review found Pass 1 is the concept; `CaptureHandoff` and the launch-lock threading fall out of it and move into it. Captures-in-SQLite (Pass 2) and the `process/` merge (Pass 3) each stand alone. The brief's "Done when" names all three, so this plan keeps one Task; splitting is open question 3, surfaced for `ship-review`. Each pass lands as its own commit series that would build and pass alone, so a split costs a branch cut, not a rewrite.
+
+### Pass 1 — One door: direct provider spawn, one settlement, one launch lock (riskiest)
+
+**Delivers:** every held launch goes through `session.continue` into one server `session_runtime`, the provider is the holder's child, and the person sees preparation progress and failure from the reply. **Teaches:** whether five harnesses can prepare with no ambient process state, and whether Codex's lifeline survives a server restart when the holder opens it.
+
+Order matters (finding 2):
+1. Introduce `prepare_provider(store, session, LaunchContext { env, cwd, home, steers }) -> PreparedProvider` with no ambient env/cwd reads and every `Command` built from the context. Wire it into the bare `Chat` path first, in its own process, where behavior cannot change. Harness-interface test: prepare under a process environment that differs from `LaunchContext.env` and assert each `HarnessKind::ALL` member's argv, env and helper processes (Codex `app-server`) come from the context.
+2. Holder rev 5 (`stderr_path`, `lifeline_path`); server `session_runtime` calls the same `prepare_provider` for `session.continue`, `server::recovery` and `server::wake`. `session.continue` gains nullable `env`/`placement`, `progress` frames and a typed `error`; the forward via `ask_there` nulls `env`. Delete `session.start`.
+3. Server takes `lock_session_process` on a blocking thread per start; delete `ConversationLaunch.lock` / `Cli.launch_lock` / `AgentConfig.launch_lock` threading.
+4. Unify exit settlement (`ExitSettlement` / `settle_exit()`, `LegacyExitRecord` read fallback marked with its removal Task); `ExitSettlement` carries `capture_key`/`captured_event`, so `CaptureHandoff` goes here. Delete `harness/native_exit.rs`, `Handoff`, `transport::current()`, `LF_TRANSPORT_*`, `LF_WAKE_STEERS`, `replacing_held_provider()`, `exec_native`, `exec_client`, `inherit_lifelines`, `Request::{ExitRecord,NativeStarted,Directory}`.
+5. Move raw held-terminal tests in `transport_tests.rs` onto `Registry` or `TaskShellStart`.
+
+### Pass 2 — Captures in SQLite only (waits on question 2)
+
+- One additive migration (`scripts/new_migration.py capture_prepared_state`). First check whether the claim can be a second value of `agent_sessions.input_published` instead of a new `session_events.prepared` column (review note B: `prepared` would be the third marker on one lifecycle, after `captured` and `input_published`, on a `query_plans::GROWING` table). Atomic SQLite claim replaces `prepared`→`launching`.
+- `<key>:manifest.json` (with `process`), lightweight `<key>:context.json` (`assets` + `decisions`), `<key>:terminal.json` written directly into `history.db::session_history`. Move `<harness>.stderr.log`, Claude plugin dirs and `conversation.md` to `$LF_HOME/{logs,tmp/skills,handoffs}/`.
+- One read-only `session_record::legacy` reader for historical `$LF_HOME/runs/` at its six call sites, marked with the Task that deletes it and the directory once every file is past retention (finding 4); file that Task in the same change.
+- Fold silence detection, `record_input_error`, `observe_provider` and `ProviderAttempt` recording into `FactWriter` + stateless helpers; delete `session_record/capture.rs`, `SessionRecorder`, `SessionGraphStep` write paths.
+- **Proves:** zero files under `$LF_HOME/runs/` across interactive, headless, prepared and replayed launches; replay, `show --context/--instructions`, `session usage --weekly` and rental export/import on new and legacy captures.
+
+### Pass 3 — One `process/` module, no manual poller, no 2 s poll
+
+- Move `os_process/`, `harness/agent_process.rs` and `agent/mod.rs` signal hooks into `process/` (about 4,500 lines, no behavior change; collides with open #2058 and #2042, so rebase against them first).
+- Replace `harness/dispatch.rs` with `poll(POLLOUT)` + `write` for pipe harnesses and RAII `SessionDispatchGuard` + `tokio::time::timeout` for Codex; `dispatch_tests` scenarios keep passing.
+- Replace `transport/lifetime.rs` with `read_stream::follow_revisions` + in-server departure push and event-driven `StoreWork` viewer-hold writes.
+
+### Pass 4 — Shared framing, slim `Hosted`, docs
+
+- Share the 5-byte `tag | len` codec between `transport/wire.rs` and `terminal_holder/wire.rs` (bit-identical bytes).
+- Slim `Hosted`/`Registry` of leftover handoff fields; split `transport.rs`'s relay loop.
+- Update `docs/dev/reference*.md`, `transport/README.md`, `server/README.md`; regenerate `SCHEMA.md`; run `lf security-review`, Swift `ServerProtocolTests` + `OwnerStreamTests`, and measure net deletion.
+
+---
+
+## Review targets
+
+For the review after Pass 1:
+
+1. A failed first open of a Task shows one error, the same text, in a terminal, a Desktop pane and to a client that speaks only `session.continue`; no held terminal is left.
+2. `prepare_provider` reads no process environment or cwd; the harness-interface test fails for any `HarnessKind::ALL` member that does.
+3. One launch lock: a local `lf -b steer` and a server start of the same Session exclude each other.
+4. `session.continue` forwarded to another Machine carries no caller environment (wire fixture test).
+5. `grep -rn 'transport::current()' rust/` finds nothing outside tests, and `ps` under a held work session shows the provider as the holder's direct child for all five harnesses.
+6. Codex: from a cold `app-server`, restart `lf server`; the app-server stays alive and a reattached viewer gets screen output.
+
+---
+
+## Deferred findings
+
+- **Rename `session.continue`** (review note C). With `session.start` gone it means "make sure this Session has a held terminal". One Swift case and one fixture; cheap now, not required.
+- **Preparation panic or hang inside the server** (note E, speculative). `spawn_blocking` and the per-Session lock contain it to that Session; held agents do not depend on the server. No machinery.
+- **Rex still shows `lf`** (note D). The viewer relay stays the pane's foreground program; the 2026-11-05 agent-in-terminal sketch is neither revived nor foreclosed.
+- **`LegacyExitRecord` removal.** Needed only until conversations started before the upgrade end; file its removal Task with Pass 1.
+
+---
+
+## Open decisions
+
+1. **Environment per door** — taken as (a) keep both; (b) always the Machine's is the simpler model and a later deletion. For `ship-review`.
+2. **Capture and replay retention** — 90 days (`session_history` retention) vs keeping captures in a non-expiring table. Writing `docs/telemetry.md` surfaced that placing `<key>:context.json` alongside `<key>:manifest.json` in `session_history` puts `lf session history show --context/--instructions` and `lf session usage --days 0 --context` on the same 90-day expiry as `lf replay`, whereas `turns` are kept permanently. Should `--context` / `--instructions` expire at 90 days with `lf replay`, or stay permanent while only prompt payloads expire (or both stay permanent)? Not reversible for runs that expire, so Pass 2 does not start until it is answered. Recommendation: 90 days for both (documented in `docs/telemetry.md`); it also dates the legacy `$LF_HOME/runs/` reader's removal. Pass 1 does not depend on it.
+3. **One PR or three** — the brief's "Done when" names all three outcomes; the review recommends this Task ship Pass 1 (+ Pass 4's framing/`Hosted` trim) and the capture move and `process/` merge become two stacked Tasks. Kept as one Task here because the brief says so; passes are cut so splitting stays cheap.
+
+---
+
+## User-facing docs written
+
+- `docs/sessions.md` — startup progress and error reporting from the server across terminal/Desktop/phone, and held work-session environment by door (including no forwarding to remote Machines).
+- `docs/telemetry.md` — captures in `~/.lf/history.db`, server-side exit settlement for held work sessions, 90-day capture/replay/`--context` retention (reflecting the recommended option for Open Decision #2), and missing/pruned capture behavior.
+- `docs/security.md` — local captures stored in `$LF_HOME/history.db`, owner-only runtime files (`logs/`, `handoffs/`, `tmp/skills/`), rental collection scope, and legacy `$LF_HOME/runs/` read-only access.
+- `docs/troubleshooting.md` — hourly pruning of provider stderr logs, `tmp/skills/`, and `handoffs/`, and the direct provider-under-`lf holder run` process tree in `ps`.
+
+---
+
+## Done when
+
+- Held interactive sessions across all five harnesses (`claude`, `codex`, `opencode`, `pi`, `antigravity`) resolve once and spawn their provider directly inside `terminal_holder` through `SessionContinue` with unified exit settlement — no CLI argv re-exec of `lf resume`, no `ServerOperation::SessionStart`, no `harness/native_exit.rs`, no `LF_TRANSPORT_*`/`LF_WAKE_STEERS`/`replacing_held_provider()`, and `Hosted` stripped of child control requests, SQLite polling, and capture-handoff persistence.
+- New session captures write directly to SQLite (`loopflow.db::session_events.prepared` + `history.db::session_history`) with zero writes under `$LF_HOME/runs/`, no `CaptureHandoff` or `SessionRecorder`, and `FactWriter` as the sole conversation-event observer, while historical `$LF_HOME/runs/` records remain readable and replayable.
+- OS inspection, process spawning, lifelines, signal hooks, and Session attachment lifecycle live in one `process/` module with no `harness/dispatch.rs` manual Future poller and no `transport/lifetime.rs` 2-second SQLite poll.
+- Held-terminal server-restart survival (including Codex app-server lifeline continuity), `lf install` upgrade compatibility with rev 1–4 holders and in-flight `exit-record.json`, multi-viewer attachment, Swift protocol/owner-wire tests, replay, and harness wake tests all pass, with a net deletion of ~5,000+ production lines.

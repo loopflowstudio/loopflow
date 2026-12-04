@@ -1,0 +1,294 @@
+<h1>LOO-1259 concept review: one Session runtime</h1>
+
+<p><strong>Area taken:</strong> how a work session comes to exist and stay alive on a Machine: opening it
+(<code>lf resume</code>, a Desktop pane, the phone, server recovery, a steer's wake), the process that ends up in the
+held terminal, what is recorded about that launch, and the locks around it. <strong>Use it serves:</strong> one
+person on one laptop with an always-on Machine, opening Task conversations from a terminal, Desktop and a phone, with
+dozens of agents running. <strong>State:</strong> nothing is built. The branch is at its base
+(<code data-no-check>f27a73e6e7</code>); this reviews <code>.lf/scratch/plan.md</code> against the code on main. The
+plan has no <code>## Review targets</code>, so there are none to check; this page proposes five.</p>
+
+<h2>Verdict</h2>
+
+<p>The plan's centre holds: a work session is opened through four doors that each build an <code>lf</code> command
+line and run the whole opening decision a second time inside the PTY. One door that launches the provider directly is
+smaller and truer. Three things the plan treats as settled are not:</p>
+
+<ol>
+  <li>The lines a person sees while a Task conversation starts, and the error when it fails, are printed by the
+  launcher that is being deleted. The plan gives them no new home.</li>
+  <li>The launch code assumes it <em>is</em> the launching process: ambient environment, cwd, stdout. Moving it into
+  the server is the real cost of Pass 1, and the plan's check for it (no <code>set_var</code>, no
+  <code>set_current_dir</code>) looks at writes, not reads.</li>
+  <li>"Collapse the 4-lock stack" ends with four: the rename lock goes, a server mutex arrives.</li>
+</ol>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead>
+    <tr><th>What a person knows</th><th>What the code has today</th><th>After the plan</th><th>Lines up?</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Open a work session (terminal, Desktop pane, phone, or it comes back by itself)</td>
+      <td><code>session.start</code> (caller argv), <code>session.continue</code> (server-built argv),
+      <code>recovery_launch</code>, <code>wake::cycle</code> + <code>LF_WAKE_STEERS</code>. All four run
+      <code>lf session resume</code> inside the PTY, which calls <code>open()</code> again; 14 production sites branch
+      on <code>transport::current()</code></td>
+      <td>One server entry, provider is the holder's child</td>
+      <td><strong>No → yes.</strong> The plan fixes this.</td>
+    </tr>
+    <tr>
+      <td>"It's starting" and "it failed to start"</td>
+      <td><code>setup::finish</code> prints the request line, <code>Checkout ready 1.2 s</code> and the failure into
+      the held terminal, where every viewer sees it</td>
+      <td>Unowned: no terminal exists while the server prepares</td>
+      <td><strong>No.</strong> Finding 1.</td>
+    </tr>
+    <tr>
+      <td>The environment my agent runs with</td>
+      <td>The caller's shell when opened from a terminal; the server's when opened from Desktop, the phone, recovery
+      or a wake</td>
+      <td>Same split, now as a nullable <code>env</code> on one operation</td>
+      <td><strong>No.</strong> One idea, two answers. Question 1.</td>
+    </tr>
+    <tr>
+      <td>A chat in my own terminal</td>
+      <td><code>spawn_native</code> and its own exit settlement, beside <code>native_exit.rs</code> for held</td>
+      <td>Shares <code>prepare_provider</code> and one <code>settle_exit</code></td>
+      <td><strong>No → yes.</strong></td>
+    </tr>
+    <tr>
+      <td>Only one launch of a conversation at a time</td>
+      <td><code>lock_session_process</code> flock threaded as <code>Option&lt;File&gt;</code> through five layers,
+      plus the <code>prepared</code>→<code>launching</code> rename</td>
+      <td>A server mutex for held launches, a "scoped local advisory lock" for the rest, a <code>prepared</code>
+      column</td>
+      <td><strong>No.</strong> One rule, two mechanisms that do not exclude each other. Finding 3.</td>
+    </tr>
+    <tr>
+      <td>Only the client that has the conversation may write to it</td>
+      <td><code>fence_locator</code> flock + <code>attachment_token</code> CAS</td>
+      <td>Kept</td>
+      <td>Yes. The Claude 2.1.296 case needs both.</td>
+    </tr>
+    <tr>
+      <td>What a run was given and how it ended (<code>lf history show</code>, <code>replay</code>)</td>
+      <td>Files under <code>$LF_HOME/runs/&lt;key&gt;/</code>, never pruned, mirrored into
+      <code>history.session_history</code> with the prompt stripped</td>
+      <td><code>session_history</code> only, 90-day retention, plus a reader for old files at six call sites</td>
+      <td><strong>No → yes</strong>, with a retention change nobody chose. Question 2.</td>
+    </tr>
+    <tr>
+      <td>A steer wakes an idle conversation</td>
+      <td>Socket or RPC for four harnesses; Antigravity re-runs <code>lf resume</code> with
+      <code>LF_WAKE_STEERS</code> and <code>replacing_held_provider()</code></td>
+      <td>Server computes <code>agy -i …</code> and sends <code>cycle</code></td>
+      <td><strong>No → yes.</strong></td>
+    </tr>
+    <tr>
+      <td>The holder (<code>lf holder run</code> in <code>ps</code>)</td>
+      <td><code>terminal_holder</code>: store-free, knows nothing about Sessions</td>
+      <td>Same, <code>Launch</code> gains <code>stderr_path</code> and <code>lifeline_path</code></td>
+      <td>Yes. Note A.</td>
+    </tr>
+    <tr>
+      <td>(nothing a person sees)</td>
+      <td><code>CaptureHandoff</code>, <code>control_key</code>, <code>Handoff</code>,
+      <code>Request::{ExitRecord,NativeStarted,Directory}</code>, <code>SessionRecorder</code> beside
+      <code>FactWriter</code>, <code>lifetime.rs</code> poll</td>
+      <td>Deleted</td>
+      <td>Yes: concepts only the code had.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>The biggest mismatch: the launcher is also the thing that talks to the person</h2>
+
+<p>Today the held terminal's first child is <code>lf</code>, and it does two jobs. It decides and prepares (the part
+the plan moves into the server), and it prints to the terminal while it does. A Task opened for the first time gets
+its checkout made here:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/human_session/setup.rs" lines="31-56"></lf-file>
+
+<p>Those <code>println!</code> calls land in the PTY, so the terminal, the Desktop pane and the phone all show the
+request line, the checkout time and, on failure, the error "once, as the conversation's end". The plan's target flow
+runs <code>setup::finish</code> inside the server before any terminal exists, and its "Absent and error states"
+section covers an unreachable server and a locked store but not a failed or slow checkout.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Today.</strong> The server builds a command line and the decision runs again in the PTY:</p>
+    <lf-file path="rust/loopflow/src/server/service.rs" lines="1616-1632"></lf-file>
+    <p>Progress and failure are terminal output. Every viewer sees them and the ring replays them. The price is the
+    second <code>open()</code>:</p>
+    <lf-file path="rust/loopflow-execution/src/ops/human_session.rs" lines="1253-1270"></lf-file>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (not built).</strong> Starting is an operation with an answer. The terminal holds only the
+    provider.</p>
+    <pre>session.continue {session, request, rows, cols, …}
+  → progress  {step: "checkout", seconds: 1.2}     // zero or more, same request id
+  → response  {terminal_id}
+  | error     {code, message}                      // "Checkout failed: …", recorded on the Task as today
+
+PreparedProvider = prepare_provider(&amp;store, &amp;session, LaunchContext {env, cwd, home, steers})
+holder.start(terminal, prepared.launch)            // argv[0] is claude / codex / opencode / pi / agy</pre>
+    <p>The CLI and the Desktop pane's relay print the progress lines and the error from the reply, where they print
+    <code>Preparing conversation</code> now. The phone shows the same text from the same reply. A start that failed
+    leaves no terminal; the next open reads the failure <code>stopped()</code> already records on the Task.</p>
+  </div>
+</lf-component>
+
+<p><strong>Passed over:</strong> the server writing those lines into the held terminal's screen before the agent
+starts. It keeps today's look, but needs a hosted terminal with no child and puts lf's text back into the stream that
+the direct spawn was meant to leave to the provider. Also passed over: the plan's own rejected thin launcher
+(<code>lf holder exec</code>). It would keep these lines for free and keep preparation out of the server, but it keeps
+the child control channel and the lock drop and retake, which is most of what Pass 1 deletes.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Give start progress and start failure an owner before deleting the launcher" recommendation="Fix here">
+  <p>This work. The plan needs a line in "Absent and error states" and in the Pass 1 acceptance check: a first open
+  of a Task whose checkout fails shows the same error in a terminal, a Desktop pane and over
+  <code>session.continue</code> alone, and leaves no held terminal. Recommended shape is above (the answer carries
+  it). Six <code>println!</code>/diagnostic sites in <code>setup.rs</code> and <code>native_session.rs</code> are
+  affected, including "Stopped the provider client that had this conversation; continuing here."</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Make the launch a value first; the server move is the second step" recommendation="Fix here">
+  <p>This work, and it changes Pass 1's order, not its size. The launch code reads the launching process: 33
+  environment and cwd reads under <code>harness/</code> and 20 under <code>ops/</code> (<code>PATH</code> for binary
+  lookup in <code>claude.rs:608</code>, <code>native_session.rs:1159</code>, <code>antigravity.rs:741</code>;
+  <code>PI_CODING_AGENT_DIR</code>; <code>current_dir()</code> in <code>antigravity.rs:174</code>), every
+  <code>Command</code> it builds inherits the process environment, and <code>admit_current</code> requires "an
+  admitted invocation". The plan verified there are no <code>set_var</code> or <code>set_current_dir</code> calls.
+  That is the wrong half: inside the server, each of those reads silently answers with the server's environment.</p>
+  <p>A likely failure, not a speculative one: Codex's <code>open_native</code> spawns <code>codex app-server</code>
+  during preparation. Run from the server, it inherits the launchd environment, not the shell that typed
+  <code>lf resume</code>, whatever <code>env</code> the request carried.</p>
+  <p>First slice: <code>prepare_provider(store, session, LaunchContext) → PreparedProvider</code> with no ambient
+  reads, used by the chat path in its own process, where behavior cannot change. Then the server calls the same
+  function and the nested launcher is deleted for all five harnesses. The harness-interface test for it: prepare
+  under a process environment that differs from <code>LaunchContext.env</code> and assert every
+  <code>HarnessKind::ALL</code> member's argv, env and helper processes come from the context.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Keep one launch lock; do not add a server mutex" recommendation="Fix here">
+  <p>This work. Before: launch flock, rename claim, fence flock, attachment token. After the plan: server mutex,
+  "scoped local" launch flock, fence flock, attachment token, plus a <code>prepared</code> column. The count is the
+  same and the launch rule now has two mechanisms. They do not see each other: <code>lf -b steer SESSION</code> or a
+  chat takeover holding the file lock does not exclude a server launch holding the mutex.</p>
+  <p>Smaller: the server takes <code>lock_session_process</code> itself, on a blocking thread, for the length of one
+  start. <code>flock</code> excludes between two opens in one process, so it serializes server starts and local
+  launches with one lock. What goes is the threading (<code>ConversationLaunch.lock</code>,
+  <code>Cli.launch_lock</code>, <code>AgentConfig.launch_lock</code>), because no launch crosses a process any
+  more. Result: three, each with one job: who may launch, who may write, which attachment is current.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The legacy runs/ reader needs an end date" recommendation="Fix here">
+  <p>This work if question 2 is answered "90 days". The plan keeps a read-only <code>session_record::legacy</code>
+  at six call sites with no removal. If new captures expire at 90 days, every file under
+  <code>$LF_HOME/runs/</code> is past that age 90 days after this ships, and the reader and the directory can both
+  go. Mark the fallback with the Task that removes it and file that Task in the same change. The same applies to
+  <code>LegacyExitRecord</code>: it is needed only until conversations started before the upgrade end.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. session.continue's env is execution; keep it off the peer hop" recommendation="Fix here">
+  <p>This work. The plan's security section says deleting <code>session.start</code> removes arbitrary execution from
+  the protocol. A caller-supplied environment chooses <code>PATH</code>, so it chooses which <code>claude</code>
+  runs. The socket is same-user and private, so nothing is lost; the claim should just not be made. The real case:
+  <code>session.continue</code> for a Task another Machine runs is forwarded with <code>ask_there</code>. Today the
+  forwarded operation has no environment. With <code>env</code> on it, the laptop's shell environment, API keys
+  included, would travel to the peer unless the forward nulls it. That belongs in the wire fixture test.</p>
+  <p>Smaller, if question 1 goes that way: no <code>env</code> field at all.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Three outcomes under one Task" recommendation="File Task">
+  <p>Separate outcomes, stated plainly. Pass 1 (one door, direct spawn, one settlement) is the concept. Two parts of
+  the later passes fall out of it and belong with it: <code>CaptureHandoff</code> and the lock threading. The rest
+  stands alone and would each be a reviewable PR:</p>
+  <ul>
+    <li><strong>Captures in SQLite only</strong>: no <code>runs/</code> writes, <code>SessionRecorder</code> folded
+    into <code>FactWriter</code>, the migration. Needs question 2 answered.</li>
+    <li><strong>One <code>process/</code> module</strong>: a move of about 4,500 lines that changes no behavior and
+    collides with open PRs #2058 and #2042. Also the <code>dispatch.rs</code> and <code>lifetime.rs</code>
+    replacements, which depend on nothing here.</li>
+  </ul>
+  <p>The Task brief's "Done when" names all three, so splitting it is a call for a person: question 3.</p>
+</lf-component>
+
+<h2>Notes (not findings)</h2>
+
+<ul>
+  <li><strong>A. Holder revision 5.</strong> <code>stderr_path</code> and <code>lifeline_path</code> are named for
+  what the holder does, not for OpenCode and Codex, which keeps the holder ignorant of Sessions. The compatibility
+  story is simpler than the plan tells it: the server sends starts only to the holder of its own build, so no older
+  holder ever sees the new fields. Opening the FIFO write-only and non-blocking fails with <code>ENXIO</code> unless
+  the app-server already holds the read end; the Pass 1 Codex test should start from a cold app-server.</li>
+  <li><strong>B. <code>prepared</code> is the third marker on one small lifecycle</strong>, after
+  <code>agent_sessions.captured</code> (reserved) and <code>agent_sessions.input_published</code>. A flag in
+  <code>loopflow.db</code> is right, since the claim must be atomic and must survive deleting
+  <code>history.db</code>. Worth one look in the capture pass at whether the claim can be a second value of
+  <code>input_published</code> instead of a new column on a table in <code>query_plans::GROWING</code>.</li>
+  <li><strong>C. The name.</strong> With <code>session.start</code> gone, <code>session.continue</code> also starts
+  a Session that has never run, and answers the existing terminal when one is live. It means "make sure this Session
+  has a held terminal". Renaming is cheap now (one Swift case, one fixture) and not required.</li>
+  <li><strong>D. Rex still shows <code>lf</code>.</strong> The viewer relay stays the pane's foreground program. The
+  2026-11-05 agent-in-terminal sketch (no relay at all) is not revived or foreclosed by this work.</li>
+  <li><strong>E. Speculative:</strong> a panic or hang in one harness's preparation now happens inside the server.
+  <code>spawn_blocking</code> and the per-Session lock contain it to that Session; held agents do not depend on the
+  server. No machinery asked for.</li>
+</ul>
+
+<h2>Proposed review targets</h2>
+
+<ol>
+  <li>A failed first open of a Task shows one error, the same text, in a terminal, a Desktop pane and to a client
+  that speaks only <code>session.continue</code>; no held terminal is left.</li>
+  <li><code>prepare_provider</code> reads no process environment or cwd; the test fails for any
+  <code>HarnessKind::ALL</code> member that does.</li>
+  <li>One launch lock: a local <code>lf -b steer</code> and a server start of the same Session exclude each
+  other.</li>
+  <li><code>session.continue</code> forwarded to another Machine carries no caller environment.</li>
+  <li><code>grep -rn 'transport::current()' rust/</code> finds nothing outside tests.</li>
+</ol>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Which environment does a work session run with?">
+  <p><strong>1. Which environment does a work session run with?</strong> Today it depends on the door.
+  <code>ANTHROPIC_API_KEY=… lf resume --task LOO-12</code> from a terminal gives the agent that shell's variables and
+  <code>PATH</code>. The same conversation opened from Desktop or the phone, or brought back by the server after a
+  crash, runs with the server's. A conversation that started in your shell and was recovered overnight is now
+  running with different variables and nothing says so.</p>
+  <button data-value="a">a. Keep both (the plan): terminal opens carry the shell's environment, everything else uses the Machine's</button>
+  <button data-value="b">b. Always the Machine's: a work session belongs to the Machine, so every door gives the same agent. Shell-only variables stop reaching work sessions; chats keep them</button>
+  <button data-value="c">c. The first open's environment is remembered and reused by recovery and wakes</button>
+  <p>Recommendation: <strong>a</strong> for this Task, since it changes nothing a person relies on, with
+  <strong>b</strong> as the simpler model to choose deliberately. <strong>c</strong> stores secrets at rest and is
+  passed over. Choosing <strong>b</strong> removes <code>env</code> from the wire and finding 5 with it.</p>
+</div>
+
+<div data-choice="q2" data-label="2. How long can a past run be replayed?">
+  <p><strong>2. How long can a past run be replayed?</strong> Today the files behind
+  <code>lf history replay</code> and <code>lf history show --context</code> are never deleted, so replay works for
+  any run ever made and <code>~/.lf/runs/</code> grows without bound. Under the plan a run's prompt lives in a table
+  that keeps 90 days. Older conversations still resume from the provider's own history; only replay and the context
+  breakdown say "unavailable".</p>
+  <button data-value="a">a. 90 days is right: replay is for recent debugging</button>
+  <button data-value="b">b. Replay must outlive 90 days: keep prompts in a table that does not expire</button>
+  <p>Recommendation: <strong>a</strong>. It also dates the removal of the old-files reader (finding 4). This cannot
+  be undone for runs that have expired.</p>
+</div>
+
+<div data-choice="q3" data-label="3. One pull request or three?">
+  <p><strong>3. One pull request or three?</strong> The Task as written lands the direct launch, the capture move
+  and the process-module merge together: three wire or schema surfaces, five harnesses and about 10,000 changed
+  lines in one review, over three open PRs that touch the same files.</p>
+  <button data-value="a">a. One Task, one PR, four passes (the plan)</button>
+  <button data-value="b">b. This Task ships the direct launch; captures and the process module become two stacked Tasks</button>
+  <p>Recommendation: <strong>b</strong>. The direct launch is the part that can fail in use; the other two are safer
+  to review once it has run for a day.</p>
+</div>

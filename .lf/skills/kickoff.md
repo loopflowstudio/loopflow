@@ -7,10 +7,13 @@ extends: builtin
 Tasks and PRs (`git log` on its files). If it was built for a replaced model,
 or this would be its third patch, plan a redesign instead and say so.
 
-**Check every sibling variant.** Trace the reported case first, then check its
-peers across providers, harnesses, trackers or hosts. For Session behavior,
-include how the Session was launched (a chat or a work session, for example).
-Cover each applicable path or say why it differs.
+**Check sibling variants.** Trace the reported case, then cover its peers
+across providers, harnesses, trackers or hosts. Explain where behavior differs.
+For Sessions, include how they launched (chat or work session).
+
+Before lf claims or ignores a checkout path, try a repo that already uses it.
+Use `git add -A` with an edited tracked file and a new project file there.
+Check that both stage.
 
 When replacing an engine, keep its supported languages, formats and cases.
 

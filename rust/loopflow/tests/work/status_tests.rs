@@ -22,6 +22,7 @@ use time::OffsetDateTime;
 const PREVIOUS_RELEASE_TASK_PR_FIXTURE: &str = include_str!("../fixtures/store_0_12_8_task_pr.sql");
 const PERSISTED_TASK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
 const PRD_52_ISSUE_ID: &str = "40fbeeaa-dfbc-a536-7aa7-391432ae84ff";
+const W2_127_ISSUE_ID: &str = "linear-task-w2-127";
 
 /// A machine home holding one Wave.
 fn seed(home: &Path, wave_name: &str) -> Wave {
@@ -196,6 +197,11 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
     };
     store.insert_project(&current).expect("seed Project");
     start_only(home, &wave, current.tracker_id.as_ref().unwrap().as_str());
+    let issue_id = if current_task {
+        PRD_52_ISSUE_ID
+    } else {
+        W2_127_ISSUE_ID
+    };
     let stale_task = Task {
         parent_task_id: None,
         repository_id: loopflow_execution::repository::location::ensure_repository(
@@ -203,17 +209,10 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::parse(PERSISTED_TASK_ID).expect("recorded Task Work id"),
+        id: TaskId::from_issue(issue_id),
 
         revision: 0,
-        tracker_id: Some(
-            LinearIssueId::new(if current_task {
-                PRD_52_ISSUE_ID
-            } else {
-                "linear-task-w2-127"
-            })
-            .expect("recorded PM Task id"),
-        ),
+        tracker_id: Some(LinearIssueId::new(issue_id).expect("recorded PM Task id")),
         identifier: "W2-127".to_string(),
         title: "Preserve historical architecture evidence".to_string(),
         description: "This Task outlived its retired Linear Project.".to_string(),
@@ -773,7 +772,10 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
         assert_eq!(tasks[0]["task"]["identifier"], identifier);
         assert!(tasks[0]["pr"].is_null());
         if identifier == "W2-127" {
-            assert_eq!(tasks[0]["runtime"]["work_id"], PERSISTED_TASK_ID);
+            assert_eq!(
+                tasks[0]["runtime"]["work_id"],
+                TaskId::from_issue(W2_127_ISSUE_ID).as_str()
+            );
             // The seeded checkout claimed the Task; reading the roadmap leaves it owned.
             assert!(tasks[0]["runtime"]["owner"].is_object());
             assert_eq!(

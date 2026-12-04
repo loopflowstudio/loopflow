@@ -1,0 +1,347 @@
+<h1>LOO-1237 QA: sandboxed installs stay in the sandbox; nothing installs behind the store</h1>
+<p>Built at <code>6ed542cb36</code> for linux/arm64 and driven in an Ubuntu 24.04 container on colima, as a
+normal account (<code>qa</code>) with a real first install, cron schedule, store and running server. Installers
+never ran on the Mac (a sandboxed run there once replaced the real <code>/Applications/Loopflow.app</code>).
+Real GitHub releases throughout: stable <code>v0.15.1</code>, preview <code>v0.16.0</code>, plus <code>v0.15.2</code> and <code>v0.15.3</code>.</p>
+<p>Nothing broke, so nothing was fixed. How to reproduce: <code>.lf/qa/installer.md</code> (new).</p>
+<h2>1. First install on a fresh account</h2><p><code>sh install.sh</code> as <code>qa</code>: stable v0.15.1 promoted, cron scheduled.</p><pre><code data-no-check>Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+promoted 0.15.1: /home/qa/.local/bin/lf -&gt; /home/qa/.lf/bin/lf-189d4d3e5dd5b6832794b78824d626581169c0e74ee4bca30305757f526aaf8f (store /home/qa/.lf/loopflow.db)
+synced skills (138 written, 0 pruned, 2 skipped)
+loopflow: links open through /home/qa/.local/share/applications/loopflow-links.desktop
+Installation scheduled daily (09:00 local time) in your crontab; logs: /home/qa/.lf/logs/refresh.log
+Installed to /home/qa/.local/bin/lf
+Add to PATH: export PATH=&quot;/home/qa/.local/bin:$PATH&quot;
+exit=0
+total 12
+drwxr-xr-x 2 qa qa 4096 Dec  4 00:20 .
+drwxr-xr-x 4 qa qa 4096 Dec  4 00:20 ..
+lrwxrwxrwx 1 qa qa   84 Dec  4 00:20 lf -&gt; /home/qa/.lf/bin/lf-189d4d3e5dd5b6832794b78824d626581169c0e74ee4bca30305757f526aaf8f
+/home/qa/.lf
+/home/qa/.lf/loopflow.db.migration.lock
+/home/qa/.lf/runtime
+/home/qa/.lf/bin
+/home/qa/.lf/promotion.lock
+/home/qa/.lf/loopflow.db-shm
+/home/qa/.lf/loopflow.db-wal
+/home/qa/.lf/logs
+/home/qa/.lf/loopflow.db
+0 9 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; install &gt;&gt; &#x27;/home/qa/.lf/logs/refresh.log&#x27; 2&gt;&amp;1 # loopflow install schedule
+lf 0.15.1</code></pre>
+<h2>2. The incident command, and two smaller sandboxes</h2><p>A: <code>HOME</code>+<code>LF_HOME</code>+<code>LF_INSTALL_DIR</code> isolated with <code>--cli-only --channel preview</code>. B: <code>HOME</code> only. C: <code>LF_HOME</code> only, no stream flag. Each places only <code>lf</code> (and <code>config.yaml</code> when a stream was chosen). The main entry, store, <code>~/.lf-machine</code> and crontab are unchanged: no file under <code>~/.lf</code> is newer than the mark.</p><pre><code data-no-check>### A: HOME + LF_HOME + LF_INSTALL_DIR isolated, --cli-only, preview (the incident command)
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Following preview (recorded in /tmp/sb.RHDT/home/.lf/config.yaml)
+Installed to /tmp/sb.RHDT/bin/lf
+Run it with LF_HOME=/tmp/sb.RHDT/home/.lf
+exit=0
+.
+./bin
+./bin/lf
+./home
+./home/.lf
+./home/.lf/config.yaml
+stream: preview
+### B: HOME only
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Following preview (recorded in /tmp/sb.Avet/.lf/config.yaml)
+Installed to /tmp/sb.Avet/.local/bin/lf
+Run it with LF_HOME=/tmp/sb.Avet/.lf
+exit=0
+.
+./.lf
+./.lf/config.yaml
+./.local
+./.local/bin
+./.local/bin/lf
+### C: LF_HOME only, no stream flag
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Installed to /tmp/sb.Zcyo/lfh/bin/lf
+Run it with LF_HOME=/tmp/sb.Zcyo/lfh
+exit=0
+.
+./lfh
+./lfh/bin
+./lfh/bin/lf
+lf 0.15.1
+--- main Machine state
+/home/qa/.lf/bin/lf-189d4d3e5dd5b6832794b78824d626581169c0e74ee4bca30305757f526aaf8f
+lf 0.15.1
+install
+cron: 0 9 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; install &gt;&gt; &#x27;/home/qa/.lf/logs/refresh.log&#x27; 2&gt;&amp;1 # loopflow install schedule
+94|task_regressed_in</code></pre>
+<h2>3. Main upgrade, then the branch build as main</h2><p>Preview v0.16.0 replaces v0.15.1 and says so; the branch build then moves the store past every release (<code>remove_blob_tokens</code>).</p><pre><code data-no-check>### D: main upgrade stable -&gt; preview via checkout install.sh
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+replacing 0.15.1 with 0.16.0
+this install advances the store from task_regressed_in to account_capacity_revision
+no live lf process runs on this Machine
+synced skills (144 written, 0 pruned, 2 skipped)
+loopflow: links open through /home/qa/.local/share/applications/loopflow-links.desktop
+promoted 0.16.0: /home/qa/.local/bin/lf -&gt; /home/qa/.lf/bin/lf-183b027078a0d3854699925d39516e5d89161846e5a45cee763b9de26a6ad8ad (store /home/qa/.lf/loopflow.db)
+Following preview (recorded in /home/qa/.lf/config.yaml)
+Installation scheduled daily (09:00 local time) in your crontab; logs: /home/qa/.lf/logs/refresh.log
+Rental logins renew every 2 hours in your crontab; logs: /home/qa/.lf/logs/rental-renewal.log
+Installed to /home/qa/.local/bin/lf
+exit=0
+lf 0.16.0
+stream: preview
+121|workload_indexes
+### E: promote the branch build as main
+this install advances the store from account_capacity_revision to remove_blob_tokens
+no live lf process runs on this Machine
+promoted dirty build 6ed542cb3 on v0.16.0: /home/qa/.local/bin/lf -&gt; /home/qa/.lf/bin/lf-d8de6e7efc633fc47a5ae46514ac13e545ee6080846b770c416dfcd9efed58ec (store /home/qa/.lf/loopflow.db)
+exit=0
+lf 0.16.0+6ed542cb3.dirty (dirty build 6ed542cb3 on v0.16.0)
+142|workload_indexes
+{&quot;candidate&quot;:{&quot;source_revision&quot;:&quot;6ed542cb36c30ca724a51eff1f5a0426df5643bf-dirty&quot;,&quot;source_identity&quot;:&quot;loopflow-loo-1237-sandboxed-install-sh-2c5b1443a58f&quot;,&quot;package_version&quot;:&quot;0.16.0&quot;,&quot;build_version&quot;:&quot;0.16.0+6ed542cb3.dirty&quot;,&quot;build_label&quot;:&quot;dirty build 6ed542cb3 on v0.16.0&quot;,&quot;latest_known_migration&quot;:&quot;remove_blob_tokens&quot;},&quot;database_path&quot;:&quot;/home/qa/.lf/loopflow.db&quot;,&quot;compatibility&quot;:{&quot;kind&quot;:&quot;current&quot;,&quot;frontier&quot;:&quot;remove_blob_tokens&quot;},&quot;executable_compatibility&quot;:{&quot;kind&quot;:&quot;compatible&quot;,&quot;references&quot;:0},&quot;verdict&quot;:{&quot;kind&quot;:&quot;promote&quot;},&quot;active_runs&quot;:[]}</code></pre>
+<h2>4. Store ahead of every release</h2><p>The checkout script refuses v0.16.0 by <code>--version</code> and by the recorded stream (the fence: v0.16.0 calls itself <code>current</code>). v0.15.1 refuses through its own preflight. <code>lf install</code> keeps the newer dev build on preview, stable and the recorded stream, and records only an explicitly chosen stream. The main entry stays on the branch build.</p><pre><code data-no-check>### F: checkout install.sh --version 0.16.0 (store ahead of v0.16.0)
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision
+exit=1
+### G: checkout install.sh, recorded stream (preview)
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision
+exit=1
+### H: checkout install.sh --version 0.15.1
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Error: promotion preflight refused
+{&quot;candidate&quot;:{&quot;source_revision&quot;:&quot;a101621e46e875ec2e5ec3c90d65d07aa95b85fc&quot;,&quot;source_identity&quot;:&quot;release&quot;,&quot;package_version&quot;:&quot;0.15.1&quot;,&quot;build_version&quot;:&quot;0.15.1&quot;,&quot;build_label&quot;:null,&quot;latest_known_migration&quot;:&quot;task_regressed_in&quot;},&quot;database_path&quot;:&quot;/home/qa/.lf/loopflow.db&quot;,&quot;compatibility&quot;:{&quot;kind&quot;:&quot;incompatible&quot;,&quot;reason&quot;:&quot;invalid data: a newer lf changed index agent_process_session, which lf 0.15.1 reads; run `lf install`&quot;},&quot;executable_compatibility&quot;:{&quot;kind&quot;:&quot;unreadable&quot;,&quot;reason&quot;:&quot;apply candidate migrations to validation store: invalid data: database migration native_terminal_input is unknown to lf 0.15.1 (latest known task_regressed_in); a newer lf migrated this store; run `lf install`&quot;},&quot;verdict&quot;:{&quot;kind&quot;:&quot;reject&quot;,&quot;reasons&quot;:[&quot;candidate cannot operate the shared store: invalid data: a newer lf changed index agent_process_session, which lf 0.15.1 reads; run `lf install`&quot;,&quot;persisted lifecycle compatibility is unreadable, so promotion fails closed: apply candidate migrations to validation store: invalid data: database migration native_terminal_input is unknown to lf 0.15.1 (latest known task_regressed_in); a newer lf migrated this store; run `lf install`&quot;]},&quot;active_runs&quot;:[]}
+Promotion preflight refused for v0.15.1
+exit=0
+### I: lf install --preview (branch build installed)
+Checking the preview stream…
+preview v0.16.0 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+stream: preview (recorded in /home/qa/.lf/config.yaml)
+exit=0
+stream: preview
+### J: lf install --stable
+Checking the stable stream…
+stable v0.15.1 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+stream: stable (recorded in /home/qa/.lf/config.yaml)
+exit=0
+stream: stable
+### K: lf install (recorded stream)
+Checking the stable stream…
+stable v0.15.1 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+exit=0
+--- main Machine state
+/home/qa/.lf/bin/lf-d8de6e7efc633fc47a5ae46514ac13e545ee6080846b770c416dfcd9efed58ec
+lf 0.16.0+6ed542cb3.dirty (dirty build 6ed542cb3 on v0.16.0)
+changed since mark: ./config.yaml
+changed since mark: ./locks/config/aefa982bfe79c199d20f2f3f68e5cf42d13e0483c5fd3af52111ac0ee7af7108.lock
+changed since mark: ./loopflow.db-shm
+changed since mark: ./loopflow.db-wal
+install
+cron: 0 9 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; install &gt;&gt; &#x27;/home/qa/.lf/logs/refresh.log&#x27; 2&gt;&amp;1 # loopflow install schedule
+cron: * * * * * cd &#x27;/home/qa/.lf&#x27; &amp;&amp; LF_HOME=&#x27;/home/qa/.lf&#x27; &#x27;/home/qa/.local/bin/lf&#x27; task retire &gt;&gt; &#x27;/home/qa/.lf/logs/workspace-retirement.log&#x27; 2&gt;&amp;1 # loopflow cleanup schedule
+cron: 0 */2 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; machine credentials renew &gt;&gt; &#x27;/home/qa/.lf/logs/rental-renewal.log&#x27; 2&gt;&amp;1 # loopflow rental renewal
+142|workload_indexes</code></pre>
+<h2>5. <code>lf install</code> in a private Home (Rust front door)</h2><p>Empty <code>HOME</code> fetches its first build; <code>LF_HOME</code> alone goes to <code>$LF_HOME/bin</code>; the incident shape honors <code>LF_INSTALL_DIR</code>; private <code>promote</code> copies the bytes; <code>schedule</code>, <code>recover-switch</code> and <code>adopt</code> do nothing; <code>rollback</code> is an unknown subcommand.</p><pre><code data-no-check>### L: HOME=&lt;empty&gt; lf install --preview
+Checking the preview stream…
+Installed to /tmp/rs.rkNF/.local/bin/lf
+stream: preview (recorded in /tmp/rs.rkNF/.lf/config.yaml)
+Run it with LF_HOME=/tmp/rs.rkNF/.lf
+exit=0
+.
+./.lf
+./.lf/config.yaml
+./.lf/locks
+./.lf/locks/config
+./.lf/locks/config/384b45c148f1e1b695bb8d20f5f38eb5eb5b6ed92e6111f47c0b009c81871e49.lock
+./.local
+./.local/bin
+./.local/bin/lf
+stream: preview
+lf 0.16.0
+### M: LF_HOME=&lt;empty&gt; lf install (no stream flag)
+Checking the stable stream…
+Installed to /tmp/rs.taxS/lfh/bin/lf
+Run it with LF_HOME=/tmp/rs.taxS/lfh
+exit=0
+.
+./lfh
+./lfh/bin
+./lfh/bin/lf
+### N: incident shape via Rust: HOME+LF_HOME+LF_INSTALL_DIR, --preview
+Checking the preview stream…
+Installed to /tmp/rs.qh65/bin/lf
+stream: preview (recorded in /tmp/rs.qh65/home/.lf/config.yaml)
+Run it with LF_HOME=/tmp/rs.qh65/home/.lf
+exit=0
+.
+./bin
+./bin/lf
+./home
+./home/.lf
+./home/.lf/config.yaml
+./home/.lf/locks
+./home/.lf/locks/config
+./home/.lf/locks/config/a3453f89c5ad141b3eb90f5583e6108bb3e7614a65409ac654c2872ce93b616d.lock
+### O: private promote of the branch build
+Installed to /tmp/rs.Cts8/out/lf
+Run it with LF_HOME=/tmp/rs.Cts8/.lf
+exit=0
+.
+./out
+./out/lf
+same-bytes
+### P: private schedule / recover-switch / adopt
+Not scheduling installation or cleanup for private Home /tmp/rs.JFx4/.lf
+exit=0
+exit=0
+exit=0
+.
+### Q: rollback is gone
+error: unrecognized subcommand &#x27;rollback&#x27;
+
+Usage: lf self install [OPTIONS] [COMMAND]
+
+For more information, try &#x27;--help&#x27;.
+exit=2
+--- main Machine state
+/home/qa/.lf/bin/lf-d8de6e7efc633fc47a5ae46514ac13e545ee6080846b770c416dfcd9efed58ec
+lf 0.16.0+6ed542cb3.dirty (dirty build 6ed542cb3 on v0.16.0)
+install
+cron: 0 9 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; install &gt;&gt; &#x27;/home/qa/.lf/logs/refresh.log&#x27; 2&gt;&amp;1 # loopflow install schedule
+cron: * * * * * cd &#x27;/home/qa/.lf&#x27; &amp;&amp; LF_HOME=&#x27;/home/qa/.lf&#x27; &#x27;/home/qa/.local/bin/lf&#x27; task retire &gt;&gt; &#x27;/home/qa/.lf/logs/workspace-retirement.log&#x27; 2&gt;&amp;1 # loopflow cleanup schedule
+cron: 0 */2 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; machine credentials renew &gt;&gt; &#x27;/home/qa/.lf/logs/rental-renewal.log&#x27; 2&gt;&amp;1 # loopflow rental renewal
+142|workload_indexes</code></pre>
+<h2>6. Wrong input and spellings of the real home</h2><p>Bad channel and missing version fail before anything is placed. <code>HOME=/home/qa/</code>, a symlink to the real home, <code>LF_HOME=~/.lf/</code> and <code>env -i</code> all stay on the main path, so the store fence still applies.</p><pre><code data-no-check>### R1: bad channel
+Unknown channel: nightly (choose stable or preview)
+Usage: install.sh [--channel stable|preview] [--version &lt;X&gt;] [--cli-only] [VERSION]
+exit=1
+### R2: missing version
+Installing lf (aarch64-unknown-linux-gnu)...
+curl: (22) The requested URL returned error: 404
+Download failed: https://github.com/loopflowstudio/loopflow/releases/download/v9.9.9/SHA256SUMS
+No release found for version &#x27;9.9.9&#x27; (aarch64-unknown-linux-gnu).
+exit=1
+.
+./.local
+./.local/bin
+### R3: lf install with two streams
+error: the argument &#x27;--preview&#x27; cannot be used with &#x27;--stable&#x27;
+
+Usage: lf self install --preview
+
+For more information, try &#x27;--help&#x27;.
+exit=2
+### S1: HOME=/home/qa/ (trailing slash) -&gt; main; shell
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision
+exit=1
+### S2: HOME=/tmp/qa-link (symlink to real home) -&gt; main; shell
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision
+exit=1
+### S3: same via Rust
+Checking the preview stream…
+preview v0.16.0 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+stream: preview (recorded in /home/qa/.lf/config.yaml)
+exit=0
+Checking the preview stream…
+preview v0.16.0 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+stream: preview (recorded in /home/qa/.lf/config.yaml)
+exit=0
+### S4: LF_HOME=/home/qa/.lf/ explicitly (main)
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision
+exit=1
+### T: env -i (no HOME)
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision
+exit=1
+--- main Machine state
+/home/qa/.lf/bin/lf-d8de6e7efc633fc47a5ae46514ac13e545ee6080846b770c416dfcd9efed58ec
+lf 0.16.0+6ed542cb3.dirty (dirty build 6ed542cb3 on v0.16.0)
+changed since mark: ./config.yaml
+changed since mark: ./loopflow.db-shm
+changed since mark: ./loopflow.db-wal
+install
+cron: 0 9 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; install &gt;&gt; &#x27;/home/qa/.lf/logs/refresh.log&#x27; 2&gt;&amp;1 # loopflow install schedule
+cron: * * * * * cd &#x27;/home/qa/.lf&#x27; &amp;&amp; LF_HOME=&#x27;/home/qa/.lf&#x27; &#x27;/home/qa/.local/bin/lf&#x27; task retire &gt;&gt; &#x27;/home/qa/.lf/logs/workspace-retirement.log&#x27; 2&gt;&amp;1 # loopflow cleanup schedule
+cron: 0 */2 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; machine credentials renew &gt;&gt; &#x27;/home/qa/.lf/logs/rental-renewal.log&#x27; 2&gt;&amp;1 # loopflow rental renewal
+142|workload_indexes</code></pre>
+<h2>7. A live main server during sandbox installs</h2><p><code>lf server run</code> (PID 3597) kept running through a shell and a Rust private install.</p><pre><code data-no-check>3589 bash -lc export PATH=$HOME/.local/bin:$PATH; (setsid lf server run &gt;/tmp/server.log 2&gt;&amp;1 &amp;) ; sleep 4; pgrep -u qa -af &quot;lf.* server&quot; ; P1=$(pgrep -u qa -f &quot;server run&quot; | head -1); echo server=$P1 d=$(mktemp -d /tmp/live.XXXX); HOME=$d sh /src/release/install.sh --channel preview &gt;/dev/null &amp;&amp; echo shell-private-ok; HOME=$d lf install --preview &gt;/dev/null &amp;&amp; echo rust-private-ok; HOME=$d $d/.local/bin/lf --version sleep 2; P2=$(pgrep -u qa -f &quot;server run&quot; | head -1); echo server-after=$P2; [ &quot;$P1&quot; = &quot;$P2&quot; ] &amp;&amp; echo server-untouched
+3597 lf server run
+server=3589
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+shell-private-ok
+Checking the preview stream…
+rust-private-ok
+lf 0.16.0
+server-after=3589
+server-untouched
+    PID                  STARTED CMD
+   3597 Fri Dec  4 00:22:33 2026 lf server run</code></pre>
+<h2>8. Older release behind a newer release's store</h2><p>Second account on v0.15.3, then <code>--version 0.15.2</code>: refused by the fence (v0.15.2 has the same self-judging bug as v0.16.0).</p><pre><code data-no-check>Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+this install advances the store from (uninitialized) to bounded_identity_triggers
+no live lf process runs on this Machine
+synced skills (146 written, 0 pruned, 2 skipped)
+loopflow: links open through /home/qa2/.local/share/applications/loopflow-links.desktop
+promoted 0.15.3: /home/qa2/.local/bin/lf -&gt; /home/qa2/.lf/bin/lf-d13432dd8d1bd81fed5a160ff1a0827d9f01df19c5fc5523c48f82f40ed6be42 (store /home/qa2/.lf/loopflow.db)
+Installation scheduled daily (09:00 local time) in your crontab; logs: /home/qa2/.lf/logs/refresh.log
+Rental logins renew every 2 hours in your crontab; logs: /home/qa2/.lf/logs/rental-renewal.log
+Installed to /home/qa2/.local/bin/lf
+Add to PATH: export PATH=&quot;/home/qa2/.local/bin:$PATH&quot;
+### older release at the same frontier?
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.15.2: store is at bounded_identity_triggers, candidate knows through task_workspace_lifetimes
+exit=0
+lf 0.15.3</code></pre>
+<h2>9. Root with <code>HOME=/root</code> (Docker smoke shape)</h2><p>Main path: promotion, schedule.</p><pre><code data-no-check>### root, HOME=/root (Docker smoke shape)
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+this install advances the store from (uninitialized) to account_capacity_revision
+no live lf process runs on this Machine
+synced skills (146 written, 0 pruned, 2 skipped)
+loopflow: links open through /root/.local/share/applications/loopflow-links.desktop
+promoted 0.16.0: /root/.local/bin/lf -&gt; /root/.lf/bin/lf-183b027078a0d3854699925d39516e5d89161846e5a45cee763b9de26a6ad8ad (store /root/.lf/loopflow.db)
+Following preview (recorded in /root/.lf/config.yaml)
+Installation scheduled daily (09:00 local time) in your crontab; logs: /root/.lf/logs/refresh.log
+Rental logins renew every 2 hours in your crontab; logs: /root/.lf/logs/rental-renewal.log
+Installed to /root/.local/bin/lf
+Add to PATH: export PATH=&quot;/root/.local/bin:$PATH&quot;
+exit=0
+total 12
+drwxr-xr-x 2 root root 4096 Dec  4 00:23 .
+drwxr-xr-x 4 root root 4096 Dec  4 00:23 ..
+lrwxrwxrwx 1 root root   81 Dec  4 00:23 lf -&gt; /root/.lf/bin/lf-183b027078a0d3854699925d39516e5d89161846e5a45cee763b9de26a6ad8ad
+lf 0.16.0</code></pre>
+<h2>10. The printed next step</h2><p>Running <code>Run it with LF_HOME=…</code> verbatim creates the store in the private Home; the main account is unchanged.</p><pre><code data-no-check>Installed to /tmp/next.PQML/.local/bin/lf
+Run it with LF_HOME=/tmp/next.PQML/.lf
+Error: unplaced Task needs a repository; run from its repository
+exit=0
+config.yaml
+loopflow.db
+loopflow.db.migration.lock
+--- main Machine state
+/home/qa/.lf/bin/lf-d8de6e7efc633fc47a5ae46514ac13e545ee6080846b770c416dfcd9efed58ec
+lf 0.16.0+6ed542cb3.dirty (dirty build 6ed542cb3 on v0.16.0)
+install
+cron: 0 9 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; install &gt;&gt; &#x27;/home/qa/.lf/logs/refresh.log&#x27; 2&gt;&amp;1 # loopflow install schedule
+cron: * * * * * cd &#x27;/home/qa/.lf&#x27; &amp;&amp; LF_HOME=&#x27;/home/qa/.lf&#x27; &#x27;/home/qa/.local/bin/lf&#x27; task retire &gt;&gt; &#x27;/home/qa/.lf/logs/workspace-retirement.log&#x27; 2&gt;&amp;1 # loopflow cleanup schedule
+cron: 0 */2 * * * LF_INSTALL_DIR=&#x27;/home/qa/.local/bin&#x27; PATH=&#x27;/home/qa/.local/bin:/home/qa/.cargo/bin:/usr/local/bin:/usr/bin:/bin&#x27; &#x27;/home/qa/.local/bin/lf&#x27; machine credentials renew &gt;&gt; &#x27;/home/qa/.lf/logs/rental-renewal.log&#x27; 2&gt;&amp;1 # loopflow rental renewal
+142|workload_indexes</code></pre>
+<h2>Result</h2>
+<p><strong>Works:</strong> every sandbox shape (shell and Rust) places only the CLI and its private config; the main entry, store, receipts, crontab and server are untouched. A build behind the store is refused by script, stream, explicit version and Rust <code>lf install</code>. Spellings of the real home stay main.</p>
+<p><strong>Not reached:</strong> the macOS half (DMG download, <code>/Applications</code>, the <code>--cli-only</code> pairing line, Launch Services). Installers may not run on the Mac and Linux has no app; the shell suite and CI cover it. The same-frontier <code>replacing A with B</code> downgrade: no two published releases share a frontier, so only the shell suite covers it (an ordinary upgrade printed the line in scenario 3).</p>
+<p><strong>Still rough, worst first (none blocking, none fixed here):</strong></p>
+<ol>
+<li>The store-ahead refusal names two migration slugs and no next step. A person who sees <code>store is at remove_blob_tokens, candidate knows through account_capacity_revision</code> does not learn that their installed build is already newer and nothing needs doing.</li>
+<li>A private install never names the version it placed (<code>Installed to …/lf</code>); the main path says <code>promoted 0.16.0</code>.</li>
+<li>Shell and Rust say the recorded stream two ways (<code>Following preview (recorded in …)</code> vs <code>stream: preview (recorded in …)</code>) in opposite order to <code>Installed to</code>.</li>
+<li>Rust's private install leaves <code>.lf/locks/config/&lt;hash&gt;.lock</code> in the private Home; a missing version leaves an empty <code>.local/bin</code>.</li>
+<li>A candidate that cannot execute (glibc too old) reports <code>Promotion preflight refused</code> after a blank line, which reads like a store problem.</li>
+</ol>

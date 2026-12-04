@@ -26,7 +26,7 @@ instead, so test both sizes.
   git commands, run with `lf -b <skill> -a claude:haiku`; the commit is titled
   `lf <skill>: …`. `describe` is taken by an lf command; pick another name.
 - **PR description:** the stand-in GitHub in `stacked-tasks.md`, with the real
-  `claude` left on `PATH`. `lf pr publish -a claude:haiku` writes the title
+  `claude` left on `PATH`. `lf publish -a claude:haiku` writes the title
   and body into `$GH_QA_STATE`. The PR writer runs without
   `--dangerously-skip-permissions` unless `yolo` is set and can still run
   `git diff`.

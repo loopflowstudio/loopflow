@@ -708,6 +708,8 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
 fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let home = tempfile::tempdir().unwrap();
     let repo = loopflow_test_support::TestRepo::new();
+    support::set_fixture_github_origin(&repo);
+    let _env = support::EnvGuard::new(&[("gh", support::OPEN_GITHUB_PRS)]);
     let lf = |args: &[&str]| lf_in(home.path(), repo.path(), args, None);
     let refused = |args: &[&str]| {
         let output = command(home.path(), args)

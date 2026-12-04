@@ -3,22 +3,20 @@
 ## Draft PRs, cancellation and macOS path filters
 
 ```bash
-lf pr publish        # draft PR; hosted CI defers the full matrix
-lf pr submit         # syncs, pushes once, and marks ready so full CI starts
+lf publish           # create or update a ready PR
+gh pr ready --undo   # convert it to a draft to defer the full matrix
+lf submit            # sync, push the exact head, and mark ready
 ```
 
-`lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
 The matrix and `tests-result` skip draft pull requests. Ready PRs, merge
 groups, and pushes to `main` report the required check.
 
-`lf pr submit`, `lf pr arm`, and `lf land` integrate when needed, push once,
-and mark the PR ready. The `ready_for_review` event starts the full matrix.
-Run `lf pr submit` to start CI and leave the merge click to the reviewer.
-Converting a PR back to draft defers proof on later heads.
+`lf submit` and `lf land` sync when needed, push the exact head, and mark the
+PR ready. The `ready_for_review` event starts the full matrix.
 
-Local implementation checks build changed code and run focused tests. CI
-runs the suites, and `lf land --wait-and-fix` repairs failures. See the
-verification cadence in [AGENTS.md](../AGENTS.md#when-to-run-what).
+Local implementation checks build changed code and run focused tests. CI runs
+the suites, and `lf land` repairs failures. See the verification cadence in
+[AGENTS.md](../AGENTS.md#when-to-run-what).
 
 A new PR update cancels the previous CI run for that PR. Main and merge-group
 runs remain independent, except that a merge-queue entry's earlier runs are

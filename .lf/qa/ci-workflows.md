@@ -1,7 +1,7 @@
 Read when the change touches `.github/workflows/` or the actions they pin.
 
-Draft PRs defer the matrix. To exercise a workflow edit, publish the branch and
-mark its PR ready with `lf pr submit`. Watch the run with
+Draft PRs defer the matrix. To exercise a workflow edit, create a ready PR
+with `lf publish`. Watch the run with
 `gh run watch <run id> --exit-status`.
 
 - `pull_request` runs use the PR's workflow files. Workflows with

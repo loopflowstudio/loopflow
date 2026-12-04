@@ -96,8 +96,7 @@ fn names(step: &ConcreteStep) -> Vec<&str> {
         .collect()
 }
 
-/// The name a Task waits at before a step that merges: `lf land` or `lf pr
-/// arm` however the graph spells it, or the `pr-land` skill.
+/// The name a Task waits at before a command that merges, such as `lf land`.
 pub fn landing_name(
     step: &ConcreteStep,
     mut merges: impl FnMut(&[String]) -> bool,
@@ -105,9 +104,6 @@ pub fn landing_name(
     match step {
         ConcreteStep::Command(command) => {
             merges(&command.item.argv()).then(|| command.item.display_name())
-        }
-        ConcreteStep::Skill(skill) if skill.skill.name == "pr-land" => {
-            Some(names(step)[0].to_owned())
         }
         _ => None,
     }
@@ -1168,7 +1164,7 @@ pub(crate) mod tests {
         // Composed top-level steps stay in every non-running chip label.
         let code = CapturedGraph::load("code", repo.path()).unwrap().unwrap();
         let implement = code.find("implement").unwrap().cursor();
-        let land = code.find("land --wait-and-fix").unwrap().cursor();
+        let land = code.find("land").unwrap().cursor();
         for (step, cursor, running, auto, pause, action, label) in [
             (
                 "start",
@@ -1204,25 +1200,25 @@ pub(crate) mod tests {
                 None,
                 Some(PauseStage::Held),
                 Pausing,
-                "Pausing: deliver · land --wait-and-fix",
+                "Pausing: deliver · land",
             ),
             (
-                "land --wait-and-fix",
+                "land",
                 None,
                 false,
                 Some(AutoState::Off),
                 None,
                 Wait,
-                "Waiting: deliver · land --wait-and-fix",
+                "Waiting: deliver · land",
             ),
             (
-                "land --wait-and-fix",
+                "land",
                 None,
                 false,
                 Some(AutoState::Off),
                 Some(PauseStage::Held),
                 Unpause,
-                "Paused: deliver · land --wait-and-fix",
+                "Paused: deliver · land",
             ),
             (
                 "ship-review",
@@ -1350,12 +1346,12 @@ pub(crate) mod tests {
                 "Paused: build · implement",
             ),
             (
-                "land --wait-and-fix",
+                "land",
                 PauseStage::Held,
                 true,
-                "Pausing at deliver (land --wait-and-fix is finishing).",
+                "Pausing at deliver (land is finishing).",
                 Pausing,
-                "Pausing: deliver · land --wait-and-fix",
+                "Pausing: deliver · land",
             ),
         ] {
             let cursor = graph.find(step).unwrap().cursor();
@@ -1401,7 +1397,7 @@ pub(crate) mod tests {
         let repo = tempfile::tempdir().unwrap();
         let code = CapturedGraph::load("code", repo.path()).unwrap().unwrap();
         let review = code.find("ship-review").unwrap().cursor();
-        let land = code.find("land --wait-and-fix").unwrap().cursor();
+        let land = code.find("land").unwrap().cursor();
         let implement = code.find("implement").unwrap().cursor();
         let read = |cursor: &crate::graph::runner::ExecutionCursor, auto| {
             TaskGraph::read(
@@ -1442,19 +1438,19 @@ pub(crate) mod tests {
                 &land,
                 Some(AutoState::On),
                 Resume,
-                "Paused in deliver at land --wait-and-fix. `lf task unpause --run` resumes it.",
+                "Paused in deliver at land. `lf task unpause --run` resumes it.",
             ),
             (
                 &land,
                 None,
                 Resume,
-                "Paused in deliver at land --wait-and-fix. `lf task unpause --run` resumes it.",
+                "Paused in deliver at land. `lf task unpause --run` resumes it.",
             ),
             (
                 &land,
                 Some(AutoState::Off),
                 Unpause,
-                "Paused in deliver at land --wait-and-fix. `lf task unpause` lifts the hold.",
+                "Paused in deliver at land. `lf task unpause` lifts the hold.",
             ),
             (
                 &implement,
@@ -1582,22 +1578,12 @@ pub(crate) mod tests {
         assert!(!post_merge.reaches_landing(&post_stop, false, test_merges));
         assert!(!post_merge.reaches_landing(&post_stop, true, test_merges));
 
-        // Interactive landing skill stops before landing unless running through.
-        write(
-            repo.path(),
-            ".lf/graphs/interactive-land.yaml",
-            "- interactive: pr-land\n",
-        );
-        let interactive_land = load("interactive-land");
-        let start = interactive_land.find("start").unwrap();
-        assert!(!interactive_land.reaches_landing(&start, false, test_merges));
-        assert!(interactive_land.reaches_landing(&start, true, test_merges));
-
         // XOR: any branch reaching land returns true; a trailing land is only blocked when every branch stops.
+        write(repo.path(), ".lf/graphs/ship.yaml", "- cmd: land\n");
         write(
             repo.path(),
             ".lf/graphs/xor-merge.yaml",
-            "- xor:\n    paths:\n      ship:\n        description: Land it\n        steps:\n          - pr-land\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
+            "- xor:\n    paths:\n      ship:\n        description: Land it\n        graph: ship\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
         );
         let xor_merge = load("xor-merge");
         assert!(xor_merge.reaches_landing(&xor_merge.find("start").unwrap(), false, test_merges));

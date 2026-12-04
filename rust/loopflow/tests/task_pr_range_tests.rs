@@ -21,9 +21,6 @@ use time::OffsetDateTime;
 fn land_options(pr_title: &str) -> LandOptions {
     LandOptions {
         strict: true,
-        local: false,
-        wait_and_fix: false,
-        worktree: None,
         commit_message: None,
         pr_title: Some(pr_title.to_string()),
         pr_body: Some("proof body".to_string()),
@@ -529,7 +526,6 @@ fn publish_uses_managed_worktree_even_with_unknown_ambient_run() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("publish heal".to_string()),
             body: Some("proof body".to_string()),
             agent: None,
@@ -681,7 +677,6 @@ fn completed_merge_updates_recorded_base_for_publish_submit_and_land() {
             "publish" => create_or_update_pr(
                 repo.path(),
                 &PrOptions {
-                    draft: false,
                     title: options.pr_title.clone(),
                     body: options.pr_body.clone(),
                     agent: None,
@@ -729,7 +724,7 @@ fn completed_merge_updates_recorded_base_for_publish_submit_and_land() {
 /// The incident's old prototype base can survive a reset/rebase, or upstream
 /// can move while the branch still depends on it. Neither requires rewriting.
 #[test]
-fn pr_open_resolves_stale_bases_without_rewriting_history() {
+fn publish_resolves_stale_bases_without_rewriting_history() {
     for scenario in [
         "rebased",
         "inherited",
@@ -807,8 +802,7 @@ esac
         let output = Command::new(env!("CARGO_BIN_EXE_lf"))
             .current_dir(repo.path())
             .args([
-                "pr",
-                "open",
+                "publish",
                 "--title",
                 "Stale base proof",
                 "--body",
@@ -844,7 +838,7 @@ esac
             assert!(log.contains("pr edit") && !log.contains("--base"), "{log}");
         }
         assert!(!log.contains("pr merge"), "{log}");
-        eprintln!("{scenario}: lf pr open succeeded; local/remote HEAD and every commit preserved; comparison matches GitHub");
+        eprintln!("{scenario}: lf publish succeeded; local/remote HEAD and every commit preserved; comparison matches GitHub");
         if scenario != "rebased" {
             assert!(repo.path().join("dependency.txt").exists());
             assert_eq!(expected_base, initial);
@@ -853,7 +847,7 @@ esac
 }
 
 #[test]
-fn pr_open_without_shared_history_keeps_work_and_reports_a_short_error() {
+fn publish_without_shared_history_keeps_work_and_reports_a_short_error() {
     let home = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     let base = repo.head_sha();
@@ -869,7 +863,7 @@ fn pr_open_without_shared_history_keeps_work_and_reports_a_short_error() {
     let head = repo.head_sha();
     let output = Command::new(env!("CARGO_BIN_EXE_lf"))
         .current_dir(repo.path())
-        .args(["pr", "open", "--title", "Unrelated", "--body", "proof"])
+        .args(["publish", "--title", "Unrelated", "--body", "proof"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -910,7 +904,6 @@ fn publication_refreshes_comparison_without_a_remote() {
         &PrOptions {
             title: Some("Local proof".into()),
             body: Some("proof".into()),
-            draft: true,
             agent: None,
         },
         &NullProgress,
@@ -997,7 +990,6 @@ fn publishing_after_parent_squash_preserves_the_fork_for_sync() {
     create_or_update_pr(
         &child_path,
         &PrOptions {
-            draft: true,
             title: Some("Child".into()),
             body: Some("Preserve child work".into()),
             agent: None,
@@ -1106,7 +1098,6 @@ exit 0
     repo.stage_all();
     repo.commit("First delivery");
     let options = PrOptions {
-        draft: false,
         title: Some("First delivery".into()),
         body: Some("First delivery".into()),
         agent: None,
@@ -1212,14 +1203,9 @@ exit 0
         let output = Command::new(env!("CARGO_BIN_EXE_lf"))
             .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
             .current_dir(repo.path())
-            .args([
-                "pr",
-                operation,
-                "--title",
-                "Follow-up",
-                "--body",
-                "Follow-up",
-            ])
+            .args([operation])
+            .args((operation == "land").then_some("--no-wait"))
+            .args(["--title", "Follow-up", "--body", "Follow-up"])
             .stdin(Stdio::null())
             .output()
             .unwrap();

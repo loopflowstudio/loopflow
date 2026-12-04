@@ -48,6 +48,10 @@ pub fn resolve_child(
     if let Some(child) = command.find_subcommand(name) {
         return Ok(Some(vec![child.get_name().to_string()]));
     }
+    // The retired PR group would otherwise abbreviate commands such as prune.
+    if prefix.is_empty() && name == "pr" {
+        return Ok(None);
+    }
     // An old spelling is not an abbreviation of its neighbor: `session steer`
     // moved to `lf steer`; it never meant `session steers`.
     let old: Vec<String> = prefix.iter().cloned().chain([name.to_string()]).collect();
@@ -60,6 +64,8 @@ pub fn resolve_child(
             "resume" => Some("session"),
             // `lf release` stays the release command.
             "release" => Some("repository"),
+            // These also name Task/Wave planning and repository release commands.
+            "sync" | "publish" => Some("wt"),
             // `lf set` and `lf unset` stay the everyday spelling of `config set|unset`.
             "set" | "unset" => Some("config"),
             _ => None,
@@ -531,7 +537,25 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             .filter(|cmd| !cmd.is_hide_set())
             .map(Command::get_name)
             .collect::<Vec<_>>();
-        let mut output = String::from("Usage: lf <name> [message] | <command>\n\nRun\n  lf pursue [message]        build a change through to a published PR\n  lf graph <name> [message]   select a graph explicitly\n  lf skill <name> [message]  select a skill explicitly\n\nDiscover\n  lf list                   commands, skills, and graphs\n  lf help <path>             explain a command or definition\n  lf help --all              show the complete command tree\n  lf docs [topic]            read embedded user docs\n\nCommands\n");
+        let mut output = String::from(concat!(
+            "Usage: lf <name> [message] | <command>\n\n",
+            "Run\n",
+            "  lf pursue [message]        build a change through to a published PR\n",
+            "  lf graph <name> [message]   select a graph explicitly\n",
+            "  lf skill <name> [message]   select a skill explicitly\n\n",
+            "Deliver\n",
+            "  lf commit                  commit changes and push\n",
+            "  lf sync                    merge the stack parent or default branch\n",
+            "  lf publish                 create or update a ready PR\n",
+            "  lf submit                  sync and publish for a person to merge\n",
+            "  lf land                    sync, repair failing CI, and wait for merge\n\n",
+            "Discover\n",
+            "  lf list                    commands, skills, and graphs\n",
+            "  lf help <path>             explain a command or definition\n",
+            "  lf help --all              show the complete command tree\n",
+            "  lf docs [topic]            read embedded user docs\n\n",
+            "Commands\n",
+        ));
         for row in names.chunks(5) {
             output.push_str(&format!(
                 "  {}\n",
@@ -542,7 +566,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             ));
         }
         output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --task <task>, --wt <name>, --wave <wave>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
-        output.push_str("\nOmit owners when a command is unique: lf land → lf pr land.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
+        output.push_str("\nOmit owners when a command is unique: lf land → lf wt land.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
         return Ok(output);
     }
     let definition = match path {
@@ -671,10 +695,10 @@ pub fn command_merges(argv: &[String]) -> bool {
     normalize_args(argv.to_vec())
         .and_then(|args| COMMAND_TREE.clone().try_get_matches_from(args))
         .is_ok_and(|matches| {
-            matches!(
-                matches.subcommand(),
-                Some(("pr", sub)) if matches!(sub.subcommand_name(), Some("land" | "arm"))
-            )
+            matches
+                .subcommand_matches("wt")
+                .and_then(|wt| wt.subcommand_name())
+                == Some("land")
         })
 }
 
@@ -695,21 +719,119 @@ mod landing_tests {
         write(
             repo.path(),
             ".lf/graphs/landings.yaml",
-            "- cmd: pr publish\n- cmd: land --wait-and-fix\n- cmd: task pr land\n- cmd: pr arm\n",
+            "- cmd: publish\n- cmd: land\n- cmd: land --no-wait\n",
         );
         let graph = CapturedGraph::load("landings", repo.path())
             .unwrap()
             .unwrap();
-        assert!(graph.landing_step("pr publish", command_merges).is_none());
-        for step in ["land --wait-and-fix", "pr land", "pr arm"] {
+        assert!(graph.landing_step("publish", command_merges).is_none());
+        for step in ["land", "land --no-wait"] {
             assert!(graph.landing_step(step, command_merges).is_some(), "{step}");
         }
         let deliver = CapturedGraph::load("deliver", repo.path())
             .unwrap()
             .unwrap();
-        assert!(deliver
-            .landing_step("land --wait-and-fix", command_merges)
-            .is_some());
+        assert!(deliver.landing_step("land", command_merges).is_some());
+    }
+
+    #[test]
+    fn captured_delivery_steps_still_resume_after_upgrade() {
+        use loopflow_execution::store::migrations::{
+            apply_before_migration, upgrade_from_migration,
+        };
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let released = "0.15.0.001_release";
+        apply_before_migration(&conn, released);
+        conn.execute_batch(include_str!(
+            "../../../loopflow-storage/tests/fixtures/migrations/waiting_land_released.sql"
+        ))
+        .unwrap();
+        let prose: String = conn
+            .query_row(
+                "SELECT graph FROM task_graphs WHERE task_id='task_landing_prose'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        upgrade_from_migration(&conn, released);
+
+        let saved = |task: &str| -> (String, String) {
+            conn.query_row(
+                "SELECT graph, step FROM task_graphs WHERE task_id=?1",
+                [task],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let (graph, step) = saved("task_landing");
+        assert_eq!(step, "land");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        assert!(graph.landing_step(&step, command_merges).is_some());
+
+        let (graph, step) = saved("task_landing_args");
+        assert_eq!(step, "land --title Ship --body Body");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        let loopflow_execution::graph::ConcreteStep::Command(steer) = &graph.steps[0] else {
+            panic!("expected the captured steer command");
+        };
+        assert_eq!(
+            steer.item.argv(),
+            ["lf", "steer", "LAND-1", "--", "--wait-and-fix"]
+        );
+        for step in [step.as_str(), "land -a claude"] {
+            assert!(graph.landing_step(step, command_merges).is_some(), "{step}");
+        }
+
+        assert_eq!(saved("task_landing_prose").0, prose);
+
+        let (graph, step) = saved("task_publish");
+        assert_eq!(step, "review-and-publish");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        assert!(graph.find(&step).is_some());
+        let loopflow_execution::graph::ConcreteStep::Skill(publish) = &graph.steps[0] else {
+            panic!("expected a captured publishing skill");
+        };
+        assert_eq!(
+            publish.skill.content.as_deref(),
+            Some("Keep the captured prompt.")
+        );
+        let loopflow_execution::graph::ConcreteStep::Xor(branch) = &graph.steps[1] else {
+            panic!("expected an XOR branch");
+        };
+        let loopflow_execution::graph::ConcreteStep::Skill(review) =
+            &branch.paths["review.pr"].steps[0]
+        else {
+            panic!("expected a nested publishing skill");
+        };
+        assert_eq!(review.skill.name, "review-and-publish");
+        assert_eq!(review.interactive_step(), Some("publication-review"));
+
+        let (graph, step) = saved("task_delivery_prompts");
+        assert_eq!(step, "gate");
+        let graph: CapturedGraph = serde_json::from_str(&graph).unwrap();
+        assert!(graph.find(&step).is_some());
+        let [loopflow_execution::graph::ConcreteStep::Skill(gate), loopflow_execution::graph::ConcreteStep::Xor(branch), loopflow_execution::graph::ConcreteStep::Command(steer)] =
+            graph.steps.as_slice()
+        else {
+            panic!("expected the captured gate, router, and command");
+        };
+        assert_eq!(
+            gate.skill.content.as_deref(),
+            Some(concat!(
+                "Run `lf publish --title \"Ready\"` and read `gh pr checks`.\n",
+                "Avoid `lf submit` and `lf land --no-wait`.\n",
+                "Open the review page with `gh pr view --web` only when requested."
+            ))
+        );
+        assert_eq!(
+            branch.router.content.as_deref(),
+            Some("Use `lf publish`, then `lf land` to wait or `lf land --no-wait` to arm.")
+        );
+        assert_eq!(
+            steer.item.argv(),
+            ["lf", "steer", "LAND-5", "--", "lf pr publish"]
+        );
     }
 
     #[test]
@@ -735,17 +857,13 @@ mod landing_tests {
         write(
             repo.path(),
             ".lf/graphs/post-land.yaml",
-            "- reflect\n- cmd: land --wait-and-fix\n- qa\n",
+            "- reflect\n- cmd: land\n- qa\n",
         );
         let graph = CapturedGraph::load("post-land", repo.path())
             .unwrap()
             .unwrap();
         let off = Some(AutoState::Off);
-        for (step, ships) in [
-            ("reflect", false),
-            ("land --wait-and-fix", false),
-            ("qa", true),
-        ] {
+        for (step, ships) in [("reflect", false), ("land", false), ("qa", true)] {
             let cursor = graph.find(step).unwrap().cursor();
             assert_eq!(
                 graph.ships_before_review("start", Some(&cursor), off, command_merges),
@@ -753,7 +871,7 @@ mod landing_tests {
                 "{step}"
             );
         }
-        assert!(!graph.ships_before_review("land --wait-and-fix", None, off, command_merges));
+        assert!(!graph.ships_before_review("land", None, off, command_merges));
         assert!(graph.ships_before_review("end", None, off, command_merges));
     }
 
@@ -773,7 +891,7 @@ mod landing_tests {
                 "{name}"
             );
             if expected {
-                for step in ["deliver", "land --wait-and-fix"] {
+                for step in ["deliver", "land"] {
                     let cursor = graph.find(step).unwrap().cursor();
                     assert!(
                         graph.ships_before_review("start", Some(&cursor), None, command_merges),
@@ -792,15 +910,16 @@ mod landing_tests {
     #[test]
     fn landing_semantics_keep_shortcuts_flags_and_explicit_definition_kinds() {
         for (words, merges) in [
-            ("lf land --wait-and-fix", true),
+            ("lf land --no-wait", true),
+            ("lf wt land --strict", true),
+            ("lf land --local", false),
             ("lf task pr land", false),
-            ("lf pr arm", true),
-            ("lf pr lan", true),
-            ("lf --batch pr land", true),
-            ("lf pr land --batch", false),
+            ("lf pr arm", false),
+            ("lf --batch land", true),
+            ("lf land --batch", false),
             ("lf skill -- land", false),
             ("lf skill -- pr-land", false),
-            ("lf pr publish", false),
+            ("lf publish", false),
         ] {
             let argv = shlex::split(words).unwrap();
             assert_eq!(command_merges(&argv), merges, "{words}");

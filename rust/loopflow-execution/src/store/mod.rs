@@ -44,7 +44,6 @@ pub use loopflow_storage::transcript;
 pub use loopflow_storage::work;
 pub use opening::open_sqlite;
 pub mod ownership;
-pub use loopflow_storage::people;
 pub mod placement;
 mod planning_reads;
 pub use loopflow_storage::planning_sync;

@@ -38,13 +38,13 @@ fixed head published and armed.
      the sync; green on an old base doesn't count.
    - `merge-queue (<reason>)` means GitHub's queue dropped the PR and cleared
      auto-merge. Read the merge-group run. A runner fault needs no code change:
-     confirm the head's own checks pass and `lf arm` again. Rerunning the
+     confirm the head's own checks pass and `lf land --no-wait` again. Rerunning the
      merge-group run does not re-queue it.
    - `merge-request (<cause>)` means auto-merge disappeared with nothing
-     failing. Confirm the head's checks pass, then `lf arm`.
+     failing. Confirm the head's checks pass, then `lf land --no-wait`.
 
 4. **Publish and arm.** Read the whole diff and keep unrelated work out.
-   `lf commit -m "ci-fix: <what failed and why>"`, then `lf arm`, which pushes
+   `lf commit -m "ci-fix: <what failed and why>"`, then `lf land --no-wait`, which pushes
    the exact head, enables auto-merge and returns. Confirm the published
    `headRefOid` matches local `HEAD` and GitHub shows auto-merge enabled or the
    PR merged.
@@ -54,6 +54,5 @@ ran, apart from CI still pending on the new head. If you can't fix it, say what
 you tried and what stopped you; never call an unpublished or unarmed fix done.
 Asked for a structured conclusion, answer with it in the final message.
 
-Make every change through `lf`. Don't call `lf land`, start another watcher or
-wait for merge; the landing that launched you does that. Fixing CI doesn't
-complete the Task.
+Make every change through `lf`. Use `lf land --no-wait` to re-arm and let the
+landing that launched you watch for merge. Task completion is a separate step.

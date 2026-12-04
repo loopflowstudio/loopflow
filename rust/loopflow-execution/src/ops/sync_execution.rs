@@ -149,8 +149,7 @@ pub(crate) fn run_sync_in(
                         recovery,
                         progress,
                         &recovery_config,
-                    )
-                    .map_err(|error| OpsError::Message(error.to_string()))?,
+                    )?,
                     true,
                 )),
                 Err(err) => Err(err),
@@ -228,29 +227,34 @@ fn resolve_sync_conflict(
     recovery: Option<Box<crate::ops::SyncRecovery>>,
     progress: &impl Progress,
     config: &Config,
-) -> Result<crate::ops::SyncVerification> {
-    let recovery =
-        recovery.ok_or_else(|| anyhow!("sync conflict has no owned recovery operation"))?;
+) -> Result<crate::ops::SyncVerification, OpsError> {
+    let recovery = recovery
+        .ok_or_else(|| OpsError::Message("sync conflict has no owned recovery operation".into()))?;
     let context = format!(
         "<lf:sync-conflict>\nSync onto: {onto}\n{detail}\nContinue the existing owned sequencer; do not start another sync or push.\n</lf:sync-conflict>"
     );
     progress.status("Launching sync agent to resolve conflicts...");
-    Ok(recover_sync(*recovery, || {
+    recover_sync(*recovery, || {
         process_skill_agent(repo_root, "sync-conflicts", Some(&context), config)
             .map_err(|error| OpsError::Message(error.to_string()))
-    })?)
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Integration {
+    Required,
+    Completed,
 }
 
 /// Run a PR-mutating op; on a sync conflict, launch the sync agent to
 /// resolve it and retry once. A second conflict is a real error.
-pub(crate) fn with_sync_retry<T>(
+pub(super) fn with_sync_retry<T>(
     repo_root: &Path,
     label: &str,
     progress: &impl Progress,
-    op: impl Fn(&Path, bool) -> Result<T, OpsError>,
-) -> Result<T> {
-    match op(repo_root, false) {
-        Ok(value) => Ok(value),
+    op: impl Fn(Integration) -> Result<T, OpsError>,
+) -> Result<T, OpsError> {
+    match op(Integration::Required) {
         Err(OpsError::SyncConflict {
             onto,
             detail,
@@ -265,9 +269,9 @@ pub(crate) fn with_sync_retry<T>(
                 &load_config_or_default(Some(repo_root)),
             )?;
             progress.status(&format!("Retrying {label} after sync..."));
-            op(repo_root, true).map_err(Into::into)
+            op(Integration::Completed)
         }
-        Err(err) => Err(err.into()),
+        result => result,
     }
 }
 

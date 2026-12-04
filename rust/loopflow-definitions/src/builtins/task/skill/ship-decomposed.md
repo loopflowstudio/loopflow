@@ -46,6 +46,6 @@ it whole: one large honest PR beats an artificially staged series.
 4. Write each child its own design excerpt: brief, scope, dependencies and
    done-when. Never copy the whole plan and toggle a "current slice" marker.
 5. Verify each slice on its own branch, not on the union.
-6. Publish each with `lf pr publish`; a child doesn't wait for its parent to
+6. Publish each with `lf publish`; a child doesn't wait for its parent to
    merge, and `lf sync` retargets it afterwards. Close a superseded original
    PR only once its code and outcome live in other PRs.

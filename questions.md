@@ -12,16 +12,14 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
    - **Assumption:** No external client depends on `session.start` (verified: Swift only sends `session.continue`; Desktop shells use `task.shell.start`; only `transport.rs` and `transport_tests.rs` sent `session.start`).
    - **Reversible:** Keeping a separate narrow `session.start` without `argv` is straightforward if `SessionContinue` should stay untouched in Swift.
 
-3. **Replay retention (open, not reversible for expired runs; blocks Pass 2 only)**
-   - Today `$LF_HOME/runs/` is never pruned, so `lf history replay` works for any run. Under the plan prompts live in `history.db::session_history` with 90-day retention.
-   - (a) 90 days is right, replay is for recent debugging; also dates removal of the legacy `runs/` reader. (b) Keep prompts in a non-expiring table.
-   - Recommendation (concept review): (a).
+3. **Replay retention — decided (a) on 2026-12-04 (moved to LOO-1264)**
+   - Both prompts (`manifest.process`) and context breakdowns (`--context`/`--instructions`) share `history.db::session_history`'s 90-day retention window while `turns` stay permanent, dating removal of the legacy `runs/` reader.
 
 5. **Environment per door (taken: a, for ship-review)**
    - (a) Terminal opens carry the shell's env, other doors use the Machine server's (today's behavior). (b) Always the Machine's: drops `env` from the wire. (c) Remember the first open's env: secrets at rest, passed over.
 
-6. **One PR or three (open, for ship-review)**
-   - Brief's "Done when" names direct launch, SQLite captures and the `process/` merge together. Both concept reviews (the second after Pass 1 stopped on a design gap) recommend this Task ship the direct launch and stack the other two as separate Tasks. Plan keeps one Task and cuts passes so a split is a branch cut.
+6. **One PR or three — decided (b) on 2026-12-04**
+   - LOO-1259 ships Pass 1 (direct launch + unified settlement + launch lock) and Pass 4 (shared framing, slim `Hosted`, scoped docs). Pass 2 (SQLite-only captures) filed as `LOO-1264`; Pass 3 (`process/` merge + `dispatch.rs`/`lifetime.rs`) filed as `LOO-1263`.
 
 4. **Offline `scripts/context_ablation.py`**
    - **Chosen:** Exclude from LOO-1259 scope (continues working on historical `$LF_HOME/runs/` directories).
@@ -36,3 +34,8 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 9. **Antigravity wake on pre-upgrade terminals (concept review 3, Q1) — taken (a), for ship-review.** Rev ≤4 holders have only atomic `Cycle`; with `lf` gone from the PTY nothing can claim the replacement's authority between reap and exec. (a) steer waits for next turn, reopen restores wake; (b) close+reopen in a new terminal; (c) keep the in-PTY launcher for old terminals. (a) matches the recorded "no old-peer support" direction and is transient. Revises a plan "must survive" line that came from the kickoff, not from the brief.
 
 10. **Item 7 reversed:** `ProviderLaunch` env becomes strings (one launch type on the holder wire); bare chat loses non-UTF-8 env passthrough.
+
+11. **Concept review 4 (2026-12-04) settled the two Pass 1 counterexamples** with no migration. The server mints an `LfProcessId` for each start and claims through `attach_in`, staying the holder until `Started`. `Started` then writes `attached_pid`/birth for all five harnesses, and writes the agent identity only when `Prepared.remote` is `None`. The stretch of the `LfProcessId` name is visible in the plan's step 2b.1.
+12. **Resolved 2026-12-04:** item 3 → (a) 90-day retention for prompts and context breakdowns (carried to `LOO-1264`); item 6 → (b) split into three Tasks (`LOO-1259`, `LOO-1264`, `LOO-1263`). Unblocked to resume `build` at Pass 1 server cutover.
+
+13. **Pass 1 sequencing.** Prove the minted claim and holder handoff against the real holder fixture before switching `session.continue`. Include the holder's PID and birth in the reaper's saved-image comparison because the attachment token stays the same during this handoff.

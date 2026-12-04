@@ -48,20 +48,24 @@ Expected result: exits 0; `scripts/rekey_linear_tasks.py` does not exist, `git g
 
 ## Decisions
 
-- **Stores that never ran the rekey get no upgrade note** (marked for `ship-review`). Ingestion keeps a stored ID only for Asana; a Linear Task minted before #2076 meets the derived `task_<issue uuid>` on the UNIQUE `tasks.external_issue_id` (concept review, read from code, not run). Both Machines ran the rekey, and v0.16.0 (2026-11-15, the last release) predates `TaskId::from_issue`. Chose option (a), nothing, because the brief's "Done when" bars any doc reference to the script. Passed over: (b) one DECISIONS.md sentence pointing at `git show fbe3d74cba:scripts/rekey_linear_tasks.py`, which would break that bar; (c) a Task to detect the mismatch. Open question in `scratch/questions.md`.
+- **Stores that never ran the rekey get no upgrade note** (marked for `ship-review`). Derived IDs (`TaskId::from_issue`) shipped in v0.14.0 (#1491, `d1973e5942`); #2076 changed only the held-issue arm, so a Linear issue already held no longer keeps its stored ID (`rust/loopflow-storage/src/sqlite/linear_events.rs:656-664`). The affected population is a store that connected Linear before v0.14.0 (mid-October 2026), still holds those Tasks, and never ran the rekey; there the derived ID meets the existing row on the UNIQUE `tasks.external_issue_id` (read from code, not run). Both known Machines are rekeyed; the laptop measures 0 of 1,953 UUID-linked Tasks differing. Chose (a), nothing, because the brief's "Done when" bars any doc reference to the script. Passed over: (b) one DECISIONS.md sentence pointing at `git show fbe3d74cba:scripts/rekey_linear_tasks.py`, which breaks that bar; (c) a Task to detect the mismatch; restoring "a held issue keeps its stored ID" for Linear, which brings back one issue under two IDs on two Machines. Open question in `scratch/questions.md`.
 - Don't fold the rekey into a migration: it rewrote JSON in 24 tables with triggers dropped and needed every agent stopped, for a population that is zero today.
 
 ## Review targets
 
-- Passed on the synced checkout `045aecd8dc`: script absent, no references outside `scratch/`, and hub upgrade steps numbered 1–3.
-- `uv run python scripts/check_architecture.py` passed all seven checks. The website's `/architecture/planning` route returned 200 in an in-process smoke check and rendered the Linear and Asana identity rules.
-- `uv run python scripts/test.py --list` selected `architecture`, `python`, and `website`. Full Python and website suites are deferred to CI.
+All met at `b2c3335957` plus this realign; no open target.
+
+- Script absent; no `rekey_linear_tasks` or `stopped-store` reference outside `scratch/`; hub upgrade steps in `release/unreleased/DECISIONS.md` numbered 1–3.
+- `docs/dev/planning.md` identity paragraph rewrapped to 80 columns after the sentence removal (concept-review finding, fixed in this realign). `check_architecture.py` passes all seven checks.
+- The decision and question 1 state the v0.14.0 fact, not "v0.16.0 predates `from_issue`" (fixed in this realign).
+- `scripts/test.py --list` selects `architecture`, `python`, `website`; full Python and website suites deferred to CI.
 
 ## Deferred findings
 
-- Un-rekeyed Linear store: if any store outside the two Machines holds pre-#2076 Linear Tasks, a separate Task makes ingestion say so and name the fix instead of failing on the unique link. Reachable on no known store.
+- Un-rekeyed Linear store: if any store outside the two Machines holds Linear Tasks imported before v0.14.0 and never rekeyed, a separate Task makes ingestion say so and name the fix instead of failing on the unique link. Reachable on no known store.
 - `tasks.external_issue_id` is derivable for Linear rows now; Asana still needs it and many joins read it. Not worth a pass.
 
 ## Passes
 
 1. `ef870866ea` removed the one-off script and its documentation references. Focused checks passed after sync.
+2. Realign after concept review: rewrapped the `docs/dev/planning.md` paragraph and corrected the v0.14.0 identity fact in the record.

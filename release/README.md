@@ -11,9 +11,12 @@ commit, and URL. Each step is also one command you can run yourself:
 ```bash
 gh workflow run release.yml --ref main -f candidate=0.17.0     # 1. cut v0.17.0-rc.N
 gh run watch RUN_ID --exit-status
-git switch -c release-notes-0.17.0                              # 2. write release/v0.17.0/NOTES.md
-lf release-notes 0.17.0                                         #    in this checkout
-lf land                                                         #    and land it on main
+git fetch origin main
+git switch -c release-notes-0.17.0 origin/main                 # 2. write the notes
+lf release-notes 0.17.0
+git add -- release/                                            #    stage the notes and absorbed files
+git commit -m 'Write v0.17.0 release notes'
+lf land                                                        #    land them on main
 gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1  # 3. ship it
 gh run watch RUN_ID --exit-status
 ```
@@ -21,8 +24,10 @@ gh run watch RUN_ID --exit-status
 Take each `RUN_ID` from the end of the dispatch URL (or `gh run list --workflow release.yml --branch main --event workflow_dispatch`).
 The candidate dispatch cuts the next `v0.17.0-rc.N` from the newest successful
 `Packages (main)` run, the build selected by `lf install --dev`. Run
-`gh run view RUN_ID` to see the planned tag and commit in the annotations. Use
-that tag for promotion, which rebuilds its exact commit as `v0.17.0`.
+`gh run view RUN_ID` to see the planned tag and commit in the annotations.
+To draft notes during the build, pass that commit to `lf release-notes`. Use
+the published candidate tag for promotion, which rebuilds its exact commit as
+`v0.17.0`.
 
 ## Release notes
 
@@ -40,12 +45,12 @@ every PR merged in range, the Tasks those PRs delivered, and files added under
 notes and removes the absorbed files, keeping any with newer edits. Read the
 draft, edit it like any other file, and land it from a branch.
 
-Promotion and `final` publish `release/vX.Y.Z/NOTES.md` from `main` as the
-GitHub Release body, which is also the "what's new" page Sparkle shows in
-`Loopflow.app`. Without that file they stop before building and name the
-command to run (`lf release-notes X.Y.Z`). The notes don't have to exist when
-the candidate is cut, and landing them doesn't change what ships: promotion
-still rebuilds the candidate's commit.
+Promotion and `final` use `release/vX.Y.Z/NOTES.md` from the dispatch commit
+on `main` as the GitHub Release body. Sparkle shows that body as the
+"what's new" page in `Loopflow.app`. Missing or empty notes stop the run
+before building and print the command to run (`lf release-notes X.Y.Z`).
+Candidates can build while the notes PR lands. Promotion rebuilds the
+candidate's exact commit.
 
 Candidates keep GitHub's generated list of PRs since the previous tag; preview
 users get the full notes with the final.
@@ -70,8 +75,12 @@ include it before its dev build finishes.
 Every final must be newer than all published finals.
 
 ```bash
-git switch -c release-notes-0.17.1
-lf release-notes 0.17.1 SHA && lf land
+git fetch origin main
+git switch -c release-notes-0.17.1 origin/main
+lf release-notes 0.17.1 SHA
+git add -- release/
+git commit -m 'Write v0.17.1 release notes'
+lf land
 gh workflow run release.yml --ref main -f final=0.17.1 -f ref=SHA
 gh run watch RUN_ID --exit-status
 ```

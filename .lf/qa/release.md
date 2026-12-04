@@ -44,7 +44,10 @@ FINAL=0.17.1 RELEASE_REF=origin/main^ uv run --locked python scripts/ci_release.
 ```
 
 Set every unset input to empty (`env CANDIDATE= PROMOTE= FINAL= RELEASE_REF= …`),
-as GitHub does. To see `-rc.2` numbering, create a local tag
+as GitHub does. Promotion and direct final planning require non-empty
+`release/vX.Y.Z/NOTES.md` in the dispatch commit. With valid release inputs
+and no landed notes, the planner exits 1 and prints the notes command before
+emitting build outputs. To see `-rc.2` numbering, create a local tag
 (`git tag v0.17.0-rc.1 origin/main~3`) and delete it after; promote still
 refuses, since only a published GitHub release counts. Zsh does not define a
 shell function and call it in one `&&` chain; put a matrix in a bash script.

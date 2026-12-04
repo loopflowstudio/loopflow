@@ -343,21 +343,26 @@ mod tests {
     }
 
     #[test]
-    fn release_run_names_its_durable_restart_contract() {
+    fn release_run_follows_the_repository_workflow() {
         let skill = get_builtin_skill("release-run").expect("release-run skill");
         let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
 
         for contract in [
-            "Process death does not make generated release state temporary",
-            "release-candidate/<target>/<tag>/<commit>",
-            "prepare-<target>-<tag>-<commit>",
-            "publish-<target>-<tag>",
-            ".lf/releases/<tag>/<commit>-<workflow-run-id>",
-            "observe → classify → converge or refuse",
-            "Mismatched, dirty, differently registered, or live-owned state fails closed",
-            "must not manually remove a stale generated worktree, ref, or artifact directory",
+            "Read `release/README.md` and `.github/workflows/release*.yml`",
+            "When headless, report the proposed version and stop before dispatching",
+            "use its planned commit to draft notes while it builds",
+            "pass the same commit SHA to `lf release-notes VERSION SHA` and the workflow's source-commit input",
+            "run `lf land`, and verify the notes reached the remote default branch before starting the final",
+            "gh release edit TAG --notes-file release/TAG/NOTES.md",
+            "gh workflow run",
+            "gh run list --workflow WORKFLOW --branch BRANCH --event workflow_dispatch --user LOGIN",
+            "gh run watch ID --exit-status",
+            "report the tag, commit, and URL",
         ] {
             assert!(skill.contains(contract), "release-run omits {contract:?}");
+        }
+        for repo_specific in ["candidate=", "promote=", "final=", "ref=", "lf repo release"] {
+            assert!(!skill.contains(repo_specific), "{repo_specific}");
         }
     }
 

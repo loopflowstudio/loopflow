@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts import ci_release
 
 RELEASES = ci_release.RELEASES
+RELEASE_NOTES = "\n# v0.17.0\r\n\r\nNew in Loopflow — résumé search.\r\n\r\n"
 
 
 @pytest.fixture
@@ -197,6 +198,15 @@ def _publish(plan, directory):
     ci_release.verify_release(plan, directory)
 
 
+def _land_notes(git, tag="v0.17.0", body=RELEASE_NOTES):
+    path = Path("release") / tag / "NOTES.md"
+    (ci_release.ROOT / path).parent.mkdir(parents=True, exist_ok=True)
+    (ci_release.ROOT / path).write_bytes(body.encode())
+    git("add", str(path))
+    git("commit", "-qm", f"land notes for {tag}")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+
 def _assert_feed(services, stream, tag, build):
     item = ET.fromstring(services.objects[f"appcast-{stream}.xml"]).find("channel/item")
     enclosure = item.find("enclosure")
@@ -243,6 +253,8 @@ def test_dispatch_cuts_the_selected_commit(
     services.git("commit", "--allow-empty", "-qm", "current main")
     services.git("update-ref", "refs/remotes/origin/main", "HEAD")
     services.git("tag", "v0.17.0-rc.1")
+    if operation == "FINAL":
+        _land_notes(services.git)
     output = tmp_path / "outputs"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     for name in ("CANDIDATE", "PROMOTE", "FINAL"):
@@ -322,6 +334,40 @@ def test_promotion_requires_a_published_candidate_on_main(publisher):
         ci_release.plan_release(promote=candidate.tag)
 
 
+@pytest.mark.parametrize("operation", ["PROMOTE", "FINAL"])
+@pytest.mark.parametrize("body", [None, "", " \t\n"], ids=["uncommitted", "empty", "whitespace"])
+def test_final_planning_requires_landed_nonempty_notes(
+    publisher, tmp_path, monkeypatch, capsys, operation, body
+):
+    services, directory = publisher
+    value = "0.17.0"
+    if operation == "PROMOTE":
+        candidate = ci_release.plan_release(candidate=value)
+        _publish(candidate, directory)
+        value = candidate.tag
+    if body is None:
+        path = tmp_path / "release/v0.17.0/NOTES.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(RELEASE_NOTES)
+    else:
+        _land_notes(services.git, body=body)
+
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    for name in ("CANDIDATE", "PROMOTE", "FINAL", "RELEASE_REF"):
+        monkeypatch.setenv(name, "")
+    monkeypatch.setenv(operation, value)
+    monkeypatch.setattr(sys, "argv", ["ci_release.py", "plan"])
+    with pytest.raises(SystemExit) as error:
+        ci_release.main()
+    assert error.value.code == 1
+    assert not output.exists()
+    problem = "missing" if body is None else "empty"
+    assert capsys.readouterr().err == (
+        f"{problem} release/v0.17.0/NOTES.md on main; run `lf release-notes 0.17.0` and land it\n"
+    )
+
+
 def test_candidate_then_promotion_advance_the_correct_streams(publisher):
     services, directory = publisher
     candidate = ci_release.plan_release(candidate="v0.17.0")
@@ -332,8 +378,7 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
     assert services.objects["appcast-stable.xml"] == b"prior appcast"
     _assert_feed(services, "preview", candidate.tag, "17000001")
 
-    services.git("commit", "--allow-empty", "-qm", "main moved")
-    services.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    _land_notes(services.git)
     final = ci_release.plan_release(promote=candidate.tag.removeprefix("v"))
     assert final.commit == candidate.commit != services.git("rev-parse", "HEAD")
     (directory / "Loopflow.dmg").write_bytes(b"newly built final DMG")
@@ -344,21 +389,24 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
     assert set(services.objects) == {"appcast-preview.xml", "appcast-stable.xml"}
     for stream in ("preview", "stable"):
         _assert_feed(services, stream, final.tag, "17000999")
+    preview, stable = services.releases
+    assert preview["body"] == "Generated notes"
+    assert (stable["name"], stable["body"]) == (final.tag, RELEASE_NOTES)
     assert services.notes == [
         {
-            "tag_name": plan.tag,
+            "tag_name": candidate.tag,
             "target_commitish": candidate.commit,
             "previous_tag_name": "v0.16.0",
         }
-        for plan in (candidate, final)
     ]
     assert services.smoked == [candidate.tag, final.tag]
 
 
-def test_final_publishes_without_a_candidate_and_uses_notes_since_the_previous_final(publisher):
+def test_final_publishes_without_a_candidate_and_uses_landed_notes(publisher):
     services, directory = publisher
     services.git("tag", "v0.16.1-rc.1")
-    final = ci_release.plan_release(final="0.17.0")
+    _land_notes(services.git)
+    final = ci_release.plan_release(final="0.17.0", ref=services.dev_commit)
     _publish(final, directory)
 
     assert services.git("rev-parse", "v0.17.0") == services.dev_commit
@@ -368,13 +416,8 @@ def test_final_publishes_without_a_candidate_and_uses_notes_since_the_previous_f
     assert set(services.objects) == {"appcast-preview.xml", "appcast-stable.xml"}
     for stream in ("preview", "stable"):
         _assert_feed(services, stream, "v0.17.0", "17000999")
-    assert services.notes == [
-        {
-            "tag_name": "v0.17.0",
-            "target_commitish": services.dev_commit,
-            "previous_tag_name": "v0.16.0",
-        }
-    ]
+    assert (release["name"], release["body"]) == (final.tag, RELEASE_NOTES)
+    assert not services.notes
     assert services.smoked == ["v0.17.0"]
     with pytest.raises(ValueError, match=r"v0\.17\.0 already exists"):
         ci_release.plan_release(final="0.17.0")
@@ -384,6 +427,7 @@ def test_final_and_promotion_must_advance_past_published_finals(publisher):
     services, directory = publisher
     candidate = ci_release.plan_release(candidate="0.17.0")
     _publish(candidate, directory)
+    _land_notes(services.git, "v0.18.0")
     _publish(ci_release.plan_release(final="0.18.0"), directory)
     # Before cutover, GitHub Latest was behind the newest published final.
     services.latest = "v0.16.0"
@@ -396,8 +440,10 @@ def test_final_and_promotion_must_advance_past_published_finals(publisher):
 
 def test_old_draft_cannot_move_stable_back_on_retry(publisher):
     services, directory = publisher
+    _land_notes(services.git)
     older = ci_release.plan_release(final="0.17.0")
     ci_release.stage_release(older, directory)
+    _land_notes(services.git, "v0.18.0")
     newer = ci_release.plan_release(final="0.18.0")
     _publish(newer, directory)
 
@@ -424,6 +470,7 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
     services, directory = publisher
     candidate = ci_release.plan_release(candidate="0.17.0")
     _publish(candidate, directory)
+    _land_notes(services.git)
     final = ci_release.plan_release(promote=candidate.tag)
     previous_preview = services.objects["appcast-preview.xml"]
     services.failure = failure
@@ -441,7 +488,8 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
 
     assert services.latest == final.tag
     _assert_feed(services, "stable", final.tag, "17000999")
-    assert len(services.notes) == 2
+    assert len(services.notes) == 1
+    assert services.releases[-1]["id"] == 2
     assert len(services.releases) == 2
     assert len([name for name in services.assets if name.startswith(f"{final.tag}/")]) == 7
 
@@ -454,6 +502,8 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, operation):
         candidate = ci_release.plan_release(candidate=value)
         _publish(candidate, directory)
         value = candidate.tag
+    if operation != "candidate":
+        _land_notes(services.git)
     inputs = {operation: value}
     failed = ci_release.plan_release(**inputs)
     services.failure = "before public"
@@ -480,6 +530,32 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, operation):
     assert services.git("rev-parse", retry.tag) == retry.commit
     assert services.assets[f"{retry.tag}/Loopflow.dmg"] == b"newly signed DMG"
     assert retry.tag.encode() in services.objects["appcast-preview.xml"]
+
+
+@pytest.mark.parametrize("change", ["name", "body"])
+def test_final_retry_replaces_a_draft_with_stale_notes(publisher, change):
+    services, directory = publisher
+    _land_notes(services.git)
+    final = ci_release.plan_release(final="0.17.0")
+    ci_release.stage_release(final, directory)
+    (draft,) = services.releases
+    body = RELEASE_NOTES
+    if change == "name":
+        draft["name"] = "Old title"
+    else:
+        body = "# v0.17.0\n\nUpdated notes.\n"
+        _land_notes(services.git, body=body)
+
+    retry = ci_release.plan_release(final="0.17.0")
+    assert retry == final
+    with pytest.raises(RuntimeError, match="draft .* does not match the release plan"):
+        ci_release.publish_release(retry, directory)
+    _publish(retry, directory)
+
+    (release,) = services.releases
+    assert release["id"] != draft["id"]
+    assert (release["name"], release["body"]) == (final.tag, body)
+    assert not services.notes
 
 
 def test_public_release_rejects_changed_artifacts_on_retry(publisher):
@@ -526,6 +602,7 @@ def test_old_retry_can_finish_stable_without_resetting_preview(publisher):
     services, directory = publisher
     candidate = ci_release.plan_release(candidate="0.17.0")
     _publish(candidate, directory)
+    _land_notes(services.git)
     final = ci_release.plan_release(promote=candidate.tag)
     services.failure = "public"
     with pytest.raises(RuntimeError, match="lost response"):

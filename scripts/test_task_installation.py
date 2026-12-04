@@ -20,7 +20,7 @@ PROOFS = {
     "declared_agent_can_start_another_tasks_graph": "session_lifecycle_tests",
     "task_graph_read_keeps_captured_topology_and_counts_both_returns": "graph_tests",
     "installation_uses_candidate_authority_from_any_checkout": "global_commands",
-    "installation_reaches_candidate_verdict_with_an_unreadable_task_registry": "global_commands",
+    "private_install_leaves_an_unreadable_task_registry_untouched": "global_commands",
     # Structured-ID upgrade on a case-sensitive filesystem with live owners.
     "canonical_ids_live_receipt_defers_then_normal_settlement_allows_upgrade": CANONICAL_IDS,
     "canonical_ids_changed_claim_waits_for_canonical_live_caller": CANONICAL_IDS,

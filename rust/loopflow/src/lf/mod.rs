@@ -1489,8 +1489,7 @@ impl SelfCommand {
                     | InstallCommand::Adopt
                     | InstallCommand::RecoverSwitch { .. }
                     | InstallCommand::AdvanceSwitch { .. }
-                    | InstallCommand::Promote { .. }
-                    | InstallCommand::Rollback { .. },
+                    | InstallCommand::Promote { .. },
                 ) => true,
             },
             Self::SyncSkills { .. } => true,
@@ -2705,18 +2704,6 @@ pub enum InstallCommand {
         #[arg(long)]
         preview: bool,
     },
-    /// Repoint a legacy global CLI at retained prior bytes only after that
-    /// binary's own preflight proves it recognizes the current store frontier.
-    /// Refuses receipt-managed installs.
-    #[command(hide = true)]
-    Rollback {
-        /// The global CLI symlink to replace (e.g. ~/.local/bin/lf).
-        #[arg(long)]
-        cli_target: PathBuf,
-        /// The immutable content-addressed prior executable to activate.
-        #[arg(long)]
-        candidate: PathBuf,
-    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -3807,6 +3794,8 @@ mod tests {
         assert!(Cli::try_parse_from(["lf", "machine", "install"]).is_err());
         assert!(Cli::try_parse_from(["lf", "self", "install", "schedule"]).is_ok());
         assert!(Cli::try_parse_from(["lf", "self", "install", "status"]).is_err());
+        let error = Cli::try_parse_from(["lf", "self", "install", "rollback"]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
         assert!(Cli::try_parse_from(["lf", "self", "install", "preflight"]).is_ok());
         assert!(matches!(
             Cli::try_parse_from(["lf", "self", "install", "--preview"])

@@ -10,9 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
 use loopflow::lf::commands::read::Read;
-use loopflow::lf::{
-    Cli, Commands, GraphCommand, InstallCommand, SkillCommand, TaskCommand, WaveCommand,
-};
+use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand, TaskCommand, WaveCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
@@ -2141,66 +2139,14 @@ fn run() -> anyhow::Result<()> {
     }) = &cli.command
     {
         use loopflow::lf::commands::install::Stream;
-        let result = match cmd.as_ref() {
-            None => loopflow::lf::commands::install::install(
-                [
-                    (*dev, Stream::Dev),
-                    (*preview, Stream::Preview),
-                    (*stable, Stream::Stable),
-                ]
-                .into_iter()
-                .find_map(|(chosen, stream)| chosen.then_some(stream)),
-            ),
-            Some(InstallCommand::Schedule { frequency }) => {
-                loopflow::lf::commands::install::schedule(*frequency)
-            }
-            Some(InstallCommand::Server { profile_stdin }) => {
-                loopflow_execution::installation::server::delegate_selected()?;
-                if *profile_stdin {
-                    let profile = std::io::read_to_string(std::io::stdin().lock())?;
-                    loopflow_execution::config::remote::provision(&profile)?;
-                }
-                println!(
-                    "{}",
-                    serde_json::to_string(&loopflow_execution::installation::server::ensure()?)?
-                );
-                Ok(())
-            }
-            Some(InstallCommand::Adopt) => loopflow::lf::commands::install::adopt(),
-            Some(InstallCommand::RecoverSwitch { switch }) => {
-                loopflow::lf::commands::install::recover_switch(switch.as_deref())
-            }
-            Some(InstallCommand::Preflight { json }) => {
-                loopflow::lf::commands::install::preflight(*json)
-            }
-            Some(InstallCommand::AdvanceSwitch { switch }) => {
-                loopflow::lf::commands::install::advance_switch(switch)
-            }
-            Some(InstallCommand::Promote {
-                cli_target,
-
-                app_source,
-                app_target,
-                legacy_app_target,
-                sync_skills,
-                preview,
-            }) => loopflow::lf::commands::install::promote(
-                loopflow::lf::commands::install::PromotionArtifacts {
-                    cli_target,
-
-                    app_source: app_source.as_deref(),
-                    app_target: app_target.as_deref(),
-                    legacy_app_target: legacy_app_target.as_deref(),
-                },
-                *sync_skills,
-                *preview,
-            ),
-            Some(InstallCommand::Rollback {
-                cli_target,
-                candidate,
-            }) => loopflow::lf::commands::install::rollback(cli_target, candidate),
-        };
-        return result;
+        let stream = [
+            (*dev, Stream::Dev),
+            (*preview, Stream::Preview),
+            (*stable, Stream::Stable),
+        ]
+        .into_iter()
+        .find_map(|(chosen, stream)| chosen.then_some(stream));
+        return loopflow::lf::commands::install::run(stream, cmd.as_ref());
     }
 
     {

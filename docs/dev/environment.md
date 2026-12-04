@@ -14,11 +14,15 @@ tmux show-environment -g | grep -E '^(LF|LOOPFLOW)_'       # what new tmux sessi
 
 | Variable | Set by | Read by | Policy |
 |---|---|---|---|
-| `LF_HOME` | A person, for an experiment; every lf launch path for its children; cron and CI-watch launchd plists; test fixtures | `store::lf_home_dir`, Desktop's observation client | Selects the data directory. Unset means `~/.lf`. The store is always `$LF_HOME/loopflow.db`, with its history and turns beside it in `$LF_HOME/history.db`. |
+| `LF_HOME` | A person, for an experiment; every lf launch path for its children; cron and CI-watch launchd plists; test fixtures | `store::lf_home_dir`, Desktop's observation client, `release/install.sh`, `lf install` | Selects the data directory. Unset means `~/.lf`. The store is always `$LF_HOME/loopflow.db`, with its history and turns beside it in `$LF_HOME/history.db`. |
 | `LF_BIN` | Desktop and lf launch paths, test fixtures | CLI dispatch and child launch | Explicit executable selection for private `LF_HOME` launches. Ordinary Sessions and agents receive the stable installed entry, or the Desktop helper that launched them; main-Machine dispatch ignores inherited selections. It grants no migration or process-control authority. |
 
 Without a private `LF_HOME`, source commands forward to the installed CLI,
-even with an inherited `LF_BIN`. The lf inside a Desktop app bundle
+even with an inherited `LF_BIN`. `HOME` is not a Machine selector for `lf`
+commands; only the installer front door (`release/install.sh`, `lf install`,
+`lf install promote`) uses `LF_HOME=$HOME/.lf` when `HOME` differs from the OS
+account's home and `LF_HOME` is unset or still points to the main Machine.
+Running the placed binary afterwards still requires `LF_HOME`. The lf inside a Desktop app bundle
 (`<App>.app/Contents/MacOS/lf`) is that app's own build: it runs itself and
 its children on `~/.lf`, so a Dev app never pairs with an older installed lf. Store schema compatibility and migration
 authority apply to every build; see [Machine selection](machines.md#one-main-machine).
@@ -127,7 +131,9 @@ Session shells scrub transient credentials.
 
 | Variable | Read by | Policy |
 |---|---|---|
-| `LF_INSTALL_DIR`, `LF_INSTALL_CLI_ONLY`, `LF_APPLICATIONS_DIR` | `release/install.sh`, `lf install` | Installer destinations. |
+| `LF_INSTALL_DIR` | `release/install.sh`, `lf install` | Overrides the directory for the public `lf` entry on the selected Machine. |
+| `LF_INSTALL_CLI_ONLY` | `release/install.sh`, `lf install` | When `1` (same as `install.sh --cli-only`), skips first-time Desktop setup. An existing Loopflow.app updates with the CLI. |
+| `LF_APPLICATIONS_DIR` | `release/install.sh`, `lf install` | Target directory for `Loopflow.app` on macOS (default `/Applications`; ordinary updates follow an existing linked app first). |
 | `LF_PROVIDER_TOKEN_KEY_PATH` | `store::token_crypto` | Location of the token encryption key. |
 | `LF_PERF_OUTPUT` | `performance` | Existing directory for opt-in CLI process/SQLite volume receipts; no SQL or data values. |
 | `LF_TRACE` | `ops::trace` | Emit operation traces instead of executing. |

@@ -72,12 +72,10 @@ pub fn pending_shared_migration(conn: &rusqlite::Connection) -> StoreResult<Opti
     super::migration_runner::pending_shared_migration(&build(), conn)
 }
 
-pub fn pending_unmerged(conn: &rusqlite::Connection) -> StoreResult<Vec<String>> {
-    super::migration_runner::pending_unmerged(&build(), conn)
-}
-
-pub fn requires_migration_sqlite(conn: &rusqlite::Connection) -> StoreResult<bool> {
-    super::migration_runner::requires_migration_sqlite(&build(), conn)
+pub fn pending_install_migrations(
+    conn: &rusqlite::Connection,
+) -> StoreResult<&'static [Migration]> {
+    super::migration_runner::pending_install_migrations(&build(), conn)
 }
 
 pub fn validate_sqlite(conn: &rusqlite::Connection) -> StoreResult<()> {

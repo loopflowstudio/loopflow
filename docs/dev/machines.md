@@ -692,6 +692,19 @@ directory is removed or after 10 minutes with no clients, held terminals, or
 unfinished Graphs or agents, and its holders close their PTYs and exit when the
 directory is removed.
 
+In a private Home, `release/install.sh`, `lf install` and `lf install promote`
+place a standalone CLI and print the `LF_HOME` to use when running it. The
+main Machine's app, store, server and scheduled jobs stay in place.
+
+| Install environment | Default CLI directory | Home to use when running `lf` |
+|---|---|---|
+| Private `LF_HOME` under the account's usual `HOME` | `$LF_HOME/bin` | `$LF_HOME` |
+| Alternate `HOME` | `$HOME/.local/bin` | An explicit private `LF_HOME`, otherwise `$HOME/.lf` |
+
+`LF_INSTALL_DIR` overrides the CLI directory. On its own it installs on the
+main Machine. Only the installer infers a private Home from an alternate
+`HOME`. Other commands need `LF_HOME` to select it.
+
 Loopflow Dev opens the main Machine through the installed server and CLI,
 using the Swift app from the current checkout. See [Loopflow for macOS](../../swift/README.md).
 
@@ -705,11 +718,15 @@ build and the fallback it replaced, normally the previous build. Other
 content-addressed binaries and app bundles are removed unless a live process
 executes them.
 
-Retained bytes are not a rollback path. `lf self install rollback` refuses
-receipt-managed installs, so going back means switching to a stream whose release
-still opens the store. After a release raises the store's reader floor, older
-binaries, retained or released, fail their own preflight and no rollback path
-exists.
+`lf install` keeps a newer installed build when its release stream is behind.
+Promotion refuses any candidate whose known
+migrations lag behind `~/.lf/loopflow.db` (and `install.sh` enforces the same
+check on already-shipped releases via `preflight --json` before
+`recover-switch` or downloading `Loopflow.dmg`), while ordinary `open_sqlite`
+remains tolerant so running holders and Graphs survive additive upgrades.
+Installing an explicit older version with `install.sh --version` succeeds only
+while the store has no migrations past what that release knows, and prints both
+builds as it replaces `lf`.
 
 `lf self` owns published updates and skill exports; `lf install`
 remains the short update command. Its directory retains the stored

@@ -1288,24 +1288,25 @@ fn pending_migrations<'a>(
     Ok(&set[applied.len()..])
 }
 
-/// Pending migrations origin/main has not added. The shared store never
-/// applies them; they belong in a private `LF_HOME`.
-pub fn pending_unmerged(
+/// Migrations an installed candidate would apply. Ordinary readers can use a
+/// store beyond their catalogue, but promoting such a build would go backwards.
+pub fn pending_install_migrations(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
-) -> StoreResult<Vec<String>> {
+) -> StoreResult<&'static [Migration]> {
     if !has_ledger(conn)? {
-        return Ok(unmerged_migrations()
-            .into_iter()
-            .map(str::to_string)
-            .collect());
+        return Ok(MIGRATIONS);
     }
     let applied = applied_versions(conn)?;
-    Ok(pending_migrations(build, conn, &applied, MIGRATIONS)?
-        .iter()
-        .filter(|migration| !migration.merged)
-        .map(Migration::version)
-        .collect())
+    let pending = pending_migrations(build, conn, &applied, MIGRATIONS)?;
+    if applied.len() > MIGRATIONS.len() {
+        return Err(StoreError::InvalidData(format!(
+            "store has applied migrations unknown to this build ({}). Candidate knows through {}",
+            applied[MIGRATIONS.len()..].join(", "),
+            latest_known_version(),
+        )));
+    }
+    Ok(pending)
 }
 
 /// One row, however many tables: every open asks this, so it never lists them.

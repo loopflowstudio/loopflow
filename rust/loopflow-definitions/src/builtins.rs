@@ -324,20 +324,52 @@ mod tests {
     #[test]
     fn release_notes_names_its_standalone_contract() {
         let skill = get_builtin_skill("release-notes").expect("release-notes skill");
-        let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+
+        let (_, after_heading) = skill
+            .split_once("## Resolve the range")
+            .expect("range step");
+        let (mut range, _) = after_heading.split_once("\n## ").expect("next step");
+        for target in [
+            "supplied commit",
+            "published final tag",
+            "newest `vX.Y.Z-rc.N`",
+            "in numeric order",
+            "default branch tip",
+        ] {
+            let (_, rest) = range
+                .split_once(target)
+                .unwrap_or_else(|| panic!("release-notes omits or misorders {target:?}"));
+            range = rest;
+        }
 
         for contract in [
-            "published final tag, then try the newest `vX.Y.Z-rc.N` in numeric order, then the supplied commit, then the default branch tip",
             "git log --first-parent",
             "gh pr list",
             "gh pr view",
             "lf task list --closed --json",
             "lf task status <ID> --json",
-            "release/unreleased/",
             "release/vX.Y.Z/NOTES.md",
-            "range you used in your reply",
         ] {
             assert!(skill.contains(contract), "release-notes omits {contract:?}");
+        }
+
+        let (sources, _) = skill
+            .split_once("## Write the notes")
+            .expect("writing step");
+        let inbox = sources
+            .split("\n- ")
+            .find(|step| step.contains("release/unreleased/"))
+            .expect("inbox step");
+        for contract in [
+            "target commit",
+            "Fold",
+            "Operational notes",
+            "Delete",
+            "keeping",
+            "later history",
+            "local edits",
+        ] {
+            assert!(inbox.contains(contract), "inbox step omits {contract:?}");
         }
         assert!(!skill.contains("LF_RELEASE_NOTES_"));
     }
@@ -345,21 +377,37 @@ mod tests {
     #[test]
     fn release_run_follows_the_repository_workflow() {
         let skill = get_builtin_skill("release-run").expect("release-run skill");
-        let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
 
         for contract in [
-            "Read `release/README.md` and `.github/workflows/release*.yml`",
-            "When headless, report the proposed version and stop before dispatching",
-            "use its planned commit to draft notes while it builds",
-            "pass the same commit SHA to `lf release-notes VERSION SHA` and the workflow's source-commit input",
-            "run `lf land`, and verify the notes reached the remote default branch before starting the final",
+            ".github/workflows/release*.yml",
+            "stop before dispatching",
+            "planned commit",
             "gh release edit TAG --notes-file release/TAG/NOTES.md",
             "gh workflow run",
-            "gh run list --workflow WORKFLOW --branch BRANCH --event workflow_dispatch --user LOGIN",
+            "gh run list",
             "gh run watch ID --exit-status",
-            "report the tag, commit, and URL",
         ] {
             assert!(skill.contains(contract), "release-run omits {contract:?}");
+        }
+
+        let (_, after_heading) = skill.split_once("## Land the notes").expect("landing step");
+        let (landing, _) = after_heading.split_once("\n## ").expect("next step");
+        let landing = landing.split_whitespace().collect::<Vec<_>>().join(" ");
+        for contract in [
+            "same SHA",
+            "lf release-notes VERSION SHA",
+            "source-commit input",
+            "release/README.md",
+            "release commit",
+            "with the notes",
+            "inbox deletions",
+            "lf land",
+            "landed commit",
+        ] {
+            assert!(
+                landing.contains(contract),
+                "landing step omits {contract:?}"
+            );
         }
         for repo_specific in ["candidate=", "promote=", "final=", "ref="] {
             assert!(!skill.contains(repo_specific), "{repo_specific}");

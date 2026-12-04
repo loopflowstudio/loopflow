@@ -35,15 +35,16 @@ Every final ships with notes a person would read: what changed for people
 using Loopflow, grouped by what they can do now, each claim linked to the PRs
 behind it. [v0.16.0](v0.16.0/NOTES.md) is the model.
 
+If a change needs upgrade steps, add a file under `release/unreleased/`.
+
 `lf release-notes 0.17.0` writes `release/v0.17.0/NOTES.md` in the current
-checkout. It resolves the range from the previous final through `v0.17.0` if
-published, else the newest `v0.17.0-rc.N`, else a commit you pass, else the
-default branch tip, and reports that range. If you pass a commit that differs
-from the selected tag, the skill stops and reports the mismatch. It reads
-every PR merged in range, the Tasks those PRs delivered, and files added under
-`release/unreleased/` in range. It folds their operational guidance into the
-notes and removes the absorbed files, keeping any with newer edits. Read the
-draft, edit it like any other file, and land it from a branch.
+checkout. It reports the range from the previous final through the commit you
+pass. With no commit, it uses the first available of the published `v0.17.0`
+tag, the newest `v0.17.0-rc.N`, and the default branch tip. It reads the PRs
+and Tasks in that range and folds the upgrade guidance from
+`release/unreleased/` at the target commit into the notes. It removes the
+files it folds in, keeping any with later history or local edits. Edit the
+draft like any other file and land it from a branch.
 
 Promotion and `final` use `release/vX.Y.Z/NOTES.md` from the dispatch commit
 on `main` as the GitHub Release body. Sparkle shows that body as the

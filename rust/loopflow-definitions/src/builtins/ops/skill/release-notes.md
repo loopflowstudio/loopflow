@@ -8,10 +8,9 @@ committing, landing, and publishing to the caller.
 
 ## Resolve the range
 
-Refresh tags and the remote default branch. For version `X.Y.Z`, end at its
-published final tag, then try the newest `vX.Y.Z-rc.N` in numeric order, then
-the supplied commit, then the default branch tip. If a supplied commit
-conflicts with the selected tag, stop and report the mismatch.
+Refresh tags and the remote default branch. End at the supplied commit if
+given. Otherwise, for version `X.Y.Z`, use its published final tag, then the
+newest `vX.Y.Z-rc.N` in numeric order, then the default branch tip.
 Start at the closest earlier final version on the target's first-parent
 history, skipping prereleases. For the first release, use the full history
 through the target. Say which range you used in your reply.
@@ -31,12 +30,11 @@ through the target. Say which range you used in your reply.
   If the Task store is unavailable or empty, use the Git and GitHub history.
 - Read the prior `release/TAG/NOTES.md` or `gh release view TAG` for the
   project's voice and structure. Use the current range for shipped claims.
-- Find files added under `release/unreleased/` in the range that exist at
-  its end. Read their contents at the target commit. Fold their operational
-  guidance into the notes, retaining commands and prerequisites. Once the
-  notes are written, delete the absorbed files from the checkout if they
-  still match the released content and have no later history or local edits.
-  Leave newer or edited files in place and mention them in your reply.
+- If present, read `release/unreleased/` at the target commit. Fold its
+  upgrade guidance into **Operational notes**, retaining commands and
+  prerequisites. Delete the files you folded in from the checkout, keeping
+  any with later history or local edits. Mention any files you kept in your
+  reply.
 
 ## Write the notes
 

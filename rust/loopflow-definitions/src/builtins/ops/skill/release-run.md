@@ -24,18 +24,22 @@ where the repository or request calls for it.
 
 ## Land the notes
 
-Before any final, resolve the commit that will ship. For a direct final,
-pass the same commit SHA to `lf release-notes VERSION SHA` and the workflow's
-source-commit input if it has one. For promotion, use the candidate's commit.
-Check the range the notes skill reports against the commit you intend to
-ship. If they differ, resolve the mismatch before landing the notes.
+Before any final, resolve the source commit the notes should cover. For
+promotion, use the candidate's commit. For a direct final, pass the same SHA
+to `lf release-notes VERSION SHA` and to the workflow's source-commit input
+if it has one. Check that the range the notes skill reports ends at the
+chosen source commit before landing the notes.
 
 Write or update `release/vX.Y.Z/NOTES.md` on a branch from the remote default
 branch. Keep existing edits and confirm that any existing notes cover the
-selected commit. Commit the notes and any inbox deletions, run `lf land`,
-and verify the notes reached the remote default branch before starting the
-final. If editing a published release, land the notes and update its body
-with `gh release edit TAG --notes-file release/TAG/NOTES.md`.
+selected commit. For a new release, make any changes `release/README.md`
+calls for in a release commit, such as updating a manifest version or
+regenerating a file. Commit those changes with the notes and any inbox
+deletions, run `lf land`, and verify the changes reached the remote default
+branch before starting the final. If the workflow builds the release commit,
+use the landed commit for the final run. If editing a published release,
+land the notes and update its body with
+`gh release edit TAG --notes-file release/TAG/NOTES.md`.
 
 ## Start and watch the run
 

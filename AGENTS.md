@@ -19,6 +19,7 @@ cargo fmt
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern.
 - Never run `release/install.sh`, `lf install`, or `lf install promote` on the live Machine — only on a rental or container (promotion can overwrite `/Applications/Loopflow.app` even with temporary homes).
 - Write design docs and plans in `.lf/scratch/`.
+- If a change needs upgrade steps, add a file under `release/unreleased/`.
 
 ## Secrets
 

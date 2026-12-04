@@ -203,46 +203,16 @@ Synced onto origin/jack/loo-12-retry-budget.
 
 ## Releases
 
-Release with built-in Skills instead of a fixed release config. Your repository's
-`release/README.md` and `.github/workflows/release*.yml` define the inputs and
-conventions; `release-run` reads them and drives the release end to end.
+Your repository's `release/README.md` and `.github/workflows/release*.yml`
+define how to prepare, start, and publish a release.
 
 ```bash
-lf release-run 'ship 0.17.0'          # draft/land notes, dispatch workflow, watch to completion
-lf release-notes 0.17.0               # draft release/v0.17.0/NOTES.md in this checkout
-lf release-notes 0.17.0 <commit>      # pin the upper bound before a tag exists
+lf release-run 'ship 0.17.0'          # run the release workflow end to end
+lf release-notes 0.17.0               # draft notes in this checkout
+lf release-notes 0.17.0 SHA           # draft notes through a specific commit
 ```
 
-```text
-$ lf release-notes 0.17.0
-Range: v0.16.1..v0.17.0-rc.1 (42 PRs)
-Wrote release/v0.17.0/NOTES.md (folded and removed release/unreleased/MIGRATION.md)
-```
-
-- **`lf release-notes <version> [<ref>]`** writes `release/v<version>/NOTES.md`
-  in the current checkout without creating a branch or PR. It resolves the range
-  from the previous final through `v<version>` if published, else the newest
-  `v<version>-rc.N`, else the commit you pass, else the default branch tip,
-  and reports that range. If you pass a commit that differs from the selected
-  tag, the skill stops and reports the mismatch. It grounds the notes in
-  merged PRs, the Tasks they delivered, and files added under
-  `release/unreleased/` in range. It folds their operational guidance into the
-  notes and removes the absorbed files, keeping any with newer edits. Edit the
-  draft like any other file and land it from a branch (`lf land`). To update
-  notes on an already-published GitHub Release:
-
-  ```bash
-  gh release edit v0.17.0 --notes-file release/v0.17.0/NOTES.md
-  ```
-
-- **`lf release-run [<instruction>]`** reads `release/README.md` and
-  `.github/workflows/release*.yml` to see how your repository cuts releases.
-  Without a version it proposes one from what merged (asking interactively, or
-  stopping with its proposal when headless). Before any final it drafts and
-  lands `release/vX.Y.Z/NOTES.md`, dispatches the workflow, watches it by run ID
-  (`gh run watch <id> --exit-status`), and reports the release tag, commit, and
-  URL. Extend either skill with `extends: lf:release-run` or
-  `extends: lf:release-notes` if your repository adds extra steps.
+Release notes go in `release/vX.Y.Z/NOTES.md`.
 
 ## Machines
 

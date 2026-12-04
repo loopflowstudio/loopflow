@@ -15,7 +15,6 @@ async fn deliver_owner(store: &Store, repo: &Path, owner: &ActionOwner) {
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(owner),
-        crate::ops::tracker::drain::Bound::NOW,
     )
     .await
     .unwrap();

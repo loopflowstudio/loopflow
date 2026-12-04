@@ -390,16 +390,16 @@ pub fn refresh_status(
     inventory: loopflow_execution::ops::planning_sync::WaveInventory,
 ) -> Result<Option<String>> {
     let repo = crate::lf::commands::tracker::status_repository(directory)?;
-    let Some(tracker) = loopflow_execution::ops::tracker::queued_tracker(&repo) else {
+    if loopflow_execution::ops::tracker::queued_tracker(&repo).is_none() {
         loopflow_execution::ops::task::sync_plan(&repo)?;
         return Ok(None);
-    };
+    }
     let wave = resolve_managed_wave_sync(Some(&repo), wave).map_err(|error| match error {
         WaveResolveError::NoContext => anyhow!("Select a Wave to refresh"),
         error => error.into(),
     })?;
     loopflow_execution::runtime::block_on(loopflow_execution::ops::planning_sync::refresh_wave(
-        &wave, tracker, inventory,
+        &wave, inventory,
     ))?;
     Ok(Some(wave.slug().to_owned()))
 }

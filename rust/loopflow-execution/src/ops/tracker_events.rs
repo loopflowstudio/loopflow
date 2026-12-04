@@ -397,14 +397,7 @@ pub(crate) async fn refresh_repository(store: &Store, repository: &str, scope: S
 
 async fn sync_scope(store: &Store, repository: &str, fresh_for: i64, scope: Scope<'_>) -> bool {
     let changed = try_check_scope(store, repository, fresh_for).await;
-    if let Err(error) = super::tracker::drain::drain_repository(
-        store,
-        repository,
-        scope,
-        super::tracker::drain::Bound::PASS,
-    )
-    .await
-    {
+    if let Err(error) = super::tracker::drain::drain_repository(store, repository, scope).await {
         tracing::debug!(%error, "tracker actions pending");
     }
     changed

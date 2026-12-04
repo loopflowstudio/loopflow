@@ -830,7 +830,6 @@ fn asana_wave_projects_become_team_projects_holding_their_tasks() {
         runtime
             .block_on(crate::ops::planning_sync::refresh_wave(
                 &wave,
-                crate::ops::tracker::queued_tracker(repo).unwrap(),
                 crate::ops::planning_sync::WaveInventory::IfStale,
             ))
             .unwrap();

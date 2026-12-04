@@ -40,7 +40,6 @@ const PAGE_LIMIT: &str = "100";
 
 #[derive(Debug, Clone)]
 pub struct AsanaClient {
-    client: reqwest::Client,
     token: String,
     /// The repository's Asana team: its planning scope, like a Linear Team.
     team: String,
@@ -138,7 +137,6 @@ impl AsanaClient {
         base_url: String,
     ) -> Self {
         Self {
-            client: HTTP_CLIENT.clone(),
             token,
             team: team_gid(team),
             repository,
@@ -477,8 +475,7 @@ impl AsanaClient {
         } else {
             format!("{query}&")
         };
-        let mut request = self
-            .client
+        let mut request = HTTP_CLIENT
             .request(
                 method,
                 format!("{}{route}?{query}opt_fields={fields}", self.base_url),

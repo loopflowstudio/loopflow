@@ -125,7 +125,7 @@ pub fn include_members(desired: &[String], observed: &[String]) -> Vec<String> {
 pub(crate) fn observe_in(
     conn: &Connection,
     project: &ProjectId,
-    observed: Vec<String>,
+    observed: &[String],
 ) -> StoreResult<bool> {
     if let Some(previous) = observed_order(conn, project)? {
         // List omission proves neither deletion nor a completed membership move.
@@ -143,7 +143,7 @@ pub(crate) fn observe_in(
         }
         if action.phase == tracker_actions::ActionPhase::Sent {
             let seen = crate::planning::rules::Observed {
-                order: Some(observed.clone()),
+                order: Some(observed.to_vec()),
                 ..Default::default()
             };
             if let crate::planning::rules::Decision::Resolve(resolution) =
@@ -155,14 +155,16 @@ pub(crate) fn observe_in(
         }
         pending = Some(action);
     }
-    let order = match pending {
-        Some(action) => include_members(
-            &current_members(conn, project, serde_json::from_value(action.value)?)?,
-            &observed,
-        ),
-        None => observed,
-    };
-    apply_order(conn, &order, WriteOrigin::Tracker)?;
+    if let Some(action) = pending {
+        let desired = current_members(conn, project, serde_json::from_value(action.value)?)?;
+        apply_order(
+            conn,
+            &include_members(&desired, observed),
+            WriteOrigin::Tracker,
+        )?;
+    } else {
+        apply_order(conn, observed, WriteOrigin::Tracker)?;
+    }
     Ok(true)
 }
 

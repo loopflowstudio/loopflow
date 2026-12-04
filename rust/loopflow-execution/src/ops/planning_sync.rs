@@ -71,13 +71,9 @@ pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionO
     if super::tracker::local_tracker(&store.sqlite, Path::new(repo)).is_none() {
         return;
     }
-    if let Err(error) = super::tracker::drain::drain_repository(
-        store,
-        repo,
-        saved.map_or(Scope::All, Scope::First),
-        super::tracker::drain::Bound::PASS,
-    )
-    .await
+    if let Err(error) =
+        super::tracker::drain::drain_repository(store, repo, saved.map_or(Scope::All, Scope::First))
+            .await
     {
         tracing::debug!(%error, "planning synchronization pending after local save");
         crate::journal::request::diagnostic(format_args!(
@@ -111,13 +107,12 @@ pub enum WaveInventory {
 /// Linear inventory when due or explicitly requested.
 pub async fn refresh_wave(
     wave: &crate::work::wave::Wave,
-    tracker: TrackerKind,
     inventory: WaveInventory,
 ) -> OpsResult<()> {
     let store = planning_store().await?;
-    if super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())).is_none() {
+    let Some(tracker) = super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())) else {
         return Ok(());
-    }
+    };
     let project = store.sqlite.wave_project(wave.id()).map_err(message)?;
     super::tracker_events::refresh_repository(
         &store,

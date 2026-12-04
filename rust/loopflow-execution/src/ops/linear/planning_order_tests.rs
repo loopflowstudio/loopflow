@@ -100,7 +100,6 @@ async fn deliver(store: &Store, repo: &Path, task: &Task) -> crate::ops::OpsResu
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(&owner),
-        crate::ops::tracker::drain::Bound::NOW,
     )
     .await
     .map(|_| ())

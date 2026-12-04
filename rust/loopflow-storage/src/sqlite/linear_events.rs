@@ -277,12 +277,13 @@ pub fn accept_linear_inventory_in(
     Ok(())
 }
 
+/// Return the complete observed order as local Task ids from the same transaction.
 pub fn accept_linear_project_order_in(
     store: &SqliteStore,
     repo: &str,
     project: &str,
     items: &[TrackerItem],
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<String>>> {
     // Linear-only: Teams and ordered issues.
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
@@ -452,7 +453,7 @@ fn observe_order<'a>(
     external: &str,
     items: impl Iterator<Item = &'a TrackerItem>,
     tracker: &str,
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<String>>> {
     let project: Option<String> = conn
         .query_row(
             "SELECT p.id FROM projects p JOIN waves w ON w.id=p.wave_id
@@ -462,7 +463,7 @@ fn observe_order<'a>(
         )
         .optional()?;
     let Some(project) = project.map(ProjectId::from_raw) else {
-        return Ok(false);
+        return Ok(None);
     };
     let mut items = items.collect::<Vec<_>>();
     items.sort_by_key(|i| i.rank);
@@ -490,11 +491,12 @@ fn observe_order<'a>(
             )
             .optional()?;
         let Some(id) = id else {
-            return Ok(false);
+            return Ok(None);
         };
         observed.push(id);
     }
-    sqlite::planning_order::observe_in(conn, &project, observed)
+    let accepted = sqlite::planning_order::observe_in(conn, &project, &observed)?;
+    Ok(accepted.then_some(observed))
 }
 
 // A detail read follows the stored link. A Wave refresh supplies its Wave ID in ?4.
@@ -1032,7 +1034,11 @@ mod tests {
         assert!(store.project_by_tracker_id(&project.id).unwrap().is_none());
         observe(arriving);
         assert!(store.task_by_issue(&arriving.id).unwrap().is_none());
-        assert!(!super::accept_linear_project_order_in(&store, "/repo", &project.id, &[]).unwrap());
+        assert!(
+            super::accept_linear_project_order_in(&store, "/repo", &project.id, &[])
+                .unwrap()
+                .is_none()
+        );
 
         link(&next.wave_id).unwrap();
         assert!(store

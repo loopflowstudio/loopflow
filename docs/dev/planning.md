@@ -315,22 +315,21 @@ The owner polls a Linear team or an Asana repository project while it holds an
 open Task there. Linear's budget can extend the 30 s interval. Asana checks
 the repository-named project in its team and starts a fresh delta if its gid
 changes. The server and the running Graph share the last attempt. Locally
-finished Tasks stay out of the delta. Desktop and `--subscribe` also refresh
-the plan, starting at 30–60 seconds and backing off to four minutes while
-unchanged. On each `wave.sync` tick, `planning_sync::refresh_wave` runs the
-Team delta and a drain pass; the full Project inventory (`ListProjectIssues`,
-page size 250) runs only on first link, when the saved inventory is older than
-`LINEAR_SOFT_STALE_SECS` (1 h), or on an explicit `lf wave sync`. The inventory
-picks up manual reorders. The Team delta carries Task edits, comments,
-completions and Project moves. Confirmed removal requires a tracker event or
-an exact read.
-Multi-request refreshes (`refresh_wave`, repository scope checks, and the drain
-pass) carry no outer wall-clock `tokio::time::timeout`; each request is bounded
-by the tracker's pooled HTTP client timeout (5 s connect, 15 s request).
-Single-Task display reads (`inspect_task_planning_async`) and credential
-contention keep a 5 s patience limit before falling back to saved planning or
-failing.
-Projection functions remain local; command boundaries acquire before projecting.
+finished Tasks stay out of the delta. Subscribed CLI readers also refresh
+the plan.
+
+Desktop refreshes each visible Wave every five minutes, or every 30 seconds
+while a save is pending. After a failure it backs off from 30 seconds to five
+minutes. Each `wave.sync` tick checks the Team delta and drains queued saves.
+A linked Linear Wave reads its full Project inventory on the first refresh,
+after an hour, or on `lf wave sync`. The inventory reads up to 250 issues per
+page and picks up manual reorders. The Team delta carries edits, comments,
+completions and Project moves. A tracker event or exact read confirms removal.
+
+The HTTP timeout applies to each request in a multi-page refresh. A single-Task
+display read falls back to saved planning after 5 s. Credential resolution
+also has a 5 s deadline. Commands acquire tracker data before projecting it
+from local storage.
 
 Linear HTTP 400 rate-limit errors, 429 and exhausted request/endpoint/complexity
 headers establish a Home-wide pause across repositories and refreshed logins.

@@ -1670,6 +1670,157 @@ mod tests {
         rusqlite::Connection::open_in_memory().unwrap()
     }
 
+    fn rehearse_work_tree() -> rusqlite::Connection {
+        let mut conn = open();
+        apply_sqlite(&conn).unwrap();
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/unify_work_tree_seed.sql"
+        ))
+        .unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(include_str!(
+            "../tests/fixtures/migrations/unify_work_tree.sql"
+        ))
+        .unwrap();
+        validate_foreign_keys(&tx).unwrap();
+        tx.commit().unwrap();
+        conn
+    }
+
+    #[test]
+    fn unify_work_tree_merges_the_held_project_and_keeps_both_projects_tasks() {
+        let conn = rehearse_work_tree();
+        let differences: i64 = conn
+            .query_row(
+                "WITH board AS (SELECT id FROM works WHERE parent_id IS NOT NULL AND short_name IS NULL),
+                      missing AS (SELECT id FROM tasks EXCEPT SELECT id FROM board),
+                      extra AS (SELECT id FROM board EXCEPT SELECT id FROM tasks)
+                 SELECT (SELECT count(*) FROM missing)+(SELECT count(*) FROM extra)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(differences, 0);
+
+        let wave: (String, String, String, String) = conn
+            .query_row(
+                "SELECT t.title,t.description,t.parent_id,l.external_id
+                 FROM works t JOIN work_links l ON l.work_id=t.id WHERE t.short_name='platform'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            wave,
+            (
+                "Held project".into(),
+                "Shared brief".into(),
+                "repo_11111111111111111111111111111111".into(),
+                "held-project".into(),
+            )
+        );
+        let details: (i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT
+                     (SELECT count(*) FROM works WHERE parent_id IS NULL),
+                     (SELECT count(*) FROM works WHERE parent_id=(SELECT id FROM works WHERE short_name='platform')),
+                     (SELECT count(*) FROM work_pins),
+                     (SELECT count(*) FROM work_links WHERE external_id='extra-project')",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(details, (1, 2, 2, 0));
+        let issue_kind: (String, String) = conn
+            .query_row(
+                "SELECT provider,external_kind FROM work_links WHERE external_id='extra-issue'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(issue_kind, ("asana".into(), "task".into()));
+
+        let child: (String, i64) = conn
+            .query_row(
+                "SELECT status,ended_at FROM works WHERE title='Cross-Project child'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(child, ("completed".into(), 42));
+
+        let inherited: Vec<String> = conn
+            .prepare(
+                "WITH RECURSIVE lineage(id,parent_id,depth) AS (
+                     SELECT id,parent_id,0 FROM works WHERE title='Cross-Project child'
+                     UNION ALL SELECT w.id,w.parent_id,p.depth+1 FROM lineage p JOIN works w ON w.id=p.parent_id
+                 ) SELECT m.body FROM lineage l JOIN work_memories m ON m.work_id=l.id ORDER BY l.depth",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            inherited,
+            [
+                "Remember at the parent Task",
+                "Remember at the Wave",
+                "Remember at the repository"
+            ]
+        );
+    }
+
+    #[test]
+    fn unify_work_tree_addresses_use_indexes_at_ten_thousand_rows() {
+        let conn = rehearse_work_tree();
+        conn.execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+             INSERT INTO works(id,repo_id,parent_id,short_name,title,status,created_at,updated_at)
+             SELECT printf('f0000000-0000-4000-8000-%012x',i),root.id,root.id,
+                    printf('area-%d',i),'Synthetic area','planned',1,1
+             FROM n CROSS JOIN works root WHERE root.parent_id IS NULL;
+             ANALYZE main;",
+        )
+        .unwrap();
+        for (sql, index) in [
+            (
+                "SELECT id FROM works WHERE parent_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND ended_at IS NULL",
+                "idx_works_sibling_name",
+            ),
+            (
+                "SELECT id FROM works WHERE repo_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND ended_at IS NULL",
+                "idx_works_repo_name",
+            ),
+            (
+                "WITH RECURSIVE children(id) AS (
+                     SELECT id FROM works WHERE id=?1
+                     UNION ALL SELECT w.id FROM children p JOIN works w ON w.parent_id=p.id
+                 ) SELECT id FROM children",
+                "idx_works_parent",
+            ),
+        ] {
+            let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let mut rows = statement.raw_query();
+            let mut plan = Vec::new();
+            while let Some(row) = rows.next().unwrap() {
+                plan.push(row.get::<_, String>(3).unwrap());
+            }
+            assert!(
+                plan.iter().any(|line| line.contains(index)),
+                "{index} missing from {plan:?}"
+            );
+            assert!(
+                !plan
+                    .iter()
+                    .any(|line| line.starts_with("SCAN w") || line.starts_with("SCAN works")),
+                "unbounded Work scan in {plan:?}"
+            );
+        }
+    }
+
     #[test]
     fn finished_headless_sessions_upgrade_to_history_without_closing_live_runs() {
         let conn = open();

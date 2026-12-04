@@ -1794,7 +1794,7 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                 index += 1;
                 if matches!(
                     flag.as_str(),
-                    "-a" | "--agent" | "--machine" | "--repo" | "--wave" | "--task"
+                    "-a" | "--agent" | "--machine" | "--repo" | "--wave" | "--task" | "--wt"
                 ) && index < tokens.len()
                 {
                     index += 1;

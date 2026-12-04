@@ -229,27 +229,13 @@ fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>>
         .optional()?)
 }
 
-/// What a record cannot be written without: a comment's Task, a Task's
-/// Project and its parent in the same repository, a Project's Wave, a Wave's parent.
-fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, String)>> {
-    let sql = match table {
-        "waves" => "SELECT 'waves',parent_wave_id FROM waves WHERE id=?1",
-        "projects" => "SELECT 'waves',wave_id FROM projects WHERE id=?1",
-        "tasks" => {
-            "SELECT 'projects',project_id FROM tasks WHERE id=?1
-             UNION ALL SELECT 'tasks',p.id FROM tasks t JOIN tasks p ON p.id=t.parent_task_id
-                 AND p.repository_id=t.repository_id WHERE t.id=?1"
-        }
-        "task_comments" => "SELECT 'tasks',task_id FROM task_comments WHERE id=?1",
-        _ => return Ok(Vec::new()),
-    };
-    let mut query = conn.prepare_cached(sql)?;
-    let mut needed = Vec::new();
-    for row in query.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))? {
-        let (table, id): (String, Option<String>) = row?;
-        needed.extend(id.map(|id| (table, id)));
-    }
-    Ok(needed)
+/// A v1 note can be saved before its owner arrives. The other references
+/// must exist before a record can be written.
+fn needs(fields: &[WorkValue]) -> impl DoubleEndedIterator<Item = (&'static str, &str)> {
+    fields
+        .iter()
+        .filter(|field| !matches!(field, WorkValue::MemoryOwner(_)))
+        .filter_map(record_reference)
 }
 
 /// Add `table`/`id` to `page` after everything it needs, each record once,
@@ -257,39 +243,54 @@ fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, S
 fn push_record(
     conn: &Connection,
     page: &mut Vec<PlanRecord>,
-    held: &mut BTreeSet<(String, String)>,
-    table: &str,
-    id: &str,
-    unsent_repo: Option<&str>,
+    held: &mut BTreeSet<(&'static str, String)>,
+    repo: &str,
+    initial: (PlanRecordKind, &str),
+    unsent_only: bool,
 ) -> StoreResult<usize> {
-    if !held.insert((table.to_owned(), id.to_owned())) {
-        return Ok(0);
+    enum Entry {
+        Read(PlanRecordKind, String),
+        Emit(PlanRecord),
     }
-    let pending = unsent_repo
-        .map(|repo| pending_fields(conn, repo, table, id))
-        .transpose()?;
-    if pending.as_ref().is_some_and(BTreeSet::is_empty) {
-        return Ok(0);
-    }
-    let mut fields = match planning_write::read(conn, table, id) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => return Ok(0),
-        Err(error) => return Err(error),
-    };
-    if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
-        fields.retain(|field| pending.contains(field.field()));
-    }
+    let mut stack = vec![Entry::Read(initial.0, initial.1.to_owned())];
     let mut bytes = 0;
-    for (table, id) in needs(conn, table, id)? {
-        bytes += push_record(conn, page, held, &table, &id, unsent_repo)?;
+    while let Some(entry) = stack.pop() {
+        let (kind, id) = match entry {
+            Entry::Read(kind, id) => (kind, id),
+            Entry::Emit(record) => {
+                bytes += serde_json::to_vec(&record)?.len() + 1;
+                page.push(record);
+                continue;
+            }
+        };
+        let table = table(kind);
+        if !held.insert((table, id.clone())) {
+            continue;
+        }
+        if (kind, id.as_str()) != initial && owner_belongs_elsewhere(conn, repo, table, &id)? {
+            continue;
+        }
+        let pending = unsent_only
+            .then(|| pending_fields(conn, repo, table, &id))
+            .transpose()?;
+        if pending.as_ref().is_some_and(BTreeSet::is_empty) {
+            continue;
+        }
+        let mut fields = match planning_write::read(conn, table, &id) {
+            Ok(fields) => fields,
+            Err(StoreError::NotFound) => continue,
+            Err(error) => return Err(error),
+        };
+        let required: Vec<_> = needs(&fields)
+            .rev()
+            .map(|(table, id)| Entry::Read(self::kind(table), id.to_owned()))
+            .collect();
+        if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
+            fields.retain(|field| pending.contains(field.field()));
+        }
+        stack.push(Entry::Emit(PlanRecord { kind, id, fields }));
+        stack.extend(required);
     }
-    let record = PlanRecord {
-        kind: kind(table),
-        id: id.to_owned(),
-        fields,
-    };
-    bytes += serde_json::to_vec(&record)?.len() + 1;
-    page.push(record);
     Ok(bytes)
 }
 
@@ -541,7 +542,14 @@ impl SqliteStore {
                 });
             }
             let (table, id): PendingCursor = (row.get(0)?, row.get(1)?);
-            bytes += push_record(&snapshot, &mut page, &mut held, &table, &id, Some(repo))?;
+            bytes += push_record(
+                &snapshot,
+                &mut page,
+                &mut held,
+                repo,
+                (kind(&table), &id),
+                true,
+            )?;
             cursor = Some((table, id));
         }
         Ok(PendingPlanPage {
@@ -718,7 +726,14 @@ impl SqliteStore {
             }
             let (seq, table, id): (i64, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
             page.seq = seq;
-            bytes += push_record(&snapshot, &mut page.records, &mut held, &table, &id, None)?;
+            bytes += push_record(
+                &snapshot,
+                &mut page.records,
+                &mut held,
+                repo,
+                (kind(&table), &id),
+                false,
+            )?;
         }
         Ok(page)
     }
@@ -921,9 +936,9 @@ fn owner_belongs_elsewhere(
     Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
 }
 
-fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> StoreResult<()> {
+fn record_reference(field: &WorkValue) -> Option<(&'static str, &str)> {
     use WorkValue::*;
-    let (table, id) = match field {
+    Some(match field {
         WaveParent(Some(id)) | ProjectWave(id) => ("waves", id.as_str()),
         TaskProject(Some(id)) => ("projects", id.as_str()),
         TaskParent(Some(id)) | CommentTask(id) => ("tasks", id.as_str()),
@@ -931,7 +946,13 @@ fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> Store
         MemoryOwner(WorkRef::Project(id)) => ("projects", id.as_str()),
         MemoryOwner(WorkRef::Task(id)) => ("tasks", id.as_str()),
         MemoryOwner(WorkRef::Repository(id)) => ("repository_plans", id.as_str()),
-        _ => return Ok(()),
+        _ => return None,
+    })
+}
+
+fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> StoreResult<()> {
+    let Some((table, id)) = record_reference(field) else {
+        return Ok(());
     };
     let elsewhere = if table == "repository_plans" {
         !conn
@@ -1015,8 +1036,14 @@ fn adopt_hub_waves(
     records: &[&PlanRecord],
     groups: &planning_write::RecordFields<'_>,
 ) -> StoreResult<()> {
-    for record in waves_before_children(records) {
-        let Some(fields) = groups.get(&("waves", record.id.as_str())) else {
+    let waves: Vec<_> = records
+        .iter()
+        .copied()
+        .filter(|record| record.kind == Wave)
+        .collect();
+    for record in dependencies_first(&waves) {
+        let id = crate::work::edit::canonical_target("waves", &record.id)?;
+        let Some(fields) = groups.get(&("waves", id.as_str())) else {
             continue;
         };
         let name = fields.iter().find_map(|field| match field {
@@ -1035,8 +1062,7 @@ fn adopt_hub_waves(
             super::wave_definitions::adopt_wave_in(
                 conn,
                 repo,
-                &WaveId::parse(&record.id)
-                    .map_err(|error| StoreError::InvalidData(error.to_string()))?,
+                &WaveId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))?,
                 name,
                 parent,
                 WriteOrigin::Hub,
@@ -1100,27 +1126,47 @@ fn apply_records(
     Ok(edits)
 }
 
-fn waves_before_children<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
-    let waves: BTreeMap<_, _> = records
-        .iter()
-        .copied()
-        .filter(|record| record.kind == Wave)
-        .map(|record| (record.id.as_str(), record))
-        .collect();
-    let mut seen = BTreeSet::new();
-    let mut ordered = Vec::new();
-    for wave in waves.values() {
-        let mut current = Some(*wave);
-        let mut ancestors = Vec::new();
-        while let Some(record) = current.filter(|record| seen.insert(record.id.as_str())) {
-            ancestors.push(record);
-            current = record.fields.iter().find_map(|field| match field {
-                WorkValue::WaveParent(Some(parent)) => waves.get(parent.as_str()).copied(),
-                _ => None,
-            });
+/// Order dependencies carried in this page, retaining arrival order where possible.
+/// Leave cycles for the writer to validate so other records can still be saved.
+fn dependencies_first<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
+    let mut positions = HashMap::with_capacity(records.len());
+    let mut dependents = vec![Vec::new(); records.len()];
+    let mut waiting = vec![0; records.len()];
+    for (index, record) in records.iter().enumerate() {
+        let table = table(record.kind);
+        if let Ok(id) = crate::work::edit::canonical_target(table, &record.id) {
+            positions.entry((table, id)).or_insert(index);
         }
-        ordered.extend(ancestors.into_iter().rev());
     }
+    for (index, record) in records.iter().enumerate() {
+        for (table, id) in needs(&record.fields) {
+            if let Some(parent) = crate::work::edit::canonical_target(table, id)
+                .ok()
+                .and_then(|id| positions.get(&(table, id)))
+            {
+                dependents[*parent].push(index);
+                waiting[index] += 1;
+            }
+        }
+    }
+    let mut ready: BTreeSet<_> = (0..records.len())
+        .filter(|&index| waiting[index] == 0)
+        .collect();
+    let mut ordered = Vec::with_capacity(records.len());
+    while let Some(index) = ready.pop_first() {
+        ordered.push(records[index]);
+        for &child in &dependents[index] {
+            waiting[child] -= 1;
+            if waiting[child] == 0 {
+                ready.insert(child);
+            }
+        }
+    }
+    ordered.extend(
+        (0..records.len())
+            .filter(|&index| waiting[index] > 0)
+            .map(|index| records[index]),
+    );
     ordered
 }
 
@@ -1137,29 +1183,24 @@ fn apply_each(
         return Ok((written, Vec::new()));
     }
     drop(together);
-    // Retry independent records separately. A Wave and its Projects must
-    // succeed together, with parent Waves committed before children.
-    let waves = waves_before_children(records);
-    let mut units: Vec<_> = waves.iter().map(|wave| vec![*wave]).collect();
-    let wave_positions: HashMap<_, _> = waves
-        .iter()
-        .enumerate()
-        .map(|(index, wave)| (wave.id.as_str(), index))
-        .collect();
-    for kind in [Project, Task, Comment, Memory] {
-        for &record in records.iter().filter(|record| record.kind == kind) {
-            if kind == Project {
-                let wave = record.fields.iter().find_map(|field| match field {
-                    WorkValue::ProjectWave(id) => Some(id.as_str()),
-                    _ => None,
-                });
-                if let Some(position) = wave.and_then(|id| wave_positions.get(id)) {
-                    units[*position].push(record);
-                    continue;
-                }
+    // Retry independent records separately. A v1 Wave and its Projects
+    // must still succeed together.
+    let mut units: Vec<Vec<_>> = Vec::new();
+    let mut wave_positions = HashMap::new();
+    for record in dependencies_first(records) {
+        if record.kind == Wave {
+            wave_positions.insert(loopflow_model::id::canonical_uuid(&record.id), units.len());
+        } else if record.kind == Project {
+            let wave = record.fields.iter().find_map(|field| match field {
+                WorkValue::ProjectWave(id) => Some(loopflow_model::id::canonical_uuid(id)),
+                _ => None,
+            });
+            if let Some(position) = wave.and_then(|id| wave_positions.get(&id)) {
+                units[*position].push(record);
+                continue;
             }
-            units.push(vec![record]);
         }
+        units.push(vec![record]);
     }
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for unit in units {
@@ -2200,6 +2241,80 @@ mod tests {
         assert_eq!(
             hub.get_wave(&wave).unwrap().unwrap().name(),
             "renamed later"
+        );
+    }
+
+    #[test]
+    fn a_page_carries_a_deep_chain_before_its_changed_leaf() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "hub");
+        let repository = store.repository_id(REPO).unwrap().unwrap();
+        let depth = 10_000_u32;
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "WITH RECURSIVE chain(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM chain WHERE n<?2)
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at,parent_task_id)
+                 SELECT printf('task_%032x',n),?1,printf('lf-%032x',n),1,
+                        CASE WHEN n>1 THEN printf('task_%032x',n-1) END FROM chain",
+                rusqlite::params![repository.as_str(), depth],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,'tasks',?2)",
+                rusqlite::params![REPO, format!("task_{depth:032x}")],
+            )
+            .unwrap();
+        }
+
+        let page = store.plan_records_since(REPO, 0, 1).unwrap();
+
+        assert!(!page.more);
+        assert_eq!(page.records.len(), depth as usize);
+        for (n, record) in (1..=depth).zip(page.records) {
+            assert_eq!(record.id, format!("task_{n:032x}"));
+        }
+    }
+
+    #[test]
+    fn a_partial_page_keeps_valid_tasks_even_when_children_arrive_first() {
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (spoke, hub) = (machine(&dir, "spoke"), machine(&dir, "hub"));
+        let (_, parent) = task(&spoke, "Parent");
+        let parent_task = spoke.task(&parent).unwrap().unwrap();
+        let child = TaskId::new();
+        spoke
+            .create_task(&NewTask {
+                id: child.clone(),
+                repository_id: parent_task.repository_id,
+                project_id: parent_task.project_id,
+                parent_task_id: Some(parent.clone()),
+                title: "Child".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let mut page = spoke
+            .plan_records_since(REPO, 0, usize::MAX)
+            .unwrap()
+            .records;
+        page.reverse();
+        let invalid = WaveId::new();
+        page.push(PlanRecord {
+            kind: PlanRecordKind::Wave,
+            id: invalid.to_string(),
+            fields: vec![WorkValue::WaveName("invalid/name".into())],
+        });
+
+        let refused = crate::test_fixture::upload(&hub, REPO, page).unwrap();
+
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].id, invalid.as_str());
+        assert_eq!(
+            hub.task(&child).unwrap().unwrap().parent_task_id,
+            Some(parent)
         );
     }
 

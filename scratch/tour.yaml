@@ -1,17 +1,23 @@
-at: 19d4b1b76353968ff3cc6344a058e83b60c5afdd
+at: 6fe124c05cd1a1a102ea2b97f4b9ad0fc0552bc0
 first:
   - path: release/README.md
-    why: Cut, promote, redeploy, and retry a release.
+    why: Cut candidates, ship finals, and retry releases.
   - path: .lf/skills/release-run.md
-    why: Dispatch, watch, and report the exact release.
+    why: Dispatch by operation and report the planned commit.
+  - path: docs/getting-started.md
+    why: Mac installs link to the latest GitHub Release.
   - path: .github/workflows/release.yml
-    why: Versioned run titles, publication order, and promotion deployment.
+    why: Plan, build, publish, and deploy finals.
   - path: scripts/ci_release.py
-    why: Plan the tag, resume drafts, verify public assets.
+    why: Select commits, resume drafts, and verify signed feeds.
+  - path: website/content.yaml
+    why: All Mac download buttons use the latest release.
+  - path: .lf/skills/hotfix.md
+    why: Check running releases and preview for regressions.
   - path: python/tests/test_ci_release.py
-    why: Candidate selection, retries, and stream ownership.
+    why: Direct finals, candidate selection, retries, and appcast enclosures.
   - path: .lf/config.yaml
-    why: Stable promotion belongs to the workflow.
+    why: The workflow owns stable publication.
   - path: .github/workflows/website-deploy.yml
     why: Both triggers deploy the tag they receive.
   - path: scripts/deploy_website.py
@@ -31,7 +37,7 @@ first:
   - path: release/install.sh
     why: Preview selection during a fresh install.
   - path: python/tests/test_release_automation.py
-    why: Release titles, shared packaging, and website tag selection.
+    why: Three dispatch inputs and final-only deployment.
   - path: scripts/check_actions_secrets.py
     why: Audit secret reads in the receiving workflow jobs.
   - path: scratch/security-review.md

@@ -66,7 +66,7 @@ One publishing job keeps this order (questions.md 9). 4. `website` calls `websit
 
 ### Built so far
 
-Passes 1–8 (`67cd70fdce` … `dd5b3a970`) and the ship-review follow-ups (`19d4b1b763`) built the workflow. Pass 9 implemented the review targets above. Results the code can't show:
+Passes 1–8 (`67cd70fdce` … `dd5b3a970`) and the ship-review follow-ups (`19d4b1b763`) built the workflow. Pass 9 implemented the review targets above (`c86b63b867`, `6fe124c05`). Results the code can't show:
 
 - The pinned Sparkle 2.10.1 comparator orders `0.15.1 < 0.16.0 < 17000001 < 17000002 < 17000999`. `git describe` picks `v0.17.0` when both lightweight tags point to one commit.
 - The live read-only planner chose the newest *successful* `Packages (main)` commit (`03907e4313`). With `ref=origin/main^`, it chose `dc202b50b7`. The last 30 `Packages (main)` runs report the commit that CI passed.

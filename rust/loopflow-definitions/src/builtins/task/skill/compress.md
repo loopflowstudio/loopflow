@@ -29,7 +29,7 @@ Don't stop after one small win, and don't wander into unrelated cleanup.
    behavior changed. No edits, no rerun. Skip release builds, workspace-wide
    linters and full suites — CI runs them.
 
-6. **Rewrite the reading order** when `scratch/tour.yaml` exists, as
+6. **Rewrite the reading order** when `.lf/scratch/tour.yaml` exists, as
    `lf help tour` describes: your cuts moved what a reader should open first.
 
 Keep the reason for a non-obvious cut beside the code. If nothing needs

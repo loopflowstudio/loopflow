@@ -117,9 +117,9 @@ authority.
   to GitHub, Linear, Asana, or MCP servers when invoked).
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
-- Recursive Markdown under `scratch/` and [work memory](work.md#memory)
+- Recursive Markdown under `.lf/scratch/` and [work memory](work.md#memory)
   enter descendant agent prompts automatically. Memory travels only through a
   configured hub (never Git refs, Linear, or Asana) on both trackerless and
-  Linear/Asana repositories; earlier text can remain on the hub and peer
+  Linear/Asana repositories. Earlier text can remain on the hub and peer
   Machines, and retiring an entry stops future inclusion without erasing
-  history. Keep secrets out of both `scratch/` and memory.
+  history. Keep secrets out of both `.lf/scratch/` and memory.

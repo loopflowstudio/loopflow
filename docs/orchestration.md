@@ -13,7 +13,7 @@ the way you work and share it.
 A Skill is one job in Markdown: `design` plans, `implement` builds, `compress`
 simplifies, `qa` verifies. Chain Skills in a Graph rather than cramming
 everything into one prompt; steps pass work through Git commits and notes in
-`scratch/`.
+the scratch directory.
 
 ### Extend or replace a Skill
 
@@ -135,7 +135,7 @@ Mix Skills and mechanical `cmd:` steps:
 ```yaml
 # deliver (builtin)
 - reflect                     # folds your feedback from this Task into skill edits
-- cmd: land --wait-and-fix    # syncs, clears scratch, and merges when CI passes
+- cmd: land --wait-and-fix    # syncs, marks ready, and merges when CI passes
 ```
 
 ### Loops (`loop:`)
@@ -150,7 +150,7 @@ outer loop, then runs `compress` and `qa` once after the design settles.
     - loop:
         - cmd: sync
         - implement        # decides: another planned pass (iterate) or ready for review (advance)
-    - concept-review       # read-only: writes scratch/concept-review.html
+    - concept-review       # read-only: writes .lf/scratch/concept-review.html
     - realign              # iterate until "Done when" holds and review targets pass
 - compress                 # simplify what the branch touched
 - qa                       # exercise the real change end to end
@@ -165,14 +165,14 @@ For work that needs several passes, `kickoff` groups it into 2–4 substantial
 end-to-end passes, aiming for no more than 5. Within a pass, `implement` keeps
 building while the next item is the same kind of work, and stops cleanly rather
 than starting another pass when context is already heavy. Before iterating, it
-collapses the finished pass in `scratch/plan.md` to one line with its commit and
+collapses the finished pass in `.lf/scratch/plan.md` to one line with its commit and
 names the next pass; if a counterexample breaks the plan, it notes what broke
 and advances so review can replan.
 
 `concept-review` simplifies: it judges the work against the common case as
 people actually use it and writes its findings in
-`scratch/concept-review.html`. A speculative failure case is a note, not a fix.
-`realign` turns the review into `## Review targets` in `scratch/plan.md`, what
+`.lf/scratch/concept-review.html`. A speculative failure case is a note, not a fix.
+`realign` turns the review into `## Review targets` in `.lf/scratch/plan.md`, what
 the next pass must make true for the next review to pass, and `concept-review`
 checks those first. A finding goes into the next pass only when it blocks the
 brief's "Done when", contradicts recorded direction, or shows the model wrong
@@ -265,11 +265,11 @@ lf task auto on LOO-12              # auto on: an agent stands in for you at eve
 ```
 
 At **`ship-review`**, Loopflow builds one comprehension page
-(`scratch/ship-review.html`) from `scratch/ship-review.page.html`: what was
+(`.lf/scratch/ship-review.html`) from `.lf/scratch/ship-review.page.html`: what was
 built, how it works on real diffs, the key data structures and APIs, the
 trade-offs and invariants to know going forward, findings as `Fix here` /
 `File Task` / `Drop` choices, and numbered questions—without passing-test
-counts or routine CI status. Open it with `lf page open scratch/ship-review.html`
+counts or routine CI status. Open it with `lf page open .lf/scratch/ship-review.html`
 (or in Desktop Files), highlight text to comment, pick your choices, and press
 `⌘↩` to steer the Task directly, or move on to `deliver`, which merges the PR
 and completes the Task.
@@ -277,11 +277,11 @@ and completes the Task.
 ### Build and customize review pages
 
 Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) write
-body-only HTML fragments under `scratch/<name>.page.html` and compile them into
+body-only HTML fragments under `.lf/scratch/<name>.page.html` and compile them into
 self-contained pages with `lf page build`:
 
 ```html
-<!-- scratch/ship-review.page.html -->
+<!-- .lf/scratch/ship-review.page.html -->
 <h1>Retry budget per Task</h1>
 
 <h2>How it works</h2>
@@ -303,9 +303,9 @@ self-contained pages with `lf page build`:
 ```
 
 ```bash
-lf page build scratch/ship-review.page.html              # → scratch/ship-review.html
-lf page build scratch/ship-review.page.html --base main  # override diff base
-lf page open scratch/ship-review.html                    # open in browser or Desktop Files
+lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
+lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
+lf page open .lf/scratch/ship-review.html                    # open in browser or Desktop Files
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or

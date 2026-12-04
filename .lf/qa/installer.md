@@ -23,10 +23,10 @@ shallow, so `build.rs` orders migrations wrongly in the container ("no such
 column ... apply migration catalog"); write the order on the host and pass it:
 
 ```bash
-uv run python -c "import sys; sys.path.insert(0,'scripts'); from pathlib import Path; import test_task_installation as t; print(t._migration_order(Path('.')), end='')" > scratch/qa-migration-order.txt
+uv run python -c "import sys; sys.path.insert(0,'scripts'); from pathlib import Path; import test_task_installation as t; print(t._migration_order(Path('.')), end='')" > .lf/scratch/qa-migration-order.txt
 W=$PWD; docker --context colima run --rm -v $W:$W -v /Users/jack/src/loopflow/.git:/Users/jack/src/loopflow/.git:ro \
   -v lf-qa-target:/target -v lf-qa-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target \
-  -e LOOPFLOW_MIGRATION_ORDER=$W/scratch/qa-migration-order.txt -w $W rust:1-bookworm \
+  -e LOOPFLOW_MIGRATION_ORDER=$W/.lf/scratch/qa-migration-order.txt -w $W rust:1-bookworm \
   sh -c 'git config --global --add safe.directory "*"; cargo build -p loopflow --bin lf'
 ```
 

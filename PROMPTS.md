@@ -95,7 +95,7 @@ and to show what it saw. Don't ask for "proof" as a thing to produce.
 
 **Describe the work, not who asked for it.** Skills, docs, PRs and Task briefs
 say what the system does and what the work is. No "Jack said", no "the user".
-Exact quotes with names belong in `scratch/` and design notes.
+Exact quotes with names belong in `.lf/scratch/` and design notes.
 
 **Quote, don't rule.** Record what people said, not a verdict about it. A
 "looks fine" after a long plan is not a decision; never write it up as
@@ -156,7 +156,7 @@ A Wave's `GOAL.md` is a goal run in a loop. Five things make one loop well:
 
 Goals give judgment, not procedure. "Where's the biggest gap between vision and
 implementation?" is a goal; a numbered checklist belongs in a Graph. Loopflow
-concepts (`.lf/wave/`, `scratch/`, Graphs) are fine in goals; product details
+concepts (`.lf/wave/`, `.lf/scratch/`, Graphs) are fine in goals; product details
 ("44pt tap targets") are not.
 
 A Wave’s Project groups its Tasks and has its own status. Start from

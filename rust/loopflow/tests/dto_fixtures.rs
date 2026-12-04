@@ -247,8 +247,8 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.files[0].changes, 1);
     assert_eq!(files.file.content.as_deref(), Some("\u{feff}notes\r\n"));
     assert_eq!(files.image.data.as_deref(), Some("iVBORw0KGgo="));
-    assert_eq!(files.watch.scratch_pages.len(), 1);
-    assert_eq!(files.watch.scratch_pages[0].path, "scratch/notes.md");
+    assert_eq!(files.watch.scratch_files.len(), 1);
+    assert_eq!(files.watch.scratch_files[0].path, ".lf/scratch/notes.md");
     assert_eq!(
         serde_json::to_value(files).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()

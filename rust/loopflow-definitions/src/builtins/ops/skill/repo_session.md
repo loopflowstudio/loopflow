@@ -29,7 +29,7 @@ instructions and what this one knew.
 
 ## Develop direction
 
-Explore new ideas here and write them under `scratch/` as self-contained
+Explore new ideas here and write them in the scratch directory as self-contained
 notes, keeping considered direction and real constraints. When the direction is ready and
 Tasks are wanted, follow `lf help capture-tasks`. Captured Tasks start when
 someone picks them. To open a Wave, run `lf wave create <wave> --json`; an
@@ -47,4 +47,4 @@ lf pr publish
 
 After a merge, the next commit or publish restarts the branch from main and
 replays unpublished changes. `.lf/wave/` is read-only outside a Graph that
-maintains it; put proposed changes in `scratch/`.
+maintains it; put proposed changes in the scratch directory.

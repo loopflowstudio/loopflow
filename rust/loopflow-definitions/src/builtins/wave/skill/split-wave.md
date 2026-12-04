@@ -22,7 +22,7 @@ Each child gets a fresh goal, not a slice of the parent's prose:
 2. **Find the split.** Thematic clusters, dependency chains or independent
    workstreams. Hit the requested count; each child must stand alone. When a
    line is unclear, pick the simpler option and note the other in
-   `scratch/questions.md`.
+   `.lf/scratch/questions.md`.
 
 3. **Account for every Task.** Assign each proposed new Task to one child.
    Active Tasks stay in the parent until they finish.

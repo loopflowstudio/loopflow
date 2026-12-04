@@ -13325,7 +13325,6 @@
     "SyncClass": {
       "enum": [
         "stale_empty",
-        "scratch_only",
         "clean_authored",
         "protected"
       ],
@@ -13360,9 +13359,6 @@
           "description": "The commit the plan classified; the sync refuses if HEAD moved since.",
           "type": "string"
         },
-        "scratch_stashed": {
-          "type": "boolean"
-        },
         "strategy": {
           "$ref": "#/$defs/SyncStrategy"
         },
@@ -13380,8 +13376,7 @@
         "class",
         "strategy",
         "unique_commits",
-        "changed_files",
-        "scratch_stashed"
+        "changed_files"
       ],
       "type": "object"
     },
@@ -15218,7 +15213,7 @@
       "type": "string"
     },
     "TaskFilesRevision": {
-      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_pages` tracks ignored `scratch/`\nMarkdown/HTML writes independently so remote readers skip `git diff`.",
+      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.",
       "properties": {
         "checkout": {
           "type": [
@@ -15241,9 +15236,9 @@
             "null"
           ]
         },
-        "scratch_pages": {
+        "scratch_files": {
           "items": {
-            "$ref": "#/$defs/TaskScratchPage"
+            "$ref": "#/$defs/TaskScratchFile"
           },
           "type": "array"
         },
@@ -15257,7 +15252,7 @@
         "machine_label",
         "checkout",
         "revision",
-        "scratch_pages"
+        "scratch_files"
       ],
       "type": "object"
     },
@@ -16257,8 +16252,8 @@
       ],
       "type": "object"
     },
-    "TaskScratchPage": {
-      "description": "One eligible Markdown or HTML page under `scratch/` with a metadata stamp\nderived from modification time and byte length.",
+    "TaskScratchFile": {
+      "description": "A scratch page or the review tour with a metadata stamp\nderived from modification time and byte length.",
       "properties": {
         "path": {
           "type": "string"
@@ -20683,7 +20678,6 @@
               "class": "clean_authored",
               "fork_base": null,
               "head": "4567def4567def4567def4567def4567def45678",
-              "scratch_stashed": false,
               "strategy": "merge_target",
               "unique_commits": 3
             },
@@ -20842,7 +20836,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr publish [--title] [--body] --json`: push and\ncreate or refresh the checkout's ready PR.",
+          "description": "`lf [--agent <agent>] pr publish [--title] [--body] --json`: push and\ncreate a draft PR or refresh an existing PR at its current readiness.",
           "examples": [
             {
               "agent": null,

@@ -25,8 +25,7 @@ pub struct LandOptions {
     pub agent: Option<String>,
 }
 
-/// How a prepared PR is handed off once it is synced, cleared of added scratch,
-/// and marked ready.
+/// How a prepared PR is handed off once it is integrated, pushed, and marked ready.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Finalize {
     /// Request auto-merge and retain delivery for later finite checks.
@@ -42,8 +41,7 @@ enum Integration {
     Completed,
 }
 
-/// Prepare one PR: commit, merge main when GitHub needs it, clear branch-added
-/// scratch, mark ready, and finalize per `finalize`. `arm` requests auto-merge;
+/// Prepare one PR: commit, merge main when GitHub needs it, push, mark ready, and finalize per `finalize`. `arm` requests auto-merge;
 /// `submit` leaves the PR for manual merge. Neither rotates the worktree.
 /// Returns the resulting PR, or `None` for a local merge.
 fn prepare_pr(
@@ -98,12 +96,6 @@ fn prepare_pr(
                 if let Some(pr) = crate::ops::pr::current_pr(&repo_root)? {
                     if pr.head_sha.as_deref() == Some(head.as_str())
                         && crate::ops::pr::auto_merge_enabled(&repo_root, pr.number)?
-                        && crate::git::scratch::added(
-                            &repo_root,
-                            &crate::git::scratch::base(&repo_root)?,
-                            "HEAD",
-                        )?
-                        .is_empty()
                     {
                         update_pr_message(
                             &repo_root,
@@ -151,7 +143,7 @@ fn prepare_pr(
         }
         Integration::Completed => {}
     }
-    // Refuse an already-empty Task before cleanup or any GitHub command observes it.
+    // Refuse an already-empty Task before preparing PR copy.
     crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
     let pr_exists = if options.local {
         false
@@ -177,8 +169,9 @@ fn prepare_pr(
             sync_land(&repo_root, &main_repo, !options.local, progress)?;
         }
         Integration::Required => {
-            let base = crate::git::scratch::base(&repo_root)?;
-            crate::ops::scratch::clear_for_delivery(&repo_root, &base)?;
+            let target = crate::git::integration_base(&repo_root)?;
+            let base = crate::git::merge_base(&repo_root, "HEAD", &target)?;
+            crate::ops::sync::require_authored_changes(&repo_root, &base)?;
             crate::ops::task::require_task_pr_range_nonempty(&repo_root)?;
             crate::ops::commit::push_with_upstream_if_needed(&repo_root, &|_| {})?;
         }
@@ -297,7 +290,7 @@ pub fn finish_arm_after_sync(
 }
 
 /// Prepare a PR to land without arming auto-merge: commit, sync onto main,
-/// clear branch-added scratch and mark ready. Reviewer requests and
+/// push the integrated head and mark ready. Reviewer requests and
 /// assignments remain unchanged. A teammate merges on GitHub.
 /// Like `arm`, this never rotates the worktree.
 pub fn submit(

@@ -143,7 +143,8 @@ final class TaskFilePicker {
                 if i == 0 { start = hit }
                 cursor = scalars.index(after: hit)
             }
-            let priority = path.hasPrefix("scratch/") ? 0 : preferred.contains(path) ? 1 : 2
+            let scratch = mode == .files && path.hasPrefix(TaskFilesStore.scratchDirectory + "/")
+            let priority = scratch ? 0 : preferred.contains(path) ? 1 : 2
             let name = (lower as NSString).lastPathComponent
             return (priority, name.contains(needle) ? 0 : 1, lower.utf8.distance(from: start, to: cursor), path)
         }.sorted(by: <).map(\.3)

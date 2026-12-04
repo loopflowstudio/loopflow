@@ -158,6 +158,7 @@ fn export(since: &str, after: Option<&str>) -> anyhow::Result<()> {
         &loopflow_execution::store::lf_home_dir(),
         since.unix_timestamp(),
         after.map(serde_json::from_str).transpose()?,
+        std::env::var_os(loopflow_execution::machine_records::CHECKOUT_SCRATCH_ENV).is_some(),
         &mut out,
     )?;
     std::io::Write::flush(&mut out)?;

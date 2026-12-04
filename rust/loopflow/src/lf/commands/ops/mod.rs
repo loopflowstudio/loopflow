@@ -98,7 +98,7 @@ pub fn run_pr(cmd: Option<&PrCommand>, cli_agent: Option<&str>) -> Result<()> {
             print_published(&published, *json)
         }
         Some(PrCommand::Open { title, body, json }) => {
-            let published = engine::open(
+            let published = engine::publish(
                 &repo_root,
                 title.as_deref(),
                 body.as_deref(),

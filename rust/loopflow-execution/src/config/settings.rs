@@ -2006,7 +2006,7 @@ mod tests {
         use super::super::catalog::{DiffGroup, DiffPathGroup, DiffRestGroup};
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let builtin = resolve_layers(&[], None).unwrap().config;
-        assert_eq!(builtin.diff_hidden, ["scratch/"]);
+        assert!(builtin.diff_hidden.is_empty());
         let titles = |groups: &[DiffGroup]| -> Vec<String> {
             groups
                 .iter()
@@ -2044,7 +2044,7 @@ mod tests {
         )
         .unwrap()
         .config;
-        assert_eq!(resolved.diff_hidden, ["scratch/", "vendor/", "tests/"]);
+        assert_eq!(resolved.diff_hidden, ["vendor/", "tests/"]);
         assert_eq!(
             resolved.diff_groups,
             [

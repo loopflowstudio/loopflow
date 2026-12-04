@@ -57,7 +57,7 @@ fn checkout_hands_each_child_its_selected_design_and_preserves_inherited_notes()
     let target = tempfile::tempdir().unwrap();
     let _env = EnvGuard::with_lf_home(&[], home.path());
     repo.create_branch("parent");
-    repo.create_file("scratch/parent.md", "Whole parent plan");
+    repo.create_file(".lf/scratch/parent.md", "Whole parent plan");
     repo.stage_all();
     repo.commit("Parent plan");
     let parent = register_task_with_pr(home.path(), repo.path(), "parent", &repo.head_sha());
@@ -94,10 +94,10 @@ fn checkout_hands_each_child_its_selected_design_and_preserves_inherited_notes()
             )
             .unwrap();
         let source = format!("{slug}.md");
-        repo.create_file(&format!("scratch/{source}"), content);
+        repo.create_file(&format!(".lf/scratch/{source}"), content);
         assert_success(checkout(
             home.path(),
-            &repo.path().join("scratch"),
+            &repo.path().join(".lf/scratch"),
             &child,
             &source,
         ));
@@ -107,7 +107,7 @@ fn checkout_hands_each_child_its_selected_design_and_preserves_inherited_notes()
                     .worktree
                     .as_ref()
                     .unwrap()
-                    .join("scratch")
+                    .join(".lf/scratch")
                     .join(&source)
             )
             .unwrap(),
@@ -117,7 +117,7 @@ fn checkout_hands_each_child_its_selected_design_and_preserves_inherited_notes()
             .worktree
             .as_ref()
             .unwrap()
-            .join("scratch/parent.md")
+            .join(".lf/scratch/parent.md")
             .exists());
         let receipts = receipts(&child);
         assert_eq!(receipts.len(), 1);
@@ -132,7 +132,7 @@ fn checkout_hands_each_child_its_selected_design_and_preserves_inherited_notes()
         assert_eq!(
             receipts[0]["source_path"],
             repo.path()
-                .join("scratch")
+                .join(".lf/scratch")
                 .join(&source)
                 .canonicalize()
                 .unwrap()
@@ -153,7 +153,11 @@ fn repeated_handoff_preserves_edited_and_deleted_child_notes_after_parent_commit
     let child = register_sibling_task(&parent, "INF-124", "child", &target.path().join("child"));
     repo.create_file("design.md", "Original selected design");
     assert_success(checkout(home.path(), repo.path(), &child, "design.md"));
-    let destination = child.worktree.as_ref().unwrap().join("scratch/child.md");
+    let destination = child
+        .worktree
+        .as_ref()
+        .unwrap()
+        .join(".lf/scratch/child.md");
     fs::write(&destination, "Child's revised design").unwrap();
     repo.stage_all();
     repo.commit("Advance parent without changing selected input");
@@ -179,7 +183,11 @@ fn conflicting_design_retains_both_versions_and_repeated_conflict_stays_failed()
     let child = register_sibling_task(&parent, "INF-124", "child", &target.path().join("child"));
     repo.create_file("design.md", "Original selected design");
     assert_success(checkout(home.path(), repo.path(), &child, "design.md"));
-    let destination = child.worktree.as_ref().unwrap().join("scratch/child.md");
+    let destination = child
+        .worktree
+        .as_ref()
+        .unwrap()
+        .join(".lf/scratch/child.md");
     fs::write(&destination, "Child edits").unwrap();
     repo.create_file("design.md", "Different incoming design");
     for _ in 0..2 {

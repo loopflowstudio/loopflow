@@ -16,9 +16,9 @@ chooses to include it here, update the brief and steer the run.
 
 ## Review answers that ask for building
 
-**Answers that change the code go back to `implement`.** At `ship-review`,
-plain `lf task run <issue>` delivers; when answers change the code, steer them
-and run `lf task run <issue> --from implement`.
+When answers to a blocked `realign` or a `ship-review` call for code changes,
+record them in the plan, steer them and run `lf task run <issue> --from implement`.
+Plain `lf task run <issue>` at `ship-review` proceeds to delivery.
 
 ## Asking for a decision
 

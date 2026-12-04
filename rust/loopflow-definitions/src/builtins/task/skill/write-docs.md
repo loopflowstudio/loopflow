@@ -17,7 +17,7 @@ surprising prerequisite is design feedback.
    result: a call site for a library, commands and output for a CLI, actions
    and what appears for an app. Cover what this experience needs and nothing
    else. One revised paragraph can be enough. These are publishable docs, not
-   a press release or a list of things to document later, and `scratch/` never
+   a press release or a list of things to document later, and the scratch directory never
    holds a second copy.
 
    They describe intended behavior; don't say it is built or released. Keep

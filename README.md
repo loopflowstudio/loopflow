@@ -66,10 +66,10 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 
 ```yaml
 # .lf/graphs/ship-api.yaml
-- interactive: design       # stops for you; writes scratch/plan.md
+- interactive: design       # stops for you; writes .lf/scratch/plan.md
 - implement                 # commits its work on the branch
 - audit                     # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix  # syncs, clears scratch, and merges when CI passes
+- cmd: land --wait-and-fix  # syncs, marks ready, and merges when CI passes
 ```
 
 ```bash
@@ -141,7 +141,7 @@ lf resume                                  # return to this checkout's conversat
 - `~/.local/bin/lf` and `~/.lf/`: the binary, global config, and local SQLite
   stores (`loopflow.db` for active work, `history.db` for turns and history).
 - Worktrees beside your repo, one per Task (`../<repo>.<task>`).
-- `scratch/` for temporary working notes (cleared on submit/land); `.lf/` once
+- `.lf/scratch/` for Git-ignored working notes (carried with the checkout across Machines); `.lf/` once
   you add custom Skills, Graphs, or Waves.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
   only planning state and work memory sync.

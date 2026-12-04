@@ -67,7 +67,7 @@ another checkout gives the agent nothing:
 
 ```bash
 lf checkout <issue> --json     # prepares the worktree, launches nothing
-# copy the design into the returned worktree's scratch/, then:
+# copy the design into the returned worktree's scratch directory, then:
 lf task run <issue>
 ```
 

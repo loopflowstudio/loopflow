@@ -336,8 +336,8 @@ struct TaskChangesView: View {
     private var orderMenu: some View {
         Menu { orderChoices } label: { Text(store.diffReview.ordering.rawValue) }
             .menuStyle(.borderlessButton).fixedSize()
-            .help(store.diffReview.hasTour ? "Order of the files. Tour is the checkout's \(DiffTour.path)"
-                  : "Order of the files. \(DiffTour.path) in the checkout adds a tour")
+            .help(store.diffReview.hasTour ? "Order of the files. Tour uses tour.yaml in the scratch directory"
+                  : "Order of the files. Add a tour with tour.yaml in the scratch directory")
             .disabled(store.diffReview.review == nil)
             .accessibilityIdentifier("changes-order")
     }
@@ -380,7 +380,7 @@ struct TaskChangesView: View {
                 if compact { Image(systemName: "signpost.right").accessibilityLabel(action) } else { Text(action).lineLimit(1) }
             }
                 .buttonStyle(WorkPlainButtonStyle())
-                .help("Run the tour skill in the Task's checkout to write \(DiffTour.path)")
+                .help("Run the tour skill to write tour.yaml in the scratch directory")
                 .disabled(store.diffReview.review == nil)
                 .accessibilityIdentifier("changes-write-tour")
         }

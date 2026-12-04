@@ -415,8 +415,6 @@ WHEN NEW.seq IS NOT OLD.seq OR NEW.id IS NOT OLD.id OR NEW.work_id IS NOT OLD.wo
     (NEW.looked_at IS NULL) IS NOT (OLD.looked_at IS NULL)
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
-DROP TABLE wave_survivors;
-DROP TABLE held_projects;
 
 -- Creating a repository plan creates its root, even from an older binary.
 DROP TRIGGER store_revision_repository_plans_insert;
@@ -512,3 +510,111 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; EN
 -- leaving: tasks.workspace_slug LOO-1199
 -- leaving: tasks.completion_request LOO-1199
 -- leaving: tasks.completion_error LOO-1199
+
+-- Keep the released owner spellings legal for processes already running.
+-- Each v1 sequence gets two positions, for Work and its tracker link. A
+-- saved read advances past both positions it already took in v1.
+CREATE TEMP TABLE plan_work_owners (
+    old_table TEXT NOT NULL,
+    old_id TEXT NOT NULL,
+    owner_table TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    PRIMARY KEY(old_table,old_id,owner_table)
+) WITHOUT ROWID;
+INSERT INTO plan_work_owners
+SELECT 'waves',w.id,'tasks',w.id FROM waves w JOIN tasks t ON t.id=w.id
+UNION ALL SELECT 'projects',p.project_id,'tasks',p.wave_id FROM held_projects p
+UNION ALL SELECT 'tasks',id,'tasks',id FROM tasks
+UNION ALL SELECT 'projects',p.project_id,'work_links',l.id
+          FROM held_projects p JOIN work_links l ON l.id='link_' || p.project_id
+UNION ALL SELECT 'tasks',t.id,'work_links',l.id FROM tasks t JOIN work_links l ON l.id='link_' || t.id;
+
+CREATE TABLE plan_changes_by_work (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo TEXT NOT NULL,
+    owner_table TEXT NOT NULL CHECK(owner_table IN
+        ('waves','projects','tasks','task_comments','work_memories','work_links')),
+    owner_id TEXT NOT NULL,
+    UNIQUE(owner_table,owner_id)
+);
+INSERT INTO plan_changes_by_work(seq,repo,owner_table,owner_id)
+SELECT max(c.seq*2+(m.owner_table='work_links')),c.repo,m.owner_table,m.owner_id
+FROM plan_changes c JOIN plan_work_owners m ON (m.old_table,m.old_id)=(c.owner_table,c.owner_id)
+GROUP BY c.repo,m.owner_table,m.owner_id
+UNION ALL SELECT seq*2,repo,owner_table,owner_id FROM plan_changes
+WHERE owner_table IN ('work_memories','task_comments');
+
+INSERT INTO sqlite_sequence(name,seq)
+SELECT 'plan_changes_by_work',seq*2+1 FROM sqlite_sequence
+WHERE name='plan_changes' AND NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='plan_changes_by_work');
+UPDATE sqlite_sequence SET seq=MAX(seq,(SELECT seq*2+1 FROM sqlite_sequence WHERE name='plan_changes'))
+WHERE name='plan_changes_by_work' AND EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='plan_changes');
+DROP TABLE plan_changes;
+ALTER TABLE plan_changes_by_work RENAME TO plan_changes;
+CREATE INDEX plan_changes_repo ON plan_changes(repo,seq);
+CREATE TRIGGER store_revision_plan_changes_insert AFTER INSERT ON plan_changes
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_plan_changes_update AFTER UPDATE ON plan_changes
+WHEN NEW.seq IS NOT OLD.seq OR NEW.repo IS NOT OLD.repo OR
+    NEW.owner_table IS NOT OLD.owner_table OR NEW.owner_id IS NOT OLD.owner_id
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_plan_changes_delete AFTER DELETE ON plan_changes
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+-- Translate pending fields independently of the frozen upload. Two Machines
+-- can edit different fields of the same Work while neither is reachable.
+WITH fields(old_field,owner_table,field) AS (
+    VALUES ('wave_name','tasks','short_name'),('wave_name','tasks','title'),
+           ('wave_parent','tasks','parent_id'),('wave_retired','tasks','ended_at'),
+           ('wave_retired','tasks','status'),('wave_retired','tasks','end_reason'),
+           ('wave_retired','tasks','superseded_by_id'),
+           ('project_summary','tasks','title'),('project_description','tasks','description'),
+           ('project_status','tasks','status'),('project_rank','tasks','rank'),
+           ('task_project','tasks','parent_id'),('task_parent','tasks','parent_id'),
+           ('task_title','tasks','title'),('task_description','tasks','description'),
+           ('task_rank','tasks','rank'),('task_assignee','tasks','assignee'),
+           ('task_due_date','tasks','due_date'),('task_deleted_at','tasks','deleted_at'),
+           ('task_branch','tasks','branch'),('task_pull_request','tasks','pull_request'),
+           ('disposition','tasks','status'),('disposition','tasks','ended_at'),
+           ('project_linear_id','work_links',''),('project_slug','work_links','external_identifier'),
+           ('project_name','work_links','config_json'),
+           ('task_linear_id','work_links',''),('task_identifier','work_links','external_identifier'),
+           ('task_url','work_links','external_url'),('task_team','work_links','external_scope_id'),
+           ('','tasks',''),('','work_links','')
+),
+pending AS MATERIALIZED (
+    SELECT u.repo,m.owner_table,m.owner_id,f.field
+    FROM plan_unsent u JOIN plan_work_owners m ON (m.old_table,m.old_id)=(u.owner_table,u.owner_id)
+    JOIN fields f ON (f.old_field,f.owner_table)=(u.field,m.owner_table)
+)
+INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+SELECT repo,owner_table,owner_id,field FROM pending;
+DELETE FROM plan_unsent WHERE owner_table IN ('waves','projects')
+   OR (owner_table='tasks' AND (field GLOB 'task_*' OR field='disposition'));
+UPDATE plan_carriers SET seen_seq=seen_seq*2+1 WHERE carrier='hub' AND seen_seq IS NOT NULL;
+UPDATE plan_outgoing SET page=NULL WHERE page IS NOT NULL;
+-- Older receipts can name v1-only record kinds. The sender reserves a
+-- fresh sequence at cutover, so the accepted sequence alone is sufficient.
+UPDATE plan_received SET not_taken='[]' WHERE not_taken<>'[]';
+DROP TABLE plan_work_owners;
+DROP TABLE wave_survivors;
+DROP TABLE held_projects;
+
+-- Running v1 Graphs still publish under the released Task field names.
+-- Normalize their pending Work edits as they arrive during the expand window.
+CREATE TRIGGER plan_unsent_released_task_field AFTER INSERT ON plan_unsent
+WHEN NEW.owner_table='tasks' AND NEW.field IN (
+    'task_project','task_parent','task_title','task_description','task_rank','task_assignee',
+    'task_due_date','task_deleted_at','task_branch','task_pull_request','disposition')
+BEGIN
+    INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+    VALUES(NEW.repo,'tasks',NEW.owner_id,CASE NEW.field
+        WHEN 'task_project' THEN 'parent_id'
+        WHEN 'task_parent' THEN 'parent_id'
+        WHEN 'disposition' THEN 'status'
+        ELSE substr(NEW.field,6) END);
+    INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+    SELECT NEW.repo,'tasks',NEW.owner_id,'ended_at' WHERE NEW.field='disposition';
+    DELETE FROM plan_unsent WHERE (repo,owner_table,owner_id,field)=
+        (NEW.repo,NEW.owner_table,NEW.owner_id,NEW.field);
+END;

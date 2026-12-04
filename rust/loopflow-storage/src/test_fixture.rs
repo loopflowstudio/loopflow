@@ -67,6 +67,16 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
     id
 }
 
+/// Bind a fixture checkout to the same repository identity as its peer.
+pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
+    let conn = store.conn.lock().unwrap();
+    conn.execute(
+        "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,?2,1) ON CONFLICT(id) DO NOTHING",
+        rusqlite::params![id.as_str(), path],
+    )
+    .unwrap();
+}
+
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
     use crate::sqlite::plan_carriers::NotTaken;
@@ -128,25 +138,6 @@ pub fn upload(
         &Default::default(),
         None,
     )
-}
-
-/// Apply a spoke’s edits on the hub.
-pub fn arrive(
-    store: &SqliteStore,
-    repo: &str,
-    edits: &[crate::work::edit::WorkEdit],
-) -> StoreResult<()> {
-    use crate::sqlite::{plan_carriers, planning_write};
-    use loopflow_model::plan::PlanRecord;
-    let records: Vec<_> = planning_write::grouped(edits)
-        .into_iter()
-        .map(|((table, id), edits)| PlanRecord {
-            kind: plan_carriers::kind(table),
-            id: id.to_owned(),
-            fields: edits.into_iter().cloned().collect(),
-        })
-        .collect();
-    upload(store, repo, records).map(drop)
 }
 
 /// Register saved Wave facts without authored configuration or discovery.

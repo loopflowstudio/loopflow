@@ -134,7 +134,12 @@ pub fn link_wave_project_in(
                 "UPDATE projects SET external_project_id=NULL WHERE id=?1",
                 [own.as_str()],
             )?;
-            planning_write::unlink_project_work(&tx, wave, &linked)?;
+            planning_write::unlink_project_work(
+                &tx,
+                wave,
+                &linked,
+                planning_write::WriteOrigin::Tracker,
+            )?;
         }
         // The live-owner check above leaves only a retired owner to release;
         // its Tasks that never reached the tracker now never will.
@@ -146,7 +151,12 @@ pub fn link_wave_project_in(
             .query_map([&project.id], |row| row.get::<_, WaveId>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         for released in released {
-            planning_write::unlink_project_work(&tx, &released, &project.id)?;
+            planning_write::unlink_project_work(
+                &tx,
+                &released,
+                &project.id,
+                planning_write::WriteOrigin::Tracker,
+            )?;
             tracker_actions::retire_stranded_tasks_in(&tx, released.as_str())?;
         }
         tx.execute(
@@ -878,7 +888,11 @@ mod tests {
         let hub = crate::test_fixture::open(&hub_dir.path().join("db")).unwrap();
         let repo = "/repo";
         let project = crate::test_fixture::project(&laptop, repo, "payments");
-        crate::test_fixture::repository(&hub, repo);
+        crate::test_fixture::bind_repository(
+            &hub,
+            repo,
+            &laptop.repository_id(repo).unwrap().unwrap(),
+        );
 
         let mut inventory = inventory();
         inventory.project.id = uuid::Uuid::new_v4().to_string();
@@ -896,9 +910,11 @@ mod tests {
             .records;
         assert!(records
             .iter()
-            .any(|record| record.kind == PlanRecordKind::Task && record.id == task.as_str()));
+            .any(|record| record.kind == PlanRecordKind::Work && record.id == task.as_str()));
         let task_records = records
-            .extract_if(.., |record| record.kind == PlanRecordKind::Task)
+            .extract_if(.., |record| {
+                record.id == task.as_str() || record.id == format!("link_{task}")
+            })
             .collect();
         let mut request = PlanApplyRequest {
             protocol_version: PLAN_PROTOCOL_VERSION,
@@ -908,10 +924,10 @@ mod tests {
             records,
         };
         let receive = |request: &PlanApplyRequest| {
-            assert!(hub
+            let refused = hub
                 .receive_plan_upload(repo, request, &Default::default(), Some(Linear))
-                .unwrap()
-                .is_empty());
+                .unwrap();
+            assert!(refused.is_empty(), "{refused:?}");
         };
         receive(&request);
         assert!(hub.task(&task).unwrap().is_none());
@@ -987,7 +1003,7 @@ mod tests {
         crate::test_fixture::exchange(&laptop, repo, &hub, repo);
         assert_eq!(laptop.task(&task).unwrap().unwrap().title, "Linear title");
         let notices = hub.repository_tracker_actions(repo).unwrap();
-        assert_eq!(notices.len(), 1);
+        assert_eq!(notices.len(), 1, "{notices:?}");
         assert_eq!(notices[0].id, actions[0].id);
         assert_eq!(notices[0].phase, ActionPhase::Retired);
     }

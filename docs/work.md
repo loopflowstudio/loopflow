@@ -541,6 +541,8 @@ plan records.
 - **Protocol version mismatch:** if a Machine and its hub speak different plan
   protocol versions, the exchange fails with no partial writes and names which
   side to upgrade (`upgrade the hub` or `upgrade this Machine`).
+  Before upgrading to the Work exchange, let `lf repo tracker` reach zero
+  unsent edits, then upgrade the hub and its spokes.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
 

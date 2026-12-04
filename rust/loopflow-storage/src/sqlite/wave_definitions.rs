@@ -4,8 +4,8 @@ use super::repositories::RepositoryRegistration;
 use super::{plan_carriers, planning_write, SqliteStore};
 use crate::work::edit::WorkEdit;
 use crate::work::wave::{Wave, WaveLocator};
-use crate::StoreResult;
-use loopflow_model::durable::{ProjectId, RepositoryId};
+use crate::{StoreError, StoreResult};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WaveId;
 use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -66,28 +66,12 @@ pub(super) fn adopt_wave_in(
     parent: Option<&str>,
     origin: planning_write::WriteOrigin,
 ) -> StoreResult<bool> {
-    let held: Option<WaveId> = conn
-        .prepare_cached(
-            "SELECT t.id FROM repository_plans r
-             CROSS JOIN tasks t ON t.parent_task_id=COALESCE(?2,r.id)
-                                 AND t.repository_id=r.id
-             WHERE r.repo=?1 AND r.selected=1
-               AND t.short_name IS NOT NULL AND lower(t.short_name)=lower(?3)
-               AND t.abandoned_at IS NULL AND t.planning_completed_at IS NULL
-               AND t.id<>?4",
-        )?
-        .query_row(params![repo, parent, name, id], |row| row.get(0))
-        .optional()?;
-    let Some(held) = held else { return Ok(false) };
-
-    // Release the sibling name before saving the winner. The transaction
-    // restores both identities if any dependent write fails.
-    conn.prepare_cached(
-        "UPDATE tasks SET abandoned_at=unixepoch(),planning_state='canceled'
-         WHERE id=?1",
-    )?
-    .execute([&held])?;
-    planning_write::save_released_wave(conn, held.as_str())?;
+    let repository =
+        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
+    let parent = parent.unwrap_or(repository.as_str());
+    let Some(held) = release_work_name(conn, parent, name, id.as_str())? else {
+        return Ok(false);
+    };
     planning_write::create(
         conn,
         repo,
@@ -95,71 +79,42 @@ pub(super) fn adopt_wave_in(
             id.as_str(),
             &[
                 Edit::WaveName(name.to_owned()),
-                Edit::WaveParent(parent.map(str::to_owned)),
+                Edit::WaveParent(Some(parent.to_owned())),
                 Edit::WaveRetired(None),
             ],
         ),
         origin,
     )?;
-    supersede_work_in(conn, repo, held.as_str(), id.as_str())?;
-    let previous = super::children::held_wave_project_in(conn, &held)?;
-    if let Some(previous) = &previous {
-        let mut fields = planning_write::read(conn, "projects", previous.as_str())?;
-        for field in &mut fields {
-            if let Edit::ProjectWave(wave) = field {
-                *wave = id.to_string();
-            }
-        }
-        // The tracker link is unique even across retired Waves. Carry it
-        // forward until an arriving Project supplies the hub's fields.
-        conn.execute(
-            "UPDATE projects SET external_project_id=NULL WHERE id=?1 AND external_project_id IS NOT NULL",
-            [previous.as_str()],
-        )?;
-        let project = match super::children::held_wave_project_in(conn, id)? {
-            Some(project) => project,
-            None => {
-                let project = ProjectId::for_wave(id);
-                planning_write::create(
-                    conn,
-                    repo,
-                    &WorkEdit::for_target(project.as_str(), &fields),
-                    origin,
-                )?;
-                project
-            }
-        };
-        let tasks = moved_ids(
-            conn,
-            "UPDATE tasks SET project_id=?2,planning_revision=planning_revision+1,updated_at=unixepoch()
-             WHERE project_id=?1 RETURNING id",
-            params![previous.as_str(), project.as_str()],
-        )?;
-        plan_carriers::moved(conn, repo, "tasks", "task_project", &tasks)?;
-        move_memory(conn, repo, previous.as_str(), id.as_str())?;
-        super::tracker_actions::retire_wave_in(conn, &held)?;
-    } else {
-        super::children::wave_project_in(conn, id)?;
-    }
-
-    // A superseded identity stays available to local history. Its old plan
-    // records must not be offered to the hub as additional Work.
-    for sql in [
-        "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
-        "DELETE FROM plan_changes WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
-    ] {
-        let mut clear = conn.prepare_cached(sql)?;
-        clear.execute(params![repo, "waves", held])?;
-        if let Some(previous) = previous.as_ref() {
-            clear.execute(params![repo, "projects", previous.as_str()])?;
-        }
-    }
+    super::children::wave_project_in(conn, id)?;
+    supersede_work_in(conn, repo, &held, id.as_str())?;
+    plan_carriers::discard(conn, repo, "tasks", &held)?;
     Ok(true)
+}
+
+pub(super) fn release_work_name(
+    conn: &Connection,
+    parent: &str,
+    name: &str,
+    winner: &str,
+) -> StoreResult<Option<String>> {
+    let held: Option<String> = conn
+        .prepare_cached(
+            "UPDATE tasks SET abandoned_at=unixepoch(),planning_state='canceled'
+         WHERE parent_task_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
+           AND abandoned_at IS NULL AND planning_completed_at IS NULL AND id<>?3
+         RETURNING id",
+        )?
+        .query_row(params![parent, name, winner], |row| row.get(0))
+        .optional()?;
+    if let Some(id) = held.as_ref().filter(|id| WaveId::parse(id).is_ok()) {
+        planning_write::save_released_wave(conn, id)?;
+    }
+    Ok(held)
 }
 
 /// Keep the arriving identity and its fields. Open descendants and local
 /// attachments follow it. Ended descendants stay where their history belongs.
-fn supersede_work_in(
+pub(super) fn supersede_work_in(
     conn: &Connection,
     repo: &str,
     previous: &str,
@@ -169,27 +124,70 @@ fn supersede_work_in(
         "UPDATE tasks SET superseded_by_id=?2,abandon_reason='adopted the shared Wave' WHERE id=?1",
     )?
     .execute(params![previous, winner])?;
-    planning_write::save_released_wave(conn, previous)?;
-    let named_children = moved_ids(
+    if WaveId::parse(previous).is_ok() {
+        planning_write::save_released_wave(conn, previous)?;
+    }
+    let children = moved_ids(
         conn,
         "UPDATE tasks SET parent_task_id=?2
          WHERE parent_task_id=?1 AND abandoned_at IS NULL
            AND CASE WHEN short_name IS NOT NULL THEN planning_completed_at IS NULL
                     ELSE planning_state IS NOT 'completed' END
-         RETURNING CASE WHEN short_name IS NOT NULL THEN id END",
+         RETURNING id",
         params![previous, winner],
     )?;
-    for id in &named_children {
-        planning_write::save_released_wave(conn, id)?;
+    let previous_wave = WaveId::parse(previous).ok();
+    let winner_wave = WaveId::parse(winner).ok();
+    let previous_project = previous_wave
+        .as_ref()
+        .map(|wave| super::children::held_wave_project_in(conn, wave))
+        .transpose()?
+        .flatten();
+    let winner_project = winner_wave
+        .as_ref()
+        .map(|wave| super::children::held_wave_project_in(conn, wave))
+        .transpose()?
+        .flatten();
+    for id in &children {
+        conn.prepare_cached("UPDATE tasks SET project_id=?2 WHERE id=?1 AND project_id=?3")?
+            .execute(params![
+                id,
+                winner_project.as_ref().map(|id| id.as_str()),
+                previous_project.as_ref().map(|id| id.as_str())
+            ])?;
+        if WaveId::parse(id).is_ok()
+            && conn
+                .prepare_cached("SELECT short_name IS NOT NULL FROM tasks WHERE id=?1")?
+                .query_row([id], |row| row.get::<_, bool>(0))?
+        {
+            planning_write::save_released_wave(conn, id)?;
+        }
     }
-    plan_carriers::moved(conn, repo, "waves", "wave_parent", &named_children)?;
-    for sql in [
-        "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at)
+    if let (Some(project), Some(wave)) = (&previous_project, &previous_wave) {
+        conn.prepare_cached("UPDATE projects SET external_project_id=NULL WHERE id=?1")?
+            .execute([project.as_str()])?;
+        super::tracker_actions::retire_wave_in(conn, wave)?;
+    }
+    plan_carriers::moved(conn, repo, "tasks", "parent_id", &children)?;
+    let settings = conn
+        .prepare_cached(
+            "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at)
          SELECT ?2,key,value_json,updated_at FROM work_settings WHERE work_id=?1",
+        )?
+        .execute(params![previous, winner])?;
+    if settings != 0 {
+        plan_carriers::moved(conn, repo, "tasks", "settings", &[winner.to_owned()])?;
+    }
+    for sql in [
         "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
         "INSERT OR IGNORE INTO work_pins(work_id,pinned_at)
          SELECT ?2,pinned_at FROM work_pins WHERE work_id=?1",
         "DELETE FROM work_pins WHERE work_id=?1 AND ?1<>?2",
+    ] {
+        conn.prepare_cached(sql)?
+            .execute(params![previous, winner])?;
+    }
+    let mut movement = conn.prepare_cached(
         "UPDATE work_links AS previous SET work_id=?2,
              unlinked_at=COALESCE(previous.unlinked_at,CASE WHEN previous.domain='tracker' AND EXISTS(
                  SELECT 1 FROM work_links winner WHERE winner.work_id=?2
@@ -197,9 +195,33 @@ fn supersede_work_in(
                         (previous.domain,previous.provider,previous.external_kind)
                     AND winner.unlinked_at IS NULL
              ) THEN unixepoch() END)
-         WHERE work_id=?1",
-    ] {
-        conn.prepare_cached(sql)?.execute(params![previous, winner])?;
+         WHERE work_id=?1 RETURNING id,domain,provider,external_kind,external_id",
+    )?;
+    let moved = movement
+        .query_map(params![previous, winner], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                loopflow_model::plan::LinkBinding {
+                    domain: row.get(1)?,
+                    provider: row.get(2)?,
+                    external_kind: row.get(3)?,
+                    external_id: row.get(4)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, binding) in moved {
+        plan_carriers::moved(conn, repo, "work_links", "work_id", &[id.clone()])?;
+        plan_carriers::moved(conn, repo, "work_links", "unlinked_at", &[id])?;
+        super::work_records::project_link(
+            conn,
+            winner,
+            &binding,
+            planning_write::WriteOrigin::Hub,
+        )?;
+    }
+    if let Some(project) = previous_project {
+        move_memory(conn, repo, project.as_str(), winner)?;
     }
     move_memory(conn, repo, previous, winner)
 }

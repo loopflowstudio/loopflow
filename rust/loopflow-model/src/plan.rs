@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::durable::{DurableDataError, MachineId, RepositoryId, WorkRef};
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 1;
+pub const PLAN_PROTOCOL_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -51,17 +51,16 @@ pub struct PlanChangesResponse {
 pub struct PlanRecord {
     pub kind: PlanRecordKind,
     pub id: String,
-    pub fields: Vec<WorkValue>,
+    pub fields: Vec<PlanField>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanRecordKind {
-    Wave,
-    Project,
-    Task,
+    Work,
+    WorkLink,
+    WorkMemory,
     Comment,
-    Memory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -143,14 +142,14 @@ impl PublishedPrPhase {
     }
 }
 
-macro_rules! work_values {
-    ($(($variant:ident, $field:literal, $value:ty)),* $(,)?) => {
+macro_rules! plan_fields {
+    ($name:ident; $(($variant:ident, $field:literal, $value:ty)),* $(,)?) => {
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
         #[serde(tag = "field", content = "value")]
-        pub enum WorkValue {
+        pub enum $name {
             $(#[serde(rename = $field)] $variant($value),)*
         }
-        impl WorkValue {
+        impl $name {
             pub fn knows_field(name: &str) -> bool {
                 matches!(name, $($field)|*)
             }
@@ -166,7 +165,8 @@ macro_rules! work_values {
         }
     }
 }
-work_values! {
+plan_fields! {
+    WorkValue;
     (WaveName, "wave_name", String),
     (WaveParent, "wave_parent", Option<String>),
     // Captured only once a Wave is removed, so live Waves exchange as before.
@@ -204,6 +204,50 @@ work_values! {
     (TaskPullRequest, "task_pull_request", PublishedPullRequest),
     (CommentTask, "comment_task", String),
     (Disposition, "disposition", Disposition),
+    (CommentContent, "comment_content", CommentContent),
+}
+
+/// Provider identity is immutable. Relinking retires the old link and
+/// creates another record with its own ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinkBinding {
+    pub domain: String,
+    pub provider: String,
+    pub external_kind: String,
+    pub external_id: String,
+}
+
+plan_fields! {
+    PlanField;
+    (Parent, "parent_id", Option<crate::id::WorkId>),
+    (ShortName, "short_name", Option<String>),
+    (Title, "title", Option<String>),
+    (Description, "description", Option<String>),
+    (Rank, "rank", u32),
+    (Assignee, "assignee", Option<String>),
+    (DueDate, "due_date", Option<String>),
+    (DeletedAt, "deleted_at", Option<i64>),
+    (Branch, "branch", Option<String>),
+    (Status, "status", Option<String>),
+    (EndedAt, "ended_at", Option<i64>),
+    (EndReason, "end_reason", Option<String>),
+    (SupersededBy, "superseded_by_id", Option<crate::id::WorkId>),
+    (PullRequest, "pull_request", PublishedPullRequest),
+    (Settings, "settings", std::collections::BTreeMap<String, Value>),
+    (LinkOwner, "work_id", crate::id::WorkId),
+    (Binding, "binding", LinkBinding),
+    (ExternalIdentifier, "external_identifier", Option<String>),
+    (ExternalUrl, "external_url", Option<String>),
+    (ExternalScope, "external_scope_id", Option<String>),
+    (LinkConfig, "config_json", Option<serde_json::Map<String, Value>>),
+    (UnlinkedAt, "unlinked_at", Option<i64>),
+    (MemoryOwner, "memory_owner", crate::id::WorkId),
+    (MemoryText, "memory_text", String),
+    (MemoryRetiredAt, "memory_retired_at", Option<i64>),
+    (MemorySource, "memory_source", String),
+    (MemoryCreatedAt, "memory_created_at", i64),
+    (CommentTask, "comment_task", crate::id::WorkId),
     (CommentContent, "comment_content", CommentContent),
 }
 
@@ -248,7 +292,7 @@ impl WorkValue {
 mod tests {
     use serde_json::json;
 
-    use super::{PlanChangesRequest, PlanRecord, WorkValue, PLAN_PROTOCOL_VERSION};
+    use super::{PlanChangesRequest, PlanField, PlanRecord, PLAN_PROTOCOL_VERSION};
 
     #[test]
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
@@ -262,12 +306,12 @@ mod tests {
         assert!(serde_json::from_value::<PlanChangesRequest>(request).is_err());
 
         let mut record = json!({
-            "kind": "task",
+            "kind": "work",
             "id": "task_11111111111111111111111111111111",
-            "fields": [{"field": "task_description", "value": null}]
+            "fields": [{"field": "description", "value": null}]
         });
         let clear = serde_json::from_value::<PlanRecord>(record.clone()).unwrap();
-        assert_eq!(clear.fields, [WorkValue::TaskDescription(None)]);
+        assert_eq!(clear.fields, [PlanField::Description(None)]);
         record["fields"][0]["field"] = json!("unknown_field");
         assert!(serde_json::from_value::<PlanRecord>(record).is_err());
     }

@@ -36,6 +36,7 @@ mod planning_sync;
 pub mod planning_write;
 mod pr_landings;
 mod processes;
+mod work_records;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
 mod program_status;
 #[cfg(test)]

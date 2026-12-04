@@ -64,24 +64,30 @@ alongside the versioned exchange: they carry no plan protocol version, and
 `plan.tracker` answers with storage status types. A hosted hub speaks
 `plan.apply`, `plan.changes` and `plan.watch`.
 
-Each record has a `kind`, an `id`, and typed `fields`. Field names and values
-are shared with local writes and tracker ingestion. Comments and memory each
-have their own record kind. A memory note's owner field carries a Work reference.
-A Task's `task_pull_request` field carries the last published PR's `number`,
-`url`, and `phase` (`open`, `merged`, or `abandoned`). Tasks that have yet
-to publish omit the field. On the first exchange, a spoke sends its last
-publication if the hub has none. Branch, head, checks, and publication history
-stay with the Task's execution.
+Protocol 2 exchanges Work, WorkLink, WorkMemory and Comment records. Each
+record carries its `kind`, `id` and typed `fields`. Work placement uses a
+parent Work ID. A memory owner is a Work ID, including for repository-wide
+notes. WorkLink carries tracker identity separately from the Work's title and
+description. Moving a link keeps its ID. Relinking records when the old link
+was removed and creates a new link.
+
+Work carries the planned branch and last published pull request. The
+`pull_request` field includes its number, URL and phase (`open`, `merged`
+or `abandoned`). Work with no publication omits the field. On the first
+exchange, a spoke sends its last publication if the hub has none. Checkout
+paths, checked-out branches, pins and pending completion requests stay on the
+Machine that holds them.
 
 The spoke saves each page and its increasing sender sequence before sending,
 and waits for the answer before sending another page for that repository. The
 hub assigns plan order to new writes and saves the last sender sequence and
 its refusals in the same transaction. A replay at that sequence gets the saved
 refusals. Any page at or below that sequence leaves the plan untouched. The
-spoke reads hub changes from a separate hub-assigned cursor. If the same Wave
-path was registered on both Machines, the spoke adopts the hub's Wave ID and
-updates the membership of its local records. The hub exchanges the whole plan
-and contacts Linear or Asana using the hub checkout's tracker configuration.
+spoke reads hub changes from a separate hub-assigned cursor. If the same Work
+address was registered on both Machines, the spoke adopts the hub's Work ID
+and moves local children, notes, settings and links. The hub exchanges the
+whole plan and contacts Linear or Asana using its checkout's tracker
+configuration.
 Tracker changes enter the same hub cursor and uploads queue tracker actions
 in the transaction that records the receipt. A newly learned PR queues a link
 when it arrives open. Later changes to that PR update its link.

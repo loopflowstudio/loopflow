@@ -2016,35 +2016,60 @@ mod tests {
              INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
               ('repo_11111111111111111111111111111111','hub',7,'{\"records\":[],\"next\":null}');",
         );
-        let pending: (i64, i64, i64, Option<String>, String) = conn
-            .query_row(
-                "SELECT (SELECT seen_seq FROM plan_carriers),
-                        (SELECT count(*) FROM plan_changes),
-                        (SELECT count(*) FROM plan_unsent),
-                        (SELECT page FROM plan_outgoing),
-                        json_extract(config_json,'$.name')
-                 FROM work_links WHERE external_id='held-project'",
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                    ))
-                },
-            )
+        use loopflow_model::plan::{PlanField, PlanRecordKind};
+        let store =
+            crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let seen = store
+            .plan_carrier("/repo")
+            .unwrap()
+            .unwrap()
+            .seen_seq
+            .unwrap();
+        assert_eq!(seen, 25);
+        let page = store.plan_records_since("/repo", seen, usize::MAX).unwrap();
+        assert!(!page
+            .records
+            .iter()
+            .any(|record| record.id == "link_proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"));
+        assert!(page
+            .records
+            .iter()
+            .any(|record| record.id == "link_task_11111111111111111111111111111111"));
+        let task = page
+            .records
+            .iter()
+            .find(|record| record.id == "task_11111111111111111111111111111111")
+            .unwrap();
+        assert!(task
+            .fields
+            .contains(&PlanField::Branch(Some("branch-without-a-checkout".into()))));
+
+        let repository = store.repository_id("/repo").unwrap().unwrap();
+        let (upload, _) = store
+            .stage_plan_upload("/repo", &repository, "hub", None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(upload.sender_seq, 8);
+        assert_eq!(upload.protocol_version, 2);
+        assert_eq!(
+            upload
+                .records
+                .iter()
+                .map(|record| record.fields.len())
+                .sum::<usize>(),
+            3
+        );
+        let link = upload
+            .records
+            .iter()
+            .find(|record| record.kind == PlanRecordKind::WorkLink)
             .unwrap();
         assert_eq!(
-            pending,
-            (
-                12,
-                3,
-                3,
-                Some(r#"{"records":[],"next":null}"#.into()),
-                "Rename waiting for the hub".into()
-            )
+            link.fields,
+            [PlanField::LinkConfig(Some(
+                serde_json::from_value(serde_json::json!({"name":"Rename waiting for the hub"}))
+                    .unwrap()
+            ))]
         );
     }
 

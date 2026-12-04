@@ -2271,34 +2271,6 @@
         }
       ]
     },
-    "Disposition": {
-      "additionalProperties": false,
-      "description": "A Task's tracker disposition.",
-      "properties": {
-        "planning_completed": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "planning_completed_at": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "planning_state": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "planning_state",
-        "planning_completed",
-        "planning_completed_at"
-      ],
-      "type": "object"
-    },
     "DoctorReport": {
       "description": "Exits non-zero when any check fails, so a caller can gate on it.\nWhat `lf doctor --json` prints.",
       "properties": {
@@ -3989,6 +3961,31 @@
         }
       ]
     },
+    "LinkBinding": {
+      "additionalProperties": false,
+      "description": "Provider identity is immutable. Relinking retires the old link and\ncreates another record with its own ID.",
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "external_kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "provider",
+        "external_kind",
+        "external_id"
+      ],
+      "type": "object"
+    },
     "ListArgs": {
       "additionalProperties": false,
       "properties": {
@@ -5212,13 +5209,552 @@
       ],
       "type": "object"
     },
+    "PlanField": {
+      "oneOf": [
+        {
+          "properties": {
+            "field": {
+              "const": "parent_id",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "short_name",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "title",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "description",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "rank",
+              "type": "string"
+            },
+            "value": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "assignee",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "due_date",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "deleted_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "branch",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "status",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "ended_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "end_reason",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "superseded_by_id",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "pull_request",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/PublishedPullRequest"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "settings",
+              "type": "string"
+            },
+            "value": {
+              "additionalProperties": true,
+              "type": "object"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "work_id",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "binding",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/LinkBinding"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "external_identifier",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "external_url",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "external_scope_id",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "config_json",
+              "type": "string"
+            },
+            "value": {
+              "additionalProperties": true,
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "unlinked_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_owner",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_text",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_retired_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_source",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_created_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "comment_task",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "comment_content",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CommentContent"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "PlanRecord": {
       "additionalProperties": false,
       "description": "A record the hub orders as a set of changed fields.",
       "properties": {
         "fields": {
           "items": {
-            "$ref": "#/$defs/WorkValue"
+            "$ref": "#/$defs/PlanField"
           },
           "type": "array"
         },
@@ -5238,11 +5774,10 @@
     },
     "PlanRecordKind": {
       "enum": [
-        "wave",
-        "project",
-        "task",
-        "comment",
-        "memory"
+        "work",
+        "work_link",
+        "work_memory",
+        "comment"
       ],
       "type": "string"
     },
@@ -17434,6 +17969,9 @@
         }
       ]
     },
+    "WorkId": {
+      "type": "string"
+    },
     "WorkLink": {
       "description": "A readable, activatable Work link. Printing one opens nothing.",
       "properties": {
@@ -17629,638 +18167,6 @@
         "abandoned"
       ],
       "type": "string"
-    },
-    "WorkValue": {
-      "oneOf": [
-        {
-          "properties": {
-            "field": {
-              "const": "wave_name",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "wave_parent",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "wave_retired",
-              "type": "string"
-            },
-            "value": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "memory_owner",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/WorkRef"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "memory_text",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "memory_retired_at",
-              "type": "string"
-            },
-            "value": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "memory_source",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "memory_created_at",
-              "type": "string"
-            },
-            "value": {
-              "format": "int64",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_wave",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_linear_id",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_slug",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_name",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_summary",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_description",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_status",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/ProjectStatus"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_rank",
-              "type": "string"
-            },
-            "value": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_initiatives",
-              "type": "string"
-            },
-            "value": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "project_teams",
-              "type": "string"
-            },
-            "value": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_project",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_parent",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_linear_id",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_identifier",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_title",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_description",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_rank",
-              "type": "string"
-            },
-            "value": {
-              "format": "uint32",
-              "minimum": 0,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_assignee",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_due_date",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_deleted_at",
-              "type": "string"
-            },
-            "value": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_url",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_branch",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_team",
-              "type": "string"
-            },
-            "value": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "task_pull_request",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/PublishedPullRequest"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "comment_task",
-              "type": "string"
-            },
-            "value": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "disposition",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/Disposition"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "field": {
-              "const": "comment_content",
-              "type": "string"
-            },
-            "value": {
-              "$ref": "#/$defs/CommentContent"
-            }
-          },
-          "required": [
-            "field",
-            "value"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "WorkWorkspaceKey": {
       "properties": {

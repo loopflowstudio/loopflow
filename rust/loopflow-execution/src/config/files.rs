@@ -14,6 +14,7 @@ use yaml_edit::{Mapping, YamlFile};
 
 use super::{keys::Root, settings::SettingScope, ConfigSource};
 use crate::engine::Error;
+use crate::work::wave::context::{resolve_address, WaveResolveError};
 
 /// Your own settings for a clone, beside the committed `.lf/config.yaml`.
 pub const PRIVATE_FILE: &str = ".lf/config.local.yaml";
@@ -153,18 +154,13 @@ impl Destination {
             "--global selects personal global settings"
         );
         let repository = repo.to_owned();
+        let wave = wave.map(|wave| cli_wave_name(repo, wave)).transpose()?;
         Ok(match (global, shared, wave) {
             (true, _, _) => Self::PersonalGlobal {},
             (_, false, None) => Self::PersonalRepository { repository },
             (_, true, None) => Self::SharedRepository { repository },
-            (_, false, Some(wave)) => Self::PersonalWave {
-                repository,
-                wave: wave.into(),
-            },
-            (_, true, Some(wave)) => Self::SharedWave {
-                repository,
-                wave: wave.into(),
-            },
+            (_, false, Some(wave)) => Self::PersonalWave { repository, wave },
+            (_, true, Some(wave)) => Self::SharedWave { repository, wave },
         })
     }
 
@@ -239,6 +235,22 @@ impl Destination {
             wave,
         })
     }
+}
+
+fn cli_wave_name(repo: &Path, selector: &str) -> Result<String> {
+    if loopflow_model::id::WaveId::parse(selector).is_err() {
+        // File settings also work with an absent or unreadable registry.
+        if let Ok(Some(store)) = crate::store::read_existing_registry() {
+            match resolve_address(&store, Some(repo), selector) {
+                Ok(wave) if loopflow_model::id::work_path_segments(wave.slug()).is_some() => {
+                    return Ok(wave.slug().to_owned());
+                }
+                Err(error @ WaveResolveError::AmbiguousWave { .. }) => return Err(error.into()),
+                _ => {}
+            }
+        }
+    }
+    Ok(selector.into())
 }
 
 // Resolve UUID selectors from authored files, without requiring a Work database.

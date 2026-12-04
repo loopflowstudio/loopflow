@@ -304,13 +304,16 @@ pub(crate) async fn select_execution_work(
 }
 
 pub(super) async fn resolve_wave(store: &SharedStore, repo: &Path, value: &str) -> OpsResult<Wave> {
-    let wave = if let Ok(id) = WaveId::parse(value) {
-        store.get_wave(&id).await.map_err(run_error)?
-    } else {
-        let locator = crate::work::wave::discover(repo, value).map_err(run_error)?;
-        store.get_wave_at(&locator).await.map_err(run_error)?
-    };
-    wave.ok_or_else(|| run_error(format!("Wave {value:?} is not registered")))
+    if let Ok(id) = WaveId::parse(value) {
+        return store
+            .get_wave(&id)
+            .await
+            .map_err(run_error)?
+            .ok_or_else(|| run_error(format!("Wave {value:?} is not registered")));
+    }
+    crate::work::wave::context::resolve_managed_wave(Some(store), Some(repo), Some(value), None)
+        .await
+        .map_err(run_error)
 }
 
 fn run_error(error: impl std::fmt::Display) -> OpsError {

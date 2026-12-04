@@ -13,7 +13,7 @@ use crate::{
     StoreResult, WaveLocatorUpdate,
 };
 use loopflow_model::durable::{ProjectId, TaskId, WorkRef};
-use loopflow_model::id::{AgentSessionId, WaveId};
+use loopflow_model::id::{AgentSessionId, WaveId, WorkSelector};
 
 mod admission;
 pub mod children;
@@ -1380,36 +1380,47 @@ impl SqliteStore {
     }
 
     pub fn get_wave_at(&self, locator: &WaveLocator) -> StoreResult<Option<Wave>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses
-             WHERE repo = ?1 AND slug = ?2 AND retired_at IS NULL",
-        )?;
-        let wave = stmt
-            .query_row(params![locator.repo().to_string(), locator.slug()], |row| {
-                Ok(map_wave_row(row))
-            })
-            .optional()?;
-        wave.transpose()
+        let selector = WorkSelector::parse(locator.slug());
+        let waves = self.named_waves(Some(&locator.repo().to_string()), &selector)?;
+        Ok(waves.into_iter().find(|wave| wave.slug() == locator.slug()))
     }
 
-    pub fn find_waves_by_slug(&self, slug: &str) -> StoreResult<Vec<Wave>> {
+    /// Read named candidates and their paths from the leaf up. A qualified
+    /// address admits just its path, while a bare name can match any depth.
+    pub fn named_waves(
+        &self,
+        repo: Option<&str>,
+        selector: &WorkSelector<'_>,
+    ) -> StoreResult<Vec<Wave>> {
+        let address = selector.name_address().ok_or_else(|| {
+            StoreError::InvalidData(format!("invalid Work address {:?}", selector.id()))
+        })?;
+        let (leaf, path) = address
+            .rsplit_once('/')
+            .map_or((address, None), |(_, leaf)| (leaf, Some(address)));
+        let scope = if repo.is_some() {
+            "repo=?3"
+        } else {
+            "?3 IS NULL"
+        };
+        let sql = format!(
+            "WITH RECURSIVE addresses(id,repo,parent,slug) AS (
+                SELECT id,repo,parent_wave_id,name FROM waves
+                WHERE retired_at IS NULL AND lower(name)=lower(?1) AND {scope}
+                UNION ALL
+                SELECT a.id,a.repo,w.parent_wave_id,w.name || '/' || a.slug
+                FROM addresses a CROSS JOIN waves w ON w.id=a.parent AND w.repo=a.repo
+            )
+            SELECT w.id,w.name,w.repo,w.created_at,w.parent_wave_id,w.promoted_at,
+                   w.retired_at,w.superseded_by_wave_id,w.retirement_reason,a.slug
+            FROM addresses a CROSS JOIN waves w ON w.id=a.id
+            WHERE a.parent IS NULL AND (?2 IS NULL OR lower(a.slug)=lower(?2))
+            ORDER BY w.repo,a.slug,w.id"
+        );
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses
-             WHERE slug = ?1 AND retired_at IS NULL
-             ORDER BY repo",
-        )?;
-        let rows = stmt.query_map(params![slug], |row| Ok(map_wave_row(row)))?;
-        let mut waves = Vec::new();
-        for wave in rows {
-            waves.push(wave??);
-        }
-        Ok(waves)
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(params![leaf, path, repo], |row| Ok(map_wave_row(row)))?;
+        rows.map(|wave| wave?).collect()
     }
 
     pub fn relocate_waves(&self, updates: &[WaveLocatorUpdate]) -> StoreResult<()> {

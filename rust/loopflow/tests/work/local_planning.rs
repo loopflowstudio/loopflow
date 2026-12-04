@@ -183,6 +183,10 @@ fn nested_wave_cli_inherits_settings_and_memory_and_lists_descendant_tasks() {
         "agent",
         "--json",
     ]);
+    assert_eq!(
+        run(&["--wave", "Sync", "config", "explain", "agent", "--json"]),
+        explanation
+    );
     let agent = &explanation["inspections"][0]["settings"]["agent"];
     assert_eq!(agent["value"], "codex");
     assert!(agent["candidates"]
@@ -198,6 +202,7 @@ fn nested_wave_cli_inherits_settings_and_memory_and_lists_descendant_tasks() {
         }));
     let memory = run(&["memory", "list", "--wave", "platform/sync", "--json"]);
     assert_eq!(memory["entries"][0]["id"], note["id"]);
+    assert_eq!(run(&["memory", "list", "--wave", "sync", "--json"]), memory);
 
     let file = |wave| {
         run(&[
@@ -213,11 +218,27 @@ fn nested_wave_cli_inherits_settings_and_memory_and_lists_descendant_tasks() {
     let task = file("platform/sync");
     assert_ne!(task["task"]["id"], Value::Null);
     run(&["wave", "create", "other", "--json"]);
-    file("other");
+    run(&["wave", "create", "other/sync", "--json"]);
+    file("other/sync");
     let listed = run(&["task", "list", "--wave", "platform", "--json"]);
     let listed = listed.as_array().unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0]["task"]["id"], task["task"]["id"]);
+
+    let ambiguous = command(
+        repo.path(),
+        home.path(),
+        &["memory", "list", "--wave", "sync", "--json"],
+    )
+    .output()
+    .unwrap();
+    assert!(!ambiguous.status.success());
+    let error = String::from_utf8_lossy(&ambiguous.stderr);
+    assert!(error.contains("sync' is ambiguous"), "{error}");
+    assert!(error.contains("other/sync, platform/sync"), "{error}");
+    let qualified = run(&["memory", "list", "--wave", "PLATFORM/SYNC", "--json"]);
+    assert_eq!(qualified["selected"], memory["selected"]);
+    assert_eq!(qualified["entries"], memory["entries"]);
 }
 
 #[test]

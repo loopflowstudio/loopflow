@@ -93,6 +93,11 @@ impl<'a> WorkSelector<'a> {
         self.exact_id.as_ref().map_or(self.input, WorkId::as_str)
     }
 
+    /// A flat name or a path made from relative name segments.
+    pub fn name_address(&self) -> Option<&'a str> {
+        work_path_segments(self.input).map(|_| self.input)
+    }
+
     pub fn matches(&self, value: &str) -> bool {
         value == self.id() || value == self.external_id || value == self.external_identifier
     }

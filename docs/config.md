@@ -154,6 +154,10 @@ lf --wave frontend config scope --skill design --json
 lf context --json                              # context budgets and current usage
 ```
 
+`config explain` accepts `--wave sync` when the registered name is unique in the
+repository. If several Waves share the name, use `--wave platform/sync`. Both
+forms ignore ASCII case.
+
 `lf set` validates keys and types strictly and preserves comments in YAML
 files. Desktop's [Settings](surfaces.md#settings) window (`⌘,`) reads and
 writes the same files. **Project & Wave Config** has the **Applies to** and

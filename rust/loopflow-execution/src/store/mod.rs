@@ -539,12 +539,13 @@ impl Store {
             return Ok(Some(wave));
         }
 
-        let candidates = self.find_waves_by_slug(locator.slug()).await?;
+        let candidates = self.named_waves(None, locator.slug())?;
         let equivalent = candidates
             .into_iter()
             .filter(|wave| {
-                crate::repository::discover(Path::new(wave.repo()))
-                    .is_ok_and(|repo| &repo == locator.repo())
+                wave.slug() == locator.slug()
+                    && crate::repository::discover(Path::new(wave.repo()))
+                        .is_ok_and(|repo| &repo == locator.repo())
             })
             .collect::<Vec<_>>();
         let [wave] = equivalent.as_slice() else {
@@ -560,9 +561,31 @@ impl Store {
         Ok(Some(wave.clone()))
     }
 
-    pub async fn find_waves_by_slug(&self, slug: &str) -> StoreResult<Vec<Wave>> {
-        let slug = slug.to_string();
-        run_sqlite(&self.sqlite, move |store| store.find_waves_by_slug(&slug)).await
+    pub(crate) fn named_waves(
+        &self,
+        repo: Option<&crate::repository::CanonicalRepo>,
+        address: &str,
+    ) -> StoreResult<Vec<Wave>> {
+        let selector = loopflow_model::id::WorkSelector::parse(address);
+        if let Some(repo) = repo {
+            let waves = self
+                .sqlite
+                .named_waves(Some(&repo.to_string()), &selector)?;
+            if !waves.is_empty() {
+                return Ok(waves);
+            }
+        }
+        Ok(self
+            .sqlite
+            .named_waves(None, &selector)?
+            .into_iter()
+            .filter(|wave| {
+                repo.is_none_or(|repo| {
+                    crate::repository::discover(Path::new(wave.repo()))
+                        .is_ok_and(|stored| &stored == repo)
+                })
+            })
+            .collect())
     }
 
     pub async fn create_wave(&self, wave: &Wave) -> StoreResult<()> {

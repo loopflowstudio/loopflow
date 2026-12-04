@@ -398,17 +398,6 @@ impl From<TrackerConfig> for RawTrackerConfig {
     }
 }
 
-impl TrackerConfig {
-    /// The tracker's product name.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Linear { .. } => "Linear",
-            Self::Asana { .. } => "Asana",
-            Self::ReleasedGit => unreachable!("planning_transport reads provider: git as None"),
-        }
-    }
-}
-
 impl Config {
     /// Linear or Asana; `None` when the plan is in Loopflow's store.
     pub fn planning_transport(&self) -> Option<TrackerConfig> {

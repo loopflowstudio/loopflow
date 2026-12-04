@@ -310,7 +310,7 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
         net.contains_key(path) || file.untracked
     });
     let (scratch, scratch_truncated) = if workspace.head_commit.is_none() {
-        scratch_paths(workspace.checkout.worktree)?
+        crate::git::scratch::paths(workspace.checkout.worktree)?
     } else {
         (Vec::new(), false)
     };
@@ -949,60 +949,6 @@ fn net_changed_paths(workspace: TaskComparison<'_>) -> OpsResult<BTreeMap<String
         }
     }
     Ok(paths)
-}
-
-pub(super) fn scratch_paths(root: &Path) -> std::io::Result<(Vec<String>, bool)> {
-    // Bound traversal as well as returned files. Never descend into symlinks.
-    let mut pending = vec![root.join("scratch")];
-    let mut paths = Vec::new();
-    let mut visited = 0;
-    while let Some(directory) = pending.pop() {
-        match std::fs::symlink_metadata(&directory) {
-            Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => continue,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        }
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            visited += 1;
-            if visited > 2_000 {
-                paths.sort();
-                return Ok((paths, true));
-            }
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            let kind = match entry.file_type() {
-                Ok(kind) => kind,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            if kind.is_dir() {
-                pending.push(entry.path());
-            } else if kind.is_file() {
-                paths.push(
-                    entry
-                        .path()
-                        .strip_prefix(root)
-                        .expect("scratch is under worktree")
-                        .to_string_lossy()
-                        .into_owned(),
-                );
-            }
-        }
-    }
-    paths.sort();
-    Ok((paths, false))
 }
 
 fn patch_snapshot(

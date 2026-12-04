@@ -17,7 +17,7 @@ How we build Loopflow. Contributors and agents follow it.
 
 **Both:**
 - Mock side effects; don't test mock wiring or reshape production code for tests
-- Design docs go under `scratch/`; `lf pr submit` and `lf pr land` run `lf scratch clear`, which removes added files and keeps existing ones
+- Write design docs in the checkout's `.lf/scratch/` directory.
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern. Other agents and the person's own apps run on this Machine
 - Run `release/install.sh`, `lf install` and `lf install promote` only on a [rented Machine or in a container](.lf/qa/release.md#never-install-on-the-live-machine). Even with temporary homes and `--cli-only`, promotion can replace `/Applications/Loopflow.app` on the host.
 - Context too large for a prompt: give the agent the whole index (every file, with sizes) and the command that reads any piece, and let it choose what to read. lf never cuts, ranks or picks for an agent that can run commands
@@ -47,7 +47,7 @@ quote it plainly without upgrading it into a stronger verdict, and skip casual
 nods or quick navigation ("looks fine", "lgtm", "go") rather than turning them
 into formal approval or archiving them in notes and PRs. To get a real answer,
 ask a specific question rather than "is this plan good?". Exact quotes with
-names belong in `scratch/` and design notes, not in anything meant to last. Agents work for people; never write a person up as a
+names belong in the scratch directory and design notes, not in anything meant to last. Agents work for people; never write a person up as a
 blocker or as owing an agent attention.
 
 Name conversations for the work in two or three words, Task ID first when
@@ -167,7 +167,7 @@ and keep notes in the work memory store (`lf memory list`). Top-level
 a Linear Project when connected; it groups
 the Wave's Tasks and starts and ends.
 Linear or Asana is the repository's tracker; without one each Machine's store
-holds the plan, carried by Git and a hub when one is named. A Task belongs to a repository
+holds the plan and exchanges it through a configured hub. A Task belongs to a repository
 and, in a Wave, to its Project.
 
 A Task takes up one Graph on its first `lf task run` (its own, else the Wave's
@@ -286,7 +286,7 @@ copy with `lf skill customize`, so keep them short and plain.
 does; one good example beats three; no preamble; write for users; update when
 user-facing behavior changes.
 
-**`scratch/`:** what's left to build, not what's done. `lf realign` updates the
+**Scratch directory:** what's left to build, not what's done. `lf realign` updates the
 plan and keeps open findings with the work.
 
 **SQLite schema:**
@@ -422,7 +422,7 @@ def open_warp(path: Path) -> None:
     """Open Warp terminal at path."""
 ```
 
-Start features with a design doc under `scratch/`.
+Start features with a design doc in the scratch directory.
 
 User docs use the shortest command that resolves (`lf land`, `lf wt create`);
 keep canonical paths in command references. `documented_commands` checks
@@ -467,7 +467,7 @@ function pointer.
 - **realign:** reconcile the plan; test only to settle a real doubt.
 - **lint:** formatting and static analysis.
 - **rebase:** no tests when conflict-free; one focused test after conflicts.
-- **land:** clears scratch and pushes once; CI runs the suites, `ci-fix` repairs.
+- **land:** syncs and pushes once. CI runs the suites, and `ci-fix` repairs failures.
 - **CI / release:** the full matrix and deployment checks.
 - **qa / demo / review:** the real product, as people use it.
 

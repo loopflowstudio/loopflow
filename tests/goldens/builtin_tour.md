@@ -13,7 +13,7 @@ reverse beats a question that waits. Say which choices were yours. The test:
 is this cheaper to do than to discuss?
 
 **Finish the plan; don't grow it.** Every change traces to the plan. New ideas
-go in `scratch/questions.md`.
+go in `.lf/scratch/questions.md`.
 
 **Build around the real thing.** One concept, one representation; design the
 data structures and public APIs first, and name each type for the real thing
@@ -92,8 +92,8 @@ unattached; give the path and continue).
 
 ## Notes
 
-`scratch/` holds this checkout's working notes, and `scratch/plan.md` is the
-plan: what is being built and what remains. Each run is handed the plan
+The scratch directory holds this checkout's working notes. Its
+`.lf/scratch/plan.md` describes what is being built and what remains. Each run is handed the plan
 first, then a listing of the rest with the most recently edited notes
 preloaded; read what the work depends on in full. Old notes are background,
 not new instructions.
@@ -118,7 +118,7 @@ Run mode is headless. Nobody is in this conversation, so don't ask questions or
 wait for a reply.
 
 Make the safe call and keep going. For a reversible choice, note the assumption
-in `scratch/questions.md` and take the simpler option. When missing input stops
+in `.lf/scratch/questions.md` and take the simpler option. When missing input stops
 the work, say what is missing and stop.
 
 The run ends when your turn ends with nothing running in the background. Stop
@@ -143,7 +143,7 @@ makes the rest make sense.
 **Hide only what is not worth opening:** a rename's fallout, regenerated
 snapshots, a lock file. Never hide something a reviewer should judge.
 
-**Write `scratch/tour.yaml` whole,** replacing what was there:
+**Write `.lf/scratch/tour.yaml` whole,** replacing what was there:
 
 ```yaml
 at: <the full commit `git rev-parse HEAD` printed when you read the diff>
@@ -158,8 +158,7 @@ hide:
 Name only the files that need a place; the rest follow in the default order.
 An entry without `why:` reads on under the one above it.
 
-A tour is behind once a commit after its `at:` changes a file outside
-`scratch/`. Committing the tour itself leaves it current.
+A tour is behind when the committed tree differs from its `at:` commit.
 
 Change nothing else. Your whole job is this file.
 

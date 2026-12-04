@@ -14,7 +14,7 @@ code host today; you need [`gh`](https://cli.github.com) signed in.
 ### Land and repair CI automatically
 
 ```bash
-lf land --wait-and-fix                 # sync, clear scratch/, enable auto-merge, repair CI until merged
+lf land --wait-and-fix                 # sync, mark ready, enable auto-merge, repair CI until merged
 lf --task LOO-12 land --wait-and-fix   # same, from any directory
 lf task auto on LOO-12                 # auto on, then remaining Graph steps: reflect → land --wait-and-fix
 ```
@@ -42,9 +42,9 @@ Pick the commitment level you want (all work on ordinary branches without a
 Task too):
 
 ```bash
-lf pr open                          # draft PR, opened in your browser
-lf pr publish                       # ready PR, prints state + URL; leaves upstream alone
-lf pr submit                        # sync, clear added scratch/ files, mark ready for human merge
+lf pr open                          # draft PR, opened in your browser (keeps a ready PR ready)
+lf pr publish                       # draft PR, prints state + URL; keeps a ready PR ready
+lf pr submit                        # sync, mark ready for human merge
 lf pr arm                           # submit, then enable auto-merge (no CI repair)
 lf pr abandon                       # close the PR, remove the worktree, delete the branch
 ```
@@ -57,32 +57,29 @@ lf reviews                                    # each review and the exact commit
 lf checks --required                          # required checks only (exits 8 while pending; --logs for failures)
 ```
 
-### Working notes (`scratch/`) and CI
+### Working notes and CI
 
 ```bash
-lf pr publish        # checkpoint PR: keeps scratch/ notes on the branch
-lf pr submit         # syncs, removes branch-added scratch/ files, pushes once
-lf scratch clear     # remove branch-added scratch/ files on your own
+lf task checkout LOO-12
+printf '# Plan\n' > .lf/scratch/plan.md
+git add -A && git commit -m "retry budget"  # working notes stay local
+lf task files LOO-12 .lf/scratch            # lists .lf/scratch/plan.md
+lf pr publish                              # draft PR, full CI deferred
+lf pr submit                               # push and mark ready for review
 ```
 
-```text
-$ lf scratch clear
-Cleared 2 added scratch files.
-```
+Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
+to every linked worktree. Git keeps tracking existing files, and top-level
+`scratch/` remains ordinary project content.
 
-`lf pr publish` leaves `scratch/` files in place, so repositories that defer
-full CI while `scratch/` has notes stay quiet during `ship-review`.
+`lf task files`, `lf task find`, `lf task grep`, and Desktop's Open & Scratch
+rail still show the working notes. Recent edits postpone stale checkout pruning.
+Task moves, Session send and receive with a checkout, and rented runs carry
+untracked notes, including binary files and deletions.
 
-`lf pr submit`, `lf pr arm`, and `lf land` sync with the base branch first,
-remove branch-added files under `scratch/` once on the head they are about to
-push, and push that single clean head so CI runs the full matrix right away.
-Pre-existing files under `scratch/`, edits to them, and `.gitkeep` stay; if
-clearing leaves no authored changes, delivery stops before pushing.
-
-During a merge conflict, `scratch/` stays on disk so you or `sync-conflicts`
-can read `scratch/plan.md`, and `lf sync --abort` leaves the branch and notes
-untouched. Conflicts limited to notes inherited from a landed stack parent
-resolve automatically without launching an agent.
+`lf pr publish` and `lf pr open` create draft PRs and keep ready PRs ready.
+`lf pr submit`, `lf pr arm`, and `lf land` integrate, push, and mark the PR
+ready so repositories that defer CI for drafts can start it.
 
 ## Checkouts and stacked PRs
 
@@ -204,9 +201,10 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 lf machine add mini                              # register an SSH host; offers to install lf
 lf machine login codex mini                      # approve here; mini keeps its own login
 lf --machine mini task list                      # run any lf command on mini
-lf task move LOO-12 --machine mini               # move a Task and its Session to mini
+lf task move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
 lf --wave product set machine mini               # default new Tasks in `product` to mini
-lf machine hub mini                              # exchange this Machine's plan with mini, live
+lf machine hub mini                              # exchange this Machine's plan with mini
+lf machine hub --clear                           # use this Machine as its own hub
 ```
 
 `--machine` runs the entire command on the target host in its saved repository.
@@ -216,9 +214,14 @@ conversation on the other Machine
 A Task that runs on mini needs no `--machine` to inspect or edit:
 `lf task status`, `lf task files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
-shells and Sessions from mini through your local server. `lf machine remove mini` forgets the connection without stopping work running
-there. Machines that clone the same repository share its plan through Git; a
-hub makes that take seconds. See
+shells and Sessions from mini through your local server. Moving a Task carries
+its untracked `.lf/scratch/` notes alongside its Session and leaves `git status`
+clean. `lf machine remove mini` forgets the connection without stopping work
+running there.
+
+This Machine is its own hub by default. Name an always-on Machine as your hub
+(`lf machine hub mini`) to share plans and work memory across Machines. The hub
+automatically prepares checkouts for repositories with an origin. See
 [Share the plan](work.md#share-the-plan-with-your-team).
 
 Group owned machines into a pool and fall back to on-demand rentals when none
@@ -246,7 +249,22 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-  `AWS_REGION`). Pass keys via `doppler run -- lf …`.
+  `AWS_REGION`). The Machine that rents checks its environment first and
+  then the Doppler project configured for its Loopflow home (normally `~/.lf`).
+  A local shell can also pass keys with `doppler run -- lf …`.
+- With a remote hub, run `lf ondemand` commands, `lf task run --rent`,
+  `lf machine login <provider> <rental>` and `lf machine end <rental>` from
+  your current Machine. They use the hub's templates and rentals. Give the
+  hub's Machine server access to the provider credentials. The hub signs the
+  rental in with its own logins, clones its checkout there, and starts the Task
+  with what the hub's checkout forwards. It records the deadline and spending
+  cap, collects Session history, and gives the rental back once its work is
+  done. `lf task run --rent` returns once the Task starts. It honors the
+  selected Graph, `--from`, and `--agent` on the rental.
+- Open the Task's conversation with `lf resume --task <task>`. SSH jumps
+  through the hub, which supplies the rental's host key. The laptop needs its
+  usual SSH access to the hub. Rentals that run their own SSH server use the
+  laptop's default public key.
 - **Options:** `--gpu` requests a GPU (RunPod, AWS, Modal); `--spot` rents
   interruptible capacity (AWS, RunPod); `--reserved` (Modal only) pins the CPU
   and memory floor to `--vcpus` and `--memory-gb` instead of bursting.
@@ -258,7 +276,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf ondemand list` and `lf machine end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
-- A rental claims the Task once its repository is ready. If the launch connection
+- A rental receives the repository plan before it runs the Task. It can file
+  follow-ups in other Waves and Tasks with no Wave. If the launch connection
   drops, repeat the placement command. It checks the recorded Machine and reports
   a Graph that already started. Plain `lf task run` advances that Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
@@ -280,9 +299,13 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Search the collected text with `lf session history search <text> --task <id>`.
   Read the last collected transcript with `lf session history show <id> --transcript`
   and its token and cost totals with `lf session usage --session <id>`.
-- Task rentals return 15 minutes after their last Task finishes. Give-back
-  makes a final copy. Unpushed work blocks return unless you pass `--force`,
-  including when SSH cannot reach a sandbox that is still running.
+- A Task sent directly to a rental brings its checkout notes. A rental
+  requested through a hub starts from the hub's checkout of the repository.
+  Task rentals return 15 minutes after their last Task finishes. Give-back
+  copies Session history and checkout notes to the Machine that rented it
+  and drains unsent plan records. Unpushed work or a failed copy blocks
+  return unless you pass `--force`. A rental preempted before the final copy
+  can lose notes still on the sandbox.
 - If the provider already ended the sandbox, `lf machine end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine list` and `lf machine status`; `lf machine status modal-1`
@@ -334,7 +357,6 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 |---|---|
 | `lf land [--wait-and-fix]` | Enable auto-merge; with `--wait-and-fix`, watch and repair CI until merged |
 | `lf pr publish` / `open` / `submit` / `arm` / `abandon` | PR lifecycle at each commitment level |
-| `lf scratch clear` | Remove branch-added files under `scratch/` (keeps pre-existing files and `.gitkeep`) |
 | `lf pr reconcile` | Settle recorded landings once; recover a Task's missing PR |
 | `lf task auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |

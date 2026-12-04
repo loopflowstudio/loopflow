@@ -10,7 +10,7 @@
     return;
   }
 
-  const pagePath = String(stamp.path || "scratch/page.html");
+  const pagePath = String(stamp.path || ".lf/scratch/page.html");
   const buildId = String(stamp.build_id || "0");
   const work = stamp.work || { kind: "repository" };
   const directory = String(stamp.directory || "");

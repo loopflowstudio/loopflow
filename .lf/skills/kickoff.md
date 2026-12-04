@@ -7,16 +7,20 @@ extends: builtin
 Tasks and PRs (`git log` on its files). If it was built for a replaced model,
 or this would be its third patch, plan a redesign instead and say so.
 
-**Check every sibling variant.** Trace the reported case first, then check its
-peers across providers, harnesses, trackers or hosts. For Session behavior,
-include how the Session was launched (a chat or a work session, for example).
-Cover each applicable path or say why it differs.
+**Check sibling variants.** Trace the reported case, then cover its peers
+across providers, harnesses, trackers or hosts. Explain where behavior differs.
+For Sessions, include how they launched (chat or work session).
 
-**A replacement keeps what the old code covered.** When swapping an engine,
-list its languages, formats and cases and keep each one.
+Before lf claims or ignores a checkout path, try a repo that already uses it.
+Use `git add -A` with an edited tracked file and a new project file there.
+Check that both stage.
 
-**Flag security-relevant work up front.** Changes touching credential
-forwarding to Modal or Daytona, telemetry or outbound data, mobile or Tailscale
-server auth, or install and release publishing need a **Security and privacy**
-note in the plan and a call on whether to run `lf security-review` before
-delivery.
+When replacing an engine, keep its supported languages, formats and cases.
+
+For sync, include a lost reply in the acceptance check. One Machine saves an
+edit, its reply is lost, and someone edits the same field before the sender
+retries. Both Machines must finish with the newer value.
+
+Cover Modal and Daytona credential forwarding, telemetry and outbound data,
+mobile and Tailscale server auth, and install and release publishing in the
+plan's **Security and privacy** note when they change.

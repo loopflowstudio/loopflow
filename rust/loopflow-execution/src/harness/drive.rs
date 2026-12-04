@@ -13,6 +13,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
     let prompt = std::mem::take(&mut config.task_prompt);
     let launch_worktree = config.cwd.clone().or_else(|| std::env::current_dir().ok());
     if let Some(cwd) = launch_worktree.as_deref() {
+        super::common::prepare_scratch(cwd);
         crate::ops::git_operation::prepare_agent_process(cwd)
             .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
     }

@@ -4,7 +4,7 @@ pub use adoption::TaskAdoptionOptions;
 pub mod remote;
 pub use remote::TASK_SOURCE_ENV;
 mod workspace;
-pub use workspace::{TaskFilesRevision, TaskFilesWatch, TaskScratchPage};
+pub use workspace::{TaskFilesRevision, TaskFilesWatch, TaskScratchFile};
 mod planning_explain;
 pub use planning_explain::{
     explain_task_planning, TaskPlanningAction, TaskPlanningExplanation, TaskPlanningRequest,
@@ -78,8 +78,7 @@ use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::child::ChildRef;
-use loopflow_storage::planning_sync::LostAnswer;
-use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase, TrackerAction};
+use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
 use loopflow_storage::work::task::{
     GithubPr, Observation, PrMergeMode, PrPhase, PrPublication, Task, TaskEventKind, TaskPr,
@@ -1384,7 +1383,7 @@ fn prepare_task_with<T>(
             source.require_pushed(repo)?;
         }
         let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-        let saved = super::planning_sync::find_task(&store, &main.to_string_lossy(), issue).await?;
+        let saved = super::planning_sync::find_task(&store, &main.to_string_lossy(), issue)?;
         let fetched = saved.is_none();
         let task = match saved {
             Some(task) => task,
@@ -1426,6 +1425,10 @@ fn prepare_task_with<T>(
                 "Recovery needs the Task's recorded checkout and branch",
             ));
         }
+        let already_placed = task
+            .worktree
+            .as_ref()
+            .is_some_and(|path| path.join(".git").exists());
         let task = if task.worktree.is_none() {
             if let Some(graph) = options.graph.as_deref() {
                 if crate::task_graph::CapturedGraph::load(graph, repo)
@@ -1467,6 +1470,7 @@ fn prepare_task_with<T>(
         };
         if let Some(source) = &source {
             source.require_checkout(&task)?;
+            remote::install_launch_scratch(task.worktree()?, already_placed)?;
         }
         Ok((task, admission))
     })
@@ -1626,6 +1630,7 @@ fn validate_checkout_restoration(task: &Task, repo: &Path) -> OpsResult<()> {
 }
 
 async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()> {
+    crate::git::scratch::ensure(task.worktree()?)?;
     if !store
         .sqlite
         .task_checkout_ready(&task.id)
@@ -2176,12 +2181,6 @@ async fn place_prepared_task(
     prepared: TaskPlacement,
     options: &TaskProcessOptions,
 ) -> OpsResult<Task> {
-    // Placing an unowned Task claims it: read what other Machines claimed first.
-    if let Some(task) = store.get_task(task_id).await.map_err(task_error)? {
-        if let Ok(repository) = repository_for_task(store, &task) {
-            super::plan_carriers::before_claim(store, &repository, task_id).await;
-        }
-    }
     let (mut task, acquisition) = loop {
         let task = store
             .get_task(task_id)
@@ -2785,9 +2784,7 @@ pub fn task_status(
         let store = task_store().await?;
         super::tracker_events::sync_repository(&store, &repo.to_string_lossy()).await;
         let mut task = match issue {
-            Some(issue) => {
-                super::planning_sync::find_task(&store, &repo.to_string_lossy(), issue).await?
-            }
+            Some(issue) => super::planning_sync::find_task(&store, &repo.to_string_lossy(), issue)?,
             None => Some(
                 checkout_owner(&store, repo)
                     .await?
@@ -2802,7 +2799,7 @@ pub fn task_status(
             }
         }
         let inspection = if task.is_none()
-            && crate::ops::tracker::queued_tracker(repo)
+            && crate::ops::tracker::local_tracker(&store.sqlite, repo)
                 == Some(loopflow_storage::planning_sync::TrackerKind::Linear)
         {
             let selector = issue.ok_or_else(|| task_error("this checkout has no Task"))?;
@@ -2812,8 +2809,7 @@ pub fn task_status(
                 super::linear::LinearRefresh::Auto,
             )
             .await?;
-            task =
-                super::planning_sync::find_task(&store, &repo.to_string_lossy(), selector).await?;
+            task = super::planning_sync::find_task(&store, &repo.to_string_lossy(), selector)?;
             Some(read)
         } else {
             None
@@ -3280,46 +3276,36 @@ pub fn prepare_conversation_beside(task: &Task) {
     }
 }
 
-/// `lf task sync`: exchange the Task with its tracker now. Linear and Asana
-/// look for every sent action and resend what the tracker lacks; without a
-/// tracker, the repository's plan is exchanged with its hub and its remote, so
-/// a Task another Machine made is found there. An `answer` first
-/// settles every value the Task lost; `lf repo tracker answer` settles one.
-pub fn task_sync(repo: &Path, issue: &str, answer: Option<LostAnswer>) -> OpsResult<String> {
-    block_on_task(async {
+/// Exchange a repository's plan and report the number of unsent records.
+pub fn sync_plan(repo: &Path) -> OpsResult<String> {
+    block_on_task(async move {
+        let Some(store) = open_existing_store().await.map_err(task_error)? else {
+            return Ok("nothing unsent".to_owned());
+        };
+        let repo = crate::repository::discover(repo).map_err(task_error)?;
+        sync_hub_plan(&store, repo.as_path())?;
+        carrier_status(&store, &repo.to_string())
+    })
+}
+
+fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
+    super::plan_hub::sync(&store.sqlite, repo).map_err(|error| task_error(format!("{error:#}")))
+}
+
+/// `lf task sync` on the hub: exchange the Task with its tracker now. Linear
+/// and Asana look for every sent action and resend what the tracker lacks.
+pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
+    block_on_task(async move {
         let store = task_store().await?;
-        let task = match store.get_task_by_issue(issue).await.map_err(task_error)? {
-            Some(task) => task,
-            None => {
-                let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-                super::planning_sync::find_task(&store, &main.to_string_lossy(), issue)
-                    .await?
-                    .ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?
-            }
-        };
-        let repository = repository_for_task(&store, &task)?;
+        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
         let repo = repository.to_string_lossy();
-        if let Some(answer) = answer {
-            let mut lost = store
-                .sqlite
-                .task_tracker_actions(&task.id)
-                .map_err(task_error)?
-                .actions;
-            lost.retain(|action| action.phase == ActionPhase::Conflicted);
-            store
-                .sqlite
-                .answer_lost(&lost, answer)
-                .map_err(task_error)?;
-        }
-        let Some(tracker) = super::tracker::queued_tracker(&repository) else {
-            super::plan_carriers::sync(&store, &repo)
-                .await
-                .map_err(|error| task_error(format!("{error:#}")))?;
-            return carriers_synced(&store, &repo, &task);
+        let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
+        let task = super::planning_sync::find_task(&store, &repo, issue)?
+            .ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?;
+        let Some(tracker) = tracker else {
+            return Ok(format!("{}: nothing unsent", task.identifier));
         };
-        let tracked = sync_tracked_task(&store, &repo, &task, tracker).await;
-        super::plan_carriers::report_pending(super::plan_carriers::sync(&store, &repo).await);
-        tracked
+        sync_tracked_task(&store, &repo, &task, tracker).await
     })
 }
 
@@ -3361,7 +3347,7 @@ async fn sync_tracked_task(
     synced(store, &task.id).await
 }
 
-/// What `lf task sync` prints once the exchange ran: each open and lost line, else
+/// What `lf task sync` prints once the exchange ran: each open action and recent retirement, else
 /// that the Task is in sync.
 async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> OpsResult<String> {
     let saved = store
@@ -3377,35 +3363,22 @@ async fn synced(store: &Store, task: &loopflow_storage::work::task::TaskId) -> O
     })
 }
 
-/// What `lf task sync` prints without a tracker: what each carrier has yet
-/// to take of the repository's plan.
-fn carriers_synced(store: &Store, repo: &str, task: &Task) -> OpsResult<String> {
-    use loopflow_storage::sqlite::plan_carriers::Carrier;
-    let mut unsent = Vec::new();
-    for carrier in [Carrier::Git, Carrier::Hub] {
-        let Some(held) = store
-            .sqlite
-            .plan_carrier(repo, carrier)
-            .map_err(task_error)?
-        else {
-            continue;
-        };
-        let count = store
-            .sqlite
-            .plan_unsent(repo, carrier, held.scope, 0)
-            .map_err(task_error)?
-            .count;
-        if count > 0 {
-            unsent.push(match carrier {
-                Carrier::Git => format!("Git {}, {count} unsent", held.peer),
-                Carrier::Hub => format!("hub, {count} unsent"),
-            });
-        }
-    }
-    Ok(if unsent.is_empty() {
-        format!("{}: nothing unsent", task.identifier)
+/// What the hub has yet to take of the repository’s plan.
+fn carrier_status(store: &Store, repo: &str) -> OpsResult<String> {
+    let hub = super::plan_hub::hub(&store.sqlite).map_err(task_error)?;
+    let count = if hub.is_local() {
+        0
     } else {
-        format!("{}: {}", task.identifier, unsent.join("; "))
+        store
+            .sqlite
+            .plan_unsent(repo, hub.id.as_str(), 0)
+            .map_err(task_error)?
+            .count
+    };
+    Ok(if count == 0 {
+        "nothing unsent".to_owned()
+    } else {
+        format!("hub, {count} unsent")
     })
 }
 
@@ -3481,80 +3454,6 @@ async fn finish_completion(store: &SharedStore, task: &Task) -> OpsResult<()> {
     sync_completion(store, task).await?;
     // Cleanup retains live work and unpublished artifacts independently of status.
     retirement::schedule(store, task).await
-}
-
-/// Publication-state label carried by the PR's Linear linkage.
-fn pr_link_state_label(pr: &TaskPr) -> String {
-    match pr.phase() {
-        PrPhase::Merged => "Merged".to_string(),
-        PrPhase::Abandoned => "Abandoned".to_string(),
-        _ => "Open".to_string(),
-    }
-}
-
-/// Show the PR on the Task's tracker item: a queued `link`, drained now with
-/// the Task first. A link that has not resolved leaves its reason in
-/// `linear_link_error` and the GitHub result intact; the next pass retries it.
-/// Does nothing for a PR with no GitHub URL yet or a Task no tracker carries.
-pub(super) async fn link_pr_to_planning(store: &SharedStore, task: &Task, pr: &mut TaskPr) {
-    let Some(github) = pr.github().cloned() else {
-        return;
-    };
-    let error = async {
-        let repo = repository_for_task(store, task)?;
-        let Some(id) = store
-            .sqlite
-            .enqueue_pr_link(
-                &task.id,
-                &github.url,
-                github.number,
-                &pr_link_state_label(pr),
-                pr.linear_comment_id.as_deref(),
-            )
-            .map_err(task_error)?
-        else {
-            return Ok(None);
-        };
-        let shown = |action: &Option<TrackerAction>| {
-            action.as_ref().is_some_and(|action| {
-                matches!(
-                    action.phase,
-                    ActionPhase::Confirmed | ActionPhase::Conflicted
-                )
-            })
-        };
-        let mut action = store.sqlite.tracker_action(&id).map_err(task_error)?;
-        // The tracker already shows this state: nothing to send.
-        if !shown(&action) {
-            let owner = ActionOwner::Task(task.id.clone());
-            super::tracker::drain::drain_repository(
-                store,
-                &repo.to_string_lossy(),
-                super::tracker::drain::Scope::First(&owner),
-                super::tracker::drain::Bound::PASS,
-            )
-            .await?;
-            action = store.sqlite.tracker_action(&id).map_err(task_error)?;
-        }
-        Ok::<_, OpsError>(match action {
-            action if shown(&action) => None,
-            Some(action) => Some(action.error.unwrap_or_else(|| {
-                "PR link is waiting to be sent; `lf repo tracker` lists it".into()
-            })),
-            None => None,
-        })
-    }
-    .await
-    .unwrap_or_else(|error| Some(error.to_string()));
-    // Say so at publish time; the PR line in `lf task status` keeps the reading.
-    if let Some(error) = &error {
-        tracing::warn!(
-            issue = task.identifier,
-            pr = github.number,
-            "tracker link pending; the GitHub PR is published and the next pass retries: {error}"
-        );
-    }
-    pr.linear_link_error = error;
 }
 
 // ---------------------------------------------------------------------------
@@ -4066,7 +3965,7 @@ pub async fn resolve_saved_task(
     let store = Arc::new(super::planning_sync::planning_store().await?);
     let canonical =
         crate::repository::discover(repo).map_err(|error| OpsError::Message(error.to_string()))?;
-    let task = super::planning_sync::find_task(&store, &canonical.to_string(), issue).await?;
+    let task = super::planning_sync::find_task(&store, &canonical.to_string(), issue)?;
     let task = match task {
         Some(task) => task,
         None => fetch_from_tracker(repo, issue, super::linear::LinearRefresh::Force).await?,

@@ -1485,7 +1485,6 @@ struct SessionsView: View {
             }
         }
         .task { await readMachine() }
-        .answeringLostLines(model)
     }
 
     /// The Machine and repository this window stands on; Retry reads them again.

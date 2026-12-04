@@ -728,7 +728,7 @@ newly mounted long file (`scrolls` shows the clip's y).
 WebKit pages only right after a load and goes blank once the display sleeps;
 `web <png>` takes WebKit's own snapshot and writes body text and `scrollY` beside
 it, and `webscroll <y>` scrolls the page, which is how the settled HTML reload and
-its scroll restore are checked. BSD `sed -i` writes `scratch/.!<pid>!<page>` and
+its scroll restore are checked. BSD `sed -i` writes `.lf/scratch/.!<pid>!<page>` and
 renames it: a quick atomic-save check for the scratch rail.
 `scrolls` lists every scroll view's visible rect and document size. It tells a
 scroll that never happened from content too narrow to scroll: the code reader's

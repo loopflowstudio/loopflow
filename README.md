@@ -19,7 +19,8 @@ them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopf
 
 Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
 conversations stay on your machine, and only the plan and work memory travel,
-through a Git ref by default or two-way with Linear or Asana.
+through your own hub Machine over SSH. In a Linear or Asana repository the hub
+is also the one Machine that talks to the tracker.
 
 **1. A Task is a conversation with a workflow behind it.**
 
@@ -65,10 +66,10 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 
 ```yaml
 # .lf/graphs/ship-api.yaml
-- interactive: design       # stops for you; writes scratch/plan.md
+- interactive: design       # stops for you; writes .lf/scratch/plan.md
 - implement                 # commits its work on the branch
 - audit                     # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix  # syncs, clears scratch, and merges when CI passes
+- cmd: land --wait-and-fix  # syncs, marks ready, and merges when CI passes
 ```
 
 ```bash
@@ -121,7 +122,7 @@ lf resume                                  # return to this checkout's conversat
 | Track agent cost and context size by Task, Wave, or week | `lf session usage --weekly` |
 | Run Tasks on your own machine over SSH | `lf --machine mini -b task run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
-| Share plans in Git with no tracker, or two-way with Linear or Asana | `lf repo tracker` |
+| Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
 | Run your repository's configured release process | `lf repo release run <version>` |
 | Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
@@ -133,14 +134,14 @@ lf resume                                  # return to this checkout's conversat
 | macOS or Linux, `git` | Everything |
 | [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex), [OpenCode](https://github.com/anomalyco/opencode), [Pi](https://github.com/earendil-works/pi) 1.3+, or [Antigravity](https://antigravity.google/docs/cli/reference), signed in | Running agents (uses your own subscriptions/keys) |
 | [`gh`](https://cli.github.com), signed in | Pull requests (GitHub today) |
-| [Linear](https://linear.app) or Asana | Optional; plans sync via a Git ref on `origin` by default |
+| [Linear](https://linear.app) or Asana | Optional; the hub Machine (`lf machine hub`) sends the plan to it and reads coworkers' edits back |
 
 ## What it touches
 
 - `~/.local/bin/lf` and `~/.lf/`: the binary, global config, and local SQLite
   stores (`loopflow.db` for active work, `history.db` for turns and history).
 - Worktrees beside your repo, one per Task (`../<repo>.<task>`).
-- `scratch/` for temporary working notes (cleared on submit/land); `.lf/` once
+- `.lf/scratch/` for Git-ignored working notes (carried with the checkout across Machines); `.lf/` once
   you add custom Skills, Graphs, or Waves.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
   only planning state and work memory sync.

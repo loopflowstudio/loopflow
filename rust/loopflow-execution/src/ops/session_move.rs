@@ -64,7 +64,7 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
                 None,
             )
             .await?;
-            serde_json::from_slice(&bytes).context("read the moved Session")?
+            Move::decode(&bytes).context("read the moved Session")?
         }
         None => moves::send(store, &id, &target.id).await?,
     };
@@ -381,7 +381,7 @@ async fn send_task(
         return moves::send_task(store, task.id.as_str(), to, conversation).await;
     }
     let bytes = send_from(source, repository, task, to, conversation).await?;
-    serde_json::from_slice(&bytes).context("read the moved Task")
+    Move::decode(&bytes).context("read the moved Task")
 }
 
 /// `lf session send --task <task> --to <to> [last]` on `source`, over SSH.
@@ -448,9 +448,11 @@ async fn ready(
     // cloned it there, so the plan can go now and the Task is found.
     if let (Err(_), Some((_, repository, _))) = (&checked, task) {
         let hub = crate::ops::plan_hub::hub(&store.sqlite)?;
-        if let (Some(hub), Some(path)) = (hub, store.sqlite.repository_path(repository)?) {
-            if hub.id == target.id && crate::ops::plan_hub::sync(store, &path).await.is_ok() {
-                checked = crate::machine::ssh::request(target, &args, None).await;
+        if !hub.is_local() && hub.id == target.id {
+            if let Some(path) = store.sqlite.repository_path(repository)? {
+                if crate::ops::plan_hub::sync(&store.sqlite, std::path::Path::new(&path)).is_ok() {
+                    checked = crate::machine::ssh::request(target, &args, None).await;
+                }
             }
         }
     }

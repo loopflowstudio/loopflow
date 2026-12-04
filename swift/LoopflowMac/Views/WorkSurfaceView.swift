@@ -68,7 +68,7 @@ struct WorkSurfaceView: View {
             }
         } else {
             switch model.selection?.kind {
-            case nil:
+            case nil, .repository:
                 ChooseWork()
             case .wave:
                 if let selection = model.selection { BacklogView(model: model, view: .wave(selection.id)) }
@@ -158,7 +158,7 @@ struct WorkSurfaceView: View {
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                     }
-                    TrackerSyncView(sync: task.task.sync, repo: task.task.repo)
+                    TrackerSyncView(sync: task.task.sync)
                     TaskWorkflowHeader(model: model, task: task, work: model.taskWork[task.id])
                         .id(task.id)
                 }

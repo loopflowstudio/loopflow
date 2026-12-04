@@ -64,7 +64,7 @@ fn laptop(home: &Path, origin: &MachineId) -> SqliteStore {
 
 fn exported(store: &SqliteStore, home: &Path) -> Vec<u8> {
     let mut out = Vec::new();
-    export(store, home, 50, None, &mut out).unwrap();
+    export(store, home, 50, None, false, &mut out).unwrap();
     out
 }
 
@@ -75,8 +75,20 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
     let origin = crate::store::machines::local_machine(&pod).unwrap().id;
     let here = laptop(laptop_home.path(), &origin);
 
-    // A released exporter also wrote Process rows; the copy skips them.
     let mut export = exported(&pod, worker_home.path());
+    let capture = export
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+        .find(|line| line["line"] == "capture")
+        .unwrap();
+    assert_eq!(
+        capture,
+        serde_json::json!({
+            "line": "capture", "artifact_key": ARTIFACT,
+            "path": "events.jsonl", "content": "eyJ0dXJuIjoxfQo="
+        })
+    );
+    // A released exporter also wrote Process rows; the copy skips them.
     export.extend_from_slice(b"{\"line\":\"row\",\"kind\":\"process\",\"key\":\"p\",\"row\":{}}\n");
     let counts = import(&here, laptop_home.path(), &origin, export.as_slice()).unwrap();
     assert_eq!(counts, CopyCounts { sessions: 1 });
@@ -281,7 +293,7 @@ fn resuming_an_export_reads_late_usage_without_resending_closed_sessions() {
         &serde_json::json!({"usage":{"input_tokens":42}})
     ));
     let mut delta = Vec::new();
-    export(&pod, home.path(), 50, Some(before), &mut delta).unwrap();
+    export(&pod, home.path(), 50, Some(before), false, &mut delta).unwrap();
     let delta = String::from_utf8(delta).unwrap();
     assert!(delta.contains(SESSION) && delta.contains("\"input_tokens\":42"));
     assert!(!delta.contains(old));

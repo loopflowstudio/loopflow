@@ -3,78 +3,36 @@ import Foundation
 /// How a repository's work travels, as `lf repo tracker --json` answers it.
 public struct RepositoryPlan: Decodable, Sendable, Equatable {
     public let tracker: TrackerKind?
-    public let plan: PlanCarriers?
+    public let hub: HubCarrier?
 
-    enum CodingKeys: String, CodingKey { case tracker, plan }
+    enum CodingKeys: String, CodingKey { case tracker, hub }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         tracker = try values.decode(TrackerKind?.self, forKey: .tracker)
-        plan = try values.decode(PlanCarriers?.self, forKey: .plan)
-    }
-
-    /// The line `lf repo tracker` starts with: `Tracker: linear.`,
-    /// `Plan: Git origin.` or `Plan: this Machine.`
-    public var line: String {
-        if let tracker { return "Tracker: \(tracker.rawValue)." }
-        return plan?.line ?? "Plan: this Machine."
-    }
-}
-
-/// How Loopflow's records reach other Machines.
-public struct PlanCarriers: Decodable, Sendable, Equatable {
-    /// The repository's remote; nil without one.
-    public let git: GitCarrier?
-    /// The Machine `lf machine hub` names; nil without one.
-    public let hub: HubCarrier?
-
-    enum CodingKeys: String, CodingKey { case git, hub }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        git = try values.decode(GitCarrier?.self, forKey: .git)
         hub = try values.decode(HubCarrier?.self, forKey: .hub)
     }
 
+    /// The line `lf repo tracker` starts with: `Tracker: linear.`,
+    /// `Hub mini.` or `Hub this Machine.`
     public var line: String {
-        guard let git else { return "Plan: this Machine." }
-        return git.standing.line("Plan: Git \(git.remote)")
+        if let tracker { return "Tracker: \(tracker.rawValue)." }
+        return hubLine
     }
-}
 
-/// Git's line: `Plan: Git origin, failing since 14:02, 3 unsent.`
-public struct GitCarrier: Decodable, Sendable, Equatable {
-    public let remote: String
-    public let standing: CarrierStanding
-
-    enum CodingKeys: String, CodingKey { case remote }
-
-    public init(from decoder: Decoder) throws {
-        remote = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .remote)
-        standing = try CarrierStanding(from: decoder)
+    public var hubLine: String {
+        hub?.line ?? "Hub status unavailable."
     }
 }
 
 /// The hub's line: `Hub mini, failing since 14:02, 2 unsent.`
 public struct HubCarrier: Decodable, Sendable, Equatable {
     public let machine: String
-    public let standing: CarrierStanding
-
-    enum CodingKeys: String, CodingKey { case machine }
-
-    public init(from decoder: Decoder) throws {
-        machine = try decoder.container(keyedBy: CodingKeys.self).decode(String.self, forKey: .machine)
-        standing = try CarrierStanding(from: decoder)
-    }
-
-    public var line: String { standing.line("Hub \(machine)") }
-}
-
-/// What a carrier has yet to take, and why when it cannot.
-public struct CarrierStanding: Decodable, Sendable, Equatable {
+    public let machineID: String
+    public let line: String
     /// How many records changed here the carrier has not taken.
     public let unsent: Int
-    /// The first of them in change order, by name.
+    /// The first pending records, by name.
     public let records: [String]
     public let error: String?
     /// Unix seconds since the carrier stopped working.
@@ -91,29 +49,21 @@ public struct CarrierStanding: Decodable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case unsent, records, error
+        case machine, line, unsent, records, error
+        case machineID = "machine_id"
         case failingSince = "failing_since"
         case notTaken = "not_taken"
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        machine = try values.decode(String.self, forKey: .machine)
+        machineID = try values.decode(String.self, forKey: .machineID)
+        line = try values.decode(String.self, forKey: .line)
         unsent = try values.decode(Int.self, forKey: .unsent)
         records = try values.decode([String].self, forKey: .records)
         error = try values.decode(String?.self, forKey: .error)
         failingSince = try values.decode(Int?.self, forKey: .failingSince)
         notTaken = try values.decode(NotTaken?.self, forKey: .notTaken)
-    }
-
-    /// `name`, then since when it has not worked, how much is unsent and how
-    /// much was not taken.
-    public func line(_ name: String) -> String {
-        var line = name
-        if let failingSince {
-            line += ", failing since \(Date(timeIntervalSince1970: TimeInterval(failingSince)).formatted(date: .omitted, time: .shortened))"
-        }
-        if unsent > 0 { line += ", \(unsent) unsent" }
-        if let notTaken { line += ", \(notTaken.count) not taken" }
-        return line + "."
     }
 }

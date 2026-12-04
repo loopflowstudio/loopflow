@@ -71,16 +71,16 @@ struct RemoteTaskWorkspaceTests {
             #expect(try String(contentsOf: checkout.appendingPathComponent("notes.txt"), encoding: .utf8) == "saved from the laptop\n")
 
             // An ignored scratch write on mini arrives through task.files.watch with badge + Updated notice.
-            let scratchDir = checkout.appendingPathComponent("scratch")
+            let scratchDir = checkout.appendingPathComponent(".lf/scratch")
             try FileManager.default.createDirectory(at: scratchDir, withIntermediateDirectories: true)
             try "<h1>Peer report</h1>\n".write(to: scratchDir.appendingPathComponent("report.html"), atomically: true, encoding: .utf8)
             try await eventually("peer scratch write reaches Open & Scratch", showing: {
                 "updated=\(files.browser.updated) scratch=\(files.scratchPaths) notice=\(String(describing: files.browser.notice))"
             }) {
-                files.browser.updated.contains("scratch/report.html")
+                files.browser.updated.contains(".lf/scratch/report.html")
             }
-            #expect(files.browser.notice == .updated("scratch/report.html"))
-            #expect(files.scratchPaths.contains("scratch/report.html"))
+            #expect(files.browser.notice == .updated(".lf/scratch/report.html"))
+            #expect(files.scratchPaths.contains(".lf/scratch/report.html"))
 
             // Shell runs on mini, in mini's checkout.
             let ran = try await world.laptop.terminal(world.shell(task, id: "shell-1", run: "hostname; pwd"))

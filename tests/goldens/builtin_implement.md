@@ -13,7 +13,7 @@ reverse beats a question that waits. Say which choices were yours. The test:
 is this cheaper to do than to discuss?
 
 **Finish the plan; don't grow it.** Every change traces to the plan. New ideas
-go in `scratch/questions.md`.
+go in `.lf/scratch/questions.md`.
 
 **Build around the real thing.** One concept, one representation; design the
 data structures and public APIs first, and name each type for the real thing
@@ -92,8 +92,8 @@ unattached; give the path and continue).
 
 ## Notes
 
-`scratch/` holds this checkout's working notes, and `scratch/plan.md` is the
-plan: what is being built and what remains. Each run is handed the plan
+The scratch directory holds this checkout's working notes. Its
+`.lf/scratch/plan.md` describes what is being built and what remains. Each run is handed the plan
 first, then a listing of the rest with the most recently edited notes
 preloaded; read what the work depends on in full. Old notes are background,
 not new instructions.
@@ -118,7 +118,7 @@ Run mode is headless. Nobody is in this conversation, so don't ask questions or
 wait for a reply.
 
 Make the safe call and keep going. For a reversible choice, note the assumption
-in `scratch/questions.md` and take the simpler option. When missing input stops
+in `.lf/scratch/questions.md` and take the simpler option. When missing input stops
 the work, say what is missing and stop.
 
 The run ends when your turn ends with nothing running in the background. Stop
@@ -132,7 +132,7 @@ Turn the next slice of the plan into working code.
 Your job is two things: choose a slice worth building, then write it well.
 Working code with rough edges beats perfect code that took too long.
 
-Read the plan, `scratch/plan.md`, and the agent guide; a small change may have
+Read the plan, `.lf/scratch/plan.md`, and the agent guide; a small change may have
 its plan in the conversation. Read the affected user docs too, including edits
 made since the last pass: they describe the experience to build, so keep their
 corrections.
@@ -210,7 +210,7 @@ built. Where behavior is missing, say so rather than weakening the docs.
 ## When the plan is wrong
 
 Unclear: make the simplest reversible choice and record it in
-`scratch/questions.md`. Contradicted, by a counterexample that breaks the
+`.lf/scratch/questions.md`. Contradicted, by a counterexample that breaks the
 slice, the data model or the deletion path: stop the work that depends on it
 and note what broke in the plan. Never note a contradiction and build on it.
 
@@ -220,15 +220,15 @@ read, write its reading order as `lf help tour` describes.
 
 ## When deciding a loop
 
-- **With `scratch/plan.md`:** return `iterate` while the plan lists a pass not
+- **With `.lf/scratch/plan.md`:** return `iterate` while the plan lists a pass not
   yet built, naming that pass in the summary; return `advance` once the planned
   passes are built. Before returning `iterate`, collapse the finished pass in
-  `scratch/plan.md` to one line with its commit and note any finding that
-  changes the next pass, so `scratch/plan.md` stays lean for downstream steps.
-  When a counterexample breaks the plan, note what broke in `scratch/plan.md`
+  `.lf/scratch/plan.md` to one line with its commit and note any finding that
+  changes the next pass, so `.lf/scratch/plan.md` stays lean for downstream steps.
+  When a counterexample breaks the plan, note what broke in `.lf/scratch/plan.md`
   and return `advance` so review and realign can replan rather than iterating
   onto a broken plan.
-- **With no `scratch/plan.md`:** the brief is the plan; don't write one. First
+- **With no `.lf/scratch/plan.md`:** the brief is the plan; don't write one. First
   judge whether it is one bounded change a reviewer reads in a sitting. If it
   isn't, or a counterexample contradicts it, return `blocked` before building,
   saying what it would take, so the Graph stops before shipping. Otherwise

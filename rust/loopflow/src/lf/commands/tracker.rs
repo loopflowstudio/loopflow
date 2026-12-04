@@ -1,34 +1,32 @@
 //! How the repository's plan travels and what is still unsent.
 
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 
-use crate::lf::RepoTrackerCommand;
+use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
+use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
+use loopflow_execution::ops::{planning_sync, task};
+use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
-    ActionOwnerKind, LostAnswer, TrackerActionStatus, TrackerKind,
+    ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
 };
 use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
 use loopflow_execution::store::Store;
+use loopflow_model::durable::{Machine, MachineId, RepositoryId};
+use loopflow_storage::sqlite::SqliteStore;
 
-/// `lf repo tracker [answer]`; bare, the planning status.
-pub fn run(cmd: Option<&RepoTrackerCommand>, json: bool, subscribe: bool) -> Result<()> {
+/// `lf repo tracker`: the planning status.
+pub fn run(json: bool, subscribe: bool) -> Result<()> {
     let directory = std::env::current_dir()?;
-    if let Some(RepoTrackerCommand::Answer {
-        id,
-        keep_theirs,
-        json,
-        ..
-    }) = cmd
-    {
-        return answer(&directory, id, *keep_theirs, *json);
-    }
     let repo = status_repository(&directory)?;
-    if cmd.is_none() && subscribe {
+    if subscribe {
         return subscribe_status(&repo, loopflow_execution::read_stream::Transport::Stdio)
             .map(drop);
     }
-    loopflow_execution::runtime::block_on(run_async(&repo, cmd, json))
+    let store = loopflow_execution::runtime::block_on(open_store())?;
+    print_status(&store, &repo.to_string_lossy(), json)
 }
 
 /// The repository whose planning `directory` reads. A Work folder without Git
@@ -45,14 +43,6 @@ pub(crate) fn status_repository(directory: &Path) -> Result<std::path::PathBuf> 
     )
 }
 
-/// One exchange by each carrier the repository has.
-pub(super) fn refresh(repo: &Path) -> Result<()> {
-    loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::ops::planning_sync::planning_store().await?;
-        loopflow_execution::ops::plan_carriers::sync(&store, &repo.to_string_lossy()).await
-    })
-}
-
 async fn open_store() -> Result<Store> {
     loopflow_execution::store::open_existing_store()
         .await
@@ -65,41 +55,70 @@ async fn open_store() -> Result<Store> {
         })
 }
 
-async fn run_async(repo: &Path, cmd: Option<&RepoTrackerCommand>, status_json: bool) -> Result<()> {
-    if cmd.is_none() {
-        loopflow_execution::ops::plan_carriers::before_first_read(repo).await;
-    }
-    let store = open_store().await?;
-    let repo_key = repo.to_string_lossy();
-    match cmd {
-        None => print_status(&store, &repo_key, status_json).await?,
-        Some(RepoTrackerCommand::Answer { .. }) => {
-            unreachable!("answering runs before the status read")
-        }
-    }
-    Ok(())
+fn at_repository(repo: &RepositoryId, command: &[&str]) -> Vec<String> {
+    ["--repo-id".to_owned(), repo.to_string()]
+        .into_iter()
+        .chain(command.iter().map(|word| (*word).to_owned()))
+        .collect()
 }
 
-/// `lf repo tracker answer <id> --keep-theirs | --use-mine`.
-fn answer(directory: &Path, id: &str, keep_theirs: bool, json: bool) -> Result<()> {
-    let answer = if keep_theirs {
-        LostAnswer::KeepTheirs
-    } else {
-        LostAnswer::UseMine
-    };
-    let line = loopflow_execution::ops::planning_sync::answer_lost(directory, id, answer)?;
-    if json {
-        println!("{}", serde_json::to_string(&line)?);
-    } else if answer == LostAnswer::KeepTheirs {
-        println!("Kept {}'s {}.", line.tracker.display_name(), line.change);
-    } else {
-        println!("Saved your {} again.", line.change);
+fn remote_hub(store: &Store) -> Result<Option<Machine>> {
+    let hub = plan_hub::hub(&store.sqlite)?;
+    if hub.is_local() {
+        return Ok(None);
     }
-    Ok(())
+    anyhow::ensure!(
+        std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_none(),
+        "this Machine uses {} as its plan hub; address the plan hub directly",
+        hub.name()
+    );
+    Ok(Some(hub))
+}
+
+fn repository_id(store: &Store, repo: &Path) -> Result<RepositoryId> {
+    store
+        .sqlite
+        .repository_id(&repo.to_string_lossy())?
+        .ok_or_else(|| {
+            anyhow!(
+                "{} has no repository ID; run `lf config repo` there",
+                repo.display()
+            )
+        })
+}
+
+/// Synchronize the spoke's edits before the hub drains the Task's tracker queue.
+pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
+    if let Some(store) = loopflow_execution::store::read_existing_registry()? {
+        if let Some(hub) = remote_hub(&store)? {
+            let path = status_repository(directory)?;
+            // The first exchange can replace a temporary identifier with the
+            // tracker's number. Address a Task we hold by its shared ID.
+            let saved = planning_sync::find_task(&store, &path.to_string_lossy(), issue)?;
+            let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
+            plan_hub::sync(&store.sqlite, &path)?;
+            let repo = repository_id(&store, &path)?;
+            let args = at_repository(&repo, &["task", "sync", selector]);
+            let output = loopflow_execution::runtime::block_on(ssh::request_at(
+                &hub.id,
+                &hub.route,
+                &args,
+                None,
+                Duration::from_secs(90),
+            ))?;
+            if let Err(error) = plan_hub::sync(&store.sqlite, &path) {
+                loopflow_execution::journal::request::diagnostic(format_args!(
+                    "Plan carrier sync is pending. See `lf repo tracker`. {error:#}"
+                ));
+            }
+            return Ok(String::from_utf8(output)?.trim_end_matches('\n').to_owned());
+        }
+    }
+    Ok(task::task_sync(directory, issue)?)
 }
 
 /// `lf repo tracker --subscribe`: `lf repo tracker --json` now and each time
-/// it changes. It reads the store only; the store is opened read-only.
+/// it changes. The local store is opened read-only.
 pub(crate) fn subscribe_status(
     repo: &Path,
     transport: loopflow_execution::read_stream::Transport,
@@ -108,79 +127,47 @@ pub(crate) fn subscribe_status(
     loopflow_execution::read_stream::start(
         loopflow_execution::read_stream::Watch::State,
         (),
-        move |store, ()| {
-            let repo_key = repo_key.clone();
-            async move { status(store.as_deref(), &repo_key) }
-        },
+        move |store, ()| std::future::ready(status(store.as_deref(), &repo_key)),
         transport,
     )
 }
 
-/// The tracker, Git and hub delivery status, and every open and lost tracker action.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+/// Tracker actions and hub delivery status for this repository.
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct TrackerStatus {
     /// `linear` or `asana`; `null` when the plan is in Loopflow's store.
+    #[serde(deserialize_with = "Option::deserialize")]
     tracker: Option<String>,
-    /// How Loopflow's records travel; `null` when there is no store.
-    plan: Option<PlanCarriers>,
+    /// The repository's hub delivery status, or `null` without a Machine registry.
+    #[serde(deserialize_with = "Option::deserialize")]
+    hub: Option<HubCarrier>,
     /// What the tracker has yet to confirm (open: `queued`, `sent`), in send
-    /// order, and each value it kept over a local one (lost: `conflicted`)
-    /// until it is answered.
+    /// order, followed by recent retirements.
     actions: Vec<TrackerActionStatus>,
 }
 
-/// How Loopflow's records reach other Machines.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct PlanCarriers {
-    /// The repository's remote; `null` without one.
-    git: Option<GitCarrier>,
-    /// The Machine `lf machine hub` names; `null` without one.
-    hub: Option<HubCarrier>,
-}
-
-/// Git's line: `Plan: Git origin, failing since Nov 18 14:02, 3 unsent.`
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct GitCarrier {
-    /// The remote's name.
-    remote: String,
-    #[serde(flatten)]
-    standing: CarrierStanding,
-}
-
 /// The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct HubCarrier {
     /// The hub's name.
     machine: String,
-    #[serde(flatten)]
-    standing: CarrierStanding,
-}
-
-/// What a carrier has yet to take, and why when it cannot.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct CarrierStanding {
-    /// How many records changed here the carrier has not taken.
+    /// The hub Machine's identity.
+    machine_id: MachineId,
+    /// Delivery status as displayed by the CLI and Desktop.
+    line: String,
+    /// Number of local records awaiting delivery to the hub.
     unsent: usize,
-    /// The first of them in change order: a Task's identifier, `wave <name>`,
-    /// `project <name>` or `comment <id>`.
+    /// The first pending records, by display name.
     records: Vec<String>,
-    /// Why the last exchange failed, while it still fails.
+    /// The current exchange error or tracker sign-in command.
+    #[serde(deserialize_with = "Option::deserialize")]
     error: Option<String>,
-    /// When the carrier stopped working (Unix seconds), while it still does not.
+    /// Unix time when the current series of failures began.
+    #[serde(deserialize_with = "Option::deserialize")]
     failing_since: Option<i64>,
-    /// What the carrier's last read brought that this Machine could not
-    /// write, and reads again at each exchange. `null` when it took
-    /// everything.
-    not_taken: Option<NotTaken>,
-}
-
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub(crate) struct NotTaken {
-    /// How many records.
-    count: usize,
-    /// Why the first was not, and what to do about it when something can be
-    /// done: `wave design from mini has the name of a Wave here; …`.
-    reason: String,
+    /// Records refused on either Machine during the last completed exchange.
+    #[serde(deserialize_with = "Option::deserialize")]
+    not_taken: Option<loopflow_storage::sqlite::plan_carriers::NotTaken>,
 }
 
 /// How many unsent records a line names.
@@ -203,95 +190,197 @@ fn owner_name(store: &Store, action: &TrackerActionStatus) -> Result<String> {
     })
 }
 
-fn remote_transport(repo: &str) -> Result<Option<TrackerKind>> {
-    let config =
-        loopflow_execution::config::load_config(Some(Path::new(repo)))?.unwrap_or_default();
-    Ok(config
-        .planning_transport()
-        .map(|tracker| TrackerKind::parse(&tracker.name().to_ascii_lowercase()))
-        .transpose()?)
-}
-
 /// What `lf --cwd <directory> repo tracker --json` prints.
 pub(crate) fn read_status(directory: &Path) -> Result<TrackerStatus> {
     let repo = status_repository(directory)?;
-    loopflow_execution::runtime::block_on(async {
-        let store = open_store().await?;
-        status(Some(&store), &repo.to_string_lossy())
-    })
+    let store = loopflow_execution::runtime::block_on(open_store())?;
+    status(Some(&store), &repo.to_string_lossy())
 }
 
-/// Stored status only; exchanges happen around commands.
 fn status(store: Option<&Store>, repo: &str) -> Result<TrackerStatus> {
-    let tracker = remote_transport(repo)?;
     let Some(store) = store else {
         return Ok(TrackerStatus {
-            tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
-            plan: None,
+            tracker: configured_tracker(Path::new(repo))?
+                .map(|tracker| tracker.as_str().to_owned()),
+            hub: None,
             actions: Vec::new(),
         });
     };
+    let hub = plan_hub::hub(&store.sqlite)?;
+    let mut carrier = read_hub_status(store, repo, &hub)?;
+    let reading = if hub.is_local() {
+        if plan_hub::carries_tracker(&store.sqlite, repo)? {
+            local_tracker_reading(&store.sqlite, repo)?
+        } else {
+            empty_tracker_reading()
+        }
+    } else {
+        saved_tracker_reading(&store.sqlite, repo, &mut carrier)?
+    };
+    let TrackerReading {
+        tracker,
+        mut actions,
+        needs_sign_in,
+    } = reading;
+    let now = loopflow_storage::rows::now_unix();
+    actions.retain(|action| action.visible_at(now));
+    actions.sort_by_key(|action| action.phase == ActionPhase::Retired);
+    let missing_sign_in = tracker.filter(|_| needs_sign_in);
+    if let Some(tracker) = missing_sign_in {
+        let provider = tracker.display_name();
+        let reason = format!("No {provider} credential found.");
+        for action in &mut actions {
+            if action
+                .error
+                .as_ref()
+                .is_some_and(|error| error.starts_with(&reason))
+            {
+                action.error = None;
+            }
+        }
+        let command = format!("doppler run -- lf machine login {}", tracker.as_str());
+        let sign_in = if hub.is_local() {
+            format!("Run `{command}`.")
+        } else {
+            format!("On {}, run `{command}`.", carrier.machine)
+        };
+        add_hub_detail(&mut carrier, sign_in);
+    }
+    carrier
+        .line
+        .insert_str(0, &hub_line(&carrier, missing_sign_in));
     Ok(TrackerStatus {
         tracker: tracker.map(|tracker| tracker.as_str().to_owned()),
-        plan: Some(plan_carriers(store, repo)?),
-        actions: if tracker.is_some() {
-            store.sqlite.repository_tracker_actions(repo)?
-        } else {
-            Vec::new()
-        },
+        hub: Some(carrier),
+        actions,
     })
 }
 
-pub(crate) fn plan_carriers(store: &Store, repo: &str) -> Result<PlanCarriers> {
-    use loopflow_execution::store::sqlite::plan_carriers::Carrier;
-    let scope = loopflow_execution::ops::plan_carriers::scope(repo);
-    let standing = |carrier| -> Result<CarrierStanding> {
-        let held = store
-            .sqlite
-            .plan_carrier(repo, carrier)?
-            .filter(|held| held.scope == scope);
-        let unsent = store.sqlite.plan_unsent(repo, carrier, scope, NAMED)?;
-        let failing_since = held.as_ref().and_then(|held| held.failing_since);
-        let not_taken = held
-            .as_ref()
-            .and_then(|held| held.not_taken.clone())
-            .map(|not_taken| NotTaken {
-                count: not_taken.count,
-                reason: not_taken.reason,
-            });
-        Ok(CarrierStanding {
-            unsent: unsent.count,
-            records: unsent
-                .first
-                .iter()
-                .map(|(table, id)| record_name(store, table, id))
-                .collect::<Result<_>>()?,
-            error: failing_since.and(held.and_then(|held| held.error)),
-            failing_since,
-            not_taken,
-        })
+pub(crate) fn local_tracker_reading(store: &SqliteStore, repo: &str) -> Result<TrackerReading> {
+    let Some(tracker) = configured_tracker(Path::new(repo))? else {
+        return Ok(empty_tracker_reading());
     };
-    Ok(PlanCarriers {
-        git: loopflow_execution::ops::plan_git::remote(Path::new(repo))
-            .map(|remote| {
-                Ok::<_, anyhow::Error>(GitCarrier {
-                    remote,
-                    standing: standing(Carrier::Git)?,
-                })
-            })
-            .transpose()?,
-        hub: loopflow_execution::ops::plan_hub::hub(&store.sqlite)?
-            .map(|hub| {
-                Ok::<_, anyhow::Error>(HubCarrier {
-                    machine: hub.name().to_owned(),
-                    standing: standing(Carrier::Hub)?,
-                })
-            })
-            .transpose()?,
+    let provider: Provider = tracker.as_str().parse()?;
+    Ok(TrackerReading {
+        tracker: Some(tracker),
+        actions: store.repository_tracker_actions(repo)?,
+        needs_sign_in: store.provider_auth_snapshot(provider)?.is_none(),
     })
 }
 
-async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
+fn empty_tracker_reading() -> TrackerReading {
+    TrackerReading {
+        tracker: None,
+        actions: Vec::new(),
+        needs_sign_in: false,
+    }
+}
+
+fn saved_tracker_reading(
+    store: &SqliteStore,
+    repo: &str,
+    carrier: &mut HubCarrier,
+) -> Result<TrackerReading> {
+    let expected = configured_tracker(Path::new(repo))?;
+    let saved = store.hub_tracker_reading(repo, &carrier.machine_id)?;
+    let refresh_error = saved.as_ref().and_then(|saved| saved.error.as_deref());
+    if let Some(error) = refresh_error {
+        add_hub_detail(
+            carrier,
+            format!("Could not read the hub's tracker queue. {error}"),
+        );
+    }
+    let failing = refresh_error.is_some() || carrier.failing_since.is_some();
+    let (reading, at) = saved.and_then(|saved| saved.saved).unzip();
+    let reading = reading.unwrap_or_else(empty_tracker_reading);
+    if expected.is_some() || reading.tracker.is_some() {
+        if let Some(at) = at {
+            let now = loopflow_execution::observe::now().unix_timestamp();
+            let minutes = now.saturating_sub(at).max(0) / 60;
+            if minutes > 0 {
+                carrier
+                    .line
+                    .push_str(&format!(" Tracker queue read {minutes} min ago."));
+            } else if failing {
+                carrier
+                    .line
+                    .push_str(" Tracker queue read less than a minute ago.");
+            }
+        } else {
+            carrier
+                .line
+                .push_str(" Waiting for the hub's tracker queue.");
+        }
+    }
+    if let Some(expected) = expected.filter(|kind| at.is_some() && Some(*kind) != reading.tracker) {
+        let configured = reading
+            .tracker
+            .map_or("no tracker", TrackerKind::display_name);
+        carrier.line.push_str(&format!(
+            " This checkout uses {}, and {} reports {configured}. On {}, run `git pull` in the repository checkout to update its tracker settings.",
+            expected.display_name(),
+            carrier.machine,
+            carrier.machine,
+        ));
+    }
+    Ok(reading)
+}
+
+fn add_hub_detail(carrier: &mut HubCarrier, detail: String) {
+    match &mut carrier.error {
+        Some(error) => {
+            // Transport errors end without a full stop; keep two sentences apart.
+            if !error.ends_with(['.', '!', '?']) {
+                error.push('.');
+            }
+            error.push(' ');
+            error.push_str(&detail);
+        }
+        None => carrier.error = Some(detail),
+    }
+}
+
+pub(crate) fn hub_status(store: &Store, repo: &str) -> Result<HubCarrier> {
+    let hub = plan_hub::hub(&store.sqlite)?;
+    let mut status = read_hub_status(store, repo, &hub)?;
+    status.line = hub_line(&status, None);
+    Ok(status)
+}
+
+fn read_hub_status(store: &Store, repo: &str, hub: &Machine) -> Result<HubCarrier> {
+    let mut status = HubCarrier {
+        machine: plan_hub::name(hub),
+        machine_id: hub.id.clone(),
+        line: String::new(),
+        unsent: 0,
+        records: Vec::new(),
+        error: None,
+        failing_since: None,
+        not_taken: None,
+    };
+    if !hub.is_local() {
+        let peer = status.machine_id.as_str();
+        if let Some(held) = store
+            .sqlite
+            .plan_carrier(repo)?
+            .filter(|held| held.peer == peer)
+        {
+            status.error = held.failing_since.and(held.error);
+            status.failing_since = held.failing_since;
+            status.not_taken = held.not_taken;
+        }
+        let unsent = store.sqlite.plan_unsent(repo, peer, NAMED)?;
+        status.unsent = unsent.count;
+        status.records = unsent
+            .first
+            .iter()
+            .map(|(table, id)| record_name(store, table, id))
+            .collect::<Result<_>>()?;
+    }
+    Ok(status)
+}
+
+fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
     let status = status(Some(store), repo)?;
     if json {
         println!(
@@ -301,65 +390,71 @@ async fn print_status(store: &Store, repo: &str, json: bool) -> Result<()> {
         return Ok(());
     }
     if let Some(tracker) = status.tracker {
-        let mut actions = status.actions;
+        let actions = status.actions;
         let open = actions
             .iter()
-            .filter(|action| action.phase != ActionPhase::Conflicted)
+            .filter(|action| action.phase != ActionPhase::Retired)
             .count();
-        let lost = actions.len() - open;
+        let retired = actions.len() - open;
         if actions.is_empty() {
             println!("Tracker: {tracker}. Nothing open.");
         } else {
-            println!("Tracker: {tracker}. {open} open · {lost} lost.");
-            // Open lines in send order, then lost ones.
-            actions.sort_by_key(|action| action.phase == ActionPhase::Conflicted);
+            if retired == 0 {
+                println!("Tracker: {tracker}. {open} open.");
+            } else {
+                println!("Tracker: {tracker}. {open} open · {retired} recently retired.");
+            }
             print_actions(store, &actions)?;
         }
     }
-    if let Some(plan) = status.plan {
-        print_plan(&plan);
+    if let Some(hub) = &status.hub {
+        print_hub(hub);
     }
     Ok(())
 }
 
-/// One line per carrier, `Plan: Git origin.` and `Hub mini.`, each with its
-/// unsent records by name, why it did not take them, and what it brought
-/// that could not be written here; `Plan: this Machine.` for a repository
-/// with no remote.
-fn print_plan(plan: &PlanCarriers) {
-    match &plan.git {
-        Some(git) => print_carrier(format!("Plan: Git {}", git.remote), &git.standing),
-        None => println!("Plan: this Machine."),
+fn hub_line(hub: &HubCarrier, missing_sign_in: Option<TrackerKind>) -> String {
+    let mut line = hub_heading(&hub.machine, missing_sign_in, hub.failing_since);
+    if hub.unsent > 0 {
+        line.push_str(&format!(", {} unsent", hub.unsent));
     }
-    if let Some(hub) = &plan.hub {
-        print_carrier(format!("Hub {}", hub.machine), &hub.standing);
+    if let Some(not_taken) = &hub.not_taken {
+        line.push_str(&format!(", {} not taken", not_taken.count));
     }
+    line.push('.');
+    line
 }
 
-fn print_carrier(mut line: String, standing: &CarrierStanding) {
-    if let Some(since) = standing.failing_since {
+pub(super) fn hub_heading(
+    machine: &str,
+    missing_sign_in: Option<TrackerKind>,
+    failing_since: Option<i64>,
+) -> String {
+    let mut line = format!("Hub {machine}");
+    if let Some(tracker) = missing_sign_in {
+        line.push_str(&format!(" needs a sign-in for {}", tracker.display_name()));
+    }
+    if let Some(since) = failing_since {
         line.push_str(&format!(
             ", failing since {}",
             loopflow_execution::output::format_time(since)
         ));
     }
-    if standing.unsent > 0 {
-        line.push_str(&format!(", {} unsent", standing.unsent));
-    }
-    if let Some(not_taken) = &standing.not_taken {
-        line.push_str(&format!(", {} not taken", not_taken.count));
-    }
-    println!("{line}.");
-    for record in &standing.records {
+    line
+}
+
+fn print_hub(hub: &HubCarrier) {
+    println!("{}", hub.line);
+    for record in &hub.records {
         println!("  {record}");
     }
-    if standing.unsent > standing.records.len() {
-        println!("  and {} more", standing.unsent - standing.records.len());
+    if hub.unsent > hub.records.len() {
+        println!("  and {} more", hub.unsent - hub.records.len());
     }
-    if let Some(error) = &standing.error {
+    if let Some(error) = &hub.error {
         println!("  {error}");
     }
-    if let Some(not_taken) = &standing.not_taken {
+    if let Some(not_taken) = &hub.not_taken {
         println!("  {}", not_taken.reason);
     }
 }
@@ -390,7 +485,7 @@ fn record_name(store: &Store, table: &str, id: &str) -> Result<String> {
     })
 }
 
-/// One line per action under its owner's name, and how to answer a lost one.
+/// One line per action under its owner's name.
 fn print_actions(store: &Store, actions: &[TrackerActionStatus]) -> Result<()> {
     let owners = actions
         .iter()
@@ -398,22 +493,11 @@ fn print_actions(store: &Store, actions: &[TrackerActionStatus]) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let width = owners.iter().map(String::len).max().unwrap_or(0);
     for (owner, action) in owners.iter().zip(actions) {
-        let id = match action.phase {
-            ActionPhase::Conflicted => short_id(&action.id),
-            _ => "",
-        };
-        println!("  {owner:width$}  {id:8}  {}", action.line());
-    }
-    if actions
-        .iter()
-        .any(|action| action.phase == ActionPhase::Conflicted)
-    {
-        println!("Answer a lost line: lf repo tracker answer <id> --keep-theirs, or --use-mine.");
+        println!("  {owner:width$}  {}", action.line());
     }
     Ok(())
 }
 
-/// The prefix `lf repo tracker answer` accepts for a line.
 fn short_id(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
 }

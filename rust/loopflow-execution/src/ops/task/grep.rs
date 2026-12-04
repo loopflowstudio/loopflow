@@ -196,6 +196,24 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     #[test]
+    fn scratch_search_includes_ignored_notes_and_repository_source() {
+        let repo = loopflow_test_support::TestRepo::new();
+        crate::git::scratch::ensure(repo.path()).unwrap();
+        repo.create_file(".lf/scratch/nested/plan.md", "shared phrase\n");
+        repo.create_file("scratch/catalog.md", "shared phrase\n");
+
+        let inventory = TaskFileInventory::scan(repo.path()).unwrap();
+        assert_eq!(inventory.scratch, [".lf/scratch/nested/plan.md"]);
+        assert_eq!(
+            inventory.latest_scratch_page.as_deref(),
+            Some(".lf/scratch/nested/plan.md")
+        );
+        let matches = search(repo.path(), &inventory, "shared phrase", false, &|| false).unwrap();
+        let paths: Vec<_> = matches.hits.iter().map(|hit| hit.path.as_str()).collect();
+        assert_eq!(paths, [".lf/scratch/nested/plan.md", "scratch/catalog.md"]);
+    }
+
+    #[test]
     fn literal_search_counts_occurrences_and_skips_binary_large_and_retargeted_files() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::NamedTempFile::new().unwrap();

@@ -1,0 +1,1 @@
+{"type":"request","id":"place-1","operation":{"kind":"rental.place","hub":"home_11111111111111111111111111111111","repository":"repo_11111111111111111111111111111111","task":"task_11111111111111111111111111111111","name":"code","launch":{"graph":"feature","from":"implement","agent":"claude"}},"select":null,"sender":null,"request_id":null}

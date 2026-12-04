@@ -143,6 +143,7 @@ fn every_harness_runs_all_four_launch_kinds() {
                 let row = format!("{harness:?} {kind:?} yolo {yolo}");
                 let directory = tempfile::tempdir_in(home).unwrap();
                 let cwd = directory.path();
+                crate::git::git_stdout(cwd, &["init", "-q"]).unwrap();
                 crate::journal::with_runtime(home, &["lf".into(), "matrix".into()], || {
                     let capture = SessionRecorder::begin_at(
                         home,
@@ -233,6 +234,11 @@ fn every_harness_runs_all_four_launch_kinds() {
                         }
                     };
                     anyhow::ensure!(thread.is_some(), "{row}: no recorded provider thread");
+                    anyhow::ensure!(
+                        crate::git::git_stdout(cwd, &["check-ignore", ".lf/scratch/plan.md"])?.trim()
+                            == ".lf/scratch/plan.md",
+                        "{row}: scratch notes must stay out of Git"
+                    );
                     let recorded = std::fs::read_to_string(home.join("matrix-argv.jsonl"))?;
                     let commands: Vec<serde_json::Value> = recorded
                         .lines()

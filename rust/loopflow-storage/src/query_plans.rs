@@ -568,14 +568,10 @@ mod tests {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;
         let traced = statements(&store, || {
-            assert_eq!(
-                store.repository_task_id(&repository, "PLAN-1").unwrap(),
-                Some(task.clone())
-            );
-            assert!(store
-                .repository_task_id(&loopflow_model::durable::RepositoryId::new(), "PLAN-1")
-                .unwrap()
-                .is_none());
+            assert!(store.repository_has_task(&repository, &task).unwrap());
+            assert!(!store
+                .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)
+                .unwrap());
             assert_eq!(
                 store.resolve_task_id(task.as_str(), None).unwrap(),
                 Some(task)
@@ -628,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn local_planning_writes_take_the_clock_by_index() {
+    fn local_planning_writes_read_the_task_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = store.home_dir().unwrap();
@@ -668,13 +664,34 @@ mod tests {
     }
 
     #[test]
-    fn stamps_and_unsent_records_are_read_by_index() {
+    fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
+        let mut query = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN
+             SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
+             FROM repository_plans r WHERE r.selected=1",
+            )
+            .unwrap();
+        let plan: Vec<String> = query
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
+            "{plan:?}"
+        );
         for (sql, index) in [
-            ("SELECT COALESCE(MAX(at),0) FROM plan_stamps", "plan_stamps_at"),
             (
-                "SELECT field,at,machine_id FROM plan_stamps WHERE owner_id='t'",
+                "SELECT field FROM plan_unsent WHERE repo='r' AND owner_table='tasks' AND owner_id='t'",
+                "PRIMARY KEY",
+            ),
+            (
+                "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo='r'
+                   AND (owner_table,owner_id)>('tasks','t') ORDER BY owner_table,owner_id",
                 "PRIMARY KEY",
             ),
             (
@@ -684,6 +701,14 @@ mod tests {
             (
                 "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo='r' AND seq>0 ORDER BY seq",
                 "plan_changes_repo",
+            ),
+            (
+                "SELECT seq,page FROM plan_outgoing WHERE repository_id='r' AND hub_id='h' AND page IS NOT NULL",
+                "PRIMARY KEY",
+            ),
+            (
+                "SELECT seq,not_taken FROM plan_received WHERE repository_id='r' AND sender_machine='m' AND seq>=1",
+                "PRIMARY KEY",
             ),
         ] {
             let plan: Vec<String> = conn

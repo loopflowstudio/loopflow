@@ -324,7 +324,7 @@ fn fixture(
         summary: String::new(),
         slug: "project".into(),
         name: "Project".into(),
-        status: loopflow_storage::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         description: String::new(),
         tracker_synced_at: Some(now.unix_timestamp()),
 
@@ -336,7 +336,7 @@ fn fixture(
         parent_task_id: None,
         repository_id: crate::repository::location::ensure_repository(&store.sqlite, wave.repo())
             .unwrap(),
-        id: TaskId::new(),
+        id: TaskId::from_issue("source-issue"),
 
         tracker_id: Some(LinearIssueId::new("source-issue").unwrap()),
         revision: 0,

@@ -37,8 +37,8 @@ public enum MemoryTarget: Hashable, Sendable, Encodable {
 /// One note. Its text is its body; the first line reads as its heading.
 public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
-    public let owner: MemoryTarget
-    /// `repository`, the Wave's address or the Task's identifier.
+    public let owner: WorkReference
+    /// `repository`, Wave address, Project name, or Task identifier.
     public let ownerName: String
     public let body: String
     public let source: String
@@ -55,7 +55,7 @@ public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
-        owner = try fields.decode(MemoryOwner.self, forKey: .owner).target
+        owner = try fields.decode(WorkReference.self, forKey: .owner)
         ownerName = try fields.decode(String.self, forKey: .ownerName)
         body = try fields.decode(String.self, forKey: .body)
         source = try fields.decode(String.self, forKey: .source)
@@ -65,43 +65,23 @@ public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// A memory owner as the store writes it: `{"owner_kind": …, "owner_id": …}`.
-private struct MemoryOwner: Decodable {
-    let target: MemoryTarget
-
-    private enum Kind: String, Decodable { case repository, wave, task }
-
-    private enum CodingKeys: String, CodingKey {
-        case kind = "owner_kind", id = "owner_id"
-    }
-
-    init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        target = switch try fields.decode(Kind.self, forKey: .kind) {
-        case .repository: .repository
-        case .wave: .wave(try fields.decode(String.self, forKey: .id))
-        case .task: .task(try fields.decode(String.self, forKey: .id))
-        }
-    }
-}
-
 public struct WorkMemoryReading: Decodable, Equatable, Sendable {
-    /// The selected Work as it resolves on the Machine; its own notes come first.
-    public let selected: MemoryTarget
+    /// The selected Work, or nil when listing across the repository.
+    public let selected: WorkReference?
     public let entries: [WorkMemoryEntry]
-    public let plan: PlanCarriers?
+    public let hub: HubCarrier?
     public let planError: String?
 
     private enum CodingKeys: String, CodingKey {
-        case selected, entries, plan
+        case selected, entries, hub
         case planError = "plan_error"
     }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        selected = try fields.decode(MemoryOwner.self, forKey: .selected).target
+        selected = try fields.decode(WorkReference?.self, forKey: .selected)
         entries = try fields.decode([WorkMemoryEntry].self, forKey: .entries)
-        plan = try fields.decode(PlanCarriers?.self, forKey: .plan)
+        hub = try fields.decode(HubCarrier?.self, forKey: .hub)
         planError = try fields.decode(String?.self, forKey: .planError)
     }
 

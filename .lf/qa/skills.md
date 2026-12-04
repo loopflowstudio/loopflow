@@ -48,7 +48,7 @@ services (Postgres under `/tmp`): stop what the run started by PID.
 `build`'s outer loop (`realign` deciding) can't be checked by letting the
 fixture's first `concept-review` find planted mismatches: the inner
 `implement` reads the code and fixes them first (2026-11-27, twice). Seed the
-review instead. Commit a hand-written `scratch/concept-review.html` with one
+review instead. Write a hand-made `.lf/scratch/concept-review.html` with one
 code mismatch, one stale README and one separate outcome, a plan saying no
 pass remains, and a `.gitignore` (step commits sweep up `__pycache__`). Run a
 fixture `.lf/graphs/<name>.yaml` of `- realign` followed by the build loop

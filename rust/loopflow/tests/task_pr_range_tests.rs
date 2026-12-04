@@ -650,10 +650,6 @@ fn completed_merge_updates_recorded_base_for_publish_submit_and_land() {
     for operation in ["publish", "submit", "land"] {
         let home = tempfile::tempdir().unwrap();
         let repo = TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
-        repo.stage_all();
-        repo.commit("Track empty scratch");
-        repo.push();
         let base = repo.head_sha();
         let log = home.path().join("gh.log");
         let script = gh_open_pr_script(log.to_str().unwrap());

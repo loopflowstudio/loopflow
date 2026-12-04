@@ -76,16 +76,12 @@ pub(crate) async fn add_local(
     objective: Option<&str>,
 ) -> OpsResult<WaveAdded> {
     let locator = crate::work::wave::discover(main, name).map_err(lifecycle_error)?;
-    let mut existing = crate::work::wave::bootstrap::find_or_register(
+    let existing = crate::work::wave::bootstrap::find_or_register(
         &store.sqlite,
         &main.to_string_lossy(),
         &locator,
     )
     .map_err(lifecycle_error)?;
-    if existing.is_none() {
-        super::plan_carriers::look_first(store, main).await;
-        existing = store.get_wave_at(&locator).await.map_err(lifecycle_error)?;
-    }
     if let Some(wave) = existing
         .as_ref()
         .filter(|_| crate::work::wave::bootstrap::names_its_wave(main, locator.slug()))

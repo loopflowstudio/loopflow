@@ -7,21 +7,21 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::file_store;
+use crate::git::scratch::DIRECTORY;
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_storage::sqlite::SqliteStore;
 
-/// One eligible Markdown or HTML page under `scratch/` with a metadata stamp
+/// A scratch page or the review tour with a metadata stamp
 /// derived from modification time and byte length.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskScratchPage {
+pub struct TaskScratchFile {
     pub path: String,
     pub stamp: String,
 }
 
 /// A Task's file invalidation on this Machine. `checkout` and `revision` are
 /// null until the Task has a checkout here; `revision` moves only on working-tree
-/// or Git metadata changes, while `scratch_pages` tracks ignored `scratch/`
-/// Markdown/HTML writes independently so remote readers skip `git diff`.
+/// or Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskFilesRevision {
     pub task_id: TaskId,
@@ -32,7 +32,7 @@ pub struct TaskFilesRevision {
     pub checkout: Option<PathBuf>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub revision: Option<String>,
-    pub scratch_pages: Vec<TaskScratchPage>,
+    pub scratch_files: Vec<TaskScratchFile>,
 }
 
 /// Follows one Task's recorded checkout: it opens a directory watcher when the
@@ -88,7 +88,7 @@ impl TaskFilesWatch {
                 machine_label: machine.label,
                 checkout: None,
                 revision: None,
-                scratch_pages: Vec::new(),
+                scratch_files: Vec::new(),
             },
         })
     }
@@ -111,10 +111,10 @@ impl TaskFilesWatch {
             self.current.revision = Some(uuid::Uuid::new_v4().to_string());
         }
         if changes.scratch {
-            match scan_scratch_pages(checkout) {
-                Ok(pages) => self.current.scratch_pages = pages,
+            match scan_scratch_files(checkout) {
+                Ok(files) => self.current.scratch_files = files,
                 Err(error) => {
-                    tracing::warn!("scratch page scan kept prior state: {error}");
+                    tracing::warn!("scratch scan kept prior state: {error}");
                 }
             }
         }
@@ -137,9 +137,9 @@ impl TaskFilesWatch {
             .map(|path| self.watch(path))
             .transpose()?;
         self.current.revision = checkout.as_ref().map(|_| uuid::Uuid::new_v4().to_string());
-        self.current.scratch_pages = checkout
+        self.current.scratch_files = checkout
             .as_deref()
-            .and_then(|path| scan_scratch_pages(path).ok())
+            .and_then(|path| scan_scratch_files(path).ok())
             .unwrap_or_default();
         self.current.checkout = checkout;
         Ok(true)
@@ -179,9 +179,9 @@ struct ChangeKind {
     scratch: bool,
 }
 
-/// Separate working-tree / Git changes (which bump `revision`) from `scratch/`
-/// changes (which refresh `scratch_pages`). Ignored build output bumps neither;
-/// an ignored scratch page refreshes `scratch_pages` without bumping `revision`.
+/// Separate working-tree / Git changes (which bump `revision`) from scratch
+/// changes (which refresh `scratch_files`). Ignored build output bumps neither;
+/// an ignored scratch page refreshes `scratch_files` without bumping `revision`.
 fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut bool) -> ChangeKind {
     if paths.is_empty() {
         return ChangeKind {
@@ -197,8 +197,11 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
     }
     let scratch = paths
         .iter()
-        .any(|p| p == "scratch" || p.starts_with("scratch/"));
-    if paths.iter().any(|p| p == ".git" || p.starts_with(".git/")) {
+        .any(|path| crate::git::scratch::overlaps(Path::new(path)));
+    if paths
+        .iter()
+        .any(|p| p == ".git" || p.starts_with(".git/") || p == ".lf/config.yaml")
+    {
         return ChangeKind {
             tree: true,
             scratch,
@@ -221,11 +224,12 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
     }
 }
 
-fn scan_scratch_pages(root: &Path) -> std::io::Result<Vec<TaskScratchPage>> {
-    let (paths, _) = super::snapshot::scratch_paths(root)?;
+fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
+    let tour = Path::new(DIRECTORY).join("tour.yaml");
+    let (paths, _) = crate::git::scratch::paths(root)?;
     Ok(paths
         .into_iter()
-        .filter(|path| super::find::is_scratch_page(Path::new(path)))
+        .filter(|path| Path::new(path) == tour || super::find::is_scratch_page(Path::new(path)))
         .filter_map(|path| {
             let metadata = std::fs::symlink_metadata(root.join(&path)).ok()?;
             if !metadata.is_file() {
@@ -238,7 +242,7 @@ fn scan_scratch_pages(root: &Path) -> std::io::Result<Vec<TaskScratchPage>> {
                 .map_or((0, 0), |duration| {
                     (duration.as_secs(), duration.subsec_nanos())
                 });
-            Some(TaskScratchPage {
+            Some(TaskScratchFile {
                 path,
                 stamp: format!("{}.{}:{}", modified.0, modified.1, metadata.len()),
             })
@@ -250,10 +254,10 @@ fn scan_scratch_pages(root: &Path) -> std::io::Result<Vec<TaskScratchPage>> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{classify_changes, scan_scratch_pages, ChangeKind};
+    use super::{classify_changes, scan_scratch_files, ChangeKind};
 
     #[test]
-    fn ignored_scratch_pages_refresh_scratch_state_without_bumping_tree_revision() {
+    fn ignored_scratch_files_refresh_scratch_state_without_bumping_tree_revision() {
         let repo = tempfile::tempdir().unwrap();
         let git = |args: &[&str]| {
             assert!(std::process::Command::new("git")
@@ -264,7 +268,8 @@ mod tests {
                 .success())
         };
         git(&["init", "-q"]);
-        std::fs::write(repo.path().join(".gitignore"), "target/\nscratch/\n").unwrap();
+        std::fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+        crate::git::scratch::ensure(repo.path()).unwrap();
         let classify = |paths: &[&str]| {
             let paths: BTreeSet<_> = paths.iter().map(|p| p.to_string()).collect();
             classify_changes(repo.path(), &paths, &mut false)
@@ -284,14 +289,14 @@ mod tests {
             }
         );
         assert_eq!(
-            classify(&["scratch/.!4312!page.tmp"]),
+            classify(&[".lf/scratch/.!4312!page.tmp"]),
             ChangeKind {
                 tree: false,
                 scratch: true
             }
         );
         assert_eq!(
-            classify(&["scratch/page.html"]),
+            classify(&[".lf/scratch/page.html"]),
             ChangeKind {
                 tree: false,
                 scratch: true
@@ -319,16 +324,21 @@ mod tests {
             }
         );
 
-        std::fs::create_dir_all(repo.path().join("scratch")).unwrap();
-        std::fs::write(repo.path().join("scratch/page.html"), "<p>v1</p>").unwrap();
-        std::fs::write(repo.path().join("scratch/notes.tmp"), "ignore").unwrap();
-        let first = scan_scratch_pages(repo.path()).unwrap();
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].path, "scratch/page.html");
+        std::fs::write(repo.path().join(".lf/scratch/page.html"), "<p>v1</p>").unwrap();
+        std::fs::write(repo.path().join(".lf/scratch/notes.tmp"), "ignore").unwrap();
+        std::fs::write(repo.path().join(".lf/scratch/tour.yaml"), "first: []\n").unwrap();
+        let first = scan_scratch_files(repo.path()).unwrap();
+        assert_eq!(first.len(), 2);
+        assert_eq!(first[0].path, ".lf/scratch/page.html");
+        assert_eq!(first[1].path, ".lf/scratch/tour.yaml");
 
-        std::fs::write(repo.path().join("scratch/page.html"), "<p>v2 longer</p>").unwrap();
-        let second = scan_scratch_pages(repo.path()).unwrap();
-        assert_eq!(second.len(), 1);
+        std::fs::write(
+            repo.path().join(".lf/scratch/page.html"),
+            "<p>v2 longer</p>",
+        )
+        .unwrap();
+        let second = scan_scratch_files(repo.path()).unwrap();
+        assert_eq!(second.len(), 2);
         assert_ne!(first[0].stamp, second[0].stamp);
     }
 }

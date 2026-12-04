@@ -2,7 +2,7 @@
 //! planning writer queues with the Disposition.
 
 use super::planning_write;
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::Connection;
 
 use crate::{StoreError, StoreResult};
@@ -19,7 +19,7 @@ pub(super) fn decide_in(conn: &Connection, task: &TaskId, target: &str) -> Store
         conn,
         &crate::work::edit::WorkEdit::for_target(
             task.as_str(),
-            &[Edit::Disposition(crate::work::edit::Disposition {
+            &[Edit::Disposition(loopflow_model::plan::Disposition {
                 planning_state: Some(target.into()),
                 planning_completed: i64::from(target == "completed"),
                 planning_completed_at: completed_at,
@@ -31,8 +31,9 @@ pub(super) fn decide_in(conn: &Connection, task: &TaskId, target: &str) -> Store
 
 #[cfg(test)]
 mod tests {
-    use crate::work::edit::{Disposition, WorkEdit, WorkValue};
+    use crate::work::edit::WorkEdit;
     use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::{Disposition, WorkValue};
     use rusqlite::params;
 
     // Released lf reads whether a Task is done from the old boolean; the guard

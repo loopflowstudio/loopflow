@@ -84,7 +84,7 @@ Every checkout read runs on the Machine that owns the Task, so local and remote
 Tasks answer the same commands:
 
 ```bash
-lf task find ENG-123 TaskFile                    # fuzzy-find paths across tracked, untracked, and scratch/ files
+lf task find ENG-123 TaskFile                    # fuzzy-find paths across tracked, untracked, and scratch files
 lf task grep ENG-123 ReviewSelection             # literal content search (--whole-word for identifier references)
 lf task symbols ENG-123 reconcile                # find declarations across the checkout (--path narrows to one file)
 lf task file ENG-123 README.md --at parent       # read a file as it was before the Task
@@ -100,7 +100,7 @@ swift/LoopflowMac/TaskFileDocument.swift:318:func reconcile (TaskFileDocument)
 ```
 
 - `lf task find <ID> [query]` returns tracked, nonignored untracked, and
-  `scratch/` paths (up to 100 ranked matches for a query, or the full inventory
+  paths in the scratch directory (up to 100 ranked matches for a query, or the full inventory
   when no query is given and the checkout fits within 2,000 paths). Add `--json`
   for `scratch` paths, `latest_scratch_page`, and `truncated`. Use `--limit N`
   to set how many paths a reply contains. A query searches the full inventory

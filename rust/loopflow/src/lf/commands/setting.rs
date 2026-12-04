@@ -44,10 +44,9 @@ pub fn declare(
         println!("{}", serde_json::to_string_pretty(&saved)?);
     } else {
         println!(
-            "{}: {key} {}; {:?}",
+            "{}: {key} {}",
             saved.path.display(),
             if value.is_some() { "saved" } else { "unset" },
-            saved.lifecycle
         );
     }
     Ok(())

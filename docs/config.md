@@ -206,7 +206,7 @@ high as `agents`.
 | Setting | CLI flag | Config key |
 |---|---|---|
 | Harness / model | `-a claude:opus` | `agent: claude:opus` · `default_agent` · `agents` |
-| Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; without one, the plan [travels with the repository](work.md#share-the-plan-with-your-team) |
+| Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
 | Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Graphs |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
 | Changed file paths | `--diff files` | `context: {diff_files: true}` |
@@ -376,7 +376,7 @@ and bytes. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
-- Loopflow adds `LOOPFLOW.md` (the operating contract), `scratch/` Markdown,
+- Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the scratch directory,
   the active Wave's `GOAL.md` (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
   Waves → repository` in a refreshed block that survives compaction.
@@ -394,10 +394,12 @@ What enters a launch:
   includes the reference file and the first-turn block.
 - On a branch with no commits beyond its base, `--diff patch` shows
   uncommitted changes and lists untracked files for the agent to read directly.
-- `scratch/` notes written during a branch are cleaned up automatically by
-  `lf pr submit`, `lf pr arm`, and `lf land` once right before pushing
-  (`lf scratch clear` removes added files while keeping pre-existing files,
-  edits, and `.gitkeep`).
+- Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
+  `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
+  `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
+  instructions. The untracked notes travel with the checkout through
+  `lf task move`, `lf session send` and `lf session receive`, and rented runs.
 
 ## Skill and Graph discovery
 

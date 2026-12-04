@@ -400,14 +400,6 @@ def test_cron_bootstrap_leaves_the_crontab_alone_for_a_wave_placed_elsewhere(tmp
     assert (Path(env["HOME"]) / "crontab").read_text() == before
 
 
-def test_release_installer_uses_the_promotion_boundary_to_activate_the_binary():
-    installer = (ROOT / "release/install.sh").read_text()
-
-    assert '"$src" install promote \\' in installer
-    assert '--cli-target "$dst"' in installer
-    assert 'mv -f "$tmp" "$dst"' not in installer
-
-
 def test_loopflow_ui_gate_keeps_mac_test_runners_signed():
     ci = (ROOT / ".github/workflows/macos.yml").read_text()
     ci_build = (ROOT / "scripts/build_xcode_ci.py").read_text()

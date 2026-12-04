@@ -465,12 +465,12 @@ fn task_checkout_selects_parent_without_rewriting_work_or_publication() {
     repo.push_new_branch("parent-task");
     repo.create_branch("child-task");
     let runtime = tokio::runtime::Runtime::new().unwrap();
+    let before = publish_stack_fixture_pr(&runtime, &child.store, &child.task.id);
+    let parent_pr = publish_stack_fixture_pr(&runtime, &child.store, &parent.id);
     let task_before = runtime
         .block_on(child.store.get_task(&child.task.id))
         .unwrap()
         .unwrap();
-    let before = publish_stack_fixture_pr(&runtime, &child.store, &child.task.id);
-    let parent_pr = publish_stack_fixture_pr(&runtime, &child.store, &parent.id);
     repo.create_file("committed.txt", "child-authored commit");
     repo.stage_all();
     repo.commit("Child work before selecting its parent");

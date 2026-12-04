@@ -1,12 +1,12 @@
 ---
 requires: none
-produces: a sourced answer, or a research note under scratch/, for the question asked
+produces: a sourced answer, or a research note in the scratch directory, for the question asked
 ---
 Map the territory. Understand what exists before deciding what to change.
 
 Answer the question asked, at the depth asked. A narrow question gets a direct
 sourced answer, not an architecture survey; go broader only when the decision
-depends on it. Read `scratch/` first and don't re-derive what it already says.
+depends on it. Read the scratch directory first and don't re-derive what it already says.
 Don't implement, and don't offer critique nobody asked for.
 
 ## Where to look
@@ -35,13 +35,13 @@ Follow the paths that matter to the question:
 ## Hand back
 
 Answer in the conversation when an explanation is enough. For longer research,
-update the existing note or write one under `scratch/`: how the pieces fit,
+update the existing note or write one in the scratch directory: how the pieces fit,
 with the tensions, gaps and unused capabilities that bear on the question.
 Keep sources attached to claims. Open questions are a valid result; don't force
 a recommendation. Write a note for another agent complete in one go; a path
 alone carries nothing to another checkout.
 
-When someone is reviewing the answer, show it as a page under `scratch/`: the
+When someone is reviewing the answer, show it as a page in the scratch directory: the
 answer first, the system as a diagram, sources linked to claims, then
 counterexamples and open questions. One self-contained file, readable in light
 and dark, ending with numbered questions so "2b" is a complete answer. Say its

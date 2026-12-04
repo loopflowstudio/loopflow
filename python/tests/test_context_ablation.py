@@ -22,6 +22,10 @@ stacked parent notes
 </lf:file>
 </lf:scratch>
 
+<lf:file path="docs/notes.md">
+an explicit reference
+</lf:file>
+
 <lf:work kind="task" id="task_1">
 directive
 <lf:steers>
@@ -42,9 +46,10 @@ def _manifest(memory: str = "remembered") -> dict:
     }
 
 
-def test_each_arm_removes_only_its_source():
+@pytest.mark.parametrize("scratch", ["scratch", ".lf/scratch"])
+def test_each_arm_removes_only_its_source(scratch: str):
     manifest = _manifest()
-    prompt = manifest["launch"]["task_prompt"]
+    prompt = manifest["launch"]["task_prompt"].replace('path="scratch/', f'path="{scratch}/')
 
     without_memory = ARMS["no-memory"](prompt, manifest)
     assert "remembered" not in without_memory and "the design" in without_memory
@@ -55,10 +60,43 @@ def test_each_arm_removes_only_its_source():
     own = ARMS["own-scratch"](prompt, manifest)
     assert "the design" in own and "open question" in own
     assert "stacked parent notes" not in own
+    assert "an explicit reference" in own
 
     without_steers = ARMS["no-steers"](prompt, manifest)
     assert "earlier direction" not in without_steers and "directive" in without_steers
     assert without_steers.rstrip().endswith("Implement it.")
+
+
+def test_replay_restores_only_scratch_files_at_their_recorded_paths(tmp_path: Path):
+    git = context_ablation._git
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "--quiet")
+    (repo / ".gitignore").write_text("/.lf/scratch/\n")
+    git(repo, "add", ".gitignore")
+    git(
+        repo,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.test",
+        "commit",
+        "-m",
+        "Base",
+    )
+    commit = git(repo, "rev-parse", "HEAD")
+
+    source = _manifest()
+    prompt = source["launch"]["task_prompt"].replace('path="scratch/', 'path=".lf/scratch/')
+    source["launch"]["task_prompt"] = prompt
+    out = tmp_path / "replay"
+    out.mkdir()
+    checkout, _, _, start = context_ablation._stage(source, prompt, repo, commit, out)
+
+    assert git(checkout, "show", f"{start}:.lf/scratch/add-a-thing.md") == "the design"
+    assert git(checkout, "show", f"{start}:.lf/scratch/parent/notes.md") == "stacked parent notes"
+    assert not (checkout / "docs/notes.md").exists()
+    assert git(checkout, "status", "--short") == ""
 
 
 def test_trimmed_memory_keeps_both_ends_and_small_memory_is_not_an_arm():

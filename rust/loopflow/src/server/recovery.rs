@@ -135,6 +135,11 @@ impl Watcher {
         if self.settles(now) {
             self.settled = Some(now);
             self.runs_due = loopflow_execution::ops::recovery::settle().map(time_at);
+            if let Err(error) =
+                loopflow_execution::rental::recovery::check(super::plan_sync::drain_rental)
+            {
+                tracing::warn!("Rentals: {error:#}");
+            }
         } else if self.seen.is_some_and(|(seen, _)| {
             (seen.planning, seen.processes) != (revisions.planning, revisions.processes)
         }) {

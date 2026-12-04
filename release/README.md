@@ -109,13 +109,14 @@ Apple requires numeric components.
 ```bash
 lf install --dev        # follow green main (needs gh auth)
 lf install --preview    # follow candidates and finals
-lf install --stable     # back to the default
+lf install --stable     # switch back, keeping any newer installed build
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
-A stream flag saves the choice in `~/.lf/config.yaml`. Subsequent `lf install`
-and scheduled updates follow it. Rerunning `install.sh` follows the recorded
-stable or preview stream. A fresh install defaults to stable.
+A stream flag saves the choice in the Home's `config.yaml` when installation
+succeeds or `lf install` keeps a newer build. Subsequent installs and scheduled
+updates follow the recorded stream. `install.sh` follows stable or preview.
+A fresh install defaults to stable.
 
 On stable and preview, `Loopflow.app` checks its stream's appcast through
 Sparkle. The release workflow signs the DMG with `SPARKLE_ED_PRIVATE_KEY` and
@@ -143,20 +144,28 @@ migrate the main Machine. Use an explicit disposable `LF_HOME` for schema work.
 Older installed CLIs still call `scripts/install.py refresh` after updating
 `main`. That upgrade entry point delegates to `release/install.sh`, which
 verifies the published artifacts and switches to them through the same
-transaction.
+transaction. Stable and preview updates on the main Machine use the running
+CLI's bundled installer with the selected release's checksums.
 
-An install refuses a downloaded build carrying migrations `origin/main` has not added.
-Explicit private Homes migrate themselves. The switch also snapshots the shared
-store, applies the build's migrations to the copy, and expands every lifecycle
-reachable by placed open Work. An unresolved flow or skill rejects the
-downloaded build before the installed binaries move. On a Mac with `Loopflow.app`,
+A private `LF_HOME` or an alternate `HOME` installs a standalone CLI.
+[One main Machine](../docs/dev/machines.md#one-main-machine)
+
+On the main Machine, installation refuses builds whose migrations are ahead
+of `origin/main` or behind the store's applied migrations. The installer
+checks the store before recovering a switch or downloading `Loopflow.dmg`.
+The switch also snapshots the shared store, applies the build's migrations
+to the copy, and expands every lifecycle reachable by placed open Work.
+An unresolved flow or skill rejects the downloaded build before the installed
+binaries move.
+
+On a Mac with `Loopflow.app`,
 `~/.local/bin/lf` links to the app's bundled `Contents/MacOS/lf`, so the
 terminal and Desktop always run one build; elsewhere it links to the selected
 build under `~/.lf/bin`. `lf install` switches to the complete signed bundle
 through one recoverable installation switch, quitting and reopening Desktop
 when necessary, including during scheduled updates. An interrupted switch
-finishes recovery before considering another update. `LF_INSTALL_CLI_ONLY=1`
-skips initial Desktop setup on an app-free Machine; an existing app always
+finishes recovery before considering another update. `--cli-only` and
+`LF_INSTALL_CLI_ONLY=1` skip first-time Desktop setup. An existing app
 updates with the CLI. A direct switch can reuse an installed bundle only when
 its helper matches the downloaded build. Updates follow the app reached by the public
 `lf` entry, preserving custom locations through ordinary and scheduled updates.
@@ -165,14 +174,17 @@ default for initial setup. Freshness checks the public link, bundled helper
 identity, and store compatibility, as well as the app's release version. A
 matching version string alone is insufficient.
 
+`lf install` on stable or preview keeps a newer installed build and prints
+both versions. An explicit `install.sh --version <X>` on the main Machine can
+install an older build that knows the store's applied migrations and prints
+the versions when replacing the installed CLI.
+
 Running holders and Graphs keep their process images. A switch never kills
 bundled `lf` processes; renamed bundles remain while they are in use. An
 earlier build's holder keeps its terminals until their agents quit, and the new
 server keeps speaking to it. Installed files and already-running processes can
-therefore report different builds during an update. A switch retains the prior
-published artifacts, which are
-[not a rollback path](../docs/dev/machines.md#one-main-machine), and does not
-restart Tasks or Graphs.
+therefore report different builds during an update. The switch retains prior
+published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
 
 Installation schedules `lf install` daily with launchd or cron, keeping any
 existing cadence. On Linux without crontab, installation reports that updates
@@ -182,9 +194,9 @@ Linux the next install adds the line back.
 
 Installation also provisions a separate minute-based cleanup job:
 `lf task retire` reads completed Tasks' local retirement queue and exits after
-one pass. It pins the installed executable and Machine home; alternate `HOME`
-or `LF_HOME` skips account-wide scheduling. Cleanup does not update LF, and the
-updater does not execute cleanup. See
+one pass. It pins the installed executable and Machine home. Private Homes
+skip account-wide scheduling. Cleanup does not update LF, and the updater
+does not execute cleanup. See
 [Task shell cleanup](../rust/loopflow-execution/src/transport/README.md#task-shells-and-completed-workspaces).
 
 ## What we took from other projects
@@ -199,8 +211,8 @@ LOO-1223.
 | Skip bad builds instead of yanking them | Claude Code, Rust | Adopted: candidates soak on `preview` until promoted; fixes ship forward as the next `-rc.N` |
 | One appcast per stream, chosen by a setting | Ghostty | Adopted: `appcast-preview.xml` and `appcast-stable.xml` |
 | Signed, notarized builds of `main` (`tip`) | Ghostty, Deno canary | Adopted: `Packages (main)` signs and notarizes the app for `dev` |
-| Refuse newer-format data and name which side to update | Rex, Firefox | Declined: older `lf` keeps opening a newer store, and destructive changes are staged |
-| A channel switch never installs older | 1Password, Claude Code `minimumVersion` | Partly: no install compares versions, so a switch, or a scheduled run on a Machine ahead of its stream, may install older |
+| Refuse newer-format data and name which side to update | Rex, Firefox | Installation refuses builds behind the store's applied migrations. Running holders and Graphs survive additive upgrades |
+| A channel switch never installs older | 1Password, Claude Code `minimumVersion` | Stream updates keep newer builds. An explicit version can install an older build at the same store frontier |
 | One install per machine; the app carries its CLI | Rex; Atuin's duplicate-install bugs | Adopted: `~/.local/bin/lf` links into `Loopflow.app` |
 | Separate data per channel | Zed, Warp, VS Code | Declined: the store is the work model, and Tasks must not split by stream |
 | Release branches and cherry-picks for hotfixes | Zed, Tailscale | Declined for now: fix forward on `main`; branch only when `main` can't carry the fix (Docker's rule) |

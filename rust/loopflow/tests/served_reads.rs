@@ -1132,12 +1132,12 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     repo.stage_all();
     repo.commit("Tracked before ignore rules");
     support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
-    repo.create_file(".gitignore", "scratch/\nignored/\n");
+    repo.create_file(".gitignore", ".lf/scratch/\nignored/\n");
     repo.create_file("ignored/build", "");
-    repo.create_file("scratch/notes.md", "");
-    repo.create_file("scratch/page.HTML", "");
+    repo.create_file(".lf/scratch/notes.md", "");
+    repo.create_file(".lf/scratch/page.HTML", "");
     let stamp = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(123);
-    for name in ["scratch/notes.md", "scratch/page.HTML"] {
+    for name in [".lf/scratch/notes.md", ".lf/scratch/page.HTML"] {
         fs::File::open(repo.path().join(name))
             .unwrap()
             .set_modified(stamp)
@@ -1156,24 +1156,24 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     };
     let inventory = cli(&[]);
     assert_eq!(inventory["truncated"], false);
-    assert_eq!(inventory["latest_scratch_page"], "scratch/notes.md");
+    assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
     assert_eq!(
         inventory["scratch"],
-        serde_json::json!(["scratch/notes.md", "scratch/page.HTML"])
+        serde_json::json!([".lf/scratch/notes.md", ".lf/scratch/page.HTML"])
     );
     let paths = inventory["paths"].as_array().unwrap();
     for path in [
         "z/nested/Reader.swift",
         "ignored/tracked",
         "linked",
-        "scratch/notes.md",
+        ".lf/scratch/notes.md",
     ] {
         assert!(paths.contains(&Value::from(path)));
     }
     for path in ["deleted", "outside", "ignored/build"] {
         assert!(!paths.contains(&Value::from(path)));
     }
-    fs::File::open(repo.path().join("scratch/page.HTML"))
+    fs::File::open(repo.path().join(".lf/scratch/page.HTML"))
         .unwrap()
         .set_modified(stamp + Duration::from_secs(1))
         .unwrap();
@@ -1183,7 +1183,7 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     let page = cli(&[]);
     assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
     assert_eq!(page["truncated"], true);
-    assert_eq!(page["latest_scratch_page"], "scratch/page.HTML");
+    assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
     let _server = Server::start(repo.path(), home.path());
     let found = server_read(Read::TaskFind {
         issue: "INF-123".into(),
@@ -1204,11 +1204,10 @@ fn server_operations_match_their_lf_commands() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
 
-    let home = tempfile::tempdir().unwrap();
-    // Same HOME as `read`'s children: `portfolio` scans `$HOME/src`.
+    // CLI and server print the config and store paths, including the home spelling.
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
-    // As the children resolve it: `doctor` prints the store's path.
-    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    std::env::set_var("LF_HOME", home.path());
     let repo = TestRepo::new();
     repo.create_file(".lf/config.yaml", "default_agent: codex\n");
     repo.create_file("edit.txt", "before\n");
@@ -1618,14 +1617,6 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
     };
-    // The server checks its owned Task's plan carriers as it starts. Carry the
-    // plan by Git first, so that check finds nothing new to record mid-read.
-    read(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "task-pr-tests", "--sync", "--json"],
-        None,
-    );
     let server = Server::start(repo.path(), home.path());
     let database = home.path().join("loopflow.db");
     // A server read changes no Work.
@@ -1775,10 +1766,8 @@ fn server_operations_match_their_lf_commands() {
         // compares their spelling.
         | Write::WavePlanConnect { .. }
         | Write::WavePlanReteam { .. }
-        // Syncing and answering exchange with the tracker; their spellings
-        // are below and planning_sync_tests answers a lost line through them.
+        // Task sync exchanges with the tracker; its spelling is below.
         | Write::TaskSync { .. }
-        | Write::TrackerAnswer { .. }
         | Write::GraphCustomize { .. }
         // Releasing, committing, syncing and creating worktrees change the
         // repository and its remote; their spellings are compared below.
@@ -2683,37 +2672,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             (path(directory), spelled)
         }
-        Write::TaskSync {
-            directory,
-            issue,
-            answer,
-        } => {
-            let mut args = words(&["task", "sync", issue]);
-            match answer {
-                Some(loopflow_execution::store::planning_sync::LostAnswer::KeepTheirs) => {
-                    args.push("--keep-theirs".into())
-                }
-                Some(loopflow_execution::store::planning_sync::LostAnswer::UseMine) => {
-                    args.push("--use-mine".into())
-                }
-                None => {}
-            }
-            (path(directory), args)
-        }
-        Write::TrackerAnswer {
-            directory,
-            action,
-            answer,
-        } => {
-            let flag = match answer {
-                loopflow_execution::store::planning_sync::LostAnswer::KeepTheirs => "--keep-theirs",
-                loopflow_execution::store::planning_sync::LostAnswer::UseMine => "--use-mine",
-            };
-            (
-                path(directory),
-                words(&["repo", "tracker", "answer", action, flag, "--json"]),
-            )
-        }
+        Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
         Write::TaskRun {
             directory,
             issue,

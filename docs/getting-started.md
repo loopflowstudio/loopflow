@@ -47,7 +47,7 @@ lf debug -c                     # pastes your clipboard, finds the cause, and fi
 lf --context debug -c           # preview what the agent would receive without launching
 ```
 
-Loopflow assembles the operating contract, your `scratch/` notes, and any extra
+Loopflow assembles the operating contract, your working notes, and any extra
 context you request:
 
 ```bash
@@ -110,12 +110,12 @@ lf session list                  # live conversations, OS-confirmed
 ## 4. Pick up the conversation
 
 When the PR is ready, the Task pauses at `ship-review` in its own conversation.
-It builds one comprehension page (`scratch/ship-review.html`) covering what was
+It builds one comprehension page (`.lf/scratch/ship-review.html`) covering what was
 built, how it works on real diffs, the key data structures and APIs, the
 trade-offs going forward, and findings to fix here, file as a Task, or drop.
 
 ```bash
-lf page open scratch/ship-review.html   # open in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
+lf page open .lf/scratch/ship-review.html   # open in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
 lf resume --task <ID>                   # open the conversation from any terminal, on whichever harness it ran
 ```
 
@@ -133,8 +133,8 @@ lf task auto off <ID>            # wait at the next interactive step and disarm 
 
 `lf task auto on` turns auto on and runs the Task: an agent stands in at each
 remaining interactive step, then `deliver` runs `reflect` (folds your feedback
-into skill improvements) and `lf land --wait-and-fix` (syncs, clears `scratch/`
-notes, pushes once, and repairs failing CI until the PR merges). It returns once
+into skill improvements) and `lf land --wait-and-fix` (syncs, marks the PR
+ready, pushes once, and repairs failing CI until the PR merges). It returns once
 the run starts, like `lf task run` (`-b` waits until merge). The Task completes
 when its PR merges, and `lf wt prune` cleans up finished worktrees later.
 
@@ -148,16 +148,29 @@ lf land --wait-and-fix           # stay until merged, repairing CI failures alon
 ## Keep Loopflow updated
 
 ```bash
-lf install                       # update to the latest stable build
+lf install                       # update on the recorded stream (stable by default)
 lf install --preview             # follow candidates and finals
 lf install --dev                 # follow green main builds (needs gh auth)
+lf install --stable              # follow stable again
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)
 lf doctor                        # check installation, store, and process health
 ```
 
+```console
+$ lf install --stable
+stable v0.16.0 is not newer than the installed 0.17.0; keeping it
+stream: stable (recorded in ~/.lf/config.yaml)
+```
+
+The stream flag records your choice even when Loopflow keeps the installed
+build. `lf install` without a flag follows that choice.
+
 `lf install` also keeps the local client server (used by Loopflow Desktop and
 held Task conversations) in sync without interrupting running agents. Check it
 with `lf server status`, or see [Connect clients](server.md).
+
+Pass `--cli-only` to `install.sh` or set `LF_INSTALL_CLI_ONLY=1` to skip
+first-time Desktop setup. An existing Loopflow.app updates with the CLI.
 
 ## Common flags
 

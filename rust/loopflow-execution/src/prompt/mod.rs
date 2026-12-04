@@ -426,11 +426,12 @@ fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry)
 pub(crate) fn render_memory(
     entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
 ) -> String {
-    use loopflow_model::durable::MemoryOwner;
+    use loopflow_model::durable::WorkRef;
     let kind = match &entry.owner {
-        MemoryOwner::Repository => "",
-        MemoryOwner::Wave(_) => "Wave ",
-        MemoryOwner::Task(_) => "Task ",
+        WorkRef::Repository(_) => "",
+        WorkRef::Wave(_) => "Wave ",
+        WorkRef::Project(_) => "Project ",
+        WorkRef::Task(_) => "Task ",
     };
     format!(
         "Memory ({kind}{}, source {})\n\n{}",
@@ -440,9 +441,9 @@ pub(crate) fn render_memory(
 
 fn gather_scratch_docs(repo_root: &Path) -> Result<Vec<Document>, CoreError> {
     let mut docs = Vec::new();
-    let scratch_dir = repo_root.join("scratch");
+    let scratch_dir = crate::git::scratch::checked_path(repo_root)?;
     if scratch_dir.is_dir() {
-        gather_md_files(&scratch_dir, &mut docs, DocumentSource::Scratch)?;
+        gather_md_files_from(repo_root, &scratch_dir, &mut docs, DocumentSource::Scratch)?;
     }
     for doc in &docs {
         for (line, reason) in scratch_plan_warnings(&doc.content) {
@@ -626,11 +627,21 @@ fn gather_local_doc_target(repo_root: &Path, target: &str) -> Result<Vec<Documen
         CoreError::ExecutionFailed(format!("cannot supply document {target:?}: {error}"))
     })?;
 
+    let in_scratch = path
+        .canonicalize()
+        .ok()
+        .zip(repo_root.canonicalize().ok())
+        .is_some_and(|(path, root)| path.starts_with(root.join(crate::git::scratch::DIRECTORY)));
     if metadata.is_dir() {
+        if in_scratch {
+            let mut docs = Vec::new();
+            gather_md_files_from(repo_root, &path, &mut docs, DocumentSource::Docs)?;
+            return Ok(docs);
+        }
         return Ok(gather_directory_docs(repo_root, target, &gitignore));
     }
 
-    if should_exclude(repo_root, &path, &gitignore) {
+    if !in_scratch && should_exclude(repo_root, &path, &gitignore) {
         warn!(target, "document selection excluded by context rules");
         return Ok(Vec::new());
     }
@@ -911,18 +922,6 @@ fn gather_directory_descendants(
 }
 
 /// Recursively gather .md files from a directory.
-fn gather_md_files(
-    dir: &Path,
-    docs: &mut Vec<Document>,
-    source: DocumentSource,
-) -> Result<(), CoreError> {
-    if dir.is_symlink() || !dir.is_dir() {
-        return Ok(());
-    }
-
-    gather_md_files_from(dir, dir, docs, source)
-}
-
 fn gather_md_files_from(
     root: &Path,
     dir: &Path,
@@ -963,7 +962,7 @@ fn gather_md_files_from(
             };
             docs.push(Document {
                 path: path
-                    .strip_prefix(root.parent().unwrap_or(root))
+                    .strip_prefix(root)
                     .unwrap_or(&path)
                     .to_string_lossy()
                     .to_string(),
@@ -1779,7 +1778,7 @@ mod tests {
         let prompt = render_full_prompt(components);
         assert!(prompt.contains("Run mode is headless"));
         assert!(prompt.contains("headless"));
-        assert!(prompt.contains("scratch/questions.md"));
+        assert!(prompt.contains(".lf/scratch/questions.md"));
         assert!(prompt.contains("Output is logged, not"));
         assert!(!prompt.contains("<lf:voice>"));
     }
@@ -2377,8 +2376,8 @@ mod tests {
         let repo = temp.path();
 
         std::fs::write(repo.join("README.md"), "# Project").expect("write readme");
-        std::fs::create_dir_all(repo.join("scratch")).expect("create scratch");
-        std::fs::write(repo.join("scratch/plan.md"), "# Plan").expect("write plan");
+        std::fs::create_dir_all(repo.join(".lf/scratch")).expect("create scratch");
+        std::fs::write(repo.join(".lf/scratch/plan.md"), "# Plan").expect("write plan");
 
         let opts = GatherContextOpts {
             repo_root: repo.to_path_buf(),
@@ -2396,7 +2395,7 @@ mod tests {
         let scratch = components
             .docs
             .iter()
-            .find(|d| d.path.contains("scratch/plan.md"));
+            .find(|d| d.path.contains(".lf/scratch/plan.md"));
         assert!(scratch.is_some());
         assert_eq!(
             scratch.expect("scratch doc should be gathered").source,
@@ -2413,17 +2412,17 @@ mod tests {
             "SYNTHETIC_PRIVATE_MARKER",
         )
         .unwrap();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/plan.md"), "allowed plan").unwrap();
-        std::os::unix::fs::symlink(private.path(), repo.path().join("scratch/linked")).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(repo.path().join(".lf/scratch/plan.md"), "allowed plan").unwrap();
+        std::os::unix::fs::symlink(private.path(), repo.path().join(".lf/scratch/linked")).unwrap();
         std::os::unix::fs::symlink(
             private.path().join("private.md"),
             repo.path().join("MEMORY.md"),
         )
         .unwrap();
         std::os::unix::fs::symlink(
-            repo.path().join("scratch"),
-            repo.path().join("scratch/cycle"),
+            repo.path().join(".lf/scratch"),
+            repo.path().join(".lf/scratch/cycle"),
         )
         .unwrap();
         let gathered = gather_context(&GatherContextOpts {
@@ -2439,33 +2438,35 @@ mod tests {
             .docs
             .iter()
             .any(|doc| doc.content.contains("SYNTHETIC_PRIVATE_MARKER")));
-        fs::remove_dir_all(repo.path().join("scratch")).unwrap();
-        std::os::unix::fs::symlink(private.path(), repo.path().join("scratch")).unwrap();
-        let gathered = gather_context(&GatherContextOpts {
+        fs::remove_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        std::os::unix::fs::symlink(private.path(), repo.path().join(".lf/scratch")).unwrap();
+        let error = gather_context(&GatherContextOpts {
             repo_root: repo.path().to_path_buf(),
             ..Default::default()
         })
-        .unwrap();
-        assert!(gathered.docs.is_empty());
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains(".lf/scratch must be a directory"));
     }
 
     #[test]
     fn gather_context_loads_every_nested_scratch_markdown_file_in_path_order() {
         let temp = tempfile::tempdir().expect("create temp dir");
         let repo = temp.path();
-        std::fs::create_dir_all(repo.join("scratch/nested")).expect("create nested scratch");
-        std::fs::write(repo.join("scratch/z.md"), "z research").expect("write z research");
-        std::fs::write(repo.join("scratch/a.md"), "a design").expect("write a design");
-        std::fs::write(repo.join("scratch/nested/b.md"), "b evidence")
+        std::fs::create_dir_all(repo.join(".lf/scratch/nested")).expect("create nested scratch");
+        std::fs::write(repo.join(".lf/scratch/z.md"), "z research").expect("write z research");
+        std::fs::write(repo.join(".lf/scratch/a.md"), "a design").expect("write a design");
+        std::fs::write(repo.join(".lf/scratch/nested/b.md"), "b evidence")
             .expect("write nested evidence");
-        std::fs::write(repo.join("scratch/raw.log"), "not implicit context")
+        std::fs::write(repo.join(".lf/scratch/raw.log"), "not implicit context")
             .expect("write non-markdown evidence");
 
-        fs::write(repo.join("scratch/.notes.md"), "hidden note").unwrap();
-        fs::write(repo.join("scratch/._a.md"), "AppleDouble").unwrap();
-        fs::write(repo.join("scratch/nested/.binary.md"), [0xff]).unwrap();
-        fs::create_dir(repo.join("scratch/._metadata")).unwrap();
-        fs::write(repo.join("scratch/._metadata/ordinary.md"), "sidecar").unwrap();
+        fs::write(repo.join(".lf/scratch/.notes.md"), "hidden note").unwrap();
+        fs::write(repo.join(".lf/scratch/._a.md"), "AppleDouble").unwrap();
+        fs::write(repo.join(".lf/scratch/nested/.binary.md"), [0xff]).unwrap();
+        fs::create_dir(repo.join(".lf/scratch/._metadata")).unwrap();
+        fs::write(repo.join(".lf/scratch/._metadata/ordinary.md"), "sidecar").unwrap();
 
         let components = gather_context(&GatherContextOpts {
             repo_root: repo.to_path_buf(),
@@ -2482,10 +2483,10 @@ mod tests {
         assert_eq!(
             scratch,
             [
-                ("scratch/.notes.md", "hidden note"),
-                ("scratch/a.md", "a design"),
-                ("scratch/nested/b.md", "b evidence"),
-                ("scratch/z.md", "z research"),
+                (".lf/scratch/.notes.md", "hidden note"),
+                (".lf/scratch/a.md", "a design"),
+                (".lf/scratch/nested/b.md", "b evidence"),
+                (".lf/scratch/z.md", "z research"),
             ]
         );
     }
@@ -2493,10 +2494,13 @@ mod tests {
     #[test]
     fn invalid_utf8_in_an_ordinary_scratch_note_names_the_file() {
         let repo = init_repo();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/broken.md"), [0xff]).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(repo.path().join(".lf/scratch/broken.md"), [0xff]).unwrap();
         let error = gather_scratch_docs(repo.path()).unwrap_err();
-        assert!(error.to_string().contains("scratch/broken.md"), "{error}");
+        assert!(
+            error.to_string().contains(".lf/scratch/broken.md"),
+            "{error}"
+        );
     }
 
     #[test]

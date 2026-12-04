@@ -16,8 +16,8 @@ use loopflow_execution::session::GraphProcessSummaryState;
 use loopflow_execution::store::SharedStore;
 use loopflow_model::comment::{TaskComment, TaskComments};
 use loopflow_model::durable::TaskRunsOn;
+use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::rows::unix_to_datetime;
-use loopflow_storage::work::task::PrPhase;
 
 /// One Task. Wire type; no defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -39,7 +39,7 @@ pub struct TaskRow {
     pub reason: String,
     pub graph: Option<TaskRowGraph>,
     /// Its published pull request.
-    pub pr: Option<TaskRowPr>,
+    pub pr: Option<PublishedPullRequest>,
     /// The command that moves it on; `null` while it moves by itself, runs on
     /// another Machine or is closed.
     pub next: Option<String>,
@@ -54,13 +54,6 @@ pub struct TaskRowGraph {
     pub name: String,
     /// The step it stands at (`start`, `end` or an interactive step); `null` while a run carries it.
     pub step: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TaskRowPr {
-    pub number: u32,
-    pub url: String,
-    pub phase: PrPhase,
 }
 
 /// `lf task status`: one Task with its Sessions, Graph processes and comments.
@@ -259,14 +252,7 @@ impl TaskNames {
                     name,
                     step: task.step,
                 }),
-            pr: task.pr.and_then(|pr| {
-                let github = pr.publication?.github?;
-                Some(TaskRowPr {
-                    number: github.number,
-                    url: github.url,
-                    phase: pr.phase,
-                })
-            }),
+            pr: task.reference.pull_request,
             next,
             runs_on: task.runs_on,
         }

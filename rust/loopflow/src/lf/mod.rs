@@ -473,12 +473,6 @@ impl Cli {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ScratchCommand {
-    /// Remove scratch files added in this branch's diff, keeping existing files and edits
-    Clear,
-}
-
-#[derive(Subcommand, Debug)]
 pub enum Commands {
     /// Concrete work and Task lifecycle
     Task {
@@ -524,7 +518,7 @@ pub enum Commands {
     Open(commands::open::OpenArgs),
     /// Build and open interactive review pages
     #[command(
-        after_help = "Authoring contract (scratch/<name>.page.html → scratch/<name>.html):\n\n  Source files contain body HTML only (no <html>, <head>, <style>, or <script>).\n  Compile with `lf page build <source> [--base <rev>]` and present with\n  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly\n  when headless).\n\nTags and controls:\n  <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine\n    <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line\n    <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line\n  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code\n  <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">\n                                         Finding card (Fix here / File Task / Drop)\n  <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">\n  <div data-choice=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Single-select choice queued for ⌘↩\n  <div data-multiselect=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Multi-select choice queued for ⌘↩\n  <div data-question=\"q1\" data-label=\"…\"><textarea></textarea></div>\n                                         Free-text answer queued for ⌘↩\n  `data-label` names the item in the ⌘↩ reply and renders as its heading on a\n  bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller\n  selectable prompt while keeping `data-label` concise.\n  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>\n                                         Immediate confirmed Machine Operation (in-place receipt;\n                                         partial JSON is expanded and validated at build time)\n\nBuild checks (fail naming element and line):\n  Missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent\n  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid\n  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.\n\nWriting rules:\n  Show real code, diffs, and command output over commentary. Mark proposed work\n  apart from existing code. Number questions so short replies like \"2b\" answer\n  unambiguously. Omit passing test counts, routine CI status, and filler choices.\n  Customize styling with `.lf/theme.css` and components with `.lf/components/<name>/`."
+        after_help = "Authoring contract (<name>.page.html → <name>.html in .lf/scratch/):\n\n  Source files contain body HTML only (no <html>, <head>, <style>, or <script>).\n  Compile with `lf page build <source> [--base <rev>]` and present with\n  `lf page open <page>` (opens in Desktop Files or browser; prints URL quietly\n  when headless).\n\nTags and controls:\n  <lf-diff path=\"…\" [lines=\"40-68\"]>   Real hunks from Loopflow's diff engine\n    <lf-note line=\"52\">…</lf-note>       Toggleable note on a new-side line\n    <lf-note old-line=\"48\">…</lf-note>   Toggleable note on a deleted line\n  <lf-file path=\"…\" [lines=\"1-40\"]>    Numbered lines from disk for unchanged code\n  <lf-component name=\"decision\" id=\"f1\" title=\"…\" recommendation=\"File Task\">\n                                         Finding card (Fix here / File Task / Drop)\n  <lf-component name=\"before-after\">    Side-by-side <slot name=\"before\"> / <slot name=\"after\">\n  <div data-choice=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Single-select choice queued for ⌘↩\n  <div data-multiselect=\"id\" data-label=\"…\"><button data-value=\"…\">…</button></div>\n                                         Multi-select choice queued for ⌘↩\n  <div data-question=\"q1\" data-label=\"…\"><textarea></textarea></div>\n                                         Free-text answer queued for ⌘↩\n  `data-label` names the item in the ⌘↩ reply and renders as its heading on a\n  bare control; add a direct <p>/<label>/<h3>/<h4>/<legend> child for a fuller\n  selectable prompt while keeping `data-label` concise.\n  <button data-lf='{\"kind\":\"task.create\",\"title\":\"…\"}'>…</button>\n                                         Immediate confirmed Machine Operation (in-place receipt;\n                                         partial JSON is expanded and validated at build time)\n\nBuild checks (fail naming element and line):\n  Missing repo path in <lf-diff>, <lf-file>, or [data-path]; path/range absent\n  from diff; unknown 7-40 hex SHA in <code> (add data-no-check to skip); invalid\n  data-lf operation; forbidden <html>, <head>, <style>, or <script> tags.\n\nWriting rules:\n  Show real code, diffs, and command output over commentary. Mark proposed work\n  apart from existing code. Number questions so short replies like \"2b\" answer\n  unambiguously. Omit passing test counts, routine CI status, and filler choices.\n  Customize styling with `.lf/theme.css` and components with `.lf/components/<name>/`."
     )]
     Page {
         #[command(subcommand)]
@@ -659,11 +653,6 @@ pub enum Commands {
         #[arg(long)]
         task: Option<String>,
     },
-    /// Manage working notes
-    Scratch {
-        #[command(subcommand)]
-        cmd: ScratchCommand,
-    },
     /// Internal provider turn-boundary hook: context at startup and compaction,
     /// steers at tool and prompt boundaries, Linear fetch at turn end.
     // Running providers retain this older Stop spelling across lf upgrades.
@@ -690,11 +679,8 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 /// `repository.*`: one repository's planning exchange, releases, CI, people, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
-    /// Show how the repository's plan travels: its tracker and open and lost actions, or its Git remote and hub
-    #[command(args_conflicts_with_subcommands = true)]
+    /// Show the repository's hub, tracker, and pending changes
     Tracker {
-        #[command(subcommand)]
-        cmd: Option<RepoTrackerCommand>,
         #[arg(long)]
         json: bool,
         /// Print a JSON line now and each time the status changes, until stdin closes
@@ -1138,11 +1124,9 @@ impl Commands {
             | Self::Docs { .. }
             | Self::Context { .. }
             | Self::Page { .. } => false,
-            Self::Open(_)
-            | Self::Inline { .. }
-            | Self::Scratch { .. }
-            | Self::ContextBlock { .. }
-            | Self::External(_) => true,
+            Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
+                true
+            }
         }
     }
 }
@@ -1305,12 +1289,8 @@ impl DesktopCommand {
 impl RepoCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Tracker { cmd, .. } => match cmd {
-                Some(RepoTrackerCommand::Answer { .. }) => true,
-                None => false,
-            },
             Self::Release { cmd } => cmd.changes_work(),
-            Self::Path | Self::Ci { .. } | Self::People { .. } => false,
+            Self::Tracker { .. } | Self::Path | Self::Ci { .. } | Self::People { .. } => false,
         }
     }
 }
@@ -1366,7 +1346,7 @@ pub enum HolderCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum PageCommand {
-    /// Compile a body-only page fragment (`scratch/<name>.page.html`) into a self-contained page
+    /// Compile a body-only page fragment in .lf/scratch/ into a self-contained page
     Build {
         /// Path to the `.page.html` fragment to compile
         source: PathBuf,
@@ -1502,8 +1482,7 @@ impl SelfCommand {
                     | InstallCommand::Adopt
                     | InstallCommand::RecoverSwitch { .. }
                     | InstallCommand::AdvanceSwitch { .. }
-                    | InstallCommand::Promote { .. }
-                    | InstallCommand::Rollback { .. },
+                    | InstallCommand::Promote { .. },
                 ) => true,
             },
             Self::SyncSkills { .. } => true,
@@ -2169,20 +2148,8 @@ pub enum TaskCommand {
         selection: crate::lf::Selection,
     },
 
-    /// Exchange a Task with its tracker now: look for what was sent, resend what it lacks
-    #[command(after_help = "A lost line is a value the tracker kept over yours. \
---keep-theirs closes every one the Task has; --use-mine saves yours again and sends them. \
-`lf repo tracker answer <id>` answers one.")]
-    #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"])))]
-    Sync {
-        issue: String,
-        /// Keep the tracker's value for each lost line
-        #[arg(long)]
-        keep_theirs: bool,
-        /// Save each lost value again, which sends it
-        #[arg(long)]
-        use_mine: bool,
-    },
+    /// Exchange the repository plan with its hub, or sync a selected Task with its tracker
+    Sync { issue: Option<String> },
     /// Ensure tracked Task Work and its worktree without launching a Graph
     Checkout {
         issue: Option<String>,
@@ -2571,14 +2538,14 @@ impl TaskCommand {
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
-            | Self::Checkout { issue, .. } => issue.as_deref(),
+            | Self::Checkout { issue, .. }
+            | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
             Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
             | Self::Unassign { issue, .. }
-            | Self::Sync { issue, .. }
             | Self::Move { issue, .. }
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
@@ -2609,14 +2576,14 @@ impl TaskCommand {
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
-            | Self::Checkout { issue, .. } => issue.as_mut(),
+            | Self::Checkout { issue, .. }
+            | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
             Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
             | Self::Unassign { issue, .. }
-            | Self::Sync { issue, .. }
             | Self::Move { issue, .. }
             | Self::Complete { issue, .. }
             | Self::Reopen { issue, .. }
@@ -2718,18 +2685,6 @@ pub enum InstallCommand {
         #[arg(long)]
         preview: bool,
     },
-    /// Repoint a legacy global CLI at retained prior bytes only after that
-    /// binary's own preflight proves it recognizes the current store frontier.
-    /// Refuses receipt-managed installs.
-    #[command(hide = true)]
-    Rollback {
-        /// The global CLI symlink to replace (e.g. ~/.local/bin/lf).
-        #[arg(long)]
-        cli_target: PathBuf,
-        /// The immutable content-addressed prior executable to activate.
-        #[arg(long)]
-        candidate: PathBuf,
-    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -2772,8 +2727,8 @@ pub enum PrCommand {
         json: bool,
     },
 
-    /// Publish a ready PR headlessly: push, create or refresh, print state + URL.
-    /// Opens no review surface.
+    /// Push the branch, create a draft PR or update its existing PR, and print the state and URL.
+    /// Existing ready PRs stay ready. Use `lf pr submit` to sync and mark ready for review.
     Publish {
         #[arg(long = "title")]
         title: Option<String>,
@@ -2783,7 +2738,7 @@ pub enum PrCommand {
         json: bool,
     },
     /// Push and create or update a draft PR, then open its GitHub page.
-    /// Existing ready PRs stay ready; opening a draft does not publish it.
+    /// Existing ready PRs stay ready.
     Open {
         #[arg(long = "title")]
         title: Option<String>,
@@ -2792,7 +2747,7 @@ pub enum PrCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Prepare a PR to land: sync, clear committed scratch additions and mark ready.
+    /// Prepare a PR to land: integrate, push, and mark ready.
     /// Leave it for manual merge without changing reviewers or assignees.
     Submit {
         #[arg(long)]
@@ -2887,24 +2842,6 @@ pub enum PlanCommand {
         subscribe: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
-    },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum RepoTrackerCommand {
-    /// Answer a lost line: keep the tracker's value, or save yours again and send it
-    #[command(group(clap::ArgGroup::new("answer").args(["keep_theirs", "use_mine"]).required(true)))]
-    Answer {
-        /// The line's id, as `lf repo tracker` prints it
-        id: String,
-        /// Keep the tracker's value; the line closes
-        #[arg(long)]
-        keep_theirs: bool,
-        /// Save the lost value again, which sends it
-        #[arg(long)]
-        use_mine: bool,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -3160,11 +3097,10 @@ pub enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Exchange this Machine's plan with an added machine, live, for every
-    /// repository without Linear or Asana; bare, show which
+    /// Show this Machine's hub, or select an added Machine as its hub
     Hub {
         machine: Option<String>,
-        /// Stop exchanging with the hub; the plan stays on this Machine
+        /// Use this Machine as its own hub
         #[arg(long, conflicts_with = "machine")]
         clear: bool,
     },
@@ -3410,7 +3346,7 @@ pub enum WtCommand {
     #[command(
         after_help = "Removes checkouts whose PR merged or closed, whose Task finished, or that \
                       have no Task or PR and sat untouched for a week, and names why each other \
-                      checkout is kept. Changes under scratch/ and .lf/ never keep a checkout. \
+                      checkout is kept. Recent working notes also keep a checkout. \
                       Unpushed commits and source changes are saved under \
                       refs/lf/pruned/<branch>/ before removal."
     )]
@@ -3820,6 +3756,8 @@ mod tests {
         assert!(Cli::try_parse_from(["lf", "machine", "install"]).is_err());
         assert!(Cli::try_parse_from(["lf", "self", "install", "schedule"]).is_ok());
         assert!(Cli::try_parse_from(["lf", "self", "install", "status"]).is_err());
+        let error = Cli::try_parse_from(["lf", "self", "install", "rollback"]).unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
         assert!(Cli::try_parse_from(["lf", "self", "install", "preflight"]).is_ok());
         assert!(matches!(
             Cli::try_parse_from(["lf", "self", "install", "--preview"])

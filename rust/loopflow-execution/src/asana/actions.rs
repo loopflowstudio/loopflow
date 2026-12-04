@@ -17,10 +17,10 @@ use crate::ops::tracker::{
 use crate::ops::OpsResult;
 use crate::store::Store;
 use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::TrackerProject;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TaskLink, TrackerAction};
-use loopflow_storage::work::edit::WorkValue;
 use loopflow_storage::work::project::Project;
 
 const PROJECT_EDITS: &str =

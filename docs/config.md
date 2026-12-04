@@ -394,9 +394,9 @@ What enters a launch:
   includes the reference file and the first-turn block.
 - On a branch with no commits beyond its base, `--diff patch` shows
   uncommitted changes and lists untracked files for the agent to read directly.
-- Each checkout keeps working notes in `.lf/scratch/`. Loopflow writes a local
-  `.gitignore` with a `*` rule inside it. Git continues tracking files already
-  in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
+- Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
+  `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
   `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
   instructions. The untracked notes travel with the checkout through
   `lf task move`, `lf session send` and `lf session receive`, and rented runs.

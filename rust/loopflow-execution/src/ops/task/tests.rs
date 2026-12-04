@@ -845,8 +845,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             rusqlite::params![fixture.task.id.as_str(), pr.base_commit],
         )
         .unwrap();
-    crate::git::scratch::ScratchDir::resolve(repo.path())
-        .unwrap()
+    crate::git::scratch::ScratchDir::new(repo.path())
         .ensure()
         .unwrap();
     repo.create_file("scratch/catalog.md", "project catalog\n");
@@ -1245,8 +1244,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     git(&["add", "."]);
     commit();
     std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
-    crate::git::scratch::ScratchDir::resolve(repo.path())
-        .unwrap()
+    crate::git::scratch::ScratchDir::new(repo.path())
         .ensure()
         .unwrap();
     std::fs::create_dir_all(repo.path().join(".lf/scratch/nested")).unwrap();
@@ -1375,8 +1373,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         std::fs::write(outside.path().join("private"), "outside").unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join(".lf/scratch/link")).unwrap();
         assert_eq!(
-            crate::git::scratch::ScratchDir::resolve(repo.path())
-                .unwrap()
+            crate::git::scratch::ScratchDir::new(repo.path())
                 .paths()
                 .unwrap()
                 .0,

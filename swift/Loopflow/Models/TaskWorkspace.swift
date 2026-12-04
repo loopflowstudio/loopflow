@@ -70,13 +70,11 @@ public struct TaskGrepResults: Decodable, Sendable {
 public struct TaskFileInventory: Decodable, Sendable {
     public let paths: [String]
     public let scratch: [String]
-    public let scratchDirectory: String
     public let latestScratchPage: String?
     public let truncated: Bool
 
     enum CodingKeys: String, CodingKey {
         case paths, scratch, truncated
-        case scratchDirectory = "scratch_directory"
         case latestScratchPage = "latest_scratch_page"
     }
 
@@ -84,7 +82,6 @@ public struct TaskFileInventory: Decodable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         paths = try values.decode([String].self, forKey: .paths)
         scratch = try values.decode([String].self, forKey: .scratch)
-        scratchDirectory = try values.decode(String.self, forKey: .scratchDirectory)
         latestScratchPage = try values.decode(String?.self, forKey: .latestScratchPage)
         truncated = try values.decode(Bool.self, forKey: .truncated)
     }

@@ -46,7 +46,7 @@ def _manifest(memory: str = "remembered") -> dict:
     }
 
 
-@pytest.mark.parametrize("scratch", ["scratch", ".lf/scratch", "work/notes"])
+@pytest.mark.parametrize("scratch", ["scratch", ".lf/scratch"])
 def test_each_arm_removes_only_its_source(scratch: str):
     manifest = _manifest()
     prompt = manifest["launch"]["task_prompt"].replace('path="scratch/', f'path="{scratch}/')
@@ -72,7 +72,7 @@ def test_replay_restores_only_scratch_files_at_their_recorded_paths(tmp_path: Pa
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "--quiet")
-    (repo / ".gitignore").write_text("/work/notes/\n")
+    (repo / ".gitignore").write_text("/.lf/scratch/\n")
     git(repo, "add", ".gitignore")
     git(
         repo,
@@ -87,14 +87,14 @@ def test_replay_restores_only_scratch_files_at_their_recorded_paths(tmp_path: Pa
     commit = git(repo, "rev-parse", "HEAD")
 
     source = _manifest()
-    prompt = source["launch"]["task_prompt"].replace('path="scratch/', 'path="work/notes/')
+    prompt = source["launch"]["task_prompt"].replace('path="scratch/', 'path=".lf/scratch/')
     source["launch"]["task_prompt"] = prompt
     out = tmp_path / "replay"
     out.mkdir()
     checkout, _, _, start = context_ablation._stage(source, prompt, repo, commit, out)
 
-    assert git(checkout, "show", f"{start}:work/notes/add-a-thing.md") == "the design"
-    assert git(checkout, "show", f"{start}:work/notes/parent/notes.md") == "stacked parent notes"
+    assert git(checkout, "show", f"{start}:.lf/scratch/add-a-thing.md") == "the design"
+    assert git(checkout, "show", f"{start}:.lf/scratch/parent/notes.md") == "stacked parent notes"
     assert not (checkout / "docs/notes.md").exists()
     assert git(checkout, "status", "--short") == ""
 

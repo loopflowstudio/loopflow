@@ -18,7 +18,6 @@ pub enum Applicability {
     Launch,
     General,
     Repository,
-    RepositoryOwned,
     Personal,
     PersonalScoped,
 }
@@ -155,9 +154,6 @@ impl Definition {
                 }
                 Applicability::PersonalScoped => !matches!(layer, ConfigSource::Repository),
                 Applicability::Repository => scope != SettingScope::Wave,
-                Applicability::RepositoryOwned => {
-                    scope == SettingScope::Repository && layer == ConfigSource::Repository
-                }
                 _ => true,
             }
     }
@@ -344,7 +340,6 @@ definitions! {
     repo_root: Option<PathBuf> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Local repository discovery directory", unset "~/src";
     theme: Option<String> = "null", Personal, Replace, ReferencedAssets, NextRead, Desktop, "Appearance theme or light:name,dark:name pair";
     portfolio: Option<crate::portfolio::Selection> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Repository navigation selection";
-    scratch: PathBuf = ".lf/scratch", RepositoryOwned, Replace, Portable, NextRead, Loopflow, "Repository-relative directory for working notes";
     diff_hidden: Vec<String> = "[]", Repository, AppendReset, Portable, NextRead, Desktop, "Path patterns a Task's Diff leaves out; every layer adds, [] clears lower ones";
     diff_groups: Vec<DiffGroup> = r#"[{title: Docs, paths: ["*.md", "*.mdx", "*.rst", "*.txt", "*.adoc", /docs/]}, {title: Data model, paths: [/migrations/, "*.sql", schema, /models/, "*.proto", dto]}, {rest: Everything else}, {title: Tests, paths: [/test/, tests/, /__tests__/, /spec/, /fixtures/, /test_, _test., .test., .spec., tests.]}, {title: Generated and lock files, paths: ["*.lock", "*.snap", "*.pbxproj", "-lock.json", .lock.json, .min., /generated/, /__generated__/, /__snapshots__/, /vendor/]}]"#, Repository, Replace, Portable, NextRead, Desktop, "Ordered headings for a Task's Diff; a file goes to the first group a path pattern matches, and to rest when none does";
     planning: Option<TrackerConfig> = "null", Repository, Replace, Portable, DomainAction, Planning, "Repository tracker and its settings";

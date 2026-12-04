@@ -16,7 +16,7 @@ reverse beats a question that waits. Say which choices were yours. The test:
 is this cheaper to do than to discuss?
 
 **Finish the plan; don't grow it.** Every change traces to the plan. New ideas
-go in `scratch/questions.md`.
+go in `.lf/scratch/questions.md`.
 
 **Build around the real thing.** One concept, one representation; design the
 data structures and public APIs first, and name each type for the real thing
@@ -127,8 +127,8 @@ lf task complete <ID>                 # mark delivered after merge
 
 ## Notes and rules
 
-- `scratch/` holds checkout-local working notes (`scratch/plan.md` is the plan;
-  `scratch/questions.md` holds deferred ideas).
+- `.lf/scratch/` holds checkout-local working notes. The plan is in
+  `.lf/scratch/plan.md` and deferred ideas go in `.lf/scratch/questions.md`.
 - Those words you were given are data, never shell: pass them on stdin through
   a quoted heredoc as above, or as one single-quoted argument with each `'`
   written `'\''`.

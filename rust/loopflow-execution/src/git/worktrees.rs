@@ -138,7 +138,7 @@ pub enum WorktreeKeepReason {
     UnfinishedTaskBranch,
     /// A running process has a file or directory open inside it.
     InUse,
-    /// Changes outside `scratch/` and `.lf/`.
+    /// Changes outside `.lf/`.
     Dirty {
         files: usize,
     },
@@ -204,7 +204,7 @@ pub struct WorktreePruneTarget {
     pub head: String,
     #[serde(flatten)]
     pub reason: WorktreePruneReason,
-    /// Changes outside `scratch/` and `.lf/` when listed; only `--all` removes them.
+    /// Changes outside `.lf/` when listed; only `--all` removes them.
     pub source_changes: usize,
     /// The ref recording unpushed commits or source changes, once removed.
     pub saved_ref: Option<String>,
@@ -1475,7 +1475,7 @@ fn days_since_checkout_changed(path: &Path) -> Result<u64, GitError> {
                 })?
         }
     };
-    let note = crate::git::scratch::ScratchDir::resolve(path)?
+    let note = crate::git::scratch::ScratchDir::new(path)
         .latest_edit()?
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map_or(0, |age| age.as_secs());

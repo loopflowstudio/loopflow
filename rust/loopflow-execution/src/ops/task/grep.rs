@@ -198,27 +198,21 @@ mod tests {
     #[test]
     fn scratch_search_includes_ignored_notes_and_repository_source() {
         let repo = loopflow_test_support::TestRepo::new();
-        repo.create_file(".lf/config.yaml", "scratch: work/field notes\n");
-        crate::git::scratch::ScratchDir::resolve(repo.path())
-            .unwrap()
+        crate::git::scratch::ScratchDir::new(repo.path())
             .ensure()
             .unwrap();
-        repo.create_file("work/field notes/nested/plan.md", "shared phrase\n");
+        repo.create_file(".lf/scratch/nested/plan.md", "shared phrase\n");
         repo.create_file("scratch/catalog.md", "shared phrase\n");
 
         let inventory = TaskFileInventory::scan(repo.path()).unwrap();
-        assert_eq!(inventory.scratch_directory, "work/field notes");
-        assert_eq!(inventory.scratch, ["work/field notes/nested/plan.md"]);
+        assert_eq!(inventory.scratch, [".lf/scratch/nested/plan.md"]);
         assert_eq!(
             inventory.latest_scratch_page.as_deref(),
-            Some("work/field notes/nested/plan.md")
+            Some(".lf/scratch/nested/plan.md")
         );
         let matches = search(repo.path(), &inventory, "shared phrase", false, &|| false).unwrap();
         let paths: Vec<_> = matches.hits.iter().map(|hit| hit.path.as_str()).collect();
-        assert_eq!(
-            paths,
-            ["scratch/catalog.md", "work/field notes/nested/plan.md"]
-        );
+        assert_eq!(paths, [".lf/scratch/nested/plan.md", "scratch/catalog.md"]);
     }
 
     #[test]
@@ -245,7 +239,6 @@ mod tests {
                 .map(String::from)
                 .into(),
             scratch: vec![],
-            scratch_directory: ".lf/scratch".into(),
             latest_scratch_page: None,
             truncated: false,
         };

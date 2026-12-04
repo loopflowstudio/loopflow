@@ -4218,34 +4218,25 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
 fn scratch_notes_move_with_a_task_in_both_directions() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
-    fs::create_dir_all(plan.local_path.join("work/field notes")).unwrap();
-    fs::create_dir_all(plan.local_path.join(".lf")).unwrap();
-    fs::write(
-        plan.local_path.join(".lf/config.yaml"),
-        "scratch: work/field notes\n",
-    )
-    .unwrap();
-    fs::write(plan.local_path.join("work/field notes/existing.md"), "base").unwrap();
-    git(
-        &plan.local_path,
-        &["add", ".lf/config.yaml", "work/field notes"],
-    );
+    fs::create_dir_all(plan.local_path.join(".lf/scratch")).unwrap();
+    fs::write(plan.local_path.join(".lf/scratch/existing.md"), "base").unwrap();
+    git(&plan.local_path, &["add", "-f", ".lf/scratch/existing.md"]);
     git(
         &plan.local_path,
         &["commit", "-m", "Track repository files in scratch"],
     );
     git(&plan.local_path, &["push", "origin", "main"]);
     let (task, local) = placed_task(&plan, "move-scratch");
-    fs::create_dir_all(local.join("work/field notes/nested")).unwrap();
+    fs::create_dir_all(local.join(".lf/scratch/nested")).unwrap();
     let files: [(&str, &[u8]); 3] = [
-        ("work/field notes/plan.md", b"# Plan\n"),
-        ("work/field notes/nested/new [notes].md", b"nested\n"),
-        ("work/field notes/shot.png", &[0, 255, 13, 10]),
+        (".lf/scratch/plan.md", b"# Plan\n"),
+        (".lf/scratch/nested/new [notes].md", b"nested\n"),
+        (".lf/scratch/shot.png", &[0, 255, 13, 10]),
     ];
     for (name, bytes) in files {
         fs::write(local.join(name), bytes).unwrap();
     }
-    fs::write(local.join("work/field notes/existing.md"), "tracked edit").unwrap();
+    fs::write(local.join(".lf/scratch/existing.md"), "tracked edit").unwrap();
     let move_to = |machine: &str| {
         let result = fixture
             .command(&["task", "move", task.as_str(), "--machine", machine])
@@ -4263,41 +4254,35 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
     }
     assert_eq!(git(&remote, &["status", "--porcelain"]), "");
     assert_eq!(
-        git(&remote, &["check-ignore", "work/field notes/plan.md"]),
-        "work/field notes/plan.md"
+        git(&remote, &["check-ignore", ".lf/scratch/plan.md"]),
+        ".lf/scratch/plan.md"
     );
     assert_eq!(
-        git(&remote, &["ls-files", "--", "work/field notes"]),
-        "work/field notes/existing.md"
+        git(&remote, &["ls-files", "--", ".lf/scratch"]),
+        ".lf/scratch/existing.md"
     );
 
-    fs::write(remote.join("work/field notes/plan.md"), "mini's plan").unwrap();
-    fs::write(
-        remote.join("work/field notes/ship-review.html"),
-        "<p>Review</p>",
-    )
-    .unwrap();
-    fs::remove_file(remote.join("work/field notes/nested/new [notes].md")).unwrap();
+    fs::write(remote.join(".lf/scratch/plan.md"), "mini's plan").unwrap();
+    fs::write(remote.join(".lf/scratch/ship-review.html"), "<p>Review</p>").unwrap();
+    fs::remove_file(remote.join(".lf/scratch/nested/new [notes].md")).unwrap();
     let host = gethostname::gethostname().to_string_lossy().into_owned();
     move_to(host.split('.').next().unwrap());
 
     assert_eq!(
-        fs::read_to_string(local.join("work/field notes/plan.md")).unwrap(),
+        fs::read_to_string(local.join(".lf/scratch/plan.md")).unwrap(),
         "mini's plan"
     );
     assert_eq!(
-        fs::read_to_string(local.join("work/field notes/ship-review.html")).unwrap(),
+        fs::read_to_string(local.join(".lf/scratch/ship-review.html")).unwrap(),
         "<p>Review</p>"
     );
-    assert!(!local
-        .join("work/field notes/nested/new [notes].md")
-        .exists());
+    assert!(!local.join(".lf/scratch/nested/new [notes].md").exists());
     assert_eq!(
-        fs::read_to_string(local.join("work/field notes/existing.md")).unwrap(),
+        fs::read_to_string(local.join(".lf/scratch/existing.md")).unwrap(),
         "tracked edit"
     );
     assert_eq!(
-        fs::read_to_string(local.join("work/field notes/.gitignore")).unwrap(),
+        fs::read_to_string(local.join(".lf/scratch/.gitignore")).unwrap(),
         "*\n"
     );
     assert_eq!(git(&local, &["status", "--porcelain"]), "");

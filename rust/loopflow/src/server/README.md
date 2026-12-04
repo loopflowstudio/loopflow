@@ -350,7 +350,7 @@ Revision 10 routes Task operations to the Task's Machine
 `session.start` launches in the caller’s directory. Task shells use
 `task.shell.start`, `task.shell.attach` and `task.shell.close`.
 `task.files.watch` follows the Task's checkout, including before it exists. The file inventory
-(`task.files.find`) gives the checkout-relative `scratch_directory`.
+(`task.files.find`) includes notes under `.lf/scratch/`.
 `session.continue` carries the caller's `agent`.
 
 Revision 7 answers each write once it has committed, with `revisions`: the

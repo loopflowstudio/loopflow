@@ -50,7 +50,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     let repo_root =
         loopflow_execution::repo::working_directory_in(&start_dir).unwrap_or_else(|_| cwd.clone());
     let repo_root = std::fs::canonicalize(&repo_root).unwrap_or(repo_root);
-    let scratch = loopflow_execution::git::scratch::ScratchDir::resolve(&repo_root)?;
+    let scratch = loopflow_execution::git::scratch::ScratchDir::new(&repo_root);
     if start_dir.canonicalize()?.starts_with(scratch.path()) {
         scratch.ensure()?;
     }

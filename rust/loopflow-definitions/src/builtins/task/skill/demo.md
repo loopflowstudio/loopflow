@@ -30,11 +30,11 @@ When a question helps, make it specific and number it so "2b" is a complete
 answer: "does the shortcut or the menu feel more natural?", "was the result
 where you expected it?". Never "does this look good?".
 
-A page helps when there's something to compare. Write `<scratch>/demo.page.html`
+A page helps when there's something to compare. Write `.lf/scratch/demo.page.html`
 following `lf help page` with `<lf-component name="before-after">` or variants
 side by side and numbered questions, compile with
-`lf page build "<scratch>/demo.page.html"`, and present with
-`lf page open "<scratch>/demo.html"`.
+`lf page build ".lf/scratch/demo.page.html"`, and present with
+`lf page open ".lf/scratch/demo.html"`.
 
 ## Capture what mattered
 

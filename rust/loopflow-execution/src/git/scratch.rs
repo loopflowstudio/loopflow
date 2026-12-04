@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{ensure, Context};
@@ -11,67 +11,46 @@ use crate::error::GitError;
 use crate::git::git_stdout;
 use crate::machine::files::{write_file, MovedFile};
 
+pub(crate) const DIRECTORY: &str = ".lf/scratch";
 const IGNORE_FILE: &str = ".gitignore";
 const ENTRY_LIMIT: usize = 2_000;
 
 #[derive(Debug)]
 pub struct ScratchDir {
     checkout: PathBuf,
-    relative: PathBuf,
 }
 
 impl ScratchDir {
-    /// Resolve the path from the checkout's repository settings.
-    pub fn resolve(checkout: &Path) -> io::Result<Self> {
-        let config = crate::config::load_repo_config(checkout)
-            .map_err(io::Error::other)?
-            .unwrap_or_default();
-        let relative: PathBuf = config.scratch.components().collect();
-        if relative.as_os_str().is_empty()
-            || !relative
-                .components()
-                .all(|part| matches!(part, Component::Normal(name) if !is_git_metadata(name)))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "scratch directory {} must be a relative path inside {}",
-                    relative.display(),
-                    checkout.display()
-                ),
-            ));
-        }
-        let scratch = Self {
+    pub fn new(checkout: &Path) -> Self {
+        Self {
             checkout: checkout.to_path_buf(),
-            relative,
-        };
-        check_directories(&scratch.checkout, &scratch.relative)?;
-        Ok(scratch)
+        }
     }
 
-    pub fn relative(&self) -> &Path {
-        &self.relative
+    pub(crate) fn checked_path(&self) -> io::Result<PathBuf> {
+        check_directories(&self.checkout, Path::new(DIRECTORY))?;
+        Ok(self.path())
     }
 
     pub fn path(&self) -> PathBuf {
-        self.checkout.join(&self.relative)
+        self.checkout.join(DIRECTORY)
     }
 
     pub fn contains(&self, path: &Path) -> bool {
-        path.starts_with(&self.relative)
+        path.starts_with(DIRECTORY)
     }
 
     pub(crate) fn marker(&self) -> PathBuf {
-        self.relative.join(IGNORE_FILE)
+        Path::new(DIRECTORY).join(IGNORE_FILE)
     }
 
     pub fn plan(&self) -> PathBuf {
-        self.relative.join("plan.md")
+        Path::new(DIRECTORY).join("plan.md")
     }
 
     /// Create scratch and install its local Git ignore file.
     pub fn ensure(&self) -> io::Result<()> {
-        let directory = self.path();
+        let directory = self.checked_path()?;
         fs::create_dir_all(&directory)?;
         let marker = self.checkout.join(self.marker());
         let read = || match fs::symlink_metadata(&marker) {
@@ -100,13 +79,7 @@ impl ScratchDir {
             .map_err(io::Error::other)?
             .contains(Path::new(IGNORE_FILE))
         {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "{} is tracked; add a final '*' rule to ignore scratch files",
-                    marker.display()
-                ),
-            ));
+            return Ok(());
         }
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');
@@ -119,13 +92,18 @@ impl ScratchDir {
         let (files, truncated) = self.files()?;
         let paths = files
             .into_iter()
-            .map(|path| self.relative.join(path).to_string_lossy().into_owned())
+            .map(|path| {
+                Path::new(DIRECTORY)
+                    .join(path)
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         Ok((paths, truncated))
     }
 
     fn files(&self) -> io::Result<(Vec<PathBuf>, bool)> {
-        let root = self.path();
+        let root = self.checked_path()?;
         // Bound traversal as well as returned files. Never descend into symlinks.
         let mut pending = vec![root.clone()];
         let mut paths = Vec::new();
@@ -179,19 +157,10 @@ impl ScratchDir {
     }
 
     fn tracked_paths(&self) -> Result<HashSet<PathBuf>, GitError> {
-        let paths = git_stdout(
-            &self.checkout,
-            &[
-                "--literal-pathspecs",
-                "ls-files",
-                "-z",
-                "--",
-                &self.relative.to_string_lossy(),
-            ],
-        )?;
+        let paths = git_stdout(&self.checkout, &["ls-files", "-z", "--", DIRECTORY])?;
         Ok(paths
             .split_terminator('\0')
-            .filter_map(|path| Path::new(path).strip_prefix(&self.relative).ok())
+            .filter_map(|path| Path::new(path).strip_prefix(DIRECTORY).ok())
             .map(Path::to_path_buf)
             .collect())
     }
@@ -261,7 +230,7 @@ fn check_directories(root: &Path, relative: &Path) -> io::Result<()> {
 
 /// Read the untracked regular files, with paths relative to scratch.
 pub fn read_scratch(checkout: &Path) -> anyhow::Result<Vec<MovedFile>> {
-    let scratch = ScratchDir::resolve(checkout)?;
+    let scratch = ScratchDir::new(checkout);
     let root = scratch.path();
     scratch
         .untracked_files(&scratch.tracked_paths()?)?
@@ -272,7 +241,7 @@ pub fn read_scratch(checkout: &Path) -> anyhow::Result<Vec<MovedFile>> {
 
 /// Replace the destination's untracked scratch with a complete snapshot.
 pub(crate) fn write_scratch(checkout: &Path, files: &[MovedFile]) -> anyhow::Result<()> {
-    let scratch = ScratchDir::resolve(checkout)?;
+    let scratch = ScratchDir::new(checkout);
     let root = scratch.path();
     let tracked = scratch.tracked_paths()?;
     let mut incoming = HashSet::new();
@@ -359,7 +328,7 @@ mod tests {
     #[test]
     fn scratch_ignores_itself_without_hiding_repository_scratch() {
         let repo = TestRepo::new();
-        let scratch = ScratchDir::resolve(repo.path()).unwrap();
+        let scratch = ScratchDir::new(repo.path());
         scratch.ensure().unwrap();
         scratch.ensure().unwrap();
         repo.create_file(".lf/scratch/plan.md", "# Plan");
@@ -381,7 +350,7 @@ mod tests {
     fn scratch_keeps_existing_local_ignore_rules() {
         let repo = TestRepo::new();
         repo.create_file(".lf/scratch/.gitignore", "# local rules\n!keep.md");
-        let scratch = ScratchDir::resolve(repo.path()).unwrap();
+        let scratch = ScratchDir::new(repo.path());
         scratch.ensure().unwrap();
         scratch.ensure().unwrap();
         repo.create_file(".lf/scratch/keep.md", "working notes");
@@ -393,36 +362,41 @@ mod tests {
         assert!(crate::git::is_clean(repo.path()).unwrap());
     }
 
+    #[cfg(unix)]
     #[test]
-    fn scratch_rejects_paths_outside_the_checkout_and_git_metadata() {
+    fn scratch_leaves_a_symlinked_directory_untouched() {
         let repo = TestRepo::new();
-        for path in [".", "../outside", "/tmp/notes", "work/.git/notes", ".Git"] {
-            repo.create_file(".lf/config.yaml", &format!("scratch: {path}\n"));
-            assert!(ScratchDir::resolve(repo.path()).is_err(), "{path}");
-        }
-        #[cfg(unix)]
-        {
-            let outside = tempfile::tempdir().unwrap();
-            std::os::unix::fs::symlink(outside.path(), repo.path().join("work")).unwrap();
-            repo.create_file(".lf/config.yaml", "scratch: work/notes\n");
-            assert!(ScratchDir::resolve(repo.path()).is_err());
-        }
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".lf")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), repo.path().join(".lf/scratch")).unwrap();
+
+        assert!(ScratchDir::new(repo.path()).ensure().is_err());
+        assert!(read_scratch(repo.path()).is_err());
+        assert!(!outside.path().join(".gitignore").exists());
     }
 
     #[test]
-    fn scratch_snapshot_uses_each_checkouts_directory_and_keeps_tracked_files() {
+    fn scratch_leaves_a_tracked_ignore_file_untouched() {
+        let repo = TestRepo::new();
+        repo.create_file(".lf/scratch/.gitignore", "*.md\n");
+        repo.stage_all();
+        repo.commit("Track ignore rules");
+
+        ScratchDir::new(repo.path()).ensure().unwrap();
+
+        assert!(crate::git::is_clean(repo.path()).unwrap());
+    }
+
+    #[test]
+    fn scratch_snapshot_replaces_untracked_notes_and_keeps_tracked_files() {
         let source = TestRepo::new();
-        source.create_file(".lf/config.yaml", "scratch: work/field notes\n");
-        ScratchDir::resolve(source.path())
-            .unwrap()
-            .ensure()
-            .unwrap();
-        source.create_file("work/field notes/tracked.md", "a private note");
+        ScratchDir::new(source.path()).ensure().unwrap();
+        source.create_file(".lf/scratch/tracked.md", "a private note");
         source.create_file(
-            "work/field notes/shared/nested.md",
+            ".lf/scratch/shared/nested.md",
             "a note under a path tracked as a file",
         );
-        source.create_file("work/field notes/keep.md", "a transferable note");
+        source.create_file(".lf/scratch/keep.md", "a transferable note");
         let target = TestRepo::new();
         target.create_file(".lf/scratch/tracked.md", "tracked");
         target.create_file(".lf/scratch/shared", "tracked file");

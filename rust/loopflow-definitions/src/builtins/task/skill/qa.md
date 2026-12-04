@@ -58,8 +58,8 @@ works, write the working version into that surface's file, replacing what was
 wrong. A surface with no file gets one, whose first line says when to read it:
 `Read when the change touches …`. Commit the notes with the change.
 
-Show the run in `<scratch>/qa.page.html` following `lf help page`: each scenario,
+Show the run in `.lf/scratch/qa.page.html` following `lf help page`: each scenario,
 what you did, what you saw with screenshots or real transcripts, and what you
 fixed. Finish with what works now, what you couldn't reach and why, and what is
-still wrong, worst first. Compile with `lf page build "<scratch>/qa.page.html"` and
-present with `lf page open "<scratch>/qa.html"`.
+still wrong, worst first. Compile with `lf page build ".lf/scratch/qa.page.html"` and
+present with `lf page open ".lf/scratch/qa.html"`.

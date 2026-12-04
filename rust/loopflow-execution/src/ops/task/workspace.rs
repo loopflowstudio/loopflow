@@ -7,6 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::file_store;
+use crate::git::scratch::DIRECTORY;
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -194,13 +195,9 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
             scratch: true,
         };
     }
-    let scratch = crate::git::scratch::ScratchDir::resolve(root).map_or(true, |scratch| {
-        paths.iter().any(|path| {
-            let relative = Path::new(path);
-            scratch.contains(relative)
-                || scratch.relative().starts_with(relative)
-                || path == ".lf/config.yaml"
-        })
+    let scratch = paths.iter().any(|path| {
+        let path = Path::new(path);
+        path.starts_with(DIRECTORY) || Path::new(DIRECTORY).starts_with(path)
     });
     if paths
         .iter()
@@ -229,8 +226,8 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
 }
 
 fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
-    let scratch = crate::git::scratch::ScratchDir::resolve(root)?;
-    let tour = scratch.relative().join("tour.yaml");
+    let scratch = crate::git::scratch::ScratchDir::new(root);
+    let tour = Path::new(DIRECTORY).join("tour.yaml");
     let (paths, _) = scratch.paths()?;
     Ok(paths
         .into_iter()
@@ -274,8 +271,7 @@ mod tests {
         };
         git(&["init", "-q"]);
         std::fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
-        crate::git::scratch::ScratchDir::resolve(repo.path())
-            .unwrap()
+        crate::git::scratch::ScratchDir::new(repo.path())
             .ensure()
             .unwrap();
         let classify = |paths: &[&str]| {

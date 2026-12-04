@@ -68,11 +68,9 @@ lf pr publish                              # draft PR, full CI deferred
 lf pr submit                               # push and mark ready for review
 ```
 
-The scratch directory defaults to `.lf/scratch/`. Set `scratch: work/notes`
-in `.lf/config.yaml` to use another repository-relative directory reserved for
-working notes. Loopflow writes a `.gitignore` with a `*` rule inside that
-directory. Git keeps tracking existing files. Paths outside the configured
-directory, including top-level `scratch/` by default, are ordinary project files.
+Loopflow writes a local `.gitignore` with a `*` rule inside `.lf/scratch/`.
+Git keeps tracking existing files. Top-level `scratch/` is ordinary project
+content.
 
 `lf task files`, `lf task find`, `lf task grep`, and Desktop's Open & Scratch
 rail still show the working notes. Recent edits postpone stale checkout pruning.

@@ -94,10 +94,7 @@ impl ContextDelivery {
                     .unwrap_or_default();
                 write_prompt_log(
                     &repo,
-                    &format!(
-                        "{source}{}",
-                        components.render_instructions(&skill.source_text())
-                    ),
+                    &format!("{source}{}", skill.source_text()),
                     "active-skill",
                     None,
                 )
@@ -203,8 +200,8 @@ impl ContextDelivery {
         prefix: &str,
     ) -> Result<ContextBlock, CoreError> {
         let wave = self.wave.as_deref();
-        let scratch = crate::git::scratch::ScratchDir::resolve(&self.repo)?;
-        let mut documents = gather_checkout_documents(&self.repo, wave, &scratch)?;
+        let scratch = crate::git::scratch::ScratchDir::new(&self.repo);
+        let mut documents = gather_checkout_documents(&self.repo, wave)?;
         let task = self
             .identity
             .as_ref()
@@ -722,16 +719,10 @@ mod tests {
     #[test]
     fn context_block_reads_current_files_with_marked_unicode_excerpts() {
         let repo = tempdir().unwrap();
-        fs::create_dir_all(repo.path().join(".lf")).unwrap();
-        fs::write(
-            repo.path().join(".lf/config.yaml"),
-            "scratch: work/field notes\n",
-        )
-        .unwrap();
-        fs::create_dir_all(repo.path().join("work/field notes")).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         let large = format!("WHOLE_START{}WHOLE_END", "🦀".repeat(50_000));
-        fs::write(repo.path().join("work/field notes/large.md"), &large).unwrap();
-        fs::write(repo.path().join("work/field notes/small.md"), "fresh one").unwrap();
+        fs::write(repo.path().join(".lf/scratch/large.md"), &large).unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "fresh one").unwrap();
         let first = delivery(repo.path()).block(ContextMoment::Start).unwrap();
         assert!(first.text.len() <= HOOK_CONTEXT_BYTES);
         assert!(first.text.contains("fresh one"));
@@ -739,19 +730,19 @@ mod tests {
         assert!(first.text.contains("excerpt=\"start\""));
         assert!(first
             .text
-            .contains("read the rest from the complete source \"work/field notes/large.md\""));
+            .contains("read the rest from the complete source \".lf/scratch/large.md\""));
         assert!(!first.text.contains("WHOLE_END"));
         let manifest: Value =
             serde_json::from_slice(&fs::read(first.manifest_path).unwrap()).unwrap();
         assert_eq!(
             Path::new(manifest["scratch"].as_str().unwrap()),
-            repo.path().canonicalize().unwrap().join("work/field notes")
+            repo.path().canonicalize().unwrap().join(".lf/scratch")
         );
         let large_file = manifest["files"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|file| file["source"] == "work/field notes/large.md")
+            .find(|file| file["source"] == ".lf/scratch/large.md")
             .unwrap();
         assert_eq!(large_file["bytes"], large.len());
         assert_eq!(
@@ -759,9 +750,9 @@ mod tests {
             large
         );
 
-        fs::write(repo.path().join("work/field notes/small.md"), "fresh two").unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "fresh two").unwrap();
         fs::write(
-            repo.path().join("work/field notes/large.md"),
+            repo.path().join(".lf/scratch/large.md"),
             large.replace("WHOLE_START", "UPDATED_START"),
         )
         .unwrap();

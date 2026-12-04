@@ -156,7 +156,6 @@
         "launch",
         "general",
         "repository",
-        "repository_owned",
         "personal",
         "personal_scoped"
       ],
@@ -14191,9 +14190,6 @@
           },
           "type": "array"
         },
-        "scratch_directory": {
-          "type": "string"
-        },
         "truncated": {
           "type": "boolean"
         }
@@ -14201,7 +14197,6 @@
       "required": [
         "paths",
         "scratch",
-        "scratch_directory",
         "latest_scratch_page",
         "truncated"
       ],

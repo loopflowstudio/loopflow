@@ -72,7 +72,7 @@ pub(super) fn write_design(task: &Task, design: &DesignHandoff) -> OpsResult<()>
         return Ok(());
     }
 
-    let scratch = crate::git::scratch::ScratchDir::resolve(task.worktree()?)?;
+    let scratch = crate::git::scratch::ScratchDir::new(task.worktree()?);
     scratch.ensure()?;
     let scratch = scratch.path();
 

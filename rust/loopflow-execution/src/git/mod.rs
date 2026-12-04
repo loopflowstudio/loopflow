@@ -666,7 +666,7 @@ pub(crate) fn has_staged_changes(
 
 /// Stage all changes.
 pub fn stage_all(repo: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
-    scratch::ScratchDir::resolve(repo)?.ensure()?;
+    scratch::ScratchDir::new(repo).ensure()?;
     git_stdout_inheriting(repo, &["add", "-A"], inherit)?;
     Ok(())
 }
@@ -1132,7 +1132,7 @@ pub(crate) fn worktree_add_inheriting(
         });
     }
     mark_lf_created(path, inherit);
-    scratch::ScratchDir::resolve(path)?.ensure()?;
+    scratch::ScratchDir::new(path).ensure()?;
     Ok(())
 }
 

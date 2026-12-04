@@ -39,7 +39,7 @@ Never discard dirty files, unpushed commits or live work, and never use raw
 `git branch -D`, worktree removal or SQLite edits. Afterwards reread the state
 and report what happened, not what was attempted. Bring only real judgment
 calls to the conversation, each with a recommendation. Keep in
-`<scratch>/open-work.md` only what the next pass couldn't read again from git or
+`.lf/scratch/open-work.md` only what the next pass couldn't read again from git or
 `lf`. Clearing the whole list is never a prerequisite for the next request.
 
 ## Keep work moving

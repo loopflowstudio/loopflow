@@ -596,7 +596,7 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     repo.create_file("second.txt", "second");
     repo.stage_all();
     repo.commit("feature behavior");
-    ScratchDir::resolve(repo.path()).unwrap().ensure().unwrap();
+    ScratchDir::new(repo.path()).ensure().unwrap();
     repo.create_file(".lf/scratch/working.md", "Working notes");
     push_branch(&repo, "feature");
 
@@ -864,7 +864,7 @@ fn submit_and_land_make_no_presentation_attempt() {
 fn submit_readies_a_pr_with_an_ordinary_scratch_catalog() {
     let repo = TestRepo::new();
     repo.create_branch("feature");
-    ScratchDir::resolve(repo.path()).unwrap().ensure().unwrap();
+    ScratchDir::new(repo.path()).ensure().unwrap();
     repo.create_file("scratch/catalog.md", "Project catalog");
     repo.create_file(".lf/scratch/plan.md", "Working notes");
     repo.stage_all();
@@ -2100,7 +2100,7 @@ fn waited_land_retains_intent_on_interrupt_and_finishes_only_after_merge() {
     }
     let branch = "waited-land";
     let worktree = repo.create_named_worktree(branch);
-    ScratchDir::resolve(&worktree).unwrap().ensure().unwrap();
+    ScratchDir::new(&worktree).ensure().unwrap();
     fs::write(worktree.join("feature.txt"), "retain until completion\n").unwrap();
     for args in [
         vec!["add", "."],
@@ -2544,7 +2544,7 @@ fn delivery_keeps_scratch_local_through_conflict_resolution() {
 
         repo.create_branch("feature");
         repo.create_file("conflict.txt", "feature line\n");
-        ScratchDir::resolve(repo.path()).unwrap().ensure().unwrap();
+        ScratchDir::new(repo.path()).ensure().unwrap();
         repo.create_file(".lf/scratch/plan.md", "plan readable during conflict\n");
         repo.stage_all();
         repo.commit("feature work");
@@ -2702,7 +2702,7 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
 
     let parent_path = repo.create_named_worktree("parent");
     fs::write(parent_path.join("parent.txt"), "parent work\n").unwrap();
-    ScratchDir::resolve(&parent_path).unwrap().ensure().unwrap();
+    ScratchDir::new(&parent_path).ensure().unwrap();
     fs::write(parent_path.join(".lf/scratch/plan.md"), "parent plan\n").unwrap();
     git_in(&parent_path, &["add", "."]);
     git_in(&parent_path, &["commit", "-m", "parent work"]);
@@ -2722,7 +2722,7 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
             &parent_head,
         ],
     );
-    ScratchDir::resolve(&child_path).unwrap().ensure().unwrap();
+    ScratchDir::new(&child_path).ensure().unwrap();
     fs::write(
         child_path.join(".lf/scratch/plan.md"),
         "child edited plan\n",

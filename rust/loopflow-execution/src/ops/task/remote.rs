@@ -37,7 +37,7 @@ impl TaskSource {
         let Some(worktree) = task.worktree.as_deref() else {
             return Ok(None);
         };
-        crate::git::scratch::ScratchDir::resolve(worktree)?.ensure()?;
+        crate::git::scratch::ScratchDir::new(worktree).ensure()?;
         if !crate::git::is_clean(worktree)? {
             return Err(task_error(format!("Task {} has uncommitted work on branch {}; commit and push it before running it on another machine", task.identifier, task.branch)));
         }

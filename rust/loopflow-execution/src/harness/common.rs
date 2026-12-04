@@ -14,9 +14,7 @@ use loopflow_model::chat::types::ConversationEvent;
 
 pub(super) fn prepare_scratch(cwd: &Path) {
     if let Ok(root) = crate::git::worktree_root(cwd) {
-        if let Err(error) =
-            crate::git::scratch::ScratchDir::resolve(&root).and_then(|scratch| scratch.ensure())
-        {
+        if let Err(error) = crate::git::scratch::ScratchDir::new(&root).ensure() {
             tracing::warn!(%error, path = %root.display(), "could not prepare scratch");
         }
     }

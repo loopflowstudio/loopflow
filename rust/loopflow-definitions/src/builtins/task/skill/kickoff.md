@@ -42,7 +42,7 @@ with what you passed over.
    interaction that now works. If you can't describe it, the slice stops one
    step short; carry it to where it shows itself.
 
-7. **Write the plan** to `<scratch>/plan.md`, the one file every later step is
+7. **Write the plan** to `.lf/scratch/plan.md`, the one file every later step is
    handed first. Every other scratch file is input to reconcile; an older,
    worse design doesn't win by being there first.
 

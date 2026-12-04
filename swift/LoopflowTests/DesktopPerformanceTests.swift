@@ -1037,7 +1037,7 @@ struct DesktopPerformanceTests {
             case "task" where args.dropFirst().first == "changes":
                 return #"{"issue_identifier":"PERF-0","task_id":"perf-task-0","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","head_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","commits":[],"files":[{"path":"notes.txt","old_path":null,"committed":true,"staged":false,"unstaged":false,"untracked":false,"lines":{"added":2,"removed":1},"changes":1}],"scratch":[],"scratch_truncated":false,"recovery_directory":null}"#
             case "task" where args.dropFirst().first == "find":
-                return #"{"paths":["notes.txt"],"scratch":[],"scratch_directory":".lf/scratch","latest_scratch_page":null,"truncated":false}"#
+                return #"{"paths":["notes.txt"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#
             case "task" where args.dropFirst().first == "files":
                 return #"{"path":"","entries":[{"path":"notes.txt","kind":"file"}],"next_cursor":null}"#
             case "task" where args.dropFirst().first == "file":

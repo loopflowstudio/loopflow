@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
-use super::wire::{self, Answer, Decoder, Held, Launch, Request, Start};
+use super::wire::{self, Answer, ChildIdentity, Decoder, Held, Launch, Request, Start};
 use super::Place;
 
 /// How long one request waits for its answer line.
@@ -132,9 +132,9 @@ impl Client {
     }
 
     /// Start a child, or learn the pid of the one this request already started.
-    pub fn start(&mut self, start: Start) -> Result<u32> {
+    pub fn start(&mut self, start: Start) -> Result<ChildIdentity> {
         match self.request(&Request::Start(start))? {
-            Answer::Started { pid } => Ok(pid),
+            Answer::Started(child) => Ok(child),
             Answer::Error { message } => bail!("Holder could not start: {message}"),
             other => bail!("Holder answered start with {other:?}"),
         }
@@ -160,7 +160,7 @@ impl Client {
             pid,
             launch,
         })? {
-            Answer::Started { pid } => Ok(CycleOutcome::Started(pid)),
+            Answer::Started(child) => Ok(CycleOutcome::Started(child.pid)),
             Answer::CyclePending => Ok(CycleOutcome::Pending),
             Answer::CycleSkipped => Ok(CycleOutcome::Skipped),
             Answer::Error { message } => bail!("Holder could not cycle: {message}"),

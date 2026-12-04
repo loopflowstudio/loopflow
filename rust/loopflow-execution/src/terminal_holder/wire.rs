@@ -3,14 +3,14 @@
 //! payload`); a `write` turns it into raw input bytes.
 //!
 //! A holder is never restarted for an upgrade, so a newer server speaks this
-//! to every older holder still alive. Nothing here has a default: a field is
-//! present or the line does not parse.
+//! to every older holder still alive. Fields added after the original
+//! protocol may be absent on older holders.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-pub const REVISION: u32 = CYCLE_STATE_REVISION;
+pub const REVISION: u32 = 5;
 /// Revision 3 can replace a child inside its existing PTY.
 pub const CYCLE_REVISION: u32 = 3;
 /// Revision 4 lets the server check whether a replacement is already armed.
@@ -84,7 +84,7 @@ pub struct Start {
     pub cols: u16,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launch {
     pub argv: Vec<String>,
     pub cwd: PathBuf,
@@ -93,6 +93,12 @@ pub struct Launch {
     /// A Desktop pane the child continues. The child gets `LF_TERMINAL_ID`
     /// and its PTY's name as `LF_TERMINAL_TTY` for departure reporting.
     pub placement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdin: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stderr: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lifeline: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,9 +117,7 @@ pub enum Answer {
     Terminals {
         terminals: Vec<Held>,
     },
-    Started {
-        pid: u32,
-    },
+    Started(ChildIdentity),
     /// The selected child or its input changed before it could be signalled.
     CycleSkipped,
     /// SIGTERM was sent and the holder is still waiting to replace the child.
@@ -142,12 +146,21 @@ pub enum CycleState {
     Unavailable,
 }
 
+/// The holder samples the child's birth time before waiting for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildIdentity {
+    pub pid: u32,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+}
+
 /// One PTY as `list` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Held {
     pub terminal: String,
     pub request: String,
-    pub pid: u32,
+    #[serde(flatten)]
+    pub child: ChildIdentity,
     pub rows: u16,
     pub cols: u16,
     /// Bytes the terminal's children have written since the terminal started.

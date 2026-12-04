@@ -599,8 +599,8 @@ impl Registry {
             rows,
             cols,
         };
-        let pid = match client.start(request) {
-            Ok(pid) => pid,
+        let child = match client.start(request) {
+            Ok(child) => child,
             Err(error) => {
                 let listed = Client::connect(&self.place)
                     .map_err(anyhow::Error::from)
@@ -610,7 +610,7 @@ impl Registry {
                         .iter()
                         .find(|held| held.terminal == terminal.as_str())
                     {
-                        Some(held) => held.pid,
+                        Some(held) => held.child,
                         None => {
                             // The holder answers and never started it.
                             let _ = std::fs::remove_dir_all(self.place.terminal(terminal.as_str()));
@@ -631,7 +631,7 @@ impl Registry {
             self,
             &self.place,
             &terminal,
-            pid,
+            child.pid,
             0,
             holder.revision,
             meta.control_key,
@@ -805,7 +805,7 @@ impl Registry {
             self,
             place,
             terminal,
-            held.pid,
+            held.child.pid,
             held.ring_start,
             revision,
             meta.control_key,

@@ -1112,6 +1112,7 @@ pub(super) async fn session<C: Carrier>(
                         cwd,
                         env,
                         placement,
+                        ..Default::default()
                     },
                     rows,
                     cols,
@@ -1628,6 +1629,7 @@ fn resume_launch(
         cwd,
         env,
         placement: None,
+        ..Default::default()
     })
 }
 

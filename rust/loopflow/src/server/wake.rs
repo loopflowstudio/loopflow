@@ -1101,13 +1101,14 @@ mod tests {
                     cwd: fixture.home.path().into(),
                     env: vec![("PATH".into(), "/usr/bin:/bin".into())],
                     placement: None,
+                    ..Default::default()
                 },
                 rows: 24,
                 cols: 80,
             })
             .unwrap();
         let child = Client::connect(&place).unwrap().list().unwrap().remove(0);
-        let pid = child.pid;
+        let pid = child.child.pid;
         let started = loopflow_execution::process::os_process::process_started_at(pid)
             .unwrap()
             .unwrap();
@@ -1171,7 +1172,12 @@ mod tests {
                 store.session_steer_waiter(session).unwrap().start_failure,
                 None
             );
-            assert_eq!(Client::connect(&place).unwrap().list().unwrap()[0].pid, pid);
+            assert_eq!(
+                Client::connect(&place).unwrap().list().unwrap()[0]
+                    .child
+                    .pid,
+                pid
+            );
             assert!(!opening.exists());
             let page = SteerDeliveryContext::Server(Some(&registry))
                 .page(store, &session.as_str().into(), 0, 8)

@@ -15,7 +15,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::ExitStatus;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,9 @@ use anyhow::{Context, Result};
 use fs2::FileExt;
 
 use crate::transport::input::Paste;
-use wire::{Answer, Cycle, CycleState, Exit, Gap, Held, Launch, Request, Start, Tag};
+use wire::{
+    Answer, ChildIdentity, Cycle, CycleState, Exit, Gap, Held, Launch, Request, Start, Tag,
+};
 
 fn json(tag: Tag, value: &impl serde::Serialize, into: &mut VecDeque<u8>) {
     let payload = serde_json::to_vec(value).expect("holder frames serialize");
@@ -124,7 +126,7 @@ pub fn run() -> Result<()> {
 
 struct Terminal {
     request: String,
-    pid: u32,
+    child: ChildIdentity,
     rows: u16,
     cols: u16,
     /// Closed only when the terminal ends.
@@ -294,7 +296,7 @@ impl Terminal {
         Held {
             terminal: terminal.to_owned(),
             request: self.request.clone(),
-            pid: self.pid,
+            child: self.child,
             rows: self.rows,
             cols: self.cols,
             written: self.written,
@@ -498,7 +500,7 @@ pub(crate) fn serve_for_home(
         let now = Instant::now();
         for terminal in holder.terminals.values_mut() {
             if let Some(cycle) = terminal.cycling.as_mut() {
-                cycle.expire(terminal.pid, now);
+                cycle.expire(terminal.child.pid, now);
             }
         }
         for connection in &mut connections {
@@ -646,11 +648,13 @@ impl Holder<'_> {
                     .collect(),
             },
             Request::Child { terminal } => match self.terminals.get(&terminal) {
-                Some(held) => Answer::Child { pid: held.pid },
+                Some(held) => Answer::Child {
+                    pid: held.child.pid,
+                },
                 None => unknown(&terminal),
             },
             Request::Start(start) => match self.start(start) {
-                Ok(pid) => Answer::Started { pid },
+                Ok(child) => Answer::Started(child),
                 Err(error) => Answer::Error {
                     message: format!("{error:#}"),
                 },
@@ -659,7 +663,7 @@ impl Holder<'_> {
                 state: self
                     .terminals
                     .get(&terminal)
-                    .filter(|held| held.pid == pid && held.exit.is_none() && !held.retiring)
+                    .filter(|held| held.child.pid == pid && held.exit.is_none() && !held.retiring)
                     .map_or(CycleState::Unavailable, |held| {
                         if held.cycling.is_some() {
                             CycleState::Cycling
@@ -688,7 +692,7 @@ impl Holder<'_> {
                     held.cancel_replacement("terminal retired");
                     if held.exit.is_none() {
                         held.retiring = true;
-                        crate::os_process::kill_process_group(held.pid);
+                        crate::os_process::kill_process_group(held.child.pid);
                     }
                     Answer::Done
                 }
@@ -759,7 +763,7 @@ impl Holder<'_> {
         })
     }
 
-    fn start(&mut self, start: Start) -> Result<u32> {
+    fn start(&mut self, start: Start) -> Result<ChildIdentity> {
         anyhow::ensure!(
             !start.terminal.is_empty()
                 && start.terminal.len() <= 64
@@ -776,7 +780,7 @@ impl Holder<'_> {
                 "terminal {} was started by another request",
                 start.terminal
             );
-            return Ok(held.pid);
+            return Ok(held.child);
         }
         let (master, slave) = crate::transport::terminal_pair().map_err(|error| {
             anyhow::anyhow!(crate::transport::pty_failure(
@@ -788,7 +792,7 @@ impl Holder<'_> {
         crate::transport::nonblocking(master.as_raw_fd())?;
         let cooked = attributes(master.as_raw_fd());
         let slave_name = crate::transport::tty_name(slave.as_raw_fd());
-        let pid = spawn(
+        let child = spawn(
             &start.terminal,
             start.launch,
             slave,
@@ -799,7 +803,7 @@ impl Holder<'_> {
             start.terminal,
             Terminal {
                 request: start.request,
-                pid,
+                child,
                 rows: start.rows,
                 cols: start.cols,
                 master: Some(master),
@@ -817,7 +821,7 @@ impl Holder<'_> {
                 exit: None,
             },
         );
-        Ok(pid)
+        Ok(child)
     }
 
     fn cycle(
@@ -830,7 +834,7 @@ impl Holder<'_> {
         let Some(terminal) = self.terminals.get_mut(name).filter(|terminal| {
             terminal.exit.is_none()
                 && !terminal.retiring
-                && terminal.pid == pid
+                && terminal.child.pid == pid
                 && terminal.cycling.is_none()
                 && terminal.input.is_empty()
                 && !terminal.input_paste.is_open()
@@ -863,7 +867,7 @@ impl Holder<'_> {
         let Some(terminal) = self
             .terminals
             .get_mut(name)
-            .filter(|terminal| terminal.pid == pid)
+            .filter(|terminal| terminal.child.pid == pid)
         else {
             return;
         };
@@ -879,14 +883,14 @@ impl Holder<'_> {
                 match reopen_slave(terminal)
                     .and_then(|slave| spawn(name, launch, slave, &self.exits, &self.waker))
                 {
-                    Ok(pid) => {
-                        terminal.pid = pid;
+                    Ok(child) => {
+                        terminal.child = child;
                         terminal.drained = false;
                         terminal.cycle = Some(Cycle {
                             previous: exit,
-                            pid,
+                            pid: child.pid,
                         });
-                        cycle.answer(Answer::Started { pid });
+                        cycle.answer(Answer::Started(child));
                         return;
                     }
                     Err(error) => {
@@ -1003,17 +1007,25 @@ fn spawn(
     slave: File,
     exits: &mpsc::Sender<(String, u32, ExitStatus)>,
     waker: &UnixStream,
-) -> Result<u32> {
-    let program = launch.argv.first().context("launch has no command")?;
+) -> Result<ChildIdentity> {
     let exits = exits.clone();
     let waker = waker.try_clone()?;
     let name = terminal.to_owned();
-    let mut command = Command::new(program);
-    command
-        .args(&launch.argv[1..])
-        .env_clear()
-        .envs(launch.env)
-        .current_dir(launch.cwd);
+    let terminal_stdin = launch.stdin.is_none();
+    let terminal_stderr = launch.stderr.is_none();
+    let mut command = crate::harness::provider_launch::ProviderLaunch {
+        argv: launch.argv.into_iter().map(Into::into).collect(),
+        cwd: launch.cwd,
+        env: launch
+            .env
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect(),
+        stdin: launch.stdin,
+        stderr: launch.stderr,
+        lifeline: launch.lifeline,
+    }
+    .into_command()?;
     if let Some(placement) = launch.placement {
         if let Some(tty) = crate::transport::tty_name(slave.as_raw_fd()) {
             command
@@ -1021,16 +1033,20 @@ fn spawn(
                 .env("LF_TERMINAL_TTY", tty);
         }
     }
-    command
-        .stdin(slave.try_clone()?)
-        .stdout(slave.try_clone()?)
-        .stderr(slave);
-    // SAFETY: these syscalls only affect the child; fd 0 is the slave PTY after dup2.
+    if terminal_stdin {
+        command.stdin(slave.try_clone()?);
+    }
+    command.stdout(slave.try_clone()?);
+    if terminal_stderr {
+        command.stderr(slave.try_clone()?);
+    }
+    // SAFETY: these syscalls only affect the child. Keep the slave descriptor
+    // open until exec so it can become the controlling tty even with file stdin.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             // A detached holder may inherit SIGHUP = SIG_IGN.
             libc::signal(libc::SIGHUP, libc::SIG_DFL);
-            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+            if libc::setsid() < 0 || libc::ioctl(slave.as_raw_fd(), libc::TIOCSCTTY as _, 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())
@@ -1038,17 +1054,23 @@ fn spawn(
     }
     let mut child = command
         .spawn()
-        .with_context(|| format!("start {program}"))?;
+        .with_context(|| format!("start {}", command.get_program().to_string_lossy()))?;
     // The master must see the child's end even if nobody is watching.
     drop(command);
     let pid = child.id();
+    let identity = ChildIdentity {
+        pid,
+        started_at: crate::process::os_process::process_started_at(pid)
+            .ok()
+            .flatten(),
+    };
     std::thread::spawn(move || {
         if let Ok(status) = child.wait() {
             let _ = exits.send((name, pid, status));
             let _ = (&waker).write_all(&[1]);
         }
     });
-    Ok(pid)
+    Ok(identity)
 }
 
 /// Write `exit.json` whole or not at all.

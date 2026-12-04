@@ -88,6 +88,7 @@ pub mod served {
                             cwd,
                             env,
                             placement: None,
+                            ..Default::default()
                         },
                         rows,
                         cols,

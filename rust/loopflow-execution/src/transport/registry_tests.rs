@@ -37,6 +37,7 @@ fn shell(session: Option<&LfSessionId>, request: &str, script: &str) -> Start {
             cwd: "/".into(),
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
             placement: None,
+            ..Default::default()
         },
         rows: 24,
         cols: 80,
@@ -227,7 +228,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         .push(("TTY_OUT".into(), first_tty.display().to_string()));
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
-    let pid = listing().pid;
+    let pid = listing().child.pid;
     let hand_off =
         |pid, attachment: crate::process::SessionAttachment, capture: Option<CaptureHandoff>| {
             let started = crate::process::os_process::process_started_at(pid)
@@ -478,18 +479,30 @@ printf 'reply:%s\r\n' "$line""#;
 }
 
 #[test]
-fn a_held_terminal_outlives_the_server_that_started_it() {
-    let _ledger = TestLedgerGuard::new();
+fn a_prepared_launch_outlives_the_server_that_started_it() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let ledger = TestLedgerGuard::new();
     let place = holder();
     let session = LfSessionId::from("session_held");
     let first = Registry::open(BUILD).unwrap();
-    let terminal = first
-        .start(shell(
-            Some(&session),
-            "request-1",
-            "printf 'one\\n'; read line; printf \"two:$line\\n\"; read rest",
-        ))
+    let fifo = ledger.home().join("lifeline");
+    let path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: path is a live, NUL-terminated C string in the test directory.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let mut reader = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&fifo)
         .unwrap();
+    let mut launch = shell(
+        Some(&session),
+        "request-1",
+        r#"printf 'one\n'; read line; printf 'two:%s\n' "$line"; read rest; printf 'finished\n'"#,
+    );
+    launch.launch.lifeline = Some(fifo);
+    let terminal = first.start(launch).unwrap();
     assert_eq!(first.session_terminal(&session), Some(terminal.clone()));
     assert_eq!(
         first
@@ -500,17 +513,28 @@ fn a_held_terminal_outlives_the_server_that_started_it() {
     );
     let mut view = View::attach(&terminal);
     view.wait_for("one");
+    let listed_child = || {
+        crate::terminal_holder::client::Client::connect(&place)
+            .unwrap()
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|held| held.terminal == terminal.as_str() && held.exit.is_none())
+            .expect("the holder still has the running child")
+            .child
+    };
+    let child = listed_child();
 
     // The server goes; the child and its PTY stay with the holder.
     first.close();
     drop(view);
-    let held = crate::terminal_holder::client::Client::connect(&place)
-        .unwrap()
-        .list()
-        .unwrap();
-    assert!(held
-        .iter()
-        .any(|held| held.terminal == terminal.as_str() && held.exit.is_none()));
+    assert_eq!(listed_child(), child);
+    let mut byte = [0];
+    assert_eq!(
+        reader.read(&mut byte).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the child still owns the writer with no server"
+    );
 
     let second = Registry::open(BUILD).unwrap();
     assert_eq!(second.session_terminal(&session), Some(terminal.clone()));
@@ -526,13 +550,16 @@ fn a_held_terminal_outlives_the_server_that_started_it() {
         terminal,
         "the request still names its terminal after a restart"
     );
+    view.type_in(b"quit\n");
+    view.wait_for("finished");
+    wait_until("the provider's lifeline to close", || {
+        match reader.read(&mut byte) {
+            Ok(0) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+            result => panic!("unexpected lifeline read: {result:?}"),
+        }
+    });
     second.close();
-    crate::os_process::kill_process_group(
-        held.iter()
-            .find(|held| held.terminal == terminal.as_str())
-            .unwrap()
-            .pid,
-    );
 }
 
 #[test]
@@ -750,6 +777,7 @@ fn kill(place: &Place, terminal: &TerminalId) {
         held.iter()
             .find(|held| held.terminal == terminal.as_str())
             .unwrap()
+            .child
             .pid,
     );
 }
@@ -960,6 +988,7 @@ read next",
         .into_iter()
         .find(|held| held.terminal == terminal.as_str())
         .unwrap()
+        .child
         .pid;
     let started = crate::process::os_process::process_started_at(pid)
         .unwrap()
@@ -1030,6 +1059,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         .list()
         .unwrap()
         .remove(0)
+        .child
         .pid;
     store
         .bind_session_terminal(&session.id, &claim, &terminal)

@@ -45,6 +45,7 @@ fn shell(terminal: &str, request: &str, script: &str) -> Start {
             cwd: "/".into(),
             env: vec![("PATH".into(), "/usr/bin:/bin".into())],
             placement: None,
+            ..Default::default()
         },
         rows: 24,
         cols: 80,
@@ -112,7 +113,8 @@ fn a_child_runs_is_read_from_a_position_and_reports_its_exit() {
     let mut client = Client::connect(&fixture.place).unwrap();
     let pid = client
         .start(shell("t1", "r1", "printf hello; sleep 0.2; exit 3"))
-        .unwrap();
+        .unwrap()
+        .pid;
     assert!(pid > 1);
 
     let (frames, bytes) = read_to_exit(&fixture.place, "t1", 0);
@@ -133,12 +135,83 @@ fn a_child_runs_is_read_from_a_position_and_reports_its_exit() {
 }
 
 #[test]
+fn prepared_launch_reads_initial_input_and_keeps_its_controlling_tty() {
+    let fixture = holder();
+    let prompt = fixture._directory.path().join("prompt");
+    std::fs::write(&prompt, vec![b'x'; 432_000]).unwrap();
+    let diagnostics = fixture._directory.path().join("stderr");
+    let mut start = shell(
+        "prepared",
+        "first",
+        r#"wc -c; printf ready; printf diagnostic >&2; read line </dev/tty; printf 'reply:%s' "$line""#,
+    );
+    start.launch.stdin = Some(prompt.clone());
+    start.launch.stderr = Some(diagnostics.clone());
+
+    let mut client = Client::connect(&fixture.place).unwrap();
+    let child = client.start(start).unwrap();
+    assert_eq!(client.list().unwrap()[0].child, child);
+    assert!(child.started_at.is_some());
+    std::fs::remove_file(prompt).unwrap();
+    Client::connect(&fixture.place)
+        .unwrap()
+        .write("prepared")
+        .unwrap()
+        .write_all(b"hello\n")
+        .unwrap();
+
+    let (frames, output) = read_to_exit(&fixture.place, "prepared", 0);
+    let text = String::from_utf8_lossy(&output);
+    assert!(text.contains("432000"), "{text}");
+    assert!(text.contains("reply:hello"), "{text}");
+    assert_eq!(std::fs::read(diagnostics).unwrap(), b"diagnostic");
+    assert!(matches!(frames.last(), Some(Frame::Exit(exit)) if exit.status() == 0));
+}
+
+#[test]
+fn prepared_launch_reads_revision_four_answers() {
+    let answer = serde_json::from_str::<Answer>(r#"{"kind":"started","pid":42}"#).unwrap();
+    assert_eq!(
+        answer,
+        Answer::Started(super::wire::ChildIdentity {
+            pid: 42,
+            started_at: None,
+        })
+    );
+    let launched = shell("t1", "r1", "exit 0").launch;
+    let legacy_launch = serde_json::json!({
+        "argv": launched.argv,
+        "cwd": launched.cwd,
+        "env": launched.env,
+        "placement": null,
+    });
+    assert_eq!(serde_json::to_value(&launched).unwrap(), legacy_launch);
+    assert_eq!(
+        serde_json::from_value::<Launch>(legacy_launch).unwrap(),
+        launched
+    );
+}
+
+#[test]
+fn prepared_launch_reports_identity_even_for_an_immediate_exit() {
+    let fixture = holder();
+    let child = Client::connect(&fixture.place)
+        .unwrap()
+        .start(shell("fast", "first", "exit 0"))
+        .unwrap();
+    assert!(child.pid > 1);
+    assert!(child.started_at.is_some(), "{child:?}");
+    let (frames, _) = read_to_exit(&fixture.place, "fast", 0);
+    assert!(matches!(frames.last(), Some(Frame::Exit(exit)) if exit.status() == 0));
+}
+
+#[test]
 fn repeating_a_start_answers_the_same_child() {
     let fixture = holder();
     let mut client = Client::connect(&fixture.place).unwrap();
-    let pid = client.start(shell("t1", "r1", "sleep 5")).unwrap();
+    let child = client.start(shell("t1", "r1", "sleep 5")).unwrap();
 
-    assert_eq!(client.start(shell("t1", "r1", "sleep 5")).unwrap(), pid);
+    assert_eq!(client.start(shell("t1", "r1", "sleep 5")).unwrap(), child);
     let other = client.start(shell("t1", "r2", "sleep 5")).unwrap_err();
     assert!(other.to_string().contains("another request"), "{other:#}");
     assert_eq!(client.list().unwrap().len(), 1);
@@ -154,7 +227,8 @@ fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly(
             "r1",
             "trap 'exit 0' TERM; printf ready; read line",
         ))
-        .unwrap();
+        .unwrap()
+        .pid;
     let mut output = read_ready(&fixture.place, "t1");
     let mut launch = shell("t1", "r2", "exit 0").launch;
     let stale = Client::connect(&fixture.place)
@@ -202,7 +276,7 @@ fn finish_timed_out_cycle(ignore_sigterm: bool) {
     let mut start = shell("late", "first", script);
     start.launch.cwd = fixture._directory.path().to_owned();
     let place = &fixture.place;
-    let pid = Client::connect(place).unwrap().start(start).unwrap();
+    let pid = Client::connect(place).unwrap().start(start).unwrap().pid;
     let mut output = read_ready(place, "late");
     let launch = shell(
         "late",

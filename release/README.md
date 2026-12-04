@@ -1,9 +1,19 @@
 # Releases
 
 ```bash
-gh workflow run release.yml --ref main -f candidate=0.17.0
+lf release-run 'ship 0.17.0'
+```
+
+The agent cuts a candidate if preview has none, writes the release notes,
+lands them on `main`, promotes the newest candidate and reports the release
+URL. Each step is also one command you can run yourself:
+
+```bash
+gh workflow run release.yml --ref main -f candidate=0.17.0   # 1. cut v0.17.0-rc.N
 gh run watch RUN_ID --exit-status
-gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1
+lf release-notes 0.17.0                                      # 2. write release/v0.17.0/NOTES.md
+lf land                                                      #    and land it on main
+gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1  # 3. ship it
 gh run watch RUN_ID --exit-status
 ```
 
@@ -12,33 +22,55 @@ cuts the next `v0.17.0-rc.N` from the newest successful `Packages (main)` run,
 the build selected by `lf install --dev`. Run `gh run view RUN_ID` to see the
 planned tag and commit in the annotations. Use that tag for promotion, which
 rebuilds its exact commit as `v0.17.0`.
-For the first candidate after cutover, wait for `Packages (main)` to finish
-successfully on the workflow's merge commit or a later commit. Those builds
-support stamping the release tag as the version.
+
+## Release notes
+
+Every final ships with notes a person would read: what changed for people
+using Loopflow, grouped by what they can do now, each claim linked to the PRs
+behind it. [v0.16.0](v0.16.0/NOTES.md) is the model.
+
+`lf release-notes 0.17.0` writes `release/v0.17.0/NOTES.md` on a branch. It
+reads every PR merged since the previous final, the Tasks those PRs delivered,
+and the direction recorded in `release/unreleased/`, which moves into
+`release/v0.17.0/`. Read the draft, edit it like any other file, and land it.
+
+Promotion and `final` publish `release/vX.Y.Z/NOTES.md` from `main` as the
+GitHub Release body, which is also the "what's new" page Sparkle shows in
+`Loopflow.app`. Without that file they stop before building and name the
+command to run. The notes don't have to exist when the candidate is cut, and
+landing them doesn't change what ships: promotion still rebuilds the
+candidate's commit.
+
+Candidates keep GitHub's generated list of PRs since the previous tag; preview
+users get the full notes with the final.
+
+To fix the notes of a published release, edit its `NOTES.md`, land it, and
+republish the body:
+
+```bash
+gh release edit v0.17.0 --notes-file release/v0.17.0/NOTES.md
+```
 
 ## Cutting and promoting a release
 
 Loopflow publishes through manual `.github/workflows/release.yml` runs on
-`main`. The daily host schedule and `lf release run` have been retired for
-this repository. Pass exactly one of `candidate`, `promote`, or `final`.
+`main`. Pass exactly one of `candidate`, `promote`, or `final`.
 A version alone means a candidate, and a version with candidates on preview
 ships by promoting the newest one. `final` skips the candidate.
-For an urgent fix, cut a final in one run. Both `candidate` and `final` use
-the newest dev build by default. Pass the fix's SHA on `origin/main` to
-include it before its dev build finishes.
+For an urgent fix, write the notes, then cut a final in one run. Both
+`candidate` and `final` use the newest dev build by default. Pass the fix's
+SHA on `origin/main` to include it before its dev build finishes.
 Every final must be newer than all published finals.
 
 ```bash
+lf release-notes 0.17.1 && lf land
 gh workflow run release.yml --ref main -f final=0.17.1 -f ref=SHA
 gh run watch RUN_ID --exit-status
 ```
 
 The Git tag sets the version in the signed binaries and `Loopflow.app`.
 Workspace manifests stay at `0.0.0`. Untagged development builds report
-`<nearest version>+<sha>`. GitHub generates candidate notes since the
-previous tag and final notes since the previous final. Edit
-the notes on the GitHub Release page. Historical `release/vX.Y.Z/` archives
-end at `v0.16.0`.
+`<nearest version>+<sha>`.
 
 Each final deploys the website from its tag. To redeploy by hand,
 pass a published release tag on `main`.

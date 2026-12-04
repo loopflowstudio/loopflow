@@ -294,7 +294,7 @@ pub struct SessionFilter {
     pub orphan: bool,
     pub repo: Option<String>,
     pub task: Option<String>,
-    /// This Wave and its descendants, through the Session's or its Task's Wave.
+    /// This Wave and its descendants, following a Task's parent when it has one.
     pub wave: Option<WaveId>,
     pub primary: Option<SessionPrimary>,
     pub search: Option<String>,

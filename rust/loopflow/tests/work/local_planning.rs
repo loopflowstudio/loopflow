@@ -219,11 +219,28 @@ fn nested_wave_cli_inherits_settings_and_memory_and_lists_descendant_tasks() {
     assert_ne!(task["task"]["id"], Value::Null);
     run(&["wave", "create", "other", "--json"]);
     run(&["wave", "create", "other/sync", "--json"]);
-    file("other/sync");
+    let other = file("other/sync");
+    let child = file("other/sync");
+    // Trackers can report a child in a different Project than its parent.
+    rusqlite::Connection::open(home.path().join("loopflow.db"))
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
+            [task["task"]["id"].as_str(), child["task"]["id"].as_str()],
+        )
+        .unwrap();
     let listed = run(&["task", "list", "--wave", "platform", "--json"]);
     let listed = listed.as_array().unwrap();
+    assert_eq!(listed.len(), 2);
+    for expected in [task, child] {
+        assert!(listed
+            .iter()
+            .any(|row| row["task"]["id"] == expected["task"]["id"]));
+    }
+    let listed = run(&["task", "list", "--wave", "other", "--json"]);
+    let listed = listed.as_array().unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0]["task"]["id"], task["task"]["id"]);
+    assert_eq!(listed[0]["task"]["id"], other["task"]["id"]);
 
     let ambiguous = command(
         repo.path(),

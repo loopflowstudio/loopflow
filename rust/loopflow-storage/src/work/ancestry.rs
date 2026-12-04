@@ -49,16 +49,29 @@ pub(crate) fn wave_lineage(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// SQL selecting the given Wave and each live descendant, by the parent index.
+/// SQL selecting a Wave and its Work subtree as `(id, is_task)`.
+/// A Task's Project supplies its parent only when it has no parent Task.
 /// `root` is a SQL parameter, never a Wave name or ID.
-pub(crate) fn wave_subtree(root: &str) -> String {
+pub(crate) fn wave_work_subtree(root: &str) -> String {
     format!(
-        "WITH RECURSIVE subtree(id,repo) AS (
-            SELECT id,repo FROM waves WHERE id={root}
-            UNION ALL
-            SELECT w.id,w.repo FROM subtree parent JOIN waves w ON w.parent_wave_id=parent.id
-            WHERE w.repo=parent.repo AND w.retired_at IS NULL
-        ) SELECT id FROM subtree"
+        "WITH RECURSIVE subtree(id,repo,is_task) AS (
+            SELECT id,repo,0 FROM waves WHERE id={root}
+            UNION
+            SELECT w.id,parent.repo,0 FROM subtree parent
+            CROSS JOIN waves w INDEXED BY idx_waves_parent ON w.parent_wave_id=parent.id
+            WHERE NOT parent.is_task AND w.repo=parent.repo AND w.retired_at IS NULL
+            UNION
+            SELECT t.id,parent.repo,1 FROM subtree parent
+            CROSS JOIN projects p ON p.wave_id=parent.id
+            CROSS JOIN tasks t ON t.project_id=p.id
+            CROSS JOIN repository_plans r ON r.id=t.repository_id
+            WHERE NOT parent.is_task AND t.parent_task_id IS NULL AND r.repo=parent.repo
+            UNION
+            SELECT t.id,parent.repo,1 FROM subtree parent
+            CROSS JOIN tasks t ON t.parent_task_id=parent.id
+            CROSS JOIN repository_plans r ON r.id=t.repository_id
+            WHERE parent.is_task AND r.repo=parent.repo
+        ) SELECT id,is_task FROM subtree"
     )
 }
 
@@ -227,5 +240,80 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         WorkAncestry::new(&snapshot, repo).ancestors(work)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::session::{PrimaryScope, SessionFilter};
+    use crate::test_fixture;
+    use crate::work::task::NewTask;
+    use loopflow_model::durable::TaskId;
+
+    #[test]
+    fn wave_reads_follow_parent_tasks_across_tracker_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&dir.path().join("store.db")).unwrap();
+        let repository = test_fixture::repository(&store, "/repo");
+        let platform = test_fixture::project(&store, "/repo", "platform");
+        let runtime = test_fixture::project(&store, "/repo", "runtime");
+        let file = |title: &str, project, parent_task_id| {
+            store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id: repository.clone(),
+                    project_id: project,
+                    parent_task_id,
+                    due_date: None,
+                    title: title.into(),
+                    description: String::new(),
+                })
+                .unwrap()
+                .id
+        };
+        let parent = file("Parent", Some(platform.id), None);
+        let child = file("Child", Some(runtime.id), Some(parent.clone()));
+        let grandchild = file("Grandchild", None, Some(child.clone()));
+        let session = test_fixture::unpublished_conversation(
+            Some(child.clone()),
+            Some(runtime.wave_id.clone()),
+            1,
+        );
+        let session = store.create_session_prepared(session, None).unwrap();
+        let primary = store
+            .ensure_primary_session(
+                &PrimaryScope::Wave(runtime.wave_id.clone()),
+                test_fixture::unpublished_conversation(None, Some(runtime.wave_id.clone()), 2),
+                None,
+                None,
+            )
+            .unwrap();
+        let sessions = |wave| {
+            store
+                .projected_sessions(
+                    &SessionFilter {
+                        wave: Some(wave),
+                        headless: true,
+                        ..Default::default()
+                    },
+                    None,
+                    3,
+                    "[]",
+                )
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|session| session.id)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            store.task_ids_in_wave(&platform.wave_id).unwrap(),
+            [parent, child, grandchild].into_iter().collect()
+        );
+        assert_eq!(store.open_task_count(&platform.wave_id).unwrap(), 3);
+        assert_eq!(store.open_task_count(&runtime.wave_id).unwrap(), 0);
+        assert_eq!(sessions(platform.wave_id), [session.id]);
+        assert_eq!(sessions(runtime.wave_id), [primary.id]);
     }
 }

@@ -404,16 +404,19 @@ fn inventory_query(
     }
     if let Some(wave) = &filter.wave {
         let wave = bind(Value::Text(wave.to_string()));
-        let subtree = crate::work::ancestry::wave_subtree(&wave);
+        let subtree = crate::work::ancestry::wave_work_subtree(&wave);
+        let counts_for_task = super::task_work::counts_for_task("members");
         sql = format!(
-            "WITH wave_scope AS MATERIALIZED ({subtree}), wave_sessions(id) AS (
-                SELECT id FROM agent_sessions WHERE wave_id IN wave_scope AND completed_at IS NULL
+            "WITH work_scope AS MATERIALIZED ({subtree}), wave_sessions(id) AS (
+                SELECT members.id FROM agent_sessions members
+                WHERE members.wave_id IN (SELECT id FROM work_scope WHERE NOT is_task)
+                AND members.completed_at IS NULL
+                AND (members.task_id IS NULL OR NOT ({counts_for_task}))
                 UNION
                 SELECT members.id FROM agent_sessions members
-                WHERE {} AND members.completed_at IS NULL AND members.task_id IN (
-                    SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id IN wave_scope)
-             ) {sql} AND s.id IN wave_sessions",
-            super::task_work::counts_for_task("members")
+                WHERE {counts_for_task} AND members.completed_at IS NULL
+                AND members.task_id IN (SELECT id FROM work_scope WHERE is_task)
+             ) {sql} AND s.id IN wave_sessions"
         );
     }
     if let Some(primary) = filter.primary {

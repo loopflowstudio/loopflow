@@ -780,6 +780,9 @@ LOO-43 · — · Project via nearest linked ancestor
   `machine.tasks` over `machine.capacity` and `default_agent` over `agents`.
 - **Memory:** `lf memory list` and agent launches walk up
   `Task → parent Tasks → Wave → parent Waves → repository`.
+- **Task and Session lists:** `lf task list --wave` and `lf session list --wave`
+  include child Tasks and their Sessions through the parent Task's Wave, even
+  when the tracker places those children in another Project.
 - **Subtree spend:** `lf task status` and `lf wave status` roll up recorded
   turn cost across the selected Work and all of its descendants (`null` when
   nothing is recorded, never `$0.00`).

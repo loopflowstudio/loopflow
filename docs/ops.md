@@ -299,11 +299,13 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Search the collected text with `lf session history search <text> --task <id>`.
   Read the last collected transcript with `lf session history show <id> --transcript`
   and its token and cost totals with `lf session usage --session <id>`.
-- Task rentals start with the Task's local scratch notes and return 15
-  minutes after their last Task finishes. Give-back makes a final copy of
-  Session history and checkout notes and drains unsent plan records. Unpushed
-  work or a failed copy blocks return unless you pass `--force`. If a rental
-  is preempted before give-back, edits to its notes since arrival are lost.
+- A Task sent directly to a rental brings its checkout notes. A rental
+  requested through a hub starts from the hub's checkout of the repository.
+  Task rentals return 15 minutes after their last Task finishes. Give-back
+  copies Session history and checkout notes to the Machine that rented it
+  and drains unsent plan records. Unpushed work or a failed copy blocks
+  return unless you pass `--force`. A rental preempted before the final copy
+  can lose notes still on the sandbox.
 - If the provider already ended the sandbox, `lf machine end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine list` and `lf machine status`; `lf machine status modal-1`

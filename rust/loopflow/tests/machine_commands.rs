@@ -9224,7 +9224,7 @@ fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
         .unwrap();
     // Exercise the same SSH run that follows renting and handing the Task off.
     ownership::move_claim(&plan.local, &task, &mini).unwrap();
-    plan.to_remote();
+    plan.exchange();
     let launched = fixture
         .command(&["task", "run", task.as_str(), "notes"])
         .current_dir(&plan.local_path)
@@ -9261,6 +9261,7 @@ esac
         fixture
             .command(&["machine", "end", "mini"])
             .env("MODAL_TOKEN_ID", "fixture")
+            .env("MODAL_TOKEN_SECRET", "fixture")
             .env("REVIEW_FILE", &review)
             .env("AT_DELETION", &at_deletion)
             .output()

@@ -29,7 +29,7 @@ Check backup refs with `git ls-remote origin 'refs/lf/scratch/*'` and
 remote.origin.fetch` stay untouched.
 
 Against a bare `origin`, enable backup with
-`git config --local loopflow.scratchBackup true`, write `.lf/scratch/plan.md`,
+`lf set scratch.backup true`, write `.lf/scratch/plan.md`,
 push with `lf commit` (or `lf sync` / `lf publish`), verify `git diff main...<branch>` and
 `git status --porcelain` omit `.lf/scratch/`, delete the worktree and branch,
 and re-place with `lf wt create <name>` or `lf task checkout <ID>` to confirm

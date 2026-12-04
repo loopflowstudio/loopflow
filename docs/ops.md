@@ -88,6 +88,7 @@ gh pr close                                      # close the PR and keep the Tas
 
 ```bash
 lf task checkout LOO-12
+lf set scratch.backup true                # opt in for this clone and its worktrees
 printf '# Plan\n' > .lf/scratch/plan.md
 git add -A && git commit -m "retry budget"  # working notes stay out of the commit
 lf task files LOO-12 .lf/scratch           # lists .lf/scratch/plan.md
@@ -104,17 +105,18 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 `lf task files`, `lf task find`, `lf task grep`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
-- **Backup on `origin`.** To enable remote backup for a clone and its linked
-  worktrees, run `git config --local loopflow.scratchBackup true`. With backup
-  enabled, publishing a feature or Task branch from its checkout snapshots
-  untracked `.lf/scratch/` files to `refs/lf/scratch/<branch>` on `origin`.
+- **Backup on `origin`.** Backup starts off. Use `lf set scratch.backup true`
+  for a clone and its linked worktrees, or `lf set --global scratch.backup true`
+  for all clones on this Machine. With backup enabled, publishing a feature or
+  Task branch from its checkout snapshots untracked `.lf/scratch/` files to
+  `refs/lf/scratch/<branch>` on `origin`.
   This covers a push through `lf commit`, `lf sync`, `lf publish`, `lf submit`,
   `lf land`, or a Task move checkpoint. The backup leaves the index, working
   tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
   notes records an empty snapshot so a fresh checkout does not resurrect them.
-- **Restore and cleanup.** Placing a checkout for that branch (`lf task
-  checkout`, `lf wt create`) fetches the ref and restores files only when
-  `.lf/scratch/` is empty, leaving existing notes and tracked files untouched.
+- **Restore and cleanup.** Any clone can restore notes from `origin` when
+  placing that branch with `lf task checkout` or `lf wt create`. Restore fills
+  an empty `.lf/scratch/` and leaves existing notes and tracked files untouched.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
   Checkout retirement deletes the remote ref even if GitHub already removed the

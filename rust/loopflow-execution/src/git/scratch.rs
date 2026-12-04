@@ -15,7 +15,7 @@ use crate::error::GitError;
 use crate::git::{run_git, successful_output};
 use crate::machine::files::{regular_files, relative_path, write_file, MovedFile};
 
-pub(crate) use backup::{back_up, fetch_refs, reference, restore_if_empty, Retirement};
+pub(crate) use backup::{back_up, reference, restore_if_empty, Retirement};
 
 pub const DIRECTORY: &str = ".lf/scratch";
 const ENTRY_LIMIT: usize = 2_000;

@@ -20,8 +20,6 @@ use crate::git::{
 use crate::machine::files::{open_file, parent_directory};
 
 const PREFIX: &str = "refs/lf/scratch";
-const FETCH_REFS: &str = "+refs/lf/scratch/*:refs/lf/scratch/*";
-const BACKUP_SETTING: &str = "loopflow.scratchBackup";
 
 pub(crate) fn reference(branch: &str) -> String {
     format!("{PREFIX}/{branch}")
@@ -87,25 +85,6 @@ impl Retirement {
 pub(crate) fn restore_if_empty(checkout: &Path, fetch: bool) {
     if let Err(error) = restore_snapshot(checkout, fetch) {
         tracing::warn!(path = %checkout.display(), error = %error, "scratch restore failed");
-    }
-}
-
-/// Include the side refs in the ordinary Task fetch when possible.
-pub(crate) fn fetch_refs(repo: &Path) -> Result<(), crate::error::GitError> {
-    let args = [
-        "fetch",
-        "--prune",
-        "origin",
-        "+refs/heads/*:refs/remotes/origin/*",
-    ];
-    let with_scratch = ["fetch", "--prune", "--atomic", args[2], args[3], FETCH_REFS];
-    match git_stdout(repo, &with_scratch) {
-        Ok(_) => Ok(()),
-        Err(_) => {
-            git_stdout(repo, &args)?;
-            tracing::warn!(path = %repo.display(), "scratch fetch failed");
-            Ok(())
-        }
     }
 }
 
@@ -180,13 +159,11 @@ fn fetch_ref(checkout: &Path, reference: &str) -> anyhow::Result<()> {
 }
 
 fn push_snapshot(checkout: &Path) -> anyhow::Result<()> {
-    // Only the clone's own Git configuration can authorize sending its notes.
-    let args = ["config", "--local", "--type=bool", "--get", BACKUP_SETTING];
-    let setting = run_git(checkout, &args)?;
-    if setting.status.code() == Some(1) && setting.stderr.is_empty() {
-        return Ok(());
-    }
-    if successful_stdout(&args, setting)?.trim() != "true" {
+    if !crate::config::resolved(Some(checkout), None)?
+        .config
+        .scratch
+        .backup
+    {
         return Ok(());
     }
     let Some(reference) = checkout_ref(checkout)? else {
@@ -504,9 +481,11 @@ mod tests {
 
     use loopflow_test_support::TestRepo;
 
-    use super::{fetch_refs, push_snapshot, restore_snapshot, BACKUP_SETTING};
+    use super::{push_snapshot, restore_snapshot};
+    use crate::config::files::{private_path, PRIVATE_FILE};
     use crate::git::scratch::ensure;
     use crate::git::{git_stdout, rev_parse};
+    use crate::ops::task::fetch_task_refs;
 
     const BRANCH: &str = "topic/notes";
     const REF: &str = "refs/lf/scratch/topic/notes";
@@ -520,16 +499,44 @@ mod tests {
     }
 
     fn enable_backup(repo: &Path) {
-        git(repo, &["config", "--local", BACKUP_SETTING, "true"]);
+        let path = private_path(repo).unwrap();
+        crate::git::exclude(repo, &format!("/{PRIVATE_FILE}")).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "scratch: {backup: true}\n").unwrap();
     }
 
     #[test]
     fn backup_requires_the_checkout_owner_to_opt_in() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
         let repo = TestRepo::new();
         repo.create_branch(BRANCH);
         ensure(repo.path()).unwrap();
         repo.create_file(".lf/scratch/plan.md", "keep local");
-        repo.create_file(".lf/config.yaml", "scratchBackup: true");
+        push_snapshot(repo.path()).unwrap();
+        assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
+
+        repo.create_file(".lf/config.yaml", "scratch: {backup: true}\n");
+        git(repo.path(), &["add", ".lf/config.yaml"]);
+        repo.commit("Set scratch backup in shared settings");
+        push_snapshot(repo.path()).unwrap();
+        assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
+
+        repo.create_file("lf.config.local.yaml", "scratch: {backup: true}\n");
+        git(repo.path(), &["add", "-f", "lf.config.local.yaml"]);
+        repo.commit("Track settings at the former private path");
+        push_snapshot(repo.path()).unwrap();
+        assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
+        assert!(!repo.path().join(PRIVATE_FILE).exists());
+
+        let private = repo.path().join(PRIVATE_FILE);
+        std::os::unix::fs::symlink("config.yaml", &private).unwrap();
+        push_snapshot(repo.path()).unwrap();
+        assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
+        fs::remove_file(private).unwrap();
+
+        repo.create_file(PRIVATE_FILE, "scratch: {backup: true}\n");
+        git(repo.path(), &["add", "-f", PRIVATE_FILE]);
+        repo.commit("Track a file at the private settings path");
         push_snapshot(repo.path()).unwrap();
         assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
         assert_eq!(checked_note(repo.path(), "plan.md"), b"keep local");
@@ -537,6 +544,7 @@ mod tests {
 
     #[test]
     fn backs_up_untracked_bytes_without_touching_the_index_or_worktree() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
         let repo = TestRepo::new();
         repo.create_file(".lf/scratch/tracked.md", "tracked on this branch");
         repo.stage_all();
@@ -588,6 +596,7 @@ mod tests {
 
     #[test]
     fn stale_lease_appends_to_the_remote_history_and_restores_a_binary_note() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
         let first = TestRepo::new();
         first.create_branch(BRANCH);
         first.push_new_branch(BRANCH);
@@ -628,7 +637,7 @@ mod tests {
         // after local notes are cleared even while origin is unavailable.
         restore_snapshot(first.path(), true).unwrap();
         assert_eq!(checked_note(first.path(), "plan.md"), b"second");
-        fetch_refs(first.path()).unwrap();
+        fetch_task_refs(first.path()).unwrap();
         git(
             first.path(),
             &["remote", "set-url", "origin", "/missing-scratch-fixture"],
@@ -669,6 +678,7 @@ mod tests {
 
     #[test]
     fn deleted_remote_ref_does_not_restore_an_old_local_copy() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
         let repo = TestRepo::new();
         repo.create_branch(BRANCH);
         ensure(repo.path()).unwrap();

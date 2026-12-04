@@ -5755,10 +5755,16 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
     for path in [&plan.local_path, &plan.remote_path] {
-        git(
-            path,
-            &["config", "--local", "loopflow.scratchBackup", "true"],
-        );
+        let private = loopflow_execution::config::files::private_path(path).unwrap();
+        loopflow_execution::config::files::update(&private, |document| {
+            loopflow_execution::config::settings::insert(
+                document,
+                &["scratch", "backup"],
+                true.into(),
+            );
+            Ok(())
+        })
+        .unwrap();
     }
     fs::create_dir_all(plan.local_path.join(".lf/scratch")).unwrap();
     fs::write(plan.local_path.join(".lf/scratch/existing.md"), "base").unwrap();

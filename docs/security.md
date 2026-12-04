@@ -119,16 +119,14 @@ authority.
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
-  directly. With `loopflow.scratchBackup` enabled in the clone's local Git config,
-  an `lf` branch push also backs up untracked notes to
-  `refs/lf/scratch/<branch>` on `origin`.
-  Anyone who can read the repository — everyone, on a public repository — can
-  fetch those refs, and remotes or mirrors can cache commit history even after
-  Loopflow deletes the ref when the checkout retires. When restoring a backup
-  into an empty `.lf/scratch/`, Loopflow writes regular files only, skipping
-  symlinks and submodules, rejecting traversal or `.git` paths, and never
-  overwriting tracked files. Keep secrets and private notes out of
-  `.lf/scratch/`.
+  directly. The personal `scratch.backup` setting lets `lf` branch pushes
+  publish untracked notes to `refs/lf/scratch/<branch>` on `origin`.
+  Anyone who can read the repository can fetch those refs. Public repositories
+  make the refs available to everyone. Remotes or mirrors can cache history
+  after Loopflow deletes the ref when the checkout retires. Any clone can
+  restore a backup into an empty `.lf/scratch/`. Loopflow writes regular files
+  only, skips symlinks and submodules, rejects traversal and `.git` paths, and
+  leaves tracked files untouched. Keep secrets and private notes out of `.lf/scratch/`.
 - [Work memory](work.md#memory) enters descendant agent prompts automatically
   and travels only through a configured hub (never Git refs, Linear, or Asana)
   on both trackerless and Linear/Asana repositories. Earlier text can remain on

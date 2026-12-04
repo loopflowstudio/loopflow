@@ -569,9 +569,9 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
     runtime.block_on(async {
         let fixture = Workspace::new().await;
         let scratch = crate::git::scratch::reference(&fixture.branch);
-        git(
-            &fixture.checkout,
-            &["config", "--local", "loopflow.scratchBackup", "true"],
+        fixture.repo.create_file(
+            crate::config::files::PRIVATE_FILE,
+            "scratch: {backup: true}\n",
         );
         let notes = crate::git::scratch::ensure(&fixture.checkout).unwrap();
         std::fs::write(notes.join("plan.md"), "retain until retirement").unwrap();

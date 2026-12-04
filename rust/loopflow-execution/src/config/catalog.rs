@@ -152,6 +152,12 @@ impl Definition {
                 Applicability::Personal => {
                     scope == SettingScope::Global && !matches!(layer, ConfigSource::Repository)
                 }
+                Applicability::PersonalScoped
+                    if matches!(self.key, "scratch" | "scratch.backup") =>
+                {
+                    matches!(layer, ConfigSource::Builtin | ConfigSource::Personal)
+                        && scope != SettingScope::Wave
+                }
                 Applicability::PersonalScoped => !matches!(layer, ConfigSource::Repository),
                 Applicability::Repository => scope != SettingScope::Wave,
                 _ => true,
@@ -273,6 +279,12 @@ definitions! {
     files: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Home-relative files a remote launch copies to the same path when the destination has none";
 }
 
+definitions! {
+    #[derive(schemars::JsonSchema)]
+    ScratchConfig, SCRATCH_DEFINITIONS, "scratch.", {};
+    backup: bool = "false", PersonalScoped, Replace, HostLocal, DomainAction, Loopflow, "Back up untracked checkout notes to origin when Loopflow pushes the branch";
+}
+
 /// One heading of a Task's Diff: the files a path pattern matches, or the
 /// files no group matches (`- rest: Everything else`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -347,6 +359,7 @@ definitions! {
     land: LandMethod = "gh", Repository, Replace, Portable, DomainAction, Release, "Landing strategy: gh or local";
     merge_method: Option<MergeMethod> = "null", Repository, Replace, Portable, DomainAction, Release, "Preferred allowed merge method", unset "Squash when GitHub allows it";
     pr: bool = "false", Repository, Replace, Portable, DomainAction, Release, "Create a pull request after pushing";
+    scratch: ScratchConfig = "{}", PersonalScoped, Merge, HostLocal, DomainAction, Loopflow, "Checkout working notes";
     user: UserConfig = "{}", Personal, Merge, Portable, NextRead, Loopflow, "Display name; never an ownership credential", unset "Git's user.name";
     session: SessionConfig = "{}", Personal, Merge, HostLocal, NextRead, Loopflow, "Terminal and detached Session lifetime";
     stream: Option<String> = "null", Personal, Replace, HostLocal, DomainAction, Loopflow, "This Machine’s installation release stream", unset "stable";
@@ -413,6 +426,7 @@ fn all_definitions() -> impl Iterator<Item = &'static Definition> {
         .chain(CODEX_DEFINITIONS)
         .chain(CLAUDE_DEFINITIONS)
         .chain(MACHINE_DEFINITIONS)
+        .chain(SCRATCH_DEFINITIONS)
 }
 
 pub(super) fn has_child_settings(key: &str) -> bool {

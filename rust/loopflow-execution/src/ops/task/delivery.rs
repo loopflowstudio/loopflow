@@ -572,9 +572,17 @@ fn has_remote(repo: &Path) -> OpsResult<bool> {
 
 pub fn fetch_task_refs(repo: &Path) -> OpsResult<()> {
     if crate::git::has_origin(repo)? {
-        crate::git::scratch::fetch_refs(repo).map_err(|error| {
-            task_error(format!("failed to fetch task base and branches: {error}"))
-        })?;
+        crate::git::git_stdout(
+            repo,
+            &[
+                "fetch",
+                "--prune",
+                "origin",
+                "+refs/heads/*:refs/remotes/origin/*",
+                "+refs/lf/scratch/*:refs/lf/scratch/*",
+            ],
+        )
+        .map_err(|error| task_error(format!("failed to fetch task base and branches: {error}")))?;
     }
     Ok(())
 }

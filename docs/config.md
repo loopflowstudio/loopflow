@@ -1,9 +1,8 @@
 # Configuration
 
-Configure Loopflow with `lf set` or by editing YAML files directly. Every
-setting works across four scopes (your global defaults, your private repo/Wave
-overrides, committed repo defaults, and committed Wave defaults) and can
-target a single Skill or a single step inside a Graph.
+Configure Loopflow with `lf set` or by editing YAML files directly. Settings
+can have personal global, private repo or Wave, and committed repo or Wave
+values. Launch settings can target a single Skill or a step inside a Graph.
 
 ## Common recipes
 
@@ -400,10 +399,10 @@ What enters a launch:
   `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf task move`, `lf session send` and `lf session receive`, and rented runs.
-  Remote backup is off by default. Run
-  `git config --local loopflow.scratchBackup true` to back up notes to
-  `refs/lf/scratch/<branch>` on `origin` when `lf` pushes the branch.
-  The setting applies across the clone's linked worktrees.
+  Remote backup is off by default. Use `lf set scratch.backup true` to opt in
+  for this clone and its linked worktrees, or `lf set --global scratch.backup true`
+  for all clones on this Machine. The preference belongs in
+  `.lf/config.local.yaml` or `~/.lf/config.yaml`.
   [Working notes and CI](ops.md#working-notes-and-ci)
 
 ## Skill and Graph discovery

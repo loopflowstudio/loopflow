@@ -1124,10 +1124,6 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
 #[test]
 fn cli_restores_published_scratch_when_replacing_a_worktree() {
     let repo = TestRepo::new();
-    git_stdout(
-        repo.path(),
-        &["config", "--local", "loopflow.scratchBackup", "true"],
-    );
     let planned = plan_placement(repo.path(), WorktreeSegment::parse("notes").unwrap()).unwrap();
     let branch = &planned.branch;
     let checkout = &planned.worktree_path;
@@ -1140,9 +1136,28 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         },
     )
     .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let output = lf_command(home.path())
+        .current_dir(checkout)
+        .args(["set", "scratch.backup", "true"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let output = lf_command(home.path())
+        .current_dir(checkout)
+        .args(["config", "settings"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let settings = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        settings.lines().any(|line| line.contains("scratch.backup")
+            && line.contains("true")
+            && line.contains("Personal project")),
+        "{settings}"
+    );
     fs::write(checkout.join(".lf/scratch/plan.md"), "working notes").unwrap();
     fs::write(checkout.join("work.txt"), "feature work").unwrap();
-    let home = tempfile::tempdir().unwrap();
     let output = lf_command(home.path())
         .current_dir(checkout)
         .args(["commit", "-m", "Feature work"])
@@ -1164,6 +1179,12 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     git_stdout(repo.path(), &["branch", "-D", branch]);
     // Require the new checkout to read origin rather than a previously cached tip.
     git_stdout(repo.path(), &["update-ref", "-d", &reference]);
+    let output = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["unset", "scratch.backup"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
     let output = lf_command(home.path())
         .current_dir(repo.path())
         .args(["wt", "create", "notes"])
@@ -1189,6 +1210,12 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     );
     assert!(!git_stdout(repo.path(), &["branch", "-r"]).contains("scratch"));
 
+    let output = lf_command(home.path())
+        .current_dir(checkout)
+        .args(["set", "--global", "scratch.backup", "true"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
     let head = git_stdout(checkout, &["rev-parse", "HEAD"]);
     fs::write(checkout.join(".lf/scratch/plan.md"), "notes after sync").unwrap();
     let output = lf_command(home.path())
@@ -1230,10 +1257,13 @@ fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
     repo.create_branch(branch);
     repo.push_new_branch(branch);
     let old_head = repo.head_sha();
-    git_stdout(
-        repo.path(),
-        &["config", "--local", "loopflow.scratchBackup", "true"],
-    );
+    let home = tempfile::tempdir().unwrap();
+    let output = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["set", "scratch.backup", "true"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
     let hook = repo.bare_path().join("hooks/pre-receive");
     fs::write(
         &hook,
@@ -1245,7 +1275,6 @@ fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
     repo.create_file(".lf/scratch/plan.md", "working notes");
     repo.create_file("work.txt", "feature work");
 
-    let home = tempfile::tempdir().unwrap();
     let output = lf_command(home.path())
         .current_dir(repo.path())
         .args(["wt", "commit", "-m", "Feature work"])

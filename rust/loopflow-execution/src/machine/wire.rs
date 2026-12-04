@@ -241,11 +241,9 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
     },
-    /// Continue an existing Session in a held terminal: `lf session resume`
-    /// of exactly `session`, in its directory, with the server's environment.
-    /// Answers `{terminal_id}`; repeating `request` answers the terminal it
-    /// started. For a client with no environment of its own to send. A
-    /// Session another Machine runs continues there.
+    /// Open an existing Session in a held terminal. Repeating `request`
+    /// answers the terminal it started. A Session on another Machine
+    /// opens with that Machine's environment.
     #[serde(rename = "session.continue")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
     SessionContinue {
@@ -264,6 +262,12 @@ pub enum ServerOperation {
         /// Session's own.
         #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
+        /// The local terminal's environment, or null for the server's.
+        #[serde(deserialize_with = "Option::deserialize")]
+        env: Option<Vec<(String, String)>>,
+        /// The local terminal's validated Desktop pane, when present.
+        #[serde(deserialize_with = "Option::deserialize")]
+        placement: Option<String>,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it

@@ -111,7 +111,7 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
         .unwrap()
         .unwrap();
     store
-        .record_attachment_holder(&session.id, &attachment, std::process::id(), birth)
+        .record_attachment_holder(&session.id, &attachment, std::process::id(), birth, false)
         .unwrap();
     // Completion does not permit taking input from a still-attached owner.
     assert!(attachment::claim_session_input(
@@ -129,7 +129,13 @@ fn losing_input_claim_rolls_back_capture_and_provider_reservation() {
     );
     // The holder exits: this pid no longer runs the process that started then.
     store
-        .record_attachment_holder(&session.id, &attachment, std::process::id(), birth - 3600)
+        .record_attachment_holder(
+            &session.id,
+            &attachment,
+            std::process::id(),
+            birth - 3600,
+            false,
+        )
         .unwrap();
     let (admitted, claimed) =
         attachment::claim_session_input(&store, next.clone(), Some(&attachment), &second, || {

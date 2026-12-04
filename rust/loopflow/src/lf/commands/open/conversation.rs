@@ -305,6 +305,8 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                     task: task.map(str::to_owned),
                     machine: machine.cloned(),
                     agent: agent.clone(),
+                    env: None,
+                    placement: None,
                 })?
                 .result,
         )?;

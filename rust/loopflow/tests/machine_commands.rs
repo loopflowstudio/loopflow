@@ -6620,6 +6620,8 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
             request: "existing-primary".into(),
             rows: 24,
             cols: 80,
+            env: None,
+            placement: None,
         })
         .unwrap();
     let started: loopflow::server::wire::SessionStarted =
@@ -7338,6 +7340,8 @@ exit 1
         request: "resume-on-mini".into(),
         rows: 24,
         cols: 400,
+        env: None,
+        placement: None,
     };
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let held = client.request(&resume).unwrap().result["terminal_id"].clone();

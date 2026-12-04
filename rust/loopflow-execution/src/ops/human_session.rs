@@ -1166,7 +1166,7 @@ async fn fresh_launch(
 /// A stored request, the person's own or a continuation `new_thread` seeded, is
 /// the first turn; without one, opening a primary asks for nothing, so its
 /// first turn only reads. Desktop opens every primary on load this way.
-fn first_turn(request: Option<&str>) -> &str {
+pub fn first_turn(request: Option<&str>) -> &str {
     request.unwrap_or(PRIMARY_MESSAGE)
 }
 
@@ -1182,7 +1182,7 @@ pub(crate) fn capture_subjects(
         .collect()
 }
 
-fn work_selector(session: &LfSession) -> Option<String> {
+pub fn work_selector(session: &LfSession) -> Option<String> {
     match (&session.task_id, &session.wave_id) {
         (Some(task), _) => Some(format!("task:{task}")),
         (None, Some(wave)) => Some(format!("wave:{wave}")),
@@ -1233,6 +1233,13 @@ pub async fn open(
         }
         return surface(store, &target).await.map(Opening::Done);
     }
+    // The server checks for an existing terminal under the same lock as
+    // launch. A terminal bound during preparation cannot yet serve a view.
+    if crate::transport::delegates_session(&target.id) {
+        drop(progress);
+        crate::transport::open_held_session(&target.id, request_id, agent, viewer)?;
+        return surface(store, &target).await.map(Opening::Done);
+    }
     // One launch lock covers the decision and the launch it chooses.
     let id = target.id.clone();
     let launch_lock =
@@ -1246,7 +1253,10 @@ pub async fn open(
     let session = match setup::owed(store, &target)? {
         Some(owed) if !held_elsewhere => {
             drop(progress.take());
-            setup::finish(store, target, owed, request_id, agent).await?
+            setup::finish(store, target, owed, request_id, agent, &|line| {
+                println!("{line}")
+            })
+            .await?
         }
         _ => primary::admit_workspace(store, target).await?,
     };
@@ -1307,11 +1317,7 @@ pub async fn open(
         }
     }
     let result = surface(store, &session).await?;
-    let Some((kind, launch_lock)) =
-        crate::transport::delegate_session(&session.id, viewer, session.interactive, launch_lock)?
-    else {
-        return Ok(Opening::Done(result));
-    };
+    let kind = crate::transport::session_kind(&session.id);
     // Opening takes over a client lf can't share, `lf <skill>`'s own
     // terminal included, and a held terminal whose view ended under it.
     if intent == TakeOver {
@@ -1457,9 +1463,11 @@ async fn open_prepared(
     id: &str,
     viewer: crate::transport::ViewerOptions,
 ) -> Result<Option<ConversationLaunch>> {
-    match crate::transport::delegate_prepared_session(id, viewer)? {
-        None => Ok(None),
-        Some(kind) => open_waiting(store, id, kind).await,
+    if crate::transport::delegates_session(id) {
+        crate::transport::open_held_session(&id.into(), None, None, viewer)?;
+        Ok(None)
+    } else {
+        open_waiting(store, id, crate::transport::session_kind(id)).await
     }
 }
 
@@ -1521,7 +1529,7 @@ pub fn run_refusal(store: &SqliteStore, session: &LfSession) -> Result<Option<St
 /// resume path used after a provider exits on its own. A harness that could
 /// not start here leaves the running provider alone.
 pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> {
-    let _launch = lock_session_process(&session.id)?;
+    let launch = lock_session_process(&session.id)?;
     if let Some(owner) = moves::other_machine(store, &session.id)? {
         bail!("Session {} is on {owner}", session.id);
     }
@@ -1543,6 +1551,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         &session.id,
         crate::process::Departure::Terminal { to: None },
     )?;
+    drop(launch);
     server.request(crate::machine::wire::ServerOperation::SessionContinue {
         session: session.id.clone(),
         request: uuid::Uuid::new_v4().to_string(),
@@ -1551,6 +1560,8 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         task: None,
         machine: None,
         agent: None,
+        env: None,
+        placement: None,
     })?;
     Ok(())
 }
@@ -1612,19 +1623,7 @@ async fn open_waiting_locked(
     crate::agent_input_timing::record("fresh_launch_selected", &id);
     // A consumed launch without native history gets another attempt under
     // the same Session; its title and feedback never leave the row.
-    let session = if handoff {
-        append_input(store, session).await?
-    } else if capture_is_prepared(session.input_key()?)? {
-        session
-    } else if session.input_published {
-        append_input(store, session).await?
-    } else {
-        publish_prepared_input(
-            &store.sqlite,
-            &session,
-            crate::session_record::SessionGraphMembership::Independent,
-        )?
-    };
+    let session = prepare_fresh_input(store, session, handoff).await?;
     fresh_launch(
         store,
         &session,
@@ -1635,9 +1634,93 @@ async fn open_waiting_locked(
     .map(Some)
 }
 
+async fn prepare_fresh_input(
+    store: &SharedStore,
+    session: LfSession,
+    handoff: bool,
+) -> Result<LfSession> {
+    if handoff || session.captured.is_none() {
+        append_input(store, session).await
+    } else if capture_is_prepared(session.input_key()?)? {
+        Ok(session)
+    } else if session.input_published {
+        append_input(store, session).await
+    } else {
+        publish_prepared_input(
+            &store.sqlite,
+            &session,
+            crate::session_record::SessionGraphMembership::Independent,
+        )
+    }
+}
+
+/// The input a held terminal will launch. Called under the Session launch lock.
+#[derive(Debug)]
+pub enum HeldInput {
+    Fresh(LfSession),
+    Resume(LfSession, Option<crate::session_record::ProviderSessionRef>),
+}
+
+pub async fn prepare_held_input(
+    store: &SharedStore,
+    mut session: LfSession,
+    request: &str,
+    agent: Option<&str>,
+    progress: &(dyn Fn(String) + Sync),
+) -> Result<HeldInput> {
+    use SessionResumeIntent::{NewThread, TakeOver};
+    if let Some(reason) = run_refusal(&store.sqlite, &session)? {
+        bail!(reason);
+    }
+    crate::ops::recovery::record_start(
+        &store.sqlite,
+        &session.id,
+        Some(request),
+        loopflow_storage::rows::now_unix(),
+    )?;
+    crate::harness::native_session::require_session_task(&store.sqlite, &session)?;
+    session = match setup::owed(store, &session)? {
+        Some(owed) => setup::finish(store, session, owed, Some(request), agent, progress).await?,
+        None => primary::admit_workspace(store, session).await?,
+    };
+    let summary = current_summary(store, &session.id)?;
+    let intent = invocation_intent(&session, &summary, false, false);
+    if intent == NewThread {
+        let request = uuid::Uuid::new_v4().to_string();
+        let identity = crate::engine::creation::identity(
+            "session.new",
+            &request,
+            &serde_json::json!({"id":session.id,"agent":agent}),
+            false,
+        )?;
+        let next = create_thread(store, session, agent, &request, &identity).await?;
+        return Ok(HeldInput::Fresh(next));
+    }
+    if intent == TakeOver {
+        crate::harness::agent_process::stop_session_agent(
+            &store.sqlite,
+            &session.id,
+            crate::process::Departure::Terminal { to: None },
+        )?;
+        progress(format!(
+            "Stopped the {} client that had this conversation; continuing here.",
+            session.provider.as_deref().unwrap_or("provider"),
+        ));
+    }
+    let handoff = handoff_agent(&session).is_some();
+    if session.captured.is_some() && !handoff {
+        if let Some(thread) = native_resume_input(store, &session, false)? {
+            return Ok(HeldInput::Resume(session, thread));
+        }
+    }
+    Ok(HeldInput::Fresh(
+        prepare_fresh_input(store, session, handoff).await?,
+    ))
+}
+
 /// The other harness the invocation selected for a recorded conversation; it
 /// starts a new thread from the log rather than resuming native history.
-pub(super) fn handoff_agent(session: &LfSession) -> Option<String> {
+pub fn handoff_agent(session: &LfSession) -> Option<String> {
     match crate::config::resume_choice(
         session.provider.as_deref()?,
         session.model.as_deref(),
@@ -1706,6 +1789,22 @@ pub async fn new_thread(
         .await?
         .ok_or_else(|| session_not_found(id))?;
     let session = primary::admit_workspace(store, session).await?;
+    let next = create_thread(store, session, agent, request_id, &identity).await?;
+    drop(launch_lock);
+    let launch = match launch {
+        true => open_prepared(store, &next.id, viewer).await?,
+        false => None,
+    };
+    Ok((next, launch))
+}
+
+async fn create_thread(
+    store: &SharedStore,
+    session: LfSession,
+    agent: Option<&str>,
+    request_id: &str,
+    identity: &loopflow_storage::sqlite::creation::CreationIdentity,
+) -> Result<LfSession> {
     let from = session.provider.clone().unwrap_or_default();
     if let Some(refusal) = run_refusal(&store.sqlite, &session)? {
         bail!(refusal);
@@ -1727,7 +1826,7 @@ pub async fn new_thread(
     let artifact = crate::session_record::new_artifact_key();
     store
         .sqlite
-        .begin_thread_creation(&identity, id, &artifact)?;
+        .begin_thread_creation(identity, &session.id, &artifact)?;
     crate::harness::agent_process::stop_session_agent(
         &store.sqlite,
         &session.id,
@@ -1761,12 +1860,7 @@ pub async fn new_thread(
         next.provider.as_deref().unwrap_or("provider"),
         next.title
     ));
-    drop(launch_lock);
-    let launch = match launch {
-        true => open_prepared(store, &next.id, viewer).await?,
-        false => None,
-    };
-    Ok((next, launch))
+    Ok(next)
 }
 
 // First submission and recovery finish the same input. Publication may already
@@ -2070,25 +2164,10 @@ pub(crate) fn resume_native_session(
     if session.artifact_key.as_ref() != Some(artifact_key) {
         bail!("Session {} changed its input before resume", session.id);
     }
-    let native = NativeSession::of(&session)?;
-    let provider_session = saved_thread(store, artifact_key, native.provider)?;
-    if provider_session.is_none() && !replacing_held_provider() {
-        if !loopflow_harness::HarnessKind::parse(native.provider).is_some_and(|kind| {
-            crate::harness::launcher(kind)
-                .capabilities()
-                .initial_prompt_on_resume
-        }) {
-            return Ok(false);
-        }
-        // A failed Codex bootstrap may have no provider history yet. Reopen its
-        // captured request, not the Session's optional summary/request label.
-        let saved =
-            crate::session_record::resolve_manifest(&crate::store::lf_home_dir(), artifact_key)?;
-        if saved.1.process.is_none() {
-            return Ok(false);
-        }
-    }
-    crate::harness::native_session::require_provider_session_process(&native.dir)?;
+    let Some(provider_session) = native_resume_input(store, &session, replacing_held_provider())?
+    else {
+        return Ok(false);
+    };
     crate::harness::agent_process::stop_session_agent(
         &store.sqlite,
         &session.id,
@@ -2103,6 +2182,35 @@ pub(crate) fn resume_native_session(
         kind,
     )?;
     Ok(true)
+}
+
+fn native_resume_input(
+    store: &SharedStore,
+    session: &LfSession,
+    replacing: bool,
+) -> Result<Option<Option<crate::session_record::ProviderSessionRef>>> {
+    let native = NativeSession::of(session)?;
+    let provider_session = saved_thread(store, session.input_key()?, native.provider)?;
+    if provider_session.is_none() && !replacing {
+        if !loopflow_harness::HarnessKind::parse(native.provider).is_some_and(|kind| {
+            crate::harness::launcher(kind)
+                .capabilities()
+                .initial_prompt_on_resume
+        }) {
+            return Ok(None);
+        }
+        // A failed Codex bootstrap may have no provider history yet. Reopen its
+        // captured request, not the Session's optional summary/request label.
+        let saved = crate::session_record::resolve_manifest(
+            &crate::store::lf_home_dir(),
+            session.input_key()?,
+        )?;
+        if saved.1.process.is_none() {
+            return Ok(None);
+        }
+    }
+    crate::harness::native_session::require_provider_session_process(&native.dir)?;
+    Ok(Some(provider_session))
 }
 
 /// The `lf session resume` command that opens this Session in a new terminal.

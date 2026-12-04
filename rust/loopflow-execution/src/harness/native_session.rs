@@ -104,40 +104,8 @@ pub fn resume_session_with_env(
     let session = store
         .session_for_artifact(artifact_key)?
         .ok_or_else(|| anyhow!("Session input {artifact_key} is not recorded"))?;
-    let mut config =
-        crate::agent::resolve_session_config(&session, serde_yaml_ng::Value::Null, None)?;
+    let mut config = resume_config(&store, &session, provider_session, kind)?;
     let harness = super::launcher(config.agent.harness);
-    anyhow::ensure!(
-        session.provider.as_deref() == Some(harness.kind().as_str()),
-        "native history cannot resume in {}; continue it with lf resume -a {}",
-        config.agent,
-        config.agent,
-    );
-    if provider_session.is_some() {
-        let capabilities = harness.capabilities();
-        config.task_prompt = match kind {
-            // Only the app-server knows whether the thread already had its first turn.
-            LaunchKind::Worker | LaunchKind::WorkSession
-                if capabilities.initial_prompt_on_resume =>
-            {
-                config.task_prompt
-            }
-            LaunchKind::WorkSession
-                if harness.kind() == loopflow_harness::HarnessKind::Antigravity =>
-            {
-                String::new()
-            }
-            LaunchKind::Chat | LaunchKind::WorkSession => {
-                let steers = store.take_steers_to_start(&session.id)?;
-                if steers.is_empty() {
-                    String::new()
-                } else {
-                    crate::steer::render_complete(&steers)
-                }
-            }
-            LaunchKind::Batch | LaunchKind::Worker => String::new(),
-        };
-    }
     if let Some(steers) =
         crate::transport::current().and_then(|_| std::env::var(crate::steer::WAKE_STEERS_ENV).ok())
     {
@@ -183,6 +151,218 @@ pub fn resume_session_with_env(
         finish_admission(&recording, capture, &result);
         result?.result(harness.kind(), provider_session.is_some(), kind)
     })
+}
+
+pub fn resume_config(
+    store: &SqliteStore,
+    session: &crate::session::LfSession,
+    provider_session: Option<&crate::session_record::ProviderSessionRef>,
+    kind: LaunchKind,
+) -> Result<AgentConfig> {
+    let mut config =
+        crate::agent::resolve_session_config(session, serde_yaml_ng::Value::Null, None)?;
+    let harness = super::launcher(config.agent.harness);
+    anyhow::ensure!(
+        session.provider.as_deref() == Some(harness.kind().as_str()),
+        "native history cannot resume in {}; continue it with lf resume -a {}",
+        config.agent,
+        config.agent,
+    );
+    if provider_session.is_some() {
+        let capabilities = harness.capabilities();
+        config.task_prompt = match kind {
+            // Only the app-server knows whether the thread already had its first turn.
+            LaunchKind::Worker | LaunchKind::WorkSession
+                if capabilities.initial_prompt_on_resume =>
+            {
+                config.task_prompt
+            }
+            LaunchKind::WorkSession
+                if harness.kind() == loopflow_harness::HarnessKind::Antigravity =>
+            {
+                String::new()
+            }
+            LaunchKind::Chat | LaunchKind::WorkSession => {
+                let steers = store.take_steers_to_start(&session.id)?;
+                if steers.is_empty() {
+                    String::new()
+                } else {
+                    crate::steer::render_complete(&steers)
+                }
+            }
+            LaunchKind::Batch | LaunchKind::Worker => String::new(),
+        };
+    }
+    Ok(config)
+}
+
+/// Prepared provider and the receipt required to observe its exit, including
+/// when the Machine server quits before the holder does.
+#[derive(Debug)]
+pub struct HeldProvider {
+    pub(crate) client: Prepared,
+    pub(crate) exit: crate::harness::native_exit::NativeExit,
+    pub(crate) store: SqliteStore,
+    pub(crate) leave: String,
+    pub(crate) detach: String,
+}
+
+impl HeldProvider {
+    pub(crate) fn failed(&self) {
+        let owner = Recording {
+            store: self.store.clone(),
+            session: self.exit.session.clone(),
+            attachment: self.exit.attachment.clone(),
+        };
+        fail_held_start(&owner, self.exit.capture.as_ref(), self.exit.client);
+    }
+}
+
+fn fail_held_start(
+    owner: &Recording,
+    capture: Option<&crate::session_record::CaptureHandoff>,
+    remote: bool,
+) {
+    if !remote {
+        let _ = owner
+            .store
+            .with_session_attachment(&owner.session, &owner.attachment, || {
+                owner
+                    .store
+                    .record_agent_process_exit(&owner.session, &owner.attachment, false)
+            });
+    }
+    finish_attachment(owner, "failed");
+    if let Some(capture) = capture {
+        let _ = crate::session_record::SessionRecorder::adopt(capture.clone()).and_then(
+            |mut capture| {
+                capture
+                    .finish("failed")
+                    .map_err(crate::session_record::record_error)
+            },
+        );
+    }
+}
+
+pub fn prepare_held_provider(
+    store: &SqliteStore,
+    session: &crate::session::LfSession,
+    terminal: &loopflow_model::id::TerminalId,
+    mut config: AgentConfig,
+    thread: Option<&AgentSessionId>,
+    capture: Option<&crate::process::LfProcessRuntime>,
+    context: &LaunchContext,
+) -> Result<HeldProvider> {
+    let pid = std::process::id();
+    let start = crate::process::AttachingLf {
+        lf_process_id: loopflow_model::id::LfProcessId::new(),
+        holder: loopflow_storage::process::AttachmentHolder {
+            pid: Some(pid),
+            os_started_at: crate::process::os_process::process_started_at(pid)?,
+        },
+        terminal: Some(terminal.clone()),
+    };
+    let key = session.input_key()?;
+    let attachment = crate::process::resume_session_as(
+        store,
+        &session.id,
+        &start.lf_process_id,
+        Some(&start),
+        &loopflow_storage::sqlite::SessionCaller {
+            agent: None,
+            capture_key: Some(key.clone()),
+        },
+    )?;
+    let owner = Recording {
+        store: store.clone(),
+        session: session.id.to_string(),
+        attachment,
+    };
+    let mut remote = false;
+    let result = (|| {
+        store.make_session_interactive(&session.id, &owner.attachment)?;
+        store.bind_session_terminal(&session.id, &owner.attachment, terminal)?;
+        config
+            .env
+            .insert(crate::session_record::CAPTURE_KEY_ENV.into(), key.clone());
+        config.env.insert(
+            crate::process::AGENT_CALLER_ENV.into(),
+            serde_json::to_string(&owner.attachment.caller(session.id.clone(), None))?,
+        );
+        config.env.insert(
+            crate::config::USER_NAME_ENV.into(),
+            crate::config::participant_name_in(&context.cwd)?.unwrap_or_default(),
+        );
+        let context_file = crate::agent::write_system_prompt_file(&config, "session-instructions")?;
+        let harness = super::launcher(config.agent.harness);
+        let launch = Launch {
+            config: &config,
+            harness,
+            kind: LaunchKind::WorkSession,
+            recording: &owner,
+            start: Start::from_thread(thread),
+            context_file: context_file.as_deref(),
+        };
+        let mut client = harness.open(&launch, context)?;
+        remote = client.remote.is_some();
+        native_provider_attachment(&launch, client.remote.as_deref())?;
+        if let (Some(provider), Some(thread)) = (harness.provider(), client.thread.as_ref()) {
+            crate::transcript::adopt_native(provider, thread)?;
+        }
+        if let Some(thread) = &client.thread {
+            crate::session_record::write_provider_session(
+                &crate::session_record::capture_dir(key)?,
+                thread,
+                None,
+            )?;
+        }
+        if let Some(capture) = capture {
+            capture.observe_provider(client.thread.clone());
+        }
+        if !remote {
+            let delivery = client
+                .launch
+                .env
+                .get(crate::context_block::CONTEXT_DELIVERY_ENV);
+            for (name, value) in super::agent_process::context_environment(
+                delivery.map(Path::new),
+                &context.home,
+                &owner,
+                LaunchKind::WorkSession,
+            )? {
+                client.launch.env(name, value);
+            }
+        }
+        let mut command = std::process::Command::new(&client.launch.argv[0]);
+        command.env_clear().envs(&client.launch.env);
+        if crate::os_process::which_command(&command).is_none() {
+            bail!(missing_agent_message(harness.kind()));
+        }
+        let (leave, detach) = return_lines(session);
+        Ok(HeldProvider {
+            client,
+            exit: crate::harness::native_exit::NativeExit {
+                session: owner.session.clone(),
+                attachment: owner.attachment.clone(),
+                provider: harness.kind().as_str().to_owned(),
+                client: remote,
+                cwd: session.cwd.clone(),
+                capture: capture.map(LfProcessRuntime::hand_off),
+                diagnostics: (PathBuf::new(), 0),
+            },
+            store: store.clone(),
+            leave,
+            detach,
+        })
+    })();
+    if result.is_err() {
+        fail_held_start(
+            &owner,
+            capture.map(LfProcessRuntime::hand_off).as_ref(),
+            remote,
+        );
+    }
+    result
 }
 
 pub(crate) fn require_provider_session_process(dir: &Path) -> Result<()> {
@@ -922,18 +1102,19 @@ const CLIENT_ATTACHMENT_CHECK: std::time::Duration = std::time::Duration::from_s
 fn native_return(
     Recording { store, session, .. }: &Recording,
 ) -> Option<crate::transport::NativeClient> {
-    let name = store
-        .session(session)
-        .ok()
-        .flatten()
-        .map(|session| session.title)
-        .filter(|title| !title.is_empty())
-        .map_or_else(
-            || "the conversation".to_string(),
-            |title| format!("“{title}”"),
-        );
-    let command = format!("lf resume {session}");
-    crate::transport::native_client(
+    let record = store.session(session).ok().flatten()?;
+    let (leave, detach) = return_lines(&record);
+    crate::transport::native_client(leave, detach)
+}
+
+fn return_lines(session: &crate::session::LfSession) -> (String, String) {
+    let name = if session.title.is_empty() {
+        "the conversation".to_owned()
+    } else {
+        format!("“{}”", session.title)
+    };
+    let command = format!("lf resume {}", session.id);
+    (
         format!("Left {name}. Continue with: {command}"),
         format!("Detached from {name}; it keeps running. Return with: {command}"),
     )

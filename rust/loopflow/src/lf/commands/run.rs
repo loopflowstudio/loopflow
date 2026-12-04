@@ -612,6 +612,52 @@ fn build_prompt_at(
     })
 }
 
+/// Build the same first turn used by an interactive CLI, in the Session's
+/// checkout and Work. A served launch never changes the server's cwd.
+pub(crate) fn prepare_held_first_turn(
+    session: &loopflow_execution::session::LfSession,
+    work: Option<&loopflow_execution::ops::WorkBinding>,
+    message: &str,
+    agent: String,
+) -> Result<(AgentConfig, LfProcessRuntime)> {
+    let cli = Cli {
+        agent: Some(agent),
+        wave: work.and_then(|binding| binding.wave_name.clone()),
+        // This Session's workspace was admitted before prompt preparation.
+        cwd: Some(session.cwd.clone()),
+        ..Cli::default()
+    };
+    let skill = session.skill.as_deref();
+    let mut built = match work {
+        Some(binding) => {
+            build_bound_prompt(Mode::Interactive, skill, Some(message), &cli, binding)?
+        }
+        None => build_prompt_at(
+            Mode::Interactive,
+            skill,
+            Some(message),
+            &cli,
+            session.cwd.clone(),
+            None,
+            false,
+        )?,
+    };
+    built.agent_config.cwd = Some(session.cwd.clone());
+    let spec = capture_spec(&built, "tui");
+    let capture = loopflow_execution::session_record::SessionRecorder::start_prepared(
+        &loopflow_execution::store::lf_home_dir(),
+        session.input_key()?,
+        spec,
+        &built.context,
+        Some(AgentProcessRequest::from_prepared(&built.agent_config)?),
+    )?;
+    let runtime = LfProcessRuntime::new(capture);
+    if let Some(version) = &built.skill_version {
+        runtime.record_skill_version(version);
+    }
+    Ok((built.agent_config, runtime))
+}
+
 fn print_context_header(built: &PromptBuild, cli: &Cli) {
     if !cli.verbose {
         return;
@@ -781,13 +827,7 @@ fn run_headless_prompt(
     }
 }
 
-fn begin_process_runtime(
-    built: &PromptBuild,
-    surface: &str,
-    resume: Option<&str>,
-    prepared_capture: Option<&str>,
-) -> Result<LfProcessRuntime> {
-    let started = Instant::now();
+fn capture_spec(built: &PromptBuild, surface: &str) -> SessionCaptureSpec {
     let cwd = built
         .agent_config
         .cwd
@@ -799,7 +839,7 @@ fn begin_process_runtime(
         .cloned()
         .map(SubjectAttribution::declared)
         .collect::<Vec<_>>();
-    let spec = SessionCaptureSpec {
+    SessionCaptureSpec {
         harness: built.agent_config.agent.harness.as_str().to_owned(),
         model: built.agent_config.agent.model.clone(),
         surface: surface.to_string(),
@@ -810,7 +850,17 @@ fn begin_process_runtime(
         subjects,
         graph: loopflow_execution::session_record::SessionGraphMembership::Independent,
         work: built.work.clone(),
-    };
+    }
+}
+
+fn begin_process_runtime(
+    built: &PromptBuild,
+    surface: &str,
+    resume: Option<&str>,
+    prepared_capture: Option<&str>,
+) -> Result<LfProcessRuntime> {
+    let started = Instant::now();
+    let spec = capture_spec(built, surface);
     let runtime = if let Some(session) = resume {
         LfProcessRuntime::continue_with_context(
             session,

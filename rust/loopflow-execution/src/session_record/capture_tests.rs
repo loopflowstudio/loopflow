@@ -1027,6 +1027,7 @@ fn attached_session(
             crate::process::os_process::process_started_at(process.id())
                 .unwrap()
                 .unwrap(),
+            false,
         )
         .unwrap();
     (store, attachment, process, second)

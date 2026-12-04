@@ -11,6 +11,7 @@ pub struct LaunchContext {
     pub env: BTreeMap<String, String>,
     pub cwd: PathBuf,
     pub home: PathBuf,
+    pub input_directory: Option<PathBuf>,
     pub steers: Option<ClaimedSteers>,
 }
 
@@ -24,6 +25,7 @@ impl LaunchContext {
                 .collect(),
             cwd: cwd.to_owned(),
             home: crate::store::lf_home_dir(),
+            input_directory: None,
             steers: launch
                 .config
                 .env

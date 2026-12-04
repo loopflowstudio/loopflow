@@ -294,59 +294,35 @@ pub fn detach_current() -> Result<bool> {
     Ok(true)
 }
 
+/// Admit a command before its detached execution takes over.
+fn admit_current(argv: &mut [String]) -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?;
+    crate::journal::admit_process(&cwd, &std::env::args().collect::<Vec<_>>());
+    crate::journal::current_lf_process_id().context(
+        "Execution requires an admitted invocation; check the process ledger and caller provenance",
+    )?;
+    argv[0] = std::env::current_exe()?.to_string_lossy().into_owned();
+    Ok(cwd)
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ViewerOptions {
     pub json: bool,
     pub unfocused: bool,
 }
 
-/// Reopen a recorded Session as a chat or a work session. Only an interactive
-/// Session has a last screen to preview. A held terminal decides again under
-/// its own launch lock, so this process releases `launch_lock` before it
-/// starts one. Returns the kind and the lock when the launch runs here, None
-/// when a held terminal took it.
-pub(crate) fn delegate_session(
-    id: &str,
-    viewer: ViewerOptions,
-    preview: bool,
-    launch_lock: File,
-) -> Result<Option<(crate::harness::LaunchKind, File)>> {
-    if let Some(kind) = local_session_kind(id) {
-        return Ok(Some((kind, launch_lock)));
-    }
-    drop(launch_lock);
-    let mut argv: Vec<String> = std::env::args().collect();
-    if viewer.json {
-        // The viewer owns this continuation, including an early detach.
-        argv.retain(|arg| arg != "--json");
-    }
-    delegate(id, viewer, preview, argv)?;
-    Ok(None)
-}
-
-/// Open the resulting Session after a fork or thread replacement, without
-/// repeating the command that prepared it.
-pub(crate) fn delegate_prepared_session(
-    id: &str,
-    viewer: ViewerOptions,
-) -> Result<Option<crate::harness::LaunchKind>> {
-    if let Some(kind) = local_session_kind(id) {
-        return Ok(Some(kind));
-    }
-    delegate(
-        id,
-        viewer,
-        true,
-        vec![String::new(), "session".into(), "resume".into(), id.into()],
-    )?;
-    Ok(None)
+pub(crate) fn delegates_session(id: &str) -> bool {
+    !cfg!(test)
+        && current().is_none()
+        && !crate::os_process::detached::launched()
+        && session_kind(id) == crate::harness::LaunchKind::WorkSession
 }
 
 /// Chats reopen as chats; bound and primary Sessions as work sessions. A held
 /// child keeps its parent's choice. A relayed viewer (a Desktop pane or a
 /// framed `lf --machine` stream) is no terminal a chat can own, so the holder
 /// keeps what it opens.
-fn session_kind(id: &str) -> crate::harness::LaunchKind {
+pub(crate) fn session_kind(id: &str) -> crate::harness::LaunchKind {
     use crate::harness::LaunchKind;
 
     if current().is_some()
@@ -374,93 +350,64 @@ fn session_kind(id: &str) -> crate::harness::LaunchKind {
     }
 }
 
-/// Launch the Session in a held terminal and relay its view here.
-fn delegate(id: &str, viewer: ViewerOptions, preview: bool, mut argv: Vec<String>) -> Result<()> {
-    let preview_session = preview.then_some(id);
-    let cwd = admit_current(&mut argv)?;
+/// Show the last screen while the Machine opens the Session, then join it.
+pub(crate) fn open_held_session(
+    session: &LfSessionId,
+    request: Option<&str>,
+    agent: Option<&str>,
+    viewer: ViewerOptions,
+) -> Result<()> {
     let preview = if std::env::var_os(STREAM_ENV).is_some() {
-        if let Some(screen) = preview_session.and_then(snapshot::last_screen) {
+        if let Some(screen) = snapshot::last_screen(session.as_str()) {
             io::stdout().write_all(&wire::frame(Tag::Snapshot, &screen))?;
         }
         None
     } else {
-        ViewerTerminal::preview(preview_session)?
+        ViewerTerminal::preview(Some(session.as_str()))?
     };
-    let session = preview_session.map(LfSessionId::from);
-    let terminal = start_held(&argv, &cwd, session.as_ref(), &|_| {})?;
+    let mut progress = crate::startup::Startup::new("Preparing conversation");
+    let terminal = continue_session(session, request, agent, true)?;
+    progress.finish();
     relay_with_preview(
         &terminal,
-        session.as_ref(),
-        viewer.json.then_some(id),
+        Some(session),
+        viewer.json.then_some(session.as_str()),
         preview,
         viewer.unfocused,
     )
 }
 
-/// Only a work Session outside a holder or detached process needs delegation.
-fn local_session_kind(id: &str) -> Option<crate::harness::LaunchKind> {
-    let kind = session_kind(id);
-    (cfg!(test)
-        || current().is_some()
-        || crate::os_process::detached::launched()
-        || kind != crate::harness::LaunchKind::WorkSession)
-        .then_some(kind)
-}
-
-/// Admit this invocation before another process takes over its work, and point
-/// `argv` at this build. Returns the working directory the child starts in.
-fn admit_current(argv: &mut [String]) -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?;
-    crate::journal::admit_process(&cwd, &std::env::args().collect::<Vec<_>>());
-    crate::journal::current_lf_process_id().context(
-        "Execution requires an admitted invocation; check the process ledger and caller provenance",
-    )?;
-    argv[0] = std::env::current_exe()?.to_string_lossy().into_owned();
-    Ok(cwd)
-}
-
-/// Start `argv` in a terminal this build's holder keeps, through the Machine
-/// server. `inherit` edits the caller's environment for it. With no server it
-/// fails.
-pub fn start_held(
-    argv: &[String],
-    cwd: &Path,
-    session: Option<&LfSessionId>,
-    inherit: &dyn Fn(&mut Command),
+pub(crate) fn continue_session(
+    session: &LfSessionId,
+    request: Option<&str>,
+    agent: Option<&str>,
+    from_terminal: bool,
 ) -> Result<TerminalId> {
     use crate::machine::wire::{ServerOperation, SessionStarted};
-    let mut edits = Command::new(&argv[0]);
-    inherit(&mut edits);
-    let mut env: std::collections::BTreeMap<_, _> = std::env::vars_os().collect();
-    for (name, value) in edits.get_envs() {
-        match value {
-            Some(value) => env.insert(name.to_owned(), value.to_owned()),
-            None => env.remove(name),
-        };
-    }
-    if let Some(receipt) = open_receipt() {
-        env.insert(OPEN_RECEIPT_ENV.into(), receipt.into());
-    }
-    env.remove(std::ffi::OsStr::new(RELAY_FOCUSED_ENV));
-    let env = env
-        .into_iter()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .collect();
     let (rows, cols) = size();
     crate::harness::agent_process::require_server()?;
     let mut server = crate::machine::client::Connection::open()?;
-    let answer = server.request(ServerOperation::SessionStart {
-        session: session.cloned(),
-        request: uuid::Uuid::new_v4().to_string(),
-        argv: argv.to_vec(),
-        cwd: cwd.to_path_buf(),
-        env,
+    let answer = server.request(ServerOperation::SessionContinue {
+        session: session.clone(),
+        request: request.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
         rows,
         cols,
-        placement: crate::session_record::current_terminal_id(),
+        task: None,
+        machine: None,
+        agent: agent.map(str::to_owned),
+        env: from_terminal.then(|| {
+            std::env::vars_os()
+                .filter_map(|(name, value)| {
+                    Some((name.into_string().ok()?, value.into_string().ok()?))
+                })
+                .collect()
+        }),
+        placement: from_terminal
+            .then(crate::session_record::current_terminal_id)
+            .flatten(),
     })?;
     let started: SessionStarted = serde_json::from_value(answer.result)
-        .context("Loopflow server answered session.start without a terminal")?;
+        .context("Loopflow server answered session.continue without a terminal")?;
     Ok(started.terminal_id)
 }
 
@@ -3201,37 +3148,17 @@ mod launch_mode_tests {
                         ],
                     )
                     .unwrap();
-                let lock = tempfile::tempfile().unwrap();
-                let (kind, _) = super::delegate_session(
-                    &session.id,
-                    Default::default(),
-                    surface == "interactive",
-                    lock,
-                )
-                .unwrap()
-                .unwrap();
                 assert_eq!(
-                    kind, expected,
+                    super::session_kind(&session.id),
+                    expected,
                     "surface={surface}, source={source:?}, bound={bound}, primary={primary}",
-                );
-                assert_eq!(
-                    super::delegate_prepared_session(session.id.as_str(), Default::default())
-                        .unwrap(),
-                    Some(expected),
-                    "prepared: source={source:?}, bound={bound}, primary={primary}",
                 );
                 // A Desktop pane or framed remote viewer has no terminal for
                 // a chat to own; the holder keeps every Session it opens.
                 for relay in ["LF_SERVER_STATUS", super::STREAM_ENV] {
                     std::env::set_var(relay, "1");
-                    let relayed = super::delegate_session(
-                        &session.id,
-                        Default::default(),
-                        true,
-                        tempfile::tempfile().unwrap(),
-                    );
+                    let kind = super::session_kind(&session.id);
                     std::env::remove_var(relay);
-                    let (kind, _) = relayed.unwrap().unwrap();
                     assert_eq!(kind, LaunchKind::WorkSession, "{relay}: source={source:?}");
                 }
             }
@@ -3247,8 +3174,8 @@ mod launch_mode_tests {
         std::fs::write(&database, "not a database").unwrap();
         ledger.set_db_path(database);
         assert_eq!(
-            super::delegate_prepared_session("unreadable-session", Default::default()).unwrap(),
-            Some(crate::harness::LaunchKind::WorkSession)
+            super::session_kind("unreadable-session"),
+            crate::harness::LaunchKind::WorkSession
         );
     }
 }

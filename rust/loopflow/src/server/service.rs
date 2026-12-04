@@ -47,6 +47,9 @@ const SEND: Duration = Duration::from_secs(5);
 const BULK: Duration = Duration::from_secs(120);
 /// Answers waiting for one connection's socket.
 const QUEUE: usize = 64;
+/// Starts use the blocking pool and may themselves need it for checkout
+/// setup and provider callbacks.
+const MAX_SESSION_STARTS: usize = 4;
 /// How long the listener rests after `accept` fails, as it does out of descriptors.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 /// How often a custom-home server checks that its home still exists and whether it is idle.
@@ -141,6 +144,7 @@ pub(super) struct Server {
     executable_sha256: String,
     pub(super) identity: Identity,
     slots: Arc<Semaphore>,
+    session_starts: Arc<Semaphore>,
     listed: Mutex<HashMap<String, ClientState>>,
     peers: Arc<PeerPool>,
     pub(super) tickets: Arc<Tickets>,
@@ -160,6 +164,7 @@ impl Server {
             terminals,
             identity: Identity::default(),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            session_starts: Arc::new(Semaphore::new(MAX_SESSION_STARTS)),
             listed: Mutex::default(),
             peers: Arc::default(),
             tickets: Arc::default(),
@@ -1148,6 +1153,8 @@ pub(super) async fn session<C: Carrier>(
                     task,
                     machine,
                     agent,
+                    env,
+                    placement,
                 }),
                 None,
                 _,
@@ -1158,6 +1165,8 @@ pub(super) async fn session<C: Carrier>(
                     terminals.clone(),
                     uploaded_reservation.take(),
                 );
+                let local_environment = local_authority.is_some();
+                let session_starts = listed.server.session_starts.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
@@ -1178,6 +1187,8 @@ pub(super) async fn session<C: Carrier>(
                                 task: None,
                                 machine: None,
                                 agent,
+                                env: None,
+                                placement: None,
                             };
                             // Repeating `request` starts nothing, so a lost pipe retries once.
                             answered(
@@ -1186,13 +1197,17 @@ pub(super) async fn session<C: Carrier>(
                             )
                         }
                         Ok(None) => {
-                            let start = tokio::task::spawn_blocking(move || {
-                                continuing(session, request, rows, cols, agent)
-                            })
-                            .await
-                            .map_err(unavailable)
-                            .and_then(|start| start);
-                            start_held(request_id, terminals, start).await
+                            let local = local_environment;
+                            let start = super::session_runtime::Start {
+                                session,
+                                request,
+                                rows,
+                                cols,
+                                agent,
+                                env: local.then_some(env).flatten(),
+                                placement: local.then_some(placement).flatten(),
+                            };
+                            start_session(request_id, terminals, session_starts, start).await
                         }
                     };
                     let _ = outgoing.deliver(message, reservation).await;
@@ -1549,24 +1564,40 @@ async fn start_held(
     }
 }
 
-/// What `session.continue` starts: `lf session resume` of exactly this
-/// Session, from its directory or its repository's main checkout, with this
-/// server's environment and its own `LF_HOME` and `LF_BIN`.
-pub(super) fn continuing(
-    session: loopflow_model::id::LfSessionId,
-    request: String,
-    rows: u16,
-    cols: u16,
-    agent: Option<String>,
-) -> Result<TerminalStart, Error> {
-    let launch = resume_launch(&session, agent, None)?;
-    Ok(TerminalStart {
-        session: Some(session),
-        request,
-        launch,
-        rows,
-        cols,
+async fn start_session(
+    id: String,
+    terminals: Option<Arc<Registry>>,
+    session_starts: Arc<Semaphore>,
+    start: super::session_runtime::Start,
+) -> ServerMessage {
+    let Some(terminals) = terminals else {
+        return ServerMessage::error(Some(id), no_held_terminals());
+    };
+    let permit = session_starts
+        .acquire_owned()
+        .await
+        .expect("start admission stays open");
+    let result = loopflow_execution::journal::request::spawn_blocking(move || {
+        let _permit = permit;
+        super::session_runtime::start(&terminals, start, &|_| {})
     })
+    .await;
+    match result {
+        Ok(Ok(terminal_id)) => ServerMessage::Response {
+            id,
+            trace_id: loopflow_model::id::TraceId::default(),
+            result: serde_json::to_value(SessionStarted { terminal_id })
+                .expect("a terminal ID serializes"),
+            revisions: None,
+        },
+        Ok(Err(error)) => {
+            ServerMessage::error(Some(id), Error::refused(&error, ErrorCode::Unavailable))
+        }
+        Err(join) => ServerMessage::error(
+            Some(id),
+            Error::new(ErrorCode::OutcomeUnknown, join.to_string()),
+        ),
+    }
 }
 
 /// Only server-initiated recovery forwards its request ID to the child.
@@ -5141,68 +5172,6 @@ mod tests {
                 _ => {}
             }
         }
-    }
-
-    /// `session.continue` resumes exactly its Session in the Session's
-    /// directory; the registry starts it once per request
-    /// (`registry_tests::a_held_terminal_outlives_the_server_that_started_it`).
-    #[test]
-    fn continuing_a_session_resumes_exactly_it_and_a_missing_one_is_refused() {
-        with_empty_home(async {
-            // Only the launch request is built; no CLI is executed.
-            let binary = std::env::current_exe().unwrap();
-            let _binary = loopflow_execution::config::environment::EnvVarGuard::set(
-                "LF_BIN",
-                binary.to_str().unwrap(),
-            );
-            let store = home_store();
-            let session = store.test_session(
-                "continued",
-                &loopflow_execution::session_record::new_artifact_key(),
-            );
-            let id = session.id.clone();
-            let start = tokio::task::spawn_blocking(move || {
-                super::continuing(id, "phone-continue".into(), 40, 60, None)
-            })
-            .await
-            .unwrap()
-            .unwrap();
-            let launch = start.launch.command;
-            assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
-            assert_eq!(
-                launch.argv[1..],
-                ["session", "resume", "--", session.id.as_str()]
-            );
-            assert_eq!(launch.cwd, session.cwd);
-            assert_eq!(start.session.as_ref(), Some(&session.id));
-            assert_eq!(
-                (start.request.as_str(), start.rows, start.cols),
-                ("phone-continue", 40, 60)
-            );
-            assert!(launch.env.iter().any(|(name, value)| name == "LF_HOME"
-                && std::path::Path::new(value) == loopflow_execution::store::lf_home_dir()));
-            assert!(launch
-                .env
-                .iter()
-                .any(|(name, value)| name == "LF_BIN" && std::path::Path::new(value) == binary));
-
-            let missing = tokio::task::spawn_blocking(|| {
-                super::continuing(
-                    loopflow_model::id::LfSessionId::from(
-                        "session_00000000000040008000000000000099",
-                    ),
-                    "phone-continue".into(),
-                    40,
-                    60,
-                    None,
-                )
-            })
-            .await
-            .unwrap()
-            .unwrap_err();
-            assert_eq!(missing.code, ErrorCode::NotFound);
-            assert_eq!(missing.message, "Session is unavailable");
-        });
     }
 
     #[test]

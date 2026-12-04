@@ -133,6 +133,7 @@ fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
         .into(),
         cwd: cwd.to_owned(),
         home: home.clone(),
+        input_directory: None,
         steers: None,
     };
     with_holder(|place| check_prepared_providers(&home, cwd, &context, place));
@@ -295,16 +296,9 @@ fn check_prepared_providers(
                 &recording.attachment,
                 child.pid,
                 birth,
+                app_server.is_none(),
             )?;
             assert!(store.begin_agent_settlement(&before_start)?.is_none());
-            if app_server.is_none() {
-                store.record_agent_process_identity(
-                    &recording.session,
-                    &recording.attachment,
-                    child.pid,
-                    birth,
-                )?;
-            }
             let agent = store
                 .agent_state(&recording.attachment.agent_process_id)?
                 .unwrap();
@@ -397,7 +391,8 @@ fn check_prepared_providers(
                     &recording.session,
                     &recording.attachment,
                     child.pid,
-                    birth
+                    birth,
+                    false
                 ),
                 Err(crate::store::StoreError::InvalidAuthority(_))
             ));

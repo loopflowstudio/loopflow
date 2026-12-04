@@ -1388,7 +1388,10 @@ impl super::Launcher for loopflow_harness::Claude {
             // Claude reads its opening message to EOF, then takes keys from
             // the controlling terminal. A file keeps the message out of argv.
             client.launch.args(["--"]);
-            let directory = context.home.join("tmp");
+            let directory = context
+                .input_directory
+                .clone()
+                .unwrap_or_else(|| context.home.join("tmp"));
             std::fs::create_dir_all(&directory)?;
             let mut file = tempfile::NamedTempFile::new_in(directory)?;
             file.write_all(input.as_bytes())?;

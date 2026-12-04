@@ -70,6 +70,8 @@ struct Meta {
     request: String,
     /// What the child's own control requests present.
     control_key: String,
+    #[serde(default)]
+    direct: bool,
 }
 
 impl Meta {
@@ -360,7 +362,7 @@ pub struct Registry {
     /// One lifetime and title worker for every held terminal.
     watchers: Watchers,
     /// Starts by request identity, so a repeated request starts nothing.
-    started: Mutex<HashMap<String, TerminalId>>,
+    started: Mutex<HashMap<(Option<LfSessionId>, String), TerminalId>>,
     /// The terminals hosted now and the Session each was started for.
     live: Live,
     /// The holders that have not answered this server yet.
@@ -576,7 +578,8 @@ impl Registry {
     /// request answers the terminal it already started.
     pub fn start(&self, start: Start) -> Result<TerminalId> {
         let mut started = self.started.lock().expect("registry lock poisoned");
-        if let Some(terminal) = started.get(&start.request) {
+        let key = (start.session.clone(), start.request.clone());
+        if let Some(terminal) = started.get(&key) {
             return Ok(terminal.clone());
         }
         let terminal = TerminalId::new();
@@ -584,18 +587,142 @@ impl Registry {
             session: start.session.clone(),
             request: start.request.clone(),
             control_key: uuid::Uuid::new_v4().to_string(),
+            direct: false,
         };
         meta.write(&self.place, &terminal)?;
         crate::journal::process_ledger()?.create_terminal(&terminal, &self.build)?;
+        self.launch_terminal(&terminal, &meta, start.launch, start.rows, start.cols, None)?;
+        started.insert(key, terminal.clone());
+        Ok(terminal)
+    }
+
+    /// Prepare a Session in its terminal's receipt directory, then hand the
+    /// attachment to the holder's child before serving the terminal.
+    pub fn start_session(
+        &self,
+        session: &LfSessionId,
+        request: String,
+        rows: u16,
+        cols: u16,
+        placement: Option<String>,
+        prepare: impl FnOnce(&TerminalId, &Path) -> Result<crate::harness::native_session::HeldProvider>,
+    ) -> Result<TerminalId> {
+        let terminal = TerminalId::new();
+        let directory = self.place.terminal(terminal.as_str());
+        let meta = Meta {
+            session: Some(session.clone()),
+            request: request.clone(),
+            control_key: uuid::Uuid::new_v4().to_string(),
+            direct: true,
+        };
+        let store = crate::journal::process_ledger()?;
+        meta.write(&self.place, &terminal)?;
+        let setup = (|| {
+            store.create_terminal(&terminal, &self.build)?;
+            let provider = prepare(&terminal, &directory)?;
+            let receipt = super::hosted::write_kept(
+                &directory.join(super::hosted::EXIT_RECORD),
+                &provider.exit,
+            )
+            .and_then(|()| {
+                super::hosted::write_kept(
+                    &directory.join(super::hosted::NATIVE_CLIENT),
+                    &super::hosted::NativeStarted {
+                        exit: provider.leave.clone(),
+                        detach: provider.detach.clone(),
+                    },
+                )
+            });
+            let recorded = receipt.map_err(anyhow::Error::from).and_then(|()| {
+                if provider.exit.client {
+                    return Ok(());
+                }
+                let mut command = std::process::Command::new(&provider.client.launch.argv[0]);
+                command.args(&provider.client.launch.argv[1..]);
+                store.with_session_attachment(
+                    &provider.exit.session,
+                    &provider.exit.attachment,
+                    || {
+                        store.record_agent_process_launch(
+                            &provider.exit.session,
+                            &provider.exit.attachment,
+                            &command,
+                            true,
+                        )
+                    },
+                )?;
+                Ok(())
+            });
+            if let Err(error) = recorded {
+                provider.failed();
+                return Err(error);
+            }
+            Ok(provider)
+        })();
+        let provider = match setup {
+            Ok(provider) => provider,
+            Err(error) => {
+                remove_receipt(&directory);
+                let _ = store.end_terminal(&terminal, None);
+                return Err(error);
+            }
+        };
+        let launch = wire::Launch {
+            command: provider.client.launch.clone(),
+            placement,
+        };
+        if let Err(error) =
+            self.launch_terminal(&terminal, &meta, launch, rows, cols, Some(&provider))
+        {
+            if error
+                .downcast_ref::<crate::engine::Error>()
+                .is_none_or(|error| error.code != crate::engine::ErrorCode::OutcomeUnknown)
+            {
+                provider.failed();
+                remove_receipt(&directory);
+                let _ = store.end_terminal(&terminal, None);
+            }
+            return Err(error);
+        }
+        self.started
+            .lock()
+            .expect("registry lock poisoned")
+            .insert((Some(session.clone()), request), terminal.clone());
+        Ok(terminal)
+    }
+
+    pub fn started_session(&self, session: &LfSessionId, request: &str) -> Option<TerminalId> {
+        self.started
+            .lock()
+            .expect("registry lock poisoned")
+            .get(&(Some(session.clone()), request.to_owned()))
+            .cloned()
+    }
+
+    fn launch_terminal(
+        &self,
+        terminal: &TerminalId,
+        meta: &Meta,
+        launch: wire::Launch,
+        rows: u16,
+        cols: u16,
+        provider: Option<&crate::harness::native_session::HeldProvider>,
+    ) -> Result<()> {
         let mut client = Client::ensure(&self.place, &self.build)?;
         let holder = client.hello()?;
-        let (rows, cols) = dimensions(start.rows, start.cols);
+        let (rows, cols) = dimensions(rows, cols);
         // An unanswered start may have started the child. The holder's
         // inventory says which before anything is tried again.
         let request = wire::Start {
             terminal: terminal.to_string(),
-            request: start.request.clone(),
-            launch: held_launch(start.launch, &terminal, holder.pid, &meta.control_key),
+            request: meta.request.clone(),
+            launch: if meta.direct {
+                let mut launch = launch;
+                held_environment(&mut launch.command.env);
+                launch
+            } else {
+                held_launch(launch, terminal, holder.pid, &meta.control_key)
+            },
             rows,
             cols,
         };
@@ -620,29 +747,47 @@ impl Registry {
                         }
                     },
                     Err(_) => {
-                        return Err(error.context(format!(
-                            "terminal {terminal} may have started; its holder is not answering"
-                        )))
+                        return Err(
+                            crate::engine::Error::outcome_unknown(&error.context(format!(
+                                "terminal {terminal} may have started; its holder is not answering"
+                            )))
+                            .into(),
+                        )
                     }
                 }
             }
         };
-        let entry = Entry::new(
-            self,
-            &self.place,
-            &terminal,
-            child.pid,
-            0,
-            holder.revision,
-            meta.control_key,
-        )?;
-        self.live
-            .lock()
-            .expect("registry lock poisoned")
-            .insert(terminal.clone(), start.session);
-        self.send(Command::Add(terminal.clone(), Box::new(entry)))?;
-        started.insert(start.request, terminal.clone());
-        Ok(terminal)
+        if let Some(provider) = provider {
+            if let Err(error) = record_child(&provider.store, &provider.exit, child) {
+                tracing::warn!(%error, %terminal, "could not record held provider identity");
+            }
+        }
+        if let Some(provider) = provider {
+            let now = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+            if let Err(error) = provider
+                .store
+                .record_session_opened(&provider.exit.session, now as i64)
+            {
+                tracing::warn!(%error, %terminal, "could not record Session opening");
+            }
+        }
+        let host = || {
+            let entry = Entry::new(
+                self,
+                &self.place,
+                terminal,
+                child.pid,
+                0,
+                holder.revision,
+                meta.control_key.clone(),
+            )?;
+            self.live
+                .lock()
+                .expect("registry lock poisoned")
+                .insert(terminal.clone(), meta.session.clone());
+            self.send(Command::Add(terminal.clone(), Box::new(entry)))
+        };
+        host().map_err(|error| crate::engine::Error::outcome_unknown(&error).into())
     }
 
     fn send(&self, command: Command) -> Result<()> {
@@ -703,8 +848,8 @@ impl Registry {
                 holder.terminals.push(terminal);
                 continue;
             }
-            if place.claimed() {
-                // Its holder answered and did not list it; leave it.
+            if place.claimed() && !Meta::read(&place, &terminal).is_some_and(|meta| meta.direct) {
+                // A launcher from an older build could be establishing its own record.
                 continue;
             }
             unsettled.push(Unsettled::recorded(&place, terminal));
@@ -766,7 +911,19 @@ impl Registry {
                     (Vec::new(), unsettled)
                 }
                 Ok(client) => match self.take_up(&holder.place, client) {
-                    Ok(taken) => (taken.entries, taken.unsettled),
+                    Ok(mut taken) => {
+                        for terminal in &holder.terminals {
+                            if !taken.known.contains(terminal)
+                                && Meta::read(&holder.place, terminal)
+                                    .is_some_and(|meta| meta.direct)
+                            {
+                                taken
+                                    .unsettled
+                                    .push(Unsettled::recorded(&holder.place, terminal.clone()));
+                            }
+                        }
+                        (taken.entries, taken.unsettled)
+                    }
                     Err(error) => {
                         tracing::debug!(%error, socket = %holder.place.socket.display(), "holder still not answering");
                         wait = (wait * 2).min(PENDING_RETRY);
@@ -793,10 +950,22 @@ impl Registry {
     ) -> Result<Entry> {
         let meta = Meta::read(place, terminal)
             .with_context(|| format!("terminal {terminal} has no readable meta.json"))?;
-        self.started
-            .lock()
-            .expect("registry lock poisoned")
-            .insert(meta.request.clone(), terminal.clone());
+        if meta.direct {
+            if let Some(record) = super::hosted::read_kept::<crate::harness::native_exit::NativeExit>(
+                &exit_record_file(place, terminal),
+            ) {
+                if let Err(error) = crate::journal::process_ledger()
+                    .map_err(anyhow::Error::from)
+                    .and_then(|store| record_child(&store, &record, held.child))
+                {
+                    tracing::warn!(%error, %terminal, "could not recover held provider identity");
+                }
+            }
+        }
+        self.started.lock().expect("registry lock poisoned").insert(
+            (meta.session.clone(), meta.request.clone()),
+            terminal.clone(),
+        );
         self.live
             .lock()
             .expect("registry lock poisoned")
@@ -820,36 +989,56 @@ impl Registry {
     }
 }
 
-fn held_launch(
-    mut launch: wire::Launch,
-    terminal: &TerminalId,
-    holder_pid: u32,
-    control_key: &str,
-) -> wire::Launch {
-    // These describe the caller's terminal. The child runs in a held PTY.
-    let env = &mut launch.command.env;
-    env.retain(|name, _| {
-        let name = name.as_str();
-        !crate::terminal_host::HOST_CONTEXT.contains(&name)
-            && ![
-                HELD_ENV,
-                WITHIN_ENV,
-                PARENT_ENV,
-                CONTROL_ENV,
-                STREAM_ENV,
-                "LF_TERMINAL_ID",
-                "LF_TERMINAL_TTY",
-                "LF_SERVER",
-                "LF_SERVER_STATUS",
-            ]
-            .contains(&name)
-    });
+fn record_child(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    exit: &crate::harness::native_exit::NativeExit,
+    child: wire::ChildIdentity,
+) -> Result<()> {
+    let birth = child
+        .started_at
+        .context("holder did not report the child's birth time")?;
+    store.record_attachment_holder(
+        &exit.session,
+        &exit.attachment,
+        child.pid,
+        birth,
+        !exit.client,
+    )?;
+    Ok(())
+}
+
+pub fn held_environment(env: &mut std::collections::BTreeMap<String, String>) {
+    for name in crate::terminal_host::HOST_CONTEXT.iter().copied().chain([
+        HELD_ENV,
+        WITHIN_ENV,
+        PARENT_ENV,
+        CONTROL_ENV,
+        STREAM_ENV,
+        "LF_TERMINAL_ID",
+        "LF_TERMINAL_TTY",
+        "LF_SERVER",
+        "LF_SERVER_STATUS",
+        super::RELAY_FOCUSED_ENV,
+    ]) {
+        env.remove(name);
+    }
     for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
         let value = env.entry(name.into()).or_default();
         if value.is_empty() {
             *value = default.into();
         }
     }
+    env.insert("TERM_PROGRAM".into(), "ghostty".into());
+}
+
+fn held_launch(
+    mut launch: wire::Launch,
+    terminal: &TerminalId,
+    holder_pid: u32,
+    control_key: &str,
+) -> wire::Launch {
+    held_environment(&mut launch.command.env);
+    let env = &mut launch.command.env;
     env.extend([
         ("TERM_PROGRAM".into(), "ghostty".into()),
         (HELD_ENV.into(), terminal.to_string()),

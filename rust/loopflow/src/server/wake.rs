@@ -280,12 +280,11 @@ fn start_stopped(
 
 /// `session.continue`'s held start, unless a held terminal already runs it.
 fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<()> {
-    if terminals.session_terminal(session).is_some() {
-        return Ok(());
-    }
-    let start = super::service::continuing(session.clone(), request, 0, 0, None)
-        .map_err(|error| anyhow!("{}", error.message))?;
-    terminals.start(start)?;
+    super::session_runtime::start(
+        terminals,
+        super::session_runtime::Start::new(session.clone(), request),
+        &|_| {},
+    )?;
     Ok(())
 }
 

@@ -233,6 +233,7 @@ public enum ServerOperation: Encodable, Sendable {
     private enum Keys: String, CodingKey {
         case kind, bytes, session, request, rows, cols, task, machine, agent, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
+        case env, placement
         case query, change
     }
     public func encode(to encoder: Encoder) throws {
@@ -275,6 +276,8 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(task, forKey: .task)
             try box.encodeNil(forKey: .machine)
             try box.encode(agent, forKey: .agent)
+            try box.encodeNil(forKey: .env)
+            try box.encodeNil(forKey: .placement)
         case .taskShellStart(let issue, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("task.shell.start", forKey: .kind)

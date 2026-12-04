@@ -22,9 +22,6 @@ const UNREAD: Duration = Duration::from_secs(60);
 /// The shortest time between two settlements: each one writes what it
 /// settles, which moves the revisions the watcher reads.
 const SETTLE_EVERY: Duration = Duration::from_secs(10);
-/// The longest one start holds the next: after a reboot, conversations come
-/// back one at a time rather than all at once.
-const PACE: Duration = Duration::from_secs(3);
 /// How soon the watcher reads again after a due conversation still had a
 /// terminal: the registry forgets an ended terminal just after the store
 /// records its end, and nothing writes after that.
@@ -157,15 +154,11 @@ impl Watcher {
                 || terminals.pending_terminal(session, None).is_some()
         };
         let start = |conversation: &TaskConversation, request: String| {
-            let launch = super::service::recovery_launch(&conversation.session, &request)?;
-            terminals.start(loopflow_execution::transport::registry::Start {
-                session: Some(conversation.session.clone()),
-                request,
-                launch,
-                rows: 0,
-                cols: 0,
-            })?;
-            pace(store, conversation);
+            super::session_runtime::start(
+                terminals,
+                super::session_runtime::Start::new(conversation.session.clone(), request),
+                &|_| {},
+            )?;
             Ok(())
         };
         let refresh = due(self.agents_checked_at, now, UNREAD);
@@ -194,24 +187,6 @@ impl Watcher {
                 tracing::warn!(error = %format!("{error:#}"), "recovery pass failed; it runs again at the next change");
             }
         }
-    }
-}
-
-/// Hold the next start until this one's agent has attached, or [`PACE`].
-fn pace(store: &SqliteStore, conversation: &TaskConversation) {
-    let deadline = std::time::Instant::now() + PACE;
-    while std::time::Instant::now() < deadline {
-        let attached = store
-            .session_attachment(conversation.session.as_str())
-            .is_ok_and(|attachment| {
-                attachment.is_some_and(|attachment| {
-                    Some(&attachment.agent_process_id) != conversation.agent.as_ref()
-                })
-            });
-        if attached {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
     }
 }
 

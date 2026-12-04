@@ -179,6 +179,9 @@ impl Hosted {
             self.exit_record = Some(record);
         }
         if let Some(started) = read_kept::<NativeStarted>(&directory.join(NATIVE_CLIENT)) {
+            self.returning = Some(Event::Return {
+                detach: started.detach.clone(),
+            });
             self.client = Some(native::NativeClient::new(started.exit, started.detach));
         }
         self.kept = Some(directory);
@@ -935,13 +938,13 @@ impl Hosted {
 /// The launcher's handed-off exit record, beside its held terminal.
 pub(super) const EXIT_RECORD: &str = "exit-record.json";
 /// The launcher's native client announcement, beside its held terminal.
-const NATIVE_CLIENT: &str = "native-client.json";
+pub(super) const NATIVE_CLIENT: &str = "native-client.json";
 
 /// What a launcher's `native_started` announced.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-struct NativeStarted {
-    exit: String,
-    detach: String,
+pub(super) struct NativeStarted {
+    pub(super) exit: String,
+    pub(super) detach: String,
 }
 
 /// What is kept in `file`; none when it is absent or unreadable.
@@ -954,15 +957,14 @@ pub(super) fn read_kept<T: serde::de::DeserializeOwned>(file: &std::path::Path) 
         .ok()
 }
 
-/// What cannot be kept is still used by this server; only a server that
-/// stops before then loses it.
-fn keep(file: &std::path::Path, value: &impl serde::Serialize) {
+pub(super) fn write_kept(file: &std::path::Path, value: &impl serde::Serialize) -> io::Result<()> {
     let draft = file.with_extension("json.draft");
-    let written = serde_json::to_vec(value)
-        .map_err(io::Error::from)
-        .and_then(|bytes| std::fs::write(&draft, bytes))
-        .and_then(|()| std::fs::rename(&draft, file));
-    if let Err(error) = written {
+    std::fs::write(&draft, serde_json::to_vec(value).map_err(io::Error::from)?)?;
+    std::fs::rename(&draft, file)
+}
+
+fn keep(file: &std::path::Path, value: &impl serde::Serialize) {
+    if let Err(error) = write_kept(file, value) {
         tracing::warn!(%error, file = %file.display(), "handoff not kept beside its terminal");
     }
 }

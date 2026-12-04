@@ -1083,6 +1083,7 @@ mod tests {
                     &attachment,
                     std::process::id(),
                     if ended { birth - 3600 } else { birth },
+                    false,
                 )
                 .unwrap();
             sql.execute(
@@ -1133,6 +1134,7 @@ mod tests {
                     &attachment,
                     std::process::id(),
                     if ended { birth - 3600 } else { birth },
+                    false,
                 )
                 .unwrap();
             let mut command = Command::new("/usr/bin/true");

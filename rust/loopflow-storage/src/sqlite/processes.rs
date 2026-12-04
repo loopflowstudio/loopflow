@@ -606,6 +606,27 @@ pub(super) fn attach_in(
     Ok(attached)
 }
 
+fn record_agent_identity_in(
+    conn: &rusqlite::Connection,
+    agent: &AgentProcessId,
+    pid: u32,
+    started_at: i64,
+) -> StoreResult<()> {
+    let changed = conn.execute(
+        "UPDATE agent_sessions SET agent_pid=?2,agent_os_started_at=?3 WHERE agent_process_id=?1
+             AND agent_ended_at IS NULL AND ((agent_pid IS NULL AND agent_os_started_at IS NULL)
+                 OR (agent_pid=?2 AND agent_os_started_at=?3))",
+        params![agent, pid, started_at],
+    )?;
+    if changed != 1 {
+        return Err(StoreError::InvalidAuthority(
+            "AgentProcess already records another OS process; a new launch needs a new record"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 impl SqliteStore {
     pub fn unfinished_processes(&self) -> StoreResult<Vec<ProcessEntry>> {
         unfinished_processes(&self.conn.lock().expect("store mutex poisoned"))
@@ -1029,23 +1050,30 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// Hand the attachment from its launcher to the OS process that now holds
-    /// it. The agent may be a different process, as with Codex app-server.
+    /// Transfer the attachment to the held child. A remote client holds
+    /// the attachment while its app-server retains the agent identity.
     pub fn record_attachment_holder(
         &self,
         session: &str,
         expected: &SessionAttachment,
         pid: u32,
         started_at: i64,
+        is_agent: bool,
     ) -> StoreResult<()> {
         let session = loopflow_model::id::canonical_session(session);
-        self.with_session_attachment(session.as_str(), expected, || {
-            self.conn.lock().expect("store mutex poisoned").execute(
-                "UPDATE agent_sessions SET attached_pid=?2,attached_os_started_at=?3 WHERE id=?1",
-                params![session, pid, started_at],
-            )?;
-            Ok(())
-        })
+        let _dispatch = self.lock_session_attachment(&session)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_attachment_in(&tx, &session, expected)?;
+        if is_agent {
+            record_agent_identity_in(&tx, &expected.agent_process_id, pid, started_at)?;
+        }
+        tx.execute(
+            "UPDATE agent_sessions SET attached_pid=?2,attached_os_started_at=?3 WHERE id=?1",
+            params![session, pid, started_at],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn record_agent_process_identity(
@@ -1058,18 +1086,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_attachment_in(&tx, session, expected)?;
-        let changed = tx.execute(
-            "UPDATE agent_sessions SET agent_pid=?2,agent_os_started_at=?3 WHERE agent_process_id=?1
-             AND agent_ended_at IS NULL AND ((agent_pid IS NULL AND agent_os_started_at IS NULL)
-                 OR (agent_pid=?2 AND agent_os_started_at=?3))",
-            params![expected.agent_process_id, pid, started_at],
-        )?;
-        if changed != 1 {
-            return Err(StoreError::InvalidAuthority(
-                "AgentProcess already records another OS process; a new launch needs a new record"
-                    .into(),
-            ));
-        }
+        record_agent_identity_in(&tx, &expected.agent_process_id, pid, started_at)?;
         tx.commit()?;
         Ok(())
     }

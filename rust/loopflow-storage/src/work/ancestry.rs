@@ -5,7 +5,6 @@ use crate::StoreResult;
 use loopflow_model::durable::{ProjectId, TaskId, WorkRef};
 use loopflow_model::id::WaveId;
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::HashSet;
 
 #[derive(Debug)]
 pub struct WorkAncestry<'a> {
@@ -81,7 +80,16 @@ impl<'a> WorkAncestry<'a> {
                 }
                 Ok(None)
             }
-            WorkRef::Task(id) => Ok(self.task(id)?.map(|_| work.clone())),
+            WorkRef::Task(id) => {
+                let known = self
+                    .conn
+                    .prepare_cached(
+                        "SELECT 1 FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
+                         WHERE t.id=?1 AND r.repo=?2",
+                    )?
+                    .exists(params![id.as_str(), self.repo])?;
+                Ok(known.then(|| work.clone()))
+            }
             WorkRef::Project(id) => Ok(self.project_wave(id)?.map(|_| work.clone())),
             WorkRef::Wave(id) => self.resolve_wave(id),
         }
@@ -103,18 +111,6 @@ impl<'a> WorkAncestry<'a> {
         Ok(None)
     }
 
-    fn task(&self, id: &TaskId) -> StoreResult<Option<(Option<TaskId>, Option<ProjectId>)>> {
-        Ok(self.conn.prepare_cached(
-            "SELECT t.parent_task_id,t.project_id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
-             WHERE t.id=?1 AND r.repo=?2",
-        )?.query_row(params![id.as_str(), self.repo], |row| {
-            Ok((
-                row.get::<_, Option<String>>(0)?.map(TaskId::from_raw),
-                row.get::<_, Option<String>>(1)?.map(ProjectId::from_raw),
-            ))
-        }).optional()?)
-    }
-
     fn project_wave(&self, id: &ProjectId) -> StoreResult<Option<WaveId>> {
         Ok(self
             .conn
@@ -128,45 +124,61 @@ impl<'a> WorkAncestry<'a> {
 
     /// The resolved Work first, then parent Tasks, Project, Waves and repository.
     pub fn ancestors(&self, selected: &WorkRef) -> StoreResult<Vec<WorkRef>> {
-        let mut chain = Vec::new();
-        let mut seen = HashSet::new();
-        let mut current = Some(selected.clone());
-        let mut selected_project = None;
-        while let Some(work) = current.filter(|work| seen.insert(work.clone())) {
-            current = match &work {
-                WorkRef::Task(id) => {
-                    let Some((parent, project)) = self.task(id)? else {
-                        break;
-                    };
-                    selected_project = selected_project.or(project);
-                    parent
-                        .map(WorkRef::Task)
-                        .or_else(|| selected_project.take().map(WorkRef::Project))
-                }
-                WorkRef::Project(id) => {
-                    let Some(wave) = self.project_wave(id)? else {
-                        break;
-                    };
-                    Some(WorkRef::Wave(wave))
-                }
-                WorkRef::Wave(id) => {
-                    let waves = wave_lineage(self.conn, id, Some(self.repo))?;
-                    let reaches_root = waves.last().is_some_and(|wave| wave.parent.is_none());
-                    chain.extend(
-                        waves
-                            .into_iter()
-                            .filter_map(|wave| (!wave.retired).then_some(WorkRef::Wave(wave.id))),
-                    );
-                    if reaches_root || !chain.is_empty() {
-                        chain.extend(self.repository()?);
-                    }
-                    return Ok(chain);
-                }
-                WorkRef::Repository(_) => return Ok(self.resolve(&work)?.into_iter().collect()),
-            };
-            chain.push(work);
+        let (mut chain, project) = match selected {
+            WorkRef::Task(id) => self.task_lineage(id)?,
+            WorkRef::Project(id) => (Vec::new(), Some(id.clone())),
+            WorkRef::Wave(id) => return self.with_wave_ancestors(Vec::new(), id),
+            WorkRef::Repository(_) => return Ok(self.resolve(selected)?.into_iter().collect()),
+        };
+        if let Some(project) = project {
+            if let Some(wave) = self.project_wave(&project)? {
+                chain.push(WorkRef::Project(project));
+                return self.with_wave_ancestors(chain, &wave);
+            }
         }
         if !chain.is_empty() {
+            chain.extend(self.repository()?);
+        }
+        Ok(chain)
+    }
+
+    /// The outermost Task supplies the Project. A child can retain a different
+    /// Project in its tracker while inheriting through its parent here.
+    fn task_lineage(&self, id: &TaskId) -> StoreResult<(Vec<WorkRef>, Option<ProjectId>)> {
+        let mut query = self.conn.prepare_cached(
+            "WITH RECURSIVE lineage(id,parent,project,depth) AS (
+                SELECT t.id,t.parent_task_id,t.project_id,0
+                FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
+                WHERE t.id=?1 AND r.repo=?2
+                UNION ALL
+                SELECT t.id,t.parent_task_id,t.project_id,l.depth+1
+                FROM lineage l CROSS JOIN tasks t ON t.id=l.parent
+                JOIN repository_plans r ON r.id=t.repository_id WHERE r.repo=?2
+            ) SELECT id,project FROM lineage ORDER BY depth",
+        )?;
+        let mut rows = query.query(params![id.as_str(), self.repo])?;
+        let mut chain = Vec::new();
+        let mut project = None;
+        while let Some(row) = rows.next()? {
+            chain.push(WorkRef::Task(TaskId::from_raw(row.get::<_, String>(0)?)));
+            project = row.get::<_, Option<String>>(1)?.map(ProjectId::from_raw);
+        }
+        Ok((chain, project))
+    }
+
+    fn with_wave_ancestors(
+        &self,
+        mut chain: Vec<WorkRef>,
+        id: &WaveId,
+    ) -> StoreResult<Vec<WorkRef>> {
+        let waves = wave_lineage(self.conn, id, Some(self.repo))?;
+        let reaches_root = waves.last().is_some_and(|wave| wave.parent.is_none());
+        chain.extend(
+            waves
+                .into_iter()
+                .filter_map(|wave| (!wave.retired).then_some(WorkRef::Wave(wave.id))),
+        );
+        if reaches_root || !chain.is_empty() {
             chain.extend(self.repository()?);
         }
         Ok(chain)

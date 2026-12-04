@@ -503,6 +503,51 @@ mod tests {
     }
 
     #[test]
+    fn a_child_in_a_different_project_inherits_memory_from_its_parent_tasks_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
+        let repo = "/repo";
+        let parent_project = crate::test_fixture::project(&store, repo, "platform");
+        let child_project = crate::test_fixture::project(&store, repo, "runtime");
+        let create = |title: &str, project, parent_task_id| {
+            store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id: crate::test_fixture::repository(&store, repo),
+                    project_id: Some(project),
+                    parent_task_id,
+                    due_date: None,
+                    title: title.into(),
+                    description: String::new(),
+                })
+                .unwrap()
+                .id
+        };
+        let parent = create("Parent", parent_project.id.clone(), None);
+        let child = create("Child", child_project.id.clone(), Some(parent.clone()));
+        let child = WorkRef::Task(child);
+        for (owner, body) in [
+            (WorkRef::Task(parent), "Parent task"),
+            (WorkRef::Wave(parent_project.wave_id), "Parent wave"),
+            (
+                WorkRef::Wave(child_project.wave_id),
+                "Child tracker project wave",
+            ),
+        ] {
+            store.add_memory(repo, &owner, body, "test").unwrap();
+        }
+
+        let notes = store.context_memory(repo, &child).unwrap();
+        assert_eq!(
+            notes
+                .iter()
+                .map(|note| note.body.as_str())
+                .collect::<Vec<_>>(),
+            ["Parent task", "Parent wave"]
+        );
+    }
+
+    #[test]
     fn a_repository_locator_resolves_to_the_selected_work() {
         use loopflow_model::durable::RepositoryId;
 

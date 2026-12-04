@@ -849,141 +849,105 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1223 concept review: releasing Loopflow from GitHub Actions</h1>
 
-<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, the three streams (<code>dev</code>, <code>preview</code>, <code>stable</code>), building and signing, where the files live, the website, what a failed run leaves behind, and every way a person or an agent in this repository starts or moves one of those. Reviewed as built at <code>abddc9c506</code> against its base; passes 1–8 are committed.</p>
-<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month, on a <code>main</code> that agents merge into around ten times a day; agents asked to "cut a release" or "promote" here; a small number of Macs on <code>preview</code> or <code>stable</code>.</p>
+<p><strong>Area taken:</strong> how a Loopflow version is cut and reaches an install: the version, a candidate, promoting it, cutting a stable version directly, the three streams, where the Mac app is downloaded from, the website, what a failed run leaves, and every way a person or an agent here starts one. Reviewed as built at <code>90eb5e7f29</code> against its base, and against the ship-review answers that arrived on 2026-12-03 and are not built yet.</p>
+<p><strong>Use it serves:</strong> one maintainer cutting a release from a laptop a few times a month, on a <code>main</code> that agents merge into about ten times a day; agents told "cut 0.17.0" or "promote it"; a few Macs on <code>preview</code> or <code>stable</code>.</p>
 <p><strong>Read, not run:</strong> nothing was dispatched or changed. Live state was read with <code>gh</code> and <code>curl</code> on 2026-12-03.</p>
 
-<h2>Review target from the plan</h2>
+<h2>Review targets</h2>
+<p>The plan lists none open. The two ship-review items it names as implemented are there: <code>.lf/skills/release-run.md</code> overrides the builtin, and the run title carries the version.</p>
+
+<h2>What is built, and what the answers add</h2>
 <table>
-<thead><tr><th>#</th><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
+<thead><tr><th></th><th>State</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Only a <code>promote=</code> run moves stable in this repository</td><td>yes</td><td><code>.lf/config.yaml</code> line 16 reads <code>completion: workflow</code>; the rest of the block is unchanged. <code>resolve_stable_target</code> refuses anything that is not <code>GithubRelease</code>, so <code>lf release promote</code> and its <code>--dry-run</code> stop there, and <code>lf release status</code> no longer prints <code>Preview:</code>/<code>Stable:</code> by the 7-day rule (<code>release.rs:425</code>). <code>test_only_the_release_workflow_can_promote_stable</code> asserts the value. The plan records the branch build's refusal: <code>release target default has no stable stream: it does not complete on a GitHub Release</code>. No Rust changed. Live today: GitHub <code>Latest</code> <code>v0.15.1</code>, <code>appcast-stable.xml</code> <code>0.15.1</code>, <code>appcast-preview.xml</code> and <code>/healthz</code> <code>v0.16.0</code>, as decision F expects.</td></tr>
+<tr><td>Candidate, promotion, streams from GitHub flags, in-run site deploy, repository <code>release-run</code> skill, versioned run titles</td><td>Built and committed</td></tr>
+<tr><td><strong>A stable version cut directly</strong>, without a candidate (ship-review Q1b: "a direct <code>final=</code> input for urgent fixes")</td><td>Decided, not built</td></tr>
+<tr><td><strong>The Mac app downloads from the GitHub Release</strong>; R2 keeps only the two update feeds (ship-review Q2b)</td><td>Decided, not built</td></tr>
+<tr><td>Stable stays at <code>v0.15.1</code> until <code>v0.17.0</code> is promoted (Q3a)</td><td>Holds live: Latest <code>v0.15.1</code>, <code>appcast-stable.xml</code> <code>0.15.1</code>, <code>appcast-preview.xml</code> and <code>/healthz</code> <code>v0.16.0</code></td></tr>
 </tbody>
 </table>
-
-<div class="lf-codeblock" data-path=".lf/config.yaml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/config.yaml</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -13,13 +13,7 @@ release:</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="13" data-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign"> </td><td>      prepare:</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="14" data-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>      - uv run python scripts/check_migrations.py --write-package-order</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="15" data-line="15"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>      - uv run python scripts/third_party.py refresh</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      completion: github-release</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      publisher:</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      - loopflow-release-publisher</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      - uv</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      - run</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      - python</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>      - &#39;{repo}/scripts/publish_release.py&#39;</td></tr>
-<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>      completion: workflow</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="23" data-line="17"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign"> </td><td>diff_groups:</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="24" data-line="18"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign"> </td><td>- title: Docs</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="25" data-line="19"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign"> </td><td>  paths: [&#39;*.md&#39;, &#39;*.mdx&#39;, &#39;*.rst&#39;, &#39;*.txt&#39;, &#39;*.adoc&#39;, /docs/]</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/release.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/release.rs:861-874</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="861"><td class="lf-ln lf-ln-single">861</td><td>fn resolve_stable_target(</td></tr>
-<tr class="lf-code-row" data-line="862"><td class="lf-ln lf-ln-single">862</td><td>    repo: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="863"><td class="lf-ln lf-ln-single">863</td><td>    target_name: Option&lt;&amp;str&gt;,</td></tr>
-<tr class="lf-code-row" data-line="864"><td class="lf-ln lf-ln-single">864</td><td>) -&gt; OpsResult&lt;(PathBuf, ReleaseTarget)&gt; {</td></tr>
-<tr class="lf-code-row" data-line="865"><td class="lf-ln lf-ln-single">865</td><td>    require_gh()?;</td></tr>
-<tr class="lf-code-row" data-line="866"><td class="lf-ln lf-ln-single">866</td><td>    let (main_repo, target) = resolve_repo_and_target(repo, target_name)?;</td></tr>
-<tr class="lf-code-row" data-line="867"><td class="lf-ln lf-ln-single">867</td><td>    if target.completion != ReleaseCompletion::GithubRelease {</td></tr>
-<tr class="lf-code-row" data-line="868"><td class="lf-ln lf-ln-single">868</td><td>        return Err(OpsError::Message(format!(</td></tr>
-<tr class="lf-code-row" data-line="869"><td class="lf-ln lf-ln-single">869</td><td>            &quot;release target {} has no stable stream: it does not complete on a GitHub Release&quot;,</td></tr>
-<tr class="lf-code-row" data-line="870"><td class="lf-ln lf-ln-single">870</td><td>            target.name</td></tr>
-<tr class="lf-code-row" data-line="871"><td class="lf-ln lf-ln-single">871</td><td>        )));</td></tr>
-<tr class="lf-code-row" data-line="872"><td class="lf-ln lf-ln-single">872</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="873"><td class="lf-ln lf-ln-single">873</td><td>    Ok((main_repo, target))</td></tr>
-<tr class="lf-code-row" data-line="874"><td class="lf-ln lf-ln-single">874</td><td>}</td></tr>
-</tbody></table></div></div>
+<p>Q1b revisits the brief's shape A ("a real version is a promoted candidate"). That was a person's choice at ship-review, so it stands; the page below follows it through.</p>
 
 <h2>Do the concepts line up?</h2>
 <table>
 <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is wrong</th></tr></thead>
 <tbody>
-<tr><td><strong>Version</strong>: "this is 0.17.0"</td><td>The Git tag, created when the GitHub Release goes public; stamped into <code>lf</code> and <code>Loopflow.app</code> at build time. Manifests hold <code>0.0.0</code>.</td><td>yes</td><td></td></tr>
-<tr><td><strong>Cut a candidate</strong> from the newest dev build, or a commit I name</td><td><code>candidate=X.Y.Z</code>, optional <code>ref=</code>; one <code>ReleasePlan(tag, commit, previous_tag)</code>.</td><td>yes</td><td></td></tr>
-<tr><td><strong>Promote it</strong> and watch one run until it is out</td><td><code>promote=vX.Y.Z-rc.N</code>; the run rebuilds that commit, publishes, and deploys the site from the tag it made.</td><td>yes</td><td></td></tr>
-<tr><td><strong>Stream I follow</strong></td><td><code>preview</code> = last published GitHub Release; <code>stable</code> = GitHub <code>Latest</code>. <code>lf install</code>, <code>install.sh</code> and <code>_streams()</code> read the same two facts; one thing writes each.</td><td>yes</td><td>Fixed in pass 8: <code>stable</code> had a second writer.</td></tr>
-<tr><td><strong>A build</strong>: <code>lf</code> for four platforms and the Mac app</td><td><code>package-build.yml</code>, called by the dev build and the release, both naming a commit.</td><td>yes</td><td></td></tr>
-<tr><td><strong>"Which version is the website showing?"</strong></td><td>The tag the deploy was given: by the promotion, or typed by hand.</td><td>yes</td><td></td></tr>
-<tr><td><strong>"That run failed. Fix it and cut again."</strong></td><td>Before anything is public a new dispatch reuses the number and replaces the draft. After, "Re-run failed jobs" finishes from the kept artifacts, including the site deploy.</td><td>yes</td><td></td></tr>
-<tr><td><strong>"Cut a release"</strong>, said to an agent here</td><td>The skill listing offers one entry: builtin <code>release-run</code>, "Cut a release end to end with one command". It runs <code>lf repo release run</code>.</td><td>no</td><td>The only front door an agent finds is the retired one. The biggest mismatch left, below.</td></tr>
-<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release, <code>Loopflow-&lt;version&gt;.dmg</code> and <code>Loopflow-latest.dmg</code> on R2.</td><td>no</td><td>The same bytes three times. Open since the first review; built with the copies kept (question 2).</td></tr>
-<tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code>, one function.</td><td>yes</td><td></td></tr>
+<tr><td><strong>Version</strong>: "this is 0.17.0"</td><td>The Git tag, created when the GitHub Release goes public and stamped into <code>lf</code> and <code>Loopflow.app</code> at build time. Manifests hold <code>0.0.0</code>.</td><td>yes</td><td></td></tr>
+<tr><td><strong>Cut a candidate</strong> from the newest dev build, or a commit I name</td><td><code>candidate=X.Y.Z</code>, optional <code>ref=</code> → <code>ReleasePlan(tag, commit, previous_tag)</code></td><td>yes</td><td></td></tr>
+<tr><td><strong>Promote it</strong></td><td><code>promote=vX.Y.Z-rc.N</code> → the same <code>ReleasePlan</code>, commit read from the candidate's tag</td><td>yes</td><td></td></tr>
+<tr><td><strong>A stable version</strong>, promoted or cut directly</td><td>README: "real version". Planner and plan: "final". Stream: <code>stable</code>. GitHub: <code>Latest</code>. The new input would make "final" public.</td><td>no</td><td>One idea, four names, and the input name is the one people script against. Biggest mismatch, below.</td></tr>
+<tr><td><strong>"The site and the app feed follow stable"</strong></td><td>The planner knows (<code>ReleasePlan.prerelease</code>). The workflow asks a different question: <code>if: inputs.promote != ''</code>.</td><td>no</td><td>The site deploy is keyed on which input was typed, not on what was published. A second way to publish stable needs a second clause.</td></tr>
+<tr><td><strong>Stream I follow</strong></td><td><code>preview</code> = last published GitHub Release; <code>stable</code> = GitHub <code>Latest</code>. <code>lf install</code>, <code>install.sh</code> and <code>_streams()</code> read the same two facts; one writer each.</td><td>yes</td><td></td></tr>
+<tr><td><strong>The Mac app download</strong></td><td><code>Loopflow.dmg</code> on the GitHub Release (read by <code>lf install</code>), <code>Loopflow-&lt;version&gt;.dmg</code> on R2 (read by the app's updater), <code>Loopflow-latest.dmg</code> on R2 (read by the website link)</td><td>no</td><td>The same bytes three times, each with its own reader. Decided at ship-review; traced below.</td></tr>
+<tr><td><strong>"Which candidate did I just cut?"</strong></td><td>The run title says <code>Cut 0.17.0 candidate</code>. The tag is in the <code>plan</code> job's log.</td><td>no</td><td>The skill tells an agent to read a job log to learn the tag (finding 3).</td></tr>
+<tr><td><strong>Start a run and wait for it</strong></td><td>Skill and plan: <code>gh run watch RUN_ID --exit-status</code>. README's first two lines: <code>&amp;&amp; gh run watch</code>, which asks a terminal to pick a run.</td><td>no</td><td>One action written two ways; the front door has the one that fails without a terminal (finding 4).</td></tr>
+<tr><td><strong>"That run failed"</strong></td><td>Before anything is public a new dispatch reuses the number. After, "Re-run failed jobs" finishes from the kept artifacts, site deploy included.</td><td>yes</td><td></td></tr>
+<tr><td><strong>"Which version is the website showing?"</strong></td><td>The tag the deploy was given, by the run or typed by hand.</td><td>yes</td><td></td></tr>
+<tr><td><strong>Stream when installing with <code>curl</code></strong></td><td><code>install.sh --channel preview</code> writes <code>stream: preview</code>; <code>lf install --preview</code>, the docs and the config all say stream.</td><td>no</td><td>One idea, two names, at first contact. Older than this branch (finding 7).</td></tr>
+<tr><td><em>(never seen)</em> app build number</td><td><code>bundle_version()</code>, one function</td><td>yes</td><td></td></tr>
 </tbody>
 </table>
 
-<p>The model this branch builds holds: a release is one run, the tag is the version, each stream has one writer and the readers agree with it. Nothing below changes that model.</p>
+<h2>Biggest mismatch: what the direct path is called, and what the run asks afterward</h2>
+<p>Today two inputs each mean one action, and everything after the planner looks only at the plan. A third input lands in the one place that does not: the workflow's title and the site deploy read the inputs.</p>
 
-<h2>Biggest mismatch left: the release an agent is offered</h2>
-<p>A person reads <code>release/README.md</code> and finds two <code>gh workflow run</code> lines. An agent told "cut 0.17.0" reads its skill listing first, and in this repository that listing has exactly one release entry:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/ops/skill/release-run.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/ops/skill/release-run.md:1-30</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>---</td></tr>
-<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td>requires: optional version input in message text (patch|minor|major|vX.Y.Z)</td></tr>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>produces: RELEASE_NOTES.md, tagged release</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>diff_files: false</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>---</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>Cut a release end to end with one command.</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td></td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>## Input</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td></td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>`lf skill release-run &lt;version&gt;` passes `&lt;version&gt;` as message text. The first</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>token is `patch`, `minor` or `major` (bump from the latest tag) or an exact</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>`vX.Y.Z` / `X.Y.Z`. No input means `patch`.</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td></td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>`minor` cuts from current main like any release, including changes merged</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>since the latest patch. Its notes cover the cycle since the preceding `.0`</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>tag; patch notes cover only what&#39;s new since the last patch.</td></tr>
+<div class="lf-codeblock" data-path=".github/workflows/release.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.github/workflows/release.yml:3-17</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>run-name: ${{ inputs.promote != &#39;&#39; &amp;&amp; format(&#39;Promote {0}&#39;, inputs.promote) || format(&#39;Cut {0} candidate&#39;, inputs.candidate) }}</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td></td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>on:</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>  workflow_dispatch:</td></tr>
+<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    inputs:</td></tr>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>      candidate:</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>        description: Cut the next candidate for X.Y.Z (defaults to the newest dev build)</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        type: string</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>      ref:</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        description: Commit on main to cut a candidate from (optional)</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        type: string</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>      promote:</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        description: Promote vX.Y.Z-rc.N from its exact commit</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        type: string</td></tr>
 <tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>## Run</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td></td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>```bash</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>lf repo release run &lt;version&gt;</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>```</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td></td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>That command:</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>- reads the target&#39;s git range since the previous tag</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>- bumps manifests and generates release notes</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>- promotes staged `release/unreleased/` files to `release/v&lt;version&gt;/`</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>- archives the root `RELEASE_NOTES.md` to `release/v&lt;version&gt;/NOTES.md`</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>- creates and lands the release PR, and waits for the merge queue</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>- builds the exact merged commit under a provisional candidate ref</td></tr>
 </tbody></table></div></div>
-
-<p>What that does here after merge, read from the skill and <code>ops/release.rs</code>, not run:</p>
-<table>
-<thead><tr><th>Step</th><th>Result in this repository</th></tr></thead>
-<tbody>
-<tr><td>Bump manifests from the latest tag</td><td><code>Cargo.toml</code> and <code>pyproject.toml</code> leave <code>0.0.0</code> for <code>0.16.1</code>. No test holds them at <code>0.0.0</code>, so CI passes.</td></tr>
-<tr><td>Write notes, archive them</td><td><code>RELEASE_NOTES.md</code>, which this branch deleted, comes back, with a <code>release/v0.16.1/</code> directory the README says ended at <code>v0.16.0</code>.</td></tr>
-<tr><td>Land the release PR</td><td>That commit merges to <code>main</code>.</td></tr>
-<tr><td>Dispatch <code>release.yml -f tag=…</code></td><td>Refused: the workflow has no <code>tag</code> input. Nothing is published.</td></tr>
-</tbody>
-</table>
-<p>Nothing public moves, and a revert undoes it. It is still the one entrance an agent finds, labelled as the way to release, and the plan's remedy is LOO-1224, which is unstarted and whose brief today is only its title. <code>.lf/skills/</code> holds this repository's overrides (13 of them) and none for <code>release-run</code>; the builtin's last line says to copy it there when a repository's release differs.</p>
+<div class="lf-codeblock" data-path=".github/workflows/release.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.github/workflows/release.yml:120-123</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>  website:</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>    needs: [plan, publish]</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    if: inputs.promote != &#39;&#39;</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    permissions:</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="scripts/ci_release.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/ci_release.py:110-118</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>def plan_release(candidate: str, promote: str, ref: str = &quot;&quot;) -&gt; ReleasePlan:</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>    if bool(candidate) == bool(promote):</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>        raise ValueError(&quot;pass exactly one of candidate=X.Y.Z or promote=vX.Y.Z-rc.N&quot;)</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    if promote and ref:</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        raise ValueError(&quot;ref can only be used with candidate&quot;)</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>    version = (candidate or promote).removeprefix(&quot;v&quot;)</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    key = _version_key(version)</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>    if key is None or (key[3] == 999) != bool(candidate):</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        raise ValueError(&quot;expected candidate=X.Y.Z or promote=vX.Y.Z-rc.N (1–998)&quot;)</td></tr>
+</tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>As built</strong></p>
+<p><strong>As decided, built literally</strong></p>
 <ul>
-<li>Skill listing: <code>release-run</code>, "Cut a release end to end with one command" → <code>lf repo release run</code>.</li>
-<li>An agent that follows it lands a version PR on <code>main</code>, then fails at dispatch.</li>
-<li>The working commands live only in <code>release/README.md</code>.</li>
-<li>Waits for LOO-1224.</li>
+<li>Inputs <code>candidate</code>, <code>promote</code>, <code>final</code>, plus <code>ref</code>.</li>
+<li>Docs keep "real version"; the stream stays <code>stable</code>; a fourth word becomes an input name.</li>
+<li>Site deploy: <code>if: inputs.promote != '' || inputs.final != ''</code>.</li>
+<li>Rule kept: "ref can only be used with candidate", widened to two inputs.</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed</strong></p>
+<p><strong>Recommended</strong></p>
 <ul>
-<li><code>.lf/skills/release-run.md</code> in this repository: the two dispatches, each followed by a wait on its own run.</li>
-<li>The listing an agent reads describes the release that works.</li>
-<li>No Rust, no change to <code>lf release</code>, nothing for other repositories.</li>
-<li>LOO-1224 keeps it or folds it into its front door.</li>
+<li>Inputs <code>candidate</code>, <code>promote</code>, <code>stable</code>, plus <code>ref</code>. <code>stable=0.17.1</code> reads as what it does: this version goes to the stable stream.</li>
+<li>README says "stable version" wherever it says "real version"; "final" stays inside the planner or goes.</li>
+<li>Site deploy asks the plan: the tag has no <code>-rc.</code>. Promotion and the direct path are one case.</li>
+<li>Rule reversed to the one exception: <code>ref</code> is refused with <code>promote</code>, whose commit is the candidate's.</li>
 </ul>
 
   </div>
@@ -991,34 +955,75 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 
 <p>Proposed, not built:</p>
-<pre><code>---
-requires: "candidate X.Y.Z" or "promote vX.Y.Z-rc.N" in message text
-diff_files: false
----
-Cut a Loopflow candidate or promote one. A release is a run of release.yml on main.
+<pre><code>run-name: Release ${{ inputs.candidate != '' &amp;&amp; format('{0} candidate', inputs.candidate) || inputs.promote != '' &amp;&amp; format('promote {0}', inputs.promote) || inputs.stable }}
 
-gh workflow run release.yml -f candidate=X.Y.Z        # newest dev build; add -f ref=&lt;sha&gt; to name a commit
-gh workflow run release.yml -f promote=vX.Y.Z-rc.N    # rebuilds that commit, moves stable, deploys the site
+      stable:
+        description: Cut X.Y.Z straight to stable, without a candidate (newest dev build, or ref)
 
-Then wait on that run: take its id from `gh run list --workflow release.yml --limit 1`
-and `gh run watch &lt;id&gt; --exit-status`. A failed run after publication is finished with
-`gh run rerun &lt;id&gt; --failed`; before publication, dispatch again. Promote only when asked.
-`lf repo release run` does not release this repository. See release/README.md.</code></pre>
+  website:
+    needs: [plan, publish]
+    if: ${{ !contains(needs.plan.outputs.tag, '-rc.') }}</code></pre>
 
-<p><strong>What survives:</strong> everything built; the builtin for other repositories; the brief's fence (<code>lf release</code> is not deleted). <strong>What changes on purpose:</strong> in this repository "cut a release" resolves to the workflow for agents as it already does for people. <strong>Counterexample kept:</strong> someone typing <code>lf repo release run</code> by hand still gets the noise PR; that ends with LOO-1224. <strong>Passed over:</strong> a test pinning manifests at <code>0.0.0</code> so the stray PR cannot land (a guard on a path that should stop being offered); editing the builtin (it serves other repositories); waiting for LOO-1224 (the trap is live from merge until an unstarted Task ships).</p>
-<p>This collides with the previous review, which sent the skill to LOO-1224, and with the plan's line that pass 8 takes one finding only. It is a file, not a model change; the page shows it so the choice is made knowingly.</p>
+<p><strong>Normal path:</strong> <code>candidate=0.17.0</code>, then <code>promote=v0.17.0-rc.1</code>; nothing changes. <strong>Urgent fix:</strong> <code>stable=0.17.1 -f ref=&lt;sha&gt;</code>, one run of about 25 minutes, Latest, both feeds, notes since <code>v0.17.0</code>, site deployed. <strong>What survives:</strong> every promoted version still rebuilds its candidate's commit; a version can be published once (<code>vX.Y.Z already exists</code>). <strong>What changes on purpose:</strong> a stable version no longer implies a candidate soaked.</p>
+<p><strong>Counterexample kept:</strong> the fix merged five minutes ago and its dev build has not finished. <code>stable=0.17.1</code> with no <code>ref</code> ships the newest <em>built</em> commit as 0.17.1, without the fix, and the number is spent. The decided default is the candidate's rule and one rule is better than two, so the default stays; the README and the skill show the urgent example with <code>-f ref=&lt;sha&gt;</code>, and finding 3's line names the commit on the run page. <strong>Passed over:</strong> requiring <code>ref</code> for the direct path (a second rule for the same input); folding <code>promote</code> into <code>stable=X.Y.Z -f ref=&lt;candidate tag&gt;</code> (two inputs for the common action, and forgetting one ships untested <code>main</code> as stable).</p>
+<p><strong>Cannot be undone cheaply:</strong> the input name, once the skill, the README and anyone's shell history use it. The name <code>final</code> came from the ship-review page's wording of the option; the choice made there was the behavior. Question 1.</p>
+
+<h2>The download, traced</h2>
+<p>Live today: <code>downloads.loopflow.studio/Loopflow-latest.dmg</code> was last written 2026-11-08 04:52 UTC, the minute <code>v0.15.2</code> was published, while GitHub <code>Latest</code> and the stable feed say <code>v0.15.1</code>. The stored copy already disagrees with the flag it copies. <code>https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg</code> follows the flag with no write; <code>v0.15.1</code> and <code>v0.16.0</code> both carry a <code>Loopflow.dmg</code> asset, so the link works before and after the first promotion.</p>
+
+<div class="lf-codeblock" data-path="scripts/ci_release.py"><div class="lf-codeblock-header"><span class="lf-codeblock-path">scripts/ci_release.py:362-385</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>    if release[&quot;draft&quot;]:</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>        release = _api(</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>            f&quot;{RELEASES}/{release[&#39;id&#39;]}&quot;,</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            method=&quot;PATCH&quot;,</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            data={&quot;draft&quot;: False, &quot;make_latest&quot;: &quot;false&quot; if plan.prerelease else &quot;true&quot;},</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        streams = [&quot;preview&quot;] if plan.prerelease else [&quot;preview&quot;, &quot;stable&quot;]</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>    else:</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>        streams = _streams(plan)</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    published = email.utils.format_datetime(</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>        datetime.fromisoformat(release[&quot;published_at&quot;].replace(&quot;Z&quot;, &quot;+00:00&quot;)), True</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>    r2 = _r2_client()</td></tr>
+<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>    _upload_versioned_dmg(r2, plan, dmg, hashes[&quot;Loopflow.dmg&quot;])</td></tr>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    for stream in streams:</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>        r2.put_object(</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>            Bucket=&quot;downloads&quot;,</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            Key=f&quot;appcast-{stream}.xml&quot;,</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            Body=_appcast(plan, stream, dmg, signature, published).encode(),</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>            ContentType=&quot;application/rss+xml&quot;,</td></tr>
+<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>            CacheControl=&quot;public, max-age=60&quot;,</td></tr>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>        )</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>    if &quot;stable&quot; in streams:</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>        _upload_dmg(r2, dmg, &quot;Loopflow-latest.dmg&quot;, hashes[&quot;Loopflow.dmg&quot;], &quot;public, max-age=60&quot;)</td></tr>
+</tbody></table></div></div>
+
+<table>
+<thead><tr><th>Piece</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>Appcast enclosure</td><td><code>…/releases/download/&lt;tag&gt;/Loopflow.dmg</code>; signature and length unchanged</td></tr>
+<tr><td><code>_upload_dmg</code>, <code>_upload_versioned_dmg</code>, <code>ReleasePlan.dmg_name</code></td><td>Deleted</td></tr>
+<tr><td><code>verify</code></td><td>Checks the feeds against the GitHub asset it already downloads; the R2 DMG and <code>Loopflow-latest.dmg</code> read-backs go</td></tr>
+<tr><td>Website link (<code>docs/getting-started.md:20</code>)</td><td>GitHub's latest-download URL</td></tr>
+<tr><td>README artifact table, failure step 3, <code>.lf/directions/release-evidence.md</code></td><td>Lose the two R2 DMG lines</td></tr>
+<tr><td>After a release is public</td><td>The only writes left are one or two small feed files. "Public on GitHub with no DMG on R2" stops being a state.</td></tr>
+<tr><td>Outside the repository</td><td>Cloudflare redirect for the old <code>Loopflow-latest.dmg</code> URL. Existing R2 DMGs stay; the feeds in place point at them until the next release rewrites each.</td></tr>
+</tbody>
+</table>
+<p><strong>Order for the pass:</strong> the download first. It is a deletion, and it removes the <code>Loopflow-latest.dmg</code> branch the direct path would otherwise have to carry.</p>
+<p><strong>Passed over:</strong> serving the stable feed as a redirect to a release asset as well, which would leave R2 with one file. <code>preview</code> has no GitHub URL for "newest including prereleases", so the two feeds would work two ways.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. The release skill an agent finds here is the workflow</span>
+    <span class="lf-decision-title">1. The direct input is named for the stream it moves, and docs use one word</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>The section above: one skill file under <code>.lf/skills/</code>. If it goes to LOO-1224 instead, that Task's brief needs it written in; today the brief is its title.</p>
+<p>The section above. This work, in the pass that adds the input: <code>stable=X.Y.Z</code>, and "real version" in <code>release/README.md</code> becomes "stable version". If the answer to question 1 is <code>final</code>, the README takes that word instead; either way one word.</p>
 </div>
-  <div data-choice="f1" data-label="1. The release skill an agent finds here is the workflow">
+  <div data-choice="f1" data-label="1. The direct input is named for the stream it moves, and docs use one word">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1028,13 +1033,13 @@ and `gh run watch &lt;id&gt; --exit-status`. A failed run after publication is f
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. LOO-1224 has no brief</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">2. The site deploy follows the plan, not the input</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>The plan lists what the sixth review said LOO-1224 should own: the builtin <code>release-run</code> skill, <code>docs/ops.md</code> 155–173 and <code>README.md</code> 126, the rest of this repository's <code>release:</code> block, a dispatch-and-wait front door, and what LOO-1173 and LOO-524 keep for other repositories. None of that is on the Task. Not this work's code; ship-review writes it onto the Task so it outlives <code>scratch/</code>.</p>
+<p>This work, same pass. One condition on the planned tag covers promotion and the direct path, and the planner's "ref can only be used with candidate" becomes "ref cannot be used with promote".</p>
 </div>
-  <div data-choice="f2" data-label="2. LOO-1224 has no brief">
+  <div data-choice="f2" data-label="2. The site deploy follows the plan, not the input">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1044,16 +1049,110 @@ and `gh run watch &lt;id&gt; --exit-status`. A failed run after publication is f
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. The run title says which version</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">3. The run says which tag and commit it took</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p>Runs read "Cut release candidate" and "Promote release" for every run. One line would carry the input. A nicer shape, already under the plan's deferred findings; not a mismatch.</p>
-<div class="lf-codeblock" data-path=".github/workflows/release.yml"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.github/workflows/release.yml:3</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>run-name: ${{ inputs.promote != &#39;&#39; &amp;&amp; &#39;Promote release&#39; || &#39;Cut release candidate&#39; }}</td></tr>
+<p>This work. The skill ends with "read the exact <code>tag=</code> from the <code>plan</code> job log". One <code>::notice::</code> line from <code>ci_release.py plan</code> puts <code>v0.17.0-rc.2 from &lt;sha&gt;</code> on the run page and in <code>gh run view RUN_ID</code>. It is also where a direct run cut from a stale dev build shows.</p>
+<div class="lf-codeblock" data-path=".lf/skills/release-run.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/skills/release-run.md:24-26</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>On success, read the exact `tag=` from the `plan` job log and report the URL</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>from `gh release view TAG --json url --jq .url`. If the run fails, report the</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>run URL and the failing step.</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="3. The run title says which version">
+  <div data-choice="f3" data-label="3. The run says which tag and commit it took">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. README&#39;s first two commands wait the way the skill does</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p>This work. <code>gh</code> 2.101 prints the run URL on dispatch; the skill and the plan's demo use the id from it. The README's opening lines use bare <code>gh run watch</code>, which prompts and fails without a terminal.</p>
+<div class="lf-codeblock" data-path="release/README.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">release/README.md:3-6</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>```bash</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>gh workflow run release.yml --ref main -f candidate=0.17.0 &amp;&amp; gh run watch</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 &amp;&amp; gh run watch</td></tr>
+<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>```</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f4" data-label="4. README&#39;s first two commands wait the way the skill does">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. The hotfix skill still looks for a release PR</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p>This work; two lines. No release PR exists after this change. What can regress a hotfix now is a candidate on <code>preview</code>, or a release run in flight, whose commit lacks the fix. Line 14 ("<code>lf release</code> cuts from main only") names the retired command.</p>
+<div class="lf-codeblock" data-path=".lf/skills/hotfix.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/skills/hotfix.md:156-159</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>Then check for a release that would regress the hotfix: an open PR titled</td></tr>
+<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>`release: v…`, or a tag newer than the installed one that lacks the commit</td></tr>
+<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>(`git tag --contains &lt;hotfix sha&gt;`). Comment on it with the main PR&#39;s link and</td></tr>
+<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>whether the release must wait for it.</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f5" data-label="5. The hotfix skill still looks for a release PR">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f6">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">6. Steps left outside the repository are only in scratch/</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+<p>This work, at <code>pr-message</code>. Landing clears <code>scratch/</code>. The PR body's "After merge" lists the first candidate and promotion. It does not list: deleting Doppler's <code>CARGO_REGISTRY_TOKEN</code> and revoking it on crates.io, removing the host's <code>loopflow-release-publisher</code>, or the Cloudflare redirect. The first of these is written nowhere else.</p>
+</div>
+  <div data-choice="f6" data-label="6. Steps left outside the repository are only in scratch/">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">7. install.sh says --channel for what everything else calls a stream</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p>A separate outcome. Older than this branch and first-contact: <code>curl … | sh -s -- --channel preview</code>, then <code>stream: preview</code> in the config. It takes <code>install.sh</code> accepting <code>--preview</code>/<code>--stable</code> as <code>lf install</code> does, the docs lines, and a decision on how long the old flag is read, since old copies of the command are in circulation.</p>
+</div>
+  <div data-choice="f7" data-label="7. install.sh says --channel for what everything else calls a stream">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f8">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">8. release/CRON_HOST.md is no longer about releases</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p>A separate outcome, for LOO-1224's sweep. The file documents the infrastructure Wave's telemetry schedule and carries two release-retirement passages. Its "Retiring an existing release host" section has one step left (the host publisher, after the first CI release); when that is done the section goes and the file belongs beside <code>scripts/bootstrap-cron-host.sh</code>.</p>
+</div>
+  <div data-choice="f8" data-label="8. release/CRON_HOST.md is no longer about releases">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1063,45 +1162,30 @@ and `gh run watch &lt;id&gt; --exit-status`. A failed run after publication is f
 
 <h3>Notes, not fixes</h3>
 <ul>
-<li><strong>Before merge, outside the repository:</strong> environments read today are <code>github-pages</code>, <code>pypi</code> and <code>signing</code>. <code>release</code> and <code>website</code> do not exist, and a job naming a missing environment creates it open. The host's <code>release-run</code> agent must be gone first. The plan lists the steps.</li>
-<li><strong>First run, new credentials.</strong> A wrong R2 key on the first candidate leaves <code>v0.17.0-rc.1</code> public on GitHub with no R2 DMG until <code>gh run rerun &lt;id&gt; --failed</code>. Apple's reaction to <code>0.17.0-rc.1</code> and an eight-digit build number is known when the first candidate signs, before anything is public.</li>
-<li><strong><code>--ref main</code></strong> in every documented command is <code>gh</code>'s default; <code>gh run watch</code> with no id needs a terminal. Both belong with the front door.</li>
-<li><strong>Unchanged, none seen:</strong> "newest" is the newest-started package run; "Re-run all jobs" on a published candidate cuts the next <code>-rc.N</code>; promoting an older candidate while a newer one is on <code>preview</code> moves both feeds back.</li>
-<li><strong>Separate outcome, unchanged:</strong> renaming the install code's "candidate"/"promotion" vocabulary to "downloaded build"/"switch".</li>
+<li><strong>Two orderings of "newest".</strong> <code>lf install --preview</code> takes the last release published; the app's updater takes the highest build number. They agree unless an older version line is published after a newer one, which the direct path makes possible: <code>stable=0.17.1</code> while <code>0.18.0-rc.1</code> is on <code>preview</code>. <code>lf install</code> then moves to 0.17.1 (the newer commit, since everything is cut from <code>main</code>) and the app stays on the candidate until the next one. Nothing breaks; not seen yet.</li>
+<li><strong>Task 06a739 gets smaller.</strong> With the app on GitHub, the R2 keys can only replace two feed files whose items carry an EdDSA signature. Worth a line on that Task before anyone builds an OIDC token issuer for it.</li>
+<li><strong><code>install.sh</code> at <code>loopflow.studio</code> is the stable one.</strong> The site deploys on stable versions, so <code>curl … --channel preview</code> keeps skipping candidates until <code>v0.17.0</code> is promoted. Same shape as the accepted gap for an installed 0.16.0.</li>
+<li><strong><code>lf release</code> here.</strong> A hand-typed <code>lf repo release run</code> still opens and lands a version PR before failing at dispatch, and <code>regress</code>/<code>issues</code> hold nothing. LOO-1224.</li>
+<li><strong>"promote" names two actions</strong>: a <code>promote=</code> run, and the command <code>lf install promote</code>, which switches this Machine to a built binary. The rename was dropped at ship-review as internal; the command is the one visible piece.</li>
+<li><strong>Unchanged, none seen:</strong> "Re-run all jobs" on a published candidate cuts the next <code>-rc.N</code>; promoting an older candidate while a newer one is on <code>preview</code> moves <code>lf install --preview</code> back.</li>
+<li><strong>Waiting for the first hosted run:</strong> Apple's reaction to <code>0.17.0-rc.1</code> and an eight-digit build number, R2 and Sparkle writes, the container install, Fly, and environment secrets reaching called workflows.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. An agent asked to cut a Loopflow release">
-<p><strong>1.</strong> After merge, you tell an agent in the Loopflow repository "cut 0.17.0". The only release skill it is offered opens a version-bump pull request, merges it to <code>main</code>, and then fails without publishing.</p>
-<button data-value="a">a. Add a Loopflow-only release skill now, so the agent starts the GitHub run and waits for it (recommended, finding 1)</button>
-<button data-value="b">b. Leave it until LOO-1224 removes the old command; until then, tell agents the <code>gh</code> command yourself</button>
+<div data-choice="q1" data-label="1. What you type to ship a stable version without a candidate">
+<p><strong>1.</strong> For an urgent fix you will type one of these, and so will agents and the README. The word becomes hard to change once it is in use. The stream it moves is already called <code>stable</code> everywhere you see it (<code>lf install --stable</code>, <code>appcast-stable.xml</code>); "final" appears nowhere a person types today.</p>
+<button data-value="a">a. <code>gh workflow run release.yml -f stable=0.17.1</code> (recommended)</button>
+<button data-value="b">b. <code>gh workflow run release.yml -f final=0.17.1</code>, as the ship-review option was worded</button>
 </div>
 
-<div data-choice="q2" data-label="2. Where the Mac app is downloaded from">
-<p><strong>2.</strong> Every release's app is uploaded to GitHub and twice more to <code>downloads.loopflow.studio</code>. Should the website's "Download for Mac" link and the app's updater download from the GitHub Release instead? A release becomes one upload; people see a <code>github.com</code> download; the old <code>Loopflow-latest.dmg</code> link needs one redirect rule in Cloudflare. The update feeds stay where they are. Open since the first review; built with the copies kept.</p>
-<button data-value="a">a. GitHub only (recommended)</button>
-<button data-value="b">b. Keep the copies on downloads.loopflow.studio</button>
+<div data-choice="q2" data-label="2. An urgent release started before the fix has a dev build">
+<p><strong>2.</strong> You merge a fix and immediately start the urgent release without naming a commit. The dev build for your fix takes a while to finish, so the release is cut from the last commit that has one: it ships as 0.17.1 without the fix, and the next try has to be 0.17.2.</p>
+<button data-value="a">a. Keep one rule: no commit named means the newest dev build; docs and the skill show the urgent command with the commit, and the run page states which commit it took (recommended)</button>
+<button data-value="b">b. The direct path refuses to start unless a commit is named</button>
 </div>
-
-<h3>Built as recommended, nobody has ruled</h3>
-<p>From <code>scratch/questions.md</code>. The first is the one that is hard to change once scripts use the input names.</p>
-<ol start="3">
-<li><strong>No direct real version:</strong> every stable version is a promoted candidate, so an urgent fix is two runs, about 50 minutes.</li>
-<li><strong>Promotion rebuilds the candidate's commit</strong> as the final version instead of re-labelling the candidate's files.</li>
-<li><strong>A candidate pointed at a commit with no successful dev build is cut anyway.</strong></li>
-<li><strong>A promotion whose site deploy fails shows red</strong> even though the release is public.</li>
-<li><strong>A hand-started site deploy takes whatever tag is typed,</strong> including a candidate or an older version.</li>
-<li><strong>A failed candidate keeps its number:</strong> <code>rc.1</code> is the first one anyone could install.</li>
-<li><strong>Stable stays at 0.15.1 until 0.17.0 is promoted;</strong> 0.16.0 is never marked stable.</li>
-<li><strong>The old <code>lf release promote</code> refuses in this repository</strong> (pass 8); it still works elsewhere.</li>
-<li><strong>Release notes are GitHub's generated list</strong>, edited on the Release page.</li>
-<li><strong>No daily candidate:</strong> <code>preview</code> moves when someone cuts one.</li>
-<li><strong>The host publisher and its schedule are gone in this change.</strong></li>
-<li><strong>Signing isolation and short-lived R2 credentials</strong> in the style of OpenCode's workflow: adopt here or file a Task (<code>questions.md</code> 21).</li>
-</ol>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1223"},"directory":"/Users/jack/src/loopflow.loo-1223-loopflow-publishes-its","base":"57f0f075c8319db526647d53a211b9e946f89a06","head":"abddc9c506","path":"scratch/concept-review.html","build_id":"f618dfb2425ace47","protocol":{"revision":11,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1223"},"directory":"/Users/jack/src/loopflow.loo-1223-loopflow-publishes-its","base":"e720e8dbdb6f84a415b39b957ed498f3fee8d33f","head":"90eb5e7f29","path":"scratch/concept-review.html","build_id":"02073edf650e2762","protocol":{"revision":11,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

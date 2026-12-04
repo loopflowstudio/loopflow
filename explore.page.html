@@ -1,0 +1,303 @@
+<h1>LOO-1199 Explore (Round 2): B locked in, three shapes for D</h1>
+
+<p><strong>Timing note:</strong> The live <code>code</code> Graph is currently running Pass 1 of Vision A
+(<code>build · implement</code> — lineage walk on today's tables). Pass 1's ancestor config walk stays useful for B's
+one-release <code>.lf/wave/</code> read fallback, <strong>but Pass 2 will write Vision A's schema (without store-native
+settings) unless we pause or steer before Pass 2 starts.</strong></p>
+
+<h2>Held fixed: Vision B (store-native <code>works</code>, retire <code>.lf/wave/</code>)</h2>
+
+<pre>SQLite &amp; Hub v2 (what B settles once):
+  works               id (repo_ | uuid | task_), parent_id, slug?, pinned, title,
+                      description (= goal), status, ...
+  work_settings       (work_id, key, value_json, updated_at)  -- inherited root → leaf via CTE
+  work_tracker_links  (work_id, provider, external_kind, external_id, ...)
+  task_checkouts      stays; FK → works(id) like its 13 task_* siblings
+  work_memories       work_id (replaces owner_kind + owner_id)
+  Hub v2              Work (incl. settings + description + pinned), WorkLink, WorkMemory, Comment
+
+What leaves:
+  tables              waves, projects, tasks (staged via -- leaving: LOO-1199)
+  on main             .lf/wave/&lt;path&gt;/{GOAL.md,config.yaml} imported once into SQLite,
+                      retired on main with a one-release read fallback for released `lf`
+                      (.lf/wave/flow/metrics/*.md has 0 code readers left → archive to memory/delete)
+  in Rust &amp; Swift     WorkRef (4-way enum) → WorkId (one ID for repo, Wave, Task, epic)</pre>
+
+<p>With B fixed, <strong>any Work</strong> — Wave or parent Task — holds children, goals, inherited settings, memory,
+spend rollups, tracker links, and an optional checkout + PR. The remaining choice is <strong>how D hits the glass</strong>
+(CLI grammar and Desktop's <code>WorkNavigator</code> sidebar, which today splits a top scope + middle Working list +
+bottom Waves tray).</p>
+
+<h2>Three shapes for D side by side</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Axis</th>
+      <th>D1 · Zoomable Scope</th>
+      <th>D2 · One Noun Everywhere</th>
+      <th>D3 · One Work, Two Roles</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Core idea</strong></td>
+      <td>Keep <code>WorkNavigator</code>'s layout; let <em>any</em> Work (Wave, subwave, parent Task) zoom into the top breadcrumb.</td>
+      <td>Retire Wave &amp; Task from CLI and UI; one <code>lf work</code> grammar and one collapsible Desktop outline.</td>
+      <td>Keep a flat fast <strong>Working</strong> list + collapsible <strong>Areas</strong> tree derived from facets (no <code>kind</code> column).</td>
+    </tr>
+    <tr>
+      <td><strong>Desktop sidebar</strong></td>
+      <td>Top: breadcrumb (<code>loopflow › flow › LOO-1190</code>). Middle: scoped Working/Backlog with <code>⌘1..⌘9</code>. Bottom: pinned Areas.</td>
+      <td>Single collapsible tree from <code>loopflow</code> down to leaf Tasks, with <code>Working / All / Pinned</code> filter pill at top.</td>
+      <td>Top: flat <strong>Working</strong> list (active checkouts/PRs, <code>⌘1..⌘9</code>). Bottom: nested <strong>Areas</strong> tree (pinned Work + subtrees).</td>
+    </tr>
+    <tr>
+      <td><strong>CLI grammar</strong></td>
+      <td>Keep <code>lf task</code> &amp; <code>lf wave</code>; shared verbs (<code>status</code>, <code>set</code>, <code>memory</code>, <code>open</code>, <code>pin</code>) take any Work ID/slug.</td>
+      <td><code>lf work create|run|status|set|pin|link|list</code>; <code>lf wave</code> &amp; <code>lf task</code> become thin deprecated aliases.</td>
+      <td><code>lf task</code> = PR-bound work, <code>lf wave</code> = named/pinned areas, plus in-place graduation (<code>lf task pin</code>, <code>lf task set</code>, <code>lf task link</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>How you find 5 active Tasks</strong></td>
+      <td>Instant: repo scope + Working filter, <code>⌘1..⌘9</code> unchanged.</td>
+      <td>Needs a flat <code>Working</code> filter toggle; tree mode scatters active work across branches.</td>
+      <td>Instant: always pinned at top of sidebar regardless of tree depth.</td>
+    </tr>
+    <tr>
+      <td><strong>Swift / CLI cost</strong></td>
+      <td>Medium — evolves <code>WorkNavigator.swift</code> in place (generalize <code>sidebarWave</code> → <code>sidebarScopeWork</code>).</td>
+      <td>Very high — rewrites <code>WorkNavigator</code>, all CLI help/skills/docs, and breaks muscle memory.</td>
+      <td>Medium — adds nested disclosure to bottom <code>waveSection</code> + unified <code>WorkDetail</code> view; CLI habits intact.</td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>D1 · Zoomable Scope <em>(generalizes today's <code>WorkNavigator</code>)</em></h2>
+<p><strong>What is true in this world:</strong> Today's Desktop rhythm — "scope at top, working list in the middle, pinned
+areas at the bottom" — stays intact, except <em>any</em> Work can slide up into the top scope breadcrumb: a top-level
+Wave, a nested Wave like <code>runtime/release</code>, or a parent Task like <code>LOO-1190</code>.</p>
+
+<div style="border: 1px solid var(--lf-border-strong); border-radius: 10px; background: var(--lf-surface); padding: 14px 16px; margin: 14px 0; font-family: var(--lf-font-sans);">
+  <div style="font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--lf-text-tertiary); margin-bottom: 10px;">
+    Desktop Sidebar · D1 (zoomed into LOO-1190)
+  </div>
+  <div style="font-family: var(--lf-font-mono); font-size: 0.86em; line-height: 1.75; color: var(--lf-text);">
+    <div style="color: var(--lf-text-secondary);">loopflow <span style="color: var(--lf-text-tertiary);">›</span> flow <span style="color: var(--lf-text-tertiary);">›</span> <strong style="color: var(--lf-text);">LOO-1190</strong> <span style="color: var(--lf-text-tertiary);">· agent: codex · $19.40</span></div>
+    <div style="border-top: 1px solid var(--lf-border); margin: 8px 0; padding-top: 8px;">
+      <div style="font-size: 0.82em; color: var(--lf-text-tertiary);">WORKING IN LOO-1190 (2) · + New Work</div>
+      <div><span style="color: var(--lf-text-tertiary);">⌘1</span> <strong>LOO-1197</strong> Stop Linear sync timeouts <span style="color: var(--lf-working-ink);">moving · kickoff</span></div>
+      <div><span style="color: var(--lf-text-tertiary);">⌘2</span> <strong>LOO-1199</strong> Unify Work tree <span style="color: var(--lf-working-ink);">moving · implement</span></div>
+    </div>
+    <div style="border-top: 1px solid var(--lf-border); margin: 8px 0; padding-top: 8px;">
+      <div style="font-size: 0.82em; color: var(--lf-text-tertiary);">PINNED AREAS (click to zoom)</div>
+      <div><strong>flow</strong> <span style="color: var(--lf-text-tertiary);">· 12 open · $48.20</span></div>
+      <div style="padding-left: 16px;"><strong>LOO-1190</strong> hub-and-work <span style="color: var(--lf-text-tertiary);">· 2 moving</span></div>
+      <div><strong>runtime</strong> <span style="color: var(--lf-text-tertiary);">· 9 open · $61.00</span></div>
+      <div style="padding-left: 16px;"><strong>release</strong> <span style="color: var(--lf-text-tertiary);">· inherits Project: runtime</span></div>
+    </div>
+  </div>
+</div>
+
+<h3>CLI demo (familiar verbs + uniform target)</h3>
+<pre>$ lf task create --parent LOO-1190 "Retire v1 hub"    # works as today
+$ lf set LOO-1190 agent codex                         # uniform verb: works on repo, Wave, or Task
+$ lf memory add LOO-1190 "Live PTYs stay local"       # no --wave vs --task flag needed
+$ lf pin LOO-1190 --name hub-and-work                 # shows up in Pinned Areas; same ID &amp; conversation
+$ lf link LOO-1190 linear:project                     # graduate subtree to its own Linear Project
+$ lf status LOO-1190                                  # goal, children, spend, settings, PR (if any), tracker link</pre>
+
+<table>
+  <thead><tr><th>Appeal</th><th>Cost &amp; Risk</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>
+        <ul>
+          <li>Fits <code>WorkNavigator.swift</code>'s existing architecture cleanly (generalizes <code>sidebarWave</code> to a <code>WorkId</code> breadcrumb stack).</li>
+          <li>Preserves fast flat <code>Working</code> focus + <code>⌘1..⌘9</code> muscle memory at every depth.</li>
+          <li>Any parent Task can zoom like a Wave and pin into the bottom tray without turning the sidebar into a deep file browser.</li>
+        </ul>
+      </td>
+      <td>
+        <ul>
+          <li>CLI keeps both <code>lf task</code> and <code>lf wave</code> beside uniform verbs (<code>lf set</code>, <code>lf status</code>, <code>lf pin</code>, <code>lf memory</code>) — slightly wider surface than pure <code>lf work</code>.</li>
+          <li>You only see one scope's children at a time in the middle list (click breadcrumb to step up/down).</li>
+        </ul>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>D2 · One Noun Everywhere <em>(<code>lf work</code> + unified Desktop outline)</em></h2>
+<p><strong>What is true in this world:</strong> "Wave" and "Task" retire as separate nouns. Everything is
+<code>Work</code> — one <code>lf work</code> CLI, one collapsible tree in Desktop, one word in every doc and screen.</p>
+
+<div style="border: 1px solid var(--lf-border-strong); border-radius: 10px; background: var(--lf-surface); padding: 14px 16px; margin: 14px 0; font-family: var(--lf-font-sans);">
+  <div style="font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--lf-text-tertiary); margin-bottom: 10px;">
+    Desktop Sidebar · D2 (single unified outline · filter: [All] Working Pinned)
+  </div>
+  <div style="font-family: var(--lf-font-mono); font-size: 0.86em; line-height: 1.75; color: var(--lf-text);">
+    <div><strong>▾ loopflow</strong> <span style="color: var(--lf-text-tertiary);">· $142.80 · + New Work</span></div>
+    <div style="padding-left: 16px;"><strong>▾ flow</strong> <span style="color: var(--lf-working-ink);">Linear: flow</span> <span style="color: var(--lf-text-tertiary);">· $48.20</span></div>
+    <div style="padding-left: 32px;"><strong>▾ LOO-1190</strong> Keep work reliable <span style="color: var(--lf-text-tertiary);">· codex · $19.40</span></div>
+    <div style="padding-left: 48px;">◦ <strong>LOO-1197</strong> Linear sync <span style="color: var(--lf-working-ink);">moving</span></div>
+    <div style="padding-left: 48px;">◦ <strong>LOO-1199</strong> Unify Work tree <span style="color: var(--lf-working-ink);">moving</span></div>
+    <div style="padding-left: 16px;"><strong>▾ runtime</strong> <span style="color: var(--lf-working-ink);">Linear: runtime</span> <span style="color: var(--lf-text-tertiary);">· $61.00</span></div>
+    <div style="padding-left: 32px;"><strong>▸ release</strong> <span style="color: var(--lf-text-tertiary);">· 4 open · $8.90</span></div>
+    <div style="padding-left: 16px; color: var(--lf-text-secondary);">◦ <strong>LOO-1231</strong> Fix README typo <span style="color: var(--lf-success-ink);">merged</span></div>
+  </div>
+</div>
+
+<h3>CLI demo (one noun, zero ambiguity)</h3>
+<pre>$ lf work create "Reliable owned Machines"            # LOO-1190 (no Wave vs Task choice)
+$ lf work create --parent LOO-1190 "Linear sync"      # LOO-1197
+$ lf work set LOO-1190 agent codex
+$ lf work pin LOO-1190 --name hub-and-work
+$ lf work run LOO-1199                                # lazily attaches checkout + Graph + PR
+$ lf work link LOO-1190 linear:project
+$ lf work status LOO-1190                             # works identically on repo, flow, LOO-1190, LOO-1199
+# lf wave / lf task remain hidden aliases during transition</pre>
+
+<table>
+  <thead><tr><th>Appeal</th><th>Cost &amp; Risk</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>
+        <ul>
+          <li>Maximum conceptual purity: one noun in SQLite, hub, Rust, Swift, CLI, and docs.</li>
+          <li>Every flag collapses: no <code>--wave</code> vs <code>--task</code> anywhere.</li>
+          <li>Whole hierarchy visible at a glance in one collapsible outline.</li>
+        </ul>
+      </td>
+      <td>
+        <ul>
+          <li><strong>Biggest UX risk:</strong> an outline tree blurs "ongoing areas I steward" with "active PRs needing my attention right now" — and <code>Working</code> must flatten the tree anyway to keep <code>⌘1..⌘9</code> fast.</li>
+          <li><strong>Biggest migration cost:</strong> touches every skill, doc, CLI test, and rewrites <code>WorkNavigator.swift</code> + Desktop tests; breaks existing <code>lf task</code> / <code>lf wave</code> muscle memory.</li>
+          <li>Must be split into at least two PRs (B foundation in <code>LOO-1199</code>, CLI/Desktop rewrite stacked behind it).</li>
+        </ul>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>D3 · One <code>Work</code> underneath, two crisp roles on top (<em>Working</em> + <em>Areas</em>)</h2>
+<p><strong>What is true in this world:</strong> There is zero <code>kind</code> column — only one <code>Work</code> tree
+and one <code>WorkId</code>. The UI and CLI separate two orthogonal <em>roles</em> a Work can play (and any Work can play
+both at once): <strong>Working</strong> (has an active run/checkout/PR) and <strong>Areas</strong> (pinned/named ongoing
+containers that hold goals, settings, and children).</p>
+
+<div style="border: 1px solid var(--lf-border-strong); border-radius: 10px; background: var(--lf-surface); padding: 14px 16px; margin: 14px 0; font-family: var(--lf-font-sans);">
+  <div style="font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--lf-text-tertiary); margin-bottom: 10px;">
+    Desktop Sidebar · D3 (flat Working always visible + collapsible Areas tree below)
+  </div>
+  <div style="font-family: var(--lf-font-mono); font-size: 0.86em; line-height: 1.75; color: var(--lf-text);">
+    <div style="font-size: 0.82em; color: var(--lf-text-tertiary);">WORKING (repo-wide, flat) · + New Task</div>
+    <div><span style="color: var(--lf-text-tertiary);">⌘1</span> <strong>LOO-1197</strong> Stop Linear sync timeouts <span style="color: var(--lf-text-tertiary);">flow › LOO-1190</span> <span style="color: var(--lf-working-ink);">moving</span></div>
+    <div><span style="color: var(--lf-text-tertiary);">⌘2</span> <strong>LOO-1199</strong> Unify Work tree <span style="color: var(--lf-text-tertiary);">flow › LOO-1190</span> <span style="color: var(--lf-working-ink);">moving</span></div>
+    <div style="border-top: 1px solid var(--lf-border); margin: 8px 0; padding-top: 8px;">
+      <div style="font-size: 0.82em; color: var(--lf-text-tertiary);">AREAS (pinned tree — click to open unified Work detail)</div>
+      <div><strong>▾ flow</strong> <span style="color: var(--lf-text-tertiary);">Linear: flow · $48.20</span></div>
+      <div style="padding-left: 16px;"><strong>▸ hub-and-work</strong> <span style="color: var(--lf-text-tertiary);">(LOO-1190) · 2 active · $19.40</span></div>
+      <div><strong>▾ runtime</strong> <span style="color: var(--lf-text-tertiary);">Linear: runtime · $61.00</span></div>
+      <div style="padding-left: 16px;"><strong>▸ release</strong> <span style="color: var(--lf-text-tertiary);">· inherits runtime · $8.90</span></div>
+    </div>
+  </div>
+</div>
+
+<h3>CLI demo (existing habits work + seamless graduation)</h3>
+<pre># Daily flow unchanged:
+$ lf task create --parent LOO-1190 "Retire v1 hub"
+$ lf task run LOO-1199
+$ lf wave create runtime/release                      # creates pinned named Work under runtime
+
+# Any Task graduates to an Area in place (same ID, conversation, PR):
+$ lf task set LOO-1190 agent codex
+$ lf task pin LOO-1190 --name hub-and-work            # now appears in Areas tree too
+$ lf task link LOO-1190 linear:project                # children project to its Linear Project
+$ lf memory add LOO-1190 "Live PTYs stay local"       # universal target on memory/status/set/open</pre>
+
+<table>
+  <thead><tr><th>Appeal</th><th>Cost &amp; Risk</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>
+        <ul>
+          <li>Gets 100% of D's fractal power (any Work can hold children, settings, memory, pin, Project, and/or PR) without losing the clear visual split between "what's running right now" and "long-lived areas".</li>
+          <li>Zero breakage of existing <code>lf task</code> / <code>lf wave</code> muscle memory or skills.</li>
+          <li>Unified <code>WorkDetail</code> view in Desktop: clicking <code>flow</code>, <code>runtime/release</code>, <code>LOO-1190</code>, or <code>LOO-1199</code> renders the same tabs (Goal/Brief, Children, Memory, Settings, Spend, and Checkout/PR if present).</li>
+        </ul>
+      </td>
+      <td>
+        <ul>
+          <li>Keeps two user-facing nouns (Wave/Area and Task) for one underlying type — docs have to state cleanly that they are roles of the same Work, not two species.</li>
+          <li>Unpinned parent Tasks with children don't appear in Areas until pinned (you still see them via their parent or Working).</li>
+        </ul>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<hr>
+
+<h2>How B + D stage cleanly</h2>
+<p>Holding B fixed, here is the honest scope split so <code>LOO-1199</code> ships cleanly instead of turning into an
+unreviewable mega-PR:</p>
+<ul>
+  <li><strong>In <code>LOO-1199</code> (B foundation + D's data contract):</strong> <code>works</code> table (with
+  <code>pinned</code>, <code>slug</code>, <code>description</code>), repo root row, <code>work_settings</code> synced
+  over hub v2, <code>.lf/wave/</code> one-time import + released-<code>lf</code> read fallback (and follow-up removal
+  Task), <code>work_tracker_links</code> (Linear/Asana), <code>WorkRef → WorkId</code> collapse across Rust + wire DTOs
+  + Swift model, universal target on <code>memory</code> / <code>status</code> / <code>set</code> / <code>pin</code> /
+  <code>link</code>, subtree spend rollup.</li>
+  <li><strong>Right behind it (either Pass 4 of <code>LOO-1199</code> for D1/D3, or stacked child Task for D2):</strong>
+  Desktop <code>WorkNavigator</code> + unified <code>WorkDetail</code> UI (and <code>lf work</code> CLI transition if D2).</li>
+</ul>
+
+<hr>
+
+<h2>Decisions to lock Round 2</h2>
+
+<div data-choice="q1" data-label="1. Which D shape on top of B">
+  <p>1. With B fixed, which surface shape feels right?</p>
+  <button data-value="D1">D1. Zoomable Scope — keep WorkNavigator's rhythm, let any Work zoom into the top breadcrumb</button>
+  <button data-value="D2">D2. One Noun Everywhere — retire Wave/Task into `lf work` + one Desktop outline</button>
+  <button data-value="D3">D3. One Work, Two Roles — flat Working always on top + nested Areas tree below, seamless graduation</button>
+  <button data-value="D1+D3">D1 + D3 blend — nested Areas tree at bottom AND clicking any Area or parent Task zooms the middle list</button>
+  <button data-value="B-only">B only for now — ship store-native works + hub v2, defer Desktop/CLI glass changes</button>
+</div>
+
+<div data-choice="q2" data-label="2. Staging D relative to LOO-1199">
+  <p>2. How should the Desktop/CLI D changes ship?</p>
+  <button data-value="a">a. Ship B + D's data contract (`WorkId`, `pinned`, `work_settings`, universal CLI targets) in LOO-1199; stack Desktop UI (and `lf work` if D2) as a child Task right on top</button>
+  <button data-value="b">b. Ship B + D together in LOO-1199</button>
+</div>
+
+<div data-choice="q3" data-label="3. Cross-Wave child Tasks (LOO-787 etc.)">
+  <p>3. Four open Tasks (<code>LOO-787</code>, <code>LOO-1031</code>, <code>LOO-1132</code>, <code>MTG-538</code>) have a parent Task in one Wave and are filed in another. Under B's single <code>parent_id</code> tree:</p>
+  <button data-value="a">a. Parent Task wins — child moves under its parent's Wave locally (recommended)</button>
+  <button data-value="b">b. Wave wins — detach child from parent Task so it stays in its Wave</button>
+</div>
+
+<div data-choice="q4" data-label="4. Nested Wave in Linear">
+  <p>4. When you create <code>platform/sync</code> under <code>platform</code> (which has a Linear Project):</p>
+  <button data-value="a">a. Unlinked by default — Tasks land in platform's Linear Project until explicitly linked</button>
+  <button data-value="b">b. Create its own Linear Project immediately</button>
+  <button data-value="c">c. Promote platform to a Linear Initiative and sync becomes a Project</button>
+</div>
+
+<div data-choice="q5" data-label="5. Live Pass 1 run right now">
+  <p>5. The live <code>code</code> Graph is currently running Vision A's Pass 1 (<code>build · implement</code>). What should I do with it?</p>
+  <button data-value="a">a. Pause it now so we rewrite plan.md for B + chosen D before Pass 2 writes Vision A's migration</button>
+  <button data-value="b">b. Leave it running for now — I'll decide after looking at the options</button>
+</div>
+
+<div data-question="q6" data-label="6. Anything to tweak, combine, or challenge">
+  <p>6. Any twist on D1/D2/D3, or something about how you use Desktop / CLI / `.lf/wave/` that this missed?</p>
+  <textarea></textarea>
+</div>

@@ -1,0 +1,17 @@
+at: 40d4ca74920ac9e5f4e0705aa35b45a59f13552a
+first:
+  - path: docs/dev/planning.md
+    why: Describes what moves when the hub supplies an identity
+  - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
+    why: Extends Task rows and backfills the Work tree
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Saves named placement and retirement on Work
+  - path: rust/loopflow-storage/src/sqlite/wave_definitions.rs
+    why: Moves open children and attachments during identity replacement
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Exercises Work snapshots and interrupted exchange
+  - path: rust/loopflow-storage/src/migration_runner.rs
+    why: Exercises populated upgrades and released writers
+hide:
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: Generated from the migration and architecture map

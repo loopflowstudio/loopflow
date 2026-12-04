@@ -1,0 +1,51 @@
+# Open choices for LOO-1199
+
+**Do not return `blocked` in `realign` before `ship-review`** — keep advancing through Passes 2–5.
+
+The three Pass 2 cutover cases are resolved in `plan.md` (concept review 2026-12-04): `works.branch` synced, one supersede operation replacing `adopt_hub_waves`, no "on the board" predicate.
+
+Open for `ship-review` (challenges a Locked Decision; fence kept):
+- **Ending verbs** (concept review 2026-12-04, question 1): keep `retire` lifts / `abandon` keeps / `complete` asks (Locked Decision 6), or two verbs `complete`/`abandon` that both refuse with open children and ask `--children rehome | abandon`, `lf wave remove` = hidden `abandon --children rehome` (recommended by the review). Pass 2 stores only the shared shape (`ended_at`, `end_reason`, word in `status`), so either works on the same Hub v2 record.
+- **Case-only names** (question 3; challenges settled "case-insensitive `short_name`"): fence kept — `UNIQUE(parent_id, lower(short_name))`, and the upgrade merges case-only twins with the supersede operation (live store has none). Review recommends instead an exact-case index with case-folded lookup when unique, so no released store can refuse the upgrade.
+
+Settled (2026-12-04):
+1. **No `is_wave` column and no `lf wave create`:** `short_name IS NOT NULL` is the synced named-area signal across Machines (`lf work list --named`, read by `s1`–`s5` and `capture-tasks`); `work_pins` stays strictly personal Machine-local sidebar state (off Hub v2). Builtin skills migrate to `lf work`; thin hidden compat aliases stay only where needed.
+2. **Root `lf config set`:** Writes `work_settings` on the repo root row (syncs across your own Machines via Hub v2); Machine-only overrides use an explicit local flag (`.lf/config.local.yaml`); repo-root `--shared` keeps editing `.lf/config.yaml`.
+3. **Telemetry:** `lf session usage`, `lf session history`, and `lf activity` take `--work <selector>` over the downward subtree CTE (repo root when omitted).
+4. **Ended state:** Single `ended_at` / `end_reason` / `superseded_by_id` column set; `retire` lifts open children, `abandon` keeps them.
+5. **`.lf/wave/`:** Import once, stop writing, keep existing files on `main` until `task_ee98b54cfeb64fe1bff4d6812a9bc41a` (`ee98b5`) deletes files and fallback together after release.
+
+Chosen in headless realign after the 2026-12-04 concept review (recommended options; surface at `ship-review`, see plan.md "Two derived roles", "Upgrade cutover", "Deferred findings"):
+6. **Vocabulary:** "A Wave is a Work you named; a Task is one you have not." Skill names stay. Alternatives: rename Wave to "area"; say Work everywhere.
+7. **Upgrade cutover:** drop a frozen v1 page at upgrade and resend current values; one field can revert only if a reply was lost and the hub edited that field before both Machines upgraded. Alternative: a one-shot v1→v2 page translator.
+8. **Area with a PR:** shows in Working via `TaskSection` where it runs (no rule of its own). Alternative: `run` on an area operates its children.
+9. **Extra Project on one Wave:** merge the held Project into the Wave's Work; every Project's Tasks become its children; no node for the unheld one (its link and `proj_` ID drop). Passed over: a migration-generated name on a child node.
+10. **No board predicate:** area (`short_name IS NOT NULL`) is the only synced role; issue creation reads only it; display stays `TaskSection::of`. Passed over: a synced `started_at` fact.
+11. **Naming a Work with a Linear issue:** the issue stays linked and syncs; only new named Work gets no issue.
+12. **Pending completion with no checkout:** keep the pending request and error in one local row per Task. Graph `end` and `lf task complete` can queue before placement or after checkout removal. The checkout keeps its slug. Both tables stay off Hub v2.
+
+13. **Hub read positions at the v2 upgrade:** reserve slots `2n` and `2n+1` for the Work and link from v1 change `n`, then translate each stored hub read position to `2n+1`. This keeps unread links reachable without replaying the plan. The upload counter keeps its original value, and pending rows keep their field scope. Match the migrated field names in the v2 writer.
+14. **Upgrade ownership with missing legacy rows:** a note in a registered repository with a missing owner goes to its root. A tracker action whose old Project's remote binding disappeared retires with its original payload and a reason. If the surviving Work still links the same remote object, keep the action queued.
+15. **Hub dependencies across repository locators:** resolve each dependency within the repository path, including its registered aliases. Order independent records by arrival during partial retry. Hub v1 can still accept a note before its owner. The WorkMemory foreign key makes that owner required in v2.
+16. **Bare names through released `--wave`:** use repository-wide uniqueness when a command supplies no parent scope. Keep authored config addresses usable with an absent or unreadable registry until store-native settings take over.
+17. **Wave-scoped inventory during the cutover:** follow the parent Task for a Task's Wave membership, including Sessions counted under that Task. A Wave's own Sessions still follow their declared scope. Use this rule for Wave counts and lists now and carry it onto `works.parent_id` when the writers switch. Tracker Project selection and Wave removal still use their existing membership.
+18. **Pending Project name in the upgrade:** keep an existing linked Project's tracker name in `work_links.config_json.name`, apart from the Work title and the tracker slug. Translate a queued `project_name` edit onto that link. Dropping it would lose a name changed on a spoke before the hub received it.
+
+Chosen in headless realign after the second 2026-12-04 concept review (surface at `ship-review`):
+19. **Rebound repository:** one root per repository ID; Tasks filed under an old ID stay there, reachable with `--repo-id`; no list changes at upgrade. Narrows 15 to one root per exchange. Alternative: fold old IDs under the selected root (own Task if wanted).
+20. **Creating an area:** `lf work create --name platform`, title defaults to the name; `--pin` leaves `create`. Alternative: `--short-name` + `--pin` as first planned.
+
+Chosen in headless realign after the third 2026-12-04 concept review (surface at `ship-review`):
+21. **Shared-store transition:** extend `tasks` in place this release (new columns, root and Wave rows, two transition triggers), rename to `works` in a contract Task 30 days later. Follows the staging rule; older running `lf` keeps writing rows the new one reads. Alternatives: rename now (older Graphs fail next write); build-beside (their writes go unseen — Pass 4's counterexample). Replaces the earlier build-beside fence.
+22. **Note owner:** read `work_memories.owner_id` (already the Work ID for all 235 notes); no new `work_id` column.
+
+23. **Released Task creation is a two-write operation.** The installed CLI inserted the row, then wrote `parent_task_id=NULL` during hydration. The existing standing-update trigger now supplies the Work parent on that write too. A released Task list also decodes the synthetic rows as Tasks and requires their legacy slug to be a string. Root and named rows carry an empty slug through the transition. LOO-1261 removes the compatibility logic with the rename.
+## Pass 2b ownership cutover
+
+- The v1 writer still supplies Project records to board and tracker adapters. Move the note reads and repository tracker queue first. Keep the published note shape until Hub protocol 2 and the Desktop DTO pass.
+- Keep the released tracker destination columns for destination-specific retries. `tracker_actions.work_id` owns repository scope. An action targeting a Project link discarded at upgrade is retired with its destination and last send still visible. The insert trigger supplies the Work owner for released writers until LOO-1261 contracts the schema.
+
+## Pass 2c named Work cutover
+
+- Split the writer cutover at named Work. The existing Hub v1 Wave fields read the Work row. Project delivery and the upload format switch together in the next slice.
+- Keep the released Wave row for its live foreign keys until their callers move or LOO-1261 contracts the schema. On the expanded fixture, a named Work with no Wave row fails creation of a `wave_lifecycle_operations` receipt. `agent_sessions`, `session_events`, `projects` and `tracker_actions` also retain Wave foreign keys. Project and tracker writes still need a destination identity during that same transition.

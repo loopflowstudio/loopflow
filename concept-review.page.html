@@ -1,0 +1,268 @@
+<h1>LOO-1199 concept review: the upgrade has two homes for one Task</h1>
+
+<p><strong>Area taken:</strong> the upgrade itself: how a store that agents are writing to right now becomes one
+Work tree, and what the conversations and Graph runs started before the install see afterwards. Read at
+<code>68de5b3ff0</code>, with the rest of <code>.lf/scratch/plan.md</code> built.
+<strong>Use it serves:</strong> one person, a laptop and an always-on Machine, installing from main about daily
+while agents run. <code>lf doctor</code> on this Machine today lists 24 <code>lf</code> processes on two older builds.
+<strong>Why this area:</strong> no code changed since the last page. The plan did: it ran an older <code>lf</code>
+against the rehearsed cutover, found it saving a note nobody can read, and stopped Pass 2 until the transition is
+redesigned.</p>
+
+<p><strong>Built and committed, on today's tables:</strong> nested Wave inheritance; bare and path names for
+<code>--wave</code>; Wave lists that follow parent Tasks; hub pages that send parents first; checkout slug and
+pending completion in their own Machine-local tables. <strong>Rehearsal only:</strong> the <code>works</code>
+schema and backfill, 1,468 lines of SQL under test fixtures. <strong>Not built:</strong> any reader or writer on
+<code>works</code>, Hub v2, store settings, <code>lf work</code>.</p>
+
+<p>Short version. The plan names two ways out: keep older writers' commits visible, or shut older writers out.
+There is a third that is smaller than both: do not move the rows. Add Wave and root rows to the table Tasks
+already live in, and rename that table a month later as the staged drop the repository's rule already describes.
+I ran it on a private copy of the live store: 0.5 s, no table rebuilt, zero foreign-key violations. The copy is
+deleted.</p>
+
+<h2>Review targets</h2>
+
+<table>
+  <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What I saw</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Runtime migration creates <code>works</code> and three more tables, backfills;
+      <code>ancestry.rs</code> walks <code>works</code>; <code>WorkRef</code> gone</td><td>no</td>
+      <td>Runtime migration is 25 lines (slug and completion split). <code>ancestry.rs</code> reads
+      <code>waves</code>, <code>projects</code>, <code>tasks</code>. The target as written is the shape the plan's
+      own counterexample breaks; finding 1 restates it.</td></tr>
+    <tr><td>2</td><td>One root per repository ID; rebound Task stays under its own root</td><td>no</td>
+      <td>The CLI test at <code>68de5b3ff0</code> pins today's behavior. The rehearsal SQL still folds IDs under
+      the selected root. The private-copy run below used one root per ID: 77 roots, no Task under a Wave of
+      another ID.</td></tr>
+    <tr><td>3</td><td>Storage and Hub v2 switch together</td><td>no</td>
+      <td><code>PLAN_PROTOCOL_VERSION</code> is 1; no v2 record type exists.</td></tr>
+    <tr><td>4</td><td><code>adopt_hub_waves</code> replaced by one supersede operation</td><td>no</td>
+      <td>Still the live function.</td></tr>
+    <tr><td>5</td><td><code>WorkSelector</code> reads the Work table; Wave lists walk one parent column</td><td>partly</td>
+      <td>Behavior is live and tested, over <code>waves</code> and <code>tasks.parent_task_id</code>.</td></tr>
+    <tr><td>6</td><td>Lists hold what they held after a populated upgrade, checked against the runtime
+      migration</td><td>no</td><td>Checked against the fixture only.</td></tr>
+  </tbody>
+</table>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead><tr><th>What a person knows</th><th>What the code (built, rehearsed or planned) has</th><th>Match</th><th>What is off</th></tr></thead>
+  <tbody>
+    <tr><td>Work at any size, nested</td><td>rehearsed: a new <code>works</code> table beside <code>tasks</code>,
+      <code>waves</code>, <code>projects</code></td><td>no</td>
+      <td>After the upgrade one Task exists as two rows in two tables, and which one counts depends on which
+      <code>lf</code> is asking. The biggest mismatch, below.</td></tr>
+    <tr><td>I upgraded; my running agents carry on</td><td><code>MIGRATIONS.md</code>: an older <code>lf</code>
+      opens a newer store, so a migration must leave it working</td><td>no</td>
+      <td>The rehearsed cutover lets the older <code>lf</code> open and write, to rows the new one never reads.</td></tr>
+    <tr><td>A note belongs to a piece of work</td><td>rehearsed: new <code>work_memories.work_id</code> beside
+      <code>owner_kind</code>, <code>owner_id</code></td><td>no</td>
+      <td>One idea, two columns. All 235 notes in the live store already hold the Work's ID in
+      <code>owner_id</code>. Finding 2.</td></tr>
+    <tr><td>This Task is waiting to complete after its merge</td><td><code>task_completion_requests</code>
+      (committed); older <code>lf</code> writes <code>tasks.completion_request</code></td><td>no</td>
+      <td>Same split, already on the branch. Finding 3.</td></tr>
+    <tr><td>This repository</td><td>one root per repository ID (plan, after the last review)</td><td>yes</td><td>Not yet in the SQL.</td></tr>
+    <tr><td>A lasting area agents operate</td><td>a row with a name, synced</td><td>yes</td><td></td></tr>
+    <tr><td>The name you type</td><td>bare or <code>a/b</code>, any case, ambiguity lists paths</td><td>yes</td>
+      <td>Live for Waves. Stored uniqueness is still question 3.</td></tr>
+    <tr><td>What I am working on / what is waiting</td><td><code>TaskSection</code>, unchanged</td><td>yes</td><td></td></tr>
+    <tr><td>The Linear issue or Project for this work</td><td><code>work_links</code>, nearest linked ancestor</td><td>yes</td><td>Rehearsed.</td></tr>
+    <tr><td>This is finished / I gave up on this</td><td>one ended time, a reason, the word in <code>status</code></td><td>partly</td>
+      <td>Three verbs or two is still question 2.</td></tr>
+    <tr><td>My defaults, my other Machine</td><td><code>work_settings</code>, Hub v2</td><td>yes</td><td>Not built.</td></tr>
+    <tr><td>Keep this in my sidebar</td><td><code>work_pins</code>, this Machine</td><td>yes</td><td>No reader until the Desktop Task.</td></tr>
+  </tbody>
+</table>
+
+<h2>The biggest mismatch: after the upgrade a Task lives in two tables</h2>
+
+<p>What the plan found, in its own words:</p>
+
+<lf-file path=".lf/scratch/plan.md" lines="157-163"></lf-file>
+
+<p>The rule it collides with:</p>
+
+<lf-file path="rust/loopflow-storage/src/MIGRATIONS.md" lines="101-109"></lf-file>
+<lf-file path="rust/loopflow-storage/src/MIGRATIONS.md" lines="187-192"></lf-file>
+
+<p>The rehearsal copies every Task into a new table and rebuilds each table that pointed at the old one. The
+smallest of 21:</p>
+
+<lf-file path="rust/loopflow-storage/tests/fixtures/migrations/work_tree_cutover.sql" lines="651-658"></lf-file>
+
+<p>From that moment <code>tasks</code> still exists, an older <code>lf</code> still opens the store, and its Graph
+runs keep updating <code>tasks</code> rows (PR, state, completion) that no new reader looks at. Nothing errors.
+That is the failure this setup meets at every install: the processes are there today.</p>
+
+<p>The last review proposed renaming <code>tasks</code> to <code>works</code> in one statement. That shuts older
+writers out loudly, which is better than silently, but it is the lockout the staging rule was written to end.
+Staging the rename gives the same end state without it:</p>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <h3>Rehearsed (build beside)</h3>
+    <pre>CREATE TABLE works; copy roots, Waves, Tasks
+rebuild 21 tables to point at works
+re-declare 110 triggers by hand
+new work_memories.work_id column
+plan log owners rewritten, CHECK narrowed
+
+older lf after install:
+  opens the store
+  updates tasks rows nobody reads
+  saves a note with no owner
+  lf task create: CHECK constraint failed</pre>
+  </slot>
+  <slot name="after">
+    <h3>Proposed (extend in place, rename later)</h3>
+    <pre>this release, additive:
+  tasks gains short_name, superseded_by_id
+  one row added per repository ID and per Wave
+  parent_task_id is the one parent, for every row
+  new: work_links, work_settings, work_pins
+  no table rebuilt; 28 references untouched
+
+older lf after install:
+  reads and updates the same rows new lf reads
+  its notes carry an owner new lf resolves
+
+30 days later, the contract (its own Task):
+  ALTER TABLE tasks RENAME TO works
+  rename issue_title, parent_task_id, ...
+  drop waves, projects, owner_kind</pre>
+  </slot>
+</lf-component>
+
+<p>In Rust the type is <code>Work</code> and its fields are <code>title</code>, <code>parent_id</code>,
+<code>ended_at</code> from the first commit; only the SQL text says <code>tasks</code> and
+<code>issue_title</code> until the contract. A person never sees a table name.</p>
+
+<p><strong>Run on a private copy of the live store</strong> (one root per repository ID, Waves under their
+parent Wave or root, each Task under its parent Task, else its Wave, else its root): 2,265 rows from 77 roots, 72
+Waves and 2,116 Tasks; every row reachable from a root, depth 4; zero foreign-key violations; 0.5 s; all 235
+notes' <code>owner_id</code> already names a row.</p>
+
+<p><strong>What survives:</strong> every Task row, ID, checkout, Graph and PR, untouched rather than copied; an
+older Graph run's writes; the Wave walk from <code>90630c08a2</code>, which already follows
+<code>parent_task_id</code> and becomes the one walk once Waves are rows; <code>plan_changes</code> owners
+(<code>'tasks'</code> stays a true name, and a Wave's ID is its row's ID).
+<strong>What changes on purpose:</strong> the plan's <code>works</code> columns <code>ended_at</code> and
+<code>end_reason</code> are read from <code>abandoned_at</code>, <code>abandon_reason</code> and the completion
+time until the contract renames them, so an older <code>lf</code> that abandons a Task is seen. The Hub v2 record
+carries one <code>ended_at</code> either way. Target 1 reads "extends <code>tasks</code>" and target 3 no longer
+needs storage and protocol in one commit.</p>
+
+<p><strong>Counterexamples kept:</strong></p>
+<ul>
+  <li>An older <code>lf</code> that <em>lists</em> Tasks sees 149 extra rows (roots and Waves) as Tasks; its row
+  reader takes any ID. The only long-lived lister is a Desktop whose app a CLI-only install did not replace; it
+  clears when the app updates. Accepted.</li>
+  <li>An older <code>lf</code> that <em>creates</em> a Task writes a Project and no parent. One insert trigger
+  fills the parent from <code>projects.wave_id</code>, else the root; it goes at the contract. The plan's "no
+  mirror triggers" line was about copying between two tables; this fills a column on the row being written.</li>
+  <li>The trigger that requires a <code>task_</code> ID on <code>tasks</code> must admit root and Wave IDs.
+  Replacing a trigger is additive under the rule.</li>
+  <li>An older <code>lf</code> that edits a Wave writes <code>waves</code>, which nothing reads. Wave edits come
+  from fresh commands, which run the installed <code>lf</code>. Speculative.</li>
+</ul>
+<p><strong>Not checked:</strong> the installed <code>lf</code> run end to end against the reshaped copy (it holds
+live credentials); <code>check_migrations.py</code> on the trigger replacement and the sibling-name index.
+<strong>Passed over:</strong> rename now (smallest SQL, but every older process fails its next Task write, an
+exception to the rule); a <code>tasks</code> view with write triggers over <code>works</code> (SQLite views
+refuse upserts); requiring every agent to be stopped before the install (a gate, and the install cannot see
+both Machines).</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="The Work table is the tasks table for this release; the rename is the staged contract" recommendation="Fix here">
+  <p>This work, Pass 2; replaces "Table shape at cutover" and answers the plan's "replan the shared-store
+  transition". The runtime migration adds two columns, three tables, the root and Wave rows, one fill trigger and
+  the sibling-name index. The 1,468-line fixture and its 21 rebuilds are deleted, with the read-position
+  renumbering kept only if Hub v2 still needs it. File the contract Task now, beside <code>ee98b5</code>:
+  rename the table and columns, drop <code>waves</code>, <code>projects</code>, the trigger and
+  <code>owner_kind</code>, 30 days after this merges. Pass 2 stops being "rewrite every reader onto a new table":
+  Task queries stay valid, and the Wave and Project readers move onto rows.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="A note's owner is owner_id; no work_id column" recommendation="Fix here">
+  <p>This work, Pass 2. The counterexample's ownerless note exists only because the rehearsal added a second
+  owner column the older writer does not fill. In the live store every note's <code>owner_id</code> is already
+  the ID its Work row has (211 Waves, 24 Tasks; a repository note holds NULL, which reads as the root). New code
+  reads <code>owner_id</code> and stops reading <code>owner_kind</code>, still writing a kind the old
+  <code>CHECK</code> accepts until the contract drops the column. Hub v2 <code>WorkMemory</code> gets its
+  required owner from the same value.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="The committed completion split loses an older Graph run's request" recommendation="Fix here">
+  <p>This work, already on the branch (<code>157b547d4e</code>). Moving the pending request off the synced row
+  is right. But no code outside tests reads <code>tasks.completion_request</code> any more:</p>
+  <lf-file path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="6-13"></lf-file>
+  <p>A Graph run started before the install that reaches <code>end</code> afterwards writes the old column, and
+  its Task stays open after the merge until someone runs <code>lf task complete</code>. Same rule, same fix as
+  finding 1: one update trigger on <code>tasks.completion_request</code> that writes the new table, dropped with
+  the column. The alternative is to accept it and say so in the release note; it is one visible Task per run in
+  flight.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Next commit is still the switch, and it got smaller" recommendation="Fix here">
+  <p>This work, the order of Pass 2. No review target has moved in two reviews. With finding 1 the switch is the
+  migration above, <code>ancestry.rs</code> dropping its <code>waves</code>/<code>projects</code> branches,
+  <code>WorkSelector</code> reading <code>short_name</code>, the writers for Waves and Projects moving onto rows,
+  and the supersede operation. Hub v2 can follow in its own commit, since both protocols can be built from the
+  same rows and peers already refuse a version mismatch (<code>bfc0ba7568</code>).</p>
+</lf-component>
+
+<h3>Notes, not findings</h3>
+<ul>
+  <li><strong>Chosen with nobody there, still for ship-review:</strong> one root per repository ID, earlier Tasks
+  stay under the old ID; <code>lf work create --name platform</code> makes an area; a frozen upload is dropped at
+  upgrade and current values resent; naming a Work that has a Linear issue leaves the issue linked; an area run to
+  a PR shows in Working where it runs; bare names resolve in the current scope first; "a Wave is a Work you
+  named".</li>
+  <li><strong>Docs on the branch</strong> still teach <code>lf wave create platform/sync</code> and
+  <code>.lf/wave/</code> files. Pass 5 rewrites them; do not ship between.</li>
+  <li><strong>Speculative, no store holds them:</strong> a Task whose Wave belongs to another repository ID; an
+  unheld Project's Tasks moving in Linear; case-only twin names.</li>
+  <li><strong>Carried:</strong> 136 Tasks are both completed and abandoned and read <code>canceled</code>; ended
+  names free at upgrade; pins have no reader in this Task.</li>
+</ul>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. Agents that were already running when you upgrade">
+  <p>1. You run <code>lf install</code> while two dozen conversations and Graph runs are open on the previous
+  build. For the release that carries this change, what should happen to them?</p>
+  <button data-value="a">a. They carry on. What they record about Tasks lands where the new <code>lf</code> reads it. The database keeps its old internal names for a month, then a follow-up Task renames them. Follows the 30-day rule as written. (recommended)</button>
+  <button data-value="b">b. They stop being able to record Task changes at once: a running Graph fails at its next step and you rerun it; open conversations continue. No follow-up rename. A one-time exception to the 30-day rule.</button>
+  <button data-value="c">c. As rehearsed: they carry on, but Task changes they record are not seen by the new <code>lf</code>. The plan's own test found this; listed only because it is what is written today.</button>
+</div>
+
+<div data-choice="q2" data-label="2. Ending something that has open work under it">
+  <p>2. You are finished with the <code>payments</code> area, or with a parent Task, and three things under it are
+  still open. What should the command do?</p>
+  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No separate <code>retire</code>. (recommended)</button>
+  <button data-value="b">b. As planned: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended thing, <code>complete</code> asks.</button>
+  <button data-value="c">c. Two verbs, but always move open work up without asking.</button>
+</div>
+
+<div data-choice="q3" data-label="3. Two areas whose names differ only by capitals">
+  <p>3. You already have an area <code>platform</code> and create another named <code>Platform</code> beside it.
+  What should happen?</p>
+  <button data-value="a">a. It is created. Typing either exact name finds it; typing <code>PLATFORM</code> lists both. Matches what is released, so no upgrade ever has to merge two areas. (recommended)</button>
+  <button data-value="b">b. It is refused. An old store holding such a pair has them merged into the older one during upgrade.</button>
+</div>
+
+<div data-choice="q4" data-label="4. The word for a named Work">
+  <p>4. In help, docs and what agents are told, what are the two kinds called? (Chosen (a) with nobody there.)</p>
+  <button data-value="a">a. "A Wave is a Work you named; a Task is one you have not." Skills keep their names. (recommended)</button>
+  <button data-value="b">b. An area and a Task. Wave leaves the vocabulary; the wave-* skills get renamed in a later Task.</button>
+  <button data-value="c">c. Work everywhere; neither word.</button>
+</div>
+
+<div data-question="q5" data-label="5. Anything this reads wrongly about how you upgrade with agents running">
+  <textarea></textarea>
+</div>

@@ -115,15 +115,13 @@ fn directory_snapshot(
         entries.push(TaskFileEntry { path, kind });
     }
     if !show_ignored && !entries.is_empty() {
-        let scratch = crate::git::scratch::ScratchDir::new(&root);
-        let marker = scratch.marker();
         let ignored =
             crate::git::ignored_paths(&root, entries.iter().map(|entry| entry.path.as_str()))
                 .map_err(task_error)?;
         entries.retain(|entry| {
             let path = Path::new(&entry.path);
             !ignored.contains(&entry.path)
-                || (path != marker.as_path() && scratch.contains(path))
+                || crate::git::scratch::is_note(path)
                 || Path::new(crate::git::scratch::DIRECTORY).starts_with(path)
         });
     }
@@ -160,9 +158,7 @@ mod tests {
     fn task_files_lists_scratch_notes_even_when_git_ignores_them() {
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".gitignore", ".lf/\n");
-        crate::git::scratch::ScratchDir::new(repo.path())
-            .ensure()
-            .unwrap();
+        crate::git::scratch::ensure(repo.path()).unwrap();
         repo.create_file(".lf/scratch/nested/notes.md", "notes\n");
         for (directory, path) in [
             ("", ".lf"),

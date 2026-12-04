@@ -7698,19 +7698,28 @@ fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
     fs::write(pod.join(".lf/scratch/review.html"), "<p>Rental review</p>").unwrap();
     assert_eq!(git(&pod, &["status", "--porcelain"]), "");
 
+    let review = laptop.join(".lf/scratch/review.html");
+    let at_deletion = fixture.root.path().join("review-at-deletion");
     executable(
         &fixture.root.path().join("bin/uv"),
-        "#!/bin/sh\ncat >/dev/null\nfor op; do :; done\n\
-         [ \"$op\" = get ] && echo '{\"id\":\"sb-fixture\",\"gone\":false,\"route\":null}' || echo null\n",
+        r#"#!/bin/sh
+cat >/dev/null
+for op; do :; done
+case "$op" in
+    get) echo '{"id":"sb-fixture","gone":false,"route":null}' ;;
+    delete) cat "$REVIEW_FILE" > "$AT_DELETION" && echo null ;;
+esac
+"#,
     );
     let end = || {
         fixture
             .command(&["machine", "end", "mini"])
             .env("MODAL_TOKEN_ID", "fixture")
+            .env("REVIEW_FILE", &review)
+            .env("AT_DELETION", &at_deletion)
             .output()
             .unwrap()
     };
-    let review = laptop.join(".lf/scratch/review.html");
     std::os::unix::fs::symlink(laptop.join("outside"), &review).unwrap();
     let refused = end();
     assert!(!refused.status.success(), "{refused:?}");
@@ -7723,6 +7732,7 @@ fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
         RentalState::Running
     );
 
+    assert!(!at_deletion.exists());
     fs::remove_file(&review).unwrap();
     assert_success(&end());
     assert_eq!(
@@ -7733,7 +7743,10 @@ fn scratch_notes_seed_a_rental_and_are_copied_before_give_back() {
         fs::read_to_string(laptop.join(".lf/scratch/plan.md")).unwrap(),
         "from rental"
     );
-    assert_eq!(fs::read_to_string(review).unwrap(), "<p>Rental review</p>");
+    assert_eq!(
+        fs::read_to_string(at_deletion).unwrap(),
+        "<p>Rental review</p>"
+    );
     assert!(!laptop.join(".lf/scratch/shot.png").exists());
 }
 

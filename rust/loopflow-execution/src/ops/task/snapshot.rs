@@ -310,7 +310,7 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
         net.contains_key(path) || file.untracked
     });
     let (scratch, scratch_truncated) = if workspace.head_commit.is_none() {
-        crate::git::scratch::ScratchDir::new(workspace.checkout.worktree).paths()?
+        crate::git::scratch::paths(workspace.checkout.worktree)?
     } else {
         (Vec::new(), false)
     };

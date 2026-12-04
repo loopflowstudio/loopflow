@@ -388,8 +388,7 @@ pub(crate) fn gather_checkout_documents(
     repo_root: &Path,
     wave: Option<&str>,
 ) -> Result<Vec<Document>, CoreError> {
-    let scratch = crate::git::scratch::ScratchDir::new(repo_root);
-    let mut docs = gather_scratch_docs(repo_root, &scratch.checked_path()?)?;
+    let mut docs = gather_scratch_docs(repo_root)?;
     let repo_memory = repo_root.join("MEMORY.md");
     if !repo_memory.is_symlink() && repo_memory.is_file() {
         docs.push(Document {
@@ -439,10 +438,11 @@ pub(crate) fn render_memory(
     )
 }
 
-fn gather_scratch_docs(repo_root: &Path, scratch_dir: &Path) -> Result<Vec<Document>, CoreError> {
+fn gather_scratch_docs(repo_root: &Path) -> Result<Vec<Document>, CoreError> {
     let mut docs = Vec::new();
+    let scratch_dir = crate::git::scratch::checked_path(repo_root)?;
     if scratch_dir.is_dir() {
-        gather_md_files_from(repo_root, scratch_dir, &mut docs, DocumentSource::Scratch)?;
+        gather_md_files_from(repo_root, &scratch_dir, &mut docs, DocumentSource::Scratch)?;
     }
     for doc in &docs {
         for (line, reason) in scratch_plan_warnings(&doc.content) {
@@ -626,15 +626,11 @@ fn gather_local_doc_target(repo_root: &Path, target: &str) -> Result<Vec<Documen
         CoreError::ExecutionFailed(format!("cannot supply document {target:?}: {error}"))
     })?;
 
-    let scratch = crate::git::scratch::ScratchDir::new(repo_root);
     let in_scratch = path
         .canonicalize()
         .ok()
         .zip(repo_root.canonicalize().ok())
-        .is_some_and(|(path, root)| {
-            path.strip_prefix(root)
-                .is_ok_and(|path| scratch.contains(path))
-        });
+        .is_some_and(|(path, root)| path.starts_with(root.join(crate::git::scratch::DIRECTORY)));
     if metadata.is_dir() {
         if in_scratch {
             let mut docs = Vec::new();
@@ -2499,7 +2495,7 @@ mod tests {
         let repo = init_repo();
         fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         fs::write(repo.path().join(".lf/scratch/broken.md"), [0xff]).unwrap();
-        let error = gather_scratch_docs(repo.path(), &repo.path().join(".lf/scratch")).unwrap_err();
+        let error = gather_scratch_docs(repo.path()).unwrap_err();
         assert!(
             error.to_string().contains(".lf/scratch/broken.md"),
             "{error}"

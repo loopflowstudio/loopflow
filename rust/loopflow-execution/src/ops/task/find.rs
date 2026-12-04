@@ -7,7 +7,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use super::{file_context, file_store};
-use crate::git::scratch::ScratchDir;
+use crate::git::scratch;
 use crate::ops::OpsResult;
 
 const LOCAL_PATH_LIMIT: usize = 2_000;
@@ -53,9 +53,7 @@ impl TaskFileInventory {
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
         }
-        let directory = ScratchDir::new(&root);
-        let marker = directory.marker();
-        let (scratch, truncated) = directory.paths()?;
+        let (scratch, truncated) = scratch::paths(&root)?;
         let mut paths: BTreeSet<String> = scratch.into_iter().collect();
         for bytes in output
             .stdout
@@ -84,7 +82,7 @@ impl TaskFileInventory {
             if !metadata.is_file() {
                 continue;
             }
-            if Path::new(&path) != marker.as_path() && directory.contains(Path::new(&path)) {
+            if scratch::is_note(Path::new(&path)) {
                 if scratch.len() < LOCAL_PATH_LIMIT {
                     scratch.push(path.clone());
                 }

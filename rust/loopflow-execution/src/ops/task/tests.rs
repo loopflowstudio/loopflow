@@ -845,9 +845,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             rusqlite::params![fixture.task.id.as_str(), pr.base_commit],
         )
         .unwrap();
-    crate::git::scratch::ScratchDir::new(repo.path())
-        .ensure()
-        .unwrap();
+    crate::git::scratch::ensure(repo.path()).unwrap();
     repo.create_file("scratch/catalog.md", "project catalog\n");
     std::fs::write(repo.path().join(".lf/scratch/note.md"), "local note\n").unwrap();
     let original_task = runtime
@@ -1244,9 +1242,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     git(&["add", "."]);
     commit();
     std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
-    crate::git::scratch::ScratchDir::new(repo.path())
-        .ensure()
-        .unwrap();
+    crate::git::scratch::ensure(repo.path()).unwrap();
     std::fs::create_dir_all(repo.path().join(".lf/scratch/nested")).unwrap();
     std::fs::write(
         repo.path().join(".lf/scratch/nested/notes.md"),
@@ -1373,10 +1369,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         std::fs::write(outside.path().join("private"), "outside").unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join(".lf/scratch/link")).unwrap();
         assert_eq!(
-            crate::git::scratch::ScratchDir::new(repo.path())
-                .paths()
-                .unwrap()
-                .0,
+            crate::git::scratch::paths(repo.path()).unwrap().0,
             [".lf/scratch/nested/notes.md"]
         );
         assert!(super::file_snapshot(workspace.checkout, ".lf/scratch/link/private").is_err());

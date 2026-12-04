@@ -226,9 +226,8 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
 }
 
 fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
-    let scratch = crate::git::scratch::ScratchDir::new(root);
     let tour = Path::new(DIRECTORY).join("tour.yaml");
-    let (paths, _) = scratch.paths()?;
+    let (paths, _) = crate::git::scratch::paths(root)?;
     Ok(paths
         .into_iter()
         .filter(|path| Path::new(path) == tour || super::find::is_scratch_page(Path::new(path)))
@@ -271,9 +270,7 @@ mod tests {
         };
         git(&["init", "-q"]);
         std::fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
-        crate::git::scratch::ScratchDir::new(repo.path())
-            .ensure()
-            .unwrap();
+        crate::git::scratch::ensure(repo.path()).unwrap();
         let classify = |paths: &[&str]| {
             let paths: BTreeSet<_> = paths.iter().map(|p| p.to_string()).collect();
             classify_changes(repo.path(), &paths, &mut false)

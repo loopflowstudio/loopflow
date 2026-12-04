@@ -1631,7 +1631,7 @@ fn validate_checkout_restoration(task: &Task, repo: &Path) -> OpsResult<()> {
 }
 
 async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    crate::git::scratch::ScratchDir::new(task.worktree()?).ensure()?;
+    crate::git::scratch::ensure(task.worktree()?)?;
     if !store
         .sqlite
         .task_checkout_ready(&task.id)

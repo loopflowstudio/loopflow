@@ -198,9 +198,7 @@ mod tests {
     #[test]
     fn scratch_search_includes_ignored_notes_and_repository_source() {
         let repo = loopflow_test_support::TestRepo::new();
-        crate::git::scratch::ScratchDir::new(repo.path())
-            .ensure()
-            .unwrap();
+        crate::git::scratch::ensure(repo.path()).unwrap();
         repo.create_file(".lf/scratch/nested/plan.md", "shared phrase\n");
         repo.create_file("scratch/catalog.md", "shared phrase\n");
 

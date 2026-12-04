@@ -467,40 +467,7 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
 }
 
 pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["worktree", "list", "--porcelain"])
-        .output()?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: "git worktree list --porcelain".to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut items = Vec::new();
-    let mut current_path: Option<PathBuf> = None;
-    let mut current_branch: Option<String> = None;
-
-    for line in stdout.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            if let Some(path) = current_path.take() {
-                items.push((path, current_branch.take()));
-            }
-            current_path = Some(PathBuf::from(path.trim()));
-            current_branch = None;
-        } else if let Some(branch) = line.strip_prefix("branch ") {
-            let branch = branch.trim().strip_prefix("refs/heads/").unwrap_or(branch);
-            current_branch = Some(branch.to_string());
-        } else if line.trim() == "detached" {
-            current_branch = None;
-        }
-    }
-
-    if let Some(path) = current_path.take() {
-        items.push((path, current_branch.take()));
-    }
+    let mut items = registered_worktrees(repo)?;
     // Git lists the main checkout first. The ready checkout belongs to no
     // Task, so no listing, placement or cleanup sees it.
     if let Some((main, _)) = items.first().cloned() {
@@ -509,6 +476,23 @@ pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>
     }
 
     Ok(items)
+}
+
+pub(super) fn registered_worktrees(
+    repo: &Path,
+) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
+    let stdout = git_stdout(repo, &["worktree", "list", "--porcelain", "-z"])?;
+    Ok(stdout
+        .split("\0\0")
+        .filter_map(|record| {
+            let mut fields = record.split('\0');
+            let path = fields.next()?.strip_prefix("worktree ")?;
+            let branch = fields
+                .find_map(|field| field.strip_prefix("branch "))
+                .map(|reference| reference.strip_prefix("refs/heads/").unwrap_or(reference));
+            Some((PathBuf::from(path), branch.map(str::to_owned)))
+        })
+        .collect())
 }
 
 // ---- Ready checkout ----
@@ -1475,8 +1459,7 @@ fn days_since_checkout_changed(path: &Path) -> Result<u64, GitError> {
                 })?
         }
     };
-    let note = crate::git::scratch::ScratchDir::new(path)
-        .latest_edit()?
+    let note = crate::git::scratch::latest_edit(path)?
         .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
         .map_or(0, |age| age.as_secs());
     let now = SystemTime::now()

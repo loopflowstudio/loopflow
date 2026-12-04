@@ -200,7 +200,6 @@ impl ContextDelivery {
         prefix: &str,
     ) -> Result<ContextBlock, CoreError> {
         let wave = self.wave.as_deref();
-        let scratch = crate::git::scratch::ScratchDir::new(&self.repo);
         let mut documents = gather_checkout_documents(&self.repo, wave)?;
         let task = self
             .identity
@@ -215,7 +214,7 @@ impl ContextDelivery {
                 .as_ref()
                 .is_some_and(|submitted| submitted.contains(&path))
         });
-        order_documents(&mut documents, &scratch.plan(), &|doc| {
+        order_documents(&mut documents, &|doc| {
             std::fs::metadata(self.repo.join(&doc.path))
                 .and_then(|metadata| metadata.modified())
                 .ok()
@@ -235,7 +234,7 @@ impl ContextDelivery {
             })
             .unwrap_or_default();
         let prefix = format!("{identity}{prefix}");
-        render_block(self, moment, documents, memory, &prefix, &scratch.path())
+        render_block(self, moment, documents, memory, &prefix)
     }
 
     /// Each provider process receives its own saved launch context separately
@@ -372,9 +371,9 @@ pub struct ContextBlock {
 /// The plan, then scratch with the most recently edited first.
 fn order_documents(
     documents: &mut [Document],
-    plan: &Path,
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,
 ) {
+    let plan = Path::new(crate::git::scratch::DIRECTORY).join("plan.md");
     let priority = |doc: &Document| {
         if Path::new(&doc.path) == plan {
             0
@@ -416,7 +415,6 @@ fn render_block(
     documents: Vec<Document>,
     memory: Option<Vec<MemoryEntry>>,
     prefix: &str,
-    scratch: &Path,
 ) -> Result<ContextBlock, CoreError> {
     let repo_root = &delivery.repo;
     let mut files = Vec::new();
@@ -462,7 +460,7 @@ fn render_block(
     };
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
-        "scratch": scratch,
+        "scratch": repo_root.join(crate::git::scratch::DIRECTORY),
         "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
         "files": files,
     });
@@ -823,7 +821,7 @@ mod tests {
             };
             Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
         };
-        order_documents(&mut docs, Path::new(".lf/scratch/plan.md"), &edited);
+        order_documents(&mut docs, &edited);
         assert_eq!(
             docs.iter().map(|doc| doc.path.as_str()).collect::<Vec<_>>(),
             [
@@ -944,7 +942,6 @@ mod tests {
             ],
             Some(Vec::new()),
             "",
-            &repo.path().join(".lf/scratch"),
         )
         .unwrap();
         assert!(source.len() < HOOK_CONTEXT_BYTES);

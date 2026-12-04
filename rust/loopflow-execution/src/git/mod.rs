@@ -224,35 +224,9 @@ pub(crate) fn find_worktree_for_branch(
     repo: &Path,
     branch: &str,
 ) -> Result<Option<PathBuf>, GitError> {
-    let output = run_git(repo, &["worktree", "list", "--porcelain"])?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: "git worktree list --porcelain".to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut current_path: Option<PathBuf> = None;
-
-    for line in stdout.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            current_path = Some(PathBuf::from(path.trim()));
-            continue;
-        }
-
-        if let Some(worktree_branch) = line.strip_prefix("branch ") {
-            let worktree_branch = worktree_branch
-                .trim()
-                .strip_prefix("refs/heads/")
-                .unwrap_or(worktree_branch.trim());
-            if worktree_branch == branch {
-                return Ok(current_path);
-            }
-        }
-    }
-
-    Ok(None)
+    Ok(worktrees::registered_worktrees(repo)?
+        .into_iter()
+        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path)))
 }
 
 fn run_gh(repo: &Path, args: &[&str]) -> Result<Output, GitError> {
@@ -666,7 +640,7 @@ pub(crate) fn has_staged_changes(
 
 /// Stage all changes.
 pub fn stage_all(repo: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
-    scratch::ScratchDir::new(repo).ensure()?;
+    scratch::ensure(repo)?;
     git_stdout_inheriting(repo, &["add", "-A"], inherit)?;
     Ok(())
 }
@@ -1132,7 +1106,7 @@ pub(crate) fn worktree_add_inheriting(
         });
     }
     mark_lf_created(path, inherit);
-    scratch::ScratchDir::new(path).ensure()?;
+    scratch::ensure(path)?;
     Ok(())
 }
 
@@ -2034,7 +2008,8 @@ mod tests {
         let repo = init_repo();
         commit_file(repo.path(), "README.md", "hello");
 
-        let wt_path = repo.path().parent().unwrap().join("new-worktree");
+        let parent = tempfile::tempdir().unwrap();
+        let wt_path = parent.path().join("checkout with a trailing space ");
         worktree_add(
             repo.path(),
             &wt_path,
@@ -2045,8 +2020,10 @@ mod tests {
         )
         .expect("worktree add");
 
-        // Verify worktree exists
-        assert!(wt_path.exists());
+        assert_eq!(
+            find_worktree_for_branch(repo.path(), "new-feature").unwrap(),
+            Some(wt_path.canonicalize().unwrap())
+        );
 
         // Verify branch was created
         let branch = current_branch(&wt_path).expect("get branch");

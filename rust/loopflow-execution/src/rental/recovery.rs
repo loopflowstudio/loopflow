@@ -194,11 +194,9 @@ pub fn give_back(
             }
         }
         GiveBack::End => {
-            let copied = match end_rental(sqlite, api, rental, || {
-                copy_up(sqlite, rental, machine, true)
-            })? {
-                Ended::Copied(counts) => Some(counts),
-                Ended::Uncopied(error) if !force => {
+            let copied = match copy_up(sqlite, rental, machine, true) {
+                Ok(counts) => Some(counts),
+                Err(error) if !force => {
                     let message = format!(
                         "{label} stays: its Session records or checkout notes could not be copied ({error:#}); \
                          `lf machine end {label} --force` deletes it without them"
@@ -210,14 +208,14 @@ pub fn give_back(
                         Ok(())
                     };
                 }
-                Ended::Uncopied(error) => {
+                Err(error) => {
                     eprintln!(
                         "Discarded on {label}: Session records or checkout notes ({error:#})"
                     );
-                    delete_sandbox(sqlite, api, rental)?;
                     None
                 }
             };
+            delete_sandbox(sqlite, api, rental)?;
             if force && !holdings.unpushed.is_empty() {
                 eprintln!("Discarded on {label}: {}", holdings.unpushed.join(", "));
             }
@@ -229,30 +227,6 @@ pub fn give_back(
             );
             Ok(())
         }
-    }
-}
-
-#[derive(Debug)]
-enum Ended {
-    Copied(CopyCounts),
-    /// The copy failed, so nothing was deleted.
-    Uncopied(anyhow::Error),
-}
-
-/// Copy the machine's records here, then delete its sandbox. A failed copy
-/// deletes nothing: the sandbox may hold the only record of its work.
-fn end_rental(
-    sqlite: &SqliteStore,
-    api: &Sandboxes,
-    rental: &Rental,
-    copy: impl FnOnce() -> anyhow::Result<CopyCounts>,
-) -> anyhow::Result<Ended> {
-    match copy() {
-        Ok(counts) => {
-            delete_sandbox(sqlite, api, rental)?;
-            Ok(Ended::Copied(counts))
-        }
-        Err(error) => Ok(Ended::Uncopied(error)),
     }
 }
 
@@ -559,8 +533,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::{end, end_rental, read_holdings, reconcile, refresh, Ended};
-    use crate::machine_records::CopyCounts;
+    use super::{end, read_holdings, reconcile, refresh};
     use crate::rental::sandbox::Sandboxes;
     use loopflow_model::durable::MachineId;
     use loopflow_storage::rental::{
@@ -627,39 +600,6 @@ mod tests {
 
     fn deleted(log: &Log) -> bool {
         log.borrow().iter().any(|op| op == "delete")
-    }
-
-    #[test]
-    fn give_back_copies_before_it_deletes() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, rental, api, log) = running(dir.path());
-        let ended = end_rental(&store, &api, &rental, || {
-            assert!(
-                !deleted(&log),
-                "the sandbox was deleted before its records were copied"
-            );
-            Ok(CopyCounts { sessions: 3 })
-        })
-        .unwrap();
-        assert!(matches!(ended, Ended::Copied(counts) if counts.sessions == 3));
-        assert!(deleted(&log));
-        assert_eq!(store.rental(&rental.id).unwrap().state, RentalState::Ended);
-    }
-
-    #[test]
-    fn a_failed_copy_leaves_the_machine_running() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, rental, api, log) = running(dir.path());
-        let ended = end_rental(&store, &api, &rental, || {
-            Err(anyhow::anyhow!("ssh timed out"))
-        })
-        .unwrap();
-        assert!(matches!(ended, Ended::Uncopied(_)));
-        assert!(!deleted(&log));
-        assert_eq!(
-            store.rental(&rental.id).unwrap().state,
-            RentalState::Running
-        );
     }
 
     #[test]

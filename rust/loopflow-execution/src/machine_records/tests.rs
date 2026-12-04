@@ -75,8 +75,20 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
     let origin = crate::store::machines::local_machine(&pod).unwrap().id;
     let here = laptop(laptop_home.path(), &origin);
 
-    // A released exporter also wrote Process rows; the copy skips them.
     let mut export = exported(&pod, worker_home.path());
+    let capture = export
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+        .find(|line| line["line"] == "capture")
+        .unwrap();
+    assert_eq!(
+        capture,
+        serde_json::json!({
+            "line": "capture", "artifact_key": ARTIFACT,
+            "path": "events.jsonl", "content": "eyJ0dXJuIjoxfQo="
+        })
+    );
+    // A released exporter also wrote Process rows; the copy skips them.
     export.extend_from_slice(b"{\"line\":\"row\",\"kind\":\"process\",\"key\":\"p\",\"row\":{}}\n");
     let counts = import(&here, laptop_home.path(), &origin, export.as_slice()).unwrap();
     assert_eq!(counts, CopyCounts { sessions: 1 });

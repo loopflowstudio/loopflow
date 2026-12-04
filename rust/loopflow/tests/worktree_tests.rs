@@ -495,9 +495,7 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     let path = repo.create_named_worktree("prune-notes");
     commit_worktree_at_age(&path, EIGHT_DAYS);
     git_stdout(&path, &["push", "-u", "origin", "prune-notes"]);
-    loopflow_execution::git::scratch::ScratchDir::new(&path)
-        .ensure()
-        .unwrap();
+    loopflow_execution::git::scratch::ensure(&path).unwrap();
     for dir in [".lf/scratch", ".lf"] {
         fs::create_dir_all(path.join(dir)).expect("create notes dir");
         let note = path.join(dir).join("notes.md");

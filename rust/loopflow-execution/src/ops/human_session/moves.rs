@@ -540,7 +540,7 @@ fn checkpoint(
     let branch = crate::git::current_branch(root)?.ok_or_else(|| {
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
-    crate::git::scratch::ScratchDir::new(root).ensure()?;
+    crate::git::scratch::ensure(root)?;
     let clean = crate::git::is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
@@ -903,9 +903,7 @@ fn readable(harness: HarnessKind, base: &Path, files: &[MovedFile]) -> bool {
 pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
     let branch = &checkout.branch;
     crate::git::fetch(main, "origin", branch)?;
-    let existing = crate::git::worktrees::list_porcelain(main)?
-        .into_iter()
-        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path));
+    let existing = crate::git::find_worktree_for_branch(main, branch)?;
     let path = match existing {
         Some(path) => path,
         None => {
@@ -920,7 +918,7 @@ pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf
         }
     };
     if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
-        crate::git::scratch::ScratchDir::new(&path).ensure()?;
+        crate::git::scratch::ensure(&path)?;
         anyhow::ensure!(
             crate::git::is_clean(&path)?
                 && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,

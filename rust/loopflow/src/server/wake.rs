@@ -951,6 +951,8 @@ mod tests {
 
     fn received(listener: &UnixListener) -> Vec<serde_json::Value> {
         let (mut stream, _) = listener.accept().unwrap();
+        // macOS can inherit the listener's nonblocking mode on accept.
+        stream.set_nonblocking(false).unwrap();
         let mut wire = String::new();
         stream.read_to_string(&mut wire).unwrap();
         wire.lines()
@@ -1088,7 +1090,7 @@ mod tests {
 
         let fixture = fixture("waiting-agy");
         let session = &fixture.adapter.session;
-        let (_home, _lock) = pin_lf_home(fixture.home.path());
+        let _home = pin_lf_home(fixture.home.path());
         let _binary = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
         let replacement = fixture.home.path().join("lf");
         let opening = fixture.home.path().join("opening.json");
@@ -1345,7 +1347,7 @@ mod tests {
         let lock = loopflow_execution::journal::test_env_lock();
         let guard = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
         std::env::set_var("LF_HOME", home);
-        // Tuple fields drop in order: restore LF_HOME before releasing the lock.
+        // Keep the tuple intact to restore LF_HOME before releasing the lock.
         (guard, lock)
     }
 
@@ -2243,7 +2245,7 @@ mod tests {
     #[test]
     fn a_denied_wakeup_shows_its_start_failure_until_a_later_steer_starts_it() {
         let fixture = fixture("wake-denied");
-        let (_home, _lock) = pin_lf_home(fixture.home.path());
+        let _home = pin_lf_home(fixture.home.path());
         let registry =
             Registry::open("feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface")
                 .unwrap();

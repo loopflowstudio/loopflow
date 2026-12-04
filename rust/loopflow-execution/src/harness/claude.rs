@@ -604,7 +604,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_claude_owner_is_read_from_the_bounded_transcript_header() {
+    fn the_claude_organization_is_read_from_the_bounded_transcript_header() {
         let transcript = tempfile::NamedTempFile::new().unwrap();
         let header = "{\"type\":\"file-history-snapshot\"}\n";
         let owner = "{\"type\":\"session-owner\",\"organizationUuid\":\"owning-org\"}\n";
@@ -613,22 +613,23 @@ mod tests {
 
         write(&header.repeat(2));
         assert_eq!(
-            conversation_owner(transcript.path()).as_deref(),
+            conversation_org(transcript.path()).as_deref(),
             Some("owning-org")
         );
         write(&header.repeat(8));
-        assert_eq!(conversation_owner(transcript.path()), None);
+        assert_eq!(conversation_org(transcript.path()), None);
         write(&format!("{}\n", " ".repeat(32 * 1024)));
-        assert_eq!(conversation_owner(transcript.path()), None);
+        assert_eq!(conversation_org(transcript.path()), None);
     }
 
     #[test]
-    fn the_claude_login_uses_the_current_default_or_explicit_config() {
+    fn the_claude_login_ignores_the_readers_config_override() {
         let _lock = crate::journal::test_env_lock();
         let _environment = crate::test_ambient::EnvGuard::clear(&["HOME", "CLAUDE_CONFIG_DIR"]);
         let home = tempfile::tempdir().unwrap();
         let claude = home.path().join(".claude");
         std::env::set_var("HOME", home.path());
+        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
         std::fs::create_dir(&claude).unwrap();
         let login = |path: &Path, org: &str| {
             std::fs::write(
@@ -639,19 +640,11 @@ mod tests {
         };
         let default = home.path().join(".claude.json");
         login(&default, "default-org");
-        login(&claude.join(".claude.json"), "custom-org");
+        login(&claude.join(".claude.json"), "override-org");
 
         assert_eq!(active_login_org(&claude).as_deref(), Some("default-org"));
         login(&default, "switched-org");
         assert_eq!(active_login_org(&claude).as_deref(), Some("switched-org"));
-
-        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
-        assert_eq!(active_login_org(&claude).as_deref(), Some("custom-org"));
-        let legacy = claude.join(".config.json");
-        login(&legacy, "legacy-org");
-        assert_eq!(active_login_org(&claude).as_deref(), Some("legacy-org"));
-        std::fs::write(legacy, "").unwrap();
-        assert_eq!(active_login_org(&claude).as_deref(), Some("custom-org"));
     }
 
     #[tokio::test]
@@ -1320,7 +1313,7 @@ enum TranscriptEntry {
     Other,
 }
 
-fn conversation_owner(transcript: &Path) -> Option<String> {
+fn conversation_org(transcript: &Path) -> Option<String> {
     const OWNER_LINES: usize = 8;
     const OWNER_BYTES: usize = 16 * 1024;
 
@@ -1350,9 +1343,7 @@ fn active_login_org(claude_dir: &Path) -> Option<String> {
     let default_dir = home
         .as_ref()
         .is_some_and(|home| home.join(".claude") == claude_dir);
-    let explicit_dir =
-        std::env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|dir| Path::new(&dir) == claude_dir);
-    let config_dir = (!default_dir || explicit_dir).then_some(claude_dir);
+    let config_dir = (!default_dir).then_some(claude_dir);
     let path = config_path(config_dir, home.as_deref())?;
     crate::observe::derived(
         crate::observe::Derived::ClaudeLoginOrg(path.clone()),
@@ -1374,13 +1365,13 @@ pub fn inbox_org_mismatch(key: &Path, cwd: &Path, thread: &str) -> bool {
     let Some(claude_dir) = key.parent().and_then(Path::parent) else {
         return false;
     };
-    let Some(owner) = Claude
+    let Some(org) = Claude
         .direct_transcript(claude_dir, cwd, thread)
-        .and_then(|path| conversation_owner(&path))
+        .and_then(|path| conversation_org(&path))
     else {
         return false;
     };
-    active_login_org(claude_dir).is_some_and(|login| owner != login)
+    active_login_org(claude_dir).is_some_and(|login| org != login)
 }
 
 /// Follow a conversation change confirmed by the Session's own live Claude process.

@@ -1,23 +1,41 @@
-at: a5ffb74bdf68c163d3cbd8c830562fdecd034495
+at: aca4c1b667a9fc8b79dd27b9b592011dde07ddb4
 first:
   - path: docs/dev/machines.md
     why: Private install destinations and main Machine recovery
+  - path: docs/dev/environment.md
+    why: Installer-only HOME rule and LF_HOME policy
+  - path: docs/getting-started.md
+    why: Stream keep, recording, and CLI-only Desktop pairing
+  - path: release/README.md
+    why: Stream version guard, pairing notice, and sandbox recipe
   - path: scratch/plan.md
     why: Release handoff and remaining policy decisions
   - path: release/install.sh
-    why: Select the Home before running downloaded code
-  - path: rust/loopflow/src/lf/commands/install.rs
-    why: Dispatch private installs and authorize main promotions
+    why: Select the Home and preflight candidates before promotion
   - path: rust/loopflow-storage/src/migration_runner.rs
-    why: Compare the applied ledger with the candidate catalogue
-  - path: rust/loopflow/src/lf/commands/install/published.rs
-    why: Select and install a stream build
+    why: Reject applied ledgers beyond the candidate catalogue
+  - path: rust/loopflow-execution/src/store/migrations.rs
+    why: Expose pending_install_migrations to the installer
   - path: rust/loopflow-execution/src/installation.rs
-    why: Shared file digest for staging and recovery
+    why: Stream file digests from disk for staging
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Remove the hidden install rollback subcommand
+  - path: rust/loopflow/src/bin/lf.rs
+    why: Route the lf install group through install::run
+  - path: rust/loopflow/src/lf/commands/install.rs
+    why: Dispatch private installs and verify candidate compatibility
+  - path: rust/loopflow/src/lf/commands/install/published.rs
+    why: Keep newer builds and run the bundled installer
   - path: python/tests/test_shell_installer.py
-    why: Replay sandbox installs and legacy preflight
+    why: Replay sandbox installs, pairing notice, and legacy preflight
   - path: rust/loopflow/tests/one_machine_tests.rs
     why: Exercise private installation through the real CLI
+  - path: .lf/qa/installer.md
+    why: Container QA procedure without touching the host Mac
 hide:
   - path: scratch/concept-review.html
-    why: Generated from the review page source
+    why: Generated from concept-review.page.html
+  - path: scratch/qa.html
+    why: Generated from qa.page.html
+  - path: scratch/ship-review.html
+    why: Generated from ship-review.page.html

@@ -1,0 +1,159 @@
+<h1>LOO-1237 ship review: keep private-Home installs off the main Machine</h1>
+
+<p><strong>PR #2087</strong> · branch <code>jack/loo-1237-sandboxed-installsh-replaced-the-real</code> at <code>aca4c1b667</code> against base <code data-no-check>a702a339</code>. Reviewed headless after QA (<code>scratch/qa.html</code>) and publish-review hardening; the one untracked finding that clears the bar was filed as <strong>LOO-1242</strong>. Three policy questions at the end remain yours to confirm or reverse.</p>
+
+<h2>1. What was built</h2>
+
+<p>Running the checkout installer or <code>lf install</code> with a throwaway <code>HOME</code> or custom <code>LF_HOME</code> now places a standalone <code>lf</code> binary in that directory and stops. It never downloads <code>Loopflow.dmg</code>, never touches <code>/Applications/Loopflow.app</code> or <code>~/.local/bin/lf</code>, never runs the candidate's <code>promote</code> or <code>recover-switch</code>, never touches launchd/cron, and leaves the running <code>lf server run</code> alone. On the main Machine, any candidate behind the store's applied migrations—including already-shipped <code>v0.16.0</code>—is refused before downloading the DMG or touching the install, and stream updates (<code>lf install --stable</code> / <code>--preview</code>) keep a newer installed build instead of rolling back.</p>
+
+<p><strong>How to try it:</strong> <code>lf install --stable</code></p>
+
+<p>Real output from the Ubuntu 24.04 QA container (built at <code>6ed542cb36</code>, run as account <code>qa</code> against live GitHub releases):</p>
+
+<pre><code data-no-check># Incident command: HOME + LF_HOME + LF_INSTALL_DIR isolated, --cli-only, preview
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Following preview (recorded in /tmp/sb.RHDT/home/.lf/config.yaml)
+Installed to /tmp/sb.RHDT/bin/lf
+Run it with LF_HOME=/tmp/sb.RHDT/home/.lf
+
+# Main Machine on a dev build ahead of every release
+$ lf install --stable
+Checking the stable stream…
+stable v0.15.1 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+stream: stable (recorded in /home/qa/.lf/config.yaml)
+
+$ lf install
+Checking the stable stream…
+stable v0.15.1 is not newer than the installed 0.16.0+6ed542cb3.dirty; keeping it
+
+# Explicit older release against a newer store (v0.16.0 falsely reports compatibility: current)
+$ sh release/install.sh --version 0.16.0
+Installing lf (aarch64-unknown-linux-gnu)...
+Downloading lf-aarch64-unknown-linux-gnu.tar.gz…
+Cannot install v0.16.0: store is at remove_blob_tokens, candidate knows through account_capacity_revision</code></pre>
+
+<p>On a Mac that already has <code>Loopflow.app</code> installed, passing <code>--cli-only</code> on the main Machine keeps the app paired with the CLI (skipping Desktop setup only on a fresh install) and prints <code>Loopflow.app is part of this install; updating it too</code> before downloading the DMG. The hidden <code>lf install rollback</code> subcommand is deleted.</p>
+
+<h2>2. How it works</h2>
+
+<h3>One install target per front door</h3>
+
+<p>Both front doors decide <em>private vs. main</em> once, before any download or account-root lookup. An alternate <code>HOME</code> (different from the passwd entry after physical-path normalization) wins even when <code>LF_HOME</code> is inherited from the main Machine, defaulting to <code>$HOME/.local/bin</code>; a private <code>LF_HOME</code> under the real <code>HOME</code> defaults to <code>$LF_HOME/bin</code>. Docker's <code>HOME=/root</code> matches its passwd entry and stays on the main path.</p>
+
+<lf-diff path="release/install.sh" lines="194-220">
+  <lf-note line="198">Resolved from <code>id -un</code> + validated <code>eval "home=~$name"</code>, compared after <code>cd -P</code> normalization so symlinks and trailing slashes to the real home stay main.</lf-note>
+  <lf-note line="205">If an inherited <code>LF_HOME</code> still points to the real account's <code>~/.lf</code>, switching <code>HOME</code> redirects <code>lf_home</code> to <code>$HOME/.lf</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/install.rs" lines="43-118">
+  <lf-note line="44">Single dispatch entry point: every arm that reads <code>installation::root()</code> sits below <code>_ if private =&gt; Ok(())</code>, so any subcommand added later is a no-op in a private Home.</lf-note>
+  <lf-note line="113">Translates an alternate <code>HOME</code> into <code>LF_HOME=$HOME/.lf</code> for this process so downstream helpers only read one selector.</lf-note>
+</lf-diff>
+
+<h3>One store rule across new and shipped builds</h3>
+
+<p>Ordinary store opens still allow live readers to tolerate additive migrations, while installation now asks <code>pending_install_migrations</code> and refuses any applied ledger extending past the candidate's compiled-in catalogue:</p>
+
+<lf-diff path="rust/loopflow-storage/src/migration_runner.rs" lines="1291-1310">
+  <lf-note line="1302">Closes the #1830 gap where an applied ledger longer than <code>MIGRATIONS</code> returned an empty pending slice and was classified as <code>Current</code>.</lf-note>
+</lf-diff>
+
+<p>Because already-shipped <code>v0.16.0</code> binaries cannot be patched and emit <code>compatibility: {"kind":"current","frontier":"&lt;newer&gt;"}</code> while reporting their real <code>latest_known_migration</code>, both <code>release/install.sh</code> (before DMG download or <code>recover-switch</code>) and Rust's <code>BinaryPreflight</code> reject both legacy <code>behind</code> and any <code>current</code>/<code>exact</code> verdict whose frontier differs from <code>latest_known_migration</code>:</p>
+
+<lf-diff path="release/install.sh" lines="107-134"></lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/install.rs" lines="1470-1516">
+  <lf-note line="1481">Accepts <code>v0.15.1</code>'s <code>exact</code> and <code>behind</code> shapes alongside current builds so release handoff, local repair, and switch recovery enforce one rule on every historical binary.</lf-note>
+</lf-diff>
+
+<h3>Stream keep and bundled installer handoff</h3>
+
+<p><code>lf install</code> on <code>stable</code> or <code>preview</code> compares the release tag against the installed CLI before downloading anything, treating <code>&lt;version&gt;+&lt;rev&gt;</code> dev builds as newer than the release they were cut after. When a release is selected, it runs the invoking CLI's own bundled <code>RELEASE_INSTALLER</code> against the release's verified assets instead of downloading an older tag's <code>install.sh</code>, and records <code>stream:</code> only when a flag chose one and the install or keep succeeded:</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/install/published.rs" lines="55-122">
+  <lf-note line="73">Only explicit stream switches write <code>config.yaml</code>; bare <code>lf install</code> follows the recorded stream (defaulting to <code>stable</code>) without mutating config.</lf-note>
+  <lf-note line="111">Orders <code>(major, minor, patch, is_dev)</code> so <code>0.16.0+rev</code> stays ahead of <code>v0.16.0</code> and advances once <code>v0.16.1</code> ships.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/install/published.rs" lines="156-198">
+  <lf-note line="194">Runs <code>include_bytes!("../../../../../../release/install.sh")</code> so older tags still go through <code>check_candidate</code> before downloading the DMG or invoking promotion.</lf-note>
+</lf-diff>
+
+<p>Outside this branch, <code>website/main.py</code> still serves GitHub's Latest (stable) copy of <code>install.sh</code>:</p>
+
+<lf-file path="website/main.py" lines="896-901"></lf-file>
+
+<h2>3. Key data structures and APIs</h2>
+
+<ul>
+  <li><strong><code>install::run(stream: Option&lt;Stream&gt;, command: Option&lt;&amp;InstallCommand&gt;)</code></strong> (<code>rust/loopflow/src/lf/commands/install.rs</code>): sole entry point from <code>bin/lf.rs</code> for the <code>lf install</code> command group; resolves <code>select_private_bin()</code> once before dispatching.</li>
+  <li><strong><code>migrations::pending_install_migrations(conn) -&gt; StoreResult&lt;&amp;'static [Migration]&gt;</code></strong> (<code>rust/loopflow-storage/src/migration_runner.rs</code>, re-exported in <code>loopflow-execution/src/store/migrations.rs</code>): replaces <code>pending_unmerged</code> / <code>requires_migration_sqlite</code>; fails with <code>StoreError::InvalidData</code> when the store's applied ledger exceeds the candidate's <code>MIGRATIONS</code>.</li>
+  <li><strong><code>BinaryPreflight</code> &amp; <code>BinaryCompatibility</code></strong> (<code>rust/loopflow/src/lf/commands/install.rs</code>): wire deserializer for <code>lf install preflight --json</code> across current and historical releases (<code>current</code>/<code>exact</code>, <code>behind</code>, <code>ahead_pending</code>, <code>incompatible</code>, <code>unreadable</code>). <code>require_promotable()</code> and <code>is_exact()</code> gate local release repair (<code>is_current</code> / <code>promote_build</code>) and switch recovery (<code>delegate_switch_recovery</code> / <code>recover_switch</code> once <code>target_store_advance_started</code>).</li>
+  <li><strong><code>RELEASE_INSTALLER: &amp;[u8]</code></strong> (<code>rust/loopflow/src/lf/commands/install/published.rs</code>): compiles <code>release/install.sh</code> into the <code>lf</code> binary so stream installs run the current installer logic against the target tag's <code>SHA256SUMS</code>-verified release assets.</li>
+  <li><strong><code>installation::file_sha256(path)</code></strong> (<code>rust/loopflow-execution/src/installation.rs</code>): promoted to streaming SHA-256 over disk reads and shared by staging and recovery.</li>
+  <li><strong>Removed CLI surface:</strong> <code>InstallCommand::Rollback</code> (<code>lf install rollback</code>) is gone; retained published artifacts stay on disk as bytes copied by content for switch recovery only.</li>
+  <li><strong>SQLite schema:</strong> unchanged (no migration added; tables 111, columns 956).</li>
+</ul>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+
+<ul>
+  <li><strong>Installer-only <code>HOME</code> translation (Q1 / Q9 in <code>scratch/questions.md</code>):</strong> an alternate <code>HOME</code> makes <em>installation</em> private by setting <code>LF_HOME=$HOME/.lf</code> at the installer front door, and prints <code>Run it with LF_HOME=…</code>. Runtime <code>lf</code> still honors only <code>LF_HOME</code> as the Machine selector, so running the newly placed binary with only <code>HOME</code> set forwards to the main Machine. Reversing that across all commands was passed over because it changes every agent sandbox that overrides <code>HOME</code>.</li>
+  <li><strong><code>--cli-only</code> keeps <code>Loopflow.app</code> paired on the main Machine (Q3):</strong> skips first-time Desktop setup, but if <code>Loopflow.app</code> is already installed it updates both and prints <code>Loopflow.app is part of this install; updating it too</code>. Strict CLI-only with a persisted Machine setting was passed over because shipped installers cannot honor it and splitting CLI and app versions on one store reproduces the incident in miniature.</li>
+  <li><strong>Named replacement, no <code>--allow-downgrade</code> (Q2):</strong> explicit <code>install.sh --version &lt;X&gt;</code> at the same store frontier prints <code>replacing &lt;installed&gt; with &lt;candidate&gt;</code> without trying to semver-order branch builds; release streams never install a tag not newer than the installed build.</li>
+  <li><strong>No new automatic restarts:</strong> main-Machine promotion already refreshes the Machine server when a new build promotes; private installs never touch the main server (QA scenario 7 verified <code>lf server run</code> stayed up with the same PID across shell and Rust private installs), and running holders/Graphs keep their process images without interrupting active drafts.</li>
+  <li><strong>Security-relevant changes (install and release publishing):</strong> this PR modifies <code>release/install.sh</code>, <code>lf install</code>, <code>lf install promote</code>, <code>lf install recover-switch</code>, and <code>published.rs</code>. <code>lf install</code> now executes the invoking CLI's bundled <code>install.sh</code> rather than downloading the target tag's script, enforces <code>BinaryPreflight::require_promotable()</code> before local repair and advancing switch recovery, isolates private Homes before any download or candidate execution, and deletes <code>lf install rollback</code>. <code>scratch/security-review.md</code> ran after pass 2 (<code>ab0e642ed</code>..<code>e2052cbb03</code>), before pass 3 and the publish-review hardening commits (<code>44285b9d55</code>, <code>6ed542cb36</code>, <code>6e9ba6b686</code>, <code>aca4c1b667</code>) that closed its four findings. <strong>Run <code>lf security-review</code> before delivering</strong> to verify the final diff across those hardening commits.</li>
+  <li><strong>Post-merge rollout steps outside this repository:</strong>
+    <ol>
+      <li>Merge PR #2087 before cutting the next release (a tag cut without this fix would sit above the installed dev build, bypassing the stream keep).</li>
+      <li>Cut a release from <code>main</code> once merged so <code>preview</code> serves a candidate with private dispatch and the store-frontier check.</li>
+      <li>Keep <code>v0.16.0</code> from promoting to <code>stable</code> with a <code>regressed-in:v0.16.0</code> issue.</li>
+      <li>Ship <strong>LOO-1242</strong> so <code>curl -fsSL https://loopflow.studio/install.sh | sh</code> serves the newest release's script instead of waiting for stable to soak.</li>
+    </ol>
+  </li>
+</ul>
+
+<h2>5. Findings</h2>
+
+<lf-component name="decision" id="f1" title="Serve loopflow.studio/install.sh from the newest release (filed as LOO-1242)" recommendation="File Task">
+<p><strong>Filed headless as LOO-1242.</strong> <code>website/main.py</code> redirects <code>/install.sh</code> to GitHub's Latest (stable) release, so the sandbox protection does not reach <code>curl -fsSL https://loopflow.studio/install.sh | sh</code> until a release finishes soaking. LOO-1242 tracks updating <code>website/main.py</code> to serve the newest non-prerelease script (with a hold check for regressed scripts, confirming it still installs stable by default) and restoring the curl sandbox example in <code>docs/getting-started.md</code> and <code>release/README.md</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Strict --cli-only with a persistent Machine setting" recommendation="Drop">
+<p>Built as option (a): <code>--cli-only</code> skips initial Desktop setup, keeps an existing <code>Loopflow.app</code> paired on the main Machine, and prints <code>Loopflow.app is part of this install; updating it too</code>. Kept out of scope because sandboxes no longer rely on <code>--cli-only</code> and splitting CLI/app builds on one store invites version skew. See Question 2 if you want the stricter reading from the original Task text instead.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Honor alternate HOME as a private Home in runtime lf commands" recommendation="Drop">
+<p>Built as installer-only: <code>install.sh</code> and <code>lf install</code> treat alternate <code>HOME</code> as private and print <code>Run it with LF_HOME=…</code>, while runtime <code>lf</code> still selects a Machine by <code>LF_HOME</code> alone. Making <code>HOME</code> a global selector reverses <code>docs/dev/environment.md</code> across every agent sandbox. See Question 3.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Retained published fallback keeps prior bytes without a retention-time store check" recommendation="Drop">
+<p>Deleting <code>lf install rollback</code> removed the activation path for retained bytes; <code>bootstrap_published_install</code> copies the prior CLI by content for switch recovery only. Refusing retention when the replaced build lags the store would block repairing the incident state itself.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="QA output polish (refusal hint, private version label, stream phrasing, empty dir/lockfile)" recommendation="Drop">
+<p>Five non-blocking rough edges from <code>scratch/qa.html</code>: (1) the store-ahead refusal names two migration slugs without adding that the installed build is already newer; (2) private installs print <code>Installed to …/lf</code> without the version; (3) shell (<code>Following preview</code>) and Rust (<code>stream: preview</code>) phrase and order the recorded-stream line differently; (4) Rust private installs leave <code>.lf/locks/config/&lt;hash&gt;.lock</code> and a failed <code>--version</code> lookup leaves an empty <code>.local/bin</code>; (5) an unrunnable binary (glibc mismatch) prints <code>Promotion preflight refused</code> after a blank line. Too small for a separate Task and not worth churning tested output lines here.</p>
+</lf-component>
+
+<h2>6. Questions</h2>
+
+<p>Headless pass kept the built choices and filed LOO-1242. These three choices remain yours if you want to overturn any of them:</p>
+
+<div data-choice="q1" data-label="1. Which script loopflow.studio/install.sh serves (LOO-1242)">
+<p><strong>1. Should <code>curl loopflow.studio/install.sh</code> move to the newest release's script?</strong> (a) Keep serving stable's copy: installer fixes wait weeks to soak before reaching the curl command, and sandboxing the curl command stays unsafe until then. (b) Serve the newest release's script (filed as <strong>LOO-1242</strong>): fixes reach everyone in one release while still installing the stable binary by default; relies on Docker release smoke and a regression hold to catch a broken script.</p>
+<button data-value="a">a: keep stable's script (close LOO-1242)</button>
+<button data-value="b">b: serve newest release's script (keep LOO-1242)</button>
+</div>
+
+<div data-choice="q2" data-label="2. --cli-only on a Mac with Loopflow.app installed">
+<p><strong>2. When someone runs <code>--cli-only</code> on a Mac that already has <code>Loopflow.app</code>, should it stay paired?</strong> (a) Built: update <code>Loopflow.app</code> alongside <code>lf</code> and print <code>Loopflow.app is part of this install; updating it too</code>; sandboxes no longer need <code>--cli-only</code>. (b) Strict: update only <code>lf</code>, add a persisted CLI-only Machine setting so scheduled updates don't re-add the app, and accept two builds sharing one store (matches the original Task item 1 wording).</p>
+<button data-value="a">a: keep paired and say so (as built)</button>
+<button data-value="b">b: strict --cli-only with persisted setting</button>
+</div>
+
+<div data-choice="q3" data-label="3. Running lf after a HOME-only sandbox install">
+<p><strong>3. After a sandboxed install that only changed <code>HOME</code>, should running that <code>lf</code> with the same <code>HOME</code> stay private?</strong> (a) Built: installer-only; the installer prints <code>Run it with LF_HOME=…</code>, and running <code>lf</code> without <code>LF_HOME</code> still forwards to the main Machine. (b) Make an alternate <code>HOME</code> select a private Home for every <code>lf</code> command, reversing the rule in <code>docs/dev/environment.md</code> that <code>LF_HOME</code> is the sole Machine selector.</p>
+<button data-value="a">a: installer only; require LF_HOME at runtime (as built)</button>
+<button data-value="b">b: alternate HOME selects a private Home everywhere</button>
+</div>

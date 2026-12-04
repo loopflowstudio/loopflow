@@ -39,3 +39,7 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 12. **Resolved 2026-12-04:** item 3 → (a) 90-day retention for prompts and context breakdowns (carried to `LOO-1264`); item 6 → (b) split into three Tasks (`LOO-1259`, `LOO-1264`, `LOO-1263`). Unblocked to resume `build` at Pass 1 server cutover.
 
 13. **Pass 1 sequencing.** Prove the minted claim and holder handoff against the real holder fixture before switching `session.continue`. Include the holder's PID and birth in the reaper's saved-image comparison because the attachment token stays the same during this handoff.
+
+14. **Served start routing.** Route even a live CLI work Session through `session.continue`. SQLite binds a terminal while the provider is preparing, so a terminal ID alone cannot tell a second opener that the registry can serve its view. The server checks both under the launch lock.
+
+15. **Start worker capacity.** Allow four concurrent served starts on the existing 12-thread blocking pool. Preparation may need another worker for checkout or a provider callback. The permit stays with the blocking start through cancellation.

@@ -1,21 +1,25 @@
-at: 106ee103cbed333c664b2bf2a96977aa0dcff20b
+at: 15760669e9d9b352018e2a7d6f113e45c6ca0f10
 first:
+  - path: docs/sessions.md
+    why: Startup, placement, and recovery behavior
+  - path: rust/loopflow-execution/src/machine/wire.rs
+    why: Held Session continuation request
+  - path: rust/loopflow/src/server/session_runtime.rs
+    why: Resolve, prepare, and start under one lock
+  - path: rust/loopflow-execution/src/ops/human_session.rs
+    why: Choose fresh or recorded provider input
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Claim the attachment and prepare the provider
   - path: rust/loopflow-execution/src/os_process/provider_launch.rs
-    why: Shared command data and descriptor setup
-  - path: rust/loopflow-execution/src/harness/provider_launch.rs
-    why: Resolved launch directory and sanitized environment
-  - path: rust/loopflow-execution/src/process/attachment.rs
-    why: One fenced claim accepts explicit caller and launcher
+    why: Shared command and descriptor setup
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Persist receipts and recover the holder's child
   - path: rust/loopflow-storage/src/sqlite/processes.rs
-    why: Holder handoff invalidates stale settlement snapshots
-  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
-    why: Existing holder fields carry the shared command
+    why: Write holder and provider identities under one fence
   - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: Provider spawn on the controlling terminal
-  - path: rust/loopflow-execution/src/harness/codex.rs
-    why: App-server preparation and separate terminal client
+    why: Spawn the provider in its controlling terminal
+  - path: rust/loopflow/tests/transport_tests.rs
+    why: CLI starts, concurrent opens, and Machine restart
   - path: rust/loopflow-execution/src/harness/launch_matrix.rs
-    why: Five providers prove holder and agent identities
-  - path: rust/loopflow-execution/src/transport/registry_tests.rs
-    why: Registry restart preserves the held child
+    why: Attachment and agent identities across five harnesses
 hide: []

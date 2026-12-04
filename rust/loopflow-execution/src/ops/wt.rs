@@ -2,6 +2,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::git::scratch;
 use crate::git::worktrees::{
     github_repo_nwo, list_porcelain, main_repo_root, sibling_worktree_name,
 };
@@ -18,6 +19,7 @@ pub(crate) struct BranchDeletion {
     worktree: Option<PathBuf>,
     remote_head: Option<String>,
     local_head: Option<String>,
+    scratch: Option<scratch::Retirement>,
     force: bool,
 }
 
@@ -105,25 +107,34 @@ pub(crate) fn prepare_delete(
             ));
         }
     }
-    let remotes = git(&repo, &["remote"])?;
-    let remote_head = if remotes.lines().any(|remote| remote == "origin") {
-        let refs = git(
+    let head_ref = format!("refs/heads/{branch}");
+    let scratch_ref = scratch::reference(&branch);
+    let remote_refs = if crate::git::has_origin(&repo)? {
+        git(
             &repo,
-            &[
-                "ls-remote",
-                "--heads",
-                "origin",
-                &format!("refs/heads/{branch}"),
-            ],
-        )?;
-        refs.split_whitespace().next().map(str::to_string)
+            &["ls-remote", "--refs", "origin", &head_ref, &scratch_ref],
+        )?
     } else {
-        None
+        String::new()
     };
+    let remote_tip = |reference| {
+        remote_refs
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(_, name)| *name == reference)
+            .map(|(tip, _)| tip.to_owned())
+    };
+    let remote_head = remote_tip(head_ref.as_str());
+    let remote_scratch = remote_tip(scratch_ref.as_str());
     Ok(BranchDeletion {
-        local_head: ref_exists(&repo, &format!("refs/heads/{branch}"))?
-            .then(|| rev_parse(&repo, &format!("refs/heads/{branch}")))
+        local_head: ref_exists(&repo, &head_ref)?
+            .then(|| rev_parse(&repo, &head_ref))
             .transpose()?,
+        scratch: Some(scratch::Retirement::observe(
+            &repo,
+            scratch_ref,
+            remote_scratch,
+        )),
         repo,
         branch,
         worktree: worktree.map(|(path, _)| path),
@@ -146,6 +157,7 @@ pub(crate) fn branch_copies_at(
         worktree: None,
         remote_head,
         local_head,
+        scratch: None,
         force: false,
     }
 }
@@ -187,6 +199,7 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         worktree,
         remote_head,
         local_head,
+        scratch,
         force,
     } = deletion;
     let lease = worktree
@@ -235,6 +248,9 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
     // A branch absent when observed and created since is new work.
     if local_head.is_some() && ref_exists(&repo, &format!("refs/heads/{branch}"))? {
         delete_local_branch(&repo, &branch)?;
+    }
+    if let Some(scratch) = scratch {
+        scratch.delete(&repo);
     }
     Ok(())
 }

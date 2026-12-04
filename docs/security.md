@@ -118,9 +118,10 @@ authority.
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
-  automatically. When `lf` pushes a feature or Task branch, untracked files
-  under `.lf/scratch/` are backed up to `refs/lf/scratch/<branch>` on `origin`
-  (and also carried directly during Task moves, Session transfers, and rentals).
+  automatically. Task moves, Session transfers, and rentals carry untracked notes
+  directly. With `loopflow.scratchBackup` enabled in the clone's local Git config,
+  an `lf` branch push also backs up untracked notes to
+  `refs/lf/scratch/<branch>` on `origin`.
   Anyone who can read the repository — everyone, on a public repository — can
   fetch those refs, and remotes or mirrors can cache commit history even after
   Loopflow deletes the ref when the checkout retires. When restoring a backup

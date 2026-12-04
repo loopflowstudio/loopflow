@@ -556,6 +556,7 @@ fn checkpoint(
         }
         crate::git::push_with_upstream(root, "origin", &branch, &|_| {})
             .with_context(|| format!("push {branch} before moving {name}"))?;
+        crate::git::scratch::back_up(root);
     }
     let canonical = crate::repository::discover(root)?;
     let repository = store

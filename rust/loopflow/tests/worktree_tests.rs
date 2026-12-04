@@ -1124,6 +1124,10 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
 #[test]
 fn cli_restores_published_scratch_when_replacing_a_worktree() {
     let repo = TestRepo::new();
+    git_stdout(
+        repo.path(),
+        &["config", "--local", "loopflow.scratchBackup", "true"],
+    );
     let planned = plan_placement(repo.path(), WorktreeSegment::parse("notes").unwrap()).unwrap();
     let branch = &planned.branch;
     let checkout = &planned.worktree_path;
@@ -1184,6 +1188,79 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         "+refs/heads/*:refs/remotes/origin/*"
     );
     assert!(!git_stdout(repo.path(), &["branch", "-r"]).contains("scratch"));
+
+    let head = git_stdout(checkout, &["rev-parse", "HEAD"]);
+    fs::write(checkout.join(".lf/scratch/plan.md"), "notes after sync").unwrap();
+    let output = lf_command(home.path())
+        .current_dir(checkout)
+        .args(["wt", "sync"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(git_stdout(checkout, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
+        "notes after sync"
+    );
+
+    git_stdout(
+        repo.bare_path(),
+        &["update-ref", "-d", &format!("refs/heads/{branch}")],
+    );
+    let output = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["wt", "delete", branch])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!checkout.exists());
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["for-each-ref", &reference]),
+        ""
+    );
+    assert_eq!(git_stdout(repo.path(), &["for-each-ref", &reference]), "");
+}
+
+#[test]
+fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TestRepo::new();
+    let branch = "rejected-notes";
+    repo.create_branch(branch);
+    repo.push_new_branch(branch);
+    let old_head = repo.head_sha();
+    git_stdout(
+        repo.path(),
+        &["config", "--local", "loopflow.scratchBackup", "true"],
+    );
+    let hook = repo.bare_path().join("hooks/pre-receive");
+    fs::write(
+        &hook,
+        "#!/bin/sh\nwhile read old new ref; do\n  case \"$ref\" in refs/lf/scratch/*) exit 1;; esac\ndone\n",
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+    repo.create_file(".lf/scratch/plan.md", "working notes");
+    repo.create_file("work.txt", "feature work");
+
+    let home = tempfile::tempdir().unwrap();
+    let output = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["wt", "commit", "-m", "Feature work"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let head = git_stdout(repo.bare_path(), &["rev-parse", branch]);
+    assert_ne!(head, old_head);
+    assert_eq!(head, repo.head_sha());
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["for-each-ref", "refs/lf/scratch"]),
+        ""
+    );
+    let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
+    assert_eq!(log.matches("scratch backup failed").count(), 1, "{log}");
 }
 
 #[test]

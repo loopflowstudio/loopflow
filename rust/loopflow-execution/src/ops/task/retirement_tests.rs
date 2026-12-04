@@ -568,6 +568,18 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = Workspace::new().await;
+        let scratch = crate::git::scratch::reference(&fixture.branch);
+        git(
+            &fixture.checkout,
+            &["config", "--local", "loopflow.scratchBackup", "true"],
+        );
+        let notes = crate::git::scratch::ensure(&fixture.checkout).unwrap();
+        std::fs::write(notes.join("plan.md"), "retain until retirement").unwrap();
+        crate::git::scratch::back_up(&fixture.checkout);
+        assert_eq!(
+            git(&fixture.remote, &["show", &format!("{scratch}:plan.md")]),
+            "retain until retirement"
+        );
         fixture.due();
         git(
             fixture.repo.path(),
@@ -598,6 +610,7 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         )
         .is_empty());
         assert!(fixture.checkout.join("discard-me").exists());
+        assert!(!git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
         assert_eq!(
             fixture
                 .store
@@ -608,9 +621,13 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
                 .phase,
             "closing"
         );
-        // A failed first effect must not be replayed: reject every later push.
+        // The branch deletion must not be replayed. Scratch retires with the checkout.
         let hook = fixture.remote.join("hooks/pre-receive");
-        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\nwhile read old new ref; do\n  case \"$ref\" in refs/heads/*) exit 1;; esac\ndone\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         git(
             fixture.repo.path(),
@@ -623,6 +640,8 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         let pending = fixture.store.sqlite.pending_retirements().unwrap();
         sweep(&fixture.store, &pending).await.unwrap();
         assert!(!fixture.checkout.exists());
+        assert!(git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
+        assert!(git(fixture.repo.path(), &["for-each-ref", &scratch]).is_empty());
         assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
         assert!(fixture.repo.path().join(".git").exists());
         assert!(fixture

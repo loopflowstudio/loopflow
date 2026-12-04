@@ -28,16 +28,16 @@ Check backup refs with `git ls-remote origin 'refs/lf/scratch/*'` and
 `git for-each-ref refs/lf/scratch/`. `git branch -r` and `git config --get-all
 remote.origin.fetch` stay untouched.
 
-Against a bare `origin`, write `.lf/scratch/plan.md`, push with `lf commit` (or
-`lf sync` / `lf pr publish`), verify `git diff main...<branch>` and
+Against a bare `origin`, enable backup with
+`git config --local loopflow.scratchBackup true`, write `.lf/scratch/plan.md`,
+push with `lf commit` (or `lf sync` / `lf publish`), verify `git diff main...<branch>` and
 `git status --porcelain` omit `.lf/scratch/`, delete the worktree and branch,
-and re-place with `lf wt create <branch>` or `lf task checkout <ID>` to confirm
+and re-place with `lf wt create <name>` or `lf task checkout <ID>` to confirm
 `plan.md` returns. Pre-populating `.lf/scratch/` before placement must leave
 existing notes untouched.
 
 Install a `pre-receive` hook in the bare `origin` that rejects
 `refs/lf/scratch/*` to confirm the branch push still exits 0 and advances the
 branch while `$LF_HOME/logs/lf.log` records one warning. Retiring the checkout
-(`lf pr land --local`, `lf task abandon`, `lf pr abandon`) deletes the remote
-ref even if the remote branch head is already gone; a merged, still-open Task
-keeps its ref until retirement.
+with `lf wt delete` or Task cleanup deletes the remote ref even if the branch
+head is already gone. A merged, still-open Task keeps its ref until retirement.

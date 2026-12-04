@@ -1,11 +1,11 @@
 //! The last published snapshot of a branch's working notes lives on origin.
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Seek, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use anyhow::{ensure, Context};
 
@@ -21,10 +21,66 @@ use crate::machine::files::{open_file, parent_directory};
 
 const PREFIX: &str = "refs/lf/scratch";
 const FETCH_REFS: &str = "+refs/lf/scratch/*:refs/lf/scratch/*";
+const BACKUP_SETTING: &str = "loopflow.scratchBackup";
+
+pub(crate) fn reference(branch: &str) -> String {
+    format!("{PREFIX}/{branch}")
+}
 
 pub(crate) fn back_up(checkout: &Path) {
     if let Err(error) = push_snapshot(checkout) {
         tracing::warn!(path = %checkout.display(), error = %error, "scratch backup failed");
+    }
+}
+
+/// The scratch tips observed before retiring the branch. A publication made
+/// after this observation survives retirement's deletion lease.
+#[derive(Debug)]
+pub(crate) struct Retirement {
+    reference: String,
+    local: Option<String>,
+    remote: Option<String>,
+}
+
+impl Retirement {
+    pub(crate) fn observe(repo: &Path, reference: String, remote: Option<String>) -> Self {
+        let local = match local_tip(repo, &reference) {
+            Ok(tip) => tip,
+            Err(error) => {
+                tracing::warn!(path = %repo.display(), %reference, %error, "scratch ref read failed");
+                None
+            }
+        };
+        Self {
+            reference,
+            local,
+            remote,
+        }
+    }
+
+    pub(crate) fn delete(self, repo: &Path) {
+        if let Err(error) = self.delete_refs(repo) {
+            tracing::warn!(path = %repo.display(), reference = %self.reference, %error, "scratch deletion failed");
+        }
+    }
+
+    fn delete_refs(&self, repo: &Path) -> anyhow::Result<()> {
+        let reference = &self.reference;
+        if let Some(tip) = &self.remote {
+            let args = [
+                "push",
+                "--no-verify",
+                "--no-follow-tags",
+                &format!("--force-with-lease={reference}:{tip}"),
+                "origin",
+                &format!(":{reference}"),
+            ];
+            check_remote("push deletion", &remote_git(repo, &args)?)?;
+        }
+        if let Some(tip) = &self.local {
+            git_stdout(repo, &["update-ref", "--no-deref", "-d", reference, tip])?;
+        }
+        Ok(())
     }
 }
 
@@ -45,9 +101,9 @@ pub(crate) fn fetch_refs(repo: &Path) -> Result<(), crate::error::GitError> {
     let with_scratch = ["fetch", "--prune", "--atomic", args[2], args[3], FETCH_REFS];
     match git_stdout(repo, &with_scratch) {
         Ok(_) => Ok(()),
-        Err(error) => {
+        Err(_) => {
             git_stdout(repo, &args)?;
-            tracing::warn!(path = %repo.display(), %error, "scratch fetch failed");
+            tracing::warn!(path = %repo.display(), "scratch fetch failed");
             Ok(())
         }
     }
@@ -60,7 +116,7 @@ fn checkout_ref(checkout: &Path) -> anyhow::Result<Option<String>> {
     if branch == get_default_branch(checkout)? || !has_origin(checkout)? {
         return Ok(None);
     }
-    Ok(Some(format!("{PREFIX}/{branch}")))
+    Ok(Some(reference(&branch)))
 }
 
 fn local_tip(checkout: &Path, reference: &str) -> anyhow::Result<Option<String>> {
@@ -83,6 +139,16 @@ fn remote_git(checkout: &Path, args: &[&str]) -> Result<Output, crate::error::Gi
     let mut configured = vec!["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=30"];
     configured.extend_from_slice(args);
     run_git_inheriting(checkout, &configured, &noninteractive)
+}
+
+fn check_remote(operation: &str, output: &Output) -> anyhow::Result<()> {
+    // Transport output can include credentials in remote URLs.
+    ensure!(
+        output.status.success(),
+        "git {operation} of scratch ref failed with {}",
+        output.status
+    );
+    Ok(())
 }
 
 fn fetch_ref(checkout: &Path, reference: &str) -> anyhow::Result<()> {
@@ -110,11 +176,19 @@ fn fetch_ref(checkout: &Path, reference: &str) -> anyhow::Result<()> {
         }
         return Ok(());
     }
-    successful_output(&args, output)?;
-    Ok(())
+    check_remote("fetch", &output)
 }
 
 fn push_snapshot(checkout: &Path) -> anyhow::Result<()> {
+    // Only the clone's own Git configuration can authorize sending its notes.
+    let args = ["config", "--local", "--type=bool", "--get", BACKUP_SETTING];
+    let setting = run_git(checkout, &args)?;
+    if setting.status.code() == Some(1) && setting.stderr.is_empty() {
+        return Ok(());
+    }
+    if successful_stdout(&args, setting)?.trim() != "true" {
+        return Ok(());
+    }
     let Some(reference) = checkout_ref(checkout)? else {
         return Ok(());
     };
@@ -185,7 +259,7 @@ fn publish_tree(
     {
         return Ok(false);
     }
-    successful_output(&args, output)?;
+    check_remote("push", &output)?;
     let missing = "0".repeat(commit.len());
     git_stdout(
         checkout,
@@ -269,6 +343,84 @@ fn is_empty(root: &Path) -> io::Result<bool> {
     }
 }
 
+fn read_git<T>(
+    mut command: Command,
+    read: impl FnOnce(&mut dyn BufRead) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let mut stderr = tempfile::tempfile()?;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(stderr.try_clone()?)
+        .spawn()?;
+    let result = read(&mut BufReader::new(
+        child.stdout.take().expect("git stdout is piped"),
+    ));
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    let value = result?;
+    if !status.success() {
+        stderr.rewind()?;
+        let mut diagnostic = Vec::new();
+        stderr.take(4096).read_to_end(&mut diagnostic)?;
+        anyhow::bail!(
+            "git exited with {status}: {}",
+            String::from_utf8_lossy(&diagnostic).trim()
+        );
+    }
+    Ok(value)
+}
+
+fn read_record(
+    input: &mut dyn BufRead,
+    delimiter: u8,
+    limit: u64,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let mut record = Vec::new();
+    if input.take(limit).read_until(delimiter, &mut record)? == 0 {
+        return Ok(None);
+    }
+    ensure!(
+        record.pop() == Some(delimiter),
+        "incomplete or oversized scratch backup record"
+    );
+    Ok(Some(record))
+}
+
+fn tree_files(checkout: &Path, snapshot: &str) -> anyhow::Result<Vec<(PathBuf, String)>> {
+    let mut command = Command::new("git");
+    command
+        .current_dir(checkout)
+        .args(["ls-tree", "-rtz", &format!("{snapshot}^{{commit}}")])
+        .stdin(Stdio::null());
+    read_git(command, |input| {
+        let mut files = Vec::new();
+        let mut entries = 0;
+        // A filesystem path plus the mode, type and object ID.
+        while let Some(entry) = read_record(input, 0, 4096 + 128)? {
+            entries += 1;
+            ensure!(
+                entries <= ENTRY_LIMIT,
+                "backup has more than {ENTRY_LIMIT} scratch entries"
+            );
+            let mut fields = entry.splitn(2, |byte| *byte == b'\t');
+            let metadata = fields.next().context("missing scratch tree metadata")?;
+            let path = fields.next().context("missing scratch tree path")?;
+            if let Some(id) = metadata
+                .strip_prefix(b"100644 blob ")
+                .or_else(|| metadata.strip_prefix(b"100755 blob "))
+            {
+                files.push((
+                    PathBuf::from(OsStr::from_bytes(path)),
+                    std::str::from_utf8(id)?.to_owned(),
+                ));
+            }
+        }
+        Ok(files)
+    })
+}
+
 fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
     let root = checked_path(checkout)?;
     if !is_empty(&root)? {
@@ -283,34 +435,9 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
     let Some(snapshot) = local_tip(checkout, &reference)? else {
         return Ok(());
     };
-    let args = ["ls-tree", "-rtz", &format!("{snapshot}^{{commit}}")];
-    let tree = successful_output(&args, run_git(checkout, &args)?)?;
-    let mut files = Vec::new();
-    for (index, entry) in tree
-        .strip_suffix(b"\0")
-        .unwrap_or(&tree)
-        .split(|byte| *byte == 0)
-        .filter(|entry| !entry.is_empty())
-        .enumerate()
-    {
-        ensure!(
-            index < ENTRY_LIMIT,
-            "backup has more than {ENTRY_LIMIT} scratch entries"
-        );
-        let mut fields = entry.splitn(2, |byte| *byte == b'\t');
-        let metadata = fields.next().context("missing scratch tree metadata")?;
-        let path = fields.next().context("missing scratch tree path")?;
-        if let Some(id) = metadata
-            .strip_prefix(b"100644 blob ")
-            .or_else(|| metadata.strip_prefix(b"100755 blob "))
-        {
-            let id = std::str::from_utf8(id)?;
-            files.push((Path::new(OsStr::from_bytes(path)), id));
-        }
-    }
-
+    let tree = tree_files(checkout, &snapshot)?;
     let tracked = tracked_paths(checkout)?;
-    let files = snapshot_paths(&tracked, files.into_iter())?;
+    let files = snapshot_paths(&tracked, tree.iter().map(|(path, id)| (path.as_path(), id)))?;
     if files.is_empty() {
         return Ok(());
     }
@@ -319,15 +446,6 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
         writeln!(requests, "{id}")?;
     }
     requests.rewind()?;
-    let args = ["cat-file", "--batch"];
-    let output = successful_output(
-        &args,
-        Command::new("git")
-            .current_dir(checkout)
-            .args(args)
-            .stdin(requests)
-            .output()?,
-    )?;
     // Build the whole snapshot before publishing it to the empty directory.
     // Renaming over a directory fails if someone writes a note during restore.
     let root = checked_path(checkout)?;
@@ -337,49 +455,43 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
     let parent = root.parent().context("scratch directory has no parent")?;
     fs::create_dir_all(parent)?;
     let git_dir = crate::git::absolute_git_dir(checkout)?;
-    // Stage outside the working tree. A linked worktree on another volume
-    // needs per-file installation inside the ignored directory.
-    let staging = (fs::metadata(parent)?.dev() == fs::metadata(&git_dir)?.dev())
-        .then(|| tempfile::tempdir_in(git_dir))
-        .transpose()?;
-    let target_root = staging.as_ref().map_or(root.as_path(), |dir| dir.path());
-    let mut blobs = output.as_slice();
-    let contents = files
-        .into_iter()
-        .map(|(path, id)| {
-            let newline = blobs
-                .iter()
-                .position(|byte| *byte == b'\n')
-                .context("missing scratch blob header")?;
-            let (header, payload) = blobs.split_at(newline);
+    let staging_directory = if fs::metadata(parent)?.dev() == fs::metadata(&git_dir)?.dev() {
+        git_dir.as_path()
+    } else {
+        parent
+    };
+    let staging = tempfile::tempdir_in(staging_directory)?;
+    let mut command = Command::new("git");
+    command
+        .current_dir(checkout)
+        .args(["cat-file", "--batch"])
+        .stdin(requests);
+    read_git(command, |input| {
+        for (path, id) in files {
+            let header = read_record(input, b'\n', 128)?.context("missing scratch blob header")?;
             let prefix = format!("{id} blob ");
-            let size = std::str::from_utf8(header)?
+            let size = std::str::from_utf8(&header)?
                 .strip_prefix(&prefix)
                 .context("invalid scratch blob header")?
-                .parse::<usize>()?;
-            let (bytes, rest) = payload[1..]
-                .split_at_checked(size)
-                .context("incomplete scratch blob")?;
-            blobs = rest
-                .strip_prefix(b"\n")
-                .context("missing scratch blob terminator")?;
-            Ok((path, bytes))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    for (path, bytes) in contents {
-        let target = snapshot_target(target_root, path)?;
-        fs::create_dir_all(target.parent().context("scratch file has no parent")?)?;
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(target)?
-            .write_all(bytes)?;
-    }
-    if let Some(staging) = staging {
-        if is_empty(&checked_path(checkout)?)? {
-            fs::rename(staging.path(), &root)?;
-            let _ = staging.keep();
+                .parse::<u64>()?;
+            let target = snapshot_target(staging.path(), path)?;
+            fs::create_dir_all(target.parent().context("scratch file has no parent")?)?;
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(target)?;
+            let copied = io::copy(&mut (&mut *input).take(size), &mut file)?;
+            ensure!(copied == size, "incomplete scratch blob");
+            let mut terminator = [0];
+            input.read_exact(&mut terminator)?;
+            ensure!(terminator == [b'\n'], "missing scratch blob terminator");
         }
+        ensure!(input.fill_buf()?.is_empty(), "extra scratch blob data");
+        Ok(())
+    })?;
+    if is_empty(&checked_path(checkout)?)? {
+        fs::rename(staging.path(), &root)?;
+        let _ = staging.keep();
     }
     Ok(())
 }
@@ -387,11 +499,12 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::io::{Seek, Write};
     use std::path::Path;
 
     use loopflow_test_support::TestRepo;
 
-    use super::{fetch_refs, push_snapshot, restore_snapshot};
+    use super::{fetch_refs, push_snapshot, restore_snapshot, BACKUP_SETTING};
     use crate::git::scratch::ensure;
     use crate::git::{git_stdout, rev_parse};
 
@@ -406,6 +519,22 @@ mod tests {
         rev_parse(repo.bare_path(), REF).unwrap()
     }
 
+    fn enable_backup(repo: &Path) {
+        git(repo, &["config", "--local", BACKUP_SETTING, "true"]);
+    }
+
+    #[test]
+    fn backup_requires_the_checkout_owner_to_opt_in() {
+        let repo = TestRepo::new();
+        repo.create_branch(BRANCH);
+        ensure(repo.path()).unwrap();
+        repo.create_file(".lf/scratch/plan.md", "keep local");
+        repo.create_file(".lf/config.yaml", "scratchBackup: true");
+        push_snapshot(repo.path()).unwrap();
+        assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
+        assert_eq!(checked_note(repo.path(), "plan.md"), b"keep local");
+    }
+
     #[test]
     fn backs_up_untracked_bytes_without_touching_the_index_or_worktree() {
         let repo = TestRepo::new();
@@ -413,6 +542,7 @@ mod tests {
         repo.stage_all();
         repo.commit("Track an existing file under scratch");
         repo.create_branch(BRANCH);
+        enable_backup(repo.path());
         let root = ensure(repo.path()).unwrap();
         push_snapshot(repo.path()).unwrap();
         assert_eq!(git(repo.bare_path(), &["for-each-ref", REF]), "");
@@ -461,6 +591,7 @@ mod tests {
         let first = TestRepo::new();
         first.create_branch(BRANCH);
         first.push_new_branch(BRANCH);
+        enable_backup(first.path());
         ensure(first.path()).unwrap();
         first.create_file(".lf/scratch/plan.md", "first");
         push_snapshot(first.path()).unwrap();
@@ -478,6 +609,7 @@ mod tests {
             ],
         );
         restore_snapshot(checkout, true).unwrap();
+        enable_backup(checkout);
         let second = checked_note(checkout, "plan.md");
         assert_eq!(second, b"first");
 
@@ -540,6 +672,7 @@ mod tests {
         let repo = TestRepo::new();
         repo.create_branch(BRANCH);
         ensure(repo.path()).unwrap();
+        enable_backup(repo.path());
         repo.create_file(".lf/scratch/plan.md", "retired notes");
         push_snapshot(repo.path()).unwrap();
         git(repo.bare_path(), &["update-ref", "-d", REF]);
@@ -573,6 +706,31 @@ mod tests {
         let root = repo.path().join(".lf/scratch");
         assert!(fs::symlink_metadata(root.join("link")).is_err());
         assert!(!root.join("submodule").exists());
+    }
+
+    #[test]
+    fn restore_rejects_an_oversized_tree_before_installing_notes() {
+        let repo = TestRepo::new();
+        repo.create_branch(BRANCH);
+        let object = git(repo.path(), &["rev-parse", "HEAD:README.md"]);
+        let mut index = tempfile::tempfile().unwrap();
+        for entry in 0..=super::ENTRY_LIMIT {
+            writeln!(index, "100644 {object}\t{entry}.md").unwrap();
+        }
+        index.rewind().unwrap();
+        let output = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["update-index", "--index-info"])
+            .stdin(index)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let tree = git(repo.path(), &["write-tree"]);
+        let commit = crate::git::commit_tree(repo.path(), &tree, None, "Too many notes").unwrap();
+        git(repo.path(), &["update-ref", REF, &commit]);
+        let error = restore_snapshot(repo.path(), false).unwrap_err();
+        assert!(error.to_string().contains("scratch entries"), "{error}");
+        assert!(!repo.path().join(".lf/scratch").exists());
     }
 
     fn checked_note(repo: &Path, name: &str) -> Vec<u8> {

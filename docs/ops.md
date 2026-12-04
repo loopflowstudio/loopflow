@@ -104,21 +104,24 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 `lf task files`, `lf task find`, `lf task grep`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
-- **Backup on `origin`.** Publishing a feature or Task branch from its
-  checkout (`lf commit` with a push, `lf sync`, `lf publish`, `lf submit`,
-  `lf land`, or a Task move checkpoint) snapshots untracked `.lf/scratch/` files
-  to `refs/lf/scratch/<branch>` on `origin` without touching the index, working
-  tree, PR diff, or `main`. The default branch, detached HEAD, and bare
-  `git push` are skipped. Unchanged notes add no commit; clearing all notes
-  records an empty snapshot so a fresh checkout does not resurrect them.
+- **Backup on `origin`.** To enable remote backup for a clone and its linked
+  worktrees, run `git config --local loopflow.scratchBackup true`. With backup
+  enabled, publishing a feature or Task branch from its checkout snapshots
+  untracked `.lf/scratch/` files to `refs/lf/scratch/<branch>` on `origin`.
+  This covers a push through `lf commit`, `lf sync`, `lf publish`, `lf submit`,
+  `lf land`, or a Task move checkpoint. The backup leaves the index, working
+  tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
+  notes records an empty snapshot so a fresh checkout does not resurrect them.
 - **Restore and cleanup.** Placing a checkout for that branch (`lf task
   checkout`, `lf wt create`) fetches the ref and restores files only when
   `.lf/scratch/` is empty, leaving existing notes and tracked files untouched.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
-  Retiring the checkout (landing, completing, or abandoning) deletes the remote
-  ref even if GitHub already removed the branch; for a branch deleted by hand on
-  GitHub, run `git push origin --delete refs/lf/scratch/<branch>`.
+  Checkout retirement deletes the remote ref even if GitHub already removed the
+  branch head. This includes `lf wt delete` and checkout cleanup after Task
+  completion or abandonment. A merge keeps the backup while the checkout stays
+  open. To clear a backup after manual branch and checkout removal, run
+  `git push origin --delete refs/lf/scratch/<branch>`.
 - **Direct carry between Machines.** Task moves
   (`lf task move`), Session send and receive with a checkout, remote launches,
   and rented runs carry untracked notes directly, including binary files and

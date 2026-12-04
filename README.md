@@ -124,7 +124,7 @@ lf resume                                  # return to this checkout's conversat
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
-| Run your repository's configured release process | `lf repo release run <version>` |
+| Draft release notes and run your repository's release workflow | `lf release-run 'ship <version>'` |
 | Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
 
 ## Requirements

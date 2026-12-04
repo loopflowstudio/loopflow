@@ -203,42 +203,44 @@ Synced onto origin/jack/loo-12-retry-budget.
 
 ## Releases
 
-```bash
-lf repo release check                     # has anything merged since the last tag?
-lf repo release run patch                 # bump, release notes, PR, build, tag, publish
-lf repo release run minor --target cli    # scoped to one target's area and tag prefix
-lf repo release status                    # where the current release stands
-```
-
-`lf repo release run` bumps version manifests, writes release notes, lands a
-release PR, builds the exact merged commit, and tags it only after the build
-and publisher succeed. If interrupted, rerunning resumes the same version
-instead of bumping again.
-
-Manage regressions and the `stable` release marker:
+Release with built-in Skills instead of a fixed release config. Your repository's
+`release/README.md` and `.github/workflows/release*.yml` define the inputs and
+conventions; `release-run` reads them and drives the release end to end.
 
 ```bash
-lf repo release regress v0.15.3 "Sessions lose their name"  # holds stable below v0.15.3
-lf repo release issues                                      # open regressions
-lf repo release promote --dry-run                           # preview moving stable
-lf repo release promote                                     # move stable now
+lf release-run 'ship 0.17.0'          # draft/land notes, dispatch workflow, watch to completion
+lf release-notes 0.17.0               # draft release/v0.17.0/NOTES.md in this checkout
+lf release-notes 0.17.0 <commit>      # pin the upper bound to a specific commit
 ```
 
-Declare per-target build and publish commands in `.lf/config.yaml` (see
-[Releases](config.md#releases) for all fields):
-
-```yaml
-# .lf/config.yaml
-release:
-  targets:
-    cli:
-      area: [packages/cli/]
-      tag_prefix: cli/
-      verify: [scripts/check-release cli]
-      prepare: [scripts/prepare-release cli {version}]
-      workflow: .github/workflows/release-cli.yml
-      completion: github-release
+```text
+$ lf release-notes 0.17.0
+Range: v0.16.1..v0.17.0-rc.1 (42 PRs)
+Wrote release/v0.17.0/NOTES.md (folded and removed release/unreleased/MIGRATION.md)
 ```
+
+- **`lf release-notes <version> [<ref>]`** writes `release/v<version>/NOTES.md`
+  in the current checkout without creating a branch or PR. It resolves the range
+  from the previous final through `v<version>` if published, else the newest
+  `v<version>-rc.N`, else the commit you pass, else `HEAD`, and reports that
+  range. It grounds the notes in merged PRs, the Tasks they delivered, and any
+  files added under `release/unreleased/` in range — folding their operational
+  guidance into the notes and deleting them. Edit the draft like any other file
+  and land it from a branch (`lf land`). To update notes on an already-published
+  GitHub Release:
+
+  ```bash
+  gh release edit v0.17.0 --notes-file release/v0.17.0/NOTES.md
+  ```
+
+- **`lf release-run [<instruction>]`** reads `release/README.md` and
+  `.github/workflows/release*.yml` to see how your repository cuts releases.
+  Without a version it proposes one from what merged (asking interactively, or
+  stopping with its proposal when headless). Before any final it drafts and
+  lands `release/vX.Y.Z/NOTES.md`, dispatches the workflow, watches it by run ID
+  (`gh run watch <id> --exit-status`), and reports the release tag, commit, and
+  URL. Extend either skill with `extends: lf:release-run` or
+  `extends: lf:release-notes` if your repository adds extra steps.
 
 ## Machines
 
@@ -413,7 +415,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
 | `lf task auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
-| `lf repo release run\|check\|status\|regress\|promote` | End-to-end releases and stable promotion |
+| `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf wt …` | Git operations with Task and stack awareness |
 | `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |

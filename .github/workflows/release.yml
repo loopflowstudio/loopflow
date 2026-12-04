@@ -1,6 +1,9 @@
 name: Release
 
-run-name: ${{ inputs.promote != '' && format('Promote {0}', inputs.promote) || format('Cut {0} candidate', inputs.candidate) }}
+run-name: >-
+  ${{ inputs.promote != '' && format('Promote {0}', inputs.promote) ||
+      inputs.final != '' && format('Cut {0} final', inputs.final) ||
+      format('Cut {0} candidate', inputs.candidate) }}
 
 on:
   workflow_dispatch:
@@ -9,10 +12,13 @@ on:
         description: Cut the next candidate for X.Y.Z (defaults to the newest dev build)
         type: string
       ref:
-        description: Commit on main to cut a candidate from (optional)
+        description: Commit on main to cut a candidate or final from (optional)
         type: string
       promote:
         description: Promote vX.Y.Z-rc.N from its exact commit
+        type: string
+      final:
+        description: Cut final X.Y.Z directly (defaults to the newest dev build)
         type: string
 
 permissions: {}
@@ -43,6 +49,7 @@ jobs:
         env:
           CANDIDATE: ${{ inputs.candidate }}
           PROMOTE: ${{ inputs.promote }}
+          FINAL: ${{ inputs.final }}
           RELEASE_REF: ${{ inputs.ref }}
           GH_TOKEN: ${{ github.token }}
         run: uv run --locked python scripts/ci_release.py plan
@@ -119,7 +126,7 @@ jobs:
 
   website:
     needs: [plan, publish]
-    if: inputs.promote != ''
+    if: ${{ !contains(needs.plan.outputs.tag, '-rc.') }}
     permissions:
       contents: read
     uses: ./.github/workflows/website-deploy.yml

@@ -1,12 +1,12 @@
 # LOO-1223: Publish Loopflow releases from GitHub Actions
 
-A release is a run of `.github/workflows/release.yml` started by hand on `main`. A direct input (`final=`, pass 9) cuts a stable version without a candidate for urgent fixes. Binaries and `Loopflow.app` stamp the Git tag as their version at build time. Candidates (`vX.Y.Z-rc.N`, GitHub prereleases) feed `preview`. A promotion rebuilds its candidate's exact commit as `vX.Y.Z`, advances `stable`, and ends by deploying the website from that tag.
+A release is a run of `.github/workflows/release.yml` started by hand on `main`. Binaries and `Loopflow.app` stamp the Git tag as their version at build time. Candidates (`vX.Y.Z-rc.N`, GitHub prereleases) feed `preview`. A promotion rebuilds its candidate's exact commit as `vX.Y.Z`. A direct `final=` cuts that version from the newest dev build or a named commit on `main`. Both ways of cutting a final advance `stable` and deploy the website from that tag.
 
 The host path (`lf release run` on the cron host + `scripts/publish_release.py`) stops publishing in this change: its publisher moves into the workflow, and its schedule leaves the host. The `lf release` command and `ops/release.rs` stay until the follow-up Task deletes them (the brief's fence).
 
 ## Review targets
 
-Pass 9 builds the two ship-review answers not yet built and the concept review's fixes (`scratch/concept-review.html`, reviewed at `90eb5e7f29`). It must make true:
+Pass 9 implements the two outstanding ship-review answers and the concept review's fixes (`scratch/concept-review.html`, reviewed at `90eb5e7f29`).
 
 1. **Mac app downloads come from the GitHub Release** (ship-review Q2b). Appcast enclosures point at `https://github.com/loopflowstudio/loopflow/releases/download/<tag>/Loopflow.dmg` with the same EdDSA signature and length. `_upload_dmg`, `_upload_versioned_dmg` and `ReleasePlan.dmg_name` are gone; R2 receives only `appcast-preview.xml` and, for stable, `appcast-stable.xml`. Verification checks the feeds against the GitHub asset and no longer reads R2 DMGs. `docs/getting-started.md:20` and every website download link use `https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg`. The `release/README.md` artifact table, its failure steps and `.lf/directions/release-evidence.md` lose the R2 DMG lines. Built first: it deletes the `Loopflow-latest.dmg` branch the direct path would otherwise carry.
 2. **`final=X.Y.Z` cuts a stable version directly** (ship-review Q1b). The workflow then publishes `vX.Y.Z` from the newest dev build, or from `ref=`. It becomes Latest, writes both feeds, uses notes since the previous stable version, and deploys the site. Exactly one of `candidate`, `promote` and `final` is accepted. `ref` is refused only with `promote`. An existing `vX.Y.Z` is refused. The run title names the version for all three inputs. The input name follows the recorded answer. Concept-review question 1 recommends `stable=`; the choice is marked below.
@@ -27,7 +27,7 @@ Settled in kickoff and confirmed by the concept review:
 - **Triggers: `workflow_dispatch` on `main` only.** No `push: tags` (the tag is created by the run, not before it), so `signing`, `release` and `website` stay `main`-only; no tag ruleset exists on the repo and none is needed.
 - **Streams under shape A, derived from GitHub flags, no stored pointer.** Candidates: `appcast-preview.xml`, GitHub prerelease. Stable versions also get `appcast-stable.xml` and GitHub `Latest`. The DMG is the Release's `Loopflow.dmg` (decision G). `lf install --preview` / `install.sh --channel preview` = newest non-draft release including prereleases; `--stable` / default = `releases/latest`. The 7-day soak and `regressed-in:` gate retire: candidates soak on `preview` until promoted; fixes ship forward as the next `-rc.N`.
 - **`CFBundleVersion` / `<sparkle:version>` is numeric**: `((major*1000 + minor)*1000 + patch)*1000 + stage`, `stage` = N for `-rc.N` (1..=998), 999 for a final (`0.17.0-rc.1` → `17000001`, `0.17.0` → `17000999`). Sparkle stops comparing at `-` and Apple requires numeric components. `CFBundleShortVersionString` carries the full version.
-- **Website: deployed by the promotion run** (pass 6) through `website-deploy.yml` as a called workflow with the promoted tag; `workflow_dispatch` stays for a hand-started redeploy and, from pass 7, takes the tag too. `GITHUB_TOKEN`-created releases don't fire `on: release`.
+- **Website: deployed by the run that publishes a final** through `website-deploy.yml` with the planned tag. A hand-started redeploy also takes a tag. `GITHUB_TOKEN`-created releases don't fire `on: release`.
 - **Credentials**: GitHub Releases via `GITHUB_TOKEN`; crates.io already retired (#1951, `publish = false`); R2 and Fly have no native GitHub OIDC, so bucket-scoped R2 keys + `SPARKLE_ED_PRIVATE_KEY` live in `release`, an app-scoped `FLY_API_TOKEN` in `website`, Apple in the existing `signing`. All three `main`-only.
 
 Taken from the concept review in this headless run, **for ship-review** (each is the review's recommendation; alternative named):
@@ -60,16 +60,17 @@ Known and accepted: an installed 0.16.0 on `preview` skips prereleases in `lf in
 2. `build` — `package-build.yml` with `release_tag`: stamp and smoke-test all four `lf` tarballs, then build, sign and notarize the DMG (`signing` env) — after pass 6 the same job the dev build uses.
 3. `publish` — `release` env + `contents: write`: create (or replace a stale) draft GitHub Release, upload 7 assets (4 tarballs, `Loopflow.dmg`, `install.sh`, `SHA256SUMS`) with `--clobber`, verify digests, flip public (creates the tag); then sign and write the appcast(s), whose enclosures point at the Release's DMG; read back public URLs, EdDSA signatures, container `install.sh` smoke. Each step is idempotent so "Re-run failed jobs" finishes a partial run.
 
-One publishing job keeps this order (questions.md 9). 4. `website` (promotions only, pass 6) — calls `website-deploy.yml` with the tag.
+One publishing job keeps this order (questions.md 9). 4. `website` calls `website-deploy.yml` with the final's tag after publication and verification.
 
 ## Passes
 
 ### Built so far
 
-Passes 1–8 (`67cd70fdce` … `dd5b3a970`) and the ship-review follow-ups (`19d4b1b763`: repo `.lf/skills/release-run.md`, versioned run titles) built everything except targets 1–8 above. Results the code can't show:
+Passes 1–8 (`67cd70fdce` … `dd5b3a970`) and the ship-review follow-ups (`19d4b1b763`) built the workflow. Pass 9 implemented the review targets above. Results the code can't show:
 
 - The pinned Sparkle 2.10.1 comparator orders `0.15.1 < 0.16.0 < 17000001 < 17000002 < 17000999`. `git describe` picks `v0.17.0` when both lightweight tags point to one commit.
 - The live read-only planner chose the newest *successful* `Packages (main)` commit (`03907e4313`). With `ref=origin/main^`, it chose `dc202b50b7`. The last 30 `Packages (main)` runs report the commit that CI passed.
+- On pass 9, the read-only `FINAL=0.17.1` planner selected `a702a33944` by default and `e720e8dbdb` with `RELEASE_REF=origin/main^`. Both chose `v0.16.0` for notes and emitted the run notice.
 - The branch build's `lf repo release promote --dry-run` exits 1 here (`completion: workflow`), so only a release run moves stable.
 - Waiting on the first hosted run: Apple's handling of `0.17.0-rc.1` and an eight-digit build number, notarization, R2 and Sparkle writes, the container install smoke, Fly, and environment secrets reaching called workflows. A wrong R2 key on the first candidate would leave `v0.17.0-rc.1` public on GitHub until a `--failed` rerun. After target 1, only the feeds can be missing.
 

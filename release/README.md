@@ -1,13 +1,17 @@
 # Releases
 
 ```bash
-gh workflow run release.yml --ref main -f candidate=0.17.0 && gh run watch
-gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1 && gh run watch
+gh workflow run release.yml --ref main -f candidate=0.17.0
+gh run watch RUN_ID --exit-status
+gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1
+gh run watch RUN_ID --exit-status
 ```
 
-The first command cuts the next `v0.17.0-rc.N` from the newest successful
-`Packages (main)` run, the build selected by `lf install --dev`. The second
-promotes the named candidate by rebuilding its exact commit as `v0.17.0`.
+Take each `RUN_ID` from the end of the dispatch URL. The candidate dispatch
+cuts the next `v0.17.0-rc.N` from the newest successful `Packages (main)` run,
+the build selected by `lf install --dev`. Run `gh run view RUN_ID` to see the
+planned tag and commit in the annotations. Use that tag for promotion, which
+rebuilds its exact commit as `v0.17.0`.
 For the first candidate after cutover, wait for `Packages (main)` to finish
 successfully on the workflow's merge commit or a later commit. Those builds
 support stamping the release tag as the version.
@@ -16,22 +20,24 @@ support stamping the release tag as the version.
 
 Loopflow publishes through manual `.github/workflows/release.yml` runs on
 `main`. The daily host schedule and `lf release run` have been retired for
-this repository. Pass exactly one of `candidate` or `promote`. To cut a
-candidate from a specific commit on `origin/main`, pass its SHA. The commit
-can be used before its dev build finishes.
+this repository. Pass exactly one of `candidate`, `promote`, or `final`.
+For an urgent fix, cut a final in one run. Both `candidate` and `final` use
+the newest dev build by default. Pass the fix's SHA on `origin/main` to
+include it before its dev build finishes.
 
 ```bash
-gh workflow run release.yml --ref main -f candidate=0.17.0 -f ref=<sha>
+gh workflow run release.yml --ref main -f final=0.17.1 -f ref=SHA
+gh run watch RUN_ID --exit-status
 ```
 
 The Git tag sets the version in the signed binaries and `Loopflow.app`.
 Workspace manifests stay at `0.0.0`. Untagged development builds report
 `<nearest version>+<sha>`. GitHub generates candidate notes since the
-previous tag and promotion notes since the previous real version. Edit
+previous tag and final notes since the previous final. Edit
 the notes on the GitHub Release page. Historical `release/vX.Y.Z/` archives
 end at `v0.16.0`.
 
-Promotion deploys the website from the promoted tag. To redeploy by hand,
+Each final deploys the website from its tag. To redeploy by hand,
 pass a published release tag on `main`.
 
 ```bash
@@ -46,21 +52,22 @@ Publication uses the credentials in the protected GitHub Actions environments.
 
 1. Create a draft GitHub Release, upload the seven assets, and verify their digests.
 2. Publish the GitHub Release and create its tag.
-3. Write the signed `appcast-preview.xml` and, for promotions,
+3. Write the signed `appcast-preview.xml` and, for a final,
    `appcast-stable.xml` to R2. Both point to `Loopflow.dmg` on the GitHub Release.
 4. Check the public downloads and appcast signatures, then run the containerized
    `install.sh` smoke test. A check can fail after publication.
-5. For a promotion, deploy the website and verify its `/healthz` reports the
-   promoted tag. A site deployment failure fails the promotion run.
+5. For a final, deploy the website and verify its `/healthz` reports the
+   final tag. A site deployment failure fails the release run.
 
 If a run fails before publication, a fresh dispatch can use the same version.
-A candidate can pick up a fix on `main`. Promotion still rebuilds the selected
-candidate's commit. The new run replaces a draft whose commit or assets differ.
+The `candidate` and `final` inputs can pick up a fix on `main`. Promotion
+rebuilds the selected candidate's commit. The new run replaces a draft whose
+commit or assets differ.
 
 If publication succeeds and a later step fails, `lf install` can see the
 release while the app's updater is still behind. Re-run the failed jobs to
 finish publishing with the original artifacts. If only the site deploy fails,
-the same command retries that job with the promoted tag.
+the same command retries that job with the final tag.
 
 ```bash
 gh run rerun <run-id> --failed
@@ -93,8 +100,8 @@ Apple requires numeric components.
 | Stream | What it is | How it moves |
 |--------|------------|--------------|
 | `dev` | Newest green `main` build | Every green `main` (`Packages (main)`) |
-| `preview` | Newest published release or candidate | Every `candidate=` or `promote=` run |
-| `stable` | Newest promoted real version (GitHub `Latest`) | Every `promote=` run |
+| `preview` | Newest published candidate or final | Every release |
+| `stable` | Published final marked GitHub `Latest` | Every `promote=` or `final=` run |
 
 ```bash
 lf install --dev        # follow green main (needs gh auth)
@@ -119,10 +126,10 @@ on a Mac installs that run's signed, notarized `Loopflow.app` with its `lf`.
 The installed `Loopflow.app` updates itself through Sparkle from its stream's
 appcast. `dev` has no appcast and runs no updater: each `lf install --dev`
 replaces the app itself, quitting and reopening it when it runs. `release.yml`
-writes `appcast-preview.xml` on every candidate and real version, and
-`appcast-stable.xml` on promotion, signed with `SPARKLE_ED_PRIVATE_KEY` from
-the `release` GitHub Actions environment against `SUPublicEDKey` in
-`swift/LoopflowMac/Info.plist`. The app's first launch after an update runs
+writes `appcast-preview.xml` on every candidate and final, and
+`appcast-stable.xml` on every final. Both are signed with the `release` GitHub
+Actions environment's `SPARKLE_ED_PRIVATE_KEY` and verified against
+`SUPublicEDKey` in `swift/LoopflowMac/Info.plist`. The app's first launch after an update runs
 `lf install adopt`, which migrates the store and links `lf` into the new bundle
 without moving files.
 
@@ -196,7 +203,7 @@ LOO-1223.
 
 | Practice | Seen in | Here |
 |----------|---------|------|
-| Cut every release from `main`; no paired minor/patch snapshot | Docker, opencode, Codex alphas, Ghostty tip | Adopted: candidates default to the newest dev build, and promotion rebuilds the candidate's commit |
+| Cut every release from `main`; no paired minor/patch snapshot | Docker, opencode, Codex alphas, Ghostty tip | Adopted: `candidate` and `final` default to the newest dev build, and promotion rebuilds the candidate's commit |
 | Sign and publish in CI behind protected environments | Codex, OpenCode, t3code | Adopted: `signing`, `release`, and `website` are `main`-only GitHub Actions environments |
 | Skip bad builds instead of yanking them | Claude Code, Rust | Adopted: candidates soak on `preview` until promoted; fixes ship forward as the next `-rc.N` |
 | One appcast per stream, chosen by a setting | Ghostty | Adopted: `appcast-preview.xml` and `appcast-stable.xml` |

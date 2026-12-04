@@ -5,7 +5,6 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import Page, expect
 
-
 MAC_DOWNLOAD_URL = (
     "https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg"
 )

@@ -102,39 +102,35 @@ def _version_key(version: str) -> tuple[int, int, int, int] | None:
     return int(match[1]), int(match[2]), int(match[3]), int(match[4] or "999")
 
 
-def plan_release(candidate: str, promote: str, ref: str = "") -> ReleasePlan:
-    if bool(candidate) == bool(promote):
-        raise ValueError("pass exactly one of candidate=X.Y.Z or promote=vX.Y.Z-rc.N")
+def plan_release(
+    candidate: str = "", promote: str = "", *, final: str = "", ref: str = ""
+) -> ReleasePlan:
+    if sum(bool(value) for value in (candidate, promote, final)) != 1:
+        raise ValueError("pass exactly one of candidate=X.Y.Z, promote=vX.Y.Z-rc.N, or final=X.Y.Z")
     if promote and ref:
-        raise ValueError("ref can only be used with candidate")
-    version = (candidate or promote).removeprefix("v")
+        raise ValueError("ref can be used with candidate or final, but not with promote")
+    version = (candidate or promote or final).removeprefix("v")
     key = _version_key(version)
-    if key is None or (key[3] == 999) != bool(candidate):
-        raise ValueError("expected candidate=X.Y.Z or promote=vX.Y.Z-rc.N (1–998)")
-    base = version.split("-rc.")[0]
-    final = f"v{base}"
+    if key is None or (key[3] != 999) != bool(promote):
+        raise ValueError("expected candidate=X.Y.Z, promote=vX.Y.Z-rc.N (1–998), or final=X.Y.Z")
+    final_tag = f"v{version.split('-rc.')[0]}"
     tags = {
         tag: parsed
         for tag in _git("tag", "--list", "v[0-9]*").splitlines()
         if (parsed := _version_key(tag[1:])) is not None
     }
-    if final in tags:
-        raise ValueError(f"{final} already exists")
+    if final_tag in tags:
+        raise ValueError(f"{final_tag} already exists")
 
+    tag = final_tag
     if candidate:
-        number = max((tag[3] for tag in tags.values() if tag[:3] == key[:3]), default=0) + 1
+        number = max((value[3] for value in tags.values() if value[:3] == key[:3]), default=0) + 1
         if number == 999:
-            raise ValueError(f"{final} has used all 998 candidate numbers")
-        tag = f"{final}-rc.{number}"
-        if ref:
-            try:
-                commit = _git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
-            except RuntimeError as error:
-                raise ValueError(f"ref {ref!r} does not resolve to a commit") from error
-        else:
-            commit = _newest_dev_commit()
+            raise ValueError(f"{final_tag} has used all 998 candidate numbers")
+        tag = f"{final_tag}-rc.{number}"
         key = (*key[:3], number)
-    else:
+
+    if promote:
         candidate_tag = f"v{version}"
         if candidate_tag not in tags:
             raise ValueError(f"candidate {candidate_tag} does not exist")
@@ -143,9 +139,15 @@ def plan_release(candidate: str, promote: str, ref: str = "") -> ReleasePlan:
             for release in _releases()
         ):
             raise ValueError(f"{candidate_tag} has no published candidate release")
-        tag = final
         commit = _git("rev-parse", f"refs/tags/{candidate_tag}^{{commit}}")
         key = (*key[:3], 999)
+    elif ref:
+        try:
+            commit = _git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+        except RuntimeError as error:
+            raise ValueError(f"ref {ref!r} does not resolve to a commit") from error
+    else:
+        commit = _newest_dev_commit()
 
     if subprocess.run(
         ["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT, check=False
@@ -462,9 +464,10 @@ def main() -> None:
     try:
         if args.operation == "plan":
             plan = plan_release(
-                os.environ.get("CANDIDATE", ""),
-                os.environ.get("PROMOTE", ""),
-                os.environ.get("RELEASE_REF", ""),
+                candidate=os.environ.get("CANDIDATE", ""),
+                promote=os.environ.get("PROMOTE", ""),
+                final=os.environ.get("FINAL", ""),
+                ref=os.environ.get("RELEASE_REF", ""),
             )
             outputs = {"tag": plan.tag, "commit": plan.commit, "previous_tag": plan.previous_tag}
             lines = "".join(f"{key}={value}\n" for key, value in outputs.items())
@@ -472,6 +475,7 @@ def main() -> None:
                 with Path(output).open("a") as file:
                     file.write(lines)
             print(lines, end="")
+            print(f"::notice::{plan.tag} from {plan.commit}")
         else:
             plan = ReleasePlan(args.tag, args.commit, args.previous_tag)
             operations[args.operation](plan, args.artifacts.resolve())

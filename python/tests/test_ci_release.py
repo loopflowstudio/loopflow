@@ -204,27 +204,35 @@ def _assert_feed(services, stream, tag, build):
 
 
 @pytest.mark.parametrize(
-    ("candidate", "promote"),
+    ("candidate", "promote", "final"),
     [
-        ("", ""),
-        ("0.17.0", "v0.17.0-rc.1"),
-        ("0.17.0-rc.1", ""),
-        ("0.017.0", ""),
-        ("0.1000.0", ""),
-        ("0.17.1000", ""),
-        ("0.17.0\n", ""),
-        ("", "v0.17.0"),
-        ("", "0.17.0-rc.0"),
-        ("", "v0.17.0-rc.999"),
+        ("", "", ""),
+        ("0.17.0", "v0.17.0-rc.1", ""),
+        ("0.17.0", "", "0.17.0"),
+        ("", "v0.17.0-rc.1", "0.17.0"),
+        ("0.17.0-rc.1", "", ""),
+        ("0.017.0", "", ""),
+        ("0.1000.0", "", ""),
+        ("0.17.1000", "", ""),
+        ("0.17.0\n", "", ""),
+        ("", "v0.17.0", ""),
+        ("", "0.17.0-rc.0", ""),
+        ("", "v0.17.0-rc.999", ""),
+        ("", "", "0.17.0-rc.1"),
     ],
 )
-def test_planner_refuses_ambiguous_or_invalid_inputs(candidate, promote):
+def test_planner_refuses_ambiguous_or_invalid_inputs(candidate, promote, final):
     with pytest.raises(ValueError, match="expected|exactly one"):
-        ci_release.plan_release(candidate, promote)
+        ci_release.plan_release(candidate, promote, final=final)
 
 
+@pytest.mark.parametrize(
+    ("operation", "tag"), [("CANDIDATE", "v0.17.0-rc.2"), ("FINAL", "v0.17.0")]
+)
 @pytest.mark.parametrize("named_ref", [False, True], ids=["newest-dev", "named-ref"])
-def test_dispatch_cuts_the_selected_commit(publisher, tmp_path, monkeypatch, capsys, named_ref):
+def test_dispatch_cuts_the_selected_commit(
+    publisher, tmp_path, monkeypatch, capsys, named_ref, operation, tag
+):
     services, _ = publisher
     services.git("commit", "--allow-empty", "-qm", "main advanced before packages finished")
     unbuilt_commit = services.git("rev-parse", "HEAD")
@@ -233,43 +241,48 @@ def test_dispatch_cuts_the_selected_commit(publisher, tmp_path, monkeypatch, cap
     services.git("tag", "v0.17.0-rc.1")
     output = tmp_path / "outputs"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setenv("CANDIDATE", "v0.17.0")
-    monkeypatch.delenv("PROMOTE", raising=False)
+    for name in ("CANDIDATE", "PROMOTE", "FINAL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(operation, "v0.17.0")
     monkeypatch.setenv("RELEASE_REF", unbuilt_commit[:12] if named_ref else "")
     if named_ref:
         services.dev_commit = None
     monkeypatch.setattr(sys, "argv", ["ci_release.py", "plan"])
     ci_release.main()
+    commit = unbuilt_commit if named_ref else services.dev_commit
     assert output.read_text().splitlines() == [
-        "tag=v0.17.0-rc.2",
-        f"commit={unbuilt_commit if named_ref else services.dev_commit}",
+        f"tag={tag}",
+        f"commit={commit}",
         "previous_tag=v0.16.0",
     ]
-    assert capsys.readouterr().out == output.read_text()
+    assert capsys.readouterr().out == output.read_text() + f"::notice::{tag} from {commit}\n"
 
 
-def test_candidate_requires_a_successful_dev_build(publisher):
+@pytest.mark.parametrize("operation", ["candidate", "final"])
+def test_release_without_ref_requires_a_successful_dev_build(publisher, operation):
     services, _ = publisher
     services.dev_commit = None
     with pytest.raises(ValueError, match=r"no successful Packages \(main\) run"):
-        ci_release.plan_release("0.17.0", "")
+        ci_release.plan_release(**{operation: "0.17.0"})
 
 
-def test_candidate_ref_must_resolve_to_a_commit(release_checkout):
+@pytest.mark.parametrize("operation", ["candidate", "final"])
+def test_release_ref_must_resolve_to_a_commit(release_checkout, operation):
     with pytest.raises(ValueError, match="does not resolve to a commit"):
-        ci_release.plan_release("0.17.0", "", "--help")
+        ci_release.plan_release(**{operation: "0.17.0"}, ref="--help")
 
 
-def test_candidate_ref_must_be_on_main(release_checkout):
+@pytest.mark.parametrize("operation", ["candidate", "final"])
+def test_release_ref_must_be_on_main(release_checkout, operation):
     release_checkout("switch", "-qc", "unmerged")
     release_checkout("commit", "--allow-empty", "-qm", "unmerged commit")
     with pytest.raises(ValueError, match="not an ancestor of origin/main"):
-        ci_release.plan_release("0.17.0", "", "unmerged")
+        ci_release.plan_release(**{operation: "0.17.0"}, ref="unmerged")
 
 
 def test_promotion_ref_is_an_input_error():
-    with pytest.raises(ValueError, match="ref can only be used with candidate"):
-        ci_release.plan_release("", "v0.17.0-rc.1", "origin/main")
+    with pytest.raises(ValueError, match="not with promote"):
+        ci_release.plan_release(promote="v0.17.0-rc.1", ref="origin/main")
 
 
 def test_candidates_count_tags_and_refuse_a_version_that_already_shipped(publisher):
@@ -337,6 +350,31 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
     assert services.smoked == [candidate.tag, final.tag]
 
 
+def test_final_publishes_without_a_candidate_and_uses_notes_since_the_previous_final(publisher):
+    services, directory = publisher
+    services.git("tag", "v0.16.1-rc.1")
+    final = ci_release.plan_release(final="0.17.0")
+    _publish(final, directory)
+
+    assert services.git("rev-parse", "v0.17.0") == services.dev_commit
+    assert services.latest == "v0.17.0"
+    (release,) = services.releases
+    assert not release["prerelease"]
+    assert set(services.objects) == {"appcast-preview.xml", "appcast-stable.xml"}
+    for stream in ("preview", "stable"):
+        _assert_feed(services, stream, "v0.17.0", "17000999")
+    assert services.notes == [
+        {
+            "tag_name": "v0.17.0",
+            "target_commitish": services.dev_commit,
+            "previous_tag_name": "v0.16.0",
+        }
+    ]
+    assert services.smoked == ["v0.17.0"]
+    with pytest.raises(ValueError, match=r"v0\.17\.0 already exists"):
+        ci_release.plan_release(final="0.17.0")
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -374,14 +412,16 @@ def test_failed_publish_resumes_without_replacing_public_assets(publisher, failu
     assert len([name for name in services.assets if name.startswith(f"{final.tag}/")]) == 7
 
 
-@pytest.mark.parametrize("promote", [False, True], ids=["candidate", "promotion"])
-def test_fresh_dispatch_replaces_a_failed_draft(publisher, promote):
+@pytest.mark.parametrize("operation", ["candidate", "promote", "final"])
+def test_fresh_dispatch_replaces_a_failed_draft(publisher, operation):
     services, directory = publisher
-    candidate = ci_release.plan_release("0.17.0", "")
-    if promote:
+    value = "0.17.0"
+    if operation == "promote":
+        candidate = ci_release.plan_release(candidate=value)
         _publish(candidate, directory)
-    inputs = ("", candidate.tag) if promote else ("0.17.0", "")
-    failed = ci_release.plan_release(*inputs)
+        value = candidate.tag
+    inputs = {operation: value}
+    failed = ci_release.plan_release(**inputs)
     services.failure = "before public"
     with pytest.raises(RuntimeError, match="lost response from before public"):
         _publish(failed, directory)
@@ -394,15 +434,15 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, promote):
     services.git("update-ref", "refs/remotes/origin/main", "HEAD")
     services.dev_commit = services.git("rev-parse", "HEAD")
     (directory / "Loopflow.dmg").write_bytes(b"newly signed DMG")
-    retry = ci_release.plan_release(*inputs)
+    retry = ci_release.plan_release(**inputs)
     assert retry.tag == failed.tag
-    assert retry.commit == (candidate.commit if promote else services.git("rev-parse", "HEAD"))
+    assert retry.commit == (failed.commit if operation == "promote" else services.dev_commit)
     _publish(retry, directory)
 
     release = services.releases[-1]
     assert release["id"] != draft["id"]
     assert not release["draft"]
-    assert len(services.releases) == (2 if promote else 1)
+    assert len(services.releases) == (2 if operation == "promote" else 1)
     assert services.git("rev-parse", retry.tag) == retry.commit
     assert services.assets[f"{retry.tag}/Loopflow.dmg"] == b"newly signed DMG"
     assert retry.tag.encode() in services.objects["appcast-preview.xml"]

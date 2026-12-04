@@ -218,10 +218,10 @@ artifacts expired, `gh run rerun <id>`, or land a commit.
 
 ## Releases and website deploy
 
-A manual `release.yml` run builds a candidate or promotes a published
-candidate. After publication, promotion calls `website-deploy.yml` with
-the promoted tag. The release guide covers dispatch inputs, manual site
-deploys, and retries. [Release guide](../release/README.md)
+A manual `release.yml` run builds a candidate, promotes a published candidate,
+or cuts a final directly. After publishing a final, the run calls
+`website-deploy.yml` with its tag. The release guide covers dispatch inputs,
+manual site deploys, and retries. [Release guide](../release/README.md)
 
 ### Signing secrets
 

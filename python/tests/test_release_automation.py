@@ -101,9 +101,15 @@ def test_shared_app_build_bundles_the_native_package_and_uses_the_planned_revisi
 def test_release_workflow_builds_and_publishes_the_planned_commit():
     release = _workflow("release")
     assert set(release["on"]) == {"workflow_dispatch"}
-    assert set(release["on"]["workflow_dispatch"]["inputs"]) == {"candidate", "ref", "promote"}
-    assert release["run-name"] == (
+    assert set(release["on"]["workflow_dispatch"]["inputs"]) == {
+        "candidate",
+        "ref",
+        "promote",
+        "final",
+    }
+    assert " ".join(release["run-name"].split()) == (
         "${{ inputs.promote != '' && format('Promote {0}', inputs.promote) || "
+        "inputs.final != '' && format('Cut {0} final', inputs.final) || "
         "format('Cut {0} candidate', inputs.candidate) }}"
     )
     assert release["permissions"] == {}
@@ -115,6 +121,7 @@ def test_release_workflow_builds_and_publishes_the_planned_commit():
     assert jobs["plan"]["permissions"] == {"actions": "read", "contents": "read"}
     planner = next(step for step in jobs["plan"]["steps"] if step.get("id") == "plan")
     assert planner["env"]["RELEASE_REF"] == "${{ inputs.ref }}"
+    assert planner["env"]["FINAL"] == "${{ inputs.final }}"
     assert jobs["build"]["needs"] == "plan"
     assert jobs["build"]["uses"] == "./.github/workflows/package-build.yml"
     assert jobs["build"]["permissions"] == {"contents": "read"}
@@ -149,7 +156,7 @@ def test_website_deploy_uses_the_tag_supplied_by_both_triggers():
     assert dispatch_inputs["tag"]["type"] == "string"
     caller = release["jobs"]["website"]
     assert caller["needs"] == ["plan", "publish"]
-    assert caller["if"] == "inputs.promote != ''"
+    assert caller["if"] == "${{ !contains(needs.plan.outputs.tag, '-rc.') }}"
     assert caller["uses"] == "./.github/workflows/website-deploy.yml"
     assert caller["with"] == {"tag": "${{ needs.plan.outputs.tag }}"}
     assert caller["secrets"] == {"FLY_API_TOKEN": "${{ secrets.FLY_API_TOKEN }}"}

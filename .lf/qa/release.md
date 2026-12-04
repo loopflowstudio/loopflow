@@ -25,6 +25,8 @@ git fetch -q origin main --tags
 CANDIDATE=0.17.0 uv run --locked python scripts/ci_release.py plan
 CANDIDATE=0.17.0 RELEASE_REF=origin/main^ uv run --locked python scripts/ci_release.py plan
 PROMOTE=v0.17.0-rc.1 uv run --locked python scripts/ci_release.py plan
+FINAL=0.17.1 uv run --locked python scripts/ci_release.py plan
+FINAL=0.17.1 RELEASE_REF=origin/main^ uv run --locked python scripts/ci_release.py plan
 ```
 
 In zsh, `env $args …` passes `"A=1 B=2"` as one variable; use `env ${=args}`.

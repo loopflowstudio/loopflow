@@ -293,8 +293,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskAutoOn(directory: String, issue: String)
     /// `lf task auto off <issue>`: turns the Task's auto setting off. `taskAutoOn` turns it on.
     case taskAutoOff(directory: String, issue: String)
-    /// Answer one lost line of the directory's repository, whoever owns it.
-    case repoTrackerAnswer(directory: String, action: String, answer: LostAnswer)
     case taskPause(directory: String, issue: String)
     case taskUnpause(directory: String, issue: String, run: Bool)
     case taskInterrupt(directory: String, issue: String)
@@ -369,8 +367,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 + [graph].compactMap { $0 } + argument("--from", from) + ["--json"]
         case .taskAutoOn(_, let issue): return ["--task", issue, "task", "auto", "on", "--json"]
         case .taskAutoOff(_, let issue): return ["task", "auto", "off", issue, "--json"]
-        case .repoTrackerAnswer(_, let action, let answer):
-            return ["repo", "tracker", "answer", action, answer == .keepTheirs ? "--keep-theirs" : "--use-mine", "--json"]
         case .taskPause(_, let issue): return ["task", "pause", issue, "--json"]
         case .taskUnpause(_, let issue, let run): return ["task", "unpause", issue, "--json"] + (run ? ["--run"] : [])
         case .taskInterrupt(_, let issue): return ["task", "interrupt", issue, "--json"]
@@ -484,8 +480,6 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                       "approve": approve])
         case .taskAutoOn(let directory, let issue):
             TaggedFields("task.auto.on", ["directory": directory, "issue": issue])
-        case .repoTrackerAnswer(let directory, let action, let answer):
-            TaggedFields("repo.tracker.answer", ["directory": directory, "action": action, "answer": answer])
         case .taskAutoOff(let directory, let issue):
             TaggedFields("task.auto.off", ["directory": directory, "issue": issue, "reason": String?.none])
         case .taskPause(let directory, let issue):

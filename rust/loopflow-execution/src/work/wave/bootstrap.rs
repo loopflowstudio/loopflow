@@ -82,32 +82,30 @@ fn ensure_wave_inner(
                         .find(|wave| &wave.id == id)
                 })
                 .cloned();
-            if register_only
-                && retained.as_ref().is_some_and(|wave| {
-                    wave.retired_at.is_some()
-                        || wave.repo != repo
-                        || wave.parent != parent
-                        || wave.name != part
-                })
-            {
-                return Ok(None);
-            }
-            let live = retained.as_ref().filter(|wave| wave.retired_at.is_none());
             let existing = inputs.waves.iter().chain(additions.iter()).find(|wave| {
                 wave.repo == repo
                     && wave.name == part
                     && wave.parent == parent
                     && wave.retired_at.is_none()
             });
+            if register_only
+                && retained.as_ref().is_some_and(|wave| {
+                    wave.repo != repo
+                        || wave.parent != parent
+                        || wave.name != part
+                        || (wave.retired_at.is_some()
+                            && (wave.superseded_by.is_none() || existing.is_none()))
+                })
+            {
+                return Ok(None);
+            }
+            let live = retained.as_ref().filter(|wave| wave.retired_at.is_none());
             let wave = if let Some(live) = live {
                 // An older checkout must not undo a move or retirement in saved Work.
                 live.id.clone()
-            } else if let Some(existing) = existing {
-                if retained.is_none() && authored_id.as_ref().is_some_and(|id| id != &existing.id) {
-                    return Err(invalid(format!(
-                        "Wave {prefix} is already registered with another id"
-                    )));
-                }
+            } else if let Some(existing) =
+                existing.filter(|_| retained.is_some() || authored_id.is_none())
+            {
                 existing.id.clone()
             } else {
                 let id = if retained.is_some() {
@@ -121,6 +119,7 @@ fn ensure_wave_inner(
                     name: part,
                     parent: parent.clone(),
                     retired_at: None,
+                    superseded_by: None,
                 });
                 id
             };
@@ -390,6 +389,51 @@ mod tests {
     }
 
     #[test]
+    fn registering_a_pulled_wave_id_moves_the_tasks_at_its_path() {
+        use loopflow_model::durable::{ProjectId, TaskId};
+        use loopflow_storage::work::task::NewTask;
+
+        let repo = loopflow_test_support::TestRepo::new();
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let canonical = crate::repository::discover(repo.path())
+            .unwrap()
+            .to_string();
+        let old = super::ensure_wave(&store, &canonical, "product").unwrap();
+        let task = store
+            .create_task(&NewTask {
+                id: TaskId::new(),
+                parent_task_id: None,
+                repository_id: store.repository_id(&canonical).unwrap().unwrap(),
+                project_id: Some(ProjectId::for_wave(&old)),
+                title: "Local task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let authored = loopflow_model::id::WaveId::new();
+        repo.create_file(".lf/wave/product/config.yaml", &format!("id: {authored}\n"));
+
+        super::register_authored_waves(&store, &canonical).unwrap();
+        assert_eq!(
+            store
+                .get_wave(&old)
+                .unwrap()
+                .unwrap()
+                .superseded_by_wave_id(),
+            Some(&authored)
+        );
+        assert_eq!(
+            store.task(&task.id).unwrap().unwrap().project_id,
+            Some(ProjectId::for_wave(&authored))
+        );
+        assert_eq!(
+            super::ensure_wave(&store, &canonical, "product").unwrap(),
+            authored
+        );
+    }
+
+    #[test]
     fn registering_a_clones_directories_lists_them_and_skips_a_removed_wave() {
         let repo = loopflow_test_support::TestRepo::new();
         let home = tempfile::tempdir().unwrap();
@@ -610,6 +654,7 @@ mod tests {
                 name: "parser".into(),
                 parent: Some(id),
                 retired_at: None,
+                superseded_by: None,
             };
             assert!(
                 !store

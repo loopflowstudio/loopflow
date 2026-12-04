@@ -194,7 +194,7 @@ async fn refresh_returns_saved_task_fields_without_replacing_pending_edits() {
                     },
                 )
                 .unwrap();
-            let pending = fixture.store.sqlite.pending_task_changes(&task.id).unwrap();
+            let pending = fixture.store.sqlite.pending_task_fields(&task.id).unwrap();
             let fetched = super::fetch_task(&repo, "issue-1", LinearRefresh::Never)
                 .await
                 .unwrap();
@@ -202,7 +202,7 @@ async fn refresh_returns_saved_task_fields_without_replacing_pending_edits() {
             assert_eq!(fetched.assignee.as_deref(), Some("pending-assignee"));
             assert_eq!(fetched.title, "Saved during disconnection");
             assert_eq!(
-                fixture.store.sqlite.pending_task_changes(&task.id).unwrap(),
+                fixture.store.sqlite.pending_task_fields(&task.id).unwrap(),
                 pending
             );
             assert_eq!(fetched.worktree, task.worktree);
@@ -1384,41 +1384,6 @@ async fn refresh_reads_ownership_without_reconstructing_tracker_content() {
                 project_before
             );
             assert_eq!(fixture.wave_refresh_at(&wave), wave_age);
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn missing_task_with_an_unavailable_git_carrier_does_not_query_linear() {
-    let _lock = crate::journal::test_env_lock();
-    let _restore = PlanningEnvironment::isolate();
-    let fixture = Fixture::new().await;
-    std::env::set_var("LF_HOME", fixture.directory.path());
-    let (repo, _) = fixture.planning_repo().await;
-    std::fs::remove_file(repo.join(".lf/config.yaml")).unwrap();
-    crate::git::git_stdout(
-        &repo,
-        &["remote", "set-url", "origin", "./missing-fixture.git"],
-    )
-    .unwrap();
-    LINEAR_TEST_CONTEXT
-        .scope(fixture.context("http://127.0.0.1:1"), async {
-            let error = crate::ops::task::resolve_saved_task(&repo, None, "FIX-404")
-                .await
-                .err()
-                .unwrap();
-            assert_eq!(error.to_string(), "Task \"FIX-404\" not found");
-            let carrier = fixture
-                .store
-                .sqlite
-                .plan_carrier(
-                    repo.to_str().unwrap(),
-                    loopflow_storage::sqlite::plan_carriers::Carrier::Git,
-                )
-                .unwrap()
-                .unwrap();
-            assert!(carrier.error.is_some());
-            assert!(fixture.store.list_tasks(None).await.unwrap().is_empty());
         })
         .await;
 }

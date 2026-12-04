@@ -77,14 +77,6 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "owner_kind", content = "owner_id", rename_all = "snake_case")]
-pub enum MemoryOwner {
-    Repository,
-    Wave(WaveId),
-    Task(TaskId),
-}
-
 impl TaskId {
     /// Linear UUIDs are also the creation UUID used by locally authored Tasks.
     pub fn from_issue(id: &str) -> Self {
@@ -94,13 +86,26 @@ impl TaskId {
                 format!("https://linear.app/issue/{id}").as_bytes(),
             )
         });
+        Self::from(uuid)
+    }
+}
+
+impl From<uuid::Uuid> for TaskId {
+    fn from(uuid: uuid::Uuid) -> Self {
         Self(format!("task_{}", uuid.simple()))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+/// The portable identity of a repository, Wave, Project or Task.
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum WorkRef {
+    Repository(RepositoryId),
     Wave(WaveId),
     Project(ProjectId),
     Task(TaskId),
@@ -109,6 +114,7 @@ pub enum WorkRef {
 impl WorkRef {
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Repository(_) => "repository",
             Self::Wave(_) => "wave",
             Self::Project(_) => "project",
             Self::Task(_) => "task",
@@ -117,6 +123,7 @@ impl WorkRef {
 
     pub fn id(&self) -> &str {
         match self {
+            Self::Repository(id) => id.as_str(),
             Self::Wave(id) => id.as_str(),
             Self::Project(id) => id.as_str(),
             Self::Task(id) => id.as_str(),
@@ -221,8 +228,8 @@ pub struct TaskOwnershipEntry {
     /// Absent from entries lf before `task_machine_local` wrote, which name no writer.
     pub writer_machine_id: Option<MachineId>,
     pub at: i64,
-    /// Where the entry sorts in the Task's log on every Machine, from its
-    /// writer's plan clock. Absent with Linear or Asana, whose comment order
+    /// Where the entry sorts in the Task's log on every Machine, past every
+    /// entry its writer had seen. Absent with Linear or Asana, whose comment order
     /// decides, and from entries written before claims were first-wins.
     pub order: Option<i64>,
     /// The entry in effect when this one was written, or this entry itself
@@ -364,6 +371,10 @@ pub struct Machine {
 }
 
 impl Machine {
+    pub fn is_local(&self) -> bool {
+        self.route == "local"
+    }
+
     /// Its label, else its id.
     pub fn name(&self) -> String {
         self.label.clone().unwrap_or_else(|| self.id.to_string())

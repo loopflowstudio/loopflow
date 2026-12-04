@@ -57,6 +57,8 @@ struct RepoView: View {
     private var memoryScope: (target: MemoryTarget, name: String)? {
         guard let selection = model.selection else { return (.repository, model.repositoryName) }
         switch selection.kind {
+        case .repository:
+            return (.repository, model.repositoryName)
         case .wave:
             return (.wave(selection.id), model.wave(id: selection.id)?.wave.displayName ?? selection.id)
         case .task:

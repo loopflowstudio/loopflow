@@ -10,9 +10,9 @@ relaunch and next stop.
 
 ## Scope added mid-run
 
-**Cap a moving Task instead of growing it.** When substantial new work comes
-up while a Task is already building, propose capping this Task and filing the
-addition as its own Task rather than steering it into the live run.
+Keep setup needed for the Task's promised demo with the feature. Propose a
+separate Task when the addition delivers an independent outcome. If someone
+chooses to include it here, update the brief and steer the run.
 
 ## Review answers that ask for building
 

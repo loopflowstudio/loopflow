@@ -76,6 +76,10 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_place.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_route.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_add.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_edit.json"),
@@ -137,6 +141,16 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "rental_rented",
+        "rental.rent",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rented.json"),
+    ),
+    (
+        "rental_routed",
+        "rental.route",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_routed.json"),
+    ),
     (
         "memory_reading",
         "memory.list",
@@ -474,16 +488,35 @@ mod tests {
     }
 
     #[test]
+    fn a_memory_reading_requires_selected_and_hub_even_when_null() {
+        let schema = describe();
+        let read = &operations(&schema)["memory.list"]["x-result"];
+        let validator = validator(&schema, read);
+        let reading = serde_json::json!({
+            "selected": null,
+            "entries": [],
+            "hub": null,
+            "plan_error": null,
+        });
+        assert!(validator.is_valid(&reading));
+        for key in ["selected", "hub"] {
+            let mut incomplete = reading.clone();
+            incomplete.as_object_mut().unwrap().remove(key);
+            assert!(!validator.is_valid(&incomplete), "{key} is required");
+        }
+    }
+
+    #[test]
     fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
-        use loopflow_model::durable::MemoryOwner;
+        use loopflow_model::durable::WorkRef;
         use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
         let fixtures = fixtures();
         let entries = &fixtures["memory_reading"]["result"]["entries"];
         let read: Vec<MemoryEntry> = serde_json::from_value(entries.clone()).unwrap();
-        assert!(matches!(&read[0].owner, MemoryOwner::Task(_)));
+        assert!(matches!(&read[0].owner, WorkRef::Task(_)));
         assert_eq!(read[0].owner_name, "LOO-1");
-        assert_eq!(read[1].owner, MemoryOwner::Repository);
+        assert!(matches!(&read[1].owner, WorkRef::Repository(_)));
         assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
         let mut incomplete = entries[0].clone();
         incomplete.as_object_mut().unwrap().remove("retired_at");

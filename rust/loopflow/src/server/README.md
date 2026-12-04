@@ -43,14 +43,10 @@ address and its lock remain stable so already-running relays can recover across
 the rename. There is one listener, with no alias or alternate protocol path.
 Work and credentials stay in place.
 
-For a repository without Linear or Asana the service also reads the shared
-plan. A save, here or in the CLI, sends its own records at once
-(`plan_carriers::send`: the hub, and a Git push with no fetch, five seconds at
-most). The service reads and sends (`plan_carriers::sync`) after each command
-it answers that names a directory. For repositories with open local claims,
-the service and running Graph steps share a hub and Git exchange every 30 s.
-The service fetches Git plan refs every 60 s for repositories without claims.
-[Without a tracker](../../../../docs/dev/planning.md#without-a-tracker-stamps-and-carriers) has the carriers.
+Each Machine is its own hub unless it selects a peer. The hub serves the
+versioned plan operations over the Machine connection.
+[Shared plan through a hub](../../../../docs/dev/planning.md#shared-plan-through-a-hub)
+describes the sequence and unsent fields.
 
 ## Recovery pass
 
@@ -189,9 +185,10 @@ reports as the destination's version and its update command; an older server
 answers `incompatible` itself. The client side is `Connection::open_on`.
 
 Another Machine says so in `hello` (`client.kind` is `machine`), and every
-operation it sends then runs here and is never sent on. Its requests and
-subscriptions carry `sender`, what the receiving server cannot know; a
-Machine's null `sender` is `invalid`, and a client on this Machine sends null:
+operation it sends then runs here and is never sent on. Routed commands and
+subscriptions supply the launch context in `sender`. Plan operations carry
+their repository ID in the payload, and terminal attachment can address a
+Session directly. Those requests and local clients use a null `sender`.
 
 ```text
 → {"type":"hello","revision":10,"min_revision":10,"client":{"kind":"machine",…}}
@@ -220,11 +217,9 @@ sends it there and answers with that Machine's result:
 | `session.continue`, `.attach` with a `task`, a `machine`, or a Session this store records elsewhere | `session.start`, whose `argv`, `cwd` and `env` are the caller's |
 | `task.shell.start`, `.attach`, `.close` | |
 
-A request a peer sent is never sent on. The forwarded Task is named by its
-tracker ID (else its identifier, else its local ID for a trackerless plan),
-since two Machines can hold different local IDs for one Linear issue; the peer
-resolves it in its checkout of `sender.repository`. `task.save` sends no
-`forward.env` secrets and no `forward.files`.
+A peer handles the request locally in its checkout of `sender.repository`. The sender
+addresses the Task by its shared Task ID, including for status, subscriptions
+and steering. `task.save` sends no `forward.env` secrets and no `forward.files`.
 
 `peers.rs` keeps up to four idle `lf server connect` connections per Machine
 and route, closes them after 60 s idle, and opens a fresh one when the route
@@ -530,7 +525,11 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `session.rename`, `.bind`, `.resume`, `.new` | `lf session <verb>`, `lf resume` | write |
 | `session.steer` | `lf [--wave <wave>] steer [<id>] <message>` | write; the saved steer ID and delivery receipt |
 | `session.boundary` | none; provider hooks through `lf __context-block` ([Turn and tool boundaries](#turn-and-tool-boundaries)) | server |
-| `plan.changes`, `plan.apply` | none; another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; stamped records in both directions, `ops::plan_hub::changes_here`, `apply_here` (revision 9); `plan.apply` answers how many records the hub could not write, which the sender keeps unsent |
+| `plan.changes`, `plan.apply` | another Machine whose hub this is (`lf machine hub`), over `lf server connect` | server; changed fields to the hub and whole records back. `plan.apply` names refused records so the spoke keeps them unsent. See [Work on the wire](../../../../docs/dev/wire.md). |
+| `plan.watch` | a spoke connected to its hub or a hub connected to its rental | waits for the peer's plan sequence to change, then wakes an ordinary cursor exchange on the same connection |
+| `plan.tracker` | a spoke over SSH during an exchange with its hub | reads the hub's tracker queue, configuration and sign-in status by repository ID |
+| `repo.checkout` | a Machine over SSH when the hub reports a missing repository | server; prepares a checkout from an origin and binds it to the incoming repository ID. |
+| `plan.sync` | `lf task sync`, or `lf wave sync` without a tracker | local Unix socket; ask this Machine's worker to exchange now with its remote hub. When the hub is local the plan is already here. A request with a null directory wakes the worker to reread hub configuration. |
 | `session.status` | `lf session observe-status <id> --terminal <terminal> --stream <stream> --sequence <n>`, the snapshot on stdin | write; one Program Status reading from the terminal showing a Session. A stream's first reading replaces any earlier stream; a late reading never replaces a newer one |
 | `wave.list`, `wave.graph` | `lf wave list`, `lf wave graph show` | read |
 | `wave.plan` | `lf wave plan <wave>` | read |
@@ -542,7 +541,6 @@ case names one operation, including distinct claim/unassign and pin/unpin writes
 | `plan.list` | `lf plan list` | read |
 | `plan.board` | `lf plan board` | read |
 | `repo.tracker` | `lf repo tracker` | read |
-| `repo.tracker.answer` | `lf repo tracker answer <id>` | write |
 | `repo.people`, `.path` | `lf repo people`, `lf repo path` | read |
 | `repo.release` | `lf repo release run [<version>] [-t <target>]`; the other `release` verbs are its steps, CLI only | write, detached; `engine::repo::release` |
 | `repo.ci` | `lf repo ci [--since <since>] [--wave <wave>] [--repo <repo>]` | read; `engine::repo::ci` |

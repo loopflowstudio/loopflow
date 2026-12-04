@@ -46,11 +46,7 @@ impl From<RoadmapTask> for PlanBoardTask {
             identifier: row.task.identifier,
             title: row.task.name,
             section: row.section,
-            pr: row.pr.and_then(|pr| {
-                Some(BoardPr {
-                    url: pr.publication?.github?.url,
-                })
-            }),
+            pr: row.reference.pull_request.map(|pr| BoardPr { url: pr.url }),
             waiting_on: matches!(
                 row.condition.state,
                 TaskConditionState::Waiting | TaskConditionState::Blocked
@@ -206,8 +202,7 @@ pub(crate) fn registered_task(
                 &writable,
                 &main.to_string_lossy(),
                 issue,
-            )
-            .await?;
+            )?;
             Ok::<_, anyhow::Error>((Arc::new(writable), found))
         })?;
         if let Some(task) = found {

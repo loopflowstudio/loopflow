@@ -132,6 +132,7 @@ fn holder_after(entry: &TaskOwnershipEntry) -> Option<TaskOwner> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Reading {
     owner: Option<TaskOwner>,
+    writer: Option<MachineId>,
     superseded_by: Option<TaskOwner>,
     /// This Machine holds an open claim that the tracker order no longer shows,
     /// for a reason other than a later claim.
@@ -176,6 +177,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     let Some(index) = local_claim else {
         return Reading {
             owner: global,
+            writer: rows.last().and_then(|row| row.writer_machine_id.clone()),
             superseded_by: None,
             reassert: false,
         };
@@ -196,6 +198,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     Reading {
         reassert: !global_is_local && superseded_by.is_none(),
         owner,
+        writer: rows[index].writer_machine_id.clone(),
         superseded_by,
     }
 }
@@ -426,10 +429,23 @@ pub(super) fn writer_in(
     task: &TaskId,
     me: &OwnershipFacts,
 ) -> StoreResult<(MachineId, bool)> {
+    route_in(conn, task, me, None)
+}
+
+/// The selected hub can name an execution destination it has added. Only
+/// execution routing accepts the delegation. Ownership writes use writer_in.
+pub(super) fn route_in(
+    conn: &Connection,
+    task: &TaskId,
+    me: &OwnershipFacts,
+    hub: Option<&MachineId>,
+) -> StoreResult<(MachineId, bool)> {
     let reading = reading_in(conn, task)?;
+    let delegated = hub.is_some() && reading.writer.as_ref() == hub;
     if let Some(holder) = &reading.owner {
         if let Some(machine) = &holder.machine.id {
-            if is_mine_in(conn, me, holder)? && is_my_machine_in(conn, me, machine)? {
+            if is_mine_in(conn, me, holder)? && (delegated || is_my_machine_in(conn, me, machine)?)
+            {
                 return Ok((machine.clone(), true));
             }
         }
@@ -622,7 +638,7 @@ fn append_in(
                     conn,
                     &crate::work::edit::WorkEdit::for_target(
                         task.as_str(),
-                        &[crate::work::edit::WorkValue::TaskAssignee(None)],
+                        &[loopflow_model::plan::WorkValue::TaskAssignee(None)],
                     ),
                 )
                 .map(|_| ())?;
@@ -670,16 +686,27 @@ pub(super) fn claim_in(
     .map(Some)
 }
 
-/// The order an entry written here carries to every Machine: this Machine's
-/// plan clock, and after every entry it holds for the Task, whatever their
-/// writers' clocks said.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CLOCK_MS: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+fn wall_clock_ms() -> i64 {
+    #[cfg(test)]
+    if let Some(at) = CLOCK_MS.with(std::cell::Cell::get) {
+        return at;
+    }
+    (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
+}
+
+/// Claims use the wall clock and sort after every entry known for the Task.
 fn next_order_in(conn: &Connection, task: &TaskId) -> StoreResult<i64> {
     let latest: i64 = conn.query_row(
         "SELECT COALESCE(max(ordered_at)+1,0) FROM task_ownership WHERE task_id=?1",
         [task.as_str()],
         |row| row.get(0),
     )?;
-    Ok(super::planning_write::next_at(conn)?.max(latest))
+    Ok(wall_clock_ms().max(latest))
 }
 
 /// The tracker's order for an entry its comment carries: the comment's time.
@@ -691,9 +718,9 @@ pub(super) fn provider_order(created_at: Option<&str>) -> Option<i64> {
         .map(|at| (at.unix_timestamp_nanos() / 1_000_000) as i64)
 }
 
-/// Parse a marked ownership comment into the log. Repeats are ignored. An
-/// entry's own order is the one every Machine keeps; without one the
-/// tracker's (`ordered_at`) is stamped once, the first time it is reported.
+/// Parse a marked ownership comment into the log of the Task that holds it.
+/// Each Machine keeps the entry's own order. If it has none, the first
+/// observation stamps the tracker's order. Repeated entries keep that stamp.
 pub(super) fn ingest_marker_in(
     conn: &Connection,
     task: &TaskId,
@@ -701,20 +728,26 @@ pub(super) fn ingest_marker_in(
     ordered_at: Option<i64>,
     machine_names: &HashMap<MachineId, String>,
 ) -> StoreResult<bool> {
-    let Some(start) = body.find(MARKER) else {
+    let Some(entry) = parse_marker(body) else {
         return Ok(false);
     };
-    let rest = &body[start + MARKER.len()..];
-    let Some(end) = rest.find("-->") else {
-        return Ok(false);
-    };
-    let Ok(entry) = serde_json::from_str::<TaskOwnershipEntry>(rest[..end].trim()) else {
-        return Ok(false);
-    };
-    if entry.task_id != *task
-        || entry.machine_id.is_none()
-        || entry.order.is_none() != entry.seen.is_none()
-    {
+    ingest_entry_in(conn, task, entry, ordered_at, machine_names)
+}
+
+fn parse_marker(body: &str) -> Option<TaskOwnershipEntry> {
+    let (_, rest) = body.split_once(MARKER)?;
+    let (entry, _) = rest.split_once("-->")?;
+    serde_json::from_str(entry.trim()).ok()
+}
+
+fn ingest_entry_in(
+    conn: &Connection,
+    task: &TaskId,
+    entry: TaskOwnershipEntry,
+    ordered_at: Option<i64>,
+    machine_names: &HashMap<MachineId, String>,
+) -> StoreResult<bool> {
+    if entry.machine_id.is_none() || entry.order.is_none() != entry.seen.is_none() {
         return Ok(false);
     }
     let ordered_at = entry.order.or(ordered_at);
@@ -744,8 +777,8 @@ pub(super) fn ingest_marker_in(
     if !inserted {
         if let Some(ordered_at) = ordered_at {
             conn.execute(
-                "UPDATE task_ownership SET ordered_at=?2 WHERE id=?1 AND ordered_at IS NULL",
-                params![entry.id.as_str(), ordered_at],
+                "UPDATE task_ownership SET ordered_at=?2 WHERE id=?1 AND task_id=?3 AND ordered_at IS NULL",
+                params![entry.id.as_str(), ordered_at, task.as_str()],
             )?;
         }
     }
@@ -1085,7 +1118,10 @@ impl SqliteStore {
             me.scope.placement.local_machine.clone(),
             me.local_label.clone(),
         );
-        let inserted = ingest_marker_in(&tx, task, marker, None, &names)?;
+        let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
+            return Ok(Some(false));
+        };
+        let inserted = ingest_entry_in(&tx, task, entry, None, &names)?;
         tx.commit()?;
         Ok(Some(inserted))
     }
@@ -1138,7 +1174,7 @@ impl SqliteStore {
                 &tx,
                 &crate::work::edit::WorkEdit::for_target(
                     task.as_str(),
-                    &[crate::work::edit::WorkValue::TaskAssignee(
+                    &[loopflow_model::plan::WorkValue::TaskAssignee(
                         assignee.map(str::to_owned),
                     )],
                 ),
@@ -1204,6 +1240,7 @@ mod tests {
             read_log(&rows, &laptop),
             Reading {
                 owner: holder("Jack", &laptop),
+                writer: Some(laptop.clone()),
                 superseded_by: holder("Kim", &mini),
                 reassert: false,
             }

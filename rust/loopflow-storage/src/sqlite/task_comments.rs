@@ -1,7 +1,7 @@
 //! One saved Task thread and its tracker actions, with or without a tracker.
 
 use super::planning_write;
-use crate::work::edit::WorkValue as Edit;
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use crate::{StoreError, StoreResult};
@@ -10,6 +10,8 @@ use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 use loopflow_model::durable::TaskId;
 
 use super::SqliteStore;
+
+const TRACKER_COMMENT_CHANGED: &str = "the tracker kept a different comment";
 
 pub(super) fn ingest_task_comment(
     conn: &Connection,
@@ -84,8 +86,8 @@ pub(super) fn ingest_task_comment(
                 remote_id: Some(comment.id.clone()),
             }
         } else {
-            super::tracker_actions::Resolution::Conflicted {
-                remote: serde_json::json!({"revision": comment.revision, "value": comment}),
+            super::tracker_actions::Resolution::Retire {
+                reason: TRACKER_COMMENT_CHANGED.into(),
             }
         };
         super::tracker_actions::resolve_in(conn, &action, &resolution)?;
@@ -130,7 +132,7 @@ fn write_comment(
             &comment.id,
             &[
                 Edit::CommentTask(task.to_string()),
-                Edit::CommentContent(crate::work::edit::CommentContent {
+                Edit::CommentContent(loopflow_model::plan::CommentContent {
                     body: comment.body.clone(),
                     author: comment.author.stored(),
                     created_at: comment.created_at.clone(),
@@ -200,10 +202,10 @@ impl SqliteStore {
                         AND e.subject=c.id AND e.phase IN ('queued','sent')),
                     (SELECT json_extract(e.value_json,'$.value.body') FROM tracker_actions e
                         WHERE e.task_id=c.task_id AND e.kind='comment' AND e.subject=c.id
-                        AND e.conflict_json IS NOT NULL ORDER BY e.seq DESC LIMIT 1)
+                        AND e.phase='retired' AND e.error=?2 ORDER BY e.seq DESC LIMIT 1)
                  FROM task_comments c WHERE c.task_id=?1 ORDER BY c.created_at,c.id",
             )?;
-            let mut rows = query.query([task.id.as_str()])?;
+            let mut rows = query.query(params![task.id.as_str(), TRACKER_COMMENT_CHANGED])?;
             while let Some(row) = rows.next()? {
                 let comment = read_comment(row)?;
                 if row.get::<_, Option<bool>>(4)?.unwrap_or(false) {
@@ -269,8 +271,11 @@ impl SqliteStore {
                 "SELECT tracker FROM tracker_actions
              WHERE task_id=?1 AND subject=?2 AND kind='comment' AND phase='confirmed'
              UNION ALL
-             SELECT c.carrier FROM plan_changes p JOIN plan_carriers c ON c.repo=p.repo
-             WHERE p.owner_table='task_comments' AND p.owner_id=?2 AND c.sent_seq>=p.seq
+             SELECT 'hub' FROM plan_changes p JOIN plan_carriers c ON c.repo=p.repo
+             WHERE p.owner_table='task_comments' AND p.owner_id=?2
+               AND c.carrier='hub' AND c.scope='full' AND c.bootstrapped=1
+               AND NOT EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=p.repo
+                     AND u.owner_table=p.owner_table AND u.owner_id=p.owner_id)
              LIMIT 1",
                 params![task.as_str(), comment],
                 |row| row.get(0),
@@ -336,6 +341,72 @@ mod tests {
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
     use loopflow_model::durable::TaskId;
     use loopflow_model::id::WaveId;
+
+    #[test]
+    fn ownership_uses_the_task_that_holds_the_tracker_comment() {
+        use loopflow_model::durable::{OwnershipEntryId, OwnershipKind, TaskOwnershipEntry};
+
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/repo");
+        let issue = uuid::Uuid::new_v4().to_string();
+        let task = TaskId::from_issue(&issue);
+        let machine = store.saved_local_machine().unwrap().id;
+        store
+            .create_task(&crate::work::task::NewTask {
+                id: task.clone(),
+                repository_id: repo,
+                project_id: None,
+                parent_task_id: None,
+                title: "Tracked Task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let marker = super::super::task_ownership::marker(&TaskOwnershipEntry {
+            id: OwnershipEntryId::new(),
+            task_id: TaskId::new(),
+            kind: OwnershipKind::Claim,
+            person: Some("Maya".into()),
+            person_key: None,
+            person_id: None,
+            machine_id: Some(machine.clone()),
+            machine_label: None,
+            writer_machine_id: Some(machine),
+            at: 1,
+            order: None,
+            seen: None,
+        })
+        .unwrap();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE tasks SET external_issue_id=?2 WHERE id=?1",
+                rusqlite::params![task.as_str(), issue],
+            )
+            .unwrap();
+            super::ingest_task_comment(
+                &conn,
+                &task,
+                &crate::planning::TrackerComment {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    body: marker.clone(),
+                    created_at: Some("2026-10-08T01:01:00Z".into()),
+                    revision: None,
+                    author_id: None,
+                    author_name: None,
+                },
+                &Default::default(),
+            )
+            .unwrap();
+        }
+        let (_, ownership) = store.saved_task_ownership(&task).unwrap();
+        assert_eq!(ownership.log[0].task_id, task);
+        assert_eq!(
+            store.task_comment_thread(&task).unwrap().thread.comments[0].body,
+            marker
+        );
+    }
 
     #[test]
     fn a_sessions_comment_is_stored_as_its_requesters_and_read_as_the_sessions() {
@@ -461,11 +532,8 @@ mod tests {
             .remove(0);
         assert_eq!(action.value["value"]["body"], original.body);
         assert_eq!(
-            serde_json::from_value::<crate::planning::TrackerComment>(
-                action.conflict.unwrap()["value"].clone()
-            )
-            .unwrap(),
-            observed
+            action.phase,
+            super::super::tracker_actions::ActionPhase::Retired
         );
         let stale = crate::planning::TrackerComment {
             body: original.body.clone(),

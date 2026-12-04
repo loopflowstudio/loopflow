@@ -14,11 +14,11 @@ use crate::config::TrackerConfig;
 use crate::linear::LinearClient;
 use crate::store::Store;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::{Disposition, WorkValue};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
-use loopflow_storage::work::edit::{Disposition, WorkValue};
 use loopflow_storage::work::project::Project;
 
 use super::{OpsError, OpsResult};
@@ -84,17 +84,39 @@ fn transport(repo: &Path) -> Option<TrackerConfig> {
     crate::config::load_planning_transport(repo).ok().flatten()
 }
 
-/// The tracker that sends through the action queue: Linear or Asana.
-pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
-    match transport(repo)? {
-        TrackerConfig::Linear { .. } => Some(TrackerKind::Linear),
-        TrackerConfig::Asana { .. } => Some(TrackerKind::Asana),
+/// The tracker configured to receive this repository's queued changes.
+pub fn configured_tracker(repo: &Path) -> Result<Option<TrackerKind>, crate::error::LoadError> {
+    Ok(match crate::config::load_planning_transport(repo)? {
+        Some(TrackerConfig::Linear { .. }) => Some(TrackerKind::Linear),
+        Some(TrackerConfig::Asana { .. }) => Some(TrackerKind::Asana),
         _ => None,
-    }
+    })
+}
+
+pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
+    configured_tracker(repo).ok().flatten()
 }
 
 pub fn connected(repo: &str) -> bool {
     queued_tracker(Path::new(repo)).is_some()
+}
+
+/// The checkout's tracker, when this Machine carries its plan.
+pub fn local_tracker(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    repo: &Path,
+) -> Option<TrackerKind> {
+    let tracker = queued_tracker(repo)?;
+    super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
+        .ok()?
+        .then_some(tracker)
+}
+
+pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
+    if !super::plan_hub::carries_tracker(&store.sqlite, &repo.to_string_lossy()).map_err(message)? {
+        return Err(message("run this tracker operation on the plan hub"));
+    }
+    Ok(())
 }
 
 /// The command that makes `wave`'s Project in either tracker: adding the
@@ -120,7 +142,7 @@ pub fn unbound_project(repo: &Path, wave: &str) -> Option<String> {
 /// Task into it. True when it created one; a tracker error fails the caller
 /// and leaves the Project unbound.
 pub async fn create_wave_project(store: &Store, repo: &Path, wave: &WaveId) -> OpsResult<bool> {
-    if queued_tracker(repo).is_none() {
+    if local_tracker(&store.sqlite, repo).is_none() {
         return Ok(false);
     }
     let Some(project) = store.project_of_wave(wave).await.map_err(message)? else {
@@ -193,7 +215,9 @@ impl Tracker {
         match transport(repo) {
             Some(TrackerConfig::Asana { team }) => asana(repo, &team).await,
             _ => Ok(Self::Linear(
-                super::linear::issue_client().await?.for_repository(repo),
+                super::linear::issue_client(repo)
+                    .await?
+                    .for_repository(repo),
             )),
         }
     }
@@ -524,6 +548,17 @@ pub(crate) async fn ingest_task(
     project: Option<&TrackerProject>,
     observed_at: i64,
 ) -> OpsResult<()> {
+    ingest_task_readback(store, repo, issue, project, observed_at, None)
+}
+
+pub(crate) fn ingest_task_readback(
+    store: &Store,
+    repo: &Path,
+    issue: &TrackerItem,
+    project: Option<&TrackerProject>,
+    observed_at: i64,
+    state_history: Option<(&str, loopflow_storage::planning::StateHistory)>,
+) -> OpsResult<()> {
     let team = repository_scope(repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
         return Err(message(format!(
@@ -531,13 +566,14 @@ pub(crate) async fn ingest_task(
             issue.identifier
         )));
     }
-    loopflow_storage::sqlite::linear_events::accept_linear_issue_in(
+    loopflow_storage::sqlite::linear_events::accept_issue_readback(
         &store.sqlite,
         &repo.to_string_lossy(),
         issue,
         project,
         observed_at,
         queued_tracker(repo).unwrap_or(TrackerKind::Linear),
+        state_history,
     )
     .map_err(message)
 }

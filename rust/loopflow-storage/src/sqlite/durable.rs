@@ -108,7 +108,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = now_unix();
-        let (table, id) = work_table(work);
+        let (table, id) = work_table(work)?;
         if let WorkRef::Task(task_id) = work {
             let retained: Option<(i64, Option<String>)> = tx.query_row(
                 "SELECT abandoned_at,abandon_reason FROM tasks WHERE id=?1 AND abandoned_at IS NOT NULL",
@@ -369,7 +369,7 @@ pub(crate) fn work_status_in(conn: &Connection, work: &WorkRef) -> StoreResult<W
     if let WorkRef::Task(task) = work {
         return Ok(task_state_in(conn, task)?.work_status());
     }
-    let (table, id) = work_table(work);
+    let (table, id) = work_table(work)?;
     let state: String = conn.query_row(
         &format!("SELECT work_state FROM {table} WHERE id=?1"),
         [id],
@@ -397,12 +397,17 @@ pub(super) fn require_ready_work(conn: &Connection, work: &WorkRef) -> StoreResu
     }
 }
 
-fn work_table(work: &WorkRef) -> (&'static str, &str) {
-    match work {
+fn work_table(work: &WorkRef) -> StoreResult<(&'static str, &str)> {
+    Ok(match work {
+        WorkRef::Repository(_) => {
+            return Err(StoreError::InvalidAuthority(
+                "A repository has no Work lifecycle".into(),
+            ))
+        }
         WorkRef::Wave(id) => ("waves", id.as_str()),
         WorkRef::Project(id) => ("projects", id.as_str()),
         WorkRef::Task(id) => ("tasks", id.as_str()),
-    }
+    })
 }
 
 pub(super) fn task_wave_in(conn: &Connection, task: &TaskId) -> StoreResult<Option<WaveId>> {

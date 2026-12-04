@@ -650,7 +650,7 @@ fn register_task_fixture(
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new(format!("project-{}", WaveId::new())).expect("project id"),
         ),
@@ -663,6 +663,7 @@ fn register_task_fixture(
         created_at: now,
         updated_at: now,
     };
+    let tracker_id = LinearIssueId::new(uuid::Uuid::new_v4().to_string()).expect("issue id");
     let task = Task {
         parent_task_id: None,
         repository_id: loopflow::repository::location::ensure_repository(
@@ -670,10 +671,10 @@ fn register_task_fixture(
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::new(),
+        id: TaskId::from_issue(tracker_id.as_str()),
 
         revision: 0,
-        tracker_id: Some(LinearIssueId::new(format!("issue-{}", WaveId::new())).expect("issue id")),
+        tracker_id: Some(tracker_id),
         identifier: "INF-123".to_string(),
         title: "Prove Task PR transitions".to_string(),
         description: "Exercise the persisted lifecycle.".to_string(),
@@ -768,9 +769,9 @@ pub fn register_sibling_task(
     let runtime = tokio::runtime::Runtime::new().expect("task test runtime");
     let now = OffsetDateTime::now_utc();
     let mut task = registered.task.clone();
-    task.id = TaskId::new();
-    task.tracker_id =
-        Some(LinearIssueId::new(format!("issue-{}", WaveId::new())).expect("issue id"));
+    let tracker_id = LinearIssueId::new(uuid::Uuid::new_v4().to_string()).expect("issue id");
+    task.id = TaskId::from_issue(tracker_id.as_str());
+    task.tracker_id = Some(tracker_id);
     task.identifier = identifier.to_string();
     task.title = format!("Sibling {identifier}");
     task.workspace_slug = branch.to_string();

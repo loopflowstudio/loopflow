@@ -165,8 +165,8 @@ Machines' checkouts and routes nothing.
 
 Each local entry is delivered as a marked Task comment ("Jack Heart claimed this
 on mini" plus a `loopflow-ownership` HTML comment carrying the entry) through
-ordinary comment delivery to Linear or the Git planning journal; inbound comments
-are parsed into the log. With Linear, a claim sets the assignee to that Machine's
+ordinary comment delivery to the configured tracker or hub. The receiving Machine
+adds the entry to its log. With Linear, a claim sets the assignee to that Machine's
 Linear viewer and moves backlog, triage or `unstarted` to `started`; unclaim clears
 the assignee; a move leaves it. Assignee changes write no entries; the owning
 Machine re-asserts its assignee while its claim is unsuperseded.

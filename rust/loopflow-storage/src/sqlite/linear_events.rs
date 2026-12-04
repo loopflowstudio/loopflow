@@ -1,13 +1,15 @@
 //! Accept supplied Linear facts and canonical Work in one SQL transaction.
 
-use super::tracker_actions::{self, ActionKind, Resolution, TrackerAction};
+use super::tracker_actions::{self, ActionKind, TrackerAction};
 use super::{self as sqlite, planning_write, SqliteStore};
-use crate::planning::{revision_nanos, ProjectInventory, TrackerItem, TrackerProject};
+use crate::planning::{
+    revision_nanos, ProjectInventory, StateHistory, TrackerItem, TrackerProject,
+};
 use crate::planning_sync::TrackerKind;
-use crate::work::edit::{Disposition, WorkValue as Edit};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::ProjectId;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::{Disposition, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
 
 /// Accept a tracker Project as `wave`'s: the Wave's Project links it. A
@@ -98,7 +100,7 @@ pub fn link_wave_project_in(
         check_project_link_in(&tx, &project.id)?;
         let unresolved: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM tracker_actions WHERE project_id=?1
-             AND (phase='sent' OR (kind='create' AND phase='conflicted')))",
+             AND phase='sent')",
             [own.as_str()],
             |row| row.get(0),
         )?;
@@ -138,7 +140,7 @@ pub fn link_wave_project_in(
         }
         tx.execute(
             "UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
-             WHERE project_id=?1 AND phase IN ('queued','conflicted')",
+             WHERE project_id=?1 AND phase='queued'",
             [own.as_str()],
         )?;
     }
@@ -183,6 +185,19 @@ pub fn accept_linear_issue_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
+    accept_issue_readback(store, repo, issue, project, observed_at, tracker, None)
+}
+
+/// Accept tracker detail and, for one attempted state change, its history since sending.
+pub fn accept_issue_readback(
+    store: &SqliteStore,
+    repo: &str,
+    issue: &TrackerItem,
+    project: Option<&TrackerProject>,
+    observed_at: i64,
+    tracker: TrackerKind,
+    state_history: Option<(&str, StateHistory)>,
+) -> StoreResult<()> {
     let tracker = tracker.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -198,13 +213,21 @@ pub fn accept_linear_issue_in(
     if let Some(project) = project {
         accept_project(&tx, repo, project, observed_at, None, tracker)?;
     }
-    if put_item(&tx, repo, observed_at, &item, tracker)? {
+    let accepted = put_item(&tx, repo, observed_at, &item, tracker)?;
+    if accepted {
         tx.execute(
             "UPDATE tracker_items SET needs_refresh=0 WHERE repo=?1 AND tracker=?2 AND id=?3",
             params![repo, tracker, issue.id],
         )?;
     }
-    apply_items(&tx, repo, std::slice::from_ref(issue), None, tracker)?;
+    apply_items(
+        &tx,
+        repo,
+        std::slice::from_ref(issue),
+        None,
+        tracker,
+        state_history.filter(|_| accepted),
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -235,7 +258,7 @@ pub fn accept_linear_inventory_in(
         params![wave, tracker, observed_at],
     )?;
     accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
-    apply_items(&tx, &repo, items, Some(wave), tracker)?;
+    apply_items(&tx, &repo, items, Some(wave), tracker, None)?;
     // A list can include an issue that just moved. Only members set this Project's order.
     let members = items
         .iter()
@@ -259,7 +282,7 @@ pub fn accept_linear_project_order_in(
     for item in items {
         put_item(&tx, repo, now, item, tracker)?;
     }
-    apply_items(&tx, repo, items, None, tracker)?;
+    apply_items(&tx, repo, items, None, tracker, None)?;
     let accepted = observe_order(&tx, repo, project, items.iter(), tracker)?;
     tx.commit()?;
     Ok(accepted)
@@ -553,6 +576,7 @@ fn accept_project(
         &tracker_actions::ActionOwner::Project(id.clone()),
         revision.as_deref(),
         &mut edits,
+        None,
     )?;
     planning_write::create(
         tx,
@@ -573,42 +597,14 @@ fn apply_items(
     items: &[TrackerItem],
     linking: Option<&WaveId>,
     tracker: &str,
+    state_history: Option<(&str, StateHistory)>,
 ) -> StoreResult<()> {
-    let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
-    let mut query = tx.prepare_cached(
-        "SELECT i.id,i.revision,i.name,i.description,i.assignee,p.id,i.assignee_observed,i.project_id_observed,i.claimed_project_id
-         FROM tracker_items i LEFT JOIN projects p ON p.external_project_id=i.project_id
-             AND EXISTS(SELECT 1 FROM waves WHERE id=p.wave_id AND retired_at IS NULL)
-         WHERE i.repo=?1 AND i.tracker=?3 AND i.needs_refresh=0
-         AND i.id IN (SELECT value FROM json_each(?2))",
-    )?;
-    let observed = query
-        .query_map(params![repo, item_ids, tracker], |row| {
-            let mut edits = vec![
-                Edit::TaskTitle(Some(row.get(2)?)),
-                Edit::TaskDescription(Some(row.get(3)?)),
-            ];
-            if row.get::<_, bool>(6)? {
-                edits.push(Edit::TaskAssignee(row.get(4)?));
-            }
-            if let Some(project) = row.get::<_, Option<String>>(5)? {
-                edits.push(Edit::TaskProject(Some(project)));
-            } else if row.get::<_, bool>(7)? && row.get::<_, Option<String>>(8)?.is_none() {
-                edits.push(Edit::TaskProject(None));
-            }
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                edits,
-            ))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(query);
-    for (id, revision, edits) in observed {
-        tracker_actions::attach_in(tx, repo, &id, revision.as_deref(), &edits)?;
+    for item in items {
+        tracker_actions::attach_in(tx, repo, tracker, &item.id)?;
     }
-    // Admission and refresh share one accepted observation. Existing Tasks retain
-    // their IDs, local order and pending disposition; new Tasks receive only Work.
+    let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
+    // Admission and refresh share one accepted observation. A Linear issue
+    // determines its Task ID. An Asana item can be attached to a Task created here.
     let mut query = tx.prepare(&format!(
         "WITH accepted AS ({ACCEPTED_WAVE_PROJECTS})
          SELECT target.id,i.observed_at,p.id,i.id,
@@ -659,19 +655,22 @@ fn apply_items(
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
     for (existing, observed_at, external, revision, mut edits, disposition) in observations {
-        let id = existing.as_ref().map_or_else(
-            || loopflow_model::durable::TaskId::from_issue(&external),
-            loopflow_model::durable::TaskId::from_raw,
-        );
+        let id = match existing.as_ref() {
+            Some(local) if tracker == TrackerKind::Asana.as_str() => {
+                loopflow_model::durable::TaskId::from_raw(local)
+            }
+            _ => loopflow_model::durable::TaskId::from_issue(&external),
+        };
         edits.push(Edit::Disposition(disposition.clone()));
         if existing.is_some() {
-            let resolved = tracker_actions::reconcile_in(
+            let retired = tracker_actions::reconcile_in(
                 tx,
                 &tracker_actions::ActionOwner::Task(id.clone()),
                 revision.as_deref(),
                 &mut edits,
+                state_history,
             )?;
-            record_adoptions(tx, &id, &resolved)?;
+            record_retirements(tx, &id, &retired, Some(&disposition))?;
             edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
         }
         planning_write::create(
@@ -724,13 +723,14 @@ fn observe_parents(
     drop(query);
     for (id, parent, revision) in moved {
         let mut edits = [parent];
-        let resolved = tracker_actions::reconcile_in(
+        let retired = tracker_actions::reconcile_in(
             tx,
             &tracker_actions::ActionOwner::Task(id.clone()),
             revision.as_deref(),
             &mut edits,
+            None,
         )?;
-        record_adoptions(tx, &id, &resolved)?;
+        record_retirements(tx, &id, &retired, None)?;
         planning_write::tracker(
             tx,
             &crate::work::edit::WorkEdit::for_target(id.as_str(), &edits),
@@ -741,35 +741,30 @@ fn observe_parents(
 
 /// What acceptance resolved against local intent and the Task shows for it: an
 /// adopted state is a Task event; a removal the tracker undid restores the Task.
-fn record_adoptions(
+fn record_retirements(
     tx: &Transaction<'_>,
     task: &loopflow_model::durable::TaskId,
-    resolved: &[(TrackerAction, Resolution)],
+    retired: &[TrackerAction],
+    observed_state: Option<&Disposition>,
 ) -> StoreResult<()> {
-    for (action, resolution) in resolved {
-        match (action.kind, resolution) {
-            (ActionKind::State, Resolution::Conflicted { remote }) => {
-                let state = |value: &serde_json::Value| {
-                    value["value"]["planning_state"]
+    for action in retired {
+        match action.kind {
+            ActionKind::State => {
+                if let Some(observed) = observed_state {
+                    let remote = observed.planning_state.as_deref().unwrap_or("unknown");
+                    let local = action.value["value"]["planning_state"]
                         .as_str()
-                        .unwrap_or("unknown")
-                        .to_owned()
-                };
-                sqlite::children::insert_task_event_in(
-                    tx,
-                    task,
-                    &crate::work::task::TaskEventKind::Progress {
-                        summary: format!(
-                            "Adopted {} state {}; local intention {} remains in action {}. Local Workflow unchanged.",
-                            action.tracker.display_name(),
-                            state(&remote["value"]),
-                            state(&action.value),
-                            action.id
-                        ),
-                    },
-                )?;
+                        .unwrap_or("unknown");
+                    let tracker = action.tracker.display_name();
+                    let id = &action.id;
+                    sqlite::children::insert_task_event_in(
+                        tx, task, &crate::work::task::TaskEventKind::Progress {
+                            summary: format!("Adopted {tracker} state {remote}; local intention {local} remains in action {id}. Local Workflow unchanged."),
+                        },
+                    )?;
+                }
             }
-            (ActionKind::Delete, Resolution::Retire { .. }) => {
+            ActionKind::Delete => {
                 planning_write::tracker(
                     tx,
                     &crate::work::edit::WorkEdit::for_target(
@@ -795,6 +790,134 @@ mod tests {
             "/../../tests/fixtures/dto/task_history_planning.json"
         )))
         .unwrap()
+    }
+
+    #[test]
+    fn linear_and_a_spoke_upload_admit_one_task() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
+        use loopflow_model::durable::TaskId;
+        use loopflow_model::plan::WorkValue;
+        use loopflow_model::plan::{PlanApplyRequest, PlanRecordKind, PLAN_PROTOCOL_VERSION};
+
+        let laptop_dir = tempfile::tempdir().unwrap();
+        let hub_dir = tempfile::tempdir().unwrap();
+        let laptop = crate::test_fixture::open(&laptop_dir.path().join("db")).unwrap();
+        let hub = crate::test_fixture::open(&hub_dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let project = crate::test_fixture::project(&laptop, repo, "payments");
+        crate::test_fixture::repository(&hub, repo);
+
+        let mut inventory = inventory();
+        inventory.project.id = uuid::Uuid::new_v4().to_string();
+        inventory.items.truncate(1);
+        let issue = &mut inventory.items[0];
+        issue.id = uuid::Uuid::new_v4().to_string();
+        issue.project_id = Some(inventory.project.id.clone());
+        issue.revision = Some("2026-11-01T00:00:01Z".into());
+        let task = TaskId::from_issue(&issue.id);
+        super::accept_linear_inventory_in(&laptop, &project.wave_id, &inventory, 1).unwrap();
+
+        let mut records = laptop
+            .plan_records_since(repo, 0, usize::MAX)
+            .unwrap()
+            .records;
+        assert!(records
+            .iter()
+            .any(|record| record.kind == PlanRecordKind::Task && record.id == task.as_str()));
+        let task_records = records
+            .extract_if(.., |record| record.kind == PlanRecordKind::Task)
+            .collect();
+        let mut request = PlanApplyRequest {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            repository: hub.repository_id(repo).unwrap().unwrap(),
+            sender_machine: laptop.saved_local_machine().unwrap().id,
+            sender_seq: 1,
+            records,
+        };
+        let receive = |request: &PlanApplyRequest| {
+            assert!(hub
+                .receive_plan_upload(repo, request, &Default::default(), Some(Linear))
+                .unwrap()
+                .is_empty());
+        };
+        receive(&request);
+        assert!(hub.task(&task).unwrap().is_none());
+
+        // The hub learns the issue from Linear before the spoke's Task page arrives.
+        super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 2).unwrap();
+        assert_eq!(hub.list_tasks(None).unwrap()[0].id, task);
+        request.sender_seq = 2;
+        request.records = task_records;
+        receive(&request);
+        crate::test_fixture::exchange(&laptop, repo, &hub, repo);
+
+        for store in [&laptop, &hub] {
+            let tasks = store.list_tasks(None).unwrap();
+            assert_eq!(tasks.len(), 1);
+            assert_eq!(tasks[0].id, task);
+            assert_eq!(tasks[0].project_id.as_ref(), Some(&project.id));
+        }
+        assert!(laptop
+            .plan_carrier(repo)
+            .unwrap()
+            .unwrap()
+            .not_taken
+            .is_none());
+
+        let update = |title: &str| {
+            crate::test_fixture::edit(
+                &laptop,
+                task.as_str(),
+                &[WorkValue::TaskTitle(Some(title.into()))],
+            )
+            .unwrap();
+            assert!(laptop.unconfirmed_tracker_actions(repo).unwrap().is_empty());
+            let held = laptop.plan_carrier(repo).unwrap().unwrap();
+            let (page, _) = laptop
+                .stage_plan_upload(repo, &request.repository, &held.peer, None, usize::MAX)
+                .unwrap()
+                .unwrap();
+            receive(&page);
+            // Losing the receipt and retrying cannot queue another action.
+            receive(&page);
+            laptop
+                .acknowledge_plan_upload(repo, &page.repository, &held.peer, page.sender_seq, &[])
+                .unwrap();
+        };
+        // The manual pages claimed sequence 1 and 2 for this sender.
+        {
+            let conn = laptop.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES(?1,'hub',2)
+                 ON CONFLICT(repository_id) DO UPDATE SET seq=2,page=NULL",
+                [request.repository.as_str()],
+            )
+            .unwrap();
+        }
+        update("Spoke title");
+        let actions = hub
+            .tracker_actions_for(&ActionOwner::Task(task.clone()))
+            .unwrap();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].kind, ActionKind::Field);
+        assert_eq!(
+            actions[0].value,
+            serde_json::to_value(WorkValue::TaskTitle(Some("Spoke title".into()))).unwrap()
+        );
+        assert_eq!(hub.task(&task).unwrap().unwrap().title, "Spoke title");
+
+        assert!(hub.attempt_tracker_action(&actions[0]).unwrap());
+        let issue = &mut inventory.items[0];
+        issue.name = "Linear title".into();
+        issue.revision = Some("2026-11-01T00:00:02Z".into());
+        super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 3).unwrap();
+        crate::test_fixture::exchange(&laptop, repo, &hub, repo);
+        assert_eq!(laptop.task(&task).unwrap().unwrap().title, "Linear title");
+        let notices = hub.repository_tracker_actions(repo).unwrap();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].id, actions[0].id);
+        assert_eq!(notices[0].phase, ActionPhase::Retired);
     }
 
     #[test]
@@ -1013,10 +1136,10 @@ mod tests {
     }
 
     #[test]
-    fn relinking_waits_for_a_sent_edit_then_retires_its_conflict() {
+    fn relinking_waits_for_a_sent_edit_to_retire() {
         use super::tracker_actions::{ActionOwner, ActionPhase, Resolution};
         use crate::planning_sync::TrackerKind::Linear;
-        use crate::work::edit::WorkValue;
+        use loopflow_model::plan::WorkValue;
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
@@ -1050,8 +1173,8 @@ mod tests {
         store
             .resolve_tracker_action(
                 &edit.id,
-                &Resolution::Conflicted {
-                    remote: serde_json::json!(first.name),
+                &Resolution::Retire {
+                    reason: "the tracker kept a different value".into(),
                 },
             )
             .unwrap();
@@ -1204,7 +1327,7 @@ mod tests {
             &tx,
             &crate::work::edit::WorkEdit::for_target(
                 a.as_str(),
-                &[crate::work::edit::WorkValue::TaskParent(Some(
+                &[loopflow_model::plan::WorkValue::TaskParent(Some(
                     c.to_string(),
                 ))],
             ),

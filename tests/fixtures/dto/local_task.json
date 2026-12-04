@@ -52,6 +52,7 @@
     "pr": null,
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "run_control": {

@@ -97,6 +97,7 @@
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-144/make-lf-roadmap-the-machine-wide-view",
+          "pull_request": null,
           "workspace": {
             "machine_id": "home_00000000000000000000000000000001",
             "machine_label": "build-server",
@@ -356,6 +357,11 @@
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-131/show-the-all-wave-roadmap",
+          "pull_request": {
+            "number": 899,
+            "url": "https://github.com/loopflow/loopflow/pull/899",
+            "phase": "open"
+          },
           "workspace": {
             "machine_id": "home_00000000000000000000000000000001",
             "machine_label": "build-server",
@@ -652,6 +658,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "runtime": null,
@@ -731,6 +738,7 @@
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-141/now-available-work-views-research",
+          "pull_request": null,
           "workspace": {
             "machine_id": "home_00000000000000000000000000000001",
             "machine_label": "build-server",

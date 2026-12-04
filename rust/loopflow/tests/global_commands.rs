@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use loopflow_execution::installation::{self, ArtifactRole, InstallationState};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::id::WaveId;
 use loopflow_test_support::TestRepo;
@@ -243,24 +244,33 @@ fn explicit_home_ignores_retired_control_home_pins() {
 #[test]
 #[ignore = "requires disposable OS installation: scripts/test_task_installation.py"]
 fn installation_uses_candidate_authority_from_any_checkout() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let account = installation::account_home().unwrap();
+    assert!(Path::new("/.dockerenv").is_file());
+    assert_eq!(account, Path::new("/home/lf-task-proof"));
+    let _env = support::EnvGuard::with_home(&[], Some(&account));
+    let outside = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     repo.create_branch("install-task");
     let task = support::register_task_with_pr(
-        &home.path().join(".lf"),
+        &account.join(".lf"),
         repo.path(),
         "install-task",
         &repo.head_sha(),
     );
-    let target = home.path().join("bin/lf");
-    for (cwd, declaration) in [
+    let root = installation::root().unwrap();
+    for (index, (cwd, declaration)) in [
         (repo.path(), None),
-        (home.path(), Some(format!("task:{}", task.task.id))),
-        (home.path(), None),
-    ] {
+        (outside.path(), Some(format!("task:{}", task.task.id))),
+        (outside.path(), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // The first promotion retains the CLI that already serves the store.
+        let target = outside.path().join(format!("lf-{index}"));
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), &target).unwrap();
         let mut cmd = command(
-            home.path(),
+            &account,
             cwd,
             &[
                 "self",
@@ -274,13 +284,21 @@ fn installation_uses_candidate_authority_from_any_checkout() {
             cmd.env("LF_AS", value);
         }
         success(cmd.output().unwrap());
-        assert!(fs::symlink_metadata(&target).unwrap().is_symlink());
+        let InstallationState::Settled(active) = installation::read_state(&root).unwrap() else {
+            panic!("expected a settled installation");
+        };
+        let cli = active
+            .selection
+            .artifact_set
+            .artifact(&ArtifactRole::Cli)
+            .unwrap();
+        assert_eq!(fs::read_link(&target).unwrap(), cli.path);
     }
 }
 
 #[test]
 #[ignore = "requires disposable OS installation: scripts/test_task_installation.py"]
-fn installation_reaches_candidate_verdict_with_an_unreadable_task_registry() {
+fn private_install_leaves_an_unreadable_task_registry_untouched() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let repo = TestRepo::new();
@@ -306,7 +324,7 @@ fn installation_reaches_candidate_verdict_with_an_unreadable_task_registry() {
         fs::read(database).unwrap(),
         b"not a compatible Task registry"
     );
-    assert!(fs::symlink_metadata(&target).unwrap().is_symlink());
+    assert!(fs::symlink_metadata(&target).unwrap().is_file());
 }
 
 #[test]

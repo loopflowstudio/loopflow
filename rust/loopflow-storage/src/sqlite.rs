@@ -155,18 +155,56 @@ pub struct SqliteStore {
     lease: Option<Arc<crate::pool::PoolLease>>,
 }
 
-fn waves_in(conn: &Connection, repo: Option<&str>) -> StoreResult<Vec<Wave>> {
-    let query = if repo.is_some() {
-        "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses WHERE repo = ?1 AND retired_at IS NULL ORDER BY created_at DESC"
+fn wave_rows_in(
+    conn: &Connection,
+    repo: Option<&str>,
+    leaf: Option<&str>,
+    path: Option<&str>,
+    parent: Option<&WaveId>,
+) -> StoreResult<Vec<Wave>> {
+    let scope = if repo.is_some() {
+        "r.repo=?3"
     } else {
-        "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses WHERE retired_at IS NULL ORDER BY created_at DESC"
+        "?3 IS NULL"
     };
-    let mut stmt = conn.prepare(query)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(repo), |row| {
+    let name = if leaf.is_some() {
+        "lower(w.short_name)=lower(?1)"
+    } else {
+        "?1 IS NULL"
+    };
+    let children = if parent.is_some() {
+        "w.parent_task_id=?4"
+    } else {
+        "?4 IS NULL"
+    };
+    let order = match (leaf, parent) {
+        (Some(_), _) => "a.repo,a.slug,w.id",
+        (_, Some(_)) => "w.created_at ASC,w.id",
+        _ => "w.created_at DESC,w.id",
+    };
+    let sql = format!(
+        "WITH RECURSIVE addresses(id,repo,parent,slug) AS (
+            SELECT w.id,r.repo,w.parent_task_id,w.short_name
+            FROM repository_plans r CROSS JOIN tasks w ON w.repository_id=r.id
+            WHERE w.short_name IS NOT NULL AND w.abandoned_at IS NULL
+              AND w.planning_state IS NOT 'completed' AND {name} AND {scope} AND {children}
+            UNION ALL
+            SELECT a.id,a.repo,w.parent_task_id,CASE
+                WHEN w.short_name IS NOT NULL THEN w.short_name || '/' || a.slug
+                ELSE a.slug END
+            FROM addresses a CROSS JOIN tasks w ON w.id=a.parent
+        )
+        SELECT w.id,w.short_name,a.repo,w.created_at,
+               CASE WHEN parent.short_name IS NOT NULL THEN parent.id END,
+               previous.promoted_at,w.abandoned_at,w.superseded_by_id,w.abandon_reason,a.slug
+        FROM addresses a CROSS JOIN tasks w ON w.id=a.id
+        LEFT JOIN tasks parent ON parent.id=w.parent_task_id
+        LEFT JOIN waves previous ON previous.id=w.id
+        WHERE a.parent IS NULL AND (?2 IS NULL OR lower(a.slug)=lower(?2))
+        ORDER BY {order}"
+    );
+    let mut query = conn.prepare_cached(&sql)?;
+    let rows = query.query_map(params![leaf, path, repo, parent], |row| {
         Ok(map_wave_row(row))
     })?;
     rows.map(|wave| wave?).collect()
@@ -842,6 +880,7 @@ impl SqliteStore {
              SELECT 1, id, wave_id, project_slug, external_project_id FROM projects
              UNION ALL
              SELECT 2, id, project_id, issue_identifier, external_issue_id FROM tasks
+             WHERE id<>repository_id AND short_name IS NULL
              ORDER BY kind",
         )?;
         let rows = statement.query_map([], |row| {
@@ -947,6 +986,11 @@ impl SqliteStore {
         }
         if !saved {
             tx.execute("UPDATE waves SET created_at=?2,retired_at=?3,superseded_by_wave_id=?4,retirement_reason=?5 WHERE id=?1",params![wave.id(),created_at,wave.retired_at().map(|at|at.unix_timestamp()),wave.superseded_by_wave_id(),wave.retirement_reason()])?;
+            tx.execute(
+                "UPDATE tasks SET created_at=?2 WHERE id=?1",
+                params![wave.id(), created_at],
+            )?;
+            planning_write::save_wave_work(&tx, wave.id().as_str())?;
         }
         tx.execute(
             "UPDATE waves SET promoted_at=COALESCE(promoted_at,?2) WHERE id=?1",
@@ -1346,24 +1390,12 @@ impl SqliteStore {
 
     pub fn list_waves(&self, repo: Option<&str>) -> StoreResult<Vec<Wave>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        waves_in(&conn, repo)
+        wave_rows_in(&conn, repo, None, None, None)
     }
 
     pub fn list_child_waves(&self, parent: &WaveId) -> StoreResult<Vec<Wave>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses
-             WHERE parent_wave_id = ?1 AND retired_at IS NULL
-             ORDER BY created_at ASC",
-        )?;
-        let rows = stmt.query_map(params![parent], |row| Ok(map_wave_row(row)))?;
-        let mut waves = Vec::new();
-        for wave in rows {
-            waves.push(wave??);
-        }
-        Ok(waves)
+        wave_rows_in(&conn, None, None, None, Some(parent))
     }
 
     pub fn get_wave(&self, wave_id: &WaveId) -> StoreResult<Option<Wave>> {
@@ -1398,29 +1430,8 @@ impl SqliteStore {
         let (leaf, path) = address
             .rsplit_once('/')
             .map_or((address, None), |(_, leaf)| (leaf, Some(address)));
-        let scope = if repo.is_some() {
-            "repo=?3"
-        } else {
-            "?3 IS NULL"
-        };
-        let sql = format!(
-            "WITH RECURSIVE addresses(id,repo,parent,slug) AS (
-                SELECT id,repo,parent_wave_id,name FROM waves
-                WHERE retired_at IS NULL AND lower(name)=lower(?1) AND {scope}
-                UNION ALL
-                SELECT a.id,a.repo,w.parent_wave_id,w.name || '/' || a.slug
-                FROM addresses a CROSS JOIN waves w ON w.id=a.parent AND w.repo=a.repo
-            )
-            SELECT w.id,w.name,w.repo,w.created_at,w.parent_wave_id,w.promoted_at,
-                   w.retired_at,w.superseded_by_wave_id,w.retirement_reason,a.slug
-            FROM addresses a CROSS JOIN waves w ON w.id=a.id
-            WHERE a.parent IS NULL AND (?2 IS NULL OR lower(a.slug)=lower(?2))
-            ORDER BY w.repo,a.slug,w.id"
-        );
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare_cached(&sql)?;
-        let rows = stmt.query_map(params![leaf, path, repo], |row| Ok(map_wave_row(row)))?;
-        rows.map(|wave| wave?).collect()
+        wave_rows_in(&conn, repo, Some(leaf), path, None)
     }
 
     pub fn relocate_waves(&self, updates: &[WaveLocatorUpdate]) -> StoreResult<()> {

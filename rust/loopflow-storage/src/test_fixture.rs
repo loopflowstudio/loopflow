@@ -379,14 +379,10 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
     let project_id = ProjectId::new();
     let task_id = TaskId::new();
     let now = time::OffsetDateTime::now_utc();
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute(
-        "INSERT INTO waves (id, name, repo, created_at, parent_wave_id)
-             VALUES (?1, 'probe', '/repo', 1700000000, NULL)",
-        [wave_id.as_str()],
-    )
-    .unwrap();
-    drop(conn);
+    wave(
+        &store,
+        &crate::work::wave::Wave::new(wave_id.clone(), "probe".into(), "/repo".into()),
+    );
     let project = Project {
         id: project_id.clone(),
 

@@ -2343,10 +2343,7 @@ mod tests {
         }
         let notes = [
             (WorkRef::Wave(old.clone()), WorkRef::Wave(shared.clone())),
-            (
-                WorkRef::Project(old_project),
-                WorkRef::Project(project.clone()),
-            ),
+            (WorkRef::Project(old_project), WorkRef::Wave(shared.clone())),
         ]
         .map(|(before, after)| {
             let note = laptop

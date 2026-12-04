@@ -17,7 +17,7 @@ INSERT INTO tasks(id,repository_id,project_id,parent_task_id,external_issue_id,i
                   issue_title,created_at,planning_state,planning_completed,planning_completed_at) VALUES
     ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111',
         'proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa',NULL,'held-issue','PROOF-1','In the held Project',4,'unstarted',0,NULL),
-    ('task_22222222222222222222222222222222','repo_22222222222222222222222222222222',
+    ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111',
         'proj_eeeeeeeeeeee4eee8eeeeeeeeeeeeeee',NULL,'extra-issue','PROOF-2','In the extra Project',4,'unstarted',0,NULL),
     ('task_33333333333333333333333333333333','repo_11111111111111111111111111111111',
         'proj_bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbbb','task_22222222222222222222222222222222',

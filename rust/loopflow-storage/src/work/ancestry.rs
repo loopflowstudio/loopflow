@@ -2,7 +2,7 @@
 
 use crate::sqlite::{repositories::repository_id_in, SqliteStore};
 use crate::StoreResult;
-use loopflow_model::durable::{ProjectId, TaskId, WorkRef};
+use loopflow_model::durable::{TaskId, WorkRef};
 use loopflow_model::id::WaveId;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -17,60 +17,45 @@ pub(crate) struct WaveAncestor {
     pub id: WaveId,
     pub name: String,
     pub repo: String,
-    retired: bool,
-    parent: Option<WaveId>,
 }
 
-/// The selected Wave first. Retired Waves stay in the chain so their notes
-/// can follow the live ancestor that now owns them.
-pub(crate) fn wave_lineage(
-    conn: &Connection,
-    id: &WaveId,
-    repo: Option<&str>,
-) -> StoreResult<Vec<WaveAncestor>> {
-    let mut query = conn.prepare_cached(
-        "WITH RECURSIVE lineage(id,name,repo,parent,retired,depth) AS (
-            SELECT id,name,repo,parent_wave_id,retired_at IS NOT NULL,0 FROM waves
-            WHERE id=?1 AND (?2 IS NULL OR repo=?2)
-            UNION ALL
-            SELECT w.id,w.name,w.repo,w.parent_wave_id,w.retired_at IS NOT NULL,l.depth+1
-            FROM lineage l JOIN waves w ON w.id=l.parent AND w.repo=l.repo
-        ) SELECT id,name,repo,parent,retired FROM lineage ORDER BY depth",
-    )?;
-    let rows = query.query_map(params![id, repo], |row| {
+const LINEAGE: &str = "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
+    SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id=?1
+    UNION ALL
+    SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
+    FROM lineage l CROSS JOIN tasks t ON t.id=l.parent AND t.repository_id=l.repository
+)";
+
+/// The selected Wave first, followed by the named ancestors that supply defaults.
+pub(crate) fn wave_lineage(conn: &Connection, id: &WaveId) -> StoreResult<Vec<WaveAncestor>> {
+    let mut query = conn.prepare_cached(&format!(
+        "{LINEAGE}
+         SELECT t.id,t.short_name,r.repo
+         FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+         JOIN repository_plans r ON r.id=l.repository
+         WHERE t.short_name IS NOT NULL ORDER BY l.depth",
+    ))?;
+    let rows = query.query_map([id], |row| {
         Ok(WaveAncestor {
             id: row.get(0)?,
             name: row.get(1)?,
             repo: row.get(2)?,
-            parent: row.get(3)?,
-            retired: row.get(4)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// SQL selecting a Wave and its Work subtree as `(id, is_task)`.
-/// A Task's Project supplies its parent only when it has no parent Task.
 /// `root` is a SQL parameter, never a Wave name or ID.
 pub(crate) fn wave_work_subtree(root: &str) -> String {
     format!(
-        "WITH RECURSIVE subtree(id,repo,is_task) AS (
-            SELECT id,repo,0 FROM waves WHERE id={root}
+        "WITH RECURSIVE subtree(id,repository_id,is_task) AS (
+            SELECT id,repository_id,short_name IS NULL FROM tasks WHERE id={root}
             UNION
-            SELECT w.id,parent.repo,0 FROM subtree parent
-            CROSS JOIN waves w INDEXED BY idx_waves_parent ON w.parent_wave_id=parent.id
-            WHERE NOT parent.is_task AND w.repo=parent.repo AND w.retired_at IS NULL
-            UNION
-            SELECT t.id,parent.repo,1 FROM subtree parent
-            CROSS JOIN projects p ON p.wave_id=parent.id
-            CROSS JOIN tasks t ON t.project_id=p.id
-            CROSS JOIN repository_plans r ON r.id=t.repository_id
-            WHERE NOT parent.is_task AND t.parent_task_id IS NULL AND r.repo=parent.repo
-            UNION
-            SELECT t.id,parent.repo,1 FROM subtree parent
-            CROSS JOIN tasks t ON t.parent_task_id=parent.id
-            CROSS JOIN repository_plans r ON r.id=t.repository_id
-            WHERE parent.is_task AND r.repo=parent.repo
+            SELECT t.id,t.repository_id,t.short_name IS NULL FROM subtree branch
+            CROSS JOIN tasks t ON t.parent_task_id=branch.id
+            WHERE t.repository_id=branch.repository_id
+              AND (t.short_name IS NULL OR t.abandoned_at IS NULL)
         ) SELECT id,is_task FROM subtree"
     )
 }
@@ -82,140 +67,85 @@ impl<'a> WorkAncestry<'a> {
     }
 
     pub fn resolve(&self, work: &WorkRef) -> StoreResult<Option<WorkRef>> {
-        match work {
+        Ok(self.ancestors(work)?.into_iter().next())
+    }
+
+    /// The selected node first, followed by the ancestors of its Work row.
+    pub fn ancestors(&self, selected: &WorkRef) -> StoreResult<Vec<WorkRef>> {
+        let id = match selected {
+            // Released commands can select a repository locator. Unscoped
+            // memory follows the selected repository at that checkout.
             WorkRef::Repository(id) => {
                 let known = self
                     .conn
                     .prepare_cached("SELECT 1 FROM repository_plans WHERE id=?1 AND repo=?2")?
                     .exists(params![id.as_str(), self.repo])?;
-                if known {
-                    return self.repository();
+                if !known {
+                    return Ok(Vec::new());
                 }
-                Ok(None)
+                let Some(id) = repository_id_in(self.conn, self.repo)? else {
+                    return Ok(Vec::new());
+                };
+                id.to_string()
             }
-            WorkRef::Task(id) => {
-                let known = self
+            // Existing callers can still hold a Project ID (including a v1
+            // memory record). Its Work owns the Project's former scope.
+            WorkRef::Project(id) => {
+                let wave = self
                     .conn
-                    .prepare_cached(
-                        "SELECT 1 FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
-                         WHERE t.id=?1 AND r.repo=?2",
-                    )?
-                    .exists(params![id.as_str(), self.repo])?;
-                Ok(known.then(|| work.clone()))
+                    .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
+                    .query_row([id.as_str()], |row| row.get::<_, String>(0))
+                    .optional()?;
+                let Some(wave) = wave else {
+                    return Ok(Vec::new());
+                };
+                wave
             }
-            WorkRef::Project(id) => Ok(self.project_wave(id)?.map(|_| work.clone())),
-            WorkRef::Wave(id) => self.resolve_wave(id),
-        }
-    }
-
-    fn repository(&self) -> StoreResult<Option<WorkRef>> {
-        Ok(repository_id_in(self.conn, self.repo)?.map(WorkRef::Repository))
-    }
-
-    /// A removed Wave's notes read as its nearest surviving ancestor's.
-    fn resolve_wave(&self, id: &WaveId) -> StoreResult<Option<WorkRef>> {
-        let lineage = wave_lineage(self.conn, id, Some(self.repo))?;
-        if let Some(wave) = lineage.iter().find(|wave| !wave.retired) {
-            return Ok(Some(WorkRef::Wave(wave.id.clone())));
-        }
-        if lineage.last().is_some_and(|wave| wave.parent.is_none()) {
-            return self.repository();
-        }
-        Ok(None)
-    }
-
-    fn project_wave(&self, id: &ProjectId) -> StoreResult<Option<WaveId>> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT w.id FROM projects p JOIN waves w ON w.id=p.wave_id
-                 WHERE p.id=?1 AND w.repo=?2",
-            )?
-            .query_row(params![id.as_str(), self.repo], |row| row.get(0))
-            .optional()?)
-    }
-
-    /// The resolved Work first, then parent Tasks, Project, Waves and repository.
-    pub fn ancestors(&self, selected: &WorkRef) -> StoreResult<Vec<WorkRef>> {
-        let (mut chain, project) = match selected {
-            WorkRef::Task(id) => self.task_lineage(id)?,
-            WorkRef::Project(id) => (Vec::new(), Some(id.clone())),
-            WorkRef::Wave(id) => return self.with_wave_ancestors(Vec::new(), id),
-            WorkRef::Repository(_) => return Ok(self.resolve(selected)?.into_iter().collect()),
+            _ => selected.id().to_owned(),
         };
-        if let Some(project) = project {
-            if let Some(wave) = self.project_wave(&project)? {
-                chain.push(WorkRef::Project(project));
-                return self.with_wave_ancestors(chain, &wave);
-            }
-        }
-        if !chain.is_empty() {
-            chain.extend(self.repository()?);
-        }
-        Ok(chain)
-    }
-
-    /// The outermost Task supplies the Project. A child can retain a different
-    /// Project in its tracker while inheriting through its parent here.
-    fn task_lineage(&self, id: &TaskId) -> StoreResult<(Vec<WorkRef>, Option<ProjectId>)> {
-        let mut query = self.conn.prepare_cached(
-            "WITH RECURSIVE lineage(id,parent,project,depth) AS (
-                SELECT t.id,t.parent_task_id,t.project_id,0
-                FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
-                WHERE t.id=?1 AND r.repo=?2
-                UNION ALL
-                SELECT t.id,t.parent_task_id,t.project_id,l.depth+1
-                FROM lineage l CROSS JOIN tasks t ON t.id=l.parent
-                JOIN repository_plans r ON r.id=t.repository_id WHERE r.repo=?2
-            ) SELECT id,project FROM lineage ORDER BY depth",
-        )?;
-        let mut rows = query.query(params![id.as_str(), self.repo])?;
+        let mut query = self.conn.prepare_cached(&format!(
+            "{LINEAGE}
+             SELECT t.id,t.id=t.repository_id,t.short_name
+             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+             JOIN repository_plans r ON r.id=l.repository
+             WHERE r.repo=?2 AND (t.short_name IS NULL OR t.abandoned_at IS NULL)
+             ORDER BY l.depth",
+        ))?;
+        let mut rows = query.query(params![id, self.repo])?;
         let mut chain = Vec::new();
-        let mut project = None;
         while let Some(row) = rows.next()? {
-            chain.push(WorkRef::Task(TaskId::from_raw(row.get::<_, String>(0)?)));
-            project = row.get::<_, Option<String>>(1)?.map(ProjectId::from_raw);
-        }
-        Ok((chain, project))
-    }
-
-    fn with_wave_ancestors(
-        &self,
-        mut chain: Vec<WorkRef>,
-        id: &WaveId,
-    ) -> StoreResult<Vec<WorkRef>> {
-        let waves = wave_lineage(self.conn, id, Some(self.repo))?;
-        let reaches_root = waves.last().is_some_and(|wave| wave.parent.is_none());
-        chain.extend(
-            waves
-                .into_iter()
-                .filter_map(|wave| (!wave.retired).then_some(WorkRef::Wave(wave.id))),
-        );
-        if reaches_root || !chain.is_empty() {
-            chain.extend(self.repository()?);
+            let id = row.get::<_, String>(0)?;
+            let root = row.get::<_, bool>(1)?;
+            let named = row.get::<_, Option<String>>(2)?.is_some();
+            chain.push(match (root, named) {
+                (true, _) => {
+                    WorkRef::Repository(loopflow_model::durable::RepositoryId::from_raw(id))
+                }
+                (_, true) => WorkRef::Wave(
+                    WaveId::parse(&id)
+                        .map_err(|error| crate::StoreError::InvalidData(error.to_string()))?,
+                ),
+                _ => WorkRef::Task(TaskId::from_raw(id)),
+            });
         }
         Ok(chain)
     }
 
-    /// The stored owners whose notes read as `work`'s, including removed Waves.
-    pub(crate) fn source_owners(&self, work: &WorkRef) -> StoreResult<Vec<WorkRef>> {
-        let mut result = vec![work.clone()];
-        let parent = match work {
-            WorkRef::Task(_) | WorkRef::Project(_) => return Ok(result),
-            WorkRef::Wave(id) => Some(id.as_str()),
-            WorkRef::Repository(_) => None,
-        };
+    /// Retired Waves' notes read at their nearest surviving ancestor.
+    pub(crate) fn source_owner_ids(&self, work: &WorkRef) -> StoreResult<Vec<Option<String>>> {
+        let mut result = vec![(!matches!(work, WorkRef::Repository(_))).then(|| work.id().into())];
         let mut query = self.conn.prepare_cached(
             "WITH RECURSIVE removed(id) AS (
-                SELECT id FROM waves WHERE repo=?1 AND parent_wave_id IS ?2 AND retired_at IS NOT NULL
+                SELECT id FROM tasks
+                WHERE parent_task_id=?1 AND short_name IS NOT NULL AND abandoned_at IS NOT NULL
                 UNION
-                SELECT w.id FROM waves w JOIN removed r ON w.parent_wave_id=r.id
-                WHERE w.repo=?1 AND w.retired_at IS NOT NULL
+                SELECT t.id FROM removed r CROSS JOIN tasks t ON t.parent_task_id=r.id
+                WHERE t.short_name IS NOT NULL AND t.abandoned_at IS NOT NULL
             ) SELECT id FROM removed",
         )?;
-        let rows = query.query_map(params![self.repo, parent], |row| row.get::<_, WaveId>(0))?;
+        let rows = query.query_map([work.id()], |row| row.get::<_, String>(0))?;
         for id in rows {
-            result.push(WorkRef::Wave(id?));
+            result.push(Some(id?));
         }
         Ok(result)
     }
@@ -225,7 +155,7 @@ impl SqliteStore {
     /// Whether `root` is `wave` itself or an ancestor in its repository.
     pub fn wave_contains(&self, root: &WaveId, wave: &WaveId) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(wave_lineage(&conn, wave, None)?
+        Ok(wave_lineage(&conn, wave)?
             .iter()
             .any(|wave| &wave.id == root))
     }

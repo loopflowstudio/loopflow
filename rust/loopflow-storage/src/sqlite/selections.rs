@@ -109,7 +109,7 @@ fn work_in(
         });
     }
 
-    let mut waves = super::waves_in(conn, Some(&repo))?;
+    let mut waves = super::wave_rows_in(conn, Some(&repo), None, None, None)?;
     waves.sort_by(|a, b| (a.name(), a.id().as_str()).cmp(&(b.name(), b.id().as_str())));
     // Tasks precede the alphabetized Waves, then the repository.
     for wave in waves {

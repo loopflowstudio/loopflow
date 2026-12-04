@@ -1726,7 +1726,7 @@ mod tests {
         assert_eq!(store.task_completion_pending(&pending).unwrap(), None);
     }
 
-    fn rehearse_work_tree(seed: &str) -> rusqlite::Connection {
+    fn upgrade_work_tree(seed: &str) -> rusqlite::Connection {
         let conn = open();
         let slug = "unify_work_tree";
         apply_before_migration(&observers(), &build(), &conn, slug);
@@ -1736,39 +1736,76 @@ mod tests {
         .unwrap();
         conn.execute_batch(seed).unwrap();
         upgrade_from_migration(&observers(), &build(), &conn, slug);
-        super::_migration_transaction(&conn, |conn, _| {
-            apply_newer_migration(
-                &observers(),
-                &build(),
-                conn,
-                include_str!("../tests/fixtures/migrations/work_tree_cutover.sql"),
-            )?;
-            validate_foreign_keys(conn)?;
-            validate_persisted_json(conn)
-        })
-        .unwrap();
+        validate_foreign_keys(&conn).unwrap();
         conn
     }
 
     #[test]
-    fn unify_work_tree_merges_the_held_project_and_keeps_both_projects_tasks() {
-        let conn = rehearse_work_tree("");
-        let differences: i64 = conn
-            .query_row(
-                "WITH migrated_tasks AS (SELECT id FROM works WHERE parent_id IS NOT NULL AND short_name IS NULL),
-                      missing AS (SELECT id FROM tasks EXCEPT SELECT id FROM migrated_tasks),
-                      extra AS (SELECT id FROM migrated_tasks EXCEPT SELECT id FROM tasks)
-                 SELECT (SELECT count(*) FROM missing)+(SELECT count(*) FROM extra)",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(differences, 0);
+    fn unify_work_tree_reads_released_task_writes_after_upgrade() {
+        use crate::sqlite::SqliteStore;
+        use loopflow_model::durable::{TaskId, WorkRef};
+        use loopflow_model::id::WaveId;
 
+        let conn = upgrade_work_tree("");
+        let task = TaskId::new();
+        let wave = WaveId::parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
+        conn.execute(
+            "INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,updated_at)
+             VALUES(?1,'repo_11111111111111111111111111111111',
+                    'proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','PROOF-4',8,8)",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET parent_task_id=NULL,issue_title='Filed by a released lf',
+                              issue_description='',planning_state='unstarted' WHERE id=?1",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
+             VALUES('mem_44444444444444444444444444444444','/repo','wave',?1,
+                    'Saved by a released lf','cli',8,8)",
+            [&wave],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_events(id,task_id,kind_json,created_at)
+             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',9)",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET completion_request=42,completion_error='Pending in a released lf' WHERE id=?1",
+            [task.as_str()],
+        )
+        .unwrap();
+
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        assert!(store.task_ids_in_wave(&wave).unwrap().contains(&task));
+        let notes = store
+            .context_memory("/repo", &WorkRef::Task(task.clone()))
+            .unwrap();
+        assert!(notes
+            .iter()
+            .any(|note| note.body == "Saved by a released lf"));
+        let saved = store.task(&task).unwrap().unwrap();
+        assert_eq!(
+            store.task_completion_pending(&task).unwrap(),
+            Some((42, "Pending in a released lf".into()))
+        );
+        store.complete_task(&saved, 42).unwrap();
+        assert!(store.task_completed_since(&task, 9).unwrap());
+        assert_eq!(store.task_completion_pending(&task).unwrap(), None);
+    }
+
+    #[test]
+    fn unify_work_tree_merges_the_held_project_and_keeps_both_projects_tasks() {
+        let conn = upgrade_work_tree("");
         let wave: (String, String, String, String) = conn
             .query_row(
-                "SELECT t.title,t.description,t.parent_id,l.external_id
-                 FROM works t JOIN work_links l ON l.work_id=t.id WHERE t.short_name='platform'",
+                "SELECT t.issue_title,t.issue_description,t.parent_task_id,l.external_id
+                 FROM tasks t JOIN work_links l ON l.work_id=t.id WHERE t.short_name='platform'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
@@ -1785,15 +1822,15 @@ mod tests {
         let details: (i64, i64, i64, i64) = conn
             .query_row(
                 "SELECT
-                     (SELECT count(*) FROM works WHERE parent_id IS NULL),
-                     (SELECT count(*) FROM works WHERE parent_id=(SELECT id FROM works WHERE short_name='platform')),
+                     (SELECT count(*) FROM tasks WHERE id=repository_id),
+                     (SELECT count(*) FROM tasks WHERE parent_task_id=(SELECT id FROM tasks WHERE short_name='platform')),
                      (SELECT count(*) FROM work_pins),
                      (SELECT count(*) FROM work_links WHERE external_id='extra-project')",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap();
-        assert_eq!(details, (1, 2, 2, 0));
+        assert_eq!(details, (2, 2, 2, 0));
         let issue_kind: (String, String) = conn
             .query_row(
                 "SELECT provider,external_kind FROM work_links WHERE external_id='extra-issue'",
@@ -1805,7 +1842,7 @@ mod tests {
 
         let child: (String, i64) = conn
             .query_row(
-                "SELECT status,ended_at FROM works WHERE title='Cross-Project child'",
+                "SELECT planning_state,unixepoch(planning_completed_at) FROM tasks WHERE issue_title='Cross-Project child'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -1814,10 +1851,10 @@ mod tests {
 
         let inherited: Vec<String> = conn
             .prepare(
-                "WITH RECURSIVE lineage(id,parent_id,depth) AS (
-                     SELECT id,parent_id,0 FROM works WHERE title='Cross-Project child'
-                     UNION ALL SELECT w.id,w.parent_id,p.depth+1 FROM lineage p JOIN works w ON w.id=p.parent_id
-                 ) SELECT m.body FROM lineage l JOIN work_memories m ON m.work_id=l.id ORDER BY l.depth",
+                "WITH RECURSIVE lineage(id,parent_task_id,depth) AS (
+                     SELECT id,parent_task_id,0 FROM tasks WHERE issue_title='Cross-Project child'
+                     UNION ALL SELECT w.id,w.parent_task_id,p.depth+1 FROM lineage p JOIN tasks w ON w.id=p.parent_task_id
+                 ) SELECT m.body FROM lineage l JOIN work_memories m ON COALESCE(m.owner_id,'repo_11111111111111111111111111111111')=l.id ORDER BY l.depth",
             )
             .unwrap()
             .query_map([], |row| row.get(0))
@@ -1836,12 +1873,12 @@ mod tests {
 
     #[test]
     fn unify_work_tree_keeps_the_saved_branch_and_active_graph_when_a_wave_is_superseded() {
-        let conn = rehearse_work_tree(include_str!(
+        let conn = upgrade_work_tree(include_str!(
             "../tests/fixtures/migrations/work_tree_colliding_waves.sql"
         ));
         let root: (String, i64) = conn
             .query_row(
-                "SELECT title,created_at FROM works WHERE parent_id IS NULL",
+                "SELECT issue_title,created_at FROM tasks WHERE id='repo_11111111111111111111111111111111'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -1850,10 +1887,10 @@ mod tests {
 
         let saved: (String, String, String, String, String) = conn
             .query_row(
-                "SELECT g.task_id,w.branch,c.branch,p.short_name,ancestor.short_name
-                 FROM graph_processes g JOIN works w ON w.id=g.task_id
-                 JOIN task_checkouts c ON c.task_id=w.id JOIN works p ON p.id=w.parent_id
-                 JOIN works ancestor ON ancestor.id=p.parent_id WHERE g.lf_process_id='running-graph'",
+                "SELECT g.task_id,w.planning_branch_name,c.branch,p.short_name,ancestor.short_name
+                 FROM graph_processes g JOIN tasks w ON w.id=g.task_id
+                 JOIN task_checkouts c ON c.task_id=w.id JOIN tasks p ON p.id=w.parent_task_id
+                 JOIN tasks ancestor ON ancestor.id=p.parent_task_id WHERE g.lf_process_id='running-graph'",
                 [],
                 |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
             )
@@ -1870,31 +1907,35 @@ mod tests {
         );
 
         let identities: (i64, i64, i64) = conn.query_row(
-            "SELECT (SELECT count(*) FROM works WHERE end_reason='superseded' AND ended_at IS NOT NULL),
-                    (SELECT count(*) FROM work_pins p JOIN works w ON w.id=p.work_id
+            "SELECT (SELECT count(*) FROM tasks WHERE abandon_reason='superseded' AND abandoned_at IS NOT NULL),
+                    (SELECT count(*) FROM work_pins p JOIN tasks w ON w.id=p.work_id
                         WHERE w.superseded_by_id IS NOT NULL),
-                    (SELECT count(*) FROM work_memories m JOIN works w ON w.id=m.work_id
+                    (SELECT count(*) FROM work_memories m JOIN tasks w ON w.id=m.owner_id
                         WHERE w.short_name='sync' AND m.body='Keep the discarded name’s note')",
             [],
             |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
         ).unwrap();
         assert_eq!(identities, (2, 0, 1));
 
-        let links: (String, String) = conn
-            .query_row(
-                "SELECT l.external_id,a.phase FROM work_links l JOIN tracker_actions a ON a.work_id=l.work_id
-                 WHERE l.unlinked_at IS NULL AND a.error='the original Project link did not survive the Work upgrade'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+        let links: Vec<(String, Option<i64>)> = conn
+            .prepare(
+                "SELECT external_id,unlinked_at FROM work_links
+                      WHERE work_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' ORDER BY external_id",
             )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(links, ("held-project".into(), "retired".into()));
+        assert_eq!(links[0], ("held-project".into(), None));
+        assert_eq!(links[1].0, "losing-project");
+        assert!(links[1].1.is_some());
 
         conn.pragma_update(None, "foreign_keys", true).unwrap();
         conn.execute_batch(
-            "INSERT INTO works(id,repo_id,parent_id,title,status,created_at,updated_at)
-             SELECT 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',id,id,'Fresh Work','started',8,8
-             FROM works WHERE parent_id IS NULL;
+            "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,planning_state,created_at)
+             VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','repo_11111111111111111111111111111111',
+                    'lf-dddd','Fresh Work','started',8);
              INSERT INTO task_checkouts(task_id,worktree) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','/fresh');
              INSERT INTO task_completion_requests(task_id,request) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd',42);
              INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at)
@@ -1911,7 +1952,7 @@ mod tests {
 
     #[test]
     fn unify_work_tree_keeps_pending_fields_and_the_hub_read_position() {
-        let conn = rehearse_work_tree(
+        let conn = upgrade_work_tree(
             "UPDATE tasks SET planning_branch_name='branch-without-a-checkout'
              WHERE id='task_11111111111111111111111111111111';
              UPDATE projects SET project_name='Rename waiting for the hub',project_slug='held-slug'
@@ -1928,107 +1969,71 @@ mod tests {
              INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
               ('repo_11111111111111111111111111111111','hub',7,'{\"records\":[],\"next\":null}');",
         );
-        let read_position: i64 = conn
-            .query_row("SELECT seen_seq FROM plan_carriers", [], |row| row.get(0))
-            .unwrap();
-        let unread = conn
-            .prepare("SELECT owner_table,owner_id FROM plan_changes WHERE seq>?1 ORDER BY seq")
-            .unwrap()
-            .query_map([read_position], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(
-            unread,
-            [
-                (
-                    "works".into(),
-                    "task_11111111111111111111111111111111".into()
-                ),
-                (
-                    "work_links".into(),
-                    "link_task_11111111111111111111111111111111".into()
-                ),
-            ]
-        );
-        let pending = conn
-            .prepare("SELECT field FROM plan_unsent WHERE owner_table='works' ORDER BY field")
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(pending, ["branch", "description"]);
-        let pending_rename: (String, String, String, String) = conn
+        let pending: (i64, i64, i64, Option<String>, String) = conn
             .query_row(
-                "SELECT p.field,json_extract(l.config_json,'$.name'),l.external_identifier,w.title
-                 FROM plan_unsent p JOIN work_links l ON l.id=p.owner_id
-                 JOIN works w ON w.id=l.work_id WHERE p.owner_table='work_links'",
+                "SELECT (SELECT seen_seq FROM plan_carriers),
+                        (SELECT count(*) FROM plan_changes),
+                        (SELECT count(*) FROM plan_unsent),
+                        (SELECT page FROM plan_outgoing),
+                        json_extract(config_json,'$.name')
+                 FROM work_links WHERE external_id='held-project'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
             )
             .unwrap();
         assert_eq!(
-            pending_rename,
+            pending,
             (
-                "config_json".into(),
-                "Rename waiting for the hub".into(),
-                "held-slug".into(),
-                "Held project".into(),
+                12,
+                3,
+                3,
+                Some(r#"{"records":[],"next":null}"#.into()),
+                "Rename waiting for the hub".into()
             )
         );
-        let branch: String = conn
-            .query_row(
-                "SELECT w.branch FROM works w LEFT JOIN task_checkouts c ON c.task_id=w.id
-                 WHERE w.id='task_11111111111111111111111111111111' AND c.task_id IS NULL",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(branch, "branch-without-a-checkout");
-        let outgoing: (i64, Option<String>) = conn
-            .query_row("SELECT seq,page FROM plan_outgoing", [], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .unwrap();
-        assert_eq!(outgoing, (7, None));
     }
 
     #[test]
     fn unify_work_tree_addresses_use_indexes_at_ten_thousand_rows() {
-        let conn = rehearse_work_tree("");
+        let conn = upgrade_work_tree("");
         conn.execute_batch(
             "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
-             INSERT INTO works(id,repo_id,parent_id,short_name,title,status,created_at,updated_at)
+             INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,issue_title,planning_state,created_at,updated_at)
              SELECT printf('f0000000-0000-4000-8000-%012x',i),root.id,root.id,
-                    printf('area-%d',i),'Synthetic area','planned',1,1
-             FROM n CROSS JOIN works root WHERE root.parent_id IS NULL;
+                    printf('area-%d',i),printf('lf-%x',i),'Synthetic area','planned',1,1
+             FROM n CROSS JOIN tasks root WHERE root.id='repo_11111111111111111111111111111111';
              INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
                                     external_identifier,created_at,updated_at)
-             SELECT 'link_' || id,repo_id,id,'tracker','linear','project',id,short_name,1,1
-             FROM works WHERE id BETWEEN 'f0000000-' AND 'f0000000-~';
+             SELECT 'link_' || id,repository_id,id,'tracker','linear','project',id,short_name,1,1
+             FROM tasks WHERE id BETWEEN 'f0000000-' AND 'f0000000-~';
              ANALYZE main;",
         )
         .unwrap();
         for (sql, index) in [
             (
-                "SELECT id FROM works WHERE parent_id=?1 AND lower(short_name)=lower(?2)
-                 AND short_name IS NOT NULL AND ended_at IS NULL",
-                "idx_works_sibling_name",
+                "SELECT id FROM tasks WHERE parent_task_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_state IS NOT 'completed'",
+                "tasks_sibling_work_name",
             ),
             (
-                "SELECT id FROM works WHERE repo_id=?1 AND lower(short_name)=lower(?2)
-                 AND short_name IS NOT NULL AND ended_at IS NULL",
-                "idx_works_repo_name",
+                "SELECT id FROM tasks WHERE repository_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_state IS NOT 'completed'",
+                "tasks_repository_work_name",
             ),
             (
                 "WITH RECURSIVE children(id) AS (
-                     SELECT id FROM works WHERE id=?1
-                     UNION ALL SELECT w.id FROM children p JOIN works w ON w.parent_id=p.id
+                     SELECT id FROM tasks WHERE id=?1
+                     UNION ALL SELECT w.id FROM children p JOIN tasks w ON w.parent_task_id=p.id
                  ) SELECT id FROM children",
-                "idx_works_parent",
+                "tasks_parent",
             ),
             (
                 "SELECT work_id FROM work_links WHERE repo_id=?1 AND external_id=?2 AND unlinked_at IS NULL",
@@ -2052,7 +2057,7 @@ mod tests {
             assert!(
                 !plan
                     .iter()
-                    .any(|line| line.starts_with("SCAN w") || line.starts_with("SCAN works")),
+                    .any(|line| line.starts_with("SCAN w") || line.starts_with("SCAN tasks")),
                 "unbounded Work scan in {plan:?}"
             );
         }

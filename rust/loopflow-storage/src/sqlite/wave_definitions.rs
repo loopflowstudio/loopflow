@@ -68,8 +68,12 @@ pub(super) fn adopt_wave_in(
 ) -> StoreResult<bool> {
     let held: Option<WaveId> = conn
         .prepare_cached(
-            "SELECT id FROM waves WHERE repo=?1 AND ifnull(parent_wave_id,'')=ifnull(?2,'')
-             AND name=?3 AND retired_at IS NULL AND id<>?4",
+            "SELECT t.id FROM repository_plans r
+             CROSS JOIN tasks t ON t.parent_task_id=COALESCE(?2,r.id)
+                                 AND t.repository_id=r.id
+             WHERE r.repo=?1 AND r.selected=1
+               AND t.short_name IS NOT NULL AND lower(t.short_name)=lower(?3)
+               AND t.abandoned_at IS NULL AND t.planning_state IS NOT 'completed' AND t.id<>?4",
         )?
         .query_row(params![repo, parent, name, id], |row| row.get(0))
         .optional()?;
@@ -79,6 +83,7 @@ pub(super) fn adopt_wave_in(
         "UPDATE waves SET retired_at=unixepoch() WHERE id=?1",
         [&held],
     )?;
+    planning_write::save_wave_work(conn, held.as_str())?;
     conn.execute(
         "UPDATE waves SET superseded_by_wave_id=NULL,retirement_reason=NULL
          WHERE id=?1 AND superseded_by_wave_id IS NOT NULL",
@@ -105,6 +110,7 @@ pub(super) fn adopt_wave_in(
          WHERE id=?1",
         params![held, id],
     )?;
+    supersede_work_in(conn, repo, held.as_str(), id.as_str())?;
     let children = moved_ids(
         conn,
         "UPDATE waves SET parent_wave_id=?2 WHERE parent_wave_id=?1 AND retired_at IS NULL
@@ -112,7 +118,6 @@ pub(super) fn adopt_wave_in(
         params![held, id],
     )?;
     plan_carriers::moved(conn, repo, "waves", "wave_parent", &children)?;
-    move_memory(conn, repo, "wave", held.as_str(), id.as_str())?;
     let previous = super::children::held_wave_project_in(conn, &held)?;
     if let Some(previous) = &previous {
         let mut fields = planning_write::read(conn, "projects", previous.as_str())?;
@@ -166,6 +171,38 @@ pub(super) fn adopt_wave_in(
         }
     }
     Ok(true)
+}
+
+/// Keep the arriving identity and its fields. Open descendants and local
+/// attachments follow it. Ended descendants stay where their history belongs.
+fn supersede_work_in(
+    conn: &Connection,
+    repo: &str,
+    previous: &str,
+    winner: &str,
+) -> StoreResult<()> {
+    for sql in [
+        "UPDATE tasks SET superseded_by_id=?2 WHERE id=?1",
+        "UPDATE tasks SET parent_task_id=?2
+         WHERE parent_task_id=?1 AND abandoned_at IS NULL AND planning_state IS NOT 'completed'",
+        "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at)
+         SELECT ?2,key,value_json,updated_at FROM work_settings WHERE work_id=?1",
+        "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
+        "INSERT OR IGNORE INTO work_pins(work_id,pinned_at)
+         SELECT ?2,pinned_at FROM work_pins WHERE work_id=?1",
+        "DELETE FROM work_pins WHERE work_id=?1 AND ?1<>?2",
+        "UPDATE work_links AS previous SET work_id=?2,
+             unlinked_at=COALESCE(previous.unlinked_at,CASE WHEN previous.domain='tracker' AND EXISTS(
+                 SELECT 1 FROM work_links winner WHERE winner.work_id=?2
+                    AND (winner.domain,winner.provider,winner.external_kind)=
+                        (previous.domain,previous.provider,previous.external_kind)
+                    AND winner.unlinked_at IS NULL
+             ) THEN unixepoch() END)
+         WHERE work_id=?1",
+    ] {
+        conn.prepare_cached(sql)?.execute(params![previous, winner])?;
+    }
+    move_memory(conn, repo, "wave", previous, winner)
 }
 
 fn moved_ids(
@@ -290,6 +327,7 @@ impl SqliteStore {
                  WHERE id=?1",
                 params![wave, reason, at],
             )?;
+            planning_write::save_wave_work(&tx, wave.as_str())?;
             // A removed Wave's unsent Project and Task changes never reach the tracker.
             super::tracker_actions::retire_wave_in(&tx, wave)?;
         }

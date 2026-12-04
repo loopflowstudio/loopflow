@@ -361,18 +361,17 @@ impl SqliteStore {
         let mut names = OwnerNames::new(&snapshot);
         let mut entries = Vec::new();
         let mut query = snapshot.prepare_cached(&format!(
-            "{ENTRY_COLUMNS} WHERE repo=?1 AND owner_kind=?2 AND owner_id IS ?3
-             AND (?4 OR retired_at IS NULL) AND (?5 IS NULL OR instr(lower(body),lower(?5))>0)"
+            "{ENTRY_COLUMNS} WHERE repo=?1 AND owner_id IS ?2
+             AND (?3 OR retired_at IS NULL) AND (?4 IS NULL OR instr(lower(body),lower(?4))>0)"
         ))?;
         for owner in chain {
             let start = entries.len();
             let name = names.name(&owner)?;
-            for stored in ancestry.source_owners(&owner)? {
-                let (kind, id) = owner_columns(&stored);
-                let rows = query.query_map(
-                    params![repo, kind, id, filter.retired, filter.text],
-                    |row| entry_from_row(row, owner.clone(), name.clone()),
-                )?;
+            for id in ancestry.source_owner_ids(&owner)? {
+                let rows = query
+                    .query_map(params![repo, id, filter.retired, filter.text], |row| {
+                        entry_from_row(row, owner.clone(), name.clone())
+                    })?;
                 for entry in rows {
                     entries.push(entry?);
                 }
@@ -434,9 +433,8 @@ mod tests {
         for (owner, body) in &entries {
             store.add_memory(repo, owner, body, "test").unwrap();
         }
-        rusqlite::Connection::open(path)
-            .unwrap()
-            .execute("UPDATE waves SET retired_at=1 WHERE id=?1", [middle.id()])
+        store
+            .retire_waves(&[middle.id().clone()], "removed")
             .unwrap();
 
         let (_, notes) = store.list_memory(repo, &leaf_work, false, false).unwrap();
@@ -470,9 +468,9 @@ mod tests {
     }
 
     #[test]
-    fn a_task_note_can_be_promoted_to_its_project_and_inherited_from_there() {
+    fn a_task_note_can_be_promoted_to_its_wave_and_inherited_from_there() {
         let (_dir, store, task, _) = crate::test_fixture::task();
-        let project = WorkRef::Project(task.project_id.clone().unwrap());
+        let wave = WorkRef::Wave(task.wave_id.clone().unwrap());
         let id = task.id.clone();
         store
             .create_task(&NewTask {
@@ -492,8 +490,8 @@ mod tests {
         store.promote_memory("/repo", id.as_str(), None).unwrap();
 
         let shown = store.show_memory("/repo", id.as_str()).unwrap();
-        assert_eq!(shown.owner, project);
-        assert_eq!(shown.owner_name, "Probe");
+        assert_eq!(shown.owner, wave);
+        assert_eq!(shown.owner_name, "probe");
         assert_eq!(store.context_memory("/repo", &task).unwrap(), [shown]);
         assert!(store
             .list_memory("/repo", &task, true, false)

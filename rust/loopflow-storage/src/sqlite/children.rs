@@ -200,8 +200,10 @@ pub(super) fn create_task_in(
     };
     let project = project_id.as_ref().map(ProjectId::as_str);
     let rank: u32 = conn.query_row(
-        "SELECT COALESCE(max(planning_rank)+1,0) FROM tasks WHERE repository_id=?1 AND project_id IS ?2",
-        params![input.repository_id.as_str(), project], |row| row.get(0),
+        "SELECT COALESCE(max(planning_rank)+1,0) FROM tasks
+         WHERE repository_id=?1 AND project_id IS ?2 AND id<>repository_id AND short_name IS NULL",
+        params![input.repository_id.as_str(), project],
+        |row| row.get(0),
     )?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
@@ -1796,7 +1798,8 @@ pub(super) fn task_checkout_in(
     }))
 }
 
-pub(super) const TASK_VISIBLE: &str = "t.planning_deleted_at IS NULL";
+pub(super) const TASK_VISIBLE: &str =
+    "t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND t.short_name IS NULL";
 /// Present locally known Linear identity, otherwise the shortest unique local hex prefix.
 pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Option<String>> {
     let mut query = conn.prepare_cached("SELECT issue_identifier FROM tasks WHERE id=?1")?;
@@ -1847,8 +1850,10 @@ pub(super) struct TaskIdentifiers {
 
 impl TaskIdentifiers {
     pub(super) fn read(conn: &Connection) -> StoreResult<Self> {
-        let mut statement =
-            conn.prepare_cached("SELECT lower(substr(id,6)),issue_identifier FROM tasks")?;
+        let mut statement = conn.prepare_cached(
+            "SELECT lower(substr(id,6)),issue_identifier FROM tasks
+             WHERE id<>repository_id AND short_name IS NULL",
+        )?;
         let rows = statement
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -1913,8 +1918,10 @@ const TASK_COLUMNS: &str = "SELECT t.id,t.external_issue_id,
         ORDER BY e.seq DESC LIMIT 1),
         json_object('state','current')),
     t.project_id, t.planning_revision, COALESCE(c.branch,''), COALESCE(c.base_commit,''), c.parent_pr_id,
-    t.planning_rank,t.planning_assignee,t.planning_due_date,t.planning_state,t.planning_completed_at,t.repository_id,t.parent_task_id
+    t.planning_rank,t.planning_assignee,t.planning_due_date,t.planning_state,t.planning_completed_at,t.repository_id,
+    CASE WHEN parent.id<>t.repository_id AND parent.short_name IS NULL THEN parent.id END
     FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+    LEFT JOIN tasks parent ON parent.id=t.parent_task_id
     LEFT JOIN task_checkouts c ON c.task_id=t.id";
 pub(super) const TASK_PR_COLUMNS: &str = "SELECT
     id, task_id, sequence, slug, branch, base_commit,
@@ -2185,7 +2192,8 @@ fn task_candidates_in(
     let mut statement = conn.prepare_cached(
         "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
          JOIN repository_plans w ON w.id=t.repository_id
-         WHERE (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
+         WHERE t.id<>t.repository_id AND t.short_name IS NULL
+           AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
             OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
             -- A Task created here is sent with its own uuid as the provider id.
             OR t.id='task_'||replace(lower(?3),'-',''))
@@ -2925,6 +2933,7 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
 }
 
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
+    // Tracker and Wave removal still act on direct Project membership.
     let filter = if wave_id.is_some() {
         "p.wave_id=?1"
     } else {

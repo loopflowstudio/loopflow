@@ -27,6 +27,12 @@ pub(crate) const WORK_TABLES: [&str; 5] = [
     "work_memories",
 ];
 
+// Protocol 1 describes only Task-to-Task parentage. Roots and named Work
+// belong in the tree but are carried separately in that protocol.
+const TASK_PARENT: &str = "CASE WHEN t.parent_task_id<>t.repository_id AND NOT EXISTS(
+    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id AND parent.short_name IS NOT NULL)
+    THEN t.parent_task_id END";
+
 // SQL ownership is private to the writer. Callers address fields by their
 // typed variant and target, without another public object/kind model.
 pub(crate) fn table(value: &WorkValue) -> &'static str {
@@ -134,7 +140,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         WorkValue::ProjectTeams(serde_json::from_str(&row.get::<_, String>(9)?)?),
                     ])
         }),
-        "tasks" => read_record(conn, "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,parent_task_id,planning_pull_request FROM tasks WHERE id=?1", id, |row| {
+        "tasks" => read_record(conn, &format!("SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,{TASK_PARENT},planning_pull_request FROM tasks t WHERE id=?1"), id, |row| {
                     let mut fields = vec![
                         WorkValue::TaskProject(row.get(0)?),
                         WorkValue::TaskLinearId(row.get(1)?),
@@ -276,6 +282,25 @@ fn write_record(
             &format!("UPDATE {} SET {assignments}{revision} WHERE id=?1", table),
             params![id, serde_json::to_string(&columns)?],
         )?;
+        if table == "tasks"
+            && (columns
+                .get("parent_task_id")
+                .is_some_and(serde_json::Value::is_null)
+                || (columns.contains_key("project_id")
+                    && !columns.contains_key("parent_task_id")
+                    && before.contains(&WorkValue::TaskParent(None))))
+        {
+            conn.prepare_cached(
+                "UPDATE tasks AS t SET parent_task_id=COALESCE(
+                     (SELECT COALESCE(w.superseded_by_id,w.id) FROM projects p JOIN tasks w ON w.id=p.wave_id
+                      WHERE p.id=t.project_id AND w.repository_id=t.repository_id),
+                     t.repository_id)
+                 WHERE id=?1",
+            )?.execute([id])?;
+        }
+    }
+    if table == "waves" && (changed || created) {
+        save_wave_work(conn, id)?;
     }
     if table == "tasks" && columns.contains_key("issue_identifier") {
         super::sessions::repair_task_titles_in(
@@ -346,6 +371,33 @@ fn registered_repository_in(
     repo: &str,
 ) -> StoreResult<loopflow_model::durable::RepositoryId> {
     super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)
+}
+
+/// Materialize Wave edits from protocol 1 into the Work tree in the same
+/// transaction. The carrier keeps its old Wave fields until protocol 2.
+pub(super) fn save_wave_work(conn: &Connection, id: &str) -> StoreResult<()> {
+    conn.prepare_cached(
+        "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,
+                           issue_title,issue_description,planning_state,abandoned_at,abandon_reason,created_at,updated_at)
+         SELECT w.id,r.id,COALESCE(parent.id,r.id),w.name,w.id,w.name,'',
+                CASE WHEN w.retired_at IS NOT NULL THEN 'canceled' ELSE 'planned' END,
+                w.retired_at,w.retirement_reason,w.created_at,w.created_at
+         FROM waves w JOIN repository_plans r ON r.repo=w.repo AND r.selected=1
+         LEFT JOIN tasks parent ON parent.id=w.parent_wave_id AND parent.repository_id=r.id
+         WHERE w.id=?1
+         ON CONFLICT(id) DO UPDATE SET
+             parent_task_id=CASE WHEN excluded.repository_id=tasks.repository_id
+                                 THEN excluded.parent_task_id ELSE tasks.parent_task_id END,
+             short_name=excluded.short_name,
+             issue_title=CASE WHEN tasks.issue_title=tasks.short_name
+                              THEN excluded.short_name ELSE tasks.issue_title END,
+             abandoned_at=excluded.abandoned_at,abandon_reason=excluded.abandon_reason,
+             planning_state=CASE WHEN excluded.abandoned_at IS NOT NULL THEN 'canceled'
+                                 WHEN tasks.planning_state='canceled' THEN 'planned'
+                                 ELSE tasks.planning_state END
+         WHERE tasks.superseded_by_id IS NULL",
+    )?.execute([id])?;
+    Ok(())
 }
 
 fn ensure_record(
@@ -504,9 +556,9 @@ pub(super) fn create_records(
         write_record(conn, table, id, values, origin, is_new)?;
         if let (true, "tasks", WriteOrigin::Spoke(tracker)) = (is_new, table, origin) {
             conn.prepare_cached(
-                "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
-                 SELECT id,project_id,COALESCE(issue_title,issue_identifier),COALESCE(issue_description,''),planning_due_date,repository_id,parent_task_id
-                 FROM tasks WHERE id=?1 AND external_issue_id IS NULL",
+                &format!("INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
+                 SELECT id,project_id,COALESCE(issue_title,issue_identifier),COALESCE(issue_description,''),planning_due_date,repository_id,{TASK_PARENT}
+                 FROM tasks t WHERE id=?1 AND external_issue_id IS NULL"),
             )?
             .execute([id])?;
             if let Some(tracker) = tracker {

@@ -52,7 +52,7 @@ pub(crate) fn scope_in(
     let mut chain = Vec::new();
     if let Some(id) = wave {
         let id = WaveId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        let waves = crate::work::ancestry::wave_lineage(conn, &id, None)?;
+        let waves = crate::work::ancestry::wave_lineage(conn, &id)?;
         if waves.is_empty() {
             return Err(StoreError::NotFound);
         }

@@ -54,6 +54,7 @@ const GROWING: [&str; 17] = [
 /// inputs with an ended turn, rarely two per Session thread.
 /// `session_activity` counts November 18's 20,732 readings, one per Session
 /// of 22,643, on a store where 37 agents had not ended.
+/// The two Work name indexes count 58 open names after the December 4 upgrade.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','tasks','steer_delivered',
          'steer_adapters','projects','waves',
@@ -157,7 +158,9 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('tasks','tasks_checkout_root','858 401 1'),
          ('tasks','tasks_parent_pr','11 2'),
          ('tasks','tasks_primary_session','319 1'),
+         ('tasks','tasks_repository_work_name','58 2 1'),
          ('tasks','tasks_ship_process','168 1'),
+         ('tasks','tasks_sibling_work_name','58 2 1'),
          ('waves','idx_waves_active_locator','61 2 2 1'),
          ('waves','idx_waves_parent','61 61'),
          ('waves','idx_waves_superseded_by','0 0'),

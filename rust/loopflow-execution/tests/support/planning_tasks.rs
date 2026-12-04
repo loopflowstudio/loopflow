@@ -52,7 +52,7 @@ pub struct PlanningState {
     pub field_writes: usize,
     pub field_reject_write: bool,
     pub normalize_markdown: bool,
-    pub ignore_next_sort_move: bool,
+    pub next_sort_keys: Option<(f64, f64)>,
     pub project_fields: Option<serde_json::Value>,
     pub field_arrived: Option<Arc<tokio::sync::Notify>>,
     pub field_release: Option<Arc<tokio::sync::Notify>>,
@@ -407,7 +407,7 @@ pub async fn planning_response(
             return axum::Json(json!({"errors":[{"message":"write not confirmed"}]}));
         }
         let normalize_markdown = state.normalize_markdown;
-        let ignore_sort_move = std::mem::take(&mut state.ignore_next_sort_move);
+        let sort_keys = state.next_sort_keys.take();
         let target = if is_project {
             state.project_fields.get_or_insert(project)
         } else {
@@ -444,9 +444,12 @@ pub async fn planning_response(
                 "description" | "content" if normalize_markdown => {
                     target[field] = json!(value.as_str().unwrap().replace("- ", "* ").trim_end());
                 }
-                "prioritySortOrder" | "sortOrder" if ignore_sort_move => {}
                 _ => target[field] = value.clone(),
             }
+        }
+        if let Some((priority, order)) = sort_keys {
+            target["prioritySortOrder"] = json!(priority);
+            target["sortOrder"] = json!(order);
         }
         mark_issue_updated(target);
         let mut confirmed = target.clone();

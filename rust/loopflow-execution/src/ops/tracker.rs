@@ -16,7 +16,7 @@ use crate::store::Store;
 use loopflow_model::id::WaveId;
 use loopflow_model::plan::{Disposition, WorkValue};
 use loopflow_storage::planning::rules::Observed;
-use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
+use loopflow_storage::planning::{StateHistory, TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
 use loopflow_storage::work::project::Project;
@@ -25,10 +25,11 @@ use super::{OpsError, OpsResult};
 
 /// What one send did.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Sent {
+pub(crate) enum Sent {
     Acknowledged {
         revision: Option<String>,
         remote_id: Option<String>,
+        reply: Option<MutationReply>,
     },
     /// The tracker refused before acting (validation, rate limit): safe to
     /// send again.
@@ -39,13 +40,44 @@ pub enum Sent {
     Unsupported(String),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MutationReply {
+    LinearTask(Box<TrackerItem>, Option<Box<TrackerProject>>),
+    LinearProject(WaveId, Box<TrackerProject>),
+    AsanaTask(String, Box<crate::asana::Task>),
+}
+
 impl Sent {
+    pub(crate) fn acknowledged(revision: Option<String>, remote_id: Option<String>) -> Self {
+        Self::Acknowledged {
+            revision,
+            remote_id,
+            reply: None,
+        }
+    }
+
     /// A failed request: a rate limit refused it; anything else may have landed.
     pub(crate) fn failed(error: impl Into<TrackerError>) -> Self {
         match error.into() {
             error @ TrackerError::RateLimited { .. } => Self::Rejected(error.to_string()),
             error => Self::Unknown(error.to_string()),
         }
+    }
+}
+
+pub(crate) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .expect("build pooled HTTP client for tracker requests")
+}
+
+pub(crate) fn http_error(context: &str, error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        format!("{context}: request timed out")
+    } else {
+        format!("{context}: {error}")
     }
 }
 
@@ -235,12 +267,36 @@ impl Tracker {
         }
     }
 
-    pub async fn send(&self, store: &Store, repo: &Path, action: &TrackerAction) -> Sent {
+    pub(crate) async fn send(&self, store: &Store, repo: &Path, action: &TrackerAction) -> Sent {
         match self {
             Self::Linear(client) => client.send_action(store, repo, action).await,
             Self::Asana(client) => client.send_action(store, repo, action).await,
             #[cfg(test)]
             Self::Fake(fake) => fake.send(action),
+        }
+    }
+
+    pub(crate) async fn ingest_reply(
+        &self,
+        store: &Store,
+        repo: &Path,
+        reply: MutationReply,
+    ) -> OpsResult<()> {
+        let observed_at = now();
+        match reply {
+            MutationReply::LinearTask(item, project) => {
+                ingest_task(store, repo, &item, project.as_deref(), observed_at).await
+            }
+            MutationReply::LinearProject(wave, project) => {
+                ingest_project(store, wave, *project, observed_at, TrackerKind::Linear).await
+            }
+            MutationReply::AsanaTask(id, task) => {
+                let Self::Asana(client) = self else {
+                    unreachable!("Asana alone returns Asana Task replies")
+                };
+                let item = client.issue_unchecked(&id, *task).await.map_err(message)?;
+                ingest_task(store, repo, &item, None, observed_at).await
+            }
         }
     }
 
@@ -548,16 +604,16 @@ pub(crate) async fn ingest_task(
     project: Option<&TrackerProject>,
     observed_at: i64,
 ) -> OpsResult<()> {
-    ingest_task_readback(store, repo, issue, project, observed_at, None)
+    ingest_task_readback(store, repo, issue, project, observed_at, None).await
 }
 
-pub(crate) fn ingest_task_readback(
+pub(crate) async fn ingest_task_readback(
     store: &Store,
     repo: &Path,
     issue: &TrackerItem,
     project: Option<&TrackerProject>,
     observed_at: i64,
-    state_history: Option<(&str, loopflow_storage::planning::StateHistory)>,
+    state_history: Option<(String, StateHistory)>,
 ) -> OpsResult<()> {
     let team = repository_scope(repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
@@ -566,15 +622,43 @@ pub(crate) fn ingest_task_readback(
             issue.identifier
         )));
     }
-    loopflow_storage::sqlite::linear_events::accept_issue_readback(
-        &store.sqlite,
-        &repo.to_string_lossy(),
-        issue,
-        project,
-        observed_at,
-        queued_tracker(repo).unwrap_or(TrackerKind::Linear),
-        state_history,
-    )
+    let tracker = queued_tracker(repo).unwrap_or(TrackerKind::Linear);
+    let repo = repo.to_string_lossy().into_owned();
+    let (issue, project) = (issue.clone(), project.cloned());
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::accept_issue_readback(
+            &sqlite,
+            &repo,
+            &issue,
+            project.as_ref(),
+            observed_at,
+            tracker,
+            state_history
+                .as_ref()
+                .map(|(id, history)| (id.as_str(), *history)),
+        )
+    })
+    .await
+    .map_err(message)
+}
+
+pub(crate) async fn ingest_project(
+    store: &Store,
+    wave: WaveId,
+    project: TrackerProject,
+    observed_at: i64,
+    tracker: TrackerKind,
+) -> OpsResult<()> {
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::accept_linear_project_in(
+            &sqlite,
+            &wave,
+            &project,
+            observed_at,
+            tracker,
+        )
+    })
+    .await
     .map_err(message)
 }
 
@@ -615,10 +699,10 @@ pub(crate) mod fake {
 
         pub(super) fn send(&self, action: &TrackerAction) -> Sent {
             self.requests.fetch_add(1, Ordering::SeqCst);
-            Sent::Acknowledged {
-                revision: Some("2026-11-16T00:00:00Z".into()),
-                remote_id: Some(format!("remote-{}", action.id)),
-            }
+            Sent::acknowledged(
+                Some("2026-11-16T00:00:00Z".into()),
+                Some(format!("remote-{}", action.id)),
+            )
         }
 
         pub(super) fn look(&self, _action: &TrackerAction) -> Result<Option<Observed>, String> {

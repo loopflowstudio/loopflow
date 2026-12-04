@@ -12,6 +12,15 @@ use loopflow_model::id::WaveId;
 use loopflow_model::plan::{Disposition, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
 
+/// When the Wave's complete Linear Project inventory was last acquired.
+pub fn linear_inventory_at(store: &SqliteStore, wave: &WaveId) -> StoreResult<Option<i64>> {
+    let conn = store.conn.lock().expect("store mutex poisoned");
+    let mut query = conn.prepare_cached(
+        "SELECT synced_at FROM tracker_wave_sync WHERE wave_id=?1 AND tracker='linear'",
+    )?;
+    Ok(query.query_row([wave], |row| row.get(0)).optional()?)
+}
+
 /// Accept a tracker Project as `wave`'s: the Wave's Project links it. A
 /// Project that was unbound sends the order its Tasks took meanwhile.
 pub fn accept_linear_project_in(
@@ -790,6 +799,64 @@ mod tests {
             "/../../tests/fixtures/dto/task_history_planning.json"
         )))
         .unwrap()
+    }
+
+    #[test]
+    fn a_creation_in_an_unlinked_project_rebases_the_next_edit_on_accepted_prose() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
+        use loopflow_model::durable::TaskId;
+        use loopflow_model::plan::WorkValue;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let task = TaskId::new();
+        store
+            .create_task(&crate::work::task::NewTask {
+                id: task.clone(),
+                repository_id: crate::test_fixture::repository(&store, repo),
+                project_id: None,
+                parent_task_id: None,
+                title: "Created here".into(),
+                description: "- First\n".into(),
+                due_date: None,
+            })
+            .unwrap();
+        store.enqueue_tracker_creations(repo, Linear).unwrap();
+        let owner = ActionOwner::Task(task.clone());
+        let create = store.tracker_actions_for(&owner).unwrap().pop().unwrap();
+        assert!(store.attempt_tracker_action(&create).unwrap());
+        crate::test_fixture::edit(
+            &store,
+            task.as_str(),
+            &[WorkValue::TaskDescription(Some("Next edit".into()))],
+        )
+        .unwrap();
+
+        let mut issue = inventory().items.remove(0);
+        issue.id = task
+            .as_str()
+            .strip_prefix("task_")
+            .unwrap()
+            .parse::<uuid::Uuid>()
+            .unwrap()
+            .to_string();
+        issue.project_id = Some(uuid::Uuid::new_v4().to_string());
+        issue.description = "* First".into();
+        super::accept_linear_issue_in(&store, repo, &issue, None, 1, Linear).unwrap();
+
+        assert_eq!(
+            store.tracker_action(&create.id).unwrap().unwrap().phase,
+            ActionPhase::Confirmed
+        );
+        let actions = store.tracker_actions_for(&owner).unwrap();
+        let edit = actions
+            .iter()
+            .find(|action| action.kind == ActionKind::Field)
+            .unwrap();
+        assert_eq!(edit.base.as_ref().unwrap()["value"]["value"], "* First");
+        assert_eq!(store.task(&task).unwrap().unwrap().description, "Next edit");
     }
 
     #[test]

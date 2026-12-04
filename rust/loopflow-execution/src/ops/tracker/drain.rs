@@ -1,14 +1,13 @@
 //! One bounded pass over the outbound queue. Owners go in order of their
 //! oldest unconfirmed action; within an owner actions go strictly in `seq`
 //! order, so an owner whose head waits holds its later actions and no one
-//! else's. A pass stops after its request or time budget, whichever is first;
-//! the request budget counts only requests that leave for the tracker.
+//! else's. The pass limits delivery attempts and readbacks; each HTTP request
+//! has its tracker's own timeout.
 
 use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use loopflow_model::plan::WorkValue;
@@ -25,14 +24,9 @@ use crate::store::Store;
 /// The shortest wait between looks for one lost reply.
 const LOOK_WINDOW_SECS: i64 = 600;
 
-/// Each request keeps its own deadline: a shared one once let a slow first
-/// creation starve every later Task, so the pass bound counts requests.
-const REQUEST_DEADLINE: Duration = Duration::from_secs(5);
-
 #[derive(Debug, Clone, Copy)]
 pub struct Bound {
     pub requests: usize,
-    pub time: Duration,
     pub concurrency: usize,
     /// `lf task sync` looks now instead of waiting for a lost reply's window.
     pub windows: bool,
@@ -42,14 +36,12 @@ impl Bound {
     /// One pass after a save or at a planning boundary.
     pub const PASS: Self = Self {
         requests: 20,
-        time: Duration::from_secs(5),
         concurrency: 4,
         windows: true,
     };
     /// `lf task sync <id>`: one owner, now.
     pub const NOW: Self = Self {
         requests: 20,
-        time: Duration::from_secs(30),
         concurrency: 1,
         windows: false,
     };
@@ -196,7 +188,6 @@ async fn drain(
         tracker,
         creating,
         limit: bound.requests,
-        until: Instant::now() + bound.time,
         window: if bound.windows {
             LOOK_WINDOW_SECS.max(crate::linear::delta_fresh_secs())
         } else {
@@ -340,7 +331,6 @@ struct Drain<'a> {
     /// Tasks whose creation is queued.
     creating: HashSet<ActionOwner>,
     limit: usize,
-    until: Instant,
     /// Seconds between looks for one lost reply; 0 looks now.
     window: i64,
     used: AtomicUsize,
@@ -361,9 +351,6 @@ impl Drain<'_> {
 
     /// Spend one request of the pass, if any is left.
     fn take(&self) -> bool {
-        if Instant::now() >= self.until {
-            return false;
-        }
         let mut used = self.used.load(Ordering::SeqCst);
         while used < self.limit {
             match self.used.compare_exchange_weak(
@@ -492,12 +479,7 @@ impl Drain<'_> {
         if !self.take() {
             return Ok(Err(Step::Spent));
         }
-        let observed = tokio::time::timeout(
-            REQUEST_DEADLINE,
-            self.tracker.look(self.store, self.repo, action),
-        )
-        .await
-        .unwrap_or_else(|_| Err("Look timed out; the action waits for the next pass".into()));
+        let observed = self.tracker.look(self.store, self.repo, action).await;
         if action.phase == ActionPhase::Sent {
             self.store
                 .sqlite
@@ -525,23 +507,25 @@ impl Drain<'_> {
         {
             return Ok(Step::Done);
         }
-        let sent = tokio::time::timeout(
-            REQUEST_DEADLINE,
-            self.tracker.send(self.store, self.repo, action),
-        )
-        .await
-        .unwrap_or_else(|_| Sent::Unknown("Request timed out; its reply is unknown".into()));
-        match sent {
+        match self.tracker.send(self.store, self.repo, action).await {
             Sent::Acknowledged {
                 revision,
                 remote_id,
-            } => self.resolve(
-                action,
-                &Resolution::Confirmed {
-                    revision,
-                    remote_id,
-                },
-            )?,
+                reply,
+            } => {
+                self.resolve(
+                    action,
+                    &Resolution::Confirmed {
+                        revision,
+                        remote_id,
+                    },
+                )?;
+                if let Some(reply) = reply {
+                    self.tracker
+                        .ingest_reply(self.store, self.repo, reply)
+                        .await?;
+                }
+            }
             Sent::Rejected(error) => {
                 self.store
                     .sqlite

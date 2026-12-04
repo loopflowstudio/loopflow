@@ -210,6 +210,30 @@ fn a_saved_reorder_reaches_linear_and_resolves() {
 }
 
 #[test]
+fn an_acknowledged_order_move_with_unchanged_keys_waits_for_readback() {
+    with_order(|runtime, fixture, repo, tasks, state| {
+        runtime.block_on(async {
+            reorder(&fixture.store, &tasks[3], 0);
+            let project = tasks[0].project_id.as_ref().unwrap();
+            state.lock().await.ignore_next_sort_move = true;
+            deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
+            assert_eq!(state.lock().await.field_writes, 1);
+            assert_eq!(
+                order_action(&fixture.store, project).unwrap().phase,
+                ActionPhase::Sent
+            );
+
+            deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
+            assert!(order_action(&fixture.store, project).is_none());
+            assert_eq!(
+                local_order(&fixture.store, &tasks),
+                remote_order(&state).await
+            );
+        });
+    });
+}
+
+#[test]
 fn a_lost_order_reply_is_looked_for_and_not_repeated() {
     with_order(|runtime, fixture, repo, tasks, state| {
         runtime.block_on(async {

@@ -100,10 +100,20 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
     })
 }
 
+/// When a planning refresh reads the Wave's complete Linear inventory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveInventory {
+    IfStale,
+    Force,
+}
+
 /// Exchange the repository delta and queued saves, then read the Wave's
-/// Linear inventory. Desktop runs this on a clock, so it makes no tracker
-/// Project except one a queued Task is sent into.
-pub async fn refresh_wave(wave: &crate::work::wave::Wave, tracker: TrackerKind) -> OpsResult<()> {
+/// Linear inventory when due or explicitly requested.
+pub async fn refresh_wave(
+    wave: &crate::work::wave::Wave,
+    tracker: TrackerKind,
+    inventory: WaveInventory,
+) -> OpsResult<()> {
     let store = planning_store().await?;
     if super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())).is_none() {
         return Ok(());
@@ -115,14 +125,8 @@ pub async fn refresh_wave(wave: &crate::work::wave::Wave, tracker: TrackerKind) 
         Scope::First(&ActionOwner::Project(project)),
     )
     .await;
-    if tracker == TrackerKind::Linear
-        && store
-            .project_of_wave(wave.id())
-            .await
-            .map_err(message)?
-            .is_some_and(|project| project.tracker_id.is_some())
-    {
-        super::linear::refresh_wave(Path::new(wave.repo()), wave.slug()).await?;
+    if tracker == TrackerKind::Linear {
+        super::linear::refresh_wave_inventory(&store, wave, inventory).await?;
     }
     Ok(())
 }

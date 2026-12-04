@@ -944,11 +944,11 @@ now. A Machine that is its own hub already holds its plan.
 Asana. The local server exchanges plan edits before the hub checks the Task.
 `lf wave sync billing` reads tracker changes, gives billing's Project priority
 among pending saves, and reads the full Linear Project and its issues right
-away; only an unresponsive request times out (after 15 seconds). Background
+away. Each tracker request has up to 15 seconds to finish. Background
 refreshes (including Desktop) read Team changes and drain pending saves on each
 tick, and scan a Project's full issue list on first link and once an hour.
-Edits, comments, completions, and moves arrive on every tick; issues trashed in
-Linear and manual reorders catch up on the hourly scan or right away on
+Task edits, comments, completions, and moves arrive through the Team feed.
+Manual reorders catch up on the hourly scan or right away on
 `lf wave sync`. A save that stays queued shows in status with its last error
 when available. `lf task sync` shows what is still unsent. If Linear updates an
 issue or Project without bumping `updatedAt`, Loopflow adopts the fresh reading

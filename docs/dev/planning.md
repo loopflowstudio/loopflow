@@ -229,8 +229,8 @@ uploads. Applying tracker events and importing the hub's changes updates Work
 directly. A newer queued value for the same owner and subject retires the older
 one. A sent action remains available for readback.
 
-One bounded pass (`ops/tracker/drain.rs`) sends at most 20 requests, four owners
-at a time, with no pass-level wall clock; each tracker shares one pooled
+One bounded pass (`ops/tracker/drain.rs`) starts at most 20 sends or readbacks,
+four owners at a time. Each tracker shares one pooled
 `reqwest::Client` (5 s connect, 15 s request timeout; tokens stay per-request).
 Owners go in order of their oldest action, except that the owner a command just
 saved goes first. Within an owner, everything waits behind an unconfirmed
@@ -324,10 +324,10 @@ the plan, starting at 30–60 seconds and backing off to four minutes while
 unchanged. On each `wave.sync` tick, `planning_sync::refresh_wave` runs the
 Team delta and a drain pass; the full Project inventory (`ListProjectIssues`,
 page size 250) runs only on first link, when the saved inventory is older than
-`LINEAR_SOFT_STALE_SECS` (1 h), or on an explicit `lf wave sync`. Issues
-trashed in Linear (skipped by the Team delta) and manual reorders catch up on
-that inventory pass, while edits, comments, completions and Project moves
-arrive in the Team delta.
+`LINEAR_SOFT_STALE_SECS` (1 h), or on an explicit `lf wave sync`. The inventory
+picks up manual reorders. The Team delta carries Task edits, comments,
+completions and Project moves. Confirmed removal requires a tracker event or
+an exact read.
 Multi-request refreshes (`refresh_wave`, repository scope checks, and the drain
 pass) carry no outer wall-clock `tokio::time::timeout`; each request is bounded
 by the tracker's pooled HTTP client timeout (5 s connect, 15 s request).

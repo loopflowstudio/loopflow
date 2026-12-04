@@ -197,7 +197,7 @@ pub(crate) mod test_server {
 }
 
 const LINEAR_BASE_URL: &str = "https://api.linear.app/graphql";
-const LIST_ITEMS_PAGE_SIZE: u32 = 50;
+const LIST_ITEMS_PAGE_SIZE: u32 = 250;
 const LIST_PROJECTS_PAGE_SIZE: u32 = 50;
 const COMPLETED_STATE_TYPE: &str = "completed";
 const REPOSITORY_CLAIM_PREFIX: &str = "<!-- loopflow-repository:";
@@ -467,10 +467,13 @@ pub struct LinearClient {
     repository: Option<std::path::PathBuf>,
 }
 
+static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
+    std::sync::LazyLock::new(crate::ops::tracker::http_client);
+
 impl LinearClient {
     pub fn new(token: String, team_id: Option<String>) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: HTTP_CLIENT.clone(),
             token,
             team_id,
             base_url: LINEAR_BASE_URL.to_string(),
@@ -481,7 +484,7 @@ impl LinearClient {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_base_url(token: String, team_id: Option<String>, base_url: String) -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: HTTP_CLIENT.clone(),
             token,
             team_id,
             base_url,
@@ -720,7 +723,10 @@ impl LinearClient {
         {
             Ok(response) => response,
             Err(err) => {
-                let error = LinearError::Message(format!("linear request failed: {err}"));
+                let error = LinearError::Message(crate::ops::tracker::http_error(
+                    "Linear request failed",
+                    err,
+                ));
                 return unanswered(RequestOutcome::Failed, error);
             }
         };
@@ -734,7 +740,10 @@ impl LinearClient {
         let body = match response.bytes().await {
             Ok(body) => body,
             Err(err) => {
-                let error = LinearError::Message(format!("failed to read Linear response: {err}"));
+                let error = LinearError::Message(crate::ops::tracker::http_error(
+                    "failed to read Linear response",
+                    err,
+                ));
                 return (answered(RequestOutcome::Failed), Err(error));
             }
         };

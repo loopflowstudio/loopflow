@@ -487,7 +487,11 @@ pub fn sync_planning(
 }
 
 /// Refresh the selected Wave, or exchange the repository plan by its carriers.
-pub fn refresh_status(directory: &Path, wave: Option<&str>) -> Result<Option<String>> {
+pub fn refresh_status(
+    directory: &Path,
+    wave: Option<&str>,
+    inventory: loopflow_execution::ops::planning_sync::WaveInventory,
+) -> Result<Option<String>> {
     let repo = crate::lf::commands::tracker::status_repository(directory)?;
     let Some(tracker) = loopflow_execution::ops::tracker::queued_tracker(&repo) else {
         loopflow_execution::ops::task::sync_plan(&repo)?;
@@ -498,7 +502,7 @@ pub fn refresh_status(directory: &Path, wave: Option<&str>) -> Result<Option<Str
         error => error.into(),
     })?;
     loopflow_execution::runtime::block_on(loopflow_execution::ops::planning_sync::refresh_wave(
-        &wave, tracker,
+        &wave, tracker, inventory,
     ))?;
     Ok(Some(wave.slug().to_owned()))
 }

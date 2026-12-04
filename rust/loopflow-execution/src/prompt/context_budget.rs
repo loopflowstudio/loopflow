@@ -31,8 +31,8 @@ impl BudgetKey {
 
     pub fn default_limit(self) -> usize {
         match self {
-            Self::MemoryTokens => 16_000,
-            Self::MemoryBytes => 128 * 1024,
+            Self::MemoryTokens => 4_000,
+            Self::MemoryBytes => 32 * 1024,
         }
     }
 

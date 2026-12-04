@@ -45,7 +45,6 @@ GRAPH_COMMAND = re.compile(r"^\s*-\s*cmd:\s*([a-z0-9_-]+)\s*$", re.MULTILINE)
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}
 SCAN_ROOTS = (
     Path("README.md"),
-    Path("PROMPTS.md"),
     Path("RELEASE_NOTES.md"),
     Path("AGENTS.md"),
     Path(".github/CI.md"),

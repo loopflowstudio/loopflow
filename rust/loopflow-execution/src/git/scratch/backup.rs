@@ -412,7 +412,7 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
             ensure!(copied == size, "incomplete scratch blob");
             let mut terminator = [0];
             input.read_exact(&mut terminator)?;
-            ensure!(terminator == [b'\n'], "missing scratch blob terminator");
+            ensure!(terminator == *b"\n", "missing scratch blob terminator");
         }
         ensure!(input.fill_buf()?.is_empty(), "extra scratch blob data");
         Ok(())

@@ -229,16 +229,24 @@ uploads. Applying tracker events and importing the hub's changes updates Work
 directly. A newer queued value for the same owner and subject retires the older
 one. A sent action remains available for readback.
 
-One bounded pass (`ops/tracker/drain.rs`) sends at most 20 requests or runs 5 s,
-four owners at a time, each request under its own 5 s deadline. Owners go in
-order of their oldest action, except that the owner a command just saved goes
-first. Within an owner, everything waits behind an unconfirmed `create`; otherwise
-only actions on the same subject wait behind each other. A Task naming a Project
-still being created, and a relation to a Task with no tracker object, hold
-without a request. A pass with nothing unconfirmed asks the tracker nothing.
-`lf task sync <id>` exchanges the local plan, then drains that owner on the hub,
-looking for every sent action at once. `lf task sync` exchanges the repository's
-plan through its Machine server.
+One bounded pass (`ops/tracker/drain.rs`) sends at most 20 requests, four owners
+at a time, with no pass-level wall clock; each tracker shares one pooled
+`reqwest::Client` (5 s connect, 15 s request timeout; tokens stay per-request).
+Owners go in order of their oldest action, except that the owner a command just
+saved goes first. Within an owner, everything waits behind an unconfirmed
+`create`; otherwise only actions on the same subject wait behind each other. A
+Task naming a Project still being created, and a relation to a Task with no
+tracker object, hold without a request. A pass with nothing unconfirmed asks the
+tracker nothing. A field send (`linear/actions.rs` `task_field` / `project_field`,
+`asana/actions.rs` `task_field`) returns `Sent::Acknowledged` carrying the
+returned entity without ingesting it; the drain confirms the action first, then
+ingests the entity so tracker-reformatted text (such as Linear Markdown
+normalization) is adopted as an ordinary tracker reading instead of retiring a
+still-`sent` action. `tracker_actions::attach_in` takes follow-up creation
+baselines from the accepted `tracker_items` values rather than the raw submitted
+payload. `lf task sync <id>` exchanges the local plan, then drains that owner on
+the hub, looking for every sent action at once. `lf task sync` exchanges the
+repository's plan through its Machine server.
 
 `planning::rules::decide` uses the same rule for local and uploaded edits.
 A queued field goes out. A sent field is confirmed when the tracker shows it
@@ -313,7 +321,19 @@ the repository-named project in its team and starts a fresh delta if its gid
 changes. The server and the running Graph share the last attempt. Locally
 finished Tasks stay out of the delta. Desktop and `--subscribe` also refresh
 the plan, starting at 30–60 seconds and backing off to four minutes while
-unchanged.
+unchanged. On each `wave.sync` tick, `planning_sync::refresh_wave` runs the
+Team delta and a drain pass; the full Project inventory (`ListProjectIssues`,
+page size 250) runs only on first link, when the saved inventory is older than
+`LINEAR_SOFT_STALE_SECS` (1 h), or on an explicit `lf wave sync`. Issues
+trashed in Linear (skipped by the Team delta) and manual reorders catch up on
+that inventory pass, while edits, comments, completions and Project moves
+arrive in the Team delta.
+Multi-request refreshes (`refresh_wave`, repository scope checks, and the drain
+pass) carry no outer wall-clock `tokio::time::timeout`; each request is bounded
+by the tracker's pooled HTTP client timeout (5 s connect, 15 s request).
+Single-Task display reads (`inspect_task_planning_async`) and credential
+contention keep a 5 s patience limit before falling back to saved planning or
+failing.
 Projection functions remain local; command boundaries acquire before projecting.
 
 Linear HTTP 400 rate-limit errors, 429 and exhausted request/endpoint/complexity

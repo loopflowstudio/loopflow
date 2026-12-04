@@ -616,14 +616,17 @@ Tracker: linear. 3 open · 1 recently retired.
 ```
 
 - **Queued.** The hub sends the edit even if someone changed the same field in
-  the tracker while it was queued.
+  the tracker while it was queued. When the tracker accepts it, Loopflow
+  confirms the edit and adopts the tracker's canonical text (such as
+  reformatted Markdown).
 - **Waiting to confirm.** When a send's reply is unknown, the hub checks the
   tracker (at most once every 10 minutes). If the sent value is there, the edit
   is confirmed. If the tracker still holds the value the edit was based on,
   the hub retries. Run `lf task sync LOO-398` to check now.
-- **Retired.** When the tracker shows a different value after a send, its
-  value stands. The retirement appears for one day. A newer queued edit
-  still goes out. This applies whether the hub is here or on another Machine.
+- **Retired.** When the tracker shows a different value after an unconfirmed
+  send, its value stands. The retirement appears for one day. A newer queued
+  edit still goes out. This applies whether the hub is here or on another
+  Machine.
 
 - **Rate limited:** when Linear refuses a request with a 429, Loopflow holds
   back only what Linear limited. A limit on one mutation (Linear limits
@@ -994,16 +997,24 @@ exchange the repository's plan and [work memory](#memory) with a remote hub
 now. A Machine that is its own hub already holds its plan.
 `lf task sync LOO-12` also asks the hub to exchange that Task with Linear or
 Asana. The local server exchanges plan edits before the hub checks the Task.
-`lf wave sync billing` reads tracker changes and
-gives billing's linked Project priority among pending saves there. A
-save that stays queued shows in status with its last error when available. A
-linked Linear Wave also reads its linked Project and issues; an unlinked nested
-Wave syncs through its nearest linked ancestor without flattening Tasks into
-that ancestor. `lf task sync` shows what
-is still unsent. If Linear updates an issue or Project without bumping
-`updatedAt`, Loopflow adopts the fresh reading and keeps your local edits
-queued. An issue moved into another Wave's Linear Project moves to that Wave
+
+`lf wave sync billing` reads tracker changes and gives billing's linked Project
+priority among pending saves. An unlinked nested Wave syncs through its nearest
+linked ancestor and keeps Tasks in the nested Wave. For Linear, the command
+reads the full linked Project and its issues immediately. Each request has a
+15-second timeout.
+
+Background refreshes, including Desktop, read Linear Team changes and drain
+pending saves on each tick. Edits, comments, completions, and moves arrive on
+every tick. A full scan on first link and once an hour catches issues trashed in
+Linear and manual reorders. `lf wave sync` catches those changes immediately.
+When an issue moves to another Wave's Linear Project, it moves to that Wave
 unless its remote parent issue places it under a parent Task.
+
+A save that stays queued shows in status with its last error when available.
+`lf task sync` shows what is still unsent. If Linear updates an issue or Project
+without bumping `updatedAt`, Loopflow adopts the fresh reading and keeps your
+local edits queued.
 
 Every flag: [`lf task`](lf-reference.md#lf-task), [`lf wave`](lf-reference.md#lf-wave), [`lf memory`](lf-reference.md#lf-memory).
 

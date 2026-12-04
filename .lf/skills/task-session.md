@@ -22,6 +22,7 @@ and run `lf task run <issue> --from implement`.
 
 ## Asking for a decision
 
-Describe what each choice changes for someone using the product. When asking
-only some of a review page's questions in chat, label them with their page
-numbers and option letters (`Q3b`, `Q7a`) so a short reply works in both places.
+Describe what each choice changes for someone using the product. For questions
+about common practice, check the public peers named in the Task and say what
+each does. Keep the review page's question numbers and letters in chat
+(`Q3b`, `Q7a`).

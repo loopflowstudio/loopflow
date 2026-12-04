@@ -8,12 +8,9 @@ reaches them before merge. Exercise the pieces instead.
 
 ## Never install on the live Machine
 
-Don't run `release/install.sh`, `lf install` or `lf install promote` here, even
-with `HOME`, `LF_HOME`, `LF_INSTALL_DIR` and `--cli-only` isolated. On
-2026-12-03 a preview run swapped `/Applications/Loopflow.app` for v0.16.0 and
-broke every live Session for minutes (LOO-1237). Installers run on a rented
-Machine ([rented-machines](rented-machines.md)) or in a Linux container
-(`ci_release.py`'s `_verify_public_installer` shows the `docker run`). To check only which tag the
+Use a [rented Machine](rented-machines.md) or the container below. On
+2026-12-03 a preview run replaced the live app with v0.16.0 despite isolated
+`HOME`, `LF_HOME`, `LF_INSTALL_DIR` and `--cli-only` (LOO-1237). To check only which tag the
 preview stream picks, cut the awk program out of `install.sh` and pipe it
 `curl -fsSL https://api.github.com/repos/loopflowstudio/loopflow/releases?per_page=20 | tr ',' '\n'`.
 

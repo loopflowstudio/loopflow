@@ -1,0 +1,83 @@
+<h1>LOO-1223 · second ship-review</h1>
+<p><a href="https://github.com/loopflowstudio/loopflow/pull/2086">PR #2086</a> at <code>10baba361b</code>: CI passed, and it conflicts with <code>main</code> in two docs (<code>release/README.md</code>, <code>docs/getting-started.md</code>). Delivery syncs first. Since the first review, the pass built your answers. One more behavior came out of QA and was settled without you (question 1).</p>
+
+<h2>1. What was built since the first review</h2>
+<ul>
+<li><b>An urgent fix is one run</b> (Q1b): <code>final=X.Y.Z</code> cuts <code>vX.Y.Z</code> straight to Latest, both feeds and the website, skipping the candidate.</li>
+<li><b>The DMG comes from the GitHub Release</b> (Q2b). R2 holds only <code>appcast-preview.xml</code> and <code>appcast-stable.xml</code>, and their enclosures point at <code>releases/download/&lt;tag&gt;/Loopflow.dmg</code>. The site's download button uses GitHub's latest-download URL.</li>
+<li><b>A repo <code>release-run</code> skill</b> (f1): a version alone means a candidate, candidates ship by promotion, and <code>final</code> is only for an urgent fix. The skill says <code>lf repo release run</code> does not release this repository.</li>
+<li><b>Run titles carry the version</b> (f4): "Cut 0.17.0 candidate", "Promote v0.17.0-rc.1", "Cut 0.17.1 final".</li>
+<li><b>Releases only move forward</b> (from QA): a final must be newer than every published final, and a website retry deploys only while its tag is still Latest.</li>
+</ul>
+<p>QA, against live GitHub (read-only planner):</p>
+<pre><code>FINAL=0.17.0                           tag=v0.17.0      commit=a702a33944… previous_tag=v0.16.0
+FINAL=0.17.1 RELEASE_REF=origin/main^  tag=v0.17.1      commit=e720e8dbdb… previous_tag=v0.16.0
+CANDIDATE=0.17.0 FINAL=0.17.0          pass exactly one of candidate=X.Y.Z, promote=vX.Y.Z-rc.N, or final=X.Y.Z
+PROMOTE=v0.17.0-rc.1 RELEASE_REF=HEAD  ref can be used with candidate or final, but not with promote</code></pre>
+<p>The installer smoke test passed in a native arm64 container on the public v0.16.0 bytes. It never ran on this Mac.</p>
+<p><b>How to try it:</b> after merge and a green <code>Packages (main)</code>, <code>gh workflow run release.yml --ref main -f candidate=0.17.0</code>.</p>
+
+<h2>2. How it works</h2>
+<lf-diff path=".github/workflows/release.yml" lines="1-25"></lf-diff>
+<p>The forward-only rule, checked when planning and again just before publishing (a final can't overtake one published in the meantime):</p>
+<lf-diff path="scripts/ci_release.py" lines="105-121">
+<lf-note line="119">Compares against published finals only. Candidates don't count, so <code>final=0.17.1</code> while <code>0.18.0-rc.1</code> is on preview is allowed.</lf-note>
+</lf-diff>
+<lf-diff path="scripts/ci_release.py" lines="300-320">
+<lf-note line="315">The feed points at the GitHub Release asset, so R2 stores no DMG.</lf-note>
+</lf-diff>
+<lf-diff path=".github/workflows/website-deploy.yml" lines="1-80">
+<lf-note line="59">A retry after a newer final has shipped deploys nothing and doesn't fail.</lf-note>
+</lf-diff>
+<lf-diff path=".lf/skills/release-run.md"></lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+<ul>
+<li><b>Inputs:</b> exactly one of <code>candidate=X.Y.Z</code>, <code>promote=vX.Y.Z-rc.N</code> or <code>final=X.Y.Z</code>. <code>ref=</code> is optional and works with <code>candidate</code> and <code>final</code>.</li>
+<li><b>R2 (<code>downloads</code> bucket):</b> <code>appcast-preview.xml</code> and <code>appcast-stable.xml</code> only. Existing DMGs on R2 stay, and old feeds point at them until the next write.</li>
+<li><b><code>website-deploy.yml</code>:</b> <code>tag</code> (required) and <code>only_if_latest</code> (the release run sets it).</li>
+</ul>
+
+<h2>4. Trade-offs and invariants</h2>
+<ul>
+<li><b>A stable version is no longer always a soaked candidate.</b> <code>final=</code> trades that for a one-run urgent path, and the skill keeps it for urgent fixes only.</li>
+<li><b>With no <code>ref</code>, <code>final=</code> uses the newest dev build.</b> If the fix merged minutes ago and its dev build isn't done, the final ships without it and uses up the number. The skill and README always show the urgent command with <code>-f ref=SHA</code>.</li>
+<li><b><code>final=0.17.0</code> is allowed while <code>v0.17.0-rc.N</code> is out.</b> The skill steers a bare version to a candidate and candidates to promotion, but the planner doesn't refuse it.</li>
+<li><b>No maintenance line.</b> The forward-only rule means you can't ship <code>0.16.1</code> once <code>0.17.0</code> is out (question 1).</li>
+<li><b>Old Desktop builds keep working.</b> Sparkle follows the enclosure URL, so the change of host is invisible to them.</li>
+<li><b>Security:</b> unchanged since the first review except that R2 credentials now only write two feed files. Run <code>lf security-review</code> before delivery if you want a fresh read of the final diff.</li>
+</ul>
+
+<h2>5. Findings</h2>
+<lf-component name="decision" id="f1" title="install.sh --channel vs the docs' &quot;stream&quot;" recommendation="Drop">
+<p>The installer's flag says <code>--channel preview</code>; everything else says stream, <code>--preview</code> / <code>--stable</code>. This predates the branch. Fixing it means a new flag and a period of reading the old one, because copies of the old command are pasted around. LOO-1224 rewrites the release docs and can take it.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="release/CRON_HOST.md is no longer about releases" recommendation="Drop">
+<p>Its retirement section goes once the host publisher is gone, and the file belongs beside <code>scripts/bootstrap-cron-host.sh</code>. LOO-1224 already lists the release docs it removes.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="Task 06a739 (short-lived R2 credentials) is smaller now" recommendation="Fix here">
+<p>With no DMGs on R2, R2 keys can only replace two feed files, and every item in them carries an EdDSA signature the app checks. Add that to 06a739's brief before anyone builds an OIDC token issuer for it. It's a brief edit, not code.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="lf install promote shares its verb with promote= runs" recommendation="Drop">
+<p><code>lf install promote</code> switches this Mac to a built binary. It's the visible part of the install-code rename you dropped last round.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="PR body after-merge list" recommendation="Fix here">
+<p>The body is current: <code>final=</code>, feeds on R2 only, and all five after-merge steps, including revoking <code>CARGO_REGISTRY_TOKEN</code>, which is recorded nowhere else. Delivery keeps it as is. No action unless you want changes.</p>
+</lf-component>
+
+<h2>6. Questions</h2>
+<div data-choice="q1" data-label="1. A final below Latest">
+<p>1. QA found <code>final=0.16.9</code> after <code>0.17.0</code> would have moved stable, the DMG and the site backwards while Sparkle ignored it. The last commit makes the planner refuse any final that isn't newer than every published final. The cost is no <code>0.16.x</code> fixes once <code>0.17.0</code> ships.</p>
+<button data-value="a">a. Keep the refusal (forward-only, as built)</button>
+<button data-value="b">b. Allow older finals, but never mark them Latest or deploy the site (maintenance lines)</button>
+</div>
+<div data-choice="q2" data-label="2. Name of the direct input">
+<p>2. The direct input is <code>final=</code>. Scripts and the skill will be written against it.</p>
+<button data-value="a">a. Keep <code>final=</code></button>
+<button data-value="b">b. Rename to <code>stable=</code> before merge</button>
+</div>
+<div data-choice="q3" data-label="3. Next step">
+<p>3. After your answers:</p>
+<button data-value="a">a. Deliver: sync with main, resolve the two doc conflicts, and stop for your merge click</button>
+<button data-value="b">b. Back to build for what I changed above</button>
+</div>

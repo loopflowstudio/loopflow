@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::ops::recovery::start_failure_reason;
-use crate::steer::{self, Reach};
+use crate::steer::{self, Inbox, Reach};
 use crate::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::durable::MachineRef;
 use loopflow_model::id::{LfSessionId, SteerId};
@@ -261,6 +261,11 @@ impl SteerDeliveryContext<'_> {
         if idle.chat && !named {
             return Delivery::NextChatTurn;
         }
+        if let (Reach::Inbox(Inbox::Claude(key)), Some(thread)) = (&idle.reach, &idle.thread) {
+            if crate::harness::claude::inbox_org_mismatch(key, &idle.cwd, thread) {
+                return Delivery::AccountMismatch;
+            }
+        }
         let Self::Server(terminals) = self else {
             return Delivery::ServerOffline;
         };
@@ -376,6 +381,7 @@ enum Delivery<'a> {
     Starting,
     Wake,
     ChatWake,
+    AccountMismatch,
     Draft,
     NextChatTurn,
     Start,
@@ -395,6 +401,9 @@ impl Delivery<'_> {
             Self::Starting => "will read it when it starts",
             Self::Wake => "is set to wake",
             Self::ChatWake => "is set to wake in its terminal",
+            Self::AccountMismatch => {
+                "is on another Claude account and reads this when you send it a message"
+            }
             Self::Draft => "will read it when you submit your draft",
             Self::NextChatTurn => "will read it when you start its next turn",
             Self::Start => "is set to reopen",
@@ -421,6 +430,7 @@ impl Delivery<'_> {
             Self::Starting => "will read it when they start",
             Self::Wake => "set to wake",
             Self::ChatWake => "set to wake in their terminals",
+            Self::AccountMismatch => "on another Claude account",
             Self::Draft => "waiting for you to submit a draft",
             Self::NextChatTurn => "waiting for you to start their next turn",
             Self::Start => "set to reopen",

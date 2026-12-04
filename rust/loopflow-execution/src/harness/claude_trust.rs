@@ -55,8 +55,6 @@ pub(crate) fn awaits_dialog(command: &Command) -> bool {
         .any(|dir| dir.to_str().is_some_and(|key| _trusted(&root, key)))
 }
 
-/// The global config Claude reads: a non-empty legacy `.config.json` in its
-/// config dir, else `$CLAUDE_CONFIG_DIR/.claude.json`, else `$HOME/.claude.json`.
 fn _config_path(command: &Command) -> Option<PathBuf> {
     let config_dir = launch_env(command, "CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
@@ -64,15 +62,7 @@ fn _config_path(command: &Command) -> Option<PathBuf> {
     let home = launch_env(command, "HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
-    let claude_dir = match &config_dir {
-        Some(dir) => dir.clone(),
-        None => home.as_ref()?.join(".claude"),
-    };
-    let legacy = claude_dir.join(".config.json");
-    if fs::metadata(&legacy).is_ok_and(|meta| meta.len() > 0) {
-        return Some(legacy);
-    }
-    Some(config_dir.or(home)?.join(".claude.json"))
+    super::claude::config_path(config_dir.as_deref(), home.as_deref())
 }
 
 fn _accept(config: &Path, worktree: &Path) -> Result<()> {

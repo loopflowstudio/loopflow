@@ -344,7 +344,7 @@ fn wake(
             return read_turn_start(&mut stream, &["started", "cycling"]);
         }
         (Reach::Inbox(Inbox::Claude(key)), Some(thread)) => {
-            let Some((socket, token)) = open_inbox(key, thread)? else {
+            let Some((socket, token)) = open_inbox(key, cwd, thread)? else {
                 return Ok(());
             };
             (thread, Connection::Claude(socket, token))
@@ -462,9 +462,10 @@ fn read_turn_start(socket: &mut UnixStream, accepted: &[&str]) -> Result<()> {
 /// Claude's inbox socket and key for `thread`, from the key it publishes
 /// beside its session record, `<config>/sessions/<pid>.<sha256 of socket>.key`;
 /// `<pid>.json` names the socket. `None` once that Claude exited or moved to
-/// another conversation, whose own boundary records it. Its `status` is not
-/// read: a Stop hook can run before it says `idle`.
-fn open_inbox(key: &Path, thread: &str) -> Result<Option<(UnixStream, String)>> {
+/// another conversation, whose own boundary records it. A conversation on
+/// another account waits for its next prompt. A Stop hook can run before
+/// the record says `idle`.
+fn open_inbox(key: &Path, cwd: &Path, thread: &str) -> Result<Option<(UnixStream, String)>> {
     let pid = key
         .file_name()
         .and_then(|name| name.to_str())
@@ -475,6 +476,10 @@ fn open_inbox(key: &Path, thread: &str) -> Result<Option<(UnixStream, String)>> 
         return Ok(None);
     };
     if record.session_id != thread {
+        return Ok(None);
+    }
+    if claude::inbox_org_mismatch(key, cwd, thread) {
+        tracing::debug!(thread, "Claude inbox wake waiting for its account to match");
         return Ok(None);
     }
     let socket = record
@@ -526,7 +531,7 @@ fn send_inbox(socket: &mut UnixStream, token: &str, thread: &str, text: &str) ->
 mod tests {
     use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::process::attachment;
-    use loopflow_harness::HarnessKind;
+    use loopflow_harness::{Claude, Harness, HarnessKind};
 
     use super::{start_stopped, wake_idle, Registry, Watcher};
     use crate::server::wire::{BoundaryMoment, SessionBoundary};
@@ -807,14 +812,42 @@ mod tests {
         fn claude(&self, socket: &Path) -> PathBuf {
             let sessions = self.home.path().join("sessions");
             std::fs::create_dir_all(&sessions).unwrap();
-            std::fs::write(
-                sessions.join("4242.json"),
-                serde_json::json!({"pid":4242,"sessionId":"native","startedAt":1,"messagingSocketPath":socket,"status":"idle"}).to_string(),
-            )
-            .unwrap();
-            let key = sessions.join("4242.9c1d.key");
+            self.claude_record(socket, "native");
+            let key = sessions.join(format!("{}.9c1d.key", std::process::id()));
             std::fs::write(&key, "peer-key\n").unwrap();
             key
+        }
+
+        fn claude_record(&self, socket: &Path, thread: &str) {
+            let pid = std::process::id();
+            let started_at = loopflow_execution::process::os_process::process_started_at(pid)
+                .unwrap()
+                .unwrap();
+            std::fs::write(
+                self.home.path().join("sessions").join(format!("{pid}.json")),
+                serde_json::json!({"pid":pid,"sessionId":thread,"startedAt":started_at * 1000,"messagingSocketPath":socket,"status":"idle"}).to_string(),
+            )
+            .unwrap();
+        }
+
+        fn claude_login(&self, org: Option<&str>) {
+            let config = org.map_or_else(
+                || serde_json::json!({}),
+                |org| serde_json::json!({"oauthAccount":{"organizationUuid":org}}),
+            );
+            std::fs::write(self.home.path().join(".claude.json"), config.to_string()).unwrap();
+        }
+
+        fn claude_owner(&self, thread: &str, org: Option<&str>) {
+            let transcript = Claude
+                .direct_transcript(self.home.path(), &self.home.path().join("repo"), thread)
+                .unwrap();
+            std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+            let entry = org.map_or_else(
+                || serde_json::json!({"type":"user","sessionId":thread}),
+                |org| serde_json::json!({"type":"session-owner","sessionId":thread,"organizationUuid":org}),
+            );
+            std::fs::write(transcript, format!("{entry}\n")).unwrap();
         }
 
         fn boundary(
@@ -1568,6 +1601,91 @@ mod tests {
             !wire.contains("staging bucket") && !wire.contains("pr/1"),
             "delivered news is not repeated"
         );
+    }
+
+    #[test]
+    fn an_idle_claude_conversation_on_another_account_waits_for_its_copy() {
+        let session = "wake-claude-copy";
+        let fixture = fixture(session);
+        let store = &fixture.store;
+        let (listener, inbox) = fixture.idle_claude();
+        listener.set_nonblocking(true).unwrap();
+        fixture.claude_owner("native", Some("previous-org"));
+        fixture.claude_login(Some("active-org"));
+
+        let steer = store
+            .save_session_steer(session, "Fixture author", "add the timeout test")
+            .unwrap();
+        after_turn(store, session, None);
+
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(
+            store.has_undelivered_steers(session).unwrap(),
+            "still unclaimed"
+        );
+        let context = SteerDeliveryContext::Server(None);
+        let readers = context.read(store, &steer.id).unwrap();
+        let waits = "is on another Claude account and reads this when you send it a message";
+        assert_eq!(
+            readers.sessions[0].sentence,
+            format!("\"Retained\" {waits}")
+        );
+        assert!(readers.summary.unwrap().contains(waits));
+        let page = context.page(store, &session.into(), 0, 8).unwrap();
+        assert_eq!(page.pending, 1);
+        assert_eq!(page.waiting.as_deref(), Some(waits));
+
+        fixture.claude_record(&fixture.home.path().join("inbox.sock"), "copy");
+        fixture.claude_owner("copy", Some("active-org"));
+        fixture.boundary(
+            store,
+            BoundaryMoment::Stop,
+            serde_json::json!({"hook_event_name":"Stop","session_id":"copy"}),
+            Some(Inbox::Claude(inbox)),
+        );
+        after_turn(store, session, None);
+
+        let frames = received(&listener);
+        assert_eq!(frames[1]["session_id"], "copy");
+        assert!(frames[1]["message"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("add the timeout test"));
+        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 0);
+    }
+
+    #[test]
+    fn a_claude_inbox_wakes_when_the_organizations_match_or_are_unknown() {
+        for (owner, login) in [
+            (Some("org"), Some("org")),
+            (None, Some("org")),
+            (Some("org"), None),
+            (Some("org"), Some("")),
+            (Some(""), Some("org")),
+        ] {
+            let session = "wake-claude-org";
+            let fixture = fixture(session);
+            let (listener, _) = fixture.idle_claude();
+            listener.set_nonblocking(true).unwrap();
+            fixture.claude_owner("native", owner);
+            fixture.claude_login(login);
+            fixture
+                .store
+                .save_session_steer(session, "Fixture author", "wake up")
+                .unwrap();
+
+            after_turn(&fixture.store, session, None);
+
+            let frames = received(&listener);
+            assert_eq!(frames[1]["session_id"], "native");
+            assert_eq!(
+                fixture.store.session_steers(session, 0, 8).unwrap().pending,
+                0
+            );
+        }
     }
 
     #[test]

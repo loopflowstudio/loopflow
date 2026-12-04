@@ -59,37 +59,53 @@ pub fn canonical_task_identifier(value: &str) -> String {
     value.to_owned()
 }
 
-/// One Task selector spelled in each identity domain it may name. A spelling
-/// outside a domain stays intact, so an opaque external ID is never a ticket.
+/// A Work address spelled in each identity domain it may name.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskSelector {
-    pub id: String,
-    pub external: String,
-    pub label: String,
-    /// An abbreviated stable Task ID, with or without `lf-`/`task_`.
+pub struct WorkSelector<'a> {
+    input: &'a str,
+    pub exact_id: Option<WorkId>,
+    pub external_id: String,
+    pub external_identifier: String,
+    /// An abbreviated Work ID, also accepting the released Task spellings.
     pub local_prefix: Option<String>,
 }
 
-impl TaskSelector {
-    pub fn parse(value: &str) -> Self {
+impl<'a> WorkSelector<'a> {
+    pub fn parse(value: &'a str) -> Self {
         let lower = value.to_ascii_lowercase();
         let hex = lower
             .strip_prefix("lf-")
             .or_else(|| lower.strip_prefix("task_"))
             .unwrap_or(&lower);
         Self {
-            id: canonical_prefixed(value, "task_"),
-            external: canonical_uuid(value),
-            label: canonical_task_identifier(value),
+            input: value,
+            exact_id: WorkId::parse(value).ok(),
+            external_id: canonical_uuid(value),
+            external_identifier: canonical_task_identifier(value),
             local_prefix: ((4..=32).contains(&hex.len())
                 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .then(|| hex.to_owned()),
         }
     }
 
-    pub fn matches(&self, value: &str) -> bool {
-        value == self.id || value == self.external || value == self.label
+    /// Also admit an opaque historical ID in a released lookup.
+    pub fn id(&self) -> &str {
+        self.exact_id.as_ref().map_or(self.input, WorkId::as_str)
     }
+
+    pub fn matches(&self, value: &str) -> bool {
+        value == self.id() || value == self.external_id || value == self.external_identifier
+    }
+}
+
+/// Split a relative Work path, rejecting any segment that can change its root.
+pub fn work_path_segments(path: &str) -> Option<impl DoubleEndedIterator<Item = &str>> {
+    let segments = path.split('/');
+    (!path.contains(['\\', '\0'])
+        && segments
+            .clone()
+            .all(|part| !part.trim().is_empty() && !matches!(part, "." | "..")))
+    .then_some(segments)
 }
 
 pub fn deserialize_uuid<'de, D: serde::Deserializer<'de>>(
@@ -204,7 +220,7 @@ macro_rules! prefixed_uuid_id {
 pub use crate::prefixed_uuid_id;
 
 macro_rules! uuid_id {
-    ($name:ident) => {
+    ($name:ident $(, $prefix:literal)*) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]
         pub struct $name(String);
 
@@ -215,7 +231,12 @@ macro_rules! uuid_id {
 
             pub fn parse(value: &str) -> Result<Self, IdError> {
                 let canonical = value.to_ascii_lowercase();
-                Uuid::parse_str(&canonical).map_err(|error| IdError(error.to_string()))?;
+                let prefixes: &[&str] = &[$($prefix),*];
+                let uuid = prefixes
+                    .iter()
+                    .find_map(|&prefix| canonical.strip_prefix(prefix))
+                    .unwrap_or(&canonical);
+                Uuid::parse_str(uuid).map_err(|error| IdError(error.to_string()))?;
                 Ok(Self(canonical))
             }
 
@@ -288,6 +309,8 @@ macro_rules! uuid_id {
     };
 }
 
+// Work keeps every previously assigned identity. It mints bare UUIDs.
+uuid_id!(WorkId, "repo_", "proj_", "task_");
 uuid_id!(WaveId);
 uuid_id!(TraceId);
 uuid_id!(LfProcessId);
@@ -423,7 +446,56 @@ impl rusqlite::types::FromSql for AgentSessionId {
 
 #[cfg(test)]
 mod tests {
-    use super::{AgentProcessId, AgentSessionId, LfProcessId, TraceId, WaveId};
+    use super::{
+        work_path_segments, AgentProcessId, AgentSessionId, LfProcessId, TraceId, WaveId, WorkId,
+    };
+
+    #[test]
+    fn work_ids_keep_saved_identities_and_mint_bare_uuids() {
+        let uuid = "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF";
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        for prefix in ["", "REPO_", "PROJ_", "TASK_"] {
+            let input = format!("{prefix}{uuid}");
+            let id: WorkId = serde_json::from_value(input.clone().into()).unwrap();
+            assert_eq!(
+                serde_json::to_value(&id).unwrap(),
+                input.to_ascii_lowercase()
+            );
+            let saved: WorkId = conn
+                .query_row("SELECT ?1", [&id], |row| row.get(0))
+                .unwrap();
+            assert_eq!(saved, id);
+        }
+        assert_eq!(
+            WorkId::parse(WorkId::new().as_str())
+                .unwrap()
+                .as_str()
+                .len(),
+            36
+        );
+        assert!(WorkId::parse(&format!("home_{uuid}")).is_err());
+    }
+
+    #[test]
+    fn work_paths_keep_names_under_the_current_scope() {
+        for input in [
+            "/platform",
+            "platform/",
+            "platform//sync",
+            "../sync",
+            "platform/./sync",
+            "platform\\sync",
+            "platform/\0sync",
+            "platform/ ",
+        ] {
+            assert!(work_path_segments(input).is_none(), "{input:?}");
+        }
+        let segments = work_path_segments("platform/sync")
+            .unwrap()
+            .collect::<Vec<_>>();
+        assert_eq!(segments, ["platform", "sync"]);
+        assert_eq!(work_path_segments("sync").unwrap().next(), Some("sync"));
+    }
 
     #[test]
     fn agent_session_preserves_opaque_provider_bytes_in_json_and_sql() {

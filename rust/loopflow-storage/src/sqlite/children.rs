@@ -29,7 +29,7 @@ use crate::work::task::{
 };
 use crate::{PlanningState, StoreError, StoreResult};
 use loopflow_model::durable::{Author, RepositoryId};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkSelector};
 
 use super::{SqliteStore, TaskCheckout};
 
@@ -785,7 +785,7 @@ impl SqliteStore {
         issue: &str,
     ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        task_candidates_in(&conn, issue)
+        task_candidates_in(&conn, &WorkSelector::parse(issue))
     }
 
     /// Whether this repository holds the exact Task named by a peer.
@@ -2176,9 +2176,8 @@ pub struct TaskRepositoryScope {
 
 fn task_candidates_in(
     conn: &Connection,
-    issue: &str,
+    selector: &WorkSelector<'_>,
 ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
-    let selector = loopflow_model::id::TaskSelector::parse(issue);
     let mut statement = conn.prepare_cached(
         "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
          JOIN repository_plans w ON w.id=t.repository_id
@@ -2191,10 +2190,10 @@ fn task_candidates_in(
     let tasks = statement
         .query_map(
             params![
-                selector.id,
+                selector.id(),
                 selector.local_prefix,
-                selector.external,
-                selector.label,
+                selector.external_id,
+                selector.external_identifier,
             ],
             |row| {
                 Ok((
@@ -2214,7 +2213,8 @@ pub(super) fn resolve_task_id_in(
     repositories: Option<&[String]>,
     expected: Option<&[(TaskId, String, Option<String>)]>,
 ) -> StoreResult<Option<TaskId>> {
-    let mut tasks = task_candidates_in(conn, issue)?;
+    let selector = WorkSelector::parse(issue);
+    let mut tasks = task_candidates_in(conn, &selector)?;
     if expected.is_some_and(|expected| tasks != expected) {
         return Err(StoreError::Stale("Task identity candidates changed".into()));
     }
@@ -2224,6 +2224,14 @@ pub(super) fn resolve_task_id_in(
                 .as_ref()
                 .is_some_and(|owner| repositories.contains(owner))
         });
+    }
+    if let Some(exact) = &selector.exact_id {
+        if let Some((id, _, _)) = tasks
+            .iter()
+            .find(|(id, _, _)| id.as_str() == exact.as_str())
+        {
+            return Ok(Some(id.clone()));
+        }
     }
     unique_task_id(issue, tasks)
 }
@@ -3011,6 +3019,54 @@ mod local_planning_tests {
 
     use loopflow_model::durable::{ProjectId, TaskId};
     use loopflow_model::id::WaveId;
+
+    #[test]
+    fn a_saved_work_id_wins_over_an_external_id_in_the_selected_repository() {
+        use super::TaskRepositoryScope;
+        use crate::work::task::NewTask;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let create = |repo| {
+            let repository_id = crate::test_fixture::repository(&store, repo);
+            store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id,
+                    project_id: None,
+                    parent_task_id: None,
+                    title: "Saved work".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap()
+        };
+        let exact = create("/repo");
+        let external = create("/other");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET external_issue_id=?1 WHERE id=?2",
+                params![exact.id.as_str(), external.id.as_str()],
+            )
+            .unwrap();
+
+        let id = exact.id.as_str();
+        assert_eq!(
+            store.resolve_task_id(id, None).unwrap(),
+            Some(exact.id.clone())
+        );
+        let scope = TaskRepositoryScope {
+            saved: store.task_identity_candidates(id).unwrap(),
+            matching: vec!["/other".into()],
+        };
+        assert_eq!(
+            store.resolve_task_id(id, Some(&scope)).unwrap(),
+            Some(external.id)
+        );
+    }
 
     #[test]
     fn a_wave_is_made_with_one_project_and_its_tasks_are_in_it() {

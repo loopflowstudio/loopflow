@@ -401,7 +401,7 @@ impl SqliteStore {
         captured: i64,
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
-        let task = scope.2.map(loopflow_model::id::TaskSelector::parse);
+        let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2
@@ -424,9 +424,9 @@ impl SqliteStore {
                     .1
                     .map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 scope.1.map(loopflow_model::id::canonical_uuid),
-                task.as_ref().map(|task| &task.id),
-                task.as_ref().map(|task| &task.label),
-                task.as_ref().map(|task| &task.external),
+                task.as_ref().map(|task| task.id()),
+                task.as_ref().map(|task| &task.external_identifier),
+                task.as_ref().map(|task| &task.external_id),
             ],
             |row| row.get::<_, String>(0),
         )?;

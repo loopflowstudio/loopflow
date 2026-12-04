@@ -2,7 +2,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use crate::address::{CanonicalRepo, CanonicalRepoError};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{work_path_segments, WaveId};
 
 /// A Wave's mutable readable address inside one canonical repository.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -40,13 +40,7 @@ impl WaveLocator {
 
 /// Checkout paths from the root Wave to this Wave, including the leaf.
 pub fn wave_path_prefixes(path: &str) -> Option<impl DoubleEndedIterator<Item = &str>> {
-    if path.contains(['\\', '\0'])
-        || path
-            .split('/')
-            .any(|part| part.trim().is_empty() || matches!(part, "." | ".."))
-    {
-        return None;
-    }
+    let _ = work_path_segments(path)?;
     Some(
         path.match_indices('/')
             .map(|(end, _)| &path[..end])

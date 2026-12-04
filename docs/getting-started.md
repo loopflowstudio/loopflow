@@ -162,6 +162,9 @@ stable v0.16.0 is not newer than the installed 0.17.0; keeping it
 stream: stable (recorded in ~/.lf/config.yaml)
 ```
 
+The stream flag records your choice even when Loopflow keeps the installed
+build. `lf install` without a flag follows that choice.
+
 `lf install` also keeps the local client server (used by Loopflow Desktop and
 held Task conversations) in sync without interrupting running agents. Check it
 with `lf server status`, or see [Connect clients](server.md).

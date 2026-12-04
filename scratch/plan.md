@@ -9,6 +9,13 @@ along with steps outside the repository. The biggest remaining gap is outside th
 promise holds for the public command only after the follow-up Task and a
 release (see Steps left outside).
 
+The release-stream walkthrough uses `lf install --stable` on a Machine whose
+installed build is newer than stable. It prints both versions, keeps the
+installed build and records `stream: stable`. A subsequent `lf install`
+follows that stream without writing the setting again. Both commands ran in
+the Ubuntu QA container. The current checkout and bundled installer carry
+the store check. The hosted script remains a separate rollout.
+
 **Brief collision, surfaced for ship-review (Q3).** Task item 1 reads
 "`--cli-only` … must keep install.sh and `lf install promote` away from
 /Applications/Loopflow.app". Pass 3 keeps LOO-723's pairing on the main

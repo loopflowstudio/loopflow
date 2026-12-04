@@ -10,16 +10,18 @@ use loopflow_storage::sqlite::tracker_actions::{
 };
 use loopflow_storage::work::task::{Task, TaskUpdate};
 
-async fn deliver(store: &Store, repo: &Path, task: &Task) {
-    let owner = ActionOwner::Task(task.id.clone());
+async fn deliver_owner(store: &Store, repo: &Path, owner: &ActionOwner) {
     crate::ops::tracker::drain::drain_repository(
         store,
         &repo.to_string_lossy(),
-        crate::ops::tracker::drain::Scope::Only(&owner),
-        crate::ops::tracker::drain::Bound::NOW,
+        crate::ops::tracker::drain::Scope::Only(owner),
     )
     .await
     .unwrap();
+}
+
+async fn deliver(store: &Store, repo: &Path, task: &Task) {
+    deliver_owner(store, repo, &ActionOwner::Task(task.id.clone())).await;
 }
 
 fn rename(store: &Store, task: &Task, title: &str) {
@@ -45,6 +47,62 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
         .into_iter()
         .rfind(|action| action.kind == kind)
         .unwrap()
+}
+
+#[test]
+fn a_successful_task_edit_adopts_linears_markdown_without_a_retirement() {
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        runtime.block_on(state.lock()).normalize_markdown = true;
+        let saved = crate::ops::task::task_edit(
+            repo,
+            &task.identifier,
+            None,
+            TaskUpdate {
+                description: Some("- One\n- Two\n".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert!(saved.sync.actions.is_empty(), "{:?}", saved.sync.actions);
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Confirmed
+        );
+        assert_eq!(
+            fixture
+                .store
+                .sqlite
+                .task(&task.id)
+                .unwrap()
+                .unwrap()
+                .description,
+            "* One\n* Two"
+        );
+    });
+}
+
+#[test]
+fn a_successful_project_edit_adopts_linears_markdown_without_a_retirement() {
+    use loopflow_model::plan::WorkValue::ProjectDescription;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        let sqlite = &fixture.store.sqlite;
+        let project = task.project_id.as_ref().unwrap();
+        let owner = ActionOwner::Project(project.clone());
+        runtime.block_on(state.lock()).normalize_markdown = true;
+        sqlite
+            .edit_project_fields(project, &[ProjectDescription(Some("- One\n".into()))])
+            .unwrap();
+        runtime.block_on(deliver_owner(&fixture.store, repo, &owner));
+
+        let actions = sqlite.tracker_actions_for(&owner).unwrap();
+        assert_eq!(actions.last().unwrap().phase, ActionPhase::Confirmed);
+        assert_eq!(
+            sqlite.project(project).unwrap().unwrap().description,
+            "* One"
+        );
+    });
 }
 
 #[test]

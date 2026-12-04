@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
@@ -88,6 +88,12 @@ impl Fixture {
         )
         .unwrap();
         (repo, wave)
+    }
+
+    pub(crate) async fn force_wave_inventory(&self, repo: &Path) -> crate::ops::OpsResult<()> {
+        let wave = super::inventory_wave(&self.store, repo, "product").await?;
+        super::refresh_wave_inventory(&self.store, &wave, super::WaveInventory::Force).await?;
+        Ok(())
     }
 
     /// The same repository with Wave `product`'s Project linked to nothing yet.

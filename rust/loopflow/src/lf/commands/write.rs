@@ -553,7 +553,9 @@ writes! {
     #[serde(rename = "wave.sync")]
     WaveSync { directory: PathBuf, wave: String } => Option<crate::lf::commands::waves::WaveDetailSnapshot>;
     { wave, .. } => {
-        let refreshed = super::ops::refresh_status(directory, Some(wave))?;
+        let refreshed = super::ops::refresh_status(
+            directory, Some(wave), loopflow_execution::ops::planning_sync::WaveInventory::IfStale,
+        )?;
         super::waves::desktop_status(directory, refreshed.as_deref().unwrap_or(wave))?
     },
 

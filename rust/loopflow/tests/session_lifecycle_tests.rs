@@ -505,9 +505,9 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
     fixture.repo.commit("Configure repository conversation");
     let preview = fixture.json(&["skill", "repo/session", "--context", "--json"]);
     let prompt = preview["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("What do you want to work on?"));
-    assert!(prompt.contains("no setup checklist first"));
-    assert!(prompt.contains("Opening asks for nothing"));
+    assert!(prompt.contains("No Wave, Task, or tracker is required"));
+    assert!(prompt.contains("skip setup checklists"));
+    assert!(prompt.contains("A first turn without a request is a reading pass"));
     let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
     let primary = fixture.json(&["session", "resume", "--prepare", "--json"]);
     let again = fixture.json(&["session", "resume", "--prepare", "--json"]);

@@ -4,7 +4,6 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::{mark_issue_updated, seed_provider_task, with_planning_task, PlanningState};
-use crate::ops::linear::refresh_wave;
 use crate::ops::linear::test_fixture::Fixture;
 use crate::store::Store;
 use loopflow_storage::sqlite::tracker_actions::{
@@ -25,7 +24,8 @@ fn with_order(
     with_planning_task(|runtime, fixture, repo, first, state| {
         let mut tasks = vec![first.clone()];
         for name in ["B", "C", "D"] {
-            let item = seed_provider_task(runtime, &state, repo, name, "Keep notes").unwrap();
+            let item =
+                seed_provider_task(runtime, fixture, &state, repo, name, "Keep notes").unwrap();
             tasks.push(
                 runtime
                     .block_on(fixture.store.get_task_by_issue(&item.id))
@@ -41,7 +41,7 @@ fn with_order(
                 mark_issue_updated(issue);
             }
             drop(provider);
-            refresh_wave(repo, "product").await.unwrap();
+            fixture.force_wave_inventory(repo).await.unwrap();
         });
         test(runtime, fixture, repo, tasks, state);
     });
@@ -100,7 +100,6 @@ async fn deliver(store: &Store, repo: &Path, task: &Task) -> crate::ops::OpsResu
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(&owner),
-        crate::ops::tracker::drain::Bound::NOW,
     )
     .await
     .map(|_| ())
@@ -146,7 +145,7 @@ fn planning_order_equal_keys_preserve_groups_through_intermediate_moves() {
                     mark_issue_updated(issue);
                 }
             }
-            refresh_wave(repo, "product").await.unwrap();
+            fixture.force_wave_inventory(repo).await.unwrap();
             reorder(&fixture.store, &tasks[3], 1);
             deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
             assert_eq!(
@@ -168,8 +167,15 @@ fn planning_order_equal_keys_preserve_groups_through_intermediate_moves() {
 fn planning_order_new_member_survives_pending_reorder() {
     with_order(|runtime, fixture, repo, tasks, state| {
         reorder(&fixture.store, &tasks[3], 0);
-        let new =
-            seed_provider_task(runtime, &state, repo, "New member", "Do not lose this").unwrap();
+        let new = seed_provider_task(
+            runtime,
+            fixture,
+            &state,
+            repo,
+            "New member",
+            "Do not lose this",
+        )
+        .unwrap();
         runtime.block_on(async {
             deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
             let ordered = remote_order(&state).await;
@@ -204,6 +210,35 @@ fn a_saved_reorder_reaches_linear_and_resolves() {
                 remote_order(&state).await
             );
             assert!(order_action(&fixture.store, project).is_none());
+            assert_no_retired_sends(fixture);
+        });
+    });
+}
+
+#[test]
+fn a_partial_order_move_waits_for_readback_and_retries_without_a_retirement() {
+    with_order(|runtime, fixture, repo, tasks, state| {
+        runtime.block_on(async {
+            reorder(&fixture.store, &tasks[3], 0);
+            let project = tasks[0].project_id.as_ref().unwrap();
+            state.lock().await.next_sort_keys = Some((5.0, 10.0));
+            deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
+            assert_eq!(state.lock().await.field_writes, 1);
+            assert_eq!(
+                remote_order(&state).await,
+                ["issue-1", "issue-2", "issue-4", "issue-3"]
+            );
+            assert_eq!(
+                order_action(&fixture.store, project).unwrap().phase,
+                ActionPhase::Sent
+            );
+
+            deliver(&fixture.store, repo, &tasks[0]).await.unwrap();
+            assert!(order_action(&fixture.store, project).is_none());
+            assert_eq!(
+                local_order(&fixture.store, &tasks),
+                remote_order(&state).await
+            );
             assert_no_retired_sends(fixture);
         });
     });

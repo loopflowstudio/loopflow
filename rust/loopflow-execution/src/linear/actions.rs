@@ -7,13 +7,11 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{
-    parse_project_document, LinearClient, LinearError, LinearResult, OrderedIssue, PlanningResponse,
-};
+use super::{parse_project_document, LinearClient, LinearError, LinearResult, OrderedIssue};
 use crate::ops::tracker::{
-    creation_id, ingest_task, message, now, observed_project, observed_task, opening_state,
-    remote_parent, remote_project, remote_task, repository_scope, target_state, value, values,
-    Sent,
+    creation_id, ingest_project, ingest_task, message, now, observed_project, observed_task,
+    opening_state, remote_parent, remote_project, remote_task, repository_scope, target_state,
+    value, values, MutationReply, Sent,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
@@ -21,7 +19,8 @@ use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::WaveId;
 use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::Observed;
-use loopflow_storage::planning::{StateHistory, TrackerProject};
+use loopflow_storage::planning::StateHistory;
+use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TaskLink, TrackerAction,
 };
@@ -39,7 +38,7 @@ impl LinearClient {
                 self.create_task(store, repo, task, action).await
             }
             (ActionOwner::Task(task), ActionKind::Field) => {
-                self.task_field(store, repo, task, action).await
+                self.task_field(store, task, action).await
             }
             (ActionOwner::Project(project), ActionKind::Field) => {
                 self.project_field(store, project, action).await
@@ -99,7 +98,8 @@ impl LinearClient {
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let team = repository_scope(repo)?;
-        let mut input = json!({"id": creation_id(task.as_str())?, "teamId": team});
+        let id = creation_id(task.as_str())?;
+        let mut input = json!({"id": id, "teamId": team});
         for value in values(action)? {
             match value {
                 WorkValue::TaskTitle(title) => input["title"] = json!(title),
@@ -121,12 +121,12 @@ impl LinearClient {
         }
         let state = opening_state(store, task).await?;
         input["stateId"] = json!(self.team_state_id(&team, &state).await.map_err(message)?);
-        let response =
-            match crate::linear::urgent(self.deliver_planning_creation(false, input)).await {
-                Ok(response) => response,
-                Err(error) => return Ok(Sent::failed(error)),
-            };
-        self.accepted(store, repo, response).await
+        let (item, project) = match crate::linear::urgent(self.issue_create(&id, input)).await {
+            Ok(created) => created,
+            Err(error) => return Ok(Sent::failed(error)),
+        };
+        ingest_task(store, repo, &item, project.as_ref(), now()).await?;
+        Ok(Sent::acknowledged(item.revision, Some(item.id)))
     }
 
     /// Make `project` in Linear under its own UUID and bind it. A create whose
@@ -148,12 +148,8 @@ impl LinearClient {
             "content": project.description,
             "statusId": self.project_status_id(project.status).await.map_err(message)?,
         });
-        let created = match crate::linear::urgent(self.deliver_planning_creation(true, input)).await
-        {
-            Ok(PlanningResponse::Project { project, .. }) => *project,
-            Ok(PlanningResponse::Task { .. }) => {
-                return Err(message("Linear Project creation returned an issue"))
-            }
+        let created = match crate::linear::urgent(self.project_create(&id, input)).await {
+            Ok(project) => project,
             Err(error) => match self.find_project(&id).await {
                 Ok(Some(found)) => found,
                 _ => {
@@ -163,13 +159,19 @@ impl LinearClient {
                 }
             },
         };
-        accept_project(store, &project.wave_id, &created)
+        ingest_project(
+            store,
+            project.wave_id.clone(),
+            created,
+            now(),
+            TrackerKind::Linear,
+        )
+        .await
     }
 
     async fn task_field(
         &self,
         store: &Store,
-        repo: &Path,
         task: &TaskId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
@@ -191,11 +193,17 @@ impl LinearClient {
                 )))
             }
         };
-        let response = match self.deliver_planning_field(&external, false, input).await {
-            Ok(response) => response,
-            Err(error) => return Ok(Sent::failed(error)),
-        };
-        self.accepted(store, repo, response).await
+        match self.issue_update(&external, input).await {
+            Ok((issue, project)) => Ok(Sent::Acknowledged {
+                revision: issue.item.revision.clone(),
+                remote_id: Some(issue.item.id.clone()),
+                reply: Some(MutationReply::Task(
+                    Box::new(issue.item),
+                    project.map(Box::new),
+                )),
+            }),
+            Err(error) => Ok(Sent::failed(error)),
+        }
     }
 
     async fn project_field(
@@ -209,17 +217,15 @@ impl LinearClient {
             .project_update_input(&external, value(action)?)
             .await
             .map_err(message)?;
-        let observed = match self.deliver_planning_field(&external, true, input).await {
-            Ok(PlanningResponse::Project { project, .. }) => *project,
-            Ok(PlanningResponse::Task { .. }) => {
-                return Ok(Sent::Unknown("Project update returned an issue".into()))
-            }
+        let wave = project_wave(store, project).await?;
+        let observed = match self.project_update(&external, input).await {
+            Ok(project) => project,
             Err(error) => return Ok(Sent::failed(error)),
         };
-        accept_project(store, &project_wave(store, project).await?, &observed)?;
         Ok(Sent::Acknowledged {
-            revision: observed.revision,
+            revision: observed.revision.clone(),
             remote_id: Some(external),
+            reply: Some(MutationReply::Project(wave, Box::new(observed))),
         })
     }
 
@@ -255,10 +261,7 @@ impl LinearClient {
             .await
             .map_err(message)?;
         match self.set_item_state(&external, &state).await {
-            Ok(item) => Ok(Sent::Acknowledged {
-                revision: item.revision,
-                remote_id: Some(item.id),
-            }),
+            Ok(item) => Ok(Sent::acknowledged(item.revision, Some(item.id))),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -279,10 +282,7 @@ impl LinearClient {
             .comment_body()
             .ok_or_else(|| message("comment action holds no body"))?;
         match self.sync_comment(id, &external, body).await {
-            Ok(()) => Ok(Sent::Acknowledged {
-                revision: None,
-                remote_id: Some(id.to_owned()),
-            }),
+            Ok(()) => Ok(Sent::acknowledged(None, Some(id.to_owned()))),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -290,10 +290,7 @@ impl LinearClient {
     async fn delete(&self, store: &Store, task: &TaskId) -> OpsResult<Sent> {
         let external = remote_task(store, task).await?;
         match self.delete_issue(&external).await {
-            Ok(()) => Ok(Sent::Acknowledged {
-                revision: None,
-                remote_id: Some(external),
-            }),
+            Ok(()) => Ok(Sent::acknowledged(None, Some(external))),
             Err(error) => Ok(Sent::failed(error)),
         }
     }
@@ -327,35 +324,38 @@ impl LinearClient {
             }
             let desired =
                 loopflow_storage::sqlite::planning_order::include_members(&desired, &observed);
-            let Some((issue, input, after)) = next_move(&issues, &observed, &desired)? else {
-                return Ok(Sent::Acknowledged {
-                    revision: None,
-                    remote_id: Some(external),
-                });
+            let Some((source, destination, input)) = next_move(&issues, &observed, &desired)?
+            else {
+                return Ok(Sent::acknowledged(None, Some(external)));
             };
-            let response = match self.deliver_planning_field(&issue, false, input).await {
-                Ok(response) => response,
+            let id = issues[source].item.id.clone();
+            let issue = match self.issue_update(&id, input).await {
+                Ok((issue, _)) => issue,
                 Err(error) => return Ok(Sent::failed(error)),
             };
-            let PlanningResponse::Task { issue, .. } = response else {
-                return Ok(Sent::Unknown("Order move returned a Project".into()));
-            };
-            store
-                .sqlite
-                .rebase_tracker_action(&action.id, &json!({"value": after}))
-                .map_err(message)?;
-            let Some(moved) = issues
-                .iter_mut()
-                .find(|candidate| candidate.item.id == issue.item.id)
-            else {
-                return Ok(Sent::Unknown("Order move returned an unknown issue".into()));
-            };
-            *moved = *issue;
+            issues[source] = issue;
             issues.sort_by(|a, b| {
                 a.priority_sort_order
                     .total_cmp(&b.priority_sort_order)
                     .then(a.sort_order.total_cmp(&b.sort_order))
             });
+            let actual = issues
+                .iter()
+                .position(|issue| issue.item.id == id)
+                .expect("the mutation reply has the moved issue's ID");
+            if actual != source {
+                let moved = observed.remove(source);
+                observed.insert(actual, moved);
+                store
+                    .sqlite
+                    .rebase_tracker_action(&action.id, &json!({"value": observed}))
+                    .map_err(message)?;
+            }
+            if actual != destination {
+                return Ok(Sent::Unknown(
+                    "Linear did not move the issue to the requested position".into(),
+                ));
+            }
         }
     }
 
@@ -370,10 +370,7 @@ impl LinearClient {
             Some(TaskLink::Relation { id, target }) => {
                 let related = remote_task(store, &target).await?;
                 match self.ensure_follow_up_relation(&issue, &related, &id).await {
-                    Ok(()) => Ok(Sent::Acknowledged {
-                        revision: None,
-                        remote_id: Some(id),
-                    }),
+                    Ok(()) => Ok(Sent::acknowledged(None, Some(id))),
                     Err(error) => Ok(Sent::failed(error)),
                 }
             }
@@ -435,10 +432,7 @@ impl LinearClient {
             self.sync_managed_comment(&comment, issue, &body).await
         };
         match commented {
-            Ok(()) => Sent::Acknowledged {
-                revision: None,
-                remote_id: Some(attachment),
-            },
+            Ok(()) => Sent::acknowledged(None, Some(attachment)),
             Err(error) => Sent::failed(error),
         }
     }
@@ -499,24 +493,6 @@ impl LinearClient {
             .map(|attachment| attachment.id))
     }
 
-    /// A Task response is accepted into Work, which confirms a creation by its id.
-    async fn accepted(
-        &self,
-        store: &Store,
-        repo: &Path,
-        response: PlanningResponse,
-    ) -> OpsResult<Sent> {
-        let PlanningResponse::Task { issue, project } = response else {
-            return Ok(Sent::Unknown("Task request returned a Project".into()));
-        };
-        let item = issue.item;
-        ingest_task(store, repo, &item, project.as_deref(), now()).await?;
-        Ok(Sent::Acknowledged {
-            revision: item.revision,
-            remote_id: Some(item.id),
-        })
-    }
-
     // ---- Looks ----
 
     async fn look_created_task(
@@ -559,8 +535,9 @@ impl LinearClient {
             &item,
             project.as_ref(),
             observed_at,
-            history.map(|history| (action.id.as_str(), history)),
-        )?;
+            history.map(|history| (action.id.clone(), history)),
+        )
+        .await?;
         let mut observed = observed_task(store, &item).await?;
         observed.state_history = history;
         Ok(Some(observed))
@@ -634,8 +611,10 @@ impl LinearClient {
     ) -> OpsResult<Option<Observed>> {
         let external = remote_project(store, project).await?;
         let observed = self.project_ownership(&external).await.map_err(message)?;
-        accept_project(store, &project_wave(store, project).await?, &observed)?;
-        Ok(Some(observed_project(&observed)))
+        let values = observed_project(&observed);
+        let wave = project_wave(store, project).await?;
+        ingest_project(store, wave, observed, now(), TrackerKind::Linear).await?;
+        Ok(Some(values))
     }
 
     /// The Project's complete order, as local Task ids; `order` stays unset
@@ -647,28 +626,22 @@ impl LinearClient {
         project: &ProjectId,
     ) -> OpsResult<Option<Observed>> {
         let external = remote_project(store, project).await?;
-        let issues = self.ordered_items(&external).await.map_err(message)?;
-        let items: Vec<_> = issues.iter().map(|issue| issue.item.clone()).collect();
-        let complete = loopflow_storage::sqlite::linear_events::accept_linear_project_order_in(
-            &store.sqlite,
-            &repo.to_string_lossy(),
-            &external,
-            &items,
-        )
+        let items = self.list_items(&external).await.map_err(message)?;
+        let repo = repo.to_string_lossy().into_owned();
+        let project_id = external.clone();
+        let order = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+            loopflow_storage::sqlite::linear_events::accept_linear_project_order_in(
+                &sqlite,
+                &repo,
+                &project_id,
+                &items,
+            )
+        })
+        .await
         .map_err(message)?;
-        let mut order = Vec::new();
-        for item in &items {
-            match store.get_task_by_issue(&item.id).await.map_err(message)? {
-                Some(task) => order.push(task.id.to_string()),
-                None => {
-                    order.clear();
-                    break;
-                }
-            }
-        }
         Ok(Some(Observed {
             remote_id: Some(external),
-            order: (complete && order.len() == items.len()).then_some(order),
+            order,
             ..Observed::default()
         }))
     }
@@ -704,17 +677,6 @@ async fn project_wave(store: &Store, project: &ProjectId) -> OpsResult<WaveId> {
         .map_err(message)?
         .ok_or_else(|| message("Project is missing"))?
         .wave_id)
-}
-
-fn accept_project(store: &Store, wave: &WaveId, project: &TrackerProject) -> OpsResult<()> {
-    loopflow_storage::sqlite::linear_events::accept_linear_project_in(
-        &store.sqlite,
-        wave,
-        project,
-        now(),
-        loopflow_storage::planning_sync::TrackerKind::Linear,
-    )
-    .map_err(message)
 }
 
 fn between(left: Option<f64>, right: Option<f64>) -> Option<f64> {
@@ -762,13 +724,12 @@ fn move_input(issues: &[&OrderedIssue], position: usize) -> Option<Value> {
         .map(|s| json!({"prioritySortOrder":primary,"sortOrder":s}))
 }
 
-/// The next single move toward `desired`: the issue, its sort-key input and
-/// the order it leaves.
+/// The next single move toward `desired`: the source, destination and sort keys.
 fn next_move(
     issues: &[OrderedIssue],
     observed: &[String],
     desired: &[String],
-) -> OpsResult<Option<(String, Value, Vec<String>)>> {
+) -> OpsResult<Option<(usize, usize, Value)>> {
     let Some(position) = observed.iter().zip(desired).position(|(a, b)| a != b) else {
         return Ok(None);
     };
@@ -806,10 +767,7 @@ fn next_move(
         })?;
         (position, end, input)
     };
-    let mut after = observed.to_vec();
-    let moved = after.remove(source);
-    after.insert(position, moved);
-    Ok(Some((issues[source].item.id.clone(), input, after)))
+    Ok(Some((source, position, input)))
 }
 
 #[cfg(test)]
@@ -922,6 +880,7 @@ mod tests {
         if let Sent::Acknowledged {
             revision,
             remote_id,
+            ..
         } = &sent
         {
             store
@@ -994,10 +953,7 @@ mod tests {
     }
 
     fn acknowledged(attachment: &str) -> Sent {
-        Sent::Acknowledged {
-            revision: None,
-            remote_id: Some(attachment.into()),
-        }
+        Sent::acknowledged(None, Some(attachment.into()))
     }
 
     #[tokio::test]

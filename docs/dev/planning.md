@@ -24,3 +24,21 @@
 ## Shared plan through a hub
 
 Each Machine is its own hub by default (`loopflow-model::plan`). Spokes exchange pages via `plan.apply`/`plan.changes`/`plan.watch` with increasing sender sequences; hubs assign canonical plan order and deduplicate replays transactionally.
+
+## Tracker sync
+
+A drain pass starts up to 20 sends or readbacks across four owners at a time.
+The drain confirms an acknowledged field edit before ingesting the returned Task
+or Project, so tracker formatting is accepted as the current value. Follow-up
+edits to a newly created item use the accepted tracker values as their baselines.
+
+Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
+saves. A linked Wave scans its full Project inventory on first refresh and when
+the saved inventory is an hour old. `lf wave sync` forces the scan. Inventory
+pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
+comments, completions, and moves. A tracker event or an exact read confirms removal.
+
+Each tracker shares a pooled HTTP client with a 5-second connect timeout and a
+15-second timeout per request. The request timeout applies separately to each
+page of a scan. Single-Task display reads fall back to saved planning after
+5 seconds. Credential resolution has its own 5-second deadline.

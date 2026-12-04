@@ -465,16 +465,9 @@ pub(crate) fn enqueue_change(
     let Some(tracker) = owner_tracker(conn, &owner)? else {
         return Ok(());
     };
-    let base = match kind {
-        ActionKind::Field => field_baseline(conn, &owner, value)?,
-        ActionKind::State => state_baseline(conn, &owner)?,
-        ActionKind::Delete => observed_revision(conn, &owner)?.map(|revision| PlanningBaseline {
-            revision,
-            value: WorkValue::TaskDeletedAt(None),
-        }),
-        _ => None,
-    };
-    let base = base.map(serde_json::to_value).transpose()?;
+    let base = action_baseline(conn, &owner, kind, value, tracker.as_str())?
+        .map(serde_json::to_value)
+        .transpose()?;
     insert(
         conn,
         &owner,
@@ -578,12 +571,12 @@ fn observation_source(owner: &ActionOwner) -> Option<&'static str> {
     match owner {
         ActionOwner::Task(_) => Some(
             "tasks t JOIN repository_plans w ON w.id=t.repository_id
-             JOIN tracker_items o ON o.repo=w.repo AND o.tracker IN ('linear','asana') AND o.id=t.external_issue_id
+             JOIN tracker_items o ON o.repo=w.repo AND o.tracker=?2 AND o.id=t.external_issue_id
              WHERE t.id=?1",
         ),
         ActionOwner::Project(_) => Some(
             "projects p JOIN waves w ON w.id=p.wave_id
-             JOIN tracker_projects o ON o.repo=w.repo AND o.tracker IN ('linear','asana') AND o.id=p.external_project_id
+             JOIN tracker_projects o ON o.repo=w.repo AND o.tracker=?2 AND o.id=p.external_project_id
              WHERE p.id=?1",
         ),
         ActionOwner::Wave(_) => None,
@@ -594,6 +587,7 @@ fn observation_source(owner: &ActionOwner) -> Option<&'static str> {
 fn observed_revision(
     conn: &Connection,
     owner: &ActionOwner,
+    tracker: &str,
 ) -> StoreResult<Option<Option<String>>> {
     let Some(source) = observation_source(owner) else {
         return Ok(None);
@@ -601,7 +595,7 @@ fn observed_revision(
     Ok(conn
         .query_row(
             &format!("SELECT o.revision FROM {source}"),
-            [owner.id()],
+            params![owner.id(), tracker],
             |row| row.get(0),
         )
         .optional()?)
@@ -613,7 +607,11 @@ struct PlanningBaseline {
     value: WorkValue,
 }
 
-fn state_baseline(conn: &Connection, owner: &ActionOwner) -> StoreResult<Option<PlanningBaseline>> {
+fn state_baseline(
+    conn: &Connection,
+    owner: &ActionOwner,
+    tracker: &str,
+) -> StoreResult<Option<PlanningBaseline>> {
     let ActionOwner::Task(id) = owner else {
         return Ok(None);
     };
@@ -623,7 +621,7 @@ fn state_baseline(conn: &Connection, owner: &ActionOwner) -> StoreResult<Option<
                 "SELECT o.revision,o.state,o.completed,o.completed_at FROM {}",
                 observation_source(owner).expect("a Task has an observation source")
             ),
-            [id.as_str()],
+            params![id.as_str(), tracker],
             |row| {
                 Ok(PlanningBaseline {
                     revision: row.get(0)?,
@@ -644,6 +642,7 @@ fn field_baseline(
     conn: &Connection,
     owner: &ActionOwner,
     edit: &WorkValue,
+    tracker: &str,
 ) -> StoreResult<Option<PlanningBaseline>> {
     let Some(source) = observation_source(owner) else {
         return Ok(None);
@@ -664,22 +663,47 @@ fn field_baseline(
     } else {
         "o.revision"
     };
-    let mut query = conn.prepare(&format!(
+    let mut query = conn.prepare_cached(&format!(
         "SELECT {revision},{column} FROM {source} AND {presence}"
     ))?;
     let baseline = query
-        .query_and_then([owner.id()], |row| -> StoreResult<PlanningBaseline> {
-            let value = Value::from(row.get::<_, Option<String>>(1)?);
-            Ok(PlanningBaseline {
-                revision: row.get(0)?,
-                value: serde_json::from_value(
-                    serde_json::json!({"field": edit.field(), "value": value}),
-                )?,
-            })
-        })?
+        .query_and_then(
+            params![owner.id(), tracker],
+            |row| -> StoreResult<PlanningBaseline> {
+                let value = Value::from(row.get::<_, Option<String>>(1)?);
+                Ok(PlanningBaseline {
+                    revision: row.get(0)?,
+                    value: serde_json::from_value(
+                        serde_json::json!({"field": edit.field(), "value": value}),
+                    )?,
+                })
+            },
+        )?
         .next()
         .transpose();
     baseline
+}
+
+fn action_baseline(
+    conn: &Connection,
+    owner: &ActionOwner,
+    kind: ActionKind,
+    value: &WorkValue,
+    tracker: &str,
+) -> StoreResult<Option<PlanningBaseline>> {
+    match kind {
+        ActionKind::Field => field_baseline(conn, owner, value, tracker),
+        ActionKind::State => state_baseline(conn, owner, tracker),
+        ActionKind::Delete => {
+            Ok(
+                observed_revision(conn, owner, tracker)?.map(|revision| PlanningBaseline {
+                    revision,
+                    value: WorkValue::TaskDeletedAt(None),
+                }),
+            )
+        }
+        _ => Ok(None),
+    }
 }
 
 fn insert(
@@ -881,56 +905,54 @@ pub(crate) fn attach_in(
     let task = TaskId::from(uuid);
     // A delayed response can arrive after a newer read. Bind against the
     // accepted tracker item even when its Project is outside this inventory.
-    let created: Option<(String, String, Option<String>)> = conn
+    let created: Option<(String, Option<String>)> = conn
         .prepare_cached(
-            "SELECT e.id,e.value_json,i.revision FROM tasks t
+            "SELECT e.id,i.revision FROM tasks t
              JOIN repository_plans r ON r.id=t.repository_id
-             JOIN tracker_actions e ON e.task_id=t.id AND e.kind='create' AND e.phase='sent'
+             JOIN tracker_actions e ON e.task_id=t.id AND e.kind='create' AND e.phase='sent' AND e.tracker=?3
              JOIN tracker_items i ON i.repo=r.repo AND i.tracker=?3 AND i.id=?4 AND i.needs_refresh=0
              WHERE t.id=?1 AND r.repo=?2 AND t.external_issue_id IS NULL
              ORDER BY e.seq DESC LIMIT 1",
         )?
         .query_row(params![task.as_str(), repo, tracker, external], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            Ok((row.get(0)?, row.get(1)?))
         })
         .optional()?;
-    let Some((action, baseline, revision)) = created else {
+    let Some((action, revision)) = created else {
         return Ok(());
     };
     resolve_in(
         conn,
         &action,
         &Resolution::Confirmed {
-            revision: revision.clone(),
+            revision,
             remote_id: Some(external.to_owned()),
         },
     )?;
-    let fields = crate::work::edit::known_values(serde_json::from_str(&baseline)?)?;
-    let bases = fields
-        .into_iter()
-        .map(|value| (ActionKind::Field, Some(value.field()), value))
-        .chain([(ActionKind::Delete, None, WorkValue::TaskDeletedAt(None))]);
-    for (kind, subject, value) in bases {
-        let base = PlanningBaseline {
-            revision: revision.clone(),
-            value,
-        };
-        conn.execute(
-            "UPDATE tracker_actions SET base_json=?4 WHERE task_id=?1 AND kind=?2 AND subject IS ?3
-             AND base_json IS NULL AND phase IN ('queued','sent')",
-            params![
-                task.as_str(),
-                kind.as_str(),
-                subject,
-                serde_json::to_string(&base)?
-            ],
-        )?;
-    }
     let bind = WorkValue::TaskLinearId(Some(external.to_owned()));
     super::planning_write::tracker(
         conn,
         &crate::work::edit::WorkEdit::for_target(task.as_str(), &[bind]),
     )?;
+    let owner = ActionOwner::Task(task);
+    for follow_up in unconfirmed_for_in(conn, &owner)? {
+        if follow_up.base.is_some() || follow_up.tracker.as_str() != tracker {
+            continue;
+        }
+        if !matches!(
+            follow_up.kind,
+            ActionKind::Field | ActionKind::State | ActionKind::Delete
+        ) {
+            continue;
+        }
+        let Ok(value) = serde_json::from_value(follow_up.value) else {
+            continue;
+        };
+        if let Some(base) = action_baseline(conn, &owner, follow_up.kind, &value, tracker)? {
+            conn.prepare_cached("UPDATE tracker_actions SET base_json=?2 WHERE id=?1")?
+                .execute(params![follow_up.id, serde_json::to_string(&base)?])?;
+        }
+    }
     Ok(())
 }
 

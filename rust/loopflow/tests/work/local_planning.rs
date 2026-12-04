@@ -2232,6 +2232,43 @@ fn wave_sync_offline_leaves_the_project_unbound_and_queues_no_create() {
 }
 
 #[test]
+fn cli_wave_sync_forces_inventory_after_a_fresh_desktop_tick() {
+    use crate::lf::commands::{mutation, write::Write};
+    use clap::Parser;
+    use loopflow_execution::command::CommandIo;
+    use loopflow_execution::test_support::planning_tasks::with_planning_task;
+
+    with_planning_task(|runtime, _, repo, _, state| {
+        runtime.block_on(state.lock()).operations.clear();
+        Write::WaveSync {
+            directory: repo.into(),
+            wave: "product".into(),
+        }
+        .run()
+        .unwrap();
+        assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 0);
+
+        let args = ["lf", "wave", "sync", "product", "--json"].map(str::to_owned);
+        let cli = crate::lf::Cli::try_parse_from(&args).unwrap();
+        let mut output = Vec::new();
+        mutation::run(
+            &cli,
+            &args,
+            repo,
+            &mut CommandIo {
+                input: &mut std::io::empty(),
+                output: &mut output,
+                error: &mut Vec::new(),
+            },
+        )
+        .unwrap();
+        let status: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(status["project"]["value"]["tracker_id"], "project-1");
+        assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 1);
+    });
+}
+
+#[test]
 fn wave_sync_makes_no_project_and_wave_create_makes_only_its_own() {
     use crate::lf::commands::write::Write;
     use loopflow_execution::test_support::planning_tasks::with_planning_task;

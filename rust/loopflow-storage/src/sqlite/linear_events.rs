@@ -12,6 +12,15 @@ use loopflow_model::id::WaveId;
 use loopflow_model::plan::{Disposition, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
 
+/// When the Wave's complete Linear Project inventory was last acquired.
+pub fn linear_inventory_at(store: &SqliteStore, wave: &WaveId) -> StoreResult<Option<i64>> {
+    let conn = store.conn.lock().expect("store mutex poisoned");
+    let mut query = conn.prepare_cached(
+        "SELECT synced_at FROM tracker_wave_sync WHERE wave_id=?1 AND tracker='linear'",
+    )?;
+    Ok(query.query_row([wave], |row| row.get(0)).optional()?)
+}
+
 /// Accept a tracker Project as `wave`'s: the Wave's Project links it. A
 /// Project that was unbound sends the order its Tasks took meanwhile.
 pub fn accept_linear_project_in(
@@ -268,12 +277,13 @@ pub fn accept_linear_inventory_in(
     Ok(())
 }
 
+/// Return the complete observed order as local Task ids from the same transaction.
 pub fn accept_linear_project_order_in(
     store: &SqliteStore,
     repo: &str,
     project: &str,
     items: &[TrackerItem],
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<String>>> {
     // Linear-only: Teams and ordered issues.
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
@@ -443,7 +453,7 @@ fn observe_order<'a>(
     external: &str,
     items: impl Iterator<Item = &'a TrackerItem>,
     tracker: &str,
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<String>>> {
     let project: Option<String> = conn
         .query_row(
             "SELECT p.id FROM projects p JOIN waves w ON w.id=p.wave_id
@@ -453,7 +463,7 @@ fn observe_order<'a>(
         )
         .optional()?;
     let Some(project) = project.map(ProjectId::from_raw) else {
-        return Ok(false);
+        return Ok(None);
     };
     let mut items = items.collect::<Vec<_>>();
     items.sort_by_key(|i| i.rank);
@@ -481,11 +491,12 @@ fn observe_order<'a>(
             )
             .optional()?;
         let Some(id) = id else {
-            return Ok(false);
+            return Ok(None);
         };
         observed.push(id);
     }
-    sqlite::planning_order::observe_in(conn, &project, observed)
+    let accepted = sqlite::planning_order::observe_in(conn, &project, &observed)?;
+    Ok(accepted.then_some(observed))
 }
 
 // A detail read follows the stored link. A Wave refresh supplies its Wave ID in ?4.
@@ -793,6 +804,64 @@ mod tests {
     }
 
     #[test]
+    fn a_creation_in_an_unlinked_project_rebases_the_next_edit_on_accepted_prose() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
+        use loopflow_model::durable::TaskId;
+        use loopflow_model::plan::WorkValue;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let task = TaskId::new();
+        store
+            .create_task(&crate::work::task::NewTask {
+                id: task.clone(),
+                repository_id: crate::test_fixture::repository(&store, repo),
+                project_id: None,
+                parent_task_id: None,
+                title: "Created here".into(),
+                description: "- First\n".into(),
+                due_date: None,
+            })
+            .unwrap();
+        store.enqueue_tracker_creations(repo, Linear).unwrap();
+        let owner = ActionOwner::Task(task.clone());
+        let create = store.tracker_actions_for(&owner).unwrap().pop().unwrap();
+        assert!(store.attempt_tracker_action(&create).unwrap());
+        crate::test_fixture::edit(
+            &store,
+            task.as_str(),
+            &[WorkValue::TaskDescription(Some("Next edit".into()))],
+        )
+        .unwrap();
+
+        let mut issue = inventory().items.remove(0);
+        issue.id = task
+            .as_str()
+            .strip_prefix("task_")
+            .unwrap()
+            .parse::<uuid::Uuid>()
+            .unwrap()
+            .to_string();
+        issue.project_id = Some(uuid::Uuid::new_v4().to_string());
+        issue.description = "* First".into();
+        super::accept_linear_issue_in(&store, repo, &issue, None, 1, Linear).unwrap();
+
+        assert_eq!(
+            store.tracker_action(&create.id).unwrap().unwrap().phase,
+            ActionPhase::Confirmed
+        );
+        let actions = store.tracker_actions_for(&owner).unwrap();
+        let edit = actions
+            .iter()
+            .find(|action| action.kind == ActionKind::Field)
+            .unwrap();
+        assert_eq!(edit.base.as_ref().unwrap()["value"]["value"], "* First");
+        assert_eq!(store.task(&task).unwrap().unwrap().description, "Next edit");
+    }
+
+    #[test]
     fn linear_and_a_spoke_upload_admit_one_task() {
         use crate::planning_sync::TrackerKind::Linear;
         use crate::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
@@ -965,7 +1034,11 @@ mod tests {
         assert!(store.project_by_tracker_id(&project.id).unwrap().is_none());
         observe(arriving);
         assert!(store.task_by_issue(&arriving.id).unwrap().is_none());
-        assert!(!super::accept_linear_project_order_in(&store, "/repo", &project.id, &[]).unwrap());
+        assert!(
+            super::accept_linear_project_order_in(&store, "/repo", &project.id, &[])
+                .unwrap()
+                .is_none()
+        );
 
         link(&next.wave_id).unwrap();
         assert!(store

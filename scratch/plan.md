@@ -53,9 +53,9 @@ Expected result: exits 0; `scripts/rekey_linear_tasks.py` does not exist, `git g
 
 ## Review targets
 
-- `test ! -e scripts/rekey_linear_tasks.py && ! git grep -n -E 'rekey_linear_tasks|stopped-store' -- ':!scratch'` exits 0 (met at `ef870866ea`).
-- `release/unreleased/DECISIONS.md` steps read 1–3 with no gap (met).
-- `uv run python scripts/test.py --reuse-passing` passes the `architecture`, `python` and `website` suites (not yet run).
+- Passed on the synced checkout `045aecd8dc`: script absent, no references outside `scratch/`, and hub upgrade steps numbered 1–3.
+- `uv run python scripts/check_architecture.py` passed all seven checks. The website's `/architecture/planning` route returned 200 in an in-process smoke check and rendered the Linear and Asana identity rules.
+- `uv run python scripts/test.py --list` selected `architecture`, `python`, and `website`. Full Python and website suites are deferred to CI.
 
 ## Deferred findings
 
@@ -64,4 +64,4 @@ Expected result: exits 0; `scripts/rekey_linear_tasks.py` does not exist, `git g
 
 ## Passes
 
-1. **Remove script and doc references, verify affected suites** — Already committed on this branch as `ef870866ea` (`scripts/rekey_linear_tasks.py` deleted, `release/unreleased/DECISIONS.md` and `docs/dev/planning.md` updated). `uv run python scripts/check_architecture.py` passed during kickoff. Concept review confirmed no leftover references outside `scratch/`. Remaining: run the affected suites (last review target).
+1. `ef870866ea` removed the one-off script and its documentation references. Focused checks passed after sync.

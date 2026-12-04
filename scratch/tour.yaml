@@ -1,0 +1,13 @@
+at: 045aecd8dc0b99ea48b718f6006e9b746c3ea446
+first:
+  - path: release/unreleased/DECISIONS.md
+    why: The three steps for moving plan sync to a hub
+  - path: docs/dev/planning.md
+    why: The Linear and Asana Task identity rules
+  - path: scripts/rekey_linear_tasks.py
+    why: The one-off script removed after both Machines ran it
+  - path: scratch/questions.md
+    why: Upgrade question for older Linear stores
+hide:
+  - path: scratch/concept-review.html
+    why: Rendered copy of the concept review page

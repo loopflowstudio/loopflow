@@ -1,3 +1,0 @@
-# Questions
-
-1. Someone connected Linear before v0.14.0 (mid-October 2026), still has Tasks from then, never ran the rekey, and upgrades to the next release. Those Tasks carry IDs the new build no longer uses, and their tracker refresh is expected to fail on the unique issue link (read from code, not run). Tasks imported on v0.14.0 or later are unaffected. What should that person find? Taken headless: (a) nothing, since no such install is known besides the laptop, which is rekeyed, and the brief bars doc references to the script. Alternatives: (b) one DECISIONS.md sentence naming `git show fbe3d74cba:scripts/rekey_linear_tasks.py`; (c) a Task so ingestion names the mismatch and the fix.

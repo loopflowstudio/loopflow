@@ -41,8 +41,9 @@ A single origin has an `origin_machine_id` and, for a copy, a collection time.
 A Session on several Machines lists each in `origins` with its collection time.
 
 For work sessions and workers, turn-end hooks ask the server to record each
-turn from the provider's transcript; at exit, the launching process catches any
-missed turns (and covers bare chats and batches without needing the server).
+turn from the provider's transcript; at exit, the server settles held work
+sessions and catches any missed turns, while bare chats, batches, and workers
+read the transcript directly without needing the server.
 Raw conversations started outside `lf` are shown live without recording usage
 rows.
 
@@ -87,17 +88,26 @@ Claude removes conversations idle longer than
 `cleanupPeriodDays` (30 days by default in Claude's `settings.json`); Codex,
 OpenCode, and Pi keep everything.
 
-Loopflow stores its own lightweight records separately from active state in
+Loopflow stores its own records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
-Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine prune`.
+Session history (captured requests, context breakdowns, terminal receipts,
+retries, failures, and provider switches), pruned hourly by the server or on
+demand with `lf machine prune`. Earlier captures already on disk under
+`~/.lf/runs/` remain readable.
 
-Replay any captured request as new work (same prompt, model, and permissions,
+Replay a captured request as new work (same prompt, model, and permissions,
 current native login) without touching the original record:
 
 ```bash
 lf replay <run-id>
 ```
+
+Captured requests and `--context` / `--instructions` breakdowns follow
+`history.db`'s 90-day retention (older captures still under `~/.lf/runs/`
+remain readable). When a capture has been pruned or is missing, `lf session
+history show <id>` reports `Replay: unavailable` and omits unavailable context
+metrics rather than reporting zero, and `lf replay <run-id>` exits with an
+error naming the missing capture.
 
 ## Live runs and health
 

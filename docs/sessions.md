@@ -36,6 +36,19 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Recorded in a directory that is gone (a done Task's retired checkout) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
 
+While the server prepares a work session—creating a checkout, taking over an
+unshared terminal, or starting the provider—`lf resume`, Desktop panes, and the
+phone display startup progress and any error directly from the server:
+
+```console
+$ lf resume LOO-12
+Checkout ready  1.2 s
+```
+
+If preparation fails, the same error reaches whichever surface opened the
+Session, no held terminal is left behind, and the failure is recorded on the
+Task.
+
 Need a parallel branch of the same conversation, or a fresh context window?
 
 ```bash
@@ -80,6 +93,12 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
+
+Opening a local work session from a terminal (`lf resume`) passes that shell's
+environment (minus terminal-host and parent-session variables) to the provider.
+Opening from Desktop, the phone, auto-recovery, idle wake, or for a Task on
+another Machine uses that Machine server's environment; your local shell
+variables never travel to another Machine.
 
 ## Survive updates without interrupting work
 

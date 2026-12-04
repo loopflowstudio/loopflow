@@ -242,8 +242,9 @@ and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `node_modules`, `.venv`, `DerivedData`) not held by any running process.
 
 The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
-files) and removes finished `terminal-*.log` and `graph-*.log` files untouched
-for 30 days, completed `context-deliveries/*.json` files after 7 days, old
+files) and removes finished process and provider logs (`terminal-*.log`,
+`graph-*.log`, `*-*.stderr.log`) untouched for 30 days, stale
+`context-deliveries/*.json`, `tmp/skills/`, and `handoffs/` files, old
 `loopflow.db.backup-*` snapshots once the next schema has been in use for 7
 days, and lock files whose owners have ended.
 
@@ -256,8 +257,10 @@ lf server diagnostics --json                 # server threads, SQLite opens, spa
 ```
 
 Expect one `lf server run` for `~/.lf`, one `lf holder run` per build with open
-work sessions (each exits a minute after its last conversation ends), and one
-`lf` per active Graph or headless run. Servers started for a custom `LF_HOME`
+work sessions (each launches its provider—`claude`, `codex`, `opencode`, `pi`,
+or `agy`—directly with no nested `lf` inside the terminal, and exits a minute
+after its last conversation ends), one `lf` per attached terminal view, and
+one `lf` per active Graph or headless run. Servers started for a custom `LF_HOME`
 exit after 10 minutes idle or when that directory is removed, taking their
 holders with them. Stop leftovers individually by PID, never `pkill lf`, which
 kills live work in other checkouts.

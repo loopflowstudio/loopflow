@@ -3,7 +3,6 @@
 //! one field for the exact lf-created worktree, in the config the launched child
 //! reads. Main checkouts and hand-made worktrees keep Claude's own dialog.
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -54,13 +53,13 @@ pub(crate) fn awaits_dialog(cwd: &Path, config: Option<&Path>) -> bool {
 
 /// The global config Claude reads: a non-empty legacy `.config.json` in its
 /// config dir, else `$CLAUDE_CONFIG_DIR/.claude.json`, else `$HOME/.claude.json`.
-pub(super) fn config_path(env: &BTreeMap<OsString, OsString>) -> Option<PathBuf> {
+pub(super) fn config_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
     let config_dir = env
-        .get(OsStr::new("CLAUDE_CONFIG_DIR"))
+        .get("CLAUDE_CONFIG_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from);
     let home = env
-        .get(OsStr::new("HOME"))
+        .get("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
     let claude_dir = match &config_dir {
@@ -240,9 +239,9 @@ mod tests {
         }
 
         fn launch(&self, cwd: &Path, config_dir: Option<&Path>) {
-            let mut env = BTreeMap::from([("HOME".into(), self.home.as_os_str().into())]);
+            let mut env = BTreeMap::from([("HOME".into(), self.home.to_str().unwrap().to_owned())]);
             if let Some(dir) = config_dir {
-                env.insert("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().into());
+                env.insert("CLAUDE_CONFIG_DIR".into(), dir.to_str().unwrap().to_owned());
             }
             let config = super::config_path(&env);
             accept_created_worktree(cwd, config.as_deref());

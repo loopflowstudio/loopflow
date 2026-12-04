@@ -723,7 +723,7 @@ mod tests {
                 let launch =
                     crate::server::service::recovery_launch(&conversation.session, &request)?;
                 assert_eq!(
-                    &launch.argv[1..],
+                    &launch.command.argv[1..],
                     [
                         "session",
                         "resume",
@@ -733,7 +733,7 @@ mod tests {
                         conversation.session.as_str()
                     ]
                 );
-                started_cwds.borrow_mut().push(launch.cwd);
+                started_cwds.borrow_mut().push(launch.command.cwd);
                 Ok(())
             },
         )
@@ -748,7 +748,10 @@ mod tests {
         );
         let launch =
             crate::server::service::recovery_launch(&fixture.session, "recover-retired").unwrap();
-        assert_eq!(launch.cwd, fixture.repo.path().canonicalize().unwrap());
+        assert_eq!(
+            launch.command.cwd,
+            fixture.repo.path().canonicalize().unwrap()
+        );
 
         // Without a local checkout row for the Task, recovery leaves it down.
         fixture.execute(

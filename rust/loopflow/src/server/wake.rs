@@ -392,14 +392,15 @@ fn cycle(
             uuid::Uuid::new_v4()
         );
         let mut launch = super::service::recovery_launch(&session, &request)?;
-        let Some((steers, claimed_at)) = steer::claim_launch(store, &launch.cwd, adapter, true)?
+        let Some((steers, claimed_at)) =
+            steer::claim_launch(store, &launch.command.cwd, adapter, true)?
         else {
             return Ok(CycleOutcome::Skipped);
         };
-        launch.env.push((
+        launch.command.env.insert(
             steer::WAKE_STEERS_ENV.into(),
             serde_json::to_string(&steers)?,
-        ));
+        );
         let replacement = terminals.cycle(terminal, pid, launch)?;
         if replacement == CycleOutcome::Skipped {
             if let Err(error) =
@@ -1097,11 +1098,13 @@ mod tests {
                 session: Some(session.as_str().into()),
                 request: "agy-wake".into(),
                 launch: loopflow_execution::terminal_holder::wire::Launch {
-                    argv,
-                    cwd: fixture.home.path().into(),
-                    env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+                    command: loopflow_execution::os_process::ProviderLaunch {
+                        argv,
+                        cwd: fixture.home.path().into(),
+                        env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                        ..Default::default()
+                    },
                     placement: None,
-                    ..Default::default()
                 },
                 rows: 24,
                 cols: 80,

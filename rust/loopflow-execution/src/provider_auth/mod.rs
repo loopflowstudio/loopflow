@@ -2418,16 +2418,15 @@ fn token_environment(
 pub(crate) fn configure_provider_env(
     harness: HarnessKind,
     store: &loopflow_storage::sqlite::SqliteStore,
-    env: &mut std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString>,
+    env: &mut std::collections::BTreeMap<String, String>,
 ) {
     for name in blocked_api_keys(harness) {
-        env.remove(std::ffi::OsStr::new(name));
+        env.remove(name);
     }
     env.extend(
         token_environment(store.list_provider_tokens())
             .into_iter()
-            .filter(|(name, _)| provider_env_allowed(harness, name))
-            .map(|(name, value)| (name.into(), value.into())),
+            .filter(|(name, _)| provider_env_allowed(harness, name)),
     );
 }
 

@@ -104,7 +104,7 @@ if "--mode" not in sys.argv and "LF_PROVIDER_CONTEXT" not in os.environ: sys.exi
 }
 
 #[test]
-fn native_provider_launch_uses_supplied_environment() {
+fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let home = ledger.home().canonicalize().unwrap();
     providers(&home);
@@ -117,11 +117,14 @@ fn native_provider_launch_uses_supplied_environment() {
     crate::git::git_stdout(cwd, &["init", "-q"]).unwrap();
     let context = LaunchContext {
         env: [
-            ("HOME".into(), home.as_os_str().into()),
-            ("LF_HOME".into(), home.as_os_str().into()),
+            ("HOME".into(), home.to_str().unwrap().to_owned()),
+            ("LF_HOME".into(), home.to_str().unwrap().to_owned()),
             (
                 "PATH".into(),
-                std::env::join_paths([home.join("bin"), "/usr/bin".into(), "/bin".into()]).unwrap(),
+                std::env::join_paths([home.join("bin"), "/usr/bin".into(), "/bin".into()])
+                    .unwrap()
+                    .into_string()
+                    .unwrap(),
             ),
             ("LF_FIXTURE_LAUNCH".into(), "supplied".into()),
         ]
@@ -130,10 +133,50 @@ fn native_provider_launch_uses_supplied_environment() {
         home: home.clone(),
         steers: None,
     };
+    with_holder(|place| check_prepared_providers(&home, cwd, &context, place));
+}
+
+fn with_holder(check: impl FnOnce(&crate::terminal_holder::Place)) {
+    use crate::terminal_holder::Place;
+    use std::time::Duration;
+
+    std::thread::scope(|threads| {
+        let holder_home = tempfile::Builder::new()
+            .prefix("lf-provider")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let place = Place {
+            socket: holder_home.path().join("holder.sock"),
+            lock: holder_home.path().join("holder.lock"),
+            state: holder_home.path().join("state"),
+        };
+        let (ready, listening) = std::sync::mpsc::channel();
+        let (served, watched) = (place.clone(), holder_home.path().to_owned());
+        threads.spawn(move || {
+            crate::terminal_holder::TEST_IDLE.set(Duration::from_secs(60));
+            crate::terminal_holder::serve_for_home(&served, "fixture", Some(&watched), || {
+                ready.send(()).unwrap()
+            })
+            .unwrap();
+        });
+        listening.recv_timeout(Duration::from_secs(5)).unwrap();
+        check(&place);
+    });
+}
+
+fn check_prepared_providers(
+    home: &Path,
+    cwd: &Path,
+    context: &LaunchContext,
+    place: &crate::terminal_holder::Place,
+) {
+    use crate::terminal_holder::{client::Client, wire};
+    use std::time::Duration;
+
     for kind in HarnessKind::ALL {
         crate::journal::with_runtime(cwd, &["lf".into(), "launch".into()], || {
             let capture = SessionRecorder::begin_at(
-                &home,
+                home,
                 SessionCaptureSpec {
                     harness: kind.as_str().into(),
                     model: None,
@@ -158,6 +201,7 @@ fn native_provider_launch_uses_supplied_environment() {
                 } else {
                     "say hi".into()
                 },
+                system_prompt: "These instructions belong to the supplied checkout.".into(),
                 env: capture.environment(),
                 ..Default::default()
             };
@@ -172,27 +216,63 @@ fn native_provider_launch_uses_supplied_environment() {
             };
             let observed = home.join("matrix-argv.jsonl");
             std::fs::write(&observed, "")?;
-            let prepared = harness.open(&launch, &context)?;
-            let logs_stderr = prepared.launch.stderr.is_some();
-            let mut command = prepared.launch.into_command()?;
+            let prepared = harness.open(&launch, context)?;
+            let terminal = kind.as_str().to_owned();
+            let child = Client::connect(place)?.start(wire::Start {
+                request: terminal.clone(),
+                terminal: terminal.clone(),
+                launch: wire::Launch {
+                    command: prepared.launch,
+                    placement: None,
+                },
+                rows: 24,
+                cols: 80,
+            })?;
             drop(prepared.input);
-            command.stdout(std::process::Stdio::null());
-            if !logs_stderr {
-                command.stderr(std::process::Stdio::piped());
-            }
-            let child = command.spawn()?;
-            drop(command);
             drop(prepared.lifeline);
-            let output = child.wait_with_output()?;
+            assert!(child.started_at.is_some(), "{kind:?}: {child:?}");
+            if kind == HarnessKind::Codex {
+                let app_server = recording
+                    .store
+                    .agent_state(&recording.attachment.agent_process_id)?
+                    .expect("Codex owns its app-server");
+                assert!(app_server.pid.is_some());
+                assert_ne!(app_server.pid, Some(child.pid));
+                assert!(matches!(
+                    recording.store.record_agent_process_identity(
+                        &recording.session,
+                        &recording.attachment,
+                        child.pid,
+                        child.started_at.unwrap(),
+                    ),
+                    Err(crate::store::StoreError::InvalidAuthority(_))
+                ));
+            }
+            let mut reader = Client::connect(place)?.read(&terminal, 0)?;
+            let _ = reader
+                .socket
+                .set_read_timeout(Some(Duration::from_secs(10)));
+            let mut output = Vec::new();
+            let status = loop {
+                match reader.frame()? {
+                    wire::Frame::Out(bytes) => output.extend(bytes),
+                    wire::Frame::Exit(exit) => break exit.status(),
+                    _ => {}
+                }
+            };
             anyhow::ensure!(
-                output.status.success(),
+                status == 0,
                 "{kind:?}: {}",
-                String::from_utf8_lossy(&output.stderr)
+                String::from_utf8_lossy(&output)
             );
+            Client::connect(place)?.forget(&terminal)?;
             let records = std::fs::read_to_string(&observed)?;
             assert!(!records.is_empty(), "{kind:?} did not start a fixture");
             if kind == HarnessKind::Codex {
                 assert!(records.contains("\"app-server\"") && records.contains("\"--remote\""));
+                let params: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(home.join("native-config.json"))?)?;
+                assert_eq!(params["cwd"], cwd.to_str().unwrap());
             }
             for record in records.lines() {
                 let observed: serde_json::Value = serde_json::from_str(record)?;
@@ -206,7 +286,24 @@ fn native_provider_launch_uses_supplied_environment() {
                     config.task_prompt
                 );
             }
+            if kind == HarnessKind::Antigravity {
+                let record: serde_json::Value =
+                    serde_json::from_str(records.lines().next().unwrap())?;
+                let args = record["args"].as_array().unwrap();
+                let instructions = args
+                    .windows(2)
+                    .find(|pair| pair[0] == "--add-dir")
+                    .and_then(|pair| pair[1].as_str())
+                    .unwrap();
+                assert!(Path::new(instructions).starts_with(cwd));
+            }
             if kind == HarnessKind::OpenCode {
+                let record: serde_json::Value =
+                    serde_json::from_str(records.lines().next().unwrap())?;
+                let settings: serde_json::Value =
+                    serde_json::from_str(record["opencode"].as_str().unwrap())?;
+                let instructions = Path::new(settings["instructions"][0].as_str().unwrap());
+                assert!(instructions.starts_with(cwd));
                 assert!(std::fs::read_to_string(
                     capture.artifact_dir().join("opencode.stderr.log")
                 )?
@@ -328,7 +425,7 @@ fn every_harness_runs_all_four_launch_kinds() {
                         .count();
                     let thread = match mode {
                         Mode::Interactive => {
-                            let outcome = super::native_session::run(&launch, None, Some(&capture))?;
+                            let outcome = super::native_session::run(&launch, config.cwd.as_deref().unwrap(), None, Some(&capture))?;
                             anyhow::ensure!(!outcome.failed(), "{row}: {:?}", outcome.status);
                             if harness == HarnessKind::OpenCode {
                                 let log = std::fs::read_to_string(
@@ -542,7 +639,12 @@ fn held_codex_with_a_saved_empty_thread_sends_its_first_prompt() {
                 start: Start::New,
                 context_file: None,
             };
-            let outcome = super::native_session::run(&launch, None, Some(&capture))?;
+            let outcome = super::native_session::run(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+                None,
+                Some(&capture),
+            )?;
             anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
             let turns: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(home.join("native-turns.json"))?)?;
@@ -629,7 +731,12 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                 context_file: None,
             };
             std::fs::write(home.join("tui-new"), "a second thought")?;
-            let outcome = super::native_session::run(&launch, None, Some(&capture))?;
+            let outcome = super::native_session::run(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+                None,
+                Some(&capture),
+            )?;
             anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
             let heard: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(home.join("tui-heard.json"))?)?;
@@ -656,21 +763,17 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                     start: Start::from_thread(kept.as_ref()),
                     ..launch
                 },
-                &LaunchContext::current(&launch)?,
+                &LaunchContext::current(&launch, cwd)?,
             )?;
             let args: Vec<_> = reopened
                 .launch
                 .argv
                 .iter()
                 .skip(1)
-                .map(|arg| arg.as_os_str())
+                .map(String::as_str)
                 .collect();
             let named = args.iter().position(|arg| *arg == "--conversation");
-            assert_eq!(
-                named.map(|at| args[at + 1]),
-                Some(std::ffi::OsStr::new(second)),
-                "{args:?}"
-            );
+            assert_eq!(named.map(|at| args[at + 1]), Some(second), "{args:?}");
             capture.finish("completed")?;
             Ok(())
         },
@@ -702,7 +805,10 @@ fn native_limits_and_schemas_require_a_headless_run() {
                 context_file: None,
             };
             let error = crate::harness::launcher(harness)
-                .open(&launch, &LaunchContext::current(&launch).unwrap())
+                .open(
+                    &launch,
+                    &LaunchContext::current(&launch, home.path()).unwrap(),
+                )
                 .unwrap_err();
             assert!(
                 error.to_string().contains("require a headless Run"),

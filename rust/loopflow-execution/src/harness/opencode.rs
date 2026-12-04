@@ -114,7 +114,7 @@ impl Driver {
         super::configure_agent_env(&mut command, config, self.kind.mode());
         command.env(
             "OPENCODE_CONFIG_CONTENT",
-            settings(config, None, self.kind, thread)?,
+            settings(config, config.cwd.as_deref(), None, self.kind, thread)?,
         );
         super::configure_vendor_std_env(command.as_std_mut())?;
         let stderr = Stderr::pipe(&mut command, config, "opencode")?;
@@ -263,6 +263,7 @@ impl StreamDriver for Driver {
 
 fn settings(
     config: &AgentConfig,
+    cwd: Option<&std::path::Path>,
     context_file: Option<&std::path::Path>,
     kind: LaunchKind,
     thread: &AgentSessionId,
@@ -296,7 +297,7 @@ fn settings(
     } else {
         let instructions = match context_file {
             Some(path) => Some(path.to_owned()),
-            None => crate::agent::write_system_prompt_file(config, "opencode")?,
+            None => crate::agent::write_system_prompt_file_in(config, "opencode", cwd)?,
         };
         if let Some(path) = instructions {
             settings
@@ -426,13 +427,17 @@ impl super::Launcher for loopflow_harness::OpenCode {
             .thread
             .clone()
             .ok_or_else(|| anyhow!("OpenCode conversation has no name"))?;
-        let mut config = launch.config.clone();
-        config.cwd = Some(context.cwd.clone());
         client
             .launch
             .env(
                 "OPENCODE_CONFIG_CONTENT",
-                settings(&config, launch.context_file, launch.kind, &thread)?,
+                settings(
+                    launch.config,
+                    Some(&context.cwd),
+                    launch.context_file,
+                    launch.kind,
+                    &thread,
+                )?,
             )
             .args(["--standalone", "--session", thread.as_str()]);
         if let Some(prompt) = input.filter(|prompt| !prompt.is_empty()) {
@@ -528,6 +533,7 @@ mod tests {
         };
         let settings = super::settings(
             &config,
+            None,
             Some(std::path::Path::new("/tmp/context.md")),
             LaunchKind::WorkSession,
             &loopflow_model::id::AgentSessionId::from("ses_model"),

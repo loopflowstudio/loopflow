@@ -84,20 +84,6 @@ pub(super) fn diagnostics_path(
         .transpose()
 }
 
-pub(super) fn open_diagnostics(path: &Path) -> anyhow::Result<std::fs::File> {
-    use anyhow::Context;
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true).read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-        .open(path)
-        .with_context(|| format!("open provider diagnostics {}", path.display()))
-}
-
 // A harness that runs one process per turn (OpenCode, Antigravity)
 
 /// The process running the current turn, until its exit is recorded.
@@ -157,7 +143,7 @@ impl Stderr {
         harness: &str,
     ) -> anyhow::Result<Self> {
         let file = match diagnostics_path(&crate::store::lf_home_dir(), config, harness)? {
-            Some(path) => open_diagnostics(&path)?,
+            Some(path) => crate::os_process::open_diagnostics(&path)?,
             None => tempfile::tempfile()?,
         };
         command

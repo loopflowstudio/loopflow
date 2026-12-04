@@ -228,11 +228,14 @@ pub mod foreground;
 #[cfg(test)]
 mod installation_tests;
 mod lifeline;
+mod provider_launch;
 pub use lifeline::{
     agent_process_lifeline_path, release_agent_lifeline, spawn_agent_process,
     spawn_native_agent_process, WATCHDOG,
 };
 pub(crate) use lifeline::{open_agent_process_lifeline, retain_lifeline};
+pub(crate) use provider_launch::open_diagnostics;
+pub use provider_launch::ProviderLaunch;
 
 pub(crate) fn current_process_group_id() -> Option<u32> {
     // SAFETY: getpgrp has no preconditions and does not dereference memory.

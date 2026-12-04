@@ -827,7 +827,8 @@ fn held_launch(
     control_key: &str,
 ) -> wire::Launch {
     // These describe the caller's terminal. The child runs in a held PTY.
-    launch.env.retain(|(name, _)| {
+    let env = &mut launch.command.env;
+    env.retain(|name, _| {
         let name = name.as_str();
         !crate::terminal_host::HOST_CONTEXT.contains(&name)
             && ![
@@ -844,13 +845,12 @@ fn held_launch(
             .contains(&name)
     });
     for (name, default) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
-        match launch.env.iter_mut().rev().find(|(key, _)| key == name) {
-            Some((_, value)) if value.is_empty() => *value = default.into(),
-            None => launch.env.push((name.into(), default.into())),
-            _ => {}
+        let value = env.entry(name.into()).or_default();
+        if value.is_empty() {
+            *value = default.into();
         }
     }
-    launch.env.extend([
+    env.extend([
         ("TERM_PROGRAM".into(), "ghostty".into()),
         (HELD_ENV.into(), terminal.to_string()),
         (WITHIN_ENV.into(), terminal.to_string()),

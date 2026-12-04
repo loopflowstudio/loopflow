@@ -84,11 +84,13 @@ pub mod served {
                         session: None,
                         request: format!("shell-{id}"),
                         launch: Launch {
-                            argv,
-                            cwd,
-                            env,
+                            command: crate::os_process::ProviderLaunch {
+                                argv,
+                                cwd,
+                                env: env.into_iter().collect(),
+                                ..Default::default()
+                            },
                             placement: None,
-                            ..Default::default()
                         },
                         rows,
                         cols,

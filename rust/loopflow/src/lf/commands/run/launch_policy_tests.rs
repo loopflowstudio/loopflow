@@ -175,13 +175,16 @@ impl Table {
         Ok(loopflow_execution::harness::launcher(kind)
             .open(
                 &launch,
-                &loopflow_execution::harness::provider_launch::LaunchContext::current(&launch)?,
+                &loopflow_execution::harness::provider_launch::LaunchContext::current(
+                    &launch,
+                    config.cwd.as_deref().unwrap_or(self.repo.path()),
+                )?,
             )?
             .launch
             .argv
             .iter()
             .skip(1)
-            .map(|arg| arg.to_string_lossy().into_owned())
+            .cloned()
             .collect())
     }
 }

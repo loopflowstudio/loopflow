@@ -830,7 +830,7 @@ impl Holder<'_> {
         pid: u32,
         launch: Launch,
     ) -> Result<Option<mpsc::Receiver<Answer>>> {
-        anyhow::ensure!(!launch.argv.is_empty(), "cycle has no command");
+        anyhow::ensure!(!launch.command.argv.is_empty(), "cycle has no command");
         let Some(terminal) = self.terminals.get_mut(name).filter(|terminal| {
             terminal.exit.is_none()
                 && !terminal.retiring
@@ -1011,21 +1011,9 @@ fn spawn(
     let exits = exits.clone();
     let waker = waker.try_clone()?;
     let name = terminal.to_owned();
-    let terminal_stdin = launch.stdin.is_none();
-    let terminal_stderr = launch.stderr.is_none();
-    let mut command = crate::harness::provider_launch::ProviderLaunch {
-        argv: launch.argv.into_iter().map(Into::into).collect(),
-        cwd: launch.cwd,
-        env: launch
-            .env
-            .into_iter()
-            .map(|(name, value)| (name.into(), value.into()))
-            .collect(),
-        stdin: launch.stdin,
-        stderr: launch.stderr,
-        lifeline: launch.lifeline,
-    }
-    .into_command()?;
+    let terminal_stdin = launch.command.stdin.is_none();
+    let terminal_stderr = launch.command.stderr.is_none();
+    let mut command = launch.command.into_command()?;
     if let Some(placement) = launch.placement {
         if let Some(tty) = crate::transport::tty_name(slave.as_raw_fd()) {
             command

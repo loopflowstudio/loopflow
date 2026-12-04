@@ -6,7 +6,7 @@
 //! to every older holder still alive. Fields added after the original
 //! protocol may be absent on older holders.
 
-use std::path::PathBuf;
+use crate::os_process::ProviderLaunch;
 
 use serde::{Deserialize, Serialize};
 
@@ -86,19 +86,11 @@ pub struct Start {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launch {
-    pub argv: Vec<String>,
-    pub cwd: PathBuf,
-    /// The child's whole environment; nothing is inherited from the holder.
-    pub env: Vec<(String, String)>,
+    #[serde(flatten)]
+    pub command: ProviderLaunch,
     /// A Desktop pane the child continues. The child gets `LF_TERMINAL_ID`
     /// and its PTY's name as `LF_TERMINAL_TTY` for departure reporting.
     pub placement: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stdin: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stderr: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lifeline: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

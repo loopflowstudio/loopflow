@@ -32,8 +32,9 @@ use crate::agent::{build_codex_thread_start_params, AgentConfig};
 use crate::harness::common::spawn_stderr_logger;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::native_session::Prepared;
-use crate::harness::provider_launch::{LaunchContext, ProviderLaunch};
+use crate::harness::provider_launch::LaunchContext;
 use crate::harness::{Driver as StreamDriver, HarnessError, Mode};
+use crate::os_process::ProviderLaunch;
 use crate::os_process::{
     agent_process_lifeline_path, kill_process_group, open_agent_process_lifeline,
 };
@@ -45,10 +46,11 @@ use loopflow_model::chat::types::ConversationEvent;
 
 fn build_thread_request(
     launch: &AgentConfig,
+    cwd: Option<&std::path::Path>,
     resume_agent_session: Option<&AgentSessionId>,
     mode: super::Mode,
 ) -> (&'static str, serde_json::Map<String, Value>) {
-    let mut params = build_codex_thread_start_params(launch, mode);
+    let mut params = build_codex_thread_start_params(launch, cwd, mode);
     match resume_agent_session {
         Some(session_id) => {
             params.insert(
@@ -64,10 +66,8 @@ fn build_thread_request(
 /// What an AgentProcess started by `command` would inherit, including the
 /// native configuration and any wrapper's overrides, read from a short-lived
 /// stdio app-server started the same way.
-async fn read_inherited_config(
-    command: &std::process::Command,
-    cwd: Option<&std::path::Path>,
-) -> Result<Value> {
+async fn read_inherited_config(command: &std::process::Command) -> Result<Value> {
+    let cwd = command.get_current_dir();
     let mut probe = Command::new(command.get_program());
     probe.env_clear().args(command.get_args()).arg("app-server");
     for (name, value) in command.get_envs() {
@@ -76,7 +76,7 @@ async fn read_inherited_config(
             None => probe.env_remove(name),
         };
     }
-    if let Some(directory) = command.get_current_dir() {
+    if let Some(directory) = cwd {
         probe.current_dir(directory);
     }
     let mut connection = super::codex_rpc::Connection::start(&mut probe)
@@ -515,16 +515,15 @@ impl Driver {
         });
         let native = self.mode == Mode::Interactive;
         let roots = if native {
-            launch
-                .cwd
-                .as_deref()
+            command
+                .get_current_dir()
                 .map(crate::agent::workspace_add_dirs)
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
         let inherited = if native && (!roots.is_empty() || launch.conversation_context.is_some()) {
-            read_inherited_config(command, launch.cwd.as_deref()).await?
+            read_inherited_config(command).await?
         } else {
             Value::Null
         };
@@ -633,8 +632,8 @@ impl Driver {
                 &context.home,
                 provider
                     .env
-                    .get(std::ffi::OsStr::new("PATH"))
-                    .map_or(std::ffi::OsStr::new(""), |path| path.as_os_str()),
+                    .get("PATH")
+                    .map_or(std::ffi::OsStr::new(""), std::ffi::OsStr::new),
             )?;
         } else {
             super::configure_vendor_std_env(command.as_std_mut())?;
@@ -653,11 +652,7 @@ impl Driver {
         ] {
             if !tool_environment.contains_key(key) {
                 let value = match provider {
-                    Some((provider, _)) => provider
-                        .env
-                        .get(std::ffi::OsStr::new(key))
-                        .and_then(|value| value.to_str())
-                        .map(str::to_owned),
+                    Some((provider, _)) => provider.env.get(key).cloned(),
                     None => std::env::var(key).ok(),
                 };
                 if let Some(value) = value {
@@ -667,8 +662,12 @@ impl Driver {
         }
         // Caller/capture provenance reaches tools only through that policy.
         crate::agent::remove_caller_session_env(command.as_std_mut());
-        let (thread_method, mut thread_params) =
-            build_thread_request(launch, self.resume_agent_session.as_ref(), self.mode);
+        let (thread_method, mut thread_params) = build_thread_request(
+            launch,
+            command.as_std().get_current_dir(),
+            self.resume_agent_session.as_ref(),
+            self.mode,
+        );
         if native {
             // A native Session's AgentProcess is private to it, so lf's
             // configuration is the server's own: a conversation the person
@@ -1166,22 +1165,14 @@ impl super::Launcher for loopflow_harness::Codex {
     fn open(&self, launch: &super::Launch<'_>, context: &LaunchContext) -> Result<Prepared> {
         let (_, input) = launch.terminal_input()?;
         let mut client = Prepared::new(launch, context)?;
-        let mut config = launch.config.clone();
-        config.cwd = Some(context.cwd.clone());
-        config.task_prompt = input.unwrap_or_default();
-        if matches!(launch.start, super::Start::New) {
-            config.skill_invocation = None;
-        }
         let opened = std::thread::scope(|scope| {
             scope
                 .spawn(|| {
                     crate::runtime::block_on(open_native(
-                        &super::Launch {
-                            config: &config,
-                            ..*launch
-                        },
+                        launch,
                         &client.launch,
                         context,
+                        input.as_deref().unwrap_or_default(),
                     ))
                 })
                 .join()
@@ -1217,6 +1208,7 @@ async fn open_native(
     launch: &super::Launch<'_>,
     provider: &ProviderLaunch,
     context: &LaunchContext,
+    input: &str,
 ) -> Result<OpenedCodex> {
     use crate::harness::codex_connection;
 
@@ -1266,8 +1258,7 @@ async fn open_native(
         .unwrap_or_else(|| "Loopflow".to_string());
     let thread = codex_connection::open_thread(&endpoint, params, &title).await?;
     store.record_session_connection(session, attachment, &endpoint.to_string_lossy(), &thread)?;
-    let opening = !launch.config.task_prompt.is_empty()
-        && (turns == 0 || launch.kind == super::LaunchKind::Chat);
+    let opening = !input.is_empty() && (turns == 0 || launch.kind == super::LaunchKind::Chat);
     if let Some(context) = &launch.config.conversation_context {
         // Hooks run on the app-server, which never inherits the terminal's
         // launch file. Bind before the client can send a turn.
@@ -1281,16 +1272,9 @@ async fn open_native(
     if opening {
         // Provider history settles on the next read whether it ran, so a
         // broken store cannot stop the turn.
-        codex_connection::start_turn(
-            store,
-            session,
-            attachment,
-            &endpoint,
-            &thread,
-            &launch.config.task_prompt,
-        )
-        .await
-        .context("Codex first turn was not sent")?;
+        codex_connection::start_turn(store, session, attachment, &endpoint, &thread, input)
+            .await
+            .context("Codex first turn was not sent")?;
     }
     Ok(OpenedCodex {
         thread,
@@ -1576,8 +1560,12 @@ mod tests {
         };
         let saved_session = AgentSessionId::from("saved-native-thread");
         for session in [None, Some(&saved_session)] {
-            let (_, params) =
-                build_thread_request(&config, session, crate::harness::Mode::Headless);
+            let (_, params) = build_thread_request(
+                &config,
+                config.cwd.as_deref(),
+                session,
+                crate::harness::Mode::Headless,
+            );
             assert_eq!(params["developerInstructions"], "Fixed additions.");
             assert!(!params.contains_key("baseInstructions"));
             assert!(!params.contains_key("model_instructions_file"));
@@ -1592,6 +1580,7 @@ mod tests {
         };
         let (method, params) = build_thread_request(
             &launch,
+            launch.cwd.as_deref(),
             Some(&"thread_abc".into()),
             crate::harness::Mode::Headless,
         );
@@ -1611,6 +1600,7 @@ mod tests {
     fn new_codex_session_uses_thread_start() {
         let (method, params) = build_thread_request(
             &crate::agent::AgentConfig::default(),
+            None,
             None,
             crate::harness::Mode::Headless,
         );

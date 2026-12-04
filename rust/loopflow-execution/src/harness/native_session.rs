@@ -8,12 +8,13 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use super::antigravity::{ChatWake, ChatWakeRequest};
-use super::provider_launch::{LaunchContext, ProviderLaunch};
+use super::provider_launch::LaunchContext;
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
 use crate::agent::AgentConfig;
 use crate::harness::native_exit::{attachment_lost, departure};
 use crate::harness::Recording;
+use crate::os_process::ProviderLaunch;
 use crate::process::LfProcessRuntime;
 use loopflow_model::id::AgentSessionId;
 use loopflow_storage::sqlite::SqliteStore;
@@ -32,7 +33,7 @@ pub struct Prepared {
 impl Prepared {
     pub(super) fn new(launch: &Launch<'_>, context: &LaunchContext) -> Result<Self> {
         Ok(Self {
-            launch: ProviderLaunch::new(launch, context),
+            launch: context.provider(launch),
             lifeline: None,
             remote: None,
             thread: launch.thread()?,
@@ -76,6 +77,7 @@ pub fn launch_session(
                     start: Start::New,
                     context_file,
                 },
+                &cwd,
                 config
                     .launch_lock
                     .as_ref()
@@ -174,6 +176,7 @@ pub fn resume_session_with_env(
                 start: Start::from_thread(provider_session.map(|provider| &provider.agent_session)),
                 context_file: context_file.as_deref(),
             },
+            cwd,
             launch_lock,
             capture.as_ref(),
         );
@@ -489,8 +492,9 @@ pub(crate) fn report_folder_trust_dialog(attachment: &crate::harness::Recording)
     }
 }
 
-pub fn run(
+pub(super) fn run(
     launch: &Launch<'_>,
+    cwd: &Path,
     launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
 ) -> Result<NativeOutcome> {
@@ -509,7 +513,7 @@ pub fn run(
         require_provider_session_process(&crate::session_record::capture_dir(key)?)?;
     }
     record_direct_placement(owner)?;
-    let context = LaunchContext::current(launch)?;
+    let context = LaunchContext::current(launch, cwd)?;
     let client = prepare_terminal_client(launch, &context)?;
     let result = run_client(
         launch,
@@ -532,13 +536,10 @@ fn prepare_terminal_client(launch: &Launch<'_>, context: &LaunchContext) -> Resu
     let mut client = launch.harness.open(launch, context)?;
     if let Some(title) = &title {
         // Title flags precede subcommands and positional input.
-        client.launch.argv.splice(
-            1..1,
-            title
-                .provider_args(launch.harness.kind())
-                .into_iter()
-                .map(Into::into),
-        );
+        client
+            .launch
+            .argv
+            .splice(1..1, title.provider_args(launch.harness.kind()));
     }
     client.title = title;
     Ok(client)
@@ -593,7 +594,7 @@ fn run_client(
         };
         let client = match initial.take().map_or_else(
             || {
-                LaunchContext::current(&next)
+                LaunchContext::current(&next, &context.cwd)
                     .and_then(|context| prepare_terminal_client(&next, &context))
             },
             Ok,
@@ -709,20 +710,19 @@ fn run_provider(
         "prepared native provider launch"
     );
     if let Some(owner) = owned {
-        let delivery = client.launch.env.get(std::ffi::OsStr::new(
-            crate::context_block::CONTEXT_DELIVERY_ENV,
-        ));
+        let delivery = client
+            .launch
+            .env
+            .get(crate::context_block::CONTEXT_DELIVERY_ENV);
         let environment = super::agent_process::context_environment(
             delivery.map(Path::new),
             home,
             owner,
             launch.kind,
         )?;
-        client.launch.env.extend(
-            environment
-                .into_iter()
-                .map(|(name, value)| (name.into(), value)),
-        );
+        for (name, value) in environment {
+            client.launch.env(name, value);
+        }
     }
     let inherit_stderr = client.launch.stderr.is_none();
     let mut process = client.launch.into_command()?;
@@ -1096,7 +1096,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(&launch)?;
+            let context = LaunchContext::current(&launch, config.cwd.as_deref().unwrap())?;
             let mut client = Prepared::new(&launch, &context)?;
             client.launch.argv = std::iter::once(program.into())
                 .chain(args.into_iter().map(Into::into))
@@ -1442,7 +1442,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(&launch)?;
+            let context = LaunchContext::current(&launch, config.cwd.as_deref().unwrap())?;
             let prepared = |endpoint| -> anyhow::Result<_> {
                 let mut client = Prepared::new(&launch, &context)?;
                 client.launch.argv = vec!["/usr/bin/true".into()];
@@ -1532,7 +1532,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(&launch)?;
+            let context = LaunchContext::current(&launch, config.cwd.as_deref().unwrap())?;
             let mut client = Prepared::new(&launch, &context)?;
             client.launch.argv = vec!["/bin/sleep".into(), "60".into()];
             let error = super::run_client(

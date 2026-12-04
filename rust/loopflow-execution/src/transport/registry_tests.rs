@@ -33,11 +33,13 @@ fn shell(session: Option<&LfSessionId>, request: &str, script: &str) -> Start {
         session: session.cloned(),
         request: request.into(),
         launch: crate::terminal_holder::wire::Launch {
-            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-            cwd: "/".into(),
-            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            command: crate::os_process::ProviderLaunch {
+                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+                cwd: "/".into(),
+                env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                ..Default::default()
+            },
             placement: None,
-            ..Default::default()
         },
         rows: 24,
         cols: 80,
@@ -224,8 +226,9 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     );
     start
         .launch
+        .command
         .env
-        .push(("TTY_OUT".into(), first_tty.display().to_string()));
+        .insert("TTY_OUT".into(), first_tty.display().to_string());
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
     let pid = listing().child.pid;
@@ -284,8 +287,9 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     );
     child
         .launch
+        .command
         .env
-        .push(("TTY_OUT".into(), second_tty.display().to_string()));
+        .insert("TTY_OUT".into(), second_tty.display().to_string());
     let crate::terminal_holder::client::CycleOutcome::Started(next) =
         registry.cycle(&terminal, pid, child.launch).unwrap()
     else {
@@ -394,13 +398,14 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
         ("partial", vec![("TERM", "dumb")], "dumb:truecolor"),
     ] {
         let mut start = shell(None, request, &probe);
-        start.launch.env.extend(
+        start.launch.command.env.extend(
             host_names
                 .iter()
                 .map(|name| ((*name).into(), "caller".into())),
         );
         start
             .launch
+            .command
             .env
             .extend(caller.into_iter().map(|(k, v)| (k.into(), v.into())));
         let terminal = registry.start(start).unwrap();
@@ -433,8 +438,9 @@ printf 'reply:%s\r\n' "$line""#;
         let mut start = shell(None, &interruption.replace(' ', "-"), script);
         start
             .launch
+            .command
             .env
-            .push(("PASTE_END".into(), end.display().to_string()));
+            .insert("PASTE_END".into(), end.display().to_string());
         let terminal = registry.start(start).unwrap();
         let mut first = Some(View::attach(&terminal));
         let pasting = first.as_mut().unwrap();
@@ -501,7 +507,7 @@ fn a_prepared_launch_outlives_the_server_that_started_it() {
         "request-1",
         r#"printf 'one\n'; read line; printf 'two:%s\n' "$line"; read rest; printf 'finished\n'"#,
     );
-    launch.launch.lifeline = Some(fifo);
+    launch.launch.command.lifeline = Some(fifo);
     let terminal = first.start(launch).unwrap();
     assert_eq!(first.session_terminal(&session), Some(terminal.clone()));
     assert_eq!(

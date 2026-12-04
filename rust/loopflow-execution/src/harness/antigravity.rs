@@ -84,7 +84,12 @@ impl Driver {
         ]);
         // Nobody is there to answer a permission prompt.
         command.arg("--dangerously-skip-permissions");
-        command.args(options(config, thread, self.kind)?);
+        let cwd = config
+            .cwd
+            .clone()
+            .map(Ok)
+            .unwrap_or_else(std::env::current_dir)?;
+        command.args(options(config, &cwd, thread, self.kind)?);
         super::configure_agent_env(&mut command, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
             command.env(
@@ -142,6 +147,7 @@ impl Driver {
 /// The options a headless turn and a terminal share.
 fn options(
     config: &AgentConfig,
+    cwd: &Path,
     thread: Option<&AgentSessionId>,
     kind: LaunchKind,
 ) -> Result<Vec<String>> {
@@ -152,7 +158,7 @@ fn options(
     if let Some(thread) = thread {
         args.extend(["--conversation".into(), thread.to_string()]);
     }
-    if let Some(folder) = launch_folder(config, kind)? {
+    if let Some(folder) = launch_folder(config, cwd, kind)? {
         args.extend(["--add-dir".into(), folder.display().to_string()]);
     }
     Ok(args)
@@ -165,20 +171,16 @@ fn options(
 /// commands in the first workspace folder by path order, and a folder under
 /// the checkout always sorts after it. `None` when the launch has neither
 /// instructions nor a conversation context.
-fn launch_folder(config: &AgentConfig, kind: LaunchKind) -> Result<Option<PathBuf>> {
+fn launch_folder(config: &AgentConfig, cwd: &Path, kind: LaunchKind) -> Result<Option<PathBuf>> {
     let instructions = crate::agent::system_prompt_with_structured_replies(config);
     let instructions = Some(instructions).filter(|text| !text.trim().is_empty());
     let context = config.conversation_context.as_ref();
     if instructions.is_none() && context.is_none() {
         return Ok(None);
     }
-    let cwd = match &config.cwd {
-        Some(cwd) => cwd.clone(),
-        None => std::env::current_dir()?,
-    };
     let prompts = cwd.join(".lf/prompts");
     std::fs::create_dir_all(&prompts)?;
-    crate::git::exclude(&cwd, ".lf/prompts/")?;
+    crate::git::exclude(cwd, ".lf/prompts/")?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let folder = tempfile::Builder::new()
         .prefix(&format!("{stamp}-"))
@@ -504,9 +506,12 @@ impl super::Launcher for loopflow_harness::Antigravity {
     ) -> Result<super::native_session::Prepared> {
         let (mut args, input) = launch.terminal_input()?;
         let mut client = super::native_session::Prepared::new(launch, context)?;
-        let mut config = launch.config.clone();
-        config.cwd = Some(context.cwd.clone());
-        args.extend(options(&config, client.thread.as_ref(), launch.kind)?);
+        args.extend(options(
+            launch.config,
+            &context.cwd,
+            client.thread.as_ref(),
+            launch.kind,
+        )?);
         if launch.config.skips_permissions(launch.kind.mode()) {
             args.push("--dangerously-skip-permissions".into());
         }
@@ -853,16 +858,14 @@ mod tests {
         let client = loopflow_harness::Antigravity
             .open(
                 &launch,
-                &super::super::provider_launch::LaunchContext::current(&launch).unwrap(),
+                &super::super::provider_launch::LaunchContext::current(
+                    &launch,
+                    config.cwd.as_deref().unwrap(),
+                )
+                .unwrap(),
             )
             .unwrap();
-        client
-            .launch
-            .argv
-            .iter()
-            .skip(1)
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect()
+        client.launch.argv.iter().skip(1).cloned().collect()
     }
 
     #[test]

@@ -1108,11 +1108,13 @@ pub(super) async fn session<C: Carrier>(
                     session,
                     request,
                     launch: Launch {
-                        argv,
-                        cwd,
-                        env,
+                        command: loopflow_execution::os_process::ProviderLaunch {
+                            argv,
+                            cwd,
+                            env: env.into_iter().collect(),
+                            ..Default::default()
+                        },
                         placement,
-                        ..Default::default()
                     },
                     rows,
                     cols,
@@ -1625,11 +1627,13 @@ fn resume_launch(
     }
     argv.extend(["--".into(), session.to_string()]);
     Ok(Launch {
-        argv,
-        cwd,
-        env,
+        command: loopflow_execution::os_process::ProviderLaunch {
+            argv,
+            cwd,
+            env: env.into_iter().collect(),
+            ..Default::default()
+        },
         placement: None,
-        ..Default::default()
     })
 }
 
@@ -5163,7 +5167,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-            let launch = start.launch;
+            let launch = start.launch.command;
             assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
             assert_eq!(
                 launch.argv[1..],

@@ -378,15 +378,22 @@ pub fn write_system_prompt_file(
     config: &AgentConfig,
     name: &str,
 ) -> Result<Option<PathBuf>, CoreError> {
+    write_system_prompt_file_in(config, name, config.cwd.as_deref())
+}
+
+pub(crate) fn write_system_prompt_file_in(
+    config: &AgentConfig,
+    name: &str,
+    cwd: Option<&Path>,
+) -> Result<Option<PathBuf>, CoreError> {
     let prompt = system_prompt_with_structured_replies(config);
     if prompt.trim().is_empty() {
         return Ok(None);
     }
-    let cwd = config
-        .cwd
-        .clone()
-        .map(Ok)
-        .unwrap_or_else(std::env::current_dir)?;
+    let cwd = match cwd {
+        Some(cwd) => std::borrow::Cow::Borrowed(cwd),
+        None => std::borrow::Cow::Owned(std::env::current_dir()?),
+    };
     Ok(Some(crate::prompt::write_prompt_log(
         &cwd,
         &prompt,
@@ -556,6 +563,7 @@ impl AgentFailure {
 /// configuration decides.
 pub fn build_codex_thread_start_params(
     launch: &AgentConfig,
+    cwd: Option<&Path>,
     mode: Mode,
 ) -> serde_json::Map<String, serde_json::Value> {
     let mut params = serde_json::Map::new();
@@ -574,7 +582,7 @@ pub fn build_codex_thread_start_params(
         params.insert("model".to_string(), serde_json::Value::String(model));
     }
 
-    if let Some(cwd) = launch.cwd.as_ref() {
+    if let Some(cwd) = cwd {
         params.insert(
             "cwd".to_string(),
             serde_json::Value::String(cwd.to_string_lossy().to_string()),
@@ -1199,14 +1207,18 @@ mod tests {
             .harness
             .open(
                 &launch,
-                &crate::harness::provider_launch::LaunchContext::current(&launch).unwrap(),
+                &crate::harness::provider_launch::LaunchContext::current(
+                    &launch,
+                    config.cwd.as_deref().unwrap_or(home.path()),
+                )
+                .unwrap(),
             )
             .unwrap()
             .launch
             .argv
             .iter()
             .skip(1)
-            .map(|arg| arg.to_string_lossy().into_owned())
+            .cloned()
             .collect()
     }
 
@@ -1244,7 +1256,7 @@ mod tests {
                 skips,
                 "claude, yolo {yolo}, {mode:?}"
             );
-            let codex = build_codex_thread_start_params(&launch, mode);
+            let codex = build_codex_thread_start_params(&launch, launch.cwd.as_deref(), mode);
             assert_eq!(
                 (
                     codex.get("sandbox").and_then(serde_json::Value::as_str),
@@ -1294,7 +1306,8 @@ mod tests {
             ..default_launch()
         };
 
-        let params = build_codex_thread_start_params(&launch, Mode::Headless);
+        let params =
+            build_codex_thread_start_params(&launch, launch.cwd.as_deref(), Mode::Headless);
         assert_eq!(
             params.get("model"),
             Some(&serde_json::Value::String("o3".to_string()))
@@ -1314,7 +1327,8 @@ mod tests {
             ..default_launch()
         };
 
-        let params = build_codex_thread_start_params(&launch, Mode::Headless);
+        let params =
+            build_codex_thread_start_params(&launch, launch.cwd.as_deref(), Mode::Headless);
         assert!(!params.contains_key("model"));
         assert_eq!(
             params.get("cwd"),
@@ -1728,7 +1742,8 @@ mod tests {
             resume_token: Some("session-123".into()),
             ..default_launch()
         };
-        let admitted = crate::harness::admit_for_test(tempfile::tempdir().unwrap().path());
+        let home = tempfile::tempdir().unwrap();
+        let admitted = crate::harness::admit_for_test(home.path());
         let value = crate::harness::Launch {
             start: crate::harness::Start::Resume {
                 thread: launch.resume_token.as_ref().unwrap(),
@@ -1743,7 +1758,11 @@ mod tests {
             .harness
             .open(
                 &value,
-                &crate::harness::provider_launch::LaunchContext::current(&value).unwrap(),
+                &crate::harness::provider_launch::LaunchContext::current(
+                    &value,
+                    launch.cwd.as_deref().unwrap_or(home.path()),
+                )
+                .unwrap(),
             )
             .unwrap();
         let claude = command
@@ -1751,7 +1770,7 @@ mod tests {
             .argv
             .iter()
             .skip(1)
-            .map(|arg| arg.to_string_lossy().into_owned())
+            .cloned()
             .collect::<Vec<_>>();
         assert_arg_pair(&claude, "--resume", "session-123");
     }

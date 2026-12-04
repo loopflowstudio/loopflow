@@ -703,17 +703,16 @@ impl super::Launcher for loopflow_harness::Pi {
         args.extend(options(launch.config, launch.context_file));
         match launch.start {
             super::Start::Resume { thread } => {
-                use std::ffi::OsStr;
                 let dir = client
                     .launch
                     .env
-                    .get(OsStr::new("PI_CODING_AGENT_DIR"))
+                    .get("PI_CODING_AGENT_DIR")
                     .map(PathBuf::from)
                     .or_else(|| {
                         client
                             .launch
                             .env
-                            .get(OsStr::new("HOME"))
+                            .get("HOME")
                             .filter(|home| !home.is_empty())
                             .map(PathBuf::from)
                             .or_else(|| crate::installation::account_home().ok())

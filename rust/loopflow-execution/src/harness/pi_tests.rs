@@ -409,7 +409,11 @@ fn pi_model_selection_native_resume_and_credentials_keep_their_owners() {
         .harness
         .open(
             &launch,
-            &crate::harness::provider_launch::LaunchContext::current(&launch).unwrap(),
+            &crate::harness::provider_launch::LaunchContext::current(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+            )
+            .unwrap(),
         )
         .unwrap();
     assert_eq!(cmd.launch.argv[0], "pi");
@@ -418,7 +422,7 @@ fn pi_model_selection_native_resume_and_credentials_keep_their_owners() {
         .argv
         .iter()
         .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--model", "openai/gpt-5:high"]));
@@ -427,7 +431,7 @@ fn pi_model_selection_native_resume_and_credentials_keep_their_owners() {
         .argv
         .iter()
         .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session", path.to_str().unwrap()]));
@@ -561,7 +565,11 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .harness
         .open(
             &launch,
-            &crate::harness::provider_launch::LaunchContext::current(&launch).unwrap(),
+            &crate::harness::provider_launch::LaunchContext::current(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+            )
+            .unwrap(),
         )
         .unwrap();
     assert!(start
@@ -569,7 +577,7 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .argv
         .iter()
         .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session-id", id.as_str()]));
@@ -588,7 +596,11 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .harness
         .open(
             &launch,
-            &crate::harness::provider_launch::LaunchContext::current(&launch).unwrap(),
+            &crate::harness::provider_launch::LaunchContext::current(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+            )
+            .unwrap(),
         )
         .unwrap();
     assert!(fresh
@@ -596,7 +608,7 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .argv
         .iter()
         .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session-id", id.as_str()]));
@@ -616,7 +628,11 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .harness
         .open(
             &launch,
-            &crate::harness::provider_launch::LaunchContext::current(&launch).unwrap(),
+            &crate::harness::provider_launch::LaunchContext::current(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+            )
+            .unwrap(),
         )
         .unwrap();
     assert!(resume
@@ -624,7 +640,7 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .argv
         .iter()
         .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session", file.to_str().unwrap()]));

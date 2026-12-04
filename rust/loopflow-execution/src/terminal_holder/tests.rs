@@ -41,11 +41,13 @@ fn shell(terminal: &str, request: &str, script: &str) -> Start {
         terminal: terminal.into(),
         request: request.into(),
         launch: Launch {
-            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-            cwd: "/".into(),
-            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            command: crate::os_process::ProviderLaunch {
+                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+                cwd: "/".into(),
+                env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                ..Default::default()
+            },
             placement: None,
-            ..Default::default()
         },
         rows: 24,
         cols: 80,
@@ -145,8 +147,8 @@ fn prepared_launch_reads_initial_input_and_keeps_its_controlling_tty() {
         "first",
         r#"wc -c; printf ready; printf diagnostic >&2; read line </dev/tty; printf 'reply:%s' "$line""#,
     );
-    start.launch.stdin = Some(prompt.clone());
-    start.launch.stderr = Some(diagnostics.clone());
+    start.launch.command.stdin = Some(prompt.clone());
+    start.launch.command.stderr = Some(diagnostics.clone());
 
     let mut client = Client::connect(&fixture.place).unwrap();
     let child = client.start(start).unwrap();
@@ -180,12 +182,16 @@ fn prepared_launch_reads_revision_four_answers() {
     );
     let launched = shell("t1", "r1", "exit 0").launch;
     let legacy_launch = serde_json::json!({
-        "argv": launched.argv,
-        "cwd": launched.cwd,
-        "env": launched.env,
+        "argv": launched.command.argv,
+        "cwd": launched.command.cwd,
+        "env": launched.command.env.iter().collect::<Vec<_>>(),
         "placement": null,
     });
-    assert_eq!(serde_json::to_value(&launched).unwrap(), legacy_launch);
+    let mut rev_five = legacy_launch.clone();
+    rev_five["stdin"] = serde_json::Value::Null;
+    rev_five["stderr"] = serde_json::Value::Null;
+    rev_five["lifeline"] = serde_json::Value::Null;
+    assert_eq!(serde_json::to_value(&launched).unwrap(), rev_five);
     assert_eq!(
         serde_json::from_value::<Launch>(legacy_launch).unwrap(),
         launched
@@ -236,7 +242,7 @@ fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly(
         .cycle("t1", pid + 1, launch.clone())
         .unwrap();
     assert_eq!(stale, CycleOutcome::Skipped);
-    launch.argv[0] = fixture
+    launch.command.argv[0] = fixture
         ._directory
         .path()
         .join("missing")
@@ -274,7 +280,7 @@ fn finish_timed_out_cycle(ignore_sigterm: bool) {
         "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line"
     };
     let mut start = shell("late", "first", script);
-    start.launch.cwd = fixture._directory.path().to_owned();
+    start.launch.command.cwd = fixture._directory.path().to_owned();
     let place = &fixture.place;
     let pid = Client::connect(place).unwrap().start(start).unwrap().pid;
     let mut output = read_ready(place, "late");

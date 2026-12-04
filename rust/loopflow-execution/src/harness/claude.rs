@@ -155,7 +155,7 @@ impl Driver {
         if let Some(context) = &config.conversation_context {
             cmd.args(super::context::claude_args(context, self.kind)?);
         }
-        super::configure_agent_env(&mut cmd, config);
+        super::configure_agent_env(&mut cmd, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
             context.configure_hooks(cmd.as_std_mut())?;
         }
@@ -431,7 +431,7 @@ impl StreamDriver for Driver {
         // Validate claude binary on PATH.
         let mut version_command = Command::new("claude");
         version_command.arg("--version");
-        super::configure_agent_env(&mut version_command, config);
+        super::configure_agent_env(&mut version_command, config, self.kind.mode());
         let output = version_command.output().await;
         match output {
             Ok(out) if out.status.success() => {
@@ -1333,7 +1333,6 @@ impl super::Launcher for loopflow_harness::Claude {
         &self,
         launch: &super::Launch<'_>,
         events: mpsc::UnboundedSender<ConversationEvent>,
-        _approval: super::ApprovalPolicy,
     ) -> Box<dyn super::Driver> {
         Box::new(Driver::new(launch, events))
     }

@@ -37,8 +37,9 @@ struct SessionsStoreTests {
         #expect(item(store, "other")?.state == .pending)
     }
 
-    @Test("Prepared Sessions accept current provider and terminal evidence without losing their launch")
-    func preparationRetainsCommandButRefreshesProvider() async throws {
+    @Test("Prepared Sessions accept current provider and terminal evidence without losing their launch",
+          arguments: ["current-terminal", #"desktop:{"bundle":"com.loopflow.mac.dev","pane":"current-terminal"}"#])
+    func preparationRetainsCommandButRefreshesProvider(placement: String) async throws {
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { _, _ in
             session(id: "main", state: "closed")
         })
@@ -48,14 +49,16 @@ struct SessionsStoreTests {
         var wire = try #require(JSONSerialization.jsonObject(with: Data(session(id: "main", state: "active").utf8)) as? [String: Any])
         wire["provider"] = "claude"
         wire["agent_process_id"] = "new-agent"
-        wire["terminal_ids"] = ["current-terminal"]
+        wire["terminal_ids"] = [placement]
         let observed = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
         store.reconcile([observed])
         let prepared = try #require(item(store, "main"))
         #expect(prepared.record.provider == "claude")
         #expect(prepared.record.agentProcessId == AgentProcessId(rawValue: "new-agent"))
         #expect(prepared.launchArguments == launch)
-        #expect(SessionProviderReading(record: prepared.record, terminal: "current-terminal")?.agentProcessId == AgentProcessId(rawValue: "new-agent"))
+        let provider = try #require(SessionProviderReading(record: prepared.record, terminal: "current-terminal"))
+        #expect(provider.agentProcessId == AgentProcessId(rawValue: "new-agent"))
+        #expect(provider.placement == placement)
         #expect(SessionProviderReading(record: prepared.record, terminal: "previous-terminal") == nil)
         store.recordPaneLive("main")
         store.reconcile([observed])

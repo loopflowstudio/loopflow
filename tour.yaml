@@ -1,12 +1,17 @@
-at: d0a41f08683935ebc8480e8b3ef972a38f43cd66
+at: ce5c13e4599f9f34282f45275a8a7999a1b2349a
 first:
   - path: docs/sessions.md
-    why: Target behavior for the held Session redesign
+    why: Startup experience and environment expected at completion
   - path: rust/loopflow-execution/src/harness/provider_launch.rs
-    why: Provider arguments, environment and file paths
-  - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Terminal launch and attachment through the existing runner
-  - path: rust/loopflow-execution/src/harness/codex.rs
-    why: Native client and app-server share launch context
-  - path: rust/loopflow-execution/src/harness/launch_matrix.rs
-    why: Five providers start with the supplied environment
+    why: Shared provider command data and descriptor setup
+  - path: rust/loopflow-execution/src/terminal_holder/wire.rs
+    why: Revision five launch paths and child identity
+  - path: rust/loopflow-execution/src/terminal_holder.rs
+    why: Provider spawn and controlling terminal setup
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Child identity on start and after readoption
+  - path: rust/loopflow-execution/src/terminal_holder/tests.rs
+    why: Prompt delivery, viewer input, and old wire compatibility
+  - path: rust/loopflow-execution/src/transport/registry_tests.rs
+    why: FIFO lifetime through restart and provider exit
+hide: []

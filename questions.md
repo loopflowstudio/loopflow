@@ -30,3 +30,5 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 7. **Provider launch handoff**
    - Keep argv and environment as OS strings in the launch value so the local path can preserve non-UTF-8 shell values.
    - Claude's first message uses a mode-0600 temporary file under `$LF_HOME/tmp/` in the CLI runner. Opening its descriptor lets the runner unlink it immediately. The holder pass will place its file beside the terminal's receipts.
+
+8. **Holder descriptor setup.** Reuse `ProviderLaunch::into_command` to open the prepared paths in the holder before fork. Only the child clears close-on-exec for the FIFO writer. The holder drops its copy as soon as spawn returns.

@@ -134,6 +134,7 @@ pub fn link_wave_project_in(
                 "UPDATE projects SET external_project_id=NULL WHERE id=?1",
                 [own.as_str()],
             )?;
+            planning_write::unlink_project_work(&tx, wave, &linked)?;
         }
         // The live-owner check above leaves only a retired owner to release;
         // its Tasks that never reached the tracker now never will.
@@ -142,10 +143,11 @@ pub fn link_wave_project_in(
                 "UPDATE projects SET external_project_id=NULL WHERE external_project_id=?1
                  RETURNING wave_id",
             )?
-            .query_map([&project.id], |row| row.get::<_, String>(0))?
+            .query_map([&project.id], |row| row.get::<_, WaveId>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         for released in released {
-            tracker_actions::retire_stranded_tasks_in(&tx, &released)?;
+            planning_write::unlink_project_work(&tx, &released, &project.id)?;
+            tracker_actions::retire_stranded_tasks_in(&tx, released.as_str())?;
         }
         tx.execute(
             "UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
@@ -993,6 +995,7 @@ mod tests {
     #[test]
     fn reclaiming_a_removed_waves_project_keeps_completed_history_available() {
         use crate::planning_sync::TrackerKind::Linear;
+        use loopflow_model::id::WaveId;
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
@@ -1063,8 +1066,23 @@ mod tests {
         observe(arriving);
         assert_eq!(
             store.task_by_issue(&arriving.id).unwrap().unwrap().wave_id,
-            Some(next.wave_id)
+            Some(next.wave_id.clone())
         );
+        let conn = store.conn.lock().unwrap();
+        let links = conn
+            .prepare(
+                "SELECT work_id,unlinked_at IS NOT NULL FROM work_links
+                 WHERE external_id=?1 AND domain='tracker' AND external_kind='project'
+                 ORDER BY unlinked_at IS NULL",
+            )
+            .unwrap()
+            .query_map([&project.id], |row| {
+                Ok((row.get::<_, WaveId>(0)?, row.get::<_, bool>(1)?))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(links, [(old.wave_id, true), (next.wave_id, false)]);
     }
 
     #[test]

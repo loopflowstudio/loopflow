@@ -2067,12 +2067,12 @@ mod tests {
         for (sql, index) in [
             (
                 "SELECT id FROM tasks WHERE parent_task_id=?1 AND lower(short_name)=lower(?2)
-                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_state IS NOT 'completed'",
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_completed_at IS NULL",
                 "tasks_sibling_work_name",
             ),
             (
                 "SELECT id FROM tasks WHERE repository_id=?1 AND lower(short_name)=lower(?2)
-                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_state IS NOT 'completed'",
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_completed_at IS NULL",
                 "tasks_repository_work_name",
             ),
             (

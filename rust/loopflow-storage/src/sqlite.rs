@@ -187,7 +187,8 @@ fn wave_rows_in(
             SELECT w.id,r.repo,w.parent_task_id,w.short_name
             FROM repository_plans r CROSS JOIN tasks w ON w.repository_id=r.id
             WHERE w.short_name IS NOT NULL AND w.abandoned_at IS NULL
-              AND w.planning_state IS NOT 'completed' AND {name} AND {scope} AND {children}
+              AND w.planning_completed_at IS NULL
+              AND {name} AND {scope} AND {children}
             UNION ALL
             SELECT a.id,a.repo,w.parent_task_id,CASE
                 WHEN w.short_name IS NOT NULL THEN w.short_name || '/' || a.slug

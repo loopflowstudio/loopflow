@@ -6,6 +6,12 @@ use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 
+// The released Project ID still names tracker actions. Follow its binding
+// to the live link on the Work that absorbed it.
+pub(super) const PROJECT_LINK_JOIN: &str = "JOIN work_links l ON l.work_id=p.wave_id
+    AND l.external_id=p.external_project_id AND l.domain='tracker' AND l.external_kind='project'
+    AND l.unlinked_at IS NULL";
+
 /// Who a planning write comes from, which decides what else it records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteOrigin {
@@ -343,6 +349,9 @@ fn write_record(
     if table == "waves" && changed {
         save_released_wave(conn, id)?;
     }
+    if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
+        save_project_work(conn, id, &before, &columns)?;
+    }
     if table == "tasks" && columns.contains_key("issue_identifier") {
         super::sessions::repair_task_titles_in(
             conn,
@@ -379,6 +388,128 @@ fn write_record(
         }
     }
     Ok(changed)
+}
+
+/// The held Project supplies prose to its named Work and tracker identity to
+/// its link. Released Project rows still carry the tracker actions and v1
+/// pages that address them by Project ID.
+fn save_project_work(
+    conn: &Connection,
+    id: &str,
+    before: &[WorkValue],
+    columns: &BTreeMap<String, serde_json::Value>,
+) -> StoreResult<()> {
+    use loopflow_model::id::WaveId;
+    let wave: WaveId = conn
+        .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
+        .query_row([id], |row| row.get(0))?;
+    if !super::children::held_wave_project_in(conn, &wave)?.is_some_and(|held| held.as_str() == id)
+    {
+        return Ok(());
+    }
+
+    let mut work = BTreeMap::new();
+    for (project_field, work_field) in [
+        ("project_summary", "issue_title"),
+        ("description", "issue_description"),
+        ("planning_rank", "planning_rank"),
+        ("status", "planning_state"),
+    ] {
+        if let Some(value) = columns.get(project_field) {
+            work.insert(work_field, value);
+        }
+    }
+    if !work.is_empty() {
+        conn.prepare_cached(
+            "WITH edits(value) AS (VALUES(?2))
+             UPDATE tasks SET
+                 issue_title=CASE WHEN json_type(value,'$.issue_title') IS NOT NULL
+                    THEN COALESCE(NULLIF(json_extract(value,'$.issue_title'),''),short_name)
+                    ELSE issue_title END,
+                 issue_description=CASE WHEN json_type(value,'$.issue_description') IS NOT NULL
+                    THEN json_extract(value,'$.issue_description') ELSE issue_description END,
+                 planning_rank=COALESCE(json_extract(value,'$.planning_rank'),planning_rank),
+                 planning_state=CASE WHEN abandoned_at IS NULL AND planning_completed_at IS NULL
+                    THEN COALESCE(json_extract(value,'$.planning_state'),planning_state)
+                    ELSE planning_state END,
+                 planning_revision=planning_revision+1,updated_at=unixepoch()
+             FROM edits WHERE id=?1",
+        )?
+        .execute(params![wave, serde_json::to_string(&work)?])?;
+    }
+
+    let previous = before.iter().find_map(|value| match value {
+        WorkValue::ProjectLinearId(Some(external)) => Some(external.as_str()),
+        _ => None,
+    });
+    if columns.contains_key("external_project_id") {
+        if let Some(previous) = previous {
+            unlink_project_work(conn, &wave, previous)?;
+        }
+    }
+    save_project_link(conn, id, &wave)
+}
+
+pub(super) fn unlink_project_work(
+    conn: &Connection,
+    wave: &loopflow_model::id::WaveId,
+    external: &str,
+) -> StoreResult<()> {
+    conn.prepare_cached(
+        "UPDATE work_links SET unlinked_at=unixepoch(),updated_at=unixepoch()
+         WHERE work_id=?1 AND domain='tracker' AND external_kind='project'
+           AND external_id=?2 AND unlinked_at IS NULL",
+    )?
+    .execute(params![wave, external])?;
+    Ok(())
+}
+
+fn save_project_link(
+    conn: &Connection,
+    project: &str,
+    wave: &loopflow_model::id::WaveId,
+) -> StoreResult<()> {
+    conn.prepare_cached(
+        "WITH binding AS MATERIALIZED (
+            SELECT w.repository_id,p.external_project_id,p.project_slug,p.project_name,
+                   COALESCE(o.tracker,(
+                       SELECT l.provider FROM work_links l
+                       WHERE l.work_id=w.id AND l.domain='tracker' AND l.external_kind='project'
+                         AND l.external_id=p.external_project_id AND l.unlinked_at IS NULL
+                       ORDER BY l.updated_at DESC,l.id LIMIT 1
+                   ),'linear') AS provider,o.url,o.observed_at
+            FROM projects p JOIN tasks w ON w.id=p.wave_id
+            JOIN repository_plans r ON r.id=w.repository_id
+            LEFT JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,(
+                SELECT tracker FROM tracker_projects
+                WHERE repo=r.repo AND id=p.external_project_id AND tracker IN ('linear','asana')
+                ORDER BY observed_at DESC,tracker LIMIT 1
+            ),p.external_project_id)
+            WHERE p.id=?1 AND p.external_project_id IS NOT NULL
+         )
+         INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                external_identifier,external_url,config_json,synced_at,created_at,updated_at)
+         SELECT COALESCE(l.id,CASE WHEN first.id IS NULL THEN 'link_' || ?1 ELSE ?3 END),
+                b.repository_id,?2,'tracker',b.provider,'project',b.external_project_id,
+                b.project_slug,COALESCE(b.url,l.external_url),
+                json_set(COALESCE(l.config_json,'{}'),'$.name',b.project_name),
+                COALESCE(b.observed_at,l.synced_at),unixepoch(),unixepoch()
+         FROM binding b
+         LEFT JOIN work_links l ON l.work_id=?2 AND l.domain='tracker' AND l.provider=b.provider
+            AND l.external_kind='project' AND l.external_id=b.external_project_id AND l.unlinked_at IS NULL
+         LEFT JOIN work_links first ON first.id='link_' || ?1
+         WHERE true
+         ON CONFLICT(id) DO UPDATE SET
+            external_identifier=excluded.external_identifier,external_url=excluded.external_url,
+            config_json=excluded.config_json,synced_at=excluded.synced_at,
+            updated_at=CASE WHEN (external_identifier,external_url,config_json) IS NOT
+                (excluded.external_identifier,excluded.external_url,excluded.config_json)
+                THEN excluded.updated_at ELSE updated_at END
+         WHERE (external_identifier,external_url,config_json,synced_at) IS NOT
+            (excluded.external_identifier,excluded.external_url,excluded.config_json,excluded.synced_at)",
+    )?
+    .execute(params![project, wave, format!("link_{}", uuid::Uuid::new_v4())])?;
+    Ok(())
 }
 
 /// Task parents belong to the same repository and cannot form a cycle.

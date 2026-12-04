@@ -5,7 +5,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
-use super::SqliteStore;
+use super::{planning_write::PROJECT_LINK_JOIN, SqliteStore};
 use crate::planning::rules::{decide, Decision, Observed};
 use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
@@ -381,10 +381,10 @@ pub(crate) fn owner_tracker(
             )
             .optional()?,
         ActionOwner::Project(id) => conn
+            .prepare_cached(&format!(
+                "SELECT l.provider FROM projects p {PROJECT_LINK_JOIN} WHERE p.id=?1",
+            ))?
             .query_row(
-                "SELECT (SELECT o.tracker FROM tracker_projects o JOIN waves w ON w.repo=o.repo
-                    WHERE w.id=p.wave_id AND o.id=p.external_project_id LIMIT 1)
-                 FROM projects p WHERE p.id=?1 AND p.external_project_id IS NOT NULL",
                 [id.as_str()],
                 |row| row.get(0),
             )
@@ -565,17 +565,22 @@ pub(crate) fn retire_stranded_tasks_in(conn: &Connection, wave: &str) -> StoreRe
 }
 
 /// The owner's tracker observation, joined from its binding.
-fn observation_source(owner: &ActionOwner) -> Option<&'static str> {
+fn observation_source(owner: &ActionOwner) -> Option<std::borrow::Cow<'static, str>> {
     match owner {
         ActionOwner::Task(_) => Some(
             "tasks t JOIN repository_plans w ON w.id=t.repository_id
              JOIN tracker_items o ON o.repo=w.repo AND o.tracker=?2 AND o.id=t.external_issue_id
-             WHERE t.id=?1",
+             WHERE t.id=?1"
+                .into(),
         ),
         ActionOwner::Project(_) => Some(
-            "projects p JOIN waves w ON w.id=p.wave_id
-             JOIN tracker_projects o ON o.repo=w.repo AND o.tracker=?2 AND o.id=p.external_project_id
-             WHERE p.id=?1",
+            format!(
+                "projects p {PROJECT_LINK_JOIN}
+             JOIN repository_plans r ON r.id=l.repo_id
+             JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,l.provider,l.external_id)
+             WHERE p.id=?1 AND l.provider=?2",
+            )
+            .into(),
         ),
         ActionOwner::Wave(_) => None,
     }

@@ -2,7 +2,7 @@
 //! Tasks. A Project's new order is one `order` action: the desired list, which
 //! its tracker turns into moves against the tracker's complete list.
 
-use super::planning_write::{self, WriteOrigin};
+use super::planning_write::{self, WriteOrigin, PROJECT_LINK_JOIN};
 use super::tracker_actions::{self, ActionKind, ActionOwner};
 use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -83,13 +83,15 @@ pub(super) fn observed_order(
     project: &ProjectId,
 ) -> StoreResult<Option<Vec<String>>> {
     let bound: Option<(String, String, String)> = conn
-        .query_row(
-            "SELECT o.repo,o.tracker,o.id FROM projects p JOIN waves w ON w.id=p.wave_id
-             JOIN tracker_projects o ON o.id=p.external_project_id AND o.repo=w.repo AND o.tracker IN ('linear','asana')
-             WHERE p.id=?1",
-            [project.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
+        .prepare_cached(&format!(
+            "SELECT o.repo,o.tracker,o.id FROM projects p {PROJECT_LINK_JOIN}
+             JOIN repository_plans r ON r.id=l.repo_id
+             JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,l.provider,l.external_id)
+             WHERE p.id=?1"
+        ))?
+        .query_row([project.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
         .optional()?;
     let Some((repo, tracker, external)) = bound else {
         return Ok(None);

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension};
 
 use super::children::ids_json;
+use super::planning_write::PROJECT_LINK_JOIN;
 use super::tracker_actions::{read_action, COLUMNS, IN_REPO};
 use super::SqliteStore;
 use crate::planning_sync::{TrackerActionStatus, TrackerActions, RETIREMENT_NOTICE_SECONDS};
@@ -44,15 +45,11 @@ impl SqliteStore {
     /// Where the tracker shows the Project, once a read of it saw a URL.
     pub fn project_url(&self, project: &ProjectId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
-            .query_row(
-                "SELECT t.url FROM projects p JOIN waves w ON w.id=p.wave_id
-                 JOIN tracker_projects t ON t.repo=w.repo AND t.tracker IN ('linear','asana')
-                      AND t.id=p.external_project_id
-                 WHERE p.id=?1",
-                [project.as_str()],
-                |row| row.get(0),
-            )
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT l.external_url FROM projects p {PROJECT_LINK_JOIN} WHERE p.id=?1"
+        ))?;
+        Ok(statement
+            .query_row([project.as_str()], |row| row.get(0))
             .optional()?
             .flatten())
     }

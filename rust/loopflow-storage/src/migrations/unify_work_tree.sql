@@ -272,7 +272,7 @@ WITH RECURSIVE paths(id,repository_id,address) AS (
     SELECT id,repository_id,'' FROM tasks WHERE id=repository_id
     UNION ALL
     SELECT w.id,p.repository_id,p.address ||
-        CASE WHEN w.abandoned_at IS NOT NULL OR w.planning_state='completed'
+        CASE WHEN w.abandoned_at IS NOT NULL OR w.planning_completed_at IS NOT NULL
              THEN 'id' || length(w.id) || ':' || w.id
              ELSE length(w.short_name) || ':' || lower(w.short_name) END
     FROM paths p JOIN tasks w ON w.parent_task_id=p.id AND w.repository_id=p.repository_id
@@ -290,12 +290,15 @@ FROM wave_survivors s WHERE w.id=s.wave_id AND s.wave_id<>s.work_id;
 UPDATE tasks AS w SET parent_task_id=s.work_id
 FROM wave_survivors s
 WHERE w.parent_task_id=s.wave_id AND s.wave_id<>s.work_id AND w.abandoned_at IS NULL
-    AND w.planning_state IS NOT 'completed';
+    AND CASE WHEN w.short_name IS NOT NULL THEN w.planning_completed_at IS NULL
+             ELSE w.planning_state IS NOT 'completed' END;
 
+-- A tracker's Project status supplies a label. A named Work ends when the
+-- writer records its ending, including the completion time of a done Wave.
 CREATE UNIQUE INDEX tasks_sibling_work_name ON tasks(parent_task_id,lower(short_name))
-    WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_state IS NOT 'completed');
+    WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_completed_at IS NULL);
 CREATE INDEX tasks_repository_work_name ON tasks(repository_id,lower(short_name))
-    WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_state IS NOT 'completed');
+    WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_completed_at IS NULL);
 CREATE INDEX tasks_retired_names_by_parent ON tasks(parent_task_id)
     WHERE short_name IS NOT NULL AND abandoned_at IS NOT NULL;
 CREATE INDEX work_memories_work_owner ON work_memories(repo,owner_id,retired_at);

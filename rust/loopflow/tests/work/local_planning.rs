@@ -1204,7 +1204,8 @@ fn project_reads_keep_canonical_identity_after_edits() {
         // The Wave's one Project, bound to the tracker's.
         let observed = serde_json::from_value(serde_json::json!({
             "id": "linear-first", "slug": "first", "name": "first",
-            "summary": "", "status": "started", "team_ids": ["team"]
+            "summary": "", "status": "started", "team_ids": ["team"],
+            "url": "https://linear.app/fixture/project/first"
         }))
         .unwrap();
         store
@@ -1258,6 +1259,7 @@ fn project_reads_keep_canonical_identity_after_edits() {
                 );
                 // Missing provider inventory is not a missing saved due date or Task.
                 conn.execute("DELETE FROM tracker_items", []).unwrap();
+                conn.execute("DELETE FROM tracker_projects", []).unwrap();
             }
             let status = lf(
                 repo.path(),
@@ -1303,6 +1305,7 @@ fn project_reads_keep_canonical_identity_after_edits() {
                 assert!(row.get("work_id").is_none());
                 assert!(row["sync"].is_object());
                 assert_eq!(row["name"], if edited { "Edited" } else { "first" });
+                assert_eq!(row["url"], "https://linear.app/fixture/project/first");
             }
         }
     }

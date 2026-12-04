@@ -73,7 +73,8 @@ pub(super) fn adopt_wave_in(
                                  AND t.repository_id=r.id
              WHERE r.repo=?1 AND r.selected=1
                AND t.short_name IS NOT NULL AND lower(t.short_name)=lower(?3)
-               AND t.abandoned_at IS NULL AND t.planning_state IS NOT 'completed' AND t.id<>?4",
+               AND t.abandoned_at IS NULL AND t.planning_completed_at IS NULL
+               AND t.id<>?4",
         )?
         .query_row(params![repo, parent, name, id], |row| row.get(0))
         .optional()?;
@@ -172,7 +173,9 @@ fn supersede_work_in(
     let named_children = moved_ids(
         conn,
         "UPDATE tasks SET parent_task_id=?2
-         WHERE parent_task_id=?1 AND abandoned_at IS NULL AND planning_state IS NOT 'completed'
+         WHERE parent_task_id=?1 AND abandoned_at IS NULL
+           AND CASE WHEN short_name IS NOT NULL THEN planning_completed_at IS NULL
+                    ELSE planning_state IS NOT 'completed' END
          RETURNING CASE WHEN short_name IS NOT NULL THEN id END",
         params![previous, winner],
     )?;

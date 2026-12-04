@@ -71,10 +71,13 @@ retaining the losing action. This grants no execution or cleanup authority.
 
 Task content is read directly from `Task` (identifier, title and description),
 with its local write revision, optional tracker binding and last refresh time.
-`Project` likewise owns its fields directly; neither has a separate Plan wrapper.
-Project name, summary, description, status and rank are separate stored
-fields, saved, sent and refreshed through the same typed writer. Summary maps
-to Linear `description`, and `Project.description` maps to Linear `content`;
+The planning writer saves the held Project's summary, description, status
+and rank on the Wave's Work. Its tracker name, slug and URL belong to its
+WorkLink. The Project row still serves tracker actions and Hub protocol 1
+during the cutover. The tracker status can show a completed Project while
+the Work remains addressable by name. That name is available for reuse
+after Work records its ending. Summary maps to Linear `description`, and
+`Project.description` maps to Linear `content`.
 `parse_project_document` keeps any `## KRs`, `## Metric targets` or
 `workflow:` sections an earlier release rendered there out of the description
 and in place when the description changes.

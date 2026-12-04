@@ -1,0 +1,27 @@
+<h1>QA: delete <code>scripts/rekey_linear_tasks.py</code></h1>
+<p>The people this reaches are contributors reading the architecture docs and whoever cuts the next release from <code>release/unreleased/DECISIONS.md</code>. Nothing runtime changed, so the real path is the served docs site and the files release tooling reads.</p>
+
+<h2>1. The script is gone and nothing points at it</h2>
+<pre>$ test ! -e scripts/rekey_linear_tasks.py &amp;&amp; echo absent
+absent
+$ git grep -n -E 'rekey_linear_tasks|stopped-store' -- ':!scratch'; echo $?
+1</pre>
+
+<h2>2. Planning page as a contributor reads it</h2>
+<p>Served the branch website (<code>PORT=5077 uv run python main.py</code>) and opened <code>/architecture/planning</code> in headless Chromium. The identity paragraph renders as two clean paragraphs with no rekey mention; <code>/architecture/planning.md</code> (the raw markdown agents fetch) carries the same text. Note: <code>/docs/dev/planning</code> 302s to <code>/docs</code> on main too; the architecture area lives under <code>/architecture/</code>.</p>
+<img src="qa-planning-light.png" alt="Planning page identity paragraph">
+<lf-diff path="docs/dev/planning.md"></lf-diff>
+
+<h2>3. Release upgrade steps</h2>
+<p>The hub upgrade list reads 1–3 with no gap. <code>lf release run</code> reads this file raw as narrative context, so the markdown is what ships.</p>
+<lf-diff path="release/unreleased/DECISIONS.md"></lf-diff>
+
+<h2>4. Architecture check</h2>
+<pre>$ uv run python scripts/check_architecture.py
+  PASS  public API: 26/26 … compatibility seam: 1/1
+Zero unexplained owners, mirrors, shims, or stale vocabulary.</pre>
+
+<h2>Result</h2>
+<p>Works: script absent, docs and release steps read cleanly on the served site. Fixed nothing; nothing broke.</p>
+<p>Not run here: the full <code>python</code> and <code>website</code> suites, left to CI (no test references the script).</p>
+<p>Still open, worst first: an un-rekeyed store holding Linear Tasks imported before v0.14.0 would hit the unique issue link on refresh with no doc naming the fix (question 1 in <code>scratch/questions.md</code>; no known store is affected).</p>

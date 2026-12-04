@@ -39,13 +39,29 @@ Run from the repository root:
 
 ```bash
 test ! -e scripts/rekey_linear_tasks.py \
-  && ! git grep -n -E 'rekey_linear_tasks|stopped-store' \
+  && ! git grep -n -E 'rekey_linear_tasks|stopped-store' -- ':!scratch' \
   && uv run python scripts/check_architecture.py \
   && uv run python scripts/test.py --reuse-passing
 ```
 
-Expected result: exits 0; `scripts/rekey_linear_tasks.py` does not exist, `git grep` finds zero matches, `check_architecture.py` reports all 7 checks passing, and the affected suites (`architecture`, `python`, `website`) pass.
+Expected result: exits 0; `scripts/rekey_linear_tasks.py` does not exist, `git grep` finds zero matches outside `scratch/` (the plan names the script until `lf scratch clear` runs at submit), `check_architecture.py` reports all 7 checks passing, and the affected suites (`architecture`, `python`, `website`) pass.
+
+## Decisions
+
+- **Stores that never ran the rekey get no upgrade note** (marked for `ship-review`). Ingestion keeps a stored ID only for Asana; a Linear Task minted before #2076 meets the derived `task_<issue uuid>` on the UNIQUE `tasks.external_issue_id` (concept review, read from code, not run). Both Machines ran the rekey, and v0.16.0 (2026-11-15, the last release) predates `TaskId::from_issue`. Chose option (a), nothing, because the brief's "Done when" bars any doc reference to the script. Passed over: (b) one DECISIONS.md sentence pointing at `git show fbe3d74cba:scripts/rekey_linear_tasks.py`, which would break that bar; (c) a Task to detect the mismatch. Open question in `scratch/questions.md`.
+- Don't fold the rekey into a migration: it rewrote JSON in 24 tables with triggers dropped and needed every agent stopped, for a population that is zero today.
+
+## Review targets
+
+- `test ! -e scripts/rekey_linear_tasks.py && ! git grep -n -E 'rekey_linear_tasks|stopped-store' -- ':!scratch'` exits 0 (met at `ef870866ea`).
+- `release/unreleased/DECISIONS.md` steps read 1–3 with no gap (met).
+- `uv run python scripts/test.py --reuse-passing` passes the `architecture`, `python` and `website` suites (not yet run).
+
+## Deferred findings
+
+- Un-rekeyed Linear store: if any store outside the two Machines holds pre-#2076 Linear Tasks, a separate Task makes ingestion say so and name the fix instead of failing on the unique link. Reachable on no known store.
+- `tasks.external_issue_id` is derivable for Linear rows now; Asana still needs it and many joins read it. Not worth a pass.
 
 ## Passes
 
-1. **Remove script and doc references, verify affected suites** — Already committed on this branch as `ef870866ea` (`scripts/rekey_linear_tasks.py` deleted, `release/unreleased/DECISIONS.md` and `docs/dev/planning.md` updated). `uv run python scripts/check_architecture.py` passed during kickoff. Remaining work in `build`: verify no leftover references or stale edits, and confirm the affected `architecture`, `python`, and `website` suites pass.
+1. **Remove script and doc references, verify affected suites** — Already committed on this branch as `ef870866ea` (`scripts/rekey_linear_tasks.py` deleted, `release/unreleased/DECISIONS.md` and `docs/dev/planning.md` updated). `uv run python scripts/check_architecture.py` passed during kickoff. Concept review confirmed no leftover references outside `scratch/`. Remaining: run the affected suites (last review target).

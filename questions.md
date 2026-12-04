@@ -32,3 +32,7 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
    - Claude's first message uses a mode-0600 temporary file under `$LF_HOME/tmp/` in the CLI runner. Opening its descriptor lets the runner unlink it immediately. The holder pass will place its file beside the terminal's receipts.
 
 8. **Holder descriptor setup.** Reuse `ProviderLaunch::into_command` to open the prepared paths in the holder before fork. Only the child clears close-on-exec for the FIFO writer. The holder drops its copy as soon as spawn returns.
+
+9. **Antigravity wake on pre-upgrade terminals (concept review 3, Q1) — taken (a), for ship-review.** Rev ≤4 holders have only atomic `Cycle`; with `lf` gone from the PTY nothing can claim the replacement's authority between reap and exec. (a) steer waits for next turn, reopen restores wake; (b) close+reopen in a new terminal; (c) keep the in-PTY launcher for old terminals. (a) matches the recorded "no old-peer support" direction and is transient. Revises a plan "must survive" line that came from the kickoff, not from the brief.
+
+10. **Item 7 reversed:** `ProviderLaunch` env becomes strings (one launch type on the holder wire); bare chat loses non-UTF-8 env passthrough.

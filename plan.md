@@ -195,7 +195,7 @@ Lifecycle, OS inspection, spawning, lifelines, signal hooks, and attachment fenc
 - **Server crash between `holder.start()` and `record_agent_process_identity()`:** Next server startup calls `holder.list()`, reconciles the running terminal by `meta.json` + `exit-record.json`, and backfills `agent_pid` + `agent_os_started_at` if still `NULL`.
 - **Lost `SessionContinue` reply:** Repeating `SessionContinue` with the same `request` ID returns the already-started `TerminalId` without spawning a second provider.
 - **Missing/pruned capture or unreadable legacy `$LF_HOME/runs/`:** `lf history show` reports `Replay: unavailable` and context gaps (`None`, never `0`); `lf history replay` fails with a clear message naming the missing capture; `resolve_session_config` falls back to `agent_sessions` columns.
-- **Older rev 1–3 holder on Antigravity wake:** `supports_cycle_state()` returns false and wake skips cycling (unchanged).
+- **Holder older than rev 5 on Antigravity wake:** no `End`, so wake skips cycling and the steer waits for the next turn (as rev 1–3 holders already do). Documented in `docs/sessions.md`.
 - **Pre-upgrade `exit-record.json` during `lf install`:** Deserialized via `LegacyExitRecord` fallback so in-flight exits settle cleanly.
 - **Stale attachment takeover:** `attachment_token` CAS returns `InvalidAuthority`; evicted Codex remote client receives immediate `follow_revisions` / server-push notification and exits with its departure notice.
 
@@ -250,7 +250,7 @@ Lifecycle, OS inspection, spawning, lifelines, signal hooks, and attachment fenc
 **Behavior and data that MUST survive:**
 - Held terminals surviving Machine server restarts and `lf install` upgrades (including rev 1–4 running holders and in-flight `exit-record.json`)
 - Codex `app-server` surviving Machine server restarts via FIFO lifeline held by `codex --remote`
-- Antigravity held-PTY idle wake via `Request::Cycle` + macOS `reopen_slave` (including on rev 4 holders)
+- Antigravity held-PTY idle wake, keeping the pane, its viewers and scrollback (holder keeps the PTY and calls `reopen_slave`). **Revised (concept review 3, question 1, taken as (a) for `ship-review`):** a terminal opened by a pre-upgrade build (rev ≤4 holder, `lf` in its PTY) no longer wakes in place; the steer waits for the next turn or tool call, and reopening restores idle wake. No design that removes `lf` from the PTY can keep it: rev 4's atomic `Cycle` has no moment between reap and exec, and the in-PTY launcher being deleted is what filled it.
 - Claude 2.1.296 >512 B stdin write + concurrent `SessionStart` hook (`LOCK_SH`) + exclusive takeover (`LOCK_EX`)
 - Multi-viewer attachment, sizing ownership, Ghostty VT snapshots (`.ghostsnp`), paste closing on disconnect, Desktop `LF_SERVER_STATUS`, Mobile `OwnerProtocol.swift`
 - `lf history replay`, `lf history show --context/--instructions`, `lf session usage --weekly`, rental export/import, and read-only access to historical `$LF_HOME/runs/` records
@@ -263,24 +263,24 @@ The concept review found Pass 1 is the concept; `CaptureHandoff` and the launch-
 
 ### Pass 1 — One door: direct provider spawn, one settlement, one launch lock (riskiest)
 
-**State:** Steps 1 and 2a are committed. Continue with server-side fresh starts in step 2b. Revise the Antigravity cycle ordering below before replacing wake.
+**State:** Steps 1 and 2a are committed and their tests pass (concept review 3 reran them). Nothing a person would notice is built: the server still starts `lf resume` in the PTY, `session.start` still exists, 14 production `transport::current()` sites remain. Next: step 2b, starting with the authority decision below.
 
-**Delivers:** every held launch goes through `session.continue` into one server `session_runtime`, the provider is the holder's child, and the person sees preparation progress and failure from the reply. **Teaches:** whether five harnesses run from a launch value under an empty process environment, and whether Codex's lifeline survives a server restart when the holder opens it.
+**Delivers:** every held launch goes through `session.continue` into one server `session_runtime`, the provider is the holder's child, and the person sees preparation progress and failure from the reply. **Teaches:** whether five harnesses run from a launch value under an empty process environment, whether Codex's lifeline survives a server restart when the holder opens it, and whether a wake as stop-then-start keeps the Antigravity pane.
 
-Order matters.
-
-- **1. Launch as data — done in `d0a41f0868`.** Five harnesses build `ProviderLaunch` with explicit cwd and environment. The supplied-environment fixture, large Claude Chat CLI test, and four-kind launch matrix passed.
-- **2a. Holder rev 5 — done in `ce5c13e459`.** Prepared stdin, stderr and FIFO launches, controlling tty, child birth time, and rev-4 wire compatibility. The registry readopt test kept the same child and FIFO writer through a registry restart, then observed EOF after quit.
-- **2b. Server runtime.** Move fresh starts from `server/service.rs` and `server/recovery.rs` into `server/session_runtime.rs`. Move Antigravity wake after the cycle ordering is resolved. `session.continue` gains nullable `env`/`placement`, `progress` frames and a typed `error`; the `ask_there` forward nulls `env`. Delete `session.start`. Check note D below while here. Carry the supplied provider home into Claude's personal status-line lookup and Codex transcript adoption as startup moves to the server. Resolve the hook executable and socket using Machine context.
+- **1. Launch as data — done in `d0a41f0868`.** Five harnesses build `ProviderLaunch` with explicit cwd and environment.
+- **2a. Holder rev 5 — done in `ce5c13e459`.** Prepared stdin, stderr and FIFO launches, controlling tty, child birth time, rev-4 wire compatibility; registry readopt keeps child and FIFO writer across a registry restart.
+- **2b. Server runtime, one `start(session, terminal)`.** In order:
+  1. **The request is the launcher** (concept review 3, finding 1; replaces "give the held launch explicit admission provenance"). A served start gets its own journal row for the `session.continue` request (it already has an ID and an origin: terminal, Desktop, phone, recovery, wake), and the server claims the attachment with that row as launcher, as a value in hand. No `lf` attachment process is recorded for a work session; what keeps it attached is the held terminal and the child the holder reports. For work sessions delete `validate_launch`, the `AGENT_CALLER_ENV` round-trip, and the "attached LfProcess is alive, connect to it" refusal (its question becomes "does this Session's terminal have a live child", answered by `session_terminal` under the launch lock). Chat keeps all three. *Passed over:* one shared server identity as launcher (`process_session` would have many answers).
+  2. **One launch type** (finding 3). Move `ProviderLaunch` + `into_command` out of `harness/` to where spawning lives (`os_process` until Pass 3); it derives the wire encoding; `terminal_holder::wire::Launch` becomes `{ #[serde(flatten)] launch, placement }` (byte-compatible with rev-4 parsers). Drop the `Default` on the new fields; always write them. `terminal_holder` imports nothing from `harness`. Cost: env values become strings, so bare chat no longer passes non-UTF-8 variables (work sessions never did). This reverses questions.md item 7's OS-string choice.
+  3. **cwd resolved once** (finding 4). Resolve the directory where the harness `Launch` is built; `AgentConfig.cwd` stops being optional on this path; delete the three `config.clone()`+`cwd = Some(..)` copies in Codex/OpenCode/Antigravity and the `current_dir()` fallback (`antigravity.rs:177`).
+  4. **Record birth with pid** (finding 5, target 5). Registry reads `Started.started_at` and records `agent_pid` + `agent_os_started_at` together; on the server's own-build holder a missing birth time fails the start.
+  5. **Fresh starts** move from `server/service.rs` and `server/recovery.rs` into `server/session_runtime.rs`. `session.continue` gains nullable `env`/`placement`, `progress` frames and a typed `error`; the `ask_there` forward nulls `env`. Delete `session.start`. Carry the supplied provider home into Claude's status-line lookup and Codex transcript adoption; resolve the hook executable and socket from Machine context; remove the remaining env reads on the path (`PI_CODING_AGENT_DIR` `pi.rs:113`, terminal-host names `terminal_title.rs:108`). Claude's first-message file goes in the terminal's `holders/<sha12>/<terminal>/` directory, not `$LF_HOME/tmp/` (unpruned; review note B).
+  6. **Wake is stop-then-start** (finding 2). Split holder `Cycle` into `End { terminal, pid, keep } -> Ended { exit } | Skipped` (kills the child, keeps the PTY, keeps Cycle's draft/readiness checks) and `Start` accepted for a kept terminal. Server wake: claim steers → `End` → `settle_exit(old attachment)` → `start(session, kept terminal)` with steers as a Rust argument. Nothing is published before the old process has an observed exit, so `prepare_resume` passes unchanged and a skipped wake leaves the store untouched. Deletes the holder's armed replacement launch (`CycleState`), `recovery_launch` + `LF_WAKE_STEERS`, `replacing_held_provider()`. Before adding release machinery, check what releases claimed steers today if the launcher dies mid-wake; a server death between `Ended` and `Start` leaves an exited-child terminal the registry already readopts. Rev ≤4 holders: wake skips (must-survive revision above). *Passed over:* a pre-exec gate in the holder (child spawned stopped, exec on a second request): new holder state and a child that waits forever if the server dies.
 - **3. Launch exclusion.** Server takes `lock_session_process` on a blocking thread per start; delete `ConversationLaunch.lock` / `Cli.launch_lock` / `AgentConfig.launch_lock` threading.
-- **4. Exit settlement.** Unify exit settlement (`ExitSettlement` / `settle_exit()`, `LegacyExitRecord` read fallback marked with its removal Task); `ExitSettlement` carries `capture_key`/`captured_event`, so `CaptureHandoff` goes here. Delete `harness/native_exit.rs`, `Handoff`, `transport::current()` (14 production sites), `LF_TRANSPORT_*`, `LF_WAKE_STEERS`, `replacing_held_provider()`, `exec_native`, `exec_client`, `Request::{ExitRecord,NativeStarted,Directory}`.
+- **4. Exit settlement.** One `ExitSettlement` / `settle_exit()` (also used by wake's `End`), `LegacyExitRecord` read fallback marked with its removal Task; `ExitSettlement` carries `capture_key`/`captured_event`, so `CaptureHandoff` goes here. Delete `harness/native_exit.rs`, `Handoff`, `transport::current()`, `LF_TRANSPORT_*`, `exec_native`, `exec_client`, `Request::{ExitRecord,NativeStarted,Directory}`.
 - **5. Transport tests.** Move raw held-terminal tests in `transport_tests.rs` onto `Registry` or `TaskShellStart`.
 
-**Antigravity cycle counterexample (implementation).** Revision 4 reaps the old child and spawns its replacement in the same `terminal_holder::Holder::finish` call, before it reports `Started`. The existing launcher claims the replacement attachment from inside the PTY after reap. Preparing a direct replacement with the same admission before sending `Cycle` meets a live attachment and is refused by `process::attachment::prepare_resume`. Waiting for `Started` to install the new attachment and steer adapter races the new provider's startup hook. Reusing the old adapter would let stale hooks write to the replacement, and `record_agent_process_identity` rejects replacing the PID on that AgentProcess. The rev-4 payload can carry the provider command, but the plan's unchanged cycle cannot order publication of its authority between reap and exec. Replan that handoff while preserving the original idle-wake demo and the old-holder guarantee. Fresh starts can publish authority before starting the child.
-
-**Fresh-start admission.** `native_session::admit`, `validate_launch` and `LfProcessRuntime::claim_session_attachment` currently depend on the CLI journal's admitted `LfProcessId`. `journal::with_runtime` skips admission on served requests, and ordinary CLI admission exports origin values through process-wide environment. Give the held launch explicit admission provenance. A shared server or holder process ID would make `SqliteStore::process_session` ambiguous when it holds two Sessions.
-
-**Docs commit `63a302d2a0`** describes Pass 1–2 behavior that does not exist yet, including the 90-day retention answer to open decision 2. It must not land ahead of the code it describes; if the Task splits (decision 3), each PR takes its own paragraphs, and the retention sentence waits for decision 2.
+**Docs commit `63a302d2a0`** describes Pass 1–2 behavior that does not exist yet, including the 90-day retention answer to open decision 2. It must not land ahead of the code it describes; if the Task splits (decision 3), each PR takes its own paragraphs, and the retention sentence waits for decision 2. Add the rev-≤4 Antigravity wake sentence to `docs/sessions.md` with step 2b.6.
 
 ### Pass 2 — Captures in SQLite only (waits on question 2)
 
@@ -306,25 +306,29 @@ Order matters.
 
 ## Review targets
 
-For review after Pass 1:
+For the review after Pass 1 step 2b (status per concept review 3 at `ce5c13e459`):
 
-1. `Harness::open` returns no `std::process::Command`; one `ProviderLaunch` is what the chat path spawns and what the holder is sent.
-2. Each `HarnessKind::ALL` launch runs correctly under an empty process environment (the harness-interface test fails for any member that inherits).
-3. Claude in a held terminal receives a 400 KB first message with no prompt in argv or env (`claude_terminal_delivers_large_first_turn_without_prompt_arguments`, run through a held start), then accepts a viewer's keys.
-4. Quitting a held Codex terminal stops its app-server while the Machine server keeps running; restarting the server from a cold app-server does not stop it, and a reattached viewer gets screen output.
+1. `Harness::open` returns no `std::process::Command`; one `ProviderLaunch` type is what chat spawns and what crosses the holder's socket; `terminal_holder` imports nothing from `harness`. *(Half met: second type `wire::Launch` converted by hand.)*
+2. Each `HarnessKind::ALL` launch runs under an empty process environment and a resolved cwd; no harness reads `current_dir()`, `PI_CODING_AGENT_DIR`, terminal-host variables or `LF_WAKE_STEERS` from the process. *(Mostly met.)*
+3. Claude in a held terminal receives a 400 KB first message with no prompt in argv or env, then accepts a viewer's keys — through a real held start.
+4. Quitting a held Codex terminal stops its app-server while the Machine server keeps running; restarting the server from a cold app-server does not stop it, and a reattached viewer gets screen output — through a real held start.
 5. A provider that exits immediately is recorded with the pid and birth time the holder reported.
-6. A failed first open shows one error, the same text, in a terminal, a Desktop pane and to a client that speaks only `session.continue`; no held terminal is left.
+6. A failed first open shows one error, the same text, in a terminal, a Desktop pane and a `session.continue`-only client; no held terminal is left.
 7. One launch lock: a local `lf -b steer` and a server start of the same Session exclude each other.
 8. `session.continue` forwarded to another Machine carries no caller environment (wire fixture test).
-9. `grep -rn 'transport::current()' rust/` finds nothing outside tests; `ps` shows the provider as the holder's direct child for all five harnesses.
+9. No production `transport::current()`; `ps` shows the provider as the holder's direct child for all five harnesses.
+10. No function reachable from a served start reads `current_lf_process_id()`; a held provider's attachment names the request that started it.
+11. An Antigravity idle wake on a rev-5 holder ends the old attachment with an observed exit before the new one exists, keeps the pane, and a skipped wake leaves the store as it found it.
 
 ## Deferred findings
 
 - **Rename `session.continue`** (review note C). With `session.start` gone it means "make sure this Session has a held terminal". One Swift case and one fixture; cheap now, not required.
 - **Preparation panic or hang inside the server** (note E, speculative). `spawn_blocking` and the per-Session lock contain it to that Session; held agents do not depend on the server. No machinery.
 - **Rex still shows `lf`** (note D). The viewer relay stays the pane's foreground program; the 2026-11-05 agent-in-terminal sketch is neither revived nor foreclosed.
-- **Older holder silently ignores a launch path** (review 2, note B). The proposed Antigravity payload uses none of the three paths. Its separate attachment ordering requirement is in the Pass 1 counterexample.
-- **First-message file left if the server dies before `Started`** (note C). Owner-only, in a directory settlement removes; recovery restarts from the store, not the file.
+- **Older holder silently ignores a launch path** (review 2, note B). Moot once the server sends starts only to its own build's holder and wake uses `End`+`Start`.
+- **Older server meeting a newer holder (downgrade)** (review 3, note D). Not a setup this work serves; no machinery.
+- **`holder` names two ideas** (review 3): the PTY owner and `AttachmentHolder`/`agent.holder`. Falls out of step 2b.1 for work sessions; a rename of the attachment side is optional cleanup.
+- **First-message file left if the server dies before `Started`** (note C). Owner-only, in the terminal directory settlement removes (step 2b.5); recovery restarts from the store, not the file.
 - **122,880-byte `validate_terminal_turn` cap** (note D, "cmux's per-argument transport limit") may no longer apply on the held path for OpenCode and Antigravity once no `lf` sits between host and provider. One look during Pass 1 step 2; not asked for.
 - **`LegacyExitRecord` removal.** Needed only until conversations started before the upgrade end; file its removal Task with Pass 1.
 
@@ -332,6 +336,7 @@ For review after Pass 1:
 
 ## Open decisions
 
+0. **Antigravity wake for terminals open across `lf install`** (review 3, question 1) — taken as (a): the steer waits for the next turn; reopening restores idle wake. Matches recorded direction that old-peer support is rejected; lasts only until each old conversation is reopened. (b) close and reopen in a new terminal (loses scrollback); (c) keep the in-PTY launcher for old terminals (defers the Task's main deletion). For `ship-review`; not undoable for a shipped release.
 1. **Environment per door** — taken as (a) keep both; (b) always the Machine's is the simpler model and a later deletion. For `ship-review`.
 2. **Capture and replay retention** — 90 days (`session_history` retention) vs keeping captures in a non-expiring table. Writing `docs/telemetry.md` surfaced that placing `<key>:context.json` alongside `<key>:manifest.json` in `session_history` puts `lf session history show --context/--instructions` and `lf session usage --days 0 --context` on the same 90-day expiry as `lf replay`, whereas `turns` are kept permanently. Should `--context` / `--instructions` expire at 90 days with `lf replay`, or stay permanent while only prompt payloads expire (or both stay permanent)? Not reversible for runs that expire, so Pass 2 does not start until it is answered. Recommendation: 90 days for both (documented in `docs/telemetry.md`); it also dates the legacy `$LF_HOME/runs/` reader's removal. Pass 1 does not depend on it.
 3. **One PR or three — surfaced prominently for `ship-review`.** Both concept reviews recommend (b): this Task ships the direct start (Pass 1 + Pass 4's framing/`Hosted` trim); "captures in SQLite only" and "one `process/` module" become two stacked Tasks. Review 2's reason: the riskiest third stopped on a design gap before any code and still has to be proven on five harnesses and across a server restart; a 4,500-line module move and an irreversible retention change gain nothing by waiting behind it. This changes the brief's "Done when", so the fence stays: one Task, passes cut so a split is a branch cut. Pass 1 is the next work under either answer.

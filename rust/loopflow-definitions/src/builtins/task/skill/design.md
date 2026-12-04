@@ -5,65 +5,15 @@ action_style: exploratory
 ---
 Dream big, detail the idea, then shape it into one exact design.
 
-Start from the problem and the experience wanted; a Task is optional. Explore
-solutions before choosing one, and keep four things apart: what you observed,
-mechanisms you propose, real constraints, and what people said. Keep the
-original problem when the solution changes.
+Start from the problem and desired experience (a Task is optional). Read `.lf/scratch/` and the agent guide, continuing any existing design rather than restarting. Write to `.lf/scratch/plan.md` as you go (open questions to `.lf/scratch/questions.md`), keeping observations, proposed mechanisms, constraints, and quoted direction apart without turning casual nods into decisions.
 
-Read the scratch directory and the agent guide, and continue an existing design rather
-than restarting. Write the design to `.lf/scratch/plan.md` as you go,
-so a crashed Session loses no decisions, and open questions to
-`.lf/scratch/questions.md`. Record the considered direction that anchors intent,
-without inflating casual nods into decisions.
+With someone here, talk through the design and ask specific questions about real choices (never "does this look good?"). Headless, draft the strongest complete design from the brief and leave genuine ambiguity open.
 
-With someone here, work in the conversation: find out what they want to build
-and show the exact design. Ask specific questions about the real choices, never
-"does this look good?". Headless, write the best
-complete draft from the brief and the words quoted in it, and record real
-ambiguity as open; a draft is not a decision.
+## Shape the design
 
-## 1. Dream
+1. **Dream:** let the full idea out before scope pressure; follow what's surprising.
+2. **Detail:** data structures, key function signatures, interactions, failure/recovery, and the real demo. Name whether it's an **additive series** (detail the first increment, intent-level for the rest) or an **indivisible change** (full architecture, built in internal slices, one PR). Find earlier attempts, unreachable branches, unused tables, or shims and list them under **Delete — do not maintain** (with what must survive) so implementation removes instead of repairing them.
+3. **Size-check:** past ~1,000 words or ~1,000 implementation lines is a signal (not a rule) to split additive work into a keystone plus follow-ups; keep indivisible changes whole.
+4. **Tighten** to the sections that matter: what to build, the demo, data structures, key functions, constraints, how to verify (headless command + expected result), what to delete, ordered end-to-end slices (riskiest first), and a real before/after measurement when one exists. For managed work, name the fitting Wave or leave placement open (never guess).
 
-Let the whole idea come out before scope pressure. Follow what's surprising.
-
-## 2. Detail
-
-Make it concrete: data structures, public functions, interactions, edge cases,
-failure and recovery, and the real demo.
-
-Name the shape. An **additive series** is independently valuable increments:
-detail the first and keep the rest at intent level. An **indivisible change**
-gets its full architecture, built in internal slices and shipped as one PR.
-
-A redesign deletes what it replaces. Before choosing an approach, find the
-earlier attempts: partial implementations, unreachable branches, hidden
-commands, unused tables. List them, with their tests and fixtures, under
-**Delete — do not maintain**, so implementation removes them in the same diff
-and never repairs them. Name the behavior and data that must survive. Deepest
-cuts go first.
-
-## 3. Size-check
-
-A design past about 1,000 words, or an implementation past about 1,000 lines,
-is a signal, not an automatic split. Split additive work into a keystone plus
-follow-ups; keep an indivisible change whole.
-
-## 4. Tighten
-
-- **What to build** — one sentence on the new end state.
-- **The demo** — the real action and what appears.
-- **Data structures** — core domain values.
-- **Key functions** — signatures and intent.
-- **Constraints** — choices that force a rewrite if guessed wrong.
-- **How to verify** — a headless command and its expected result.
-- **Delete — do not maintain** — removal targets and what must survive.
-- **Slices** — a suggested order to build in, each running end to end; the
-  first is the one that could prove the plan wrong.
-- **Measure** — only when a real before and after number exists.
-
-For managed work, name the one Wave whose objective fits, or say placement is
-open; never guess a Wave. A standalone design needs none.
-
-Reread the design and present the scope, the keystone's edge, the follow-ups
-and the open assumptions. Finishing a design launches nothing and files
-nothing.
+Present the scope, keystone edge, follow-ups, and open assumptions. Finishing a design launches and files nothing.

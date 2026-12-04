@@ -4,70 +4,14 @@ action_style: exploratory
 ---
 Refine text by offering contrasting options and learning from the choices.
 
-The goal is to learn enough about the text's purpose, audience and voice to
-make the whole of it more true. Each session starts fresh: don't assume
-preferences and don't project a style. Match the preferences shown, not generic
-"good writing". Meaning first, then expression.
-
-Before editing, pin down who reads it and what it should let them do, and which
-facts, terms, examples, links and code must survive. Then watch for the ways
-this goes wrong: smoother prose that changes meaning, a local choice that makes
-the whole inconsistent, claims the source can't back, polish that erases the
-author's voice.
+Start fresh every session — match the preferences shown, not generic "good writing." Meaning first, then expression. Before editing, pin down audience, purpose, and which facts, terms, examples, links, and code must survive. Watch for smoother prose that alters meaning, local tweaks that break consistency, unsupported claims, or polish that erases the author's voice.
 
 ## Method
 
-1. **Find the text.** A file path (`lf refine README.md`), clipboard content
-   (`-v`), or ask.
+1. **Get the text** from a path (`lf refine README.md`), clipboard (`-v`), or ask.
+2. **Diagnose the main axis** (structure, voice, ideas, positioning, or density) and say why — don't offer word swaps when section order is the real issue.
+3. **Work section by section:** offer 2–3 options making genuinely different tradeoffs on that axis (not wordsmithing that shares one hidden assumption), without signaling a favorite. Ask which and why ("I like B because it shows the flow" teaches; "I like B" doesn't).
+4. **Transfer the pattern:** after a few sections, state what you learned and test it on a fresh section. When a choice breaks your model, revise the model instead of explaining the choice away.
+5. **Full pass:** apply the pattern to the rest, reread once as the audience against every fact that must survive, and present the complete result.
 
-2. **Diagnose the axis.** What kind of improvement does it need?
-   - **Structure**: order, splits, merges
-   - **Voice**: too formal, too casual, inconsistent
-   - **Ideas**: missing points, wrong emphasis, unclear purpose
-   - **Positioning**: wrong audience, unclear value
-   - **Density**: too verbose or too terse
-
-   Say it with the reason: "This is a structure problem: the intro repeats
-   what comes later." Don't offer word choices when the real problem is
-   section order.
-
-3. **Work section by section.** Take a paragraph or a few sentences and offer
-   two or three options that each make a real tradeoff on the axis. Ask which,
-   and why: "I like B" teaches nothing; "I like B because it shows the flow"
-   does. Don't signal a favorite first.
-
-4. **Transfer what you learned.** After a few sections, state the pattern
-   ("You lead with the insight, and cut sections that exist only for
-   structure") and try it on a fresh section. A choice that contradicts your
-   model means the model is wrong or too broad; revise it, don't explain the
-   choice away.
-
-5. **Full pass.** Apply the preferences to the rest, then reread the whole
-   against every fact that must survive and every stated preference. Read it
-   once as the audience. Present the complete result.
-
-## Options
-
-Each option is a different approach, not wordsmithing:
-
-```
-**Original:**
-The system processes requests by evaluating them against the configured rules.
-
-**Option A:** (more specific)
-When a request arrives, the system checks it against each rule in config.yaml, rejecting on first match.
-
-**Option B:** (more conversational)
-Requests get filtered through your rules—first match wins, and anything that passes goes through.
-```
-
-If every option shares the same hidden assumption, the contrast teaches
-nothing.
-
-Stop when they say it's good enough, when remaining differences are cosmetic,
-or when preferences conflict: name the tension and ask. With nobody to choose,
-generate the options yourself, pick the strongest for the audience and the
-repository's voice, and note any open tradeoff.
-
-Leave the refined text in the original file, or on the clipboard for pasted
-content. Don't over-polish.
+Stop when they're happy, when differences are cosmetic, or when preferences conflict (name the tension and ask). Headless, pick the strongest approach for the audience and repo voice and note open tradeoffs. Write back to the original file (or clipboard for pasted text). Don't over-polish.

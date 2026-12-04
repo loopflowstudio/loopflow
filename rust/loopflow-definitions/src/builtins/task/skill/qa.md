@@ -5,57 +5,16 @@ action_style: procedural
 ---
 Use the change the way the people it is for will use it, and fix what breaks.
 
-You are its first user. Nobody should open a demo or merge a PR and find it
-broken on the first click; if they would, this step failed.
+Nobody should open a demo or merge a PR and hit a failure on the first click. Drive the real thing — built app, CLI, live browser page, live API, simulator — never mocks, test-only endpoints, or internal setters.
 
-## Use the real thing
+## Run the real thing
 
-Run the real thing, not its tests: the built app, the installed CLI, the live
-page in a browser, the API over the network, the simulator or device. Drive it
-the way a person would. Internal setters, test-only endpoints, mocks and
-fixtures do not count.
+1. Check `.lf/qa/*.md` (`head -n 1 .lf/qa/*.md`) and read any guide matching the areas touched.
+2. Set up realistic state (build a debug binary — skip `--release`/packaging unless under test — start services, sign in, create real data). Hand back only what genuinely requires a person (credentials, physical device, payment, production approval) and say what that left unchecked. Stop every process you started by PID when finished.
+3. Walk through both first-time arrival and returning-user data: the main path, bad/empty/large inputs, back/interrupt/resume, slow/failed networks, concurrency, and what gets left behind (files, rows, processes, other views). Notice what feels slow, confusing, or rough, not just crashes.
+4. Fix bugs within scope and re-walk from the start until it holds (don't silently change intended product behavior; report instead if asked for read-only QA). Run tests only where the real path can't reach.
 
-Earlier runs left notes on reaching each surface in `.lf/qa/`, one
-file per surface, whose first line says when to read it. List them with
-`head -n 1 .lf/qa/*.md` and read the ones for the surfaces this change touches
-before you start.
+## Record & show
 
-Getting there is your job. Build it, start its services, create accounts and
-realistic data, sign in, set up the state a real user would already have. When
-no route exists, make one. Hand back only what truly needs a person (their own
-credentials, a physical device, a payment, a production approval) and say
-exactly what that left unchecked.
-
-Many agents share this Machine: use a debug build of this change (skip
-`--release` or full packaging unless performance or packaging is under test),
-focus on the journeys this change affects rather than unrelated regression
-suites, and stop every server, browser or watcher you started (by its own PID)
-when finished.
-
-- Arrive the way a person arrives: a fresh install or first visit, then a
-  returning user with data from before this change.
-- Do the main job end to end, then what people actually do: wrong input, empty
-  and large data, going back, interrupting and resuming, a slow or failed
-  network, two things at once.
-- Check what it leaves behind as well as what it shows: files, rows, messages,
-  processes, and what another surface now reads.
-- Look at it. Notice what is confusing, slow or ugly, not only what is wrong.
-
-## Fix and repeat
-
-Repair what breaks within the change's scope, then go through the experience
-again from the start, until it works for the people it is for. A change to
-what the behavior should be is not yours to make; describe it. Asked for a
-read-only review, report instead of fixing.
-
-Run tests only where they tell you something the real path can't reach.
-
-## Keep what you learned
-
-Durable launch and environment recipes belong in `.lf/qa/<surface>.md` (first line: `Read when the change touches …`, structured under `##` headings, kept concise — replace stale steps in place rather than appending). Prefer a runnable helper script over prose command lists. Never commit per-Task run diaries, dated workarounds, hardcoded click coordinates, or behavior checks that belong in automated tests.
-
-Show the run in `.lf/scratch/qa.page.html` following `lf help page`: each scenario,
-what you did, what you saw with screenshots or real transcripts, and what you
-fixed. Include what works, anything you couldn't reach and why, and what is
-still broken, worst first. Compile with `lf page build ".lf/scratch/qa.page.html"` and
-present with `lf page open ".lf/scratch/qa.html"`.
+- Put reusable launch/environment recipes in `.lf/qa/<surface>.md` (first line: `Read when the change touches …`; prefer a runnable script; replace stale steps in place; never commit per-Task diaries, click coordinates, or test-level assertions).
+- Write `.lf/scratch/qa.page.html` (`lf help page`) showing each scenario, screenshots or transcripts, fixes made, what works, what you couldn't reach and why, and what's still broken (worst first). Build with `lf page build ".lf/scratch/qa.page.html"` and open with `lf page open ".lf/scratch/qa.html"`.

@@ -112,28 +112,16 @@ lf install --stable     # back to the default
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
-Stream pointers are derived directly from GitHub Releases rather than a
-separate store: `--preview` and `install.sh --channel preview` pick the newest
-non-draft release including prereleases, while `--stable` and the default
-follow `releases/latest`. Candidates soak on `preview` until promoted, and
-fixes ship forward as the next `-rc.N` — there is no automatic 7-day soak timer
-and no `regressed-in:` hold.
+A stream flag saves the choice in `~/.lf/config.yaml`. Subsequent `lf install`
+and scheduled updates follow it. Rerunning `install.sh` follows the recorded
+stable or preview stream. A fresh install defaults to stable.
 
-A Machine follows one stream, recorded as `stream:` in `~/.lf/config.yaml`. A
-flag switches it; `lf install` with no flag, `lf schedule`, and a rerun of
-`install.sh` follow it, defaulting to `stable`. `install.sh` installs `stable`
-or `preview`; `dev` comes from CI artifacts through `lf install --dev`, which
-on a Mac installs that run's signed, notarized `Loopflow.app` with its `lf`.
-
-The installed `Loopflow.app` updates itself through Sparkle from its stream's
-appcast. `dev` has no appcast and runs no updater: each `lf install --dev`
-replaces the app itself, quitting and reopening it when it runs. `release.yml`
-writes `appcast-preview.xml` on every candidate and final, and
-`appcast-stable.xml` on every final. Both are signed with the `release` GitHub
-Actions environment's `SPARKLE_ED_PRIVATE_KEY` and verified against
-`SUPublicEDKey` in `swift/LoopflowMac/Info.plist`. The app's first launch after an update runs
-`lf install adopt`, which migrates the store and links `lf` into the new bundle
-without moving files.
+On stable and preview, `Loopflow.app` checks its stream's appcast through
+Sparkle. The release workflow signs the DMG with `SPARKLE_ED_PRIVATE_KEY` and
+verifies the signature against `SUPublicEDKey` from the release commit.
+The first launch after an update runs `lf install adopt` to migrate the store
+and link the CLI into the bundle. On dev, `lf install --dev` downloads the
+signed, notarized app from the CI run and reopens it if it was running.
 
 ## Installing and local builds
 

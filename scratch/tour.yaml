@@ -1,53 +1,47 @@
-at: 6fe124c05cd1a1a102ea2b97f4b9ad0fc0552bc0
+at: 46e7f627afbe75b3d3decac464e1f7d0d0d6fd65
 first:
   - path: release/README.md
-    why: Cut candidates, ship finals, and retry releases.
+    why: Cut, promote, install, and retry a release.
   - path: .lf/skills/release-run.md
-    why: Dispatch by operation and report the planned commit.
-  - path: docs/getting-started.md
-    why: Mac installs link to the latest GitHub Release.
+    why: Dispatch the requested version and watch its run.
   - path: .github/workflows/release.yml
-    why: Plan, build, publish, and deploy finals.
+    why: Follow the planned commit through publication and deployment.
   - path: scripts/ci_release.py
-    why: Select commits, resume drafts, and verify signed feeds.
-  - path: website/content.yaml
-    why: All Mac download buttons use the latest release.
-  - path: .lf/skills/hotfix.md
-    why: Check running releases and preview for regressions.
-  - path: python/tests/test_ci_release.py
-    why: Direct finals, candidate selection, retries, and appcast enclosures.
-  - path: .lf/config.yaml
-    why: The workflow owns stable publication.
-  - path: .github/workflows/website-deploy.yml
-    why: Both triggers deploy the tag they receive.
-  - path: scripts/deploy_website.py
-    why: Fly deployment, production health check, and rollback.
-  - path: .github/workflows/package-build.yml
-    why: Native packages and shared signed Mac app.
-  - path: .github/workflows/main-packages.yml
-    why: Green main builds call the shared package workflow.
-  - path: scripts/bootstrap-cron-host.sh
-    why: The host installs its one remaining telemetry schedule.
-  - path: rust/loopflow/build.rs
-    why: Cargo stamps builds from release tags and Git.
+    why: Allocate tags, resume drafts, and verify public downloads.
   - path: scripts/bundle_version.py
-    why: Desktop and Sparkle share the numeric build version.
+    why: Map candidates and finals to ordered Sparkle versions.
+  - path: .github/workflows/package-build.yml
+    why: Build native packages and sign the Mac app.
+  - path: .github/workflows/main-packages.yml
+    why: Green main builds use the same package workflow.
+  - path: rust/loopflow/build.rs
+    why: Stamp the CLI from release tags or Git.
   - path: rust/loopflow/src/lf/commands/install/published.rs
-    why: Preview selection and matching rental CLI downloads.
+    why: Select preview releases and matching rental CLIs.
   - path: release/install.sh
-    why: Preview selection during a fresh install.
-  - path: python/tests/test_release_automation.py
-    why: Three dispatch inputs and final-only deployment.
+    why: Choose a stream on a fresh installation.
+  - path: .github/workflows/website-deploy.yml
+    why: Deploy a published tag on either trigger.
+  - path: scripts/deploy_website.py
+    why: Verify the live tag and restore failed deployments.
+  - path: website/content.yaml
+    why: Download the stable DMG from GitHub.
+  - path: .lf/config.yaml
+    why: Give the workflow responsibility for stable publication.
+  - path: scripts/bootstrap-cron-host.sh
+    why: Install the remaining telemetry schedule.
   - path: scripts/check_actions_secrets.py
-    why: Audit secret reads in the receiving workflow jobs.
-  - path: scratch/security-review.md
-    why: Credential trace and findings from the initial settings review.
+    why: Audit secret reads in the receiving jobs.
+  - path: python/tests/test_ci_release.py
+    why: Exercise selection, publication failures, retries, and signed feeds.
+  - path: python/tests/test_release_automation.py
+    why: Check job permissions, inputs, and deployment triggers.
   - path: scratch/plan.md
-    why: Release demo and website cutover steps.
+    why: Cutover steps and checks for the first release.
 hide:
   - path: Cargo.lock
-    why: Workspace package versions follow Cargo.toml.
+    why: Generated workspace versions follow Cargo.toml.
   - path: uv.lock
-    why: The local package version follows pyproject.toml.
+    why: Generated local version follows pyproject.toml.
   - path: swift/LoopflowMac/ThirdPartyNotices/inventory.json
-    why: Generated fingerprint follows the lockfile edit.
+    why: Generated fingerprint follows the lockfile.

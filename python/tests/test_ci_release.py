@@ -95,9 +95,13 @@ class ReleaseServices:
         if args[0] == "docker":
             mount = args[args.index("--mount") + 1]
             proof = Path(mount.split("source=")[1].split(",")[0])
-            assert (proof / "install.sh").read_bytes() == self.assets[f"{args[-1]}/install.sh"]
-            assert (proof / "lf-x86_64-unknown-linux-gnu.tar.gz").is_file()
-            self.smoked.append(args[-1])
+            tag = args[-1]
+            downloads = {"install.sh", "lf-x86_64-unknown-linux-gnu.tar.gz"}
+            mounted = {path.name for path in proof.iterdir()}
+            assert mounted == downloads | {"release_install_smoke.py"}
+            for name in downloads:
+                assert (proof / name).read_bytes() == self.assets[f"{tag}/{name}"]
+            self.smoked.append(tag)
             self.interrupt("docker")
             return "installer smoke passed"
         return ci_release_run(*args, input_=input_)
@@ -223,7 +227,7 @@ def _assert_feed(services, stream, tag, build):
 )
 def test_planner_refuses_ambiguous_or_invalid_inputs(candidate, promote, final):
     with pytest.raises(ValueError, match="expected|exactly one"):
-        ci_release.plan_release(candidate, promote, final=final)
+        ci_release.plan_release(candidate=candidate, promote=promote, final=final)
 
 
 @pytest.mark.parametrize(
@@ -288,38 +292,39 @@ def test_promotion_ref_is_an_input_error():
 def test_candidates_count_tags_and_refuse_a_version_that_already_shipped(publisher):
     services, _ = publisher
     git = services.git
+    git("tag", "v0.18.0-rc.1")
     git("tag", "v0.17.0-rc.2")
     git("tag", "v0.17.0-rc.999")
-    plan = ci_release.plan_release("v0.17.0", "")
+    plan = ci_release.plan_release(candidate="v0.17.0")
     assert plan.tag == "v0.17.0-rc.3"
     assert plan.previous_tag == "v0.17.0-rc.2"
     git("tag", "v0.17.0-rc.998")
     with pytest.raises(ValueError, match="998 candidate numbers"):
-        ci_release.plan_release("0.17.0", "")
+        ci_release.plan_release(candidate="0.17.0")
     git("tag", "v0.17.0")
     with pytest.raises(ValueError, match="already exists"):
-        ci_release.plan_release("v0.17.0", "")
+        ci_release.plan_release(candidate="v0.17.0")
 
 
 def test_promotion_requires_a_published_candidate_on_main(publisher):
     services, directory = publisher
-    candidate = ci_release.plan_release("0.17.0", "")
+    candidate = ci_release.plan_release(candidate="0.17.0")
     ci_release.stage_release(candidate, directory)
     with pytest.raises(ValueError, match="does not exist"):
-        ci_release.plan_release("", candidate.tag)
+        ci_release.plan_release(promote=candidate.tag)
     services.git("tag", candidate.tag)
     with pytest.raises(ValueError, match="no published candidate"):
-        ci_release.plan_release("", candidate.tag)
+        ci_release.plan_release(promote=candidate.tag)
     services.git("tag", "-d", candidate.tag)
     ci_release.publish_release(candidate, directory)
     services.git("update-ref", "refs/remotes/origin/main", "v0.16.0")
     with pytest.raises(ValueError, match="not an ancestor of origin/main"):
-        ci_release.plan_release("", candidate.tag)
+        ci_release.plan_release(promote=candidate.tag)
 
 
 def test_candidate_then_promotion_advance_the_correct_streams(publisher):
     services, directory = publisher
-    candidate = ci_release.plan_release("v0.17.0", "")
+    candidate = ci_release.plan_release(candidate="v0.17.0")
     _publish(candidate, directory)
 
     assert candidate.tag == "v0.17.0-rc.1"
@@ -329,7 +334,7 @@ def test_candidate_then_promotion_advance_the_correct_streams(publisher):
 
     services.git("commit", "--allow-empty", "-qm", "main moved")
     services.git("update-ref", "refs/remotes/origin/main", "HEAD")
-    final = ci_release.plan_release("", candidate.tag.removeprefix("v"))
+    final = ci_release.plan_release(promote=candidate.tag.removeprefix("v"))
     assert final.commit == candidate.commit != services.git("rev-parse", "HEAD")
     (directory / "Loopflow.dmg").write_bytes(b"newly built final DMG")
     _publish(final, directory)
@@ -388,9 +393,9 @@ def test_final_publishes_without_a_candidate_and_uses_notes_since_the_previous_f
 )
 def test_failed_publish_resumes_without_replacing_public_assets(publisher, failure):
     services, directory = publisher
-    candidate = ci_release.plan_release("0.17.0", "")
+    candidate = ci_release.plan_release(candidate="0.17.0")
     _publish(candidate, directory)
-    final = ci_release.plan_release("", candidate.tag)
+    final = ci_release.plan_release(promote=candidate.tag)
     previous_preview = services.objects["appcast-preview.xml"]
     services.failure = failure
     with pytest.raises(RuntimeError, match="lost response"):
@@ -450,7 +455,7 @@ def test_fresh_dispatch_replaces_a_failed_draft(publisher, operation):
 
 def test_public_release_rejects_changed_artifacts_on_retry(publisher):
     services, directory = publisher
-    plan = ci_release.plan_release("0.17.0", "")
+    plan = ci_release.plan_release(candidate="0.17.0")
     services.failure = "public"
     with pytest.raises(RuntimeError, match="lost response from public"):
         _publish(plan, directory)
@@ -466,7 +471,7 @@ def test_public_release_rejects_changed_artifacts_on_retry(publisher):
 
 def test_public_read_back_rejects_an_appcast_linking_to_another_dmg(publisher):
     services, directory = publisher
-    plan = ci_release.plan_release("0.17.0", "")
+    plan = ci_release.plan_release(candidate="0.17.0")
     _publish(plan, directory)
     feed = "appcast-preview.xml"
     services.objects[feed] = services.objects[feed].replace(
@@ -476,16 +481,28 @@ def test_public_read_back_rejects_an_appcast_linking_to_another_dmg(publisher):
         ci_release.verify_release(plan, directory)
 
 
+def test_public_download_must_match_the_staged_digest_before_install(publisher):
+    services, directory = publisher
+    plan = ci_release.plan_release(candidate="0.17.0")
+    ci_release.stage_release(plan, directory)
+    ci_release.publish_release(plan, directory)
+    services.assets[f"{plan.tag}/install.sh"] = b"changed after upload"
+
+    with pytest.raises(RuntimeError, match="public GitHub asset install.sh differs"):
+        ci_release.verify_release(plan, directory)
+    assert not services.smoked
+
+
 def test_old_retry_can_finish_stable_without_resetting_preview(publisher):
     services, directory = publisher
-    candidate = ci_release.plan_release("0.17.0", "")
+    candidate = ci_release.plan_release(candidate="0.17.0")
     _publish(candidate, directory)
-    final = ci_release.plan_release("", candidate.tag)
+    final = ci_release.plan_release(promote=candidate.tag)
     services.failure = "public"
     with pytest.raises(RuntimeError, match="lost response"):
         _publish(final, directory)
 
-    newer = ci_release.plan_release("0.18.0", "")
+    newer = ci_release.plan_release(candidate="0.18.0")
     _publish(newer, directory)
     preview = services.objects["appcast-preview.xml"]
     _publish(final, directory)
@@ -496,7 +513,7 @@ def test_old_retry_can_finish_stable_without_resetting_preview(publisher):
 
 def test_mismatched_assets_never_publish_a_draft(publisher):
     services, directory = publisher
-    plan = ci_release.plan_release("0.17.0", "")
+    plan = ci_release.plan_release(candidate="0.17.0")
     ci_release.stage_release(plan, directory)
     (directory / "install.sh").write_text("different installer")
     with pytest.raises(RuntimeError, match="assets differ"):
@@ -506,7 +523,7 @@ def test_mismatched_assets_never_publish_a_draft(publisher):
 
 def test_public_read_back_rejects_an_appcast_with_the_wrong_signature(publisher):
     services, directory = publisher
-    plan = ci_release.plan_release("0.17.0", "")
+    plan = ci_release.plan_release(candidate="0.17.0")
     _publish(plan, directory)
     feed = "appcast-preview.xml"
     previous = services.objects[feed]

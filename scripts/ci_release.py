@@ -87,7 +87,12 @@ def _release_by_tag(tag: str) -> dict | None:
     return next((release for release in _releases() if release["tag_name"] == tag), None)
 
 
-def _newest_dev_commit() -> str:
+def _resolve_cut_commit(ref: str) -> str:
+    if ref:
+        try:
+            return _git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+        except RuntimeError as error:
+            raise ValueError(f"ref {ref!r} does not resolve to a commit") from error
     # Match main_run in the dev installer: newest successful package run on main.
     runs = _api(f"{MAIN_PACKAGE_RUNS}?branch=main&status=success&per_page=1")["workflow_runs"]
     if not runs:
@@ -111,9 +116,9 @@ def plan_release(
         raise ValueError("ref can be used with candidate or final, but not with promote")
     version = (candidate or promote or final).removeprefix("v")
     key = _version_key(version)
-    if key is None or (key[3] != 999) != bool(promote):
+    if key is None or ("-rc." in version) != bool(promote):
         raise ValueError("expected candidate=X.Y.Z, promote=vX.Y.Z-rc.N (1–998), or final=X.Y.Z")
-    final_tag = f"v{version.split('-rc.')[0]}"
+    final_tag = f"v{version.partition('-rc.')[0]}"
     tags = {
         tag: parsed
         for tag in _git("tag", "--list", "v[0-9]*").splitlines()
@@ -128,7 +133,6 @@ def plan_release(
         if number == 999:
             raise ValueError(f"{final_tag} has used all 998 candidate numbers")
         tag = f"{final_tag}-rc.{number}"
-        key = (*key[:3], number)
 
     if promote:
         candidate_tag = f"v{version}"
@@ -140,25 +144,20 @@ def plan_release(
         ):
             raise ValueError(f"{candidate_tag} has no published candidate release")
         commit = _git("rev-parse", f"refs/tags/{candidate_tag}^{{commit}}")
-        key = (*key[:3], 999)
-    elif ref:
-        try:
-            commit = _git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
-        except RuntimeError as error:
-            raise ValueError(f"ref {ref!r} does not resolve to a commit") from error
     else:
-        commit = _newest_dev_commit()
+        commit = _resolve_cut_commit(ref)
 
     if subprocess.run(
         ["git", "merge-base", "--is-ancestor", commit, "origin/main"], cwd=ROOT, check=False
     ).returncode:
         raise ValueError(f"{commit} is not an ancestor of origin/main")
+    # The next candidate follows every existing tag on its version line. Finals skip candidates.
     reachable = _git("tag", "--merged", commit).splitlines()
     previous = max(
         (
             tag
             for tag in reachable
-            if tag in tags and tags[tag] < key and (candidate or tags[tag][3] == 999)
+            if tag in tags and tags[tag][:3] <= key[:3] and (candidate or "-rc." not in tag)
         ),
         key=tags.__getitem__,
         default="",
@@ -174,11 +173,12 @@ def _sha256(path: Path) -> str:
         return digest.hexdigest()
 
 
-def _checksums(directory: Path) -> dict[str, str]:
+def _write_checksums(directory: Path) -> dict[str, str]:
     hashes = {name: _sha256(directory / name) for name in ARTIFACTS}
     manifest = directory / CHECKSUMS
     manifest.write_text("".join(f"{digest}  {name}\n" for name, digest in hashes.items()))
-    return {**hashes, CHECKSUMS: _sha256(manifest)}
+    hashes[CHECKSUMS] = _sha256(manifest)
+    return {name: f"sha256:{digest}" for name, digest in hashes.items()}
 
 
 def _asset_digests(release: dict) -> dict[str, str | None]:
@@ -188,12 +188,8 @@ def _asset_digests(release: dict) -> dict[str, str | None]:
     }
 
 
-def _github_digests(hashes: dict[str, str]) -> dict[str, str]:
-    return {name: f"sha256:{digest}" for name, digest in hashes.items()}
-
-
-def _check_asset_digests(release: dict, hashes: dict[str, str]) -> None:
-    if _asset_digests(release) != _github_digests(hashes):
+def _check_asset_digests(release: dict, expected: dict[str, str]) -> None:
+    if _asset_digests(release) != expected:
         raise RuntimeError("GitHub release assets differ from the assembled release")
 
 
@@ -251,18 +247,17 @@ def _create_draft(plan: ReleasePlan) -> dict:
 
 
 def stage_release(plan: ReleasePlan, directory: Path) -> None:
-    hashes = _checksums(directory)
+    expected = _write_checksums(directory)
     release = _release_by_tag(plan.tag)
     _check_identity(plan, release)
     if release and not release["draft"]:
-        _check_asset_digests(release, hashes)
+        _check_asset_digests(release, expected)
         return
 
     retained = _asset_digests(release) if release else {}
     # An interrupted upload may have any subset of the planned assets.
     if release and (
-        not _draft_matches_plan(release, plan)
-        or not retained.items() <= _github_digests(hashes).items()
+        not _draft_matches_plan(release, plan) or not retained.items() <= expected.items()
     ):
         print(f"Replacing stale draft for {plan.tag}", flush=True)
         _run("gh", "api", "--method", "DELETE", f"{RELEASES}/{release['id']}")
@@ -271,10 +266,10 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
 
     if release is None:
         release = _create_draft(plan)
-    missing = [str(directory / name) for name in hashes if name not in retained]
+    missing = [str(directory / name) for name in expected if name not in retained]
     if missing:
         _run("gh", "release", "upload", plan.tag, "--clobber", *missing)
-    _check_asset_digests(_api(f"{RELEASES}/{release['id']}"), hashes)
+    _check_asset_digests(_api(f"{RELEASES}/{release['id']}"), expected)
 
 
 def _dmg_url(release: dict) -> str:
@@ -330,8 +325,7 @@ def publish_release(plan: ReleasePlan, directory: Path) -> None:
     _check_identity(plan, release)
     if release["draft"] and not _draft_matches_plan(release, plan):
         raise RuntimeError(f"the draft for {plan.tag} does not match the release plan")
-    hashes = _checksums(directory)
-    _check_asset_digests(release, hashes)
+    _check_asset_digests(release, _write_checksums(directory))
     dmg = directory / "Loopflow.dmg"
     key = base64.b64decode(os.environ["SPARKLE_ED_PRIVATE_KEY"].strip(), validate=True)
     dmg_bytes = dmg.read_bytes()
@@ -385,38 +379,36 @@ def _verify_appcast(plan: ReleasePlan, feed: Path, dmg: Path, dmg_url: str) -> N
     _public_key(plan).verify(signature, dmg.read_bytes())
 
 
-def _verify_public_installer(directory: Path, tag: str) -> None:
-    # Only the smoke inputs enter the container. The installer sees no host credentials.
+def _verify_public_installer(public: Path, tag: str) -> None:
+    # Verification is finished. Move the two downloads into the read-only smoke mount.
+    proof = public / "installer-smoke"
+    proof.mkdir()
+    for name in ("install.sh", "lf-x86_64-unknown-linux-gnu.tar.gz"):
+        (public / name).rename(proof / name)
+    shutil.copy(ROOT / "scripts/release_install_smoke.py", proof)
     command = """set -eu
 apt-get update
 apt-get install -y --no-install-recommends ca-certificates curl python3
 sh /proof/install.sh --version "$1" --cli-only
 python3 /proof/release_install_smoke.py "$1"
 """
-    with tempfile.TemporaryDirectory() as temp:
-        proof = Path(temp)
-        for name in ("install.sh", "lf-x86_64-unknown-linux-gnu.tar.gz"):
-            shutil.copyfile(directory / name, proof / name)
-        shutil.copyfile(
-            ROOT / "scripts/release_install_smoke.py", proof / "release_install_smoke.py"
-        )
-        output = _run(
-            "docker",
-            "run",
-            "--rm",
-            "--platform",
-            "linux/amd64",
-            "--mount",
-            f"type=bind,source={proof},target=/proof,readonly",
-            "ubuntu:24.04",
-            "timeout",
-            "900",
-            "sh",
-            "-ec",
-            command,
-            "installer-smoke",
-            tag,
-        )
+    output = _run(
+        "docker",
+        "run",
+        "--rm",
+        "--platform",
+        "linux/amd64",
+        "--mount",
+        f"type=bind,source={proof},target=/proof,readonly",
+        "ubuntu:24.04",
+        "timeout",
+        "900",
+        "sh",
+        "-ec",
+        command,
+        "installer-smoke",
+        tag,
+    )
     print(output, flush=True)
 
 
@@ -425,14 +417,14 @@ def verify_release(plan: ReleasePlan, directory: Path) -> None:
     if release["draft"]:
         raise RuntimeError(f"{plan.tag} is still a draft")
     _check_identity(plan, release)
-    hashes = _checksums(directory)
-    _check_asset_digests(release, hashes)
+    expected = _write_checksums(directory)
+    _check_asset_digests(release, expected)
     with tempfile.TemporaryDirectory() as temp:
         public = Path(temp)
         for asset in release["assets"]:
             path = public / asset["name"]
             _download(asset["browser_download_url"], path)
-            if _sha256(path) != hashes[path.name]:
+            if f"sha256:{_sha256(path)}" != expected[path.name]:
                 raise RuntimeError(f"public GitHub asset {path.name} differs from the release")
 
         # Read mutable objects through a fresh cache key for each attempt.

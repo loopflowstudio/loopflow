@@ -14,7 +14,7 @@ The source checks and credential paths in the proposed workflows:
   It resolves a candidate's `ref` to a SHA or uses `actions: read` to find the
   newest successful `Packages (main)` run. The shared app signing job and
   artifact builds consume the planned SHA.
-- The promotion run deploys its own tag after publication and verification.
+- A final deploys its own tag after publication and verification.
   Manual dispatch requires a tag. The deploy checks the tag's commit
   against `origin/main` and verifies the exact Linux CLI archive before
   generating the command reference. The Fly token is passed only to Fly
@@ -24,11 +24,12 @@ The source checks and credential paths in the proposed workflows:
   Only the publication job has release write permission.
 - Draft staging verifies all seven GitHub asset digests and uses only the
   GitHub token. A fresh dispatch can replace a stale draft. Publication
-  verifies the signature against the packaged commit's public key, makes the
-  GitHub Release public, then uploads the versioned R2 DMG followed by the
-  appcasts and, on promotion, `Loopflow-latest.dmg`. Retries verify GitHub
-  asset identity before writing to R2. Read-back checks the public bytes and
-  EdDSA signature. Only the smoke inputs enter the installer container.
+  verifies the DMG signature against the packaged commit's public key, makes
+  the GitHub Release public, then writes the appcasts to R2. Each enclosure
+  points to the DMG on that release. Retries verify GitHub asset identity
+  before writing a feed. Read-back checks public bytes and EdDSA signatures.
+  The installer's read-only mount holds the verified installer, Linux package
+  and smoke script.
 
 Workflow syntax, action pins, and the workflow secret tests passed locally.
 Publisher fixtures cover invalid inputs, draft and asset interruptions, fresh

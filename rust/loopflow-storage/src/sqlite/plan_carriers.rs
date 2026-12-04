@@ -2028,6 +2028,24 @@ mod tests {
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (_, task) = task(&laptop, "initial");
         exchange(&laptop, &hub);
+        let revision = laptop.task(&task).unwrap().unwrap().revision;
+        laptop
+            .edit_task(
+                &task,
+                revision,
+                &TaskUpdate {
+                    title: Some("in flight".into()),
+                    description: Some("in flight".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let sent = stage_upload(&laptop);
+        assert!(hub
+            .receive_plan_upload(REPO, &sent, &Default::default(), None)
+            .unwrap()
+            .is_empty());
+        // The reply was lost. Both sides edit the already accepted record.
         let revision = hub.task(&task).unwrap().unwrap().revision;
         hub.edit_task(
             &task,
@@ -2038,16 +2056,15 @@ mod tests {
             },
         )
         .unwrap();
-        retitle(&laptop, &task, "in flight");
-        let sent = stage_upload(&laptop);
+        retitle(&laptop, &task, "edited again");
+        let retry = stage_upload(&laptop);
+        assert_eq!(retry, sent);
         assert!(hub
-            .receive_plan_upload(REPO, &sent, &Default::default(), None)
+            .receive_plan_upload(REPO, &retry, &Default::default(), None)
             .unwrap()
             .is_empty());
-        retitle(&laptop, &task, "edited again");
-        assert_eq!(stage_upload(&laptop), sent);
         laptop
-            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &[])
+            .acknowledge_plan_upload(REPO, &retry.repository, "hub", retry.sender_seq, &[])
             .unwrap();
         assert_eq!(unsent(&laptop), 1);
         let seen = laptop

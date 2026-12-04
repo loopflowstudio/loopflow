@@ -475,7 +475,7 @@ mod tests {
         let locator = WorkRef::Repository(locator);
         assert_eq!(
             store.work_ancestors("/repo", &locator).unwrap(),
-            [selected.clone()]
+            std::slice::from_ref(&selected)
         );
         assert_eq!(
             store.resolve_work("/repo", &locator).unwrap(),

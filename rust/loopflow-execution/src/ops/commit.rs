@@ -62,6 +62,7 @@ fn commit_selected_with(
         message.ok_or_else(|| OpsError::Message("selected-path commits require -m".into()))?;
     let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
     restart_landed_persistent(repo)?;
+    crate::git::scratch::exclude(repo)?;
     let directory = tempfile::tempdir()?;
     let index = directory.path().join("index");
     let inherit_index = |command: &mut Command| {
@@ -216,6 +217,11 @@ pub fn commit_step(
     agent: Option<&str>,
     progress: &impl Progress,
 ) -> OpsResult<bool> {
+    // A skill can finish beside a paused merge. Staging here would resolve
+    // its conflicts with whatever bytes the resolver currently has on disk.
+    if crate::git::intervention_state(repo)? == Some("merge") {
+        return Ok(false);
+    }
     stage_all(repo, &|_| {})?;
     // The index can change while the agent writes. commit_workflow reads it again.
     let written = if has_staged_changes(repo, &|_| {})? {

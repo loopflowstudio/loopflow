@@ -184,7 +184,6 @@ pub async fn steer(
                     let carrier = match carrier.as_str() {
                         "linear" => "Linear",
                         "asana" => "Asana",
-                        "git" => "Git",
                         "hub" => "the hub",
                         other => other,
                     };

@@ -94,10 +94,7 @@ impl ContextDelivery {
                     .unwrap_or_default();
                 write_prompt_log(
                     &repo,
-                    &format!(
-                        "{source}{}",
-                        components.render_instructions(&skill.source_text())
-                    ),
+                    &format!("{source}{}", skill.source_text()),
                     "active-skill",
                     None,
                 )
@@ -203,8 +200,7 @@ impl ContextDelivery {
         prefix: &str,
     ) -> Result<ContextBlock, CoreError> {
         let wave = self.wave.as_deref();
-        let scratch = crate::git::scratch::ScratchDir::resolve(&self.repo)?;
-        let mut documents = gather_checkout_documents(&self.repo, wave, &scratch)?;
+        let mut documents = gather_checkout_documents(&self.repo, wave)?;
         let task = self
             .identity
             .as_ref()
@@ -218,7 +214,7 @@ impl ContextDelivery {
                 .as_ref()
                 .is_some_and(|submitted| submitted.contains(&path))
         });
-        order_documents(&mut documents, &scratch.plan(), &|doc| {
+        order_documents(&mut documents, &|doc| {
             std::fs::metadata(self.repo.join(&doc.path))
                 .and_then(|metadata| metadata.modified())
                 .ok()
@@ -238,7 +234,7 @@ impl ContextDelivery {
             })
             .unwrap_or_default();
         let prefix = format!("{identity}{prefix}");
-        render_block(self, moment, documents, memory, &prefix, &scratch.path())
+        render_block(self, moment, documents, memory, &prefix)
     }
 
     /// Each provider process receives its own saved launch context separately
@@ -375,9 +371,9 @@ pub struct ContextBlock {
 /// The plan, then scratch with the most recently edited first.
 fn order_documents(
     documents: &mut [Document],
-    plan: &Path,
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,
 ) {
+    let plan = Path::new(crate::git::scratch::DIRECTORY).join("plan.md");
     let priority = |doc: &Document| {
         if Path::new(&doc.path) == plan {
             0
@@ -419,7 +415,6 @@ fn render_block(
     documents: Vec<Document>,
     memory: Option<Vec<MemoryEntry>>,
     prefix: &str,
-    scratch: &Path,
 ) -> Result<ContextBlock, CoreError> {
     let repo_root = &delivery.repo;
     let mut files = Vec::new();
@@ -465,7 +460,7 @@ fn render_block(
     };
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
-        "scratch": scratch,
+        "scratch": repo_root.join(crate::git::scratch::DIRECTORY),
         "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
         "files": files,
     });
@@ -722,16 +717,10 @@ mod tests {
     #[test]
     fn context_block_reads_current_files_with_marked_unicode_excerpts() {
         let repo = tempdir().unwrap();
-        fs::create_dir_all(repo.path().join(".lf")).unwrap();
-        fs::write(
-            repo.path().join(".lf/config.yaml"),
-            "scratch: work/field notes\n",
-        )
-        .unwrap();
-        fs::create_dir_all(repo.path().join("work/field notes")).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         let large = format!("WHOLE_START{}WHOLE_END", "🦀".repeat(50_000));
-        fs::write(repo.path().join("work/field notes/large.md"), &large).unwrap();
-        fs::write(repo.path().join("work/field notes/small.md"), "fresh one").unwrap();
+        fs::write(repo.path().join(".lf/scratch/large.md"), &large).unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "fresh one").unwrap();
         let first = delivery(repo.path()).block(ContextMoment::Start).unwrap();
         assert!(first.text.len() <= HOOK_CONTEXT_BYTES);
         assert!(first.text.contains("fresh one"));
@@ -739,19 +728,19 @@ mod tests {
         assert!(first.text.contains("excerpt=\"start\""));
         assert!(first
             .text
-            .contains("read the rest from the complete source \"work/field notes/large.md\""));
+            .contains("read the rest from the complete source \".lf/scratch/large.md\""));
         assert!(!first.text.contains("WHOLE_END"));
         let manifest: Value =
             serde_json::from_slice(&fs::read(first.manifest_path).unwrap()).unwrap();
         assert_eq!(
             Path::new(manifest["scratch"].as_str().unwrap()),
-            repo.path().canonicalize().unwrap().join("work/field notes")
+            repo.path().canonicalize().unwrap().join(".lf/scratch")
         );
         let large_file = manifest["files"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|file| file["source"] == "work/field notes/large.md")
+            .find(|file| file["source"] == ".lf/scratch/large.md")
             .unwrap();
         assert_eq!(large_file["bytes"], large.len());
         assert_eq!(
@@ -759,9 +748,9 @@ mod tests {
             large
         );
 
-        fs::write(repo.path().join("work/field notes/small.md"), "fresh two").unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "fresh two").unwrap();
         fs::write(
-            repo.path().join("work/field notes/large.md"),
+            repo.path().join(".lf/scratch/large.md"),
             large.replace("WHOLE_START", "UPDATED_START"),
         )
         .unwrap();
@@ -832,7 +821,7 @@ mod tests {
             };
             Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
         };
-        order_documents(&mut docs, Path::new(".lf/scratch/plan.md"), &edited);
+        order_documents(&mut docs, &edited);
         assert_eq!(
             docs.iter().map(|doc| doc.path.as_str()).collect::<Vec<_>>(),
             [
@@ -953,7 +942,6 @@ mod tests {
             ],
             Some(Vec::new()),
             "",
-            &repo.path().join(".lf/scratch"),
         )
         .unwrap();
         assert!(source.len() < HOOK_CONTEXT_BYTES);

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 
-use super::work_route::{peer_issue, TaskPeer};
+use super::work_route::TaskPeer;
 use crate::lf::commands::session::SessionFacts;
 use crate::lf::commands::session_history::format_tokens;
 use crate::lf::commands::task_row::{
@@ -33,7 +33,9 @@ use loopflow_execution::session_record::SessionHistory;
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
+use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::sqlite::selections::{task_selection_states, TaskSelectionReading};
+use loopflow_storage::sqlite::TaskPlanLinks;
 use loopflow_storage::work::task::{
     CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase, Task, TaskPr,
 };
@@ -251,6 +253,8 @@ pub struct TaskConditionSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskReferenceSnapshot {
     pub issue_url: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub pull_request: Option<PublishedPullRequest>,
     pub workspace: Option<TaskWorktreeSnapshot>,
 }
 
@@ -400,7 +404,7 @@ pub struct ProjectSummary {
     pub tracker_id: Option<String>,
     pub slug: String,
     pub name: String,
-    pub status: loopflow_storage::work::project::ProjectStatus,
+    pub status: loopflow_model::plan::ProjectStatus,
     /// Where the tracker shows the Project; `None` until a read sees it.
     #[serde(deserialize_with = "Option::deserialize")]
     pub url: Option<String>,
@@ -537,9 +541,6 @@ fn scope_waves_to_repo(waves: Vec<Wave>, directory: &Path, all: bool) -> Result<
 
 pub fn ls(json: bool, all: bool) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
-        if let Ok(directory) = std::env::current_dir() {
-            loopflow_execution::ops::plan_carriers::before_first_read(&directory).await;
-        }
         let Some(snapshots) = list(all).await? else {
             return no_registry(json, "[]");
         };
@@ -584,7 +585,6 @@ pub(crate) async fn wave_snapshots(store: &SharedStore, all: bool) -> Result<Vec
 pub fn status(wave: Option<&str>, json: bool, observe: bool) -> Result<()> {
     let directory = std::env::current_dir()?;
     loopflow_execution::runtime::block_on(async {
-        loopflow_execution::ops::plan_carriers::before_first_read(&directory).await;
         let Some(status) = read_status(&directory, wave, observe).await? else {
             return no_registry(json, "null");
         };
@@ -735,7 +735,6 @@ pub(crate) fn show_snapshot(
     observe: bool,
 ) -> Result<RoadmapSnapshot> {
     loopflow_execution::runtime::block_on(async {
-        loopflow_execution::ops::plan_carriers::before_first_read(directory).await;
         let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
         show_roadmap(store.as_ref(), directory, wave, task, all, observe).await
     })
@@ -894,7 +893,6 @@ pub struct TaskListArgs {
 /// gives them.
 pub fn list_tasks(repo: &Path, query: &TaskListArgs, json: bool) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
-        loopflow_execution::ops::plan_carriers::before_first_read(repo).await;
         let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
         let tasks = match &store {
             Some(store) => open_tasks(store, repo, query).await?,
@@ -922,8 +920,15 @@ pub fn list_tasks(repo: &Path, query: &TaskListArgs, json: bool) -> Result<()> {
                     owner.push_str(group.label());
                 }
                 let indent = "  ".repeat(depth);
+                let pr = task
+                    .reference
+                    .pull_request
+                    .as_ref()
+                    .map_or_else(String::new, |pr| {
+                        format!(" · #{} {}", pr.number, pr.phase.as_str())
+                    });
                 println!(
-                    "{indent}{} · {owner} · {}",
+                    "{indent}{} · {owner} · {}{pr}",
                     task.task.identifier, task.task.name
                 );
             }
@@ -971,7 +976,7 @@ pub fn subscribe_task_status(
 fn peer_status(repo: &Path, task: &Task) -> super::read::Read {
     super::read::Read::TaskStatus {
         directory: repo.to_owned(),
-        issue: peer_issue(task),
+        issue: task.id.to_string(),
     }
 }
 
@@ -1677,7 +1682,6 @@ pub fn list_closed_tasks(
     json: bool,
 ) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
-        loopflow_execution::ops::plan_carriers::before_first_read(repo).await;
         let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
         let page = closed_task_page(store.as_ref(), repo, wave, since, after, limit).await?;
         if json {
@@ -2312,7 +2316,10 @@ async fn snapshot_task_detail(
     .map(|agent| agent.harness.as_str().to_owned());
     let runtime = snapshot_task_runtime(&execution, task, status, pending, owner, provider);
     let reference = task_reference(
-        facts.issue_urls.get(&task.id).cloned(),
+        facts
+            .links
+            .get(&task.id)
+            .ok_or_else(|| anyhow!("Task {} has no links read", task.id))?,
         task,
         &shared.machines,
         &shared.local_machine,
@@ -2776,7 +2783,7 @@ fn derive_task_condition(
 
 /// A checkout left here after a move is absent from the Task's workspace.
 fn task_reference(
-    issue_url: Option<String>,
+    links: &TaskPlanLinks,
     task: &Task,
     machines: &[loopflow_model::durable::Machine],
     local_machine: &loopflow_model::durable::MachineId,
@@ -2806,7 +2813,8 @@ fn task_reference(
         }
     });
     TaskReferenceSnapshot {
-        issue_url,
+        issue_url: links.issue_url.clone(),
+        pull_request: links.pull_request.clone(),
         workspace,
     }
 }
@@ -3051,14 +3059,8 @@ fn print_status(status: &WaveDetailSnapshot) {
                 if let Some(url) = &task.reference.issue_url {
                     println!("    issue      {url}");
                 }
-                if let Some(pr) = &task.pr {
-                    if let Some(github) = pr
-                        .publication
-                        .as_ref()
-                        .and_then(|publication| publication.github.as_ref())
-                    {
-                        println!("    PR #{}  {}", github.number, github.url);
-                    }
+                if let Some(pr) = &task.reference.pull_request {
+                    println!("    PR #{}  {}", pr.number, pr.url);
                 }
             }
         }
@@ -4143,10 +4145,7 @@ mod tests {
             panic!("Project plan unavailable");
         };
         assert_eq!(project.name, "First project");
-        assert_eq!(
-            project.status,
-            loopflow_storage::work::project::ProjectStatus::Started
-        );
+        assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
         // Invalid provider evidence cannot erase the owned plan.
         rusqlite::Connection::open(directory.path().join("registry.db"))
             .unwrap()
@@ -4159,10 +4158,7 @@ mod tests {
             panic!("saved Project plan unavailable");
         };
         assert_eq!(project.name, "First project");
-        assert_eq!(
-            project.status,
-            loopflow_storage::work::project::ProjectStatus::Started
-        );
+        assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
     }
 
     #[test]

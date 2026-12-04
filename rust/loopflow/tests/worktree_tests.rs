@@ -495,12 +495,8 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     let path = repo.create_named_worktree("prune-notes");
     commit_worktree_at_age(&path, EIGHT_DAYS);
     git_stdout(&path, &["push", "-u", "origin", "prune-notes"]);
-    loopflow_execution::git::scratch::ScratchDir::resolve(&path)
-        .unwrap()
-        .ensure()
-        .unwrap();
+    loopflow_execution::git::scratch::ensure(&path).unwrap();
     for dir in [".lf/scratch", ".lf"] {
-        fs::create_dir_all(path.join(dir)).expect("create notes dir");
         let note = path.join(dir).join("notes.md");
         fs::write(&note, "unsaved").expect("write notes");
         fs::File::open(note)
@@ -521,7 +517,7 @@ fn prune_keeps_an_old_checkout_with_a_recent_note() {
     let repo = TestRepo::new();
     let path = repo.create_named_worktree("prune-recent-note");
     commit_worktree_at_age(&path, EIGHT_DAYS);
-    loopflow_execution::git::stage_all(&path, &|_| {}).unwrap();
+    loopflow_execution::git::scratch::ensure(&path).unwrap();
     fs::write(path.join(".lf/scratch/plan.md"), "new plan").unwrap();
     assert!(is_clean(&path).unwrap());
 

@@ -17,9 +17,12 @@ QA homes under a short path such as `/tmp/lf-qa-*`: macOS
 `$TMPDIR` can exceed the Desktop Unix socket path limit even though the shared
 server uses a short hashed socket. Use that built
 binary for every command below. Unset inherited
-`LF_*`; close CLI stdin. A private Machine initializes through ordinary commands:
+`LF_*`; close CLI stdin. A private Machine initializes through ordinary commands (a `lf server run`
+on a home no command has opened logs "Custom home is gone; server exiting"
+to `logs/lf.log` and exits; `lf machine list` is enough):
 `lf task create --title 'Recover a report' --request-id qa-report --json`.
-Run `lf server run` in the foreground and read its socket from `lf server status`;
+Create `$LF_HOME` first: in a missing home `lf server run` exits at once and
+`lf server status` says only "No such file or directory". Run `lf server run` in the foreground and read its socket from `lf server status`;
 the socket is hashed under `/tmp`, not inside `LF_HOME`. Speak the documented
 newline JSON protocol, disconnect before an answer, then look up
 `lf server receipt qa-report --json` before retrying identical content.
@@ -246,20 +249,16 @@ a worktree at the old checkout path. Once every writer has exited, `sqlite3
 To name what a quiet server forks, put a `git` script first on the private
 `PATH` that appends `$(date +%T) ppid=$PPID cwd=$PWD $*` to a file and execs
 the real Git: Command lookups read `PATH` on each spawn, so it works on a
-server already running. Group by timestamp. A Git-planned repository with a
-claimed Task fetches its plan every 30 s (`watch_owned_work`): a quiet tick is
-`fetch` and `for-each-ref`, plus one `cat-file -p` after the tip moves. A
-claimed repository with no remote forks nothing; one whose remote comes from
-an `[include]` runs `git remote` once. The minute exchange covers the other
-active repositories. A claimed Task alone does not keep a custom home's server
-up: it idle-exits after 10 minutes and the polls stop, so hold a socket client
-(`hello` as `desktop`, then sit) for any watch longer than that. To check the
-Git backoff, `git remote set-url origin /missing.git` until one server fetch
-fails (next try 2 min later, then 4), restore it and run `lf task sync <id>`
-from the CLI: the server's next 30 s tick fetches again, and a comment made on
-another Machine meanwhile arrives with it. `scripts/benchmarks/server_idle.py
-<lf> --seconds 60` crosses the first minute exchange in `quiet`; 10-second runs
-miss anything slower than ten seconds.
+server already running. Group by timestamp. Once a repository is bound,
+`lf server status` shows the spoke's `plan sync` client on the hub and the
+hub's client on each rental.
+Save a change and check that it arrives through the held connection within
+seconds. Drop that connection and block new dials, save another edit, then
+restore the route. Check that a new client appears and delivers the pending
+edit. Repeated failures back off from 2 seconds to 60 seconds. A 15-second
+poll covers missed notifications.
+Hold a socket client open for observations longer than the custom home's
+10-minute idle timeout.
 
 A held terminal's echo under a locked store: drive `lf desktop shell` from
 Python `pty.fork()`, hold `BEGIN EXCLUSIVE` on `loopflow.db` from `sqlite3`

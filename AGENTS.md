@@ -17,8 +17,7 @@ How we build Loopflow. Contributors and agents follow it.
 
 **Both:**
 - Mock side effects; don't test mock wiring or reshape production code for tests
-- Write design docs in the checkout's scratch directory, named by the context
-  manifest's `scratch` field. The default is `.lf/scratch/`.
+- Write design docs in the checkout's `.lf/scratch/` directory.
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern. Other agents and the person's own apps run on this Machine
 - Context too large for a prompt: give the agent the whole index (every file, with sizes) and the command that reads any piece, and let it choose what to read. lf never cuts, ranks or picks for an agent that can run commands
 
@@ -167,7 +166,7 @@ and keep notes in the work memory store (`lf memory list`). Top-level
 a Linear Project when connected; it groups
 the Wave's Tasks and starts and ends.
 Linear or Asana is the repository's tracker; without one each Machine's store
-holds the plan, carried by Git and a hub when one is named. A Task belongs to a repository
+holds the plan and exchanges it through a configured hub. A Task belongs to a repository
 and, in a Wave, to its Project.
 
 A Task takes up one Graph on its first `lf task run` (its own, else the Wave's

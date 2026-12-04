@@ -139,7 +139,6 @@ pub struct PromptComponents {
     pub diff_files: Vec<Document>,
     pub skill: Option<Skill>,
     pub repo_root: String,
-    pub(crate) scratch: Option<PathBuf>,
     pub clipboard: Option<String>,
     pub summaries: Vec<Document>,
     pub wave: Option<String>,
@@ -150,20 +149,6 @@ pub struct PromptComponents {
     /// Semantic attribution for generated intent carried in `message`.
     /// Ordinary CLI speech leaves this absent and is attributed to the user.
     pub message_context: Option<(crate::trace::ContextAssetKind, crate::trace::ContextScope)>,
-}
-
-impl PromptComponents {
-    pub(crate) fn render_instructions(&self, text: &str) -> String {
-        let default;
-        let scratch = match self.scratch.as_deref() {
-            Some(scratch) => scratch,
-            None => {
-                default = crate::config::Config::default().scratch;
-                &default
-            }
-        };
-        crate::skills::invocation::render_scratch(text, scratch)
-    }
 }
 
 /// Count tokens using tiktoken (cl100k_base encoding).
@@ -302,8 +287,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
     // Gather document sources through a single pipeline.
     let docs_start = Instant::now();
-    let scratch = crate::git::scratch::ScratchDir::resolve(repo_root)?;
-    let gathered_docs = gather_documents_with_scratch(&spec, &scratch)?;
+    let gathered_docs = gather_documents(&spec)?;
     debug!(
         elapsed_ms = docs_start.elapsed().as_millis(),
         count = gathered_docs.len(),
@@ -362,7 +346,6 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
         diff_files,
         skill,
         repo_root: repo_root.to_string_lossy().to_string(),
-        scratch: Some(scratch.relative().to_path_buf()),
         clipboard,
         summaries,
         wave: opts.wave.clone(),
@@ -374,15 +357,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
 /// Gather all requested document sources in stable prompt order.
 pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
-    let scratch = crate::git::scratch::ScratchDir::resolve(&spec.repo_root)?;
-    gather_documents_with_scratch(spec, &scratch)
-}
-
-fn gather_documents_with_scratch(
-    spec: &GatherSpec,
-    scratch: &crate::git::scratch::ScratchDir,
-) -> Result<Vec<Document>, CoreError> {
-    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref(), scratch)?;
+    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref())?;
     let memory = gather_work_memory(&spec.repo_root, spec.task.as_deref(), spec.wave.as_deref());
     docs.extend(memory.iter().flatten().map(memory_document));
     if !spec.docs.is_empty() {
@@ -412,9 +387,8 @@ fn gather_documents_with_scratch(
 pub(crate) fn gather_checkout_documents(
     repo_root: &Path,
     wave: Option<&str>,
-    scratch: &crate::git::scratch::ScratchDir,
 ) -> Result<Vec<Document>, CoreError> {
-    let mut docs = gather_scratch_docs(repo_root, &scratch.path())?;
+    let mut docs = gather_scratch_docs(repo_root)?;
     let repo_memory = repo_root.join("MEMORY.md");
     if !repo_memory.is_symlink() && repo_memory.is_file() {
         docs.push(Document {
@@ -452,11 +426,12 @@ fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry)
 pub(crate) fn render_memory(
     entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
 ) -> String {
-    use loopflow_model::durable::MemoryOwner;
+    use loopflow_model::durable::WorkRef;
     let kind = match &entry.owner {
-        MemoryOwner::Repository => "",
-        MemoryOwner::Wave(_) => "Wave ",
-        MemoryOwner::Task(_) => "Task ",
+        WorkRef::Repository(_) => "",
+        WorkRef::Wave(_) => "Wave ",
+        WorkRef::Project(_) => "Project ",
+        WorkRef::Task(_) => "Task ",
     };
     format!(
         "Memory ({kind}{}, source {})\n\n{}",
@@ -464,10 +439,11 @@ pub(crate) fn render_memory(
     )
 }
 
-fn gather_scratch_docs(repo_root: &Path, scratch_dir: &Path) -> Result<Vec<Document>, CoreError> {
+fn gather_scratch_docs(repo_root: &Path) -> Result<Vec<Document>, CoreError> {
     let mut docs = Vec::new();
+    let scratch_dir = crate::git::scratch::checked_path(repo_root)?;
     if scratch_dir.is_dir() {
-        gather_md_files_from(repo_root, scratch_dir, &mut docs, DocumentSource::Scratch)?;
+        gather_md_files_from(repo_root, &scratch_dir, &mut docs, DocumentSource::Scratch)?;
     }
     for doc in &docs {
         for (line, reason) in scratch_plan_warnings(&doc.content) {
@@ -651,15 +627,11 @@ fn gather_local_doc_target(repo_root: &Path, target: &str) -> Result<Vec<Documen
         CoreError::ExecutionFailed(format!("cannot supply document {target:?}: {error}"))
     })?;
 
-    let scratch = crate::git::scratch::ScratchDir::resolve(repo_root)?;
     let in_scratch = path
         .canonicalize()
         .ok()
         .zip(repo_root.canonicalize().ok())
-        .is_some_and(|(path, root)| {
-            path.strip_prefix(root)
-                .is_ok_and(|path| scratch.contains(path))
-        });
+        .is_some_and(|(path, root)| path.starts_with(root.join(crate::git::scratch::DIRECTORY)));
     if metadata.is_dir() {
         if in_scratch {
             let mut docs = Vec::new();
@@ -1422,7 +1394,7 @@ pub fn format_system_sections(components: &PromptComponents) -> Vec<String> {
     let mut parts = Vec::new();
 
     if components.operate {
-        parts.push(loopflow_section(components));
+        parts.push(loopflow_section());
     }
 
     let user = render_user_context(components.user_name.as_deref());
@@ -1430,16 +1402,16 @@ pub fn format_system_sections(components: &PromptComponents) -> Vec<String> {
         parts.push(user);
     }
 
-    parts.push(components.render_instructions(components.mode.instructions()));
+    parts.push(components.mode.instructions().to_string());
 
     parts
 }
 
 /// The launcher contract every launch carries: how to work, Tasks and notes.
-fn loopflow_section(components: &PromptComponents) -> String {
+pub fn loopflow_section() -> String {
     format!(
         "<lf:loopflow>\n{}\n</lf:loopflow>",
-        components.render_instructions(loopflow_definitions::builtins::LOOPFLOW_DOC)
+        loopflow_definitions::builtins::LOOPFLOW_DOC
     )
 }
 
@@ -1463,13 +1435,11 @@ pub fn render_user_context(name: Option<&str>) -> String {
 }
 
 /// Format skill tag.
-fn format_skill_tag(components: &PromptComponents, skill: &Skill) -> String {
+fn format_skill_tag(skill: &Skill) -> String {
     if let Some(ref content) = skill.content {
         format!(
             "<lf:skill:{}>\n{}\n</lf:skill:{}>",
-            skill.name,
-            components.render_instructions(content),
-            skill.name
+            skill.name, content, skill.name
         )
     } else {
         format!("<lf:skill:{}>\n</lf:skill:{}>", skill.name, skill.name)
@@ -1515,7 +1485,7 @@ pub(crate) fn format_task_prompt(
     match native_arguments {
         None => {
             if let Some(skill) = &components.skill {
-                parts.push(format_skill_tag(components, skill));
+                parts.push(format_skill_tag(skill));
             }
             if let Some(message) = &components.message {
                 parts.push(format!(
@@ -1820,10 +1790,9 @@ mod tests {
             ..Default::default()
         };
 
-        let section = super::loopflow_section(&components);
         let prompt = render_full_prompt(components);
         assert!(prompt.contains("<lf:loopflow>"));
-        assert!(prompt.contains(&section));
+        assert!(prompt.contains(loopflow_definitions::builtins::LOOPFLOW_DOC.trim()));
         assert!(prompt.contains("</lf:loopflow>"));
     }
 
@@ -1862,7 +1831,6 @@ mod tests {
                 ..Default::default()
             })
             .expect("assemble customer skill in a neutral repository");
-            let section = super::loopflow_section(&components);
             let prompt = render_full_prompt(components);
             assert_eq!(prompt.matches("<lf:loopflow>").count(), 1);
             assert!(!prompt.contains("scripts/dev-lf"));
@@ -1872,7 +1840,8 @@ mod tests {
             let orchestrates = scope.is_some();
             // LOOPFLOW.md hands a person's change off as a Task in every prompt;
             // advancing existing Tasks is the orchestrating skills' procedure.
-            let procedures = prompt.replace(&section, "");
+            let procedures =
+                prompt.replace(loopflow_definitions::builtins::LOOPFLOW_DOC.trim(), "");
             let advances_tasks =
                 procedures.contains("lf task run") || procedures.contains("lf task-operate");
             assert_eq!(advances_tasks, orchestrates, "{name}");
@@ -2527,7 +2496,7 @@ mod tests {
         let repo = init_repo();
         fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         fs::write(repo.path().join(".lf/scratch/broken.md"), [0xff]).unwrap();
-        let error = gather_scratch_docs(repo.path(), &repo.path().join(".lf/scratch")).unwrap_err();
+        let error = gather_scratch_docs(repo.path()).unwrap_err();
         assert!(
             error.to_string().contains(".lf/scratch/broken.md"),
             "{error}"

@@ -3,7 +3,7 @@
 pub const TASK_SOURCE_ENV: &str = "LF_TASK_SOURCE";
 pub(crate) const TASK_SCRATCH_ENV: &str = "LF_TASK_SCRATCH";
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -21,8 +21,6 @@ pub struct TaskSource {
     pub task_id: loopflow_model::durable::TaskId,
     #[serde(deserialize_with = "loopflow_model::id::deserialize_task_identifier")]
     pub identifier: String,
-    #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid_option")]
-    pub issue_id: Option<String>,
 }
 
 impl TaskSource {
@@ -37,7 +35,7 @@ impl TaskSource {
         let Some(worktree) = task.worktree.as_deref() else {
             return Ok(None);
         };
-        crate::git::scratch::ScratchDir::resolve(worktree)?.ensure()?;
+        crate::git::scratch::exclude(worktree)?;
         if !crate::git::is_clean(worktree)? {
             return Err(task_error(format!("Task {} has uncommitted work on branch {}; commit and push it before running it on another machine", task.identifier, task.branch)));
         }
@@ -48,7 +46,6 @@ impl TaskSource {
             commit,
             task_id: task.id,
             identifier: task.identifier,
-            issue_id: task.tracker_id.as_ref().map(|id| id.as_str().to_owned()),
         }))
     }
 
@@ -69,22 +66,21 @@ impl TaskSource {
 
 /// A remote launch needs the sender's scratch only when its checkout has some.
 pub fn launch_scratch(
-    selector: &str,
-    target: Option<&loopflow_model::durable::MachineId>,
+    route: &crate::durable::TaskExecutionRoute,
 ) -> anyhow::Result<Vec<crate::machine::files::MovedFile>> {
     let Some(store) = crate::store::read_existing_registry()? else {
         return Ok(Vec::new());
     };
-    let Some(task) = store.sqlite.task_by_issue(selector)? else {
+    if store
+        .sqlite
+        .task_move_arrived_on(&route.task_id, &route.machine_id)?
+    {
         return Ok(Vec::new());
-    };
-    if let Some(target) = target {
-        if store.sqlite.task_move_arrived_on(&task.id, target)? {
-            return Ok(Vec::new());
-        }
     }
-    task.worktree
+    route
+        .checkout
         .as_deref()
+        .map(Path::new)
         .filter(|path| path.join(".git").exists())
         .map(crate::git::scratch::read_scratch)
         .transpose()
@@ -101,29 +97,17 @@ pub(crate) fn source_for_task(issue: &str) -> OpsResult<Option<TaskSource>> {
     let source: TaskSource = serde_json::from_str(&value.to_string_lossy())
         .map_err(|error| OpsError::Message(format!("invalid SSH Task source: {error}")))?;
     let selector = loopflow_model::id::TaskSelector::parse(issue);
-    Ok((selector.matches(&source.identifier)
-        || selector.matches(source.task_id.as_str())
-        || source
-            .issue_id
-            .as_deref()
-            .is_some_and(|id| selector.matches(id)))
-    .then_some(source))
+    Ok(
+        (selector.matches(&source.identifier) || selector.matches(source.task_id.as_str()))
+            .then_some(source),
+    )
 }
 
 pub(super) fn install_launch_scratch(worktree: &Path, already_placed: bool) -> OpsResult<()> {
     let Some(path) = std::env::var_os(TASK_SCRATCH_ENV) else {
         return Ok(());
     };
-    let pending = crate::git::git_stdout(
-        worktree,
-        &[
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            "lf-launch-scratch-pending",
-        ],
-    )?;
-    let pending = PathBuf::from(pending.trim_end_matches('\n'));
+    let pending = crate::git::absolute_git_dir(worktree)?.join("lf-launch-scratch-pending");
     let _lock = crate::config::files::lock(&pending).map_err(task_error)?;
     if !already_placed || pending.try_exists()? {
         // A checkout can already exist on retry after note installation failed.

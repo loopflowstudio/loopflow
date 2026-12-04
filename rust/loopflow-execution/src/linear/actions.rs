@@ -19,12 +19,12 @@ use crate::ops::OpsResult;
 use crate::store::Store;
 use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{StateHistory, TrackerProject};
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TaskLink, TrackerAction,
 };
-use loopflow_storage::work::edit::WorkValue;
 use loopflow_storage::work::project::Project;
 
 impl LinearClient {
@@ -384,12 +384,9 @@ impl LinearClient {
                     .tracker_actions_for(&action.owner)
                     .map_err(message)?;
                 let earlier = earlier.iter().filter(|e| e.subject == action.subject);
-                let posted = earlier.clone().any(|earlier| {
-                    matches!(
-                        earlier.phase,
-                        ActionPhase::Confirmed | ActionPhase::Conflicted
-                    )
-                });
+                let posted = earlier
+                    .clone()
+                    .any(|earlier| earlier.phase == ActionPhase::Confirmed);
                 // A confirmed link's remote id is the PR's attachment.
                 let attachment = earlier
                     .filter(|earlier| earlier.phase == ActionPhase::Confirmed)
@@ -435,7 +432,7 @@ impl LinearClient {
         let commented = if posted || recorded.is_some() {
             self.update_comment(&comment, &body).await
         } else {
-            self.sync_comment(&comment, issue, &body).await
+            self.sync_managed_comment(&comment, issue, &body).await
         };
         match commented {
             Ok(()) => Sent::Acknowledged {
@@ -550,11 +547,22 @@ impl LinearClient {
         let Some((item, project)) = self.issue_ownership(&external).await.map_err(message)? else {
             return Ok(None);
         };
-        ingest_task(store, repo, &item, project.as_ref(), now()).await?;
+        let observed_at = now();
+        let history = if action.kind == ActionKind::State {
+            Some(self.state_history(&external, action, &item).await)
+        } else {
+            None
+        };
+        crate::ops::tracker::ingest_task_readback(
+            store,
+            repo,
+            &item,
+            project.as_ref(),
+            observed_at,
+            history.map(|history| (action.id.as_str(), history)),
+        )?;
         let mut observed = observed_task(store, &item).await?;
-        if action.kind == ActionKind::State {
-            observed.state_history = Some(self.state_history(&external, action, &item).await);
-        }
+        observed.state_history = history;
         Ok(Some(observed))
     }
 
@@ -815,7 +823,7 @@ mod tests {
     use crate::ops::tracker::Sent;
     use crate::store::Store;
     use loopflow_model::durable::TaskId;
-    use loopflow_storage::sqlite::tracker_actions::Resolution;
+    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, Resolution};
 
     const URL: &str = "https://github.com/acme/repo/pull/7";
 
@@ -882,12 +890,30 @@ mod tests {
         state: &str,
         responses: Vec<test_server::QueuedResponse>,
     ) -> (Sent, Vec<String>) {
-        let id = store
+        use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue};
+        let phase = match state {
+            "Open" => PublishedPrPhase::Open,
+            "Merged" => PublishedPrPhase::Merged,
+            "Abandoned" => PublishedPrPhase::Abandoned,
+            _ => panic!("unknown PR state {state}"),
+        };
+        loopflow_storage::test_fixture::edit(
+            &store.sqlite,
+            task.as_str(),
+            &[WorkValue::TaskPullRequest(PublishedPullRequest {
+                url: URL.into(),
+                number: 7,
+                phase,
+            })],
+        )
+        .unwrap();
+        let action = store
             .sqlite
-            .enqueue_pr_link(task, URL, 7, state, None)
+            .tracker_actions_for(&ActionOwner::Task(task.clone()))
             .unwrap()
+            .pop()
             .unwrap();
-        let action = store.sqlite.tracker_action(&id).unwrap().unwrap();
+        let id = action.id.clone();
         let (base, requests) = test_server::spawn(responses).await;
         let client = LinearClient::with_base_url("secret".into(), None, base);
         let sent = client
@@ -920,7 +946,7 @@ mod tests {
 
     #[tokio::test]
     async fn project_updates_read_content_only_to_replace_observed_prose() {
-        use loopflow_storage::work::edit::WorkValue;
+        use loopflow_model::plan::WorkValue;
         let id = uuid::Uuid::new_v4().to_string();
         let (base, _) = test_server::spawn(vec![reply(json!({"project": {
             "id": id, "name": "Plan", "status": {"type": "started"}, "description": null,
@@ -1046,6 +1072,55 @@ mod tests {
                 "UpdateAttachment att-9",
                 "SyncComment"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_first_merge_send_reuses_the_previous_pr_link() {
+        let home = tempfile::tempdir().unwrap();
+        let (store, task) = task_store(&home);
+        let issue = store
+            .sqlite
+            .task(&task)
+            .unwrap()
+            .unwrap()
+            .tracker_id
+            .unwrap();
+        let comment = pr_comment_id(&task, URL).unwrap();
+        let (sent, bodies) = send(
+            &store,
+            &task,
+            "Merged",
+            vec![
+                refusal(ALREADY),
+                attachments(json!([{"id": "att-9", "url": URL}])),
+                updated("att-9"),
+                refusal("Comment ID is already in use"),
+                reply(json!({"comment": {
+                    "id": comment,
+                    "issue": {"id": issue.as_str()},
+                    "body": format!("[GitHub PR #7]({URL}) — Open"),
+                }})),
+                reply(json!({"commentUpdate": {"comment": {"id": comment}}})),
+            ],
+        )
+        .await;
+        assert_eq!(sent, acknowledged("att-9"));
+        assert_eq!(
+            operations(&bodies),
+            [
+                "LinkAttachment",
+                "IssueAttachments",
+                "UpdateAttachment att-9",
+                "SyncComment",
+                "CommentDelivery",
+                "UpdateComment"
+            ]
+        );
+        let update: Value = serde_json::from_str(&bodies[5]).unwrap();
+        assert_eq!(
+            update["variables"],
+            json!({"id": comment, "body": format!("[GitHub PR #7]({URL}) — Merged")})
         );
     }
 

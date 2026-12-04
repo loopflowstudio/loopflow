@@ -21,6 +21,8 @@ use time::OffsetDateTime;
 
 const PREVIOUS_RELEASE_TASK_PR_FIXTURE: &str = include_str!("../fixtures/store_0_12_8_task_pr.sql");
 const PERSISTED_TASK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
+const PRD_52_ISSUE_ID: &str = "40fbeeaa-dfbc-a536-7aa7-391432ae84ff";
+const W2_127_ISSUE_ID: &str = "linear-task-w2-127";
 
 /// A machine home holding one Wave.
 fn seed(home: &Path, wave_name: &str) -> Wave {
@@ -43,7 +45,7 @@ fn test_project(wave: &Wave, slug: &str, updated_at: OffsetDateTime) -> Project 
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new(uuid::Uuid::new_v4().to_string()).expect("Linear Project id"),
         ),
@@ -168,8 +170,6 @@ fn prepend_test_bin(command: &mut Command, home: &Path) {
 }
 
 fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture {
-    const STALE_TASK_WORK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
-
     let wave = seed(home, "product");
     let repo = home.join("repo");
     std::fs::create_dir_all(&repo).expect("repo");
@@ -181,7 +181,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new("95159066-9098-4d0b-8903-01459dc7ec14")
                 .expect("current PM Project id"),
@@ -197,6 +197,11 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
     };
     store.insert_project(&current).expect("seed Project");
     start_only(home, &wave, current.tracker_id.as_ref().unwrap().as_str());
+    let issue_id = if current_task {
+        PRD_52_ISSUE_ID
+    } else {
+        W2_127_ISSUE_ID
+    };
     let stale_task = Task {
         parent_task_id: None,
         repository_id: loopflow_execution::repository::location::ensure_repository(
@@ -204,17 +209,10 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::parse(STALE_TASK_WORK_ID).expect("recorded Task Work id"),
+        id: TaskId::from_issue(issue_id),
 
         revision: 0,
-        tracker_id: Some(
-            LinearIssueId::new(if current_task {
-                "task-prd-52"
-            } else {
-                "linear-task-w2-127"
-            })
-            .expect("recorded PM Task id"),
-        ),
+        tracker_id: Some(LinearIssueId::new(issue_id).expect("recorded PM Task id")),
         identifier: "W2-127".to_string(),
         title: "Preserve historical architecture evidence".to_string(),
         description: "This Task outlived its retired Linear Project.".to_string(),
@@ -284,7 +282,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
         },
         "items": [
             {
-                "id": "task-prd-52",
+                "id": PRD_52_ISSUE_ID,
                 "identifier": "PRD-52",
                 "url": "https://linear.app/loopflow/issue/PRD-52",
                 "name": "Expose one fleet snapshot from Wave to raw trace",
@@ -316,10 +314,10 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         .execute(
             "UPDATE tasks SET
                 project_id=(SELECT id FROM projects WHERE project_slug='auditability'),
-                external_issue_id='task-prd-52', issue_identifier='PRD-52',
+                external_issue_id=?2, issue_identifier='PRD-52',
                 issue_title='Expose one fleet snapshot from Wave to raw trace'
              WHERE id=?1",
-            [PERSISTED_TASK_ID],
+            [PERSISTED_TASK_ID, PRD_52_ISSUE_ID],
         )
         .expect("move persisted Task into the current PM Project");
     connection.execute(
@@ -599,7 +597,7 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
                     .unwrap()
                     .remove("tracker_state");
                 assert_eq!(content, previous_content);
-                if payload.is_some() && task["task"]["tracker_id"] == "task-prd-52" {
+                if payload.is_some() && task["task"]["tracker_id"] == PRD_52_ISSUE_ID {
                     assert_eq!(
                         task["task"]["tracker_state"],
                         serde_json::json!({
@@ -774,7 +772,10 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
         assert_eq!(tasks[0]["task"]["identifier"], identifier);
         assert!(tasks[0]["pr"].is_null());
         if identifier == "W2-127" {
-            assert_eq!(tasks[0]["runtime"]["work_id"], PERSISTED_TASK_ID);
+            assert_eq!(
+                tasks[0]["runtime"]["work_id"],
+                TaskId::from_issue(W2_127_ISSUE_ID).as_str()
+            );
             // The seeded checkout claimed the Task; reading the roadmap leaves it owned.
             assert!(tasks[0]["runtime"]["owner"].is_object());
             assert_eq!(

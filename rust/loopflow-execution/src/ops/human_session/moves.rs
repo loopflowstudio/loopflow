@@ -540,7 +540,7 @@ fn checkpoint(
     let branch = crate::git::current_branch(root)?.ok_or_else(|| {
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
-    crate::git::scratch::ScratchDir::resolve(root)?.ensure()?;
+    crate::git::scratch::exclude(root)?;
     let clean = crate::git::is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
@@ -661,8 +661,7 @@ pub async fn arriving_task(
     if let Some(saved) = store.get_task(task).await? {
         return Ok(saved);
     }
-    let found =
-        crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier).await?;
+    let found = crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier)?;
     let arriving = match found {
         Some(task) => task,
         None => {
@@ -791,44 +790,7 @@ async fn repository(store: &SharedStore, moved: &Move) -> Result<PathBuf> {
         .checkout
         .as_ref()
         .map(|checkout| checkout.origin.as_str());
-    checkout_of(store, &repository, origin)
-}
-
-/// This Machine's checkout of `repository`, cloned from `origin` under
-/// `repo_root` when there is none. The pre-move check clones too, so a Machine
-/// that has never seen the repository can take its Task in before anything stops.
-pub fn checkout_of(
-    store: &SharedStore,
-    repository: &RepositoryId,
-    origin: Option<&str>,
-) -> Result<PathBuf> {
-    if let Some(path) = store.sqlite.repository_path(repository)? {
-        return Ok(PathBuf::from(path));
-    }
-    let origin =
-        origin.ok_or_else(|| anyhow!("repository {repository} has no checkout on this Machine"))?;
-    let name = origin
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()
-        .map(|name| name.trim_end_matches(".git"))
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| anyhow!("cannot name a checkout for {origin}"))?;
-    let root = crate::repo::checkouts_root()?;
-    let path = root.join(name);
-    anyhow::ensure!(
-        !path.exists(),
-        "{} exists but is not repository {repository} here; run `lf config repo --bind {repository}` in it, then move again",
-        path.display()
-    );
-    fs::create_dir_all(&root)?;
-    crate::git::git_stdout(&root, &["clone", "-q", origin, &path.to_string_lossy()])?;
-    crate::repository::location::bind_repository(
-        &store.sqlite,
-        &path.canonicalize()?.to_string_lossy(),
-        repository,
-    )?;
-    Ok(path.canonicalize()?)
+    crate::repository::location::checkout_of(&store.sqlite, &repository, origin)
 }
 
 /// This Machine owns the Task from here: the move's claim, then its checkout of
@@ -868,7 +830,6 @@ async fn take_in_task(
             commit: checkout.commit.clone(),
             task_id: moved.task_id.clone(),
             identifier: moved.identifier.clone(),
-            issue_id: None,
         };
         let main = main.to_path_buf();
         // Task preparation runs its own runtime; it cannot nest in this one.
@@ -903,9 +864,7 @@ fn readable(harness: HarnessKind, base: &Path, files: &[MovedFile]) -> bool {
 pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
     let branch = &checkout.branch;
     crate::git::fetch(main, "origin", branch)?;
-    let existing = crate::git::worktrees::list_porcelain(main)?
-        .into_iter()
-        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path));
+    let existing = crate::git::find_worktree_for_branch(main, branch)?;
     let path = match existing {
         Some(path) => path,
         None => {
@@ -920,7 +879,7 @@ pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf
         }
     };
     if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
-        crate::git::scratch::ScratchDir::resolve(&path)?.ensure()?;
+        crate::git::scratch::exclude(&path)?;
         anyhow::ensure!(
             crate::git::is_clean(&path)?
                 && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,

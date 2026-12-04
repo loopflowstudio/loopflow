@@ -2,7 +2,8 @@
 
 use super::planning_write;
 
-use crate::work::edit::WorkValue as Edit;
+use crate::work::edit::WorkEdit;
+use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as Edit};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -269,7 +270,7 @@ fn record_task_branch_in(
         tx,
         &crate::work::edit::WorkEdit::for_target(
             task.as_str(),
-            &[crate::work::edit::WorkValue::TaskBranch(Some(
+            &[loopflow_model::plan::WorkValue::TaskBranch(Some(
                 branch.into(),
             ))],
         ),
@@ -784,17 +785,21 @@ impl SqliteStore {
         issue: &str,
     ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        task_candidates_in(&conn, issue, None)
+        task_candidates_in(&conn, issue)
     }
 
-    /// Resolve a selector sent by a peer in the shared repository.
-    pub fn repository_task_id(
+    /// Whether this repository holds the exact Task named by a peer.
+    pub fn repository_has_task(
         &self,
         repository: &RepositoryId,
-        issue: &str,
-    ) -> StoreResult<Option<TaskId>> {
+        task: &TaskId,
+    ) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        unique_task_id(issue, task_candidates_in(&conn, issue, Some(repository))?)
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2)",
+            params![task.as_str(), repository.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Resolve from one saved snapshot, retrying changed scope above SQL.
@@ -1096,12 +1101,13 @@ impl SqliteStore {
     }
 
     pub fn update_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
-        validate_task_pr(pr)?;
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let changed = update_task_pr(&conn, pr)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = update_task_pr(&tx, pr)?;
         if changed == 0 {
             return Err(StoreError::NotFound);
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1715,7 +1721,7 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
                 Edit::TaskRank(task.rank),
                 Edit::TaskAssignee(task.assignee.clone()),
                 Edit::TaskDueDate(task.due_date.clone()),
-                Edit::Disposition(crate::work::edit::Disposition {
+                Edit::Disposition(loopflow_model::plan::Disposition {
                     planning_state: task.state.clone(),
                     planning_completed: i64::from(task.state.as_deref() == Some("completed")),
                     planning_completed_at: task.completed_at.clone(),
@@ -1982,6 +1988,34 @@ fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32
     )?)
 }
 
+fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
+    let github = pr.github()?;
+    Some(PublishedPullRequest {
+        number: github.number,
+        url: github.url.clone(),
+        phase: match pr.phase() {
+            PrPhase::Abandoned => PublishedPrPhase::Abandoned,
+            PrPhase::Merged => PublishedPrPhase::Merged,
+            _ => PublishedPrPhase::Open,
+        },
+    })
+}
+
+fn write_published_pr(
+    conn: &Connection,
+    task: &TaskId,
+    pr: PublishedPullRequest,
+) -> StoreResult<()> {
+    planning_write::local(
+        conn,
+        &[WorkEdit {
+            target: task.to_string(),
+            change: Edit::TaskPullRequest(pr),
+        }],
+    )?;
+    Ok(())
+}
+
 fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
     validate_task_pr(pr)?;
     let publication = pr.publication.as_ref();
@@ -2028,6 +2062,9 @@ fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
     )?;
+    if let Some(published) = published_pr(pr) {
+        write_published_pr(conn, &pr.task_id, published)?;
+    }
     Ok(())
 }
 
@@ -2037,7 +2074,29 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
     let presentation = publication.and_then(|publication| publication.presentation.as_ref());
     let github = publication.and_then(|publication| publication.github.as_ref());
     let merge = publication.and_then(|publication| publication.merge.as_ref());
-    conn.execute(
+    // Compare with the previous local observation. Updating CI or the PR's
+    // head must not overwrite a publication state already read from the hub.
+    let publication_changed = conn
+        .prepare_cached(
+            "SELECT historical=0 AND (
+            github_number IS NOT ?2 OR github_url IS NOT ?3 OR
+            (github_number IS NOT NULL AND
+             ((merge_commit IS NOT NULL) IS NOT ?4 OR (abandoned_at IS NOT NULL) IS NOT ?5))
+         ) FROM task_prs WHERE id=?1",
+        )?
+        .query_row(
+            params![
+                pr.id.as_str(),
+                github.map(|github| github.number),
+                github.map(|github| &github.url),
+                pr.merge_commit.is_some(),
+                pr.abandoned_at.is_some(),
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let changed = conn.execute(
         "UPDATE task_prs SET
             publication_requested_at=?7,
             github_number=?8, github_url=?9, merge_commit=?10,
@@ -2076,8 +2135,13 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
             presentation.map(|copy| copy.body.as_str()),
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
-    )
-    .map_err(StoreError::from)
+    )?;
+    if changed != 0 && publication_changed {
+        if let Some(published) = published_pr(pr) {
+            write_published_pr(conn, &pr.task_id, published)?;
+        }
+    }
+    Ok(changed)
 }
 
 /// Serialize a Task PR's CI observation to JSON for the `ci_observation` column,
@@ -2109,14 +2173,12 @@ pub struct TaskRepositoryScope {
 fn task_candidates_in(
     conn: &Connection,
     issue: &str,
-    repository: Option<&RepositoryId>,
 ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
     let selector = loopflow_model::id::TaskSelector::parse(issue);
     let mut statement = conn.prepare_cached(
         "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
          JOIN repository_plans w ON w.id=t.repository_id
-         WHERE (?5 IS NULL OR t.repository_id=?5)
-           AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
+         WHERE (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
             OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
             -- A Task created here is sent with its own uuid as the provider id.
             OR t.id='task_'||replace(lower(?3),'-',''))
@@ -2129,7 +2191,6 @@ fn task_candidates_in(
                 selector.local_prefix,
                 selector.external,
                 selector.label,
-                repository.map(RepositoryId::as_str),
             ],
             |row| {
                 Ok((
@@ -2149,7 +2210,7 @@ pub(super) fn resolve_task_id_in(
     repositories: Option<&[String]>,
     expected: Option<&[(TaskId, String, Option<String>)]>,
 ) -> StoreResult<Option<TaskId>> {
-    let mut tasks = task_candidates_in(conn, issue, None)?;
+    let mut tasks = task_candidates_in(conn, issue)?;
     if expected.is_some_and(|expected| tasks != expected) {
         return Err(StoreError::Stale("Task identity candidates changed".into()));
     }
@@ -2321,7 +2382,7 @@ fn same_settle_instant(
         == right.map(time::OffsetDateTime::unix_timestamp)
 }
 
-fn invalid_column(
+pub(super) fn invalid_column(
     index: usize,
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> rusqlite::Error {
@@ -2559,7 +2620,7 @@ pub(crate) fn wave_project_in(conn: &Connection, wave: &WaveId) -> StoreResult<P
                 Edit::ProjectWave(wave.to_string()),
                 Edit::ProjectSlug(Some(name.clone())),
                 Edit::ProjectName(Some(name)),
-                Edit::ProjectStatus(crate::work::project::ProjectStatus::Started),
+                Edit::ProjectStatus(loopflow_model::plan::ProjectStatus::Started),
             ],
         ),
         planning_write::WriteOrigin::Local,
@@ -2939,9 +3000,9 @@ mod local_planning_tests {
 
     #[test]
     fn a_wave_is_made_with_one_project_and_its_tasks_are_in_it() {
-        use crate::work::project::ProjectStatus;
         use crate::work::task::NewTask;
         use crate::work::wave::Wave;
+        use loopflow_model::plan::ProjectStatus;
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let billing = Wave::new(WaveId::new(), "billing".into(), "/repo".into());
@@ -3147,7 +3208,7 @@ mod local_planning_tests {
             serde_json::json!([
                 ["create", "queued", [unknown, desired], null, null, null],
                 ["move", "sent", desired, old_remote, old_remote, null],
-                ["lost", "conflicted", desired, null, old_remote, old_remote],
+                ["lost", "retired", desired, null, old_remote, old_remote],
             ])
         );
 

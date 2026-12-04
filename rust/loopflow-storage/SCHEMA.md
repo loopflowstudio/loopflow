@@ -43,8 +43,8 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_ship_events` — **leaving → LOO-971, task_auto**: id, task_id, kind, at, lf_process_id, person, pid, os_started_at, ended_at, exit_code, error, caller_session_id
 - `task_state_deliveries`: seq, id, task_id, target, base_revision, base_state, attempted, settled, error, conflict_json
 - `task_summaries`: task_id, ended, ended_at, graph, loop_passes, ~~ship_events~~ (leaving → LOO-971, task_auto), wall_seconds, reflect, auto
-- `tasks`: id, repository_id, project_id, external_issue_id, issue_identifier, created_at, issue_title, issue_description, pm_snapshot_synced_at, ~~worktree~~ (leaving → LOO-954, unused_store_members), workspace_slug, abandon_reason, updated_at, abandoned_at, ~~primary_session_id~~ (leaving → LOO-954, unused_store_members), planning_revision, planning_rank, planning_assignee, planning_state, planning_completed_at, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), planning_url, planning_branch_name, planning_team_id, ~~planning_completed~~ (leaving → LOO-877, task_facts_once), planning_deleted_at, ~~branch~~ (leaving → LOO-954, unused_store_members), ~~base_commit~~ (leaving → LOO-954, unused_store_members), ~~parent_pr_id~~ (leaving → LOO-954, unused_store_members), completion_request, completion_error, planning_due_date, ~~checkout_machine_id~~ (leaving → LOO-954, unused_store_members), ~~paused~~ (leaving → LOO-938, plan_hub), ~~shipped_at~~ (leaving → LOO-971, task_auto), ~~ship_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_restarts~~ (leaving → LOO-954, unused_store_members), ~~ship_approved_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_at~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~regressed_in~~ (leaving → LOO-730, unused_store_members), ~~ship_stopped_person~~ (leaving → LOO-954, unused_store_members), parent_task_id
-- `tracker_actions`: seq, id, wave_id, project_id, task_id, subject, kind, value_json, base_json, conflict_json, phase, tracker, remote_id, confirmed_revision, error, sent_at, looked_at
+- `tasks`: id, repository_id, project_id, external_issue_id, issue_identifier, created_at, issue_title, issue_description, pm_snapshot_synced_at, ~~worktree~~ (leaving → LOO-954, unused_store_members), workspace_slug, abandon_reason, updated_at, abandoned_at, ~~primary_session_id~~ (leaving → LOO-954, unused_store_members), planning_revision, planning_rank, planning_assignee, planning_state, planning_completed_at, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), planning_url, planning_branch_name, planning_team_id, ~~planning_completed~~ (leaving → LOO-877, task_facts_once), planning_deleted_at, ~~branch~~ (leaving → LOO-954, unused_store_members), ~~base_commit~~ (leaving → LOO-954, unused_store_members), ~~parent_pr_id~~ (leaving → LOO-954, unused_store_members), completion_request, completion_error, planning_due_date, ~~checkout_machine_id~~ (leaving → LOO-954, unused_store_members), ~~paused~~ (leaving → LOO-938, plan_hub), ~~shipped_at~~ (leaving → LOO-971, task_auto), ~~ship_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_restarts~~ (leaving → LOO-954, unused_store_members), ~~ship_approved_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_at~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~regressed_in~~ (leaving → LOO-730, unused_store_members), ~~ship_stopped_person~~ (leaving → LOO-954, unused_store_members), parent_task_id, planning_pull_request
+- `tracker_actions`: seq, id, wave_id, project_id, task_id, subject, kind, value_json, base_json, ~~conflict_json~~ (leaving → LOO-1187, work_plan_carrier), phase, tracker, remote_id, confirmed_revision, error, sent_at, looked_at, retired_at
 
 ## PR landing
 
@@ -69,10 +69,13 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, sent_seq, seen_seq, error, failing_since, not_taken, not_taken_reason, scope
+- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, ~~scope~~ (leaving → LOO-1187, work_plan_carrier), bootstrapped, tracker_reading, tracker_read_at, tracker_read_error
 - `plan_changes`: seq, repo, owner_table, owner_id
-- `plan_refs`: repo, machine_id, tip
-- `plan_stamps`: owner_id, field, at, machine_id
+- `plan_outgoing`: repository_id, hub_id, seq, page
+- `plan_received`: repository_id, sender_machine, seq, not_taken
+- `plan_refs` — **leaving → LOO-1187, work_plan_carrier**: repo, machine_id, tip
+- `plan_stamps` — **leaving → LOO-1187, work_plan_carrier**: owner_id, field, at, machine_id
+- `plan_unsent`: repo, owner_table, owner_id, field
 - `repository_plans`: id, repo, selected
 
 ## Steer
@@ -111,6 +114,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 - `machine_records`: origin_machine_id, kind, key, row, observed_at
 - `pool_machines`: machine_id, pool, cost_usd, expires_at
+- `rental_repositories`: rental_id, repository_id
 - `rentals`: id, ondemand, provider, provider_name, provider_id, machine_id, by_hand, hardware, usd_per_hour, cap_usd, deadline, state, created_at, ended_at, cost_usd
 - `session_export_changes`: position, session_id
 

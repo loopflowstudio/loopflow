@@ -735,7 +735,7 @@ struct BacklogView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(roadmap.wave.goal.isEmpty ? "No objective recorded." : roadmap.wave.goal)
                 .font(Typography.text).foregroundStyle(palette.textSecondary).textSelection(.enabled)
-            if let project = roadmap.project.present { WaveProjectView(project: project, repo: roadmap.wave.repo) }
+            if let project = roadmap.project.present { WaveProjectView(project: project) }
         }
         .accessibilityIdentifier("wave-objective-detail")
     }

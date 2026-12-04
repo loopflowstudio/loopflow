@@ -218,24 +218,18 @@ use the same binding, and `lf repo` covers repositories without Work.
 `lf config repo --bind ID` explicitly associates even an established checkout.
 The same table retains prior IDs as local locators and exactly one selected ID
 per path; Work, provider mappings, pending effects and execution are untouched.
-An ID already bound to another local path is not reassigned. Binding selects no
-planning destination and publishes nothing. An equal clone name supplies no
-identity; a shared remote does only through the ID its plan refs carry. `--repository ID` resolves at the target
-before Process admission, so SSH need not change the Machine's saved default.
+An ID already bound to another local path is not reassigned. To share the plan
+through a hub, bind both checkouts to the same ID. `--repository ID` resolves at the target before Process admission.
+
 Ownership entries travel as marked Task comments ("Jack Heart claimed this on
 mini" plus a `loopflow-ownership` HTML comment carrying the entry) through the
-ordinary comment delivery to Linear, the plan ref or the hub; arriving comments are parsed
-into the log with the Machine that wrote them. An unknown Machine remains an
+configured tracker or hub. The receiving Machine adds each entry to its log
+with the Machine that wrote it. An unknown Machine remains an
 entry reference, never an invented SSH route.
-Plan refs and the hub address a repository by its RepositoryId. A plan ref
-carries it: a clone that fetches a ref naming another ID records it as a locator of
-its own checkout, so every clone of one remote answers to every Machine's ID
-without a command and keeps its own. A repository
-with no remote binds each clone by hand (`lf config repo --bind <id>`) before a
-hub can reach it. Explicit association converges
-established roots on a selected ID without rewriting Work; Desktop reassociates retained windows on opening/restoration. This associates repository roots, not divergent
-Task/Wave IDs for one provider object; provider correspondence and uncertain
-effect ownership remain with the common planning writer.
+
+Desktop reassociates retained windows on opening or restoration. The planning
+writer handles provider correspondence when two roots have different Work IDs
+for the same tracker object.
 
 Read execution separately from planning:
 
@@ -273,7 +267,7 @@ Machine as owner for any other reason, such as a stale Machine's unclaim, the
 owner claims again.
 
 Without Linear or Asana a claim is first-wins. Each entry carries its `order`,
-taken from its writer's plan clock and past every entry that Machine held for
+taken from its writer's clock and past every entry that Machine held for
 the Task, and `seen`, the entry in effect when it was written (itself when
 there was none). Every Machine sorts the log by `order`, then by the writing
 Machine's id. A claim whose `seen` is not the entry in effect just before it
@@ -281,9 +275,8 @@ loses to the claim holding the Task: it stays in the log and names no owner on
 any Machine. When the claim that lost was this Machine's, its Sessions are told
 who claimed first and the Task is interrupted, which stops its Graph and
 changes nothing in its checkout. `lf task claim` then takes the Task over, as a
-claim that has seen the other. `lf task claim` and `lf task run` on a Task
-nobody owns exchange by each carrier first, for at most five seconds, and go
-ahead when that fails. Entries written before `order` and `seen`, and every
+claim that has seen the other. Claims and runs use the locally held entries.
+Entries written before `order` and `seen`, and every
 entry with Linear or Asana, never lose.
 
 With Linear, a claim sets the assignee to that Machine's Linear viewer and moves
@@ -352,11 +345,9 @@ had started, such as a training job or a dev server, end on the laptop and are
 not restarted.
 
 **Nothing to prepare on mini.** The check before the move clones the repository
-on a Machine that has none and takes the Task in from planning. A personal Git
-plan (`tracker: {git: {personal: true}}`) is read under the laptop's
-planning key, which a Machine without one adopts; a Machine already planning
-under another key fails the check. Authenticate the native provider on mini
-before moving work; a missing login produces the native client's error. Both Machines need an `lf` that
+on a Machine that has none and takes the Task in from planning. When mini is the
+hub, the laptop’s server sends the plan to the new binding. Authenticate the
+native provider on mini before moving work; a missing login produces the native client's error. Both Machines need an `lf` that
 knows how to take a Task in; an older one fails the check, and nothing moves.
 
 **The laptop afterwards.**
@@ -461,23 +452,24 @@ instead: it runs nowhere.
 `--json` and `--subscribe` say so with `reading.kind: "owner"` and
 `task.runs_on` naming mini. One-shot status waits at most 15 seconds for mini.
 
-A rented sandbox has no route to its siblings. On `modal-2`, steering a Task
-`modal-3` runs goes through the tracker instead:
+A rented sandbox sends shared plan changes through its renting hub. On
+`modal-2`, a steer for a Task running on `modal-3` can travel that way:
 
 ```console
 $ lf steer MTG-419 "stop refactoring foo"
-Queued 0199a2f4 in Linear for modal-3; modal-3 is not registered here. modal-3 reads it when it next syncs
+Queued 0199a2f4 in the hub for modal-3; modal-3 is not registered here. modal-3 reads it when it next syncs
 $ lf task status MTG-419
 …
 MTG-419  Runs on modal-3 since Nov 23 09:05; modal-3 is not registered here, so its Graph and Sessions are not read here
 ```
 
-A Machine that owns open Tasks reads its tracker, hub or Git plan about every
-30 seconds. A managed Graph worker needs `lf server` to start. If the server
-exits during a step, the running Graph keeps checking and the worker reads
+The hub's server checks trackers for its bound repositories. A spoke's server
+holds an SSH connection to the hub, exchanges bound repositories when the hub
+reports changes, and polls every 15 seconds as a fallback.
+A managed Graph worker needs `lf server` to start. If the server exits during a step, the running Graph keeps checking and the worker reads
 incoming steers after its next tool call. With the server running, a steer
-also wakes an idle or stopped Task conversation. With no open Tasks owned
-here, background tracker reads stop. A low Linear budget stretches the interval.
+also wakes an idle or stopped Task conversation. A low Linear budget stretches
+the hub's tracker check interval.
 
 When mini is registered but offline, the steer goes through the shared plan.
 Its receipt names the connection failure. Status gives the same reason and
@@ -505,7 +497,7 @@ Task here even when its Wave names a Machine for its next run.
 |---|---|
 | `task.runs_on` | `{machine, since}`, or `null` when this Machine runs it or nobody does |
 | `reading.kind` (status) | `here`, `owner` (the owning Machine answered) or `unobserved` with its `reason` |
-| `delivery.reached` (steer) | `owner`, `shared` (in Linear, Asana, Git or the hub) or `here` (only this Machine has it so far) |
+| `delivery.reached` (steer) | `owner`, `shared` (in Linear, Asana or the hub) or `here` (only this Machine has it so far) |
 
 ## Own and rent Machines
 
@@ -530,7 +522,20 @@ the rental as `requested` with its sandbox name `lf-<id>` before the create,
 creates once, waits for SSH, installs `lf`, adds the Machine, forwards GitHub
 and, when the repository plans in Linear, installs a freshly refreshed Linear
 access token, clones and binds the
-repository, then hands off. A sandbox that never answers SSH is deleted at once.
+repository, and exchanges its plan before handing off. With a remote hub the
+laptop sends the Task to the hub, and `rental.place` runs every step above on
+the hub from its checkout, then starts the Task through the hub's Machine
+connection with the hub's `forward` values. `rental.end` gives a hub-held
+rental back. Neither request is replayed. A spoke sees the hub's claim in the
+plan and asks it for `rental.route` when it needs the Task's execution owner.
+The hub authorizes the spoke's public key on the rental and returns the SSH
+host key it trusts. Daytona authenticates at its gateway with the rental's
+short-lived lease. The hub records an SSH alias and keeps the lease in its
+private SSH configuration. The spoke also uses a private alias with
+`ProxyJump` and a pinned host key. The renting Machine
+holds the plan connection and exchanges changes with the rental while the
+laptop is offline. The repository binding includes Tasks beyond the placed Task's
+Wave. A sandbox that never answers SSH is deleted at once.
 An unanswered create is `unconfirmed` until its name finds it (then deleted,
 since it has no route) or the create's window passes (`lost`); it is never
 resent. The caller asks the sandbox for its architecture. For a release, it
@@ -570,7 +575,7 @@ the pod-scoped key RunPod injects, after reading the price charged so the
 budget can shorten the deadline. On AWS it powers the instance off, which
 terminates it. A guardian only ever shortens the deadline. A machine found
 ended is still deleted, freeing what it leaves (a pod's disk).
-The laptop gives back
+The renting Machine gives back
 when a Task rental has drained and its last Task finished 15 minutes ago, at
 the soft deadline (15 minutes before the hard one), or on `lf machine end`; any
 of them refuses while the sandbox holds uncommitted or unpushed work. Owned
@@ -587,8 +592,9 @@ Copied Session events, history observations, provider text and recorded turns
 live in `machine_records`, keyed by origin Machine and source identity. Capture
 files live under `~/.lf/machines/<origin>/runs`. A successful SSH export and
 import advances the checkpoint. An interrupted exchange leaves the previous
-checkpoint available after restart. Giving back a Machine requires a
-successful copy unless forced.
+checkpoint available after restart. Before giving a Machine back, the renting
+Machine copies its Session history and drains the rental's unsent plan records.
+`lf machine end --force` can discard work that could not be copied.
 
 `lf session list` and `lf task status` identify copies by origin. Read a
 Session with `lf session history show <session> --json`, its saved text with
@@ -694,6 +700,19 @@ directory is removed or after 10 minutes with no clients, held terminals, or
 unfinished Graphs or agents, and its holders close their PTYs and exit when the
 directory is removed.
 
+In a private Home, `release/install.sh`, `lf install` and `lf install promote`
+place a standalone CLI and print the `LF_HOME` to use when running it. The
+main Machine's app, store, server and scheduled jobs stay in place.
+
+| Install environment | Default CLI directory | Home to use when running `lf` |
+|---|---|---|
+| Private `LF_HOME` under the account's usual `HOME` | `$LF_HOME/bin` | `$LF_HOME` |
+| Alternate `HOME` | `$HOME/.local/bin` | An explicit private `LF_HOME`, otherwise `$HOME/.lf` |
+
+`LF_INSTALL_DIR` overrides the CLI directory. On its own it installs on the
+main Machine. Only the installer infers a private Home from an alternate
+`HOME`. Other commands need `LF_HOME` to select it.
+
 Loopflow Dev opens the main Machine through the installed server and CLI,
 using the Swift app from the current checkout. See [Loopflow for macOS](../../swift/README.md).
 
@@ -707,11 +726,15 @@ build and the fallback it replaced, normally the previous build. Other
 content-addressed binaries and app bundles are removed unless a live process
 executes them.
 
-Retained bytes are not a rollback path. `lf self install rollback` refuses
-receipt-managed installs, so going back means switching to a stream whose release
-still opens the store. After a release raises the store's reader floor, older
-binaries, retained or released, fail their own preflight and no rollback path
-exists.
+`lf install` keeps a newer installed build when its release stream is behind.
+Promotion refuses any candidate whose known
+migrations lag behind `~/.lf/loopflow.db` (and `install.sh` enforces the same
+check on already-shipped releases via `preflight --json` before
+`recover-switch` or downloading `Loopflow.dmg`), while ordinary `open_sqlite`
+remains tolerant so running holders and Graphs survive additive upgrades.
+Installing an explicit older version with `install.sh --version` succeeds only
+while the store has no migrations past what that release knows, and prints both
+builds as it replaces `lf`.
 
 `lf self` owns published updates and skill exports; `lf install`
 remains the short update command. Its directory retains the stored

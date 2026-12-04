@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -7,7 +7,7 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 use super::{file_context, file_store};
-use crate::git::scratch::ScratchDir;
+use crate::git::scratch;
 use crate::ops::OpsResult;
 
 const LOCAL_PATH_LIMIT: usize = 2_000;
@@ -17,7 +17,6 @@ const MATCH_LIMIT: usize = 100;
 pub struct TaskFileInventory {
     pub paths: Vec<String>,
     pub scratch: Vec<String>,
-    pub scratch_directory: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub latest_scratch_page: Option<String>,
     pub truncated: bool,
@@ -54,9 +53,7 @@ impl TaskFileInventory {
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
         }
-        let directory = ScratchDir::resolve(&root)?;
-        let marker = directory.marker();
-        let (scratch, truncated) = directory.paths()?;
+        let (scratch, truncated) = scratch::paths(&root)?;
         let mut paths: BTreeSet<String> = scratch.into_iter().collect();
         for bytes in output
             .stdout
@@ -85,7 +82,7 @@ impl TaskFileInventory {
             if !metadata.is_file() {
                 continue;
             }
-            if Path::new(&path) != marker.as_path() && directory.contains(Path::new(&path)) {
+            if Path::new(&path).starts_with(scratch::DIRECTORY) {
                 if scratch.len() < LOCAL_PATH_LIMIT {
                     scratch.push(path.clone());
                 }
@@ -101,7 +98,6 @@ impl TaskFileInventory {
         Ok(Self {
             paths: files,
             scratch,
-            scratch_directory: directory.relative().to_string_lossy().into_owned(),
             latest_scratch_page: latest.map(|(_, path)| path),
             truncated,
         })
@@ -120,7 +116,6 @@ impl TaskFileInventory {
                 self.paths.len() > limit,
             )
         } else {
-            let scratch: HashSet<_> = self.scratch.iter().collect();
             let mut matches: Vec<_> = self
                 .paths
                 .iter()
@@ -128,7 +123,12 @@ impl TaskFileInventory {
                     let lower = path.to_lowercase();
                     let span = match_span(&lower, &query)?;
                     let name = lower.rsplit('/').next().expect("a path has a filename");
-                    Some((!scratch.contains(path), !name.contains(&query), span, path))
+                    Some((
+                        !Path::new(path).starts_with(scratch::DIRECTORY),
+                        !name.contains(&query),
+                        span,
+                        path,
+                    ))
                 })
                 .collect();
             let omitted = matches.len() > limit;
@@ -148,7 +148,6 @@ impl TaskFileInventory {
         Self {
             paths,
             scratch: self.scratch.clone(),
-            scratch_directory: self.scratch_directory.clone(),
             latest_scratch_page: self.latest_scratch_page.clone(),
             truncated: self.truncated || omitted,
         }

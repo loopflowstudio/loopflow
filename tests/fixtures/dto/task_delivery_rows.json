@@ -26,6 +26,11 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": {
+        "number": 123,
+        "url": "https://github.com/loopflowstudio/loopflow/pull/123",
+        "phase": "merged"
+      },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
         "machine_label": "build-server",
@@ -320,6 +325,11 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": {
+        "number": 123,
+        "url": "https://github.com/loopflowstudio/loopflow/pull/123",
+        "phase": "merged"
+      },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
         "machine_label": "build-server",
@@ -612,6 +622,11 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": {
+        "number": 123,
+        "url": "https://github.com/loopflowstudio/loopflow/pull/123",
+        "phase": "merged"
+      },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
         "machine_label": "build-server",
@@ -904,6 +919,7 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
@@ -983,6 +999,7 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
@@ -1062,6 +1079,11 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": {
+        "number": 123,
+        "url": "https://github.com/loopflowstudio/loopflow/pull/123",
+        "phase": "merged"
+      },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
         "machine_label": "build-server",
@@ -1356,6 +1378,11 @@
     },
     "reference": {
       "issue_url": null,
+      "pull_request": {
+        "number": 123,
+        "url": "https://github.com/loopflowstudio/loopflow/pull/123",
+        "phase": "merged"
+      },
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
         "machine_label": "build-server",

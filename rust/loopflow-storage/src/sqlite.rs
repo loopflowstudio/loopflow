@@ -76,7 +76,9 @@ pub use children::ClosedTaskPage;
 pub use graph_inventory::{entry_of, AgentLimitRecovery, GraphExecutionFacts, UnrunGraph};
 pub use revisions::{Revisions, StoreRevisions};
 pub use session_events::{AnsweredTurn, CurrentConversation, TurnSpan};
-pub use task_details::{GraphDetail, GraphDetailInput, GraphDetailReader, TaskDetailFacts};
+pub use task_details::{
+    GraphDetail, GraphDetailInput, GraphDetailReader, TaskDetailFacts, TaskPlanLinks,
+};
 pub use task_work::{Auto, AutoState, OpenWork};
 
 /// A fleet can legitimately queue longer than SQLite's common five-second
@@ -920,15 +922,15 @@ impl SqliteStore {
             .optional()?;
         let saved = parent.is_some();
         let edits = if saved {
-            vec![crate::work::edit::WorkValue::WaveParent(
+            vec![loopflow_model::plan::WorkValue::WaveParent(
                 parent
                     .flatten()
                     .or_else(|| wave.parent_wave_id().map(ToString::to_string)),
             )]
         } else {
             vec![
-                crate::work::edit::WorkValue::WaveName(wave.name().into()),
-                crate::work::edit::WorkValue::WaveParent(
+                loopflow_model::plan::WorkValue::WaveName(wave.name().into()),
+                loopflow_model::plan::WorkValue::WaveParent(
                     wave.parent_wave_id().map(ToString::to_string),
                 ),
             ]
@@ -962,11 +964,7 @@ fn validate_wave_parent(
     repo: &str,
     parent: Option<&WaveId>,
 ) -> StoreResult<()> {
-    if name.is_empty() || name.contains(['/', '\\']) || matches!(name, "." | "..") {
-        return Err(StoreError::InvalidData(format!(
-            "Wave name must be one segment: {name:?}"
-        )));
-    }
+    crate::work::edit::validate_wave_name(name)?;
     if let Some(parent) = parent {
         let parent_repo: String = conn.query_row(
             "SELECT repo FROM waves WHERE id=?1 AND retired_at IS NULL",
@@ -978,21 +976,26 @@ fn validate_wave_parent(
                 "Wave directory parent belongs to another repository".into(),
             ));
         }
-        let cycle: bool = conn.query_row(
+        validate_wave_ancestry(conn, id.as_str(), parent.as_str())?;
+    }
+    Ok(())
+}
+
+fn validate_wave_ancestry(conn: &Connection, id: &str, parent: &str) -> StoreResult<()> {
+    let cycle: bool = conn
+        .prepare_cached(
             "WITH RECURSIVE ancestors(id, parent_wave_id) AS (
                 SELECT id, parent_wave_id FROM waves WHERE id = ?1
                 UNION
                 SELECT w.id, w.parent_wave_id FROM waves w
                 JOIN ancestors a ON w.id = a.parent_wave_id
              ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ?2)",
-            params![parent, id],
-            |row| row.get(0),
-        )?;
-        if cycle {
-            return Err(StoreError::InvalidData(
-                "Wave parent would create a cycle".into(),
-            ));
-        }
+        )?
+        .query_row(params![parent, id], |row| row.get(0))?;
+    if cycle {
+        return Err(StoreError::InvalidData(
+            "Wave parent would create a cycle".into(),
+        ));
     }
     Ok(())
 }
@@ -1480,8 +1483,8 @@ impl SqliteStore {
                 &crate::work::edit::WorkEdit::for_target(
                     update.wave_id.as_str(),
                     &[
-                        crate::work::edit::WorkValue::WaveName(name.into()),
-                        crate::work::edit::WorkValue::WaveParent(parent.map(|p| p.to_string())),
+                        loopflow_model::plan::WorkValue::WaveName(name.into()),
+                        loopflow_model::plan::WorkValue::WaveParent(parent.map(|p| p.to_string())),
                     ],
                 ),
             )?;
@@ -1492,8 +1495,8 @@ impl SqliteStore {
                     &crate::work::edit::WorkEdit::for_target(
                         project.as_str(),
                         &[
-                            crate::work::edit::WorkValue::ProjectSlug(Some(name.into())),
-                            crate::work::edit::WorkValue::ProjectName(Some(name.into())),
+                            loopflow_model::plan::WorkValue::ProjectSlug(Some(name.into())),
+                            loopflow_model::plan::WorkValue::ProjectName(Some(name.into())),
                         ],
                     ),
                 )?;

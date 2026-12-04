@@ -5,7 +5,7 @@ pub mod worktrees;
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Seek, Write};
+use std::io::{self, Seek, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -211,35 +211,9 @@ pub(crate) fn find_worktree_for_branch(
     repo: &Path,
     branch: &str,
 ) -> Result<Option<PathBuf>, GitError> {
-    let output = run_git(repo, &["worktree", "list", "--porcelain"])?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: "git worktree list --porcelain".to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut current_path: Option<PathBuf> = None;
-
-    for line in stdout.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            current_path = Some(PathBuf::from(path.trim()));
-            continue;
-        }
-
-        if let Some(worktree_branch) = line.strip_prefix("branch ") {
-            let worktree_branch = worktree_branch
-                .trim()
-                .strip_prefix("refs/heads/")
-                .unwrap_or(worktree_branch.trim());
-            if worktree_branch == branch {
-                return Ok(current_path);
-            }
-        }
-    }
-
-    Ok(None)
+    Ok(worktrees::registered_worktrees(repo)?
+        .into_iter()
+        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path)))
 }
 
 fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
@@ -638,7 +612,7 @@ pub(crate) fn has_staged_changes(
 
 /// Stage all changes.
 pub fn stage_all(repo: &Path, inherit: &impl Fn(&mut Command)) -> Result<(), GitError> {
-    scratch::ScratchDir::resolve(repo)?.ensure()?;
+    scratch::exclude(repo)?;
     git_stdout_inheriting(repo, &["add", "-A"], inherit)?;
     Ok(())
 }
@@ -1091,7 +1065,7 @@ pub(crate) fn worktree_add_inheriting(
         });
     }
     mark_lf_created(path, inherit);
-    scratch::ScratchDir::resolve(path)?.ensure()?;
+    scratch::ensure(path)?;
     Ok(())
 }
 
@@ -1454,41 +1428,64 @@ pub fn diff_names(repo: &Path, old: &str, new: &str) -> Result<Vec<PathBuf>, Git
         .collect())
 }
 
-/// Keep `entry` out of every commit in this checkout through its own
-/// `info/exclude`, for files lf writes into a repository that may not ignore
-/// them. The repository's `.gitignore` is left alone.
+/// Add a Git ignore rule in `info/exclude`, shared by the repository's linked
+/// worktrees.
 ///
 /// # Errors
 /// Returns the I/O failure when Git can't run or the exclude file can't be written.
-pub fn exclude(repo_root: &Path, entry: &str) -> Result<(), std::io::Error> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(["rev-parse", "--git-path", "info/exclude"])
-        .output()?;
-    // Outside a Git checkout nothing can commit the file.
-    if !output.status.success() {
-        return Ok(());
+pub fn exclude(repo_root: &Path, entry: &str) -> io::Result<()> {
+    replace_exclude(repo_root, None, entry)
+}
+
+pub(crate) fn replace_exclude(
+    repo_root: &Path,
+    former: Option<&str>,
+    entry: &str,
+) -> io::Result<()> {
+    let path = match worktrees::git_common_dir(repo_root) {
+        Ok(common) => common.join("info/exclude"),
+        // Outside a Git checkout nothing can commit the file.
+        Err(GitError::CommandFailed { .. }) => return Ok(()),
+        Err(error) => return Err(io::Error::other(error)),
+    };
+    let read = || match fs::read(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        result => result,
+    };
+    if updated_excludes(read()?, former, entry).is_some() {
+        // Another worktree may install a different rule before we hold the lock.
+        let _lock = crate::config::files::lock(&path).map_err(io::Error::other)?;
+        if let Some(bytes) = updated_excludes(read()?, former, entry) {
+            crate::config::files::atomic_write(&path, &bytes).map_err(io::Error::other)?;
+        }
     }
-    // `--git-path` answers relative to the repo when run at its root (main
-    // repos) and absolute for linked worktrees — absolutize before writing.
-    let mut path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
-    if path.is_relative() {
-        path = repo_root.join(path);
+    Ok(())
+}
+
+fn updated_excludes(mut bytes: Vec<u8>, former: Option<&str>, entry: &str) -> Option<Vec<u8>> {
+    let lines = bytes.split_inclusive(|byte| *byte == b'\n');
+    let matches = |line: &[u8], rule: &str| {
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        line.strip_suffix(b"\r").unwrap_or(line) == rule.as_bytes()
+    };
+    let present = lines.clone().any(|line| matches(line, entry));
+    if let Some(old) = former.filter(|old| lines.clone().any(|line| matches(line, old))) {
+        bytes = lines
+            .filter(|line| !matches(line, old))
+            .flatten()
+            .copied()
+            .collect();
+    } else if present {
+        return None;
     }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    if !present {
+        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+            bytes.push(b'\n');
+        }
+        bytes.extend(entry.as_bytes());
+        bytes.push(b'\n');
     }
-    let mut text = std::fs::read_to_string(&path).unwrap_or_default();
-    if text.lines().any(|line| line.trim() == entry) {
-        return Ok(());
-    }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(entry);
-    text.push('\n');
-    std::fs::write(path, text)
+    Some(bytes)
 }
 
 #[cfg(test)]
@@ -1952,7 +1949,8 @@ mod tests {
         let repo = init_repo();
         commit_file(repo.path(), "README.md", "hello");
 
-        let wt_path = repo.path().parent().unwrap().join("new-worktree");
+        let parent = tempfile::tempdir().unwrap();
+        let wt_path = parent.path().join("checkout with a trailing space ");
         worktree_add(
             repo.path(),
             &wt_path,
@@ -1963,8 +1961,10 @@ mod tests {
         )
         .expect("worktree add");
 
-        // Verify worktree exists
-        assert!(wt_path.exists());
+        assert_eq!(
+            find_worktree_for_branch(repo.path(), "new-feature").unwrap(),
+            Some(wt_path.canonicalize().unwrap())
+        );
 
         // Verify branch was created
         let branch = current_branch(&wt_path).expect("get branch");

@@ -1,5 +1,6 @@
 use crate::support::{self, prepare_conversation, record_native, CALLER};
 use loopflow_execution::process::attachment;
+use loopflow_execution::work::task::{GithubPr, PrPublication, TaskId, TaskPr, TaskPrId};
 
 use std::process::{Command, Output};
 
@@ -735,7 +736,9 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let (_, grandchild) = file("Tune the budget", Some(&landed));
     let (kept_id, kept) = file("Budget dashboards", Some(&landed));
 
-    let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let path = home.path().join("loopflow.db");
+    let database = rusqlite::Connection::open(&path).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&path).unwrap();
     let publish = |task: &str, number: u32, merged: bool| {
         let branch = format!("pr-{number}");
         database
@@ -751,18 +754,36 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
                 [task, &branch],
             )
             .unwrap();
-        database
-            .execute(
-                "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,created_at,updated_at,github_number,github_url,merge_commit)
-                 VALUES(?1,?2,1,?3,?3,'base',1,1,1,?4,'https://example.test/pr/'||?4,?5)",
-                rusqlite::params![
-                    uuid::Uuid::new_v4().to_string(),
-                    task,
-                    branch,
-                    number,
-                    merged.then_some("abc123")
-                ],
-            )
+        let at = time::OffsetDateTime::UNIX_EPOCH;
+        store
+            .insert_task_pr(&TaskPr {
+                id: TaskPrId::new(),
+                task_id: TaskId::parse(task).unwrap(),
+                sequence: 1,
+                slug: branch.clone(),
+                branch,
+                base_commit: "base".into(),
+                parent_pr_id: None,
+                publication: Some(PrPublication {
+                    requested_at: at,
+                    presentation: None,
+                    github: Some(GithubPr {
+                        number,
+                        url: format!("https://example.test/pr/{number}"),
+                        head_sha: None,
+                    }),
+                    merge: None,
+                }),
+                merge_commit: merged.then(|| "abc123".into()),
+                abandoned_at: None,
+                created_at: at,
+                updated_at: at,
+                ci_observation: None,
+                github_observation: None,
+                linear_attachment_id: None,
+                linear_comment_id: None,
+                linear_link_error: None,
+            })
             .unwrap();
     };
     publish(&parent_id, 1979, true);

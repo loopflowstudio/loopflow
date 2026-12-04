@@ -793,7 +793,7 @@ impl LinearClient {
 
     async fn project_status_id(
         &self,
-        status: loopflow_storage::work::project::ProjectStatus,
+        status: loopflow_model::plan::ProjectStatus,
     ) -> LinearResult<String> {
         let team = self.require_team_id()?;
         self.project_statuses()
@@ -1355,6 +1355,21 @@ impl LinearClient {
 
     /// Deliver the caller's UUID. An uncertain reply is resolved by exact identity.
     pub async fn sync_comment(&self, id: &str, issue: &str, body: &str) -> LinearResult<()> {
+        self.deliver_comment(id, issue, body, false).await
+    }
+
+    /// A PR's managed comment can carry its previous state on the first send here.
+    async fn sync_managed_comment(&self, id: &str, issue: &str, body: &str) -> LinearResult<()> {
+        self.deliver_comment(id, issue, body, true).await
+    }
+
+    async fn deliver_comment(
+        &self,
+        id: &str,
+        issue: &str,
+        body: &str,
+        managed: bool,
+    ) -> LinearResult<()> {
         let id = comment_delivery_id(id)?;
         let id = id.as_str();
         let response: LinearResult<CommentData> = self
@@ -1392,10 +1407,14 @@ impl LinearClient {
                 };
                 let comment = &read["comment"];
                 if comment["id"].as_str() == Some(id)
-                    && comment["body"].as_str() == Some(body)
                     && comment["issue"]["id"].as_str() == Some(issue)
                 {
-                    return Ok(());
+                    if comment["body"].as_str() == Some(body) {
+                        return Ok(());
+                    }
+                    if managed {
+                        return self.update_comment(id, body).await;
+                    }
                 }
                 Err(LinearError::Message(match result {
                     Err(error) => format!("Comment {id} is pending sync: {error}"),
@@ -2016,7 +2035,7 @@ struct TeamCreatePayload {
 #[derive(Deserialize)]
 struct ProjectStatusNode {
     #[serde(rename = "type")]
-    type_: loopflow_storage::work::project::ProjectStatus,
+    type_: loopflow_model::plan::ProjectStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2024,7 +2043,7 @@ struct ProjectStatusChoice {
     #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid")]
     id: String,
     #[serde(rename = "type")]
-    type_: loopflow_storage::work::project::ProjectStatus,
+    type_: loopflow_model::plan::ProjectStatus,
     position: f64,
     #[serde(rename = "teamId")]
     team_id: Option<String>,
@@ -2611,7 +2630,7 @@ mod tests {
             let client = LinearClient::with_base_url("fixture".into(), Some(team.into()), base_url);
             assert_eq!(
                 client
-                    .project_status_id(loopflow_storage::work::project::ProjectStatus::Completed)
+                    .project_status_id(loopflow_model::plan::ProjectStatus::Completed)
                     .await
                     .unwrap(),
                 preferred
@@ -2636,7 +2655,7 @@ mod tests {
             let client =
                 LinearClient::with_base_url("fixture".into(), Some("selected".into()), base_url);
             let error = client
-                .project_status_id(loopflow_storage::work::project::ProjectStatus::Completed)
+                .project_status_id(loopflow_model::plan::ProjectStatus::Completed)
                 .await
                 .unwrap_err();
             assert!(error.to_string().contains("cursor"));

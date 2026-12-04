@@ -120,6 +120,8 @@ final class TaskFilesStore {
         }
     }
 
+    static let scratchDirectory = ".lf/scratch"
+
     private(set) var scratchPaths: [String] = []
     private var latestScratchPage: String?
     private var scratchGeneration = 0
@@ -131,7 +133,6 @@ final class TaskFilesStore {
         do {
             let inventory = try await query.taskFind(issue: issue, limit: 1)
             guard !Task.isCancelled, scratchGeneration == generation else { return }
-            diffReview.scratchDirectory = inventory.scratchDirectory
             scratchPaths = inventory.scratch
             latestScratchPage = inventory.latestScratchPage
             scratchError = nil
@@ -427,7 +428,6 @@ final class TaskFilesStore {
 
     private func forgetScratch() {
         scratchGeneration += 1
-        diffReview.scratchDirectory = nil
         scratchPaths = []
         latestScratchPage = nil
     }
@@ -452,7 +452,7 @@ final class TaskFilesStore {
             guard !Task.isCancelled else { return }
         }
         await rereadDocuments(matching: paths)
-        if !Task.isCancelled, page == .changes, let tour = diffReview.tourPath, paths.contains(tour) {
+        if !Task.isCancelled, page == .changes, paths.contains(diffReview.tourPath) {
             await diffReview.refreshTour()
         }
     }
@@ -513,23 +513,19 @@ final class TaskFilesStore {
         let comparisonChanged = committed || !visible.isEmpty
         await tree.rereadDirectories(holding: tree.showIgnored ? changed : visible)
         guard !Task.isCancelled else { return }
-        let configurationChanged = Self.touches(changed, ".lf/config.yaml")
-        if configurationChanged || diffReview.scratchDirectory == nil {
+        let scratch = Self.scratchDirectory
+        let scratchWrites = changed.filter { $0.hasPrefix(scratch + "/") }
+        let pages = scratchWrites.filter(Self.isScratchPage)
+        if Self.touches(changed, scratch) || !scratchWrites.subtracting(pages).isEmpty {
             await refreshScratch()
         }
-        if let scratch = diffReview.scratchDirectory {
-            let pages = changed.filter { $0.hasPrefix(scratch + "/") && Self.isScratchPage($0) }
-            if !configurationChanged, Self.touches(changed, scratch) || visible.subtracting(pages).contains(where: { $0.hasPrefix(scratch + "/") }) {
-                await refreshScratch()
-            }
-            if !pages.isEmpty { await reconcileScratchWrites(pages) }
-        }
+        if !pages.isEmpty { await reconcileScratchWrites(pages) }
         guard !Task.isCancelled else { return }
         // Re-read retained documents even when another file or terminal is visible.
         await rereadDocuments(matching: changed)
         guard !Task.isCancelled else { return }
         if !comparisonChanged {
-            if page == .changes, configurationChanged || diffReview.tourPath.map({ Self.touches(changed, $0) }) == true {
+            if page == .changes, Self.touches(changed, diffReview.tourPath) {
                 await diffReview.refreshTour()
             }
             return

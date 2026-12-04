@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::config::Config;
 use crate::error::LoadError;
-use crate::git::scratch::ScratchDir;
 use crate::graph::instructions::render_graph_instructions;
 use crate::graph::{compile_graph_with_catalog, ConcreteStep, DefinitionLoader};
 use crate::harness::launcher;
@@ -115,10 +113,6 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
         .as_ref()
         .or(home.as_ref())
         .ok_or_else(|| LoadError::InvalidSkill("home directory not found".into()))?;
-    let scratch = match &options.repo {
-        Some(repo) => ScratchDir::resolve(repo)?.relative().to_path_buf(),
-        None => Config::default().scratch,
-    };
     let catalog = SkillCatalog::load(
         options.repo.as_deref(),
         home.as_deref(),
@@ -159,7 +153,7 @@ pub fn sync_skills(options: &SkillSyncOptions) -> Result<SkillSyncReport, LoadEr
         // A scoped export can claim a different menu name from the full catalog.
         graphs.remove(&name);
         let skill = catalog.exact(&source).expect("projected source exists");
-        let content = render_skill(skill, &name, &catalog, &scratch)?;
+        let content = render_skill(skill, &name, &catalog)?;
         skill_exports.insert(
             name,
             Export {
@@ -509,14 +503,11 @@ fn render_skill(
     skill: &SkillSource,
     name: &str,
     catalog: &SkillCatalog,
-    scratch: &Path,
 ) -> Result<String, LoadError> {
     let content = catalog.read_source(skill)?;
     let body = split_frontmatter(&content).map_or(content.as_str(), |(_, body)| body);
-    let body = invocation::render_scratch(body, scratch);
     let description = skill_description(&content)
         .unwrap_or_else(|| format!("Run the loopflow {} skill.", skill.name));
-    let description = invocation::render_scratch(&description, scratch);
     let source = skill.path.as_ref().map_or_else(String::new, |path| {
         format!(
             "Base directory for this skill: {}\n\n",
@@ -1256,14 +1247,10 @@ mod tests {
             let root = home.path().join(vendor).join("skills");
             for name in builtins::builtin_skill_names() {
                 let exported = fs::read_to_string(root.join(name).join("SKILL.md")).unwrap();
-                assert!(
-                    !exported.contains("<scratch>"),
-                    "{vendor} exported a token in {name}"
-                );
                 let source = builtins::get_builtin_skill(name).unwrap();
                 let body = split_frontmatter(source).map_or(source, |(_, body)| body);
                 assert!(
-                    exported.contains(&body.trim().replace("<scratch>", ".lf/scratch")),
+                    exported.contains(body.trim()),
                     "{vendor} omitted {name}'s method"
                 );
             }

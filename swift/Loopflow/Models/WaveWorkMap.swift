@@ -190,12 +190,31 @@ public struct TaskOwner: Codable, Sendable, Hashable {
 /// Task Work and remains after execution finishes.
 public struct TaskReferenceSnapshot: Decodable, Sendable, Hashable {
     public let issueUrl: URL?
+    public let pullRequest: PublishedPullRequest?
     public let workspace: TaskWorktreeSnapshot?
 
     enum CodingKeys: String, CodingKey {
         case workspace
         case issueUrl = "issue_url"
+        case pullRequest = "pull_request"
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        issueUrl = try values.decodeIfPresent(URL.self, forKey: .issueUrl)
+        pullRequest = try values.decode(PublishedPullRequest?.self, forKey: .pullRequest)
+        workspace = try values.decodeIfPresent(TaskWorktreeSnapshot.self, forKey: .workspace)
+    }
+}
+
+public struct PublishedPullRequest: Decodable, Sendable, Hashable {
+    public enum Phase: String, Decodable, Sendable, Hashable {
+        case open, merged, abandoned
+    }
+
+    public let number: UInt32
+    public let url: URL
+    public let phase: Phase
 }
 
 public struct TaskWorktreeSnapshot: Decodable, Sendable, Hashable {

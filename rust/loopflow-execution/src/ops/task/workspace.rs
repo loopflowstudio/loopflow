@@ -7,6 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::file_store;
+use crate::git::scratch::DIRECTORY;
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -194,14 +195,9 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
             scratch: true,
         };
     }
-    let scratch = crate::git::scratch::ScratchDir::resolve(root).map_or(true, |scratch| {
-        paths.iter().any(|path| {
-            let relative = Path::new(path);
-            scratch.contains(relative)
-                || scratch.relative().starts_with(relative)
-                || path == ".lf/config.yaml"
-        })
-    });
+    let scratch = paths
+        .iter()
+        .any(|path| crate::git::scratch::overlaps(Path::new(path)));
     if paths
         .iter()
         .any(|p| p == ".git" || p.starts_with(".git/") || p == ".lf/config.yaml")
@@ -229,9 +225,8 @@ fn classify_changes(root: &Path, paths: &BTreeSet<String>, ignore_failed: &mut b
 }
 
 fn scan_scratch_files(root: &Path) -> std::io::Result<Vec<TaskScratchFile>> {
-    let scratch = crate::git::scratch::ScratchDir::resolve(root)?;
-    let tour = scratch.relative().join("tour.yaml");
-    let (paths, _) = scratch.paths()?;
+    let tour = Path::new(DIRECTORY).join("tour.yaml");
+    let (paths, _) = crate::git::scratch::paths(root)?;
     Ok(paths
         .into_iter()
         .filter(|path| Path::new(path) == tour || super::find::is_scratch_page(Path::new(path)))
@@ -274,10 +269,7 @@ mod tests {
         };
         git(&["init", "-q"]);
         std::fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
-        crate::git::scratch::ScratchDir::resolve(repo.path())
-            .unwrap()
-            .ensure()
-            .unwrap();
+        crate::git::scratch::ensure(repo.path()).unwrap();
         let classify = |paths: &[&str]| {
             let paths: BTreeSet<_> = paths.iter().map(|p| p.to_string()).collect();
             classify_changes(repo.path(), &paths, &mut false)
@@ -332,7 +324,6 @@ mod tests {
             }
         );
 
-        std::fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         std::fs::write(repo.path().join(".lf/scratch/page.html"), "<p>v1</p>").unwrap();
         std::fs::write(repo.path().join(".lf/scratch/notes.tmp"), "ignore").unwrap();
         std::fs::write(repo.path().join(".lf/scratch/tour.yaml"), "first: []\n").unwrap();

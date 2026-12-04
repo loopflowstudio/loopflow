@@ -1311,9 +1311,13 @@ fn require_schema(schema_version: u32) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn file_sha256(path: &Path) -> Result<String> {
-    let bytes = fs::read(path).with_context(|| format!("read artifact {}", path.display()))?;
-    Ok(hex::encode(Sha256::digest(bytes)))
+pub fn file_sha256(path: &Path) -> Result<String> {
+    let mut file =
+        fs::File::open(path).with_context(|| format!("open artifact {}", path.display()))?;
+    let mut digest = Sha256::new();
+    std::io::copy(&mut file, &mut digest)
+        .with_context(|| format!("read artifact {}", path.display()))?;
+    Ok(hex::encode(digest.finalize()))
 }
 
 pub(crate) fn app_bundle_for_executable(path: &Path) -> Result<&Path> {

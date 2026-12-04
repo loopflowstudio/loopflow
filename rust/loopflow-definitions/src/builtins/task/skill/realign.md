@@ -10,21 +10,21 @@ observed. Include upstream changes, related work and new decisions. Distinguish
 what happened from why you think it happened. Reuse existing results. Run a
 check only to settle an open question.
 
-Open `<scratch>/concept-review.html` first. When it reviews the current code,
+Open `.lf/scratch/concept-review.html` first. When it reviews the current code,
 work from its findings. Before implementation, the review itself is what was
 learned. Without a current review, look once for a simpler shape or a concept,
 type or path the design can drop.
 
 **Is the plan still right?** Recover the outcome and constraints from the
 conversation, review feedback, plan and code. Ask for the specific decision
-when intent is missing. Correct mistaken assumptions in `<scratch>/plan.md`
+when intent is missing. Correct mistaken assumptions in `.lf/scratch/plan.md`
 and delete steps that no longer apply. Keep promised behavior that is still
 missing. Keep considered direction and deliberate trade-offs in the plan, and
 name any choice still open. Find the brief's "Done when", or the plan's
 outcome when the brief has none: it is the bar for everything below.
 
 **Turn the review into a target.** The outer loop exists to make the next
-review pass. Under `## Review targets` in `<scratch>/plan.md`, write what the
+review pass. Under `## Review targets` in `.lf/scratch/plan.md`, write what the
 next pass must make true for that review to pass, each a behavior someone can
 check. `concept-review` checks those first. Replace targets that are met;
 never add one for a finding that doesn't meet the bar below.
@@ -38,7 +38,7 @@ Give each finding a place:
 - **`## Deferred findings`** takes everything else, with what each would
   take: hardening for cases the work's real use is unlikely to meet, nicer
   shapes, separate outcomes. `ship-review` reads them there, and that is where
-  a person decides findings. Put new ideas in `<scratch>/questions.md`.
+  a person decides findings. Put new ideas in `.lf/scratch/questions.md`.
 - Correct the plan and any clear user-docs mismatch under `docs/` or in a
   `README.md`. Record the docs fix in the plan. Never downgrade a newer
   architecture doc to match a legacy name that the review flagged as a
@@ -80,7 +80,7 @@ loop stops when the brief's "Done when" holds and the review targets are met.
 Any other run (`plan`, `refresh`, standalone, or a step outside the loop)
 reports what remains and names no verdict, in the reply or the plan. Record
 any open irreversible choice or premise collision in both
-`<scratch>/questions.md` and the plan.
+`.lf/scratch/questions.md` and the plan.
 
 ## Keeping notes readable
 

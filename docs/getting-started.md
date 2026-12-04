@@ -150,16 +150,29 @@ lf land --no-wait                # arm auto-merge and return; nothing watches
 ## Keep Loopflow updated
 
 ```bash
-lf install                       # update to the latest stable build
+lf install                       # update on the recorded stream (stable by default)
 lf install --preview             # follow every release as it ships
 lf install --dev                 # follow green main builds (needs gh auth)
+lf install --stable              # follow stable again
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)
 lf doctor                        # check installation, store, and process health
 ```
 
+```console
+$ lf install --stable
+stable v0.16.0 is not newer than the installed 0.17.0; keeping it
+stream: stable (recorded in ~/.lf/config.yaml)
+```
+
+The stream flag records your choice even when Loopflow keeps the installed
+build. `lf install` without a flag follows that choice.
+
 `lf install` also keeps the local client server (used by Loopflow Desktop and
 held Task conversations) in sync without interrupting running agents. Check it
 with `lf server status`, or see [Connect clients](server.md).
+
+Pass `--cli-only` to `install.sh` or set `LF_INSTALL_CLI_ONLY=1` to skip
+first-time Desktop setup. An existing Loopflow.app updates with the CLI.
 
 ## Common flags
 

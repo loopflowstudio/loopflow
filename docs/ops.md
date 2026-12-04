@@ -86,11 +86,9 @@ gh pr close                                      # close the PR and keep the Tas
 
 ### Working notes
 
-Working notes travel with the checkout. The scratch directory defaults to
-`.lf/scratch/`. Set `scratch: work/notes` in `.lf/config.yaml` to use another
-repository-relative directory. Loopflow writes an ignore rule inside the
-chosen directory. Git keeps tracking existing files. Top-level `scratch/`
-is an ordinary project directory by default.
+Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
+to every linked worktree. Git keeps tracking existing files, and top-level
+`scratch/` remains ordinary project content.
 
 `lf task files`, `lf task find`, `lf task grep`, and Desktop’s Open & Scratch
 rail still show the working notes. Recent edits postpone stale checkout pruning.
@@ -220,7 +218,8 @@ lf machine login codex mini                      # approve here; mini keeps its 
 lf --machine mini task list                      # run any lf command on mini
 lf task move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
 lf --wave product set machine mini               # default new Tasks in `product` to mini
-lf machine hub mini                              # exchange this Machine's plan with mini, live
+lf machine hub mini                              # exchange this Machine's plan with mini
+lf machine hub --clear                           # use this Machine as its own hub
 ```
 
 `--machine` runs the entire command on the target host in its saved repository.
@@ -231,11 +230,13 @@ A Task that runs on mini needs no `--machine` to inspect or edit:
 `lf task status`, `lf task files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. Moving a Task carries
-its untracked working notes into the target worktree alongside its Session
-(leaving `git status` clean and nothing extra on `origin`); a fresh checkout on
-a Machine the Task never moved to does not have those notes. `lf machine remove mini` forgets the connection without stopping work running
-there. Machines that clone the same repository share its plan through Git; a
-hub makes that take seconds. See
+its untracked `.lf/scratch/` notes alongside its Session and leaves `git status`
+clean. `lf machine remove mini` forgets the connection without stopping work
+running there.
+
+This Machine is its own hub by default. Name an always-on Machine as your hub
+(`lf machine hub mini`) to share plans and work memory across Machines. The hub
+automatically prepares checkouts for repositories with an origin. See
 [Share the plan](work.md#share-the-plan-with-your-team).
 
 Group owned machines into a pool and fall back to on-demand rentals when none
@@ -263,7 +264,22 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-  `AWS_REGION`). Pass keys via `doppler run -- lf …`.
+  `AWS_REGION`). The Machine that rents checks its environment first and
+  then the Doppler project configured for its Loopflow home (normally `~/.lf`).
+  A local shell can also pass keys with `doppler run -- lf …`.
+- With a remote hub, run `lf ondemand` commands, `lf task run --rent`,
+  `lf machine login <provider> <rental>` and `lf machine end <rental>` from
+  your current Machine. They use the hub's templates and rentals. Give the
+  hub's Machine server access to the provider credentials. The hub signs the
+  rental in with its own logins, clones its checkout there, and starts the Task
+  with what the hub's checkout forwards. It records the deadline and spending
+  cap, collects Session history, and gives the rental back once its work is
+  done. `lf task run --rent` returns once the Task starts. It honors the
+  selected Graph, `--from`, and `--agent` on the rental.
+- Open the Task's conversation with `lf resume --task <task>`. SSH jumps
+  through the hub, which supplies the rental's host key. The laptop needs its
+  usual SSH access to the hub. Rentals that run their own SSH server use the
+  laptop's default public key.
 - **Options:** `--gpu` requests a GPU (RunPod, AWS, Modal); `--spot` rents
   interruptible capacity (AWS, RunPod); `--reserved` (Modal only) pins the CPU
   and memory floor to `--vcpus` and `--memory-gb` instead of bursting.
@@ -275,7 +291,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf ondemand list` and `lf machine end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
-- A rental claims the Task once its repository is ready. If the launch connection
+- A rental receives the repository plan before it runs the Task. It can file
+  follow-ups in other Waves and Tasks with no Wave. If the launch connection
   drops, repeat the placement command. It checks the recorded Machine and reports
   a Graph that already started. Plain `lf task run` advances that Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
@@ -297,13 +314,13 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Search the collected text with `lf session history search <text> --task <id>`.
   Read the last collected transcript with `lf session history show <id> --transcript`
   and its token and cost totals with `lf session usage --session <id>`.
-- Task rentals start with the Task's local working notes and return 15
-  minutes after their last Task finishes. Give-back makes a final copy of
-  Session history and working notes back into your local worktree. Unpushed
-  work or uncopied notes block return unless you pass `--force`, including when
-  SSH cannot reach a sandbox that is still running. If a preempted rental ends
-  before copying back, notes written since the last copy are lost and the step
-  reruns.
+- A Task sent directly to a rental brings its checkout notes. A rental
+  requested through a hub starts from the hub's checkout of the repository.
+  Task rentals return 15 minutes after their last Task finishes. Give-back
+  copies Session history and checkout notes to the Machine that rented it
+  and drains unsent plan records. Unpushed work or a failed copy blocks
+  return unless you pass `--force`. A rental preempted before the final copy
+  can lose notes still on the sandbox.
 - If the provider already ended the sandbox, `lf machine end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine list` and `lf machine status`; `lf machine status modal-1`

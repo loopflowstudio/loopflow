@@ -113,9 +113,8 @@ pub fn create(
             return Err(error);
         }
     };
-    if let Some(provider) = loopflow_execution::config::load_config_or_default(Some(repo))
-        .planning_transport()
-        .map(|tracker| tracker.name())
+    if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
+        .map(|tracker| tracker.display_name())
         // An admitted creation exchanges planning after its answer.
         .filter(|_| receipt.task.tracker_id.is_none() && after.is_none())
     {

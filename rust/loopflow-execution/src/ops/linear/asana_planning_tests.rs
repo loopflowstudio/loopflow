@@ -29,6 +29,7 @@ struct Asana {
     creations: usize,
     clock: u32,
     offline: bool,
+    lose_next_update: bool,
 }
 
 impl Asana {
@@ -141,7 +142,11 @@ async fn update(
     } else {
         Value::Null
     };
-    data(task.clone())
+    let body = task.clone();
+    if std::mem::take(&mut asana.lose_next_update) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    data(body)
 }
 
 async fn team_projects(State(state): State<Shared>, Segment(team): Segment<String>) -> Response {
@@ -431,6 +436,71 @@ fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
         let comments = fixture.store.task_comments(&saved.id).unwrap();
         assert_eq!(comments.comments.len(), 1);
         assert!(comments.pending_sync.is_empty());
+    });
+}
+
+#[test]
+fn asana_readback_retires_a_rendered_edit_and_sends_the_next_one() {
+    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+    use loopflow_storage::work::task::TaskUpdate;
+
+    with_asana(|runtime, fixture, repo, state| {
+        let saved = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Track description".into()),
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let id = saved.tracker_id.as_ref().unwrap().as_str();
+        let sqlite = &fixture.store.sqlite;
+        let owner = ActionOwner::Task(saved.id.clone());
+        let edit = |description: &str| {
+            let revision = sqlite.task(&saved.id).unwrap().unwrap().revision;
+            sqlite
+                .edit_task(
+                    &saved.id,
+                    revision,
+                    &TaskUpdate {
+                        description: Some(description.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        };
+        let action = || sqlite.tracker_actions_for(&owner).unwrap().pop().unwrap();
+        runtime.block_on(state.lock()).lose_next_update = true;
+        edit("First edit");
+        crate::ops::task::task_sync(repo, saved.id.as_str()).unwrap();
+        let first = action();
+        assert_eq!(first.phase, ActionPhase::Sent);
+
+        edit("Second edit");
+        runtime.block_on(async {
+            let mut provider = state.lock().await;
+            let revision = provider.tick();
+            let remote = provider.tasks.get_mut(id).unwrap();
+            remote["html_notes"] = json!("<body><strong>First edit</strong></body>");
+            remote["modified_at"] = json!(revision);
+        });
+        let result = crate::ops::task::task_sync(repo, saved.id.as_str()).unwrap();
+        assert!(result.contains("description · retired"), "{result}");
+        assert_eq!(
+            sqlite.tracker_action(&first.id).unwrap().unwrap().phase,
+            ActionPhase::Retired
+        );
+        assert_eq!(action().phase, ActionPhase::Confirmed);
+        assert!(mirrored(runtime, &state, id)["html_notes"]
+            .as_str()
+            .unwrap()
+            .contains("Second edit"));
+        assert_eq!(
+            sqlite.task(&saved.id).unwrap().unwrap().description,
+            "Second edit"
+        );
     });
 }
 

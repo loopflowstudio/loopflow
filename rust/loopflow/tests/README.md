@@ -961,11 +961,11 @@ installation harness for default-runtime proofs; never replace the machine's
 selection to make tests pass. Graph/Session tests with an explicit experimental
 `LF_HOME` and source `LF_BIN` stay within that experiment.
 
-`lf install preflight` and `promote` read the OS account's store and take
-its promotion lock; `HOME` and `LF_HOME` do not redirect them. Tests that run
-either command are installation proofs: ignored in the regular suite and listed
-in `scripts/test_task_installation.py`. On a developer machine they would copy
-the live database, without bound while other workers write to it.
+`lf install preflight` reads the OS account's store. Main-Machine promotion
+also takes the promotion lock. Tests of either belong in the isolated
+installation harness (`scripts/test_task_installation.py`) because the store
+preview can copy the live database. `one_machine_tests` exercises standalone
+promotion with a private `LF_HOME` or alternate `HOME` and fixture app paths.
 
 For executable-resolution failures, reproduce with the compiled test binary:
 unset `LF_BIN` and `CARGO_BIN_EXE_lf`, and use a PATH containing Git but no `lf`.

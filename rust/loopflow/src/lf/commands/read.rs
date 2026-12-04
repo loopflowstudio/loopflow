@@ -766,7 +766,7 @@ impl Read {
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
-    /// Task by this Machine's ID and repository checkout, the owner by this
+    /// Task by this Machine's repository checkout, the owner by this
     /// Machine's label for it, and Sessions opened with this Machine's
     /// `lf open`. The owner's checkout path stays: it is where the files are.
     /// `reading` may be a selected one; keys it lacks stay absent.
@@ -776,16 +776,12 @@ impl Read {
         machine: &Machine,
         route: &loopflow_execution::durable::TaskExecutionRoute,
     ) -> anyhow::Result<()> {
-        let task = serde_json::Value::from(route.task_id.to_string());
         let label = serde_json::Value::from(machine.label.clone());
         match self {
             Self::SessionList { .. } => {
                 super::ssh::localize_remote_sessions(reading, machine, route)?;
             }
             Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::TaskDetail { .. } => {
-                for pointer in ["/task/id", "/row/task/id", "/row/runtime/work_id"] {
-                    replace_present(reading, pointer, &task);
-                }
                 // Unbound here, the owner's path is the only one there is.
                 if let Ok(repo) = super::work_route::repository_path(&route.repository_id) {
                     let repo = serde_json::Value::from(repo.display().to_string());
@@ -808,9 +804,6 @@ impl Read {
                 }
             }
             Self::CreationGet { .. } => {
-                if let Some(id) = reading.get_mut("task_id").filter(|id| !id.is_null()) {
-                    *id = task;
-                }
                 // A Reset's receipt carries the Session as the direct answer did.
                 let reset = reading["kind"] == "session.new";
                 if let Some(session) = reading.get_mut("result").filter(|r| reset && r.is_object())
@@ -819,7 +812,6 @@ impl Read {
                 }
             }
             Self::TaskFilesWatch { .. } => {
-                replace_present(reading, "/task_id", &task);
                 replace_present(reading, "/machine_label", &label);
             }
             _ => {}
@@ -883,7 +875,7 @@ impl Read {
         let (machine, sender) = peer_of(&route)?;
         *self
             .workspace_task_mut()
-            .expect("only Task reads have peer routes") = route.peer_selector;
+            .expect("only Task reads have peer routes") = route.task_id.to_string();
         Ok((machine, sender))
     }
 
@@ -1599,7 +1591,6 @@ mod tests {
         fn route_on(machine: &Machine) -> TaskExecutionRoute {
             TaskExecutionRoute {
                 task_id: TaskId::new(),
-                peer_selector: "LOO-7".into(),
                 checkout: None,
                 // Bound on no Machine this test can see.
                 repository_id: RepositoryId::from_raw("github.com/acme/unbound"),
@@ -1620,11 +1611,11 @@ mod tests {
             let machine = mini();
             let route = route_on(&machine);
             let mut pane = json!({
-                "task": { "id": "TASK_PEER", "identifier": "LOO-7" },
+                "task": { "id": route.task_id.as_str(), "identifier": "LOO-7" },
                 "row": {
-                    "task": { "id": "TASK_PEER", "repo": "/workspace/app" },
+                    "task": { "id": route.task_id.as_str(), "repo": "/workspace/app" },
                     "runtime": {
-                        "work_id": "TASK_PEER",
+                        "work_id": route.task_id.as_str(),
                         "owner": { "machine": { "id": machine.id.as_str(), "label": "self" } },
                     },
                     "reference": { "workspace": { "machine_label": "self", "worktree": "/workspace/app.loo-7" } },
@@ -1682,11 +1673,21 @@ mod tests {
                 .collect();
             assert_eq!(
                 argv[1..],
-                ["open", "--task", "LOO-7", "--session", "abc123", "--here"]
+                [
+                    "open",
+                    "--task",
+                    route.task_id.as_str(),
+                    "--session",
+                    "abc123",
+                    "--here"
+                ]
             );
             assert_eq!(
                 receipt["result"]["action"]["help"],
-                "Continue with: lf open --task LOO-7 --session abc123"
+                format!(
+                    "Continue with: lf open --task {} --session abc123",
+                    route.task_id
+                )
             );
         }
 
@@ -1710,10 +1711,10 @@ mod tests {
             let machine = mini();
             let route = route_on(&machine);
             let mut detail = json!({
-                "task": { "id": "TASK_PEER" },
+                "task": { "id": route.task_id.as_str() },
                 "current_session": {
                     "id": "session_1",
-                    "task_ids": ["TASK_PEER"],
+                    "task_ids": [route.task_id.as_str()],
                     "outlook": { "command": "lf resume --task LOO-7" },
                 },
             });
@@ -1727,7 +1728,7 @@ mod tests {
             assert_eq!(detail["task"]["id"], local.as_str());
             assert_eq!(
                 detail["current_session"]["outlook"]["command"],
-                "lf open --task LOO-7"
+                format!("lf open --task {}", route.task_id)
             );
             assert_eq!(detail["current_session"]["task_ids"][0], local.as_str());
         }
@@ -1736,7 +1737,7 @@ mod tests {
         fn a_files_watch_names_the_owner_by_this_machines_label() {
             let machine = mini();
             let route = route_on(&machine);
-            let mut files = json!({ "task_id": "TASK_PEER", "machine_label": null, "root": "/workspace/app.loo-7" });
+            let mut files = json!({ "task_id": route.task_id.as_str(), "machine_label": null, "root": "/workspace/app.loo-7" });
             Read::TaskFilesWatch {
                 issue: "LOO-7".into(),
             }

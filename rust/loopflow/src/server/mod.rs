@@ -7,6 +7,7 @@ mod maintenance;
 pub mod mobile;
 mod outbox;
 mod peers;
+pub(crate) mod plan_sync;
 mod recovery;
 mod remote;
 pub mod schema;

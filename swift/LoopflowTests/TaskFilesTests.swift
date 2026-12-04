@@ -733,15 +733,15 @@ struct TaskFilesTests {
         let content = PaneContent.browser(taskId: "portable", tabs: [.files], selected: "files", location: location)
         let query = RegistryQuery(serve: { read in
             guard case .taskFilesFind("portable", nil, nil) = read else { throw RegistryQueryError("Expected checkout inventory") }
-            return ReadOutput(#"{"paths":["scratch/catalog.md","src/local.rs","work/notes/catalog.md"],"scratch":["work/notes/catalog.md"],"scratch_directory":"work/notes","latest_scratch_page":null,"truncated":false}"#)
+            return ReadOutput(#"{"paths":["scratch/catalog.md","src/local.rs",".lf/scratch/catalog.md"],"scratch":[".lf/scratch/catalog.md"],"latest_scratch_page":null,"truncated":false}"#)
         }) { _, _ in throw RegistryQueryError("File search never uses the CLI") }
         let store = try workspace.files(for: content, task: nil, query: query)
         store.chooseFile()
         let picker = try #require(store.filePicker)
         await picker.load()
-        #expect(picker.results.map(\.path) == ["scratch/catalog.md", "src/local.rs", "work/notes/catalog.md"])
+        #expect(picker.results.map(\.path) == ["scratch/catalog.md", "src/local.rs", ".lf/scratch/catalog.md"])
         picker.text = "catalog"
-        #expect(picker.results.map(\.path) == ["work/notes/catalog.md", "scratch/catalog.md"])
+        #expect(picker.results.map(\.path) == [".lf/scratch/catalog.md", "scratch/catalog.md"])
         #expect(picker.error == nil)
     }
 
@@ -759,7 +759,7 @@ struct TaskFilesTests {
             case "after": paths = ["nested/after.txt"]
             default: paths = ["first.txt"]
             }
-            let value: [String: Any] = ["paths": paths, "scratch": [], "scratch_directory": ".lf/scratch", "latest_scratch_page": NSNull(),
+            let value: [String: Any] = ["paths": paths, "scratch": [], "latest_scratch_page": NSNull(),
                                         "truncated": args.last == "--json"]
             return String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         }
@@ -804,24 +804,24 @@ struct TaskFilesTests {
         defer { try? FileManager.default.removeItem(at: checkout) }
         let query = RegistryQuery { args, _ in
             if args.contains("find") {
-                return #"{"paths":[],"scratch":[],"scratch_directory":"work/notes","latest_scratch_page":null,"truncated":false}"#
+                return #"{"paths":[],"scratch":[],"latest_scratch_page":null,"truncated":false}"#
             }
-            guard args.contains("files"), args.contains("--show-ignored"), args.contains("work/notes") else {
+            guard args.contains("files"), args.contains("--show-ignored"), args.contains(".lf/scratch") else {
                 throw RegistryQueryError("Expected the current scratch directory from its Machine")
             }
             if args.contains("--cursor") {
-                return #"{"path":"work/notes","entries":[{"path":"work/notes/page.html","kind":"file"}],"next_cursor":null}"#
+                return #"{"path":".lf/scratch","entries":[{"path":".lf/scratch/page.html","kind":"file"}],"next_cursor":null}"#
             }
-            return #"{"path":"work/notes","entries":[],"next_cursor":"next"}"#
+            return #"{"path":".lf/scratch","entries":[],"next_cursor":"next"}"#
         }
         let store = TaskFilesStore(issue: "TEST-1", cwd: checkout.path, query: query)
         store.selectFile("src/reader.swift", mode: .edit)
         let tabs = store.tabs
         // `sed -i` and other atomic saves write a temporary sibling, then rename it over the page.
-        store.invalidate(["work/notes/.!4312!page.html", "work/notes/page.html", "work/notes/page.html"])
-        try await eventually { store.browser.updated == ["work/notes/page.html"] }
+        store.invalidate([".lf/scratch/.!4312!page.html", ".lf/scratch/page.html", ".lf/scratch/page.html"])
+        try await eventually { store.browser.updated == [".lf/scratch/page.html"] }
         #expect(store.mode == .edit && store.tabs == tabs && store.selection == "src/reader.swift")
-        #expect(store.scratchPaths == ["work/notes/page.html"] && store.documents.isEmpty)
+        #expect(store.scratchPaths == [".lf/scratch/page.html"] && store.documents.isEmpty)
     }
 
     @Test func fileNoticesCanBeDismissedAndReplacedWhileRailOffersRemain() throws {
@@ -847,17 +847,17 @@ struct TaskFilesTests {
     }
 
     @Test func rewritingVisibleHTMLReconcilesWithoutAnOpenNotice() async throws {
-        let path = "work/notes/page.html"
+        let path = ".lf/scratch/page.html"
         let checkout = try ignoringScratch()
         defer { try? FileManager.default.removeItem(at: checkout) }
         let store = TaskFilesStore(issue: "TEST-1", cwd: checkout.path, query: RegistryQuery { args, _ in
             if args.contains("find") {
-                return #"{"paths":[],"scratch":[],"scratch_directory":"work/notes","latest_scratch_page":null,"truncated":false}"#
+                return #"{"paths":[],"scratch":[],"latest_scratch_page":null,"truncated":false}"#
             }
             if args.contains("files") {
-                return #"{"path":"work/notes","entries":[{"path":"work/notes/page.html","kind":"file"}],"next_cursor":null}"#
+                return #"{"path":".lf/scratch","entries":[{"path":".lf/scratch/page.html","kind":"file"}],"next_cursor":null}"#
             }
-            return #"{"path":"work/notes/page.html","recoveries":[],"issue_identifier":"TEST-1","task_id":"task","state":"text","content":"new","revision":"new","read_only_reason":null,"size_bytes":3}"#
+            return #"{"path":".lf/scratch/page.html","recoveries":[],"issue_identifier":"TEST-1","task_id":"task","state":"text","content":"new","revision":"new","read_only_reason":null,"size_bytes":3}"#
         })
         store.selectFile(path)
         let document = store.document(path)
@@ -875,11 +875,11 @@ struct TaskFilesTests {
     @Test func initialScratchChoiceSurvivesAMissingComparisonAndIsNeverRepeated() async throws {
         let query = RegistryQuery { args, _ in
             guard args.contains("find") else { throw RegistryQueryError("Missing base") }
-            return #"{"paths":[],"scratch":["work/notes/a.md","work/notes/z.html"],"scratch_directory":"work/notes","latest_scratch_page":"work/notes/z.html","truncated":false}"#
+            return #"{"paths":[],"scratch":[".lf/scratch/a.md",".lf/scratch/z.html"],"latest_scratch_page":".lf/scratch/z.html","truncated":false}"#
         }
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/checkout", query: query)
         await store.enterFiles()
-        #expect(store.selection == "work/notes/z.html" && store.workingTree.error == "Missing base")
+        #expect(store.selection == ".lf/scratch/z.html" && store.workingTree.error == "Missing base")
         store.closeTab(try #require(store.tabs.first).id)
         await store.enterFiles()
         #expect(store.selection == nil && store.documents.isEmpty && store.filePicker == nil)
@@ -1618,7 +1618,6 @@ struct TaskFilesTests {
         let fixture = try fixture()
         #expect(fixture.symbols.hits.map(\.container) == ["A", "B"])
         #expect(fixture.grep.hits.last?.start == 12)
-        #expect(fixture.find.scratchDirectory == "work/notes")
         #expect(fixture.find.latestScratchPage == fixture.find.scratch.first)
         #expect(fixture.watch.scratchFiles.map(\.path) == fixture.find.scratch)
         #expect(fixture.directory.entries.map(\.kind) == [.directory, .file, .symlink])
@@ -1747,7 +1746,7 @@ struct TaskFilesTests {
                 }
             case "file":
                 // No tour. Any other file is the fixture's one line, shorter than a second hunk expects.
-                if args[3] == "work/notes/tour.yaml" { throw RegistryQueryError("no such file") }
+                if args[3] == ".lf/scratch/tour.yaml" { throw RegistryQueryError("no such file") }
             default:
                 if args[3] == failingOnce, !failed.withLock({ let was = $0; $0 = true; return was }) {
                     if calledOff { throw CancellationError() }
@@ -2068,7 +2067,7 @@ struct TaskFilesTests {
                 value["head_commit"] = args.contains("--head") ? head : String(repeating: "b", count: 40)
                 value["commits"] = [["sha": head, "parent": base, "subject": "lf implement: count"]]
             case "file":
-                guard args[3] != "work/notes/tour.yaml" else { throw RegistryQueryError("no tour") }
+                guard args[3] != ".lf/scratch/tour.yaml" else { throw RegistryQueryError("no tour") }
                 reads.withLock { $0.append(args) }
                 value["path"] = args[3]
                 // The working tree has moved on since the step.
@@ -2148,7 +2147,7 @@ struct TaskFilesTests {
         #expect(narrow > wide * 1.5)
     }
 
-    /// The checkout's `work/notes/tour.yaml` orders the Diff and hides what
+    /// The checkout's `.lf/scratch/tour.yaml` orders the Diff and hides what
     /// the tour named, until you ask for it; your own hidden paths are untouched.
     @Test func aTourFileOrdersTheDiffAndHidesItsPathsUntilShown() async throws {
         let fixture = try Data(contentsOf: URL(fileURLWithPath: #filePath)
@@ -2166,7 +2165,7 @@ struct TaskFilesTests {
                 value["files"] = paths.map { file.merging(["path": $0, "old_path": NSNull()]) { $1 } }
             case "file":
                 value["path"] = args[3]
-                value["content"] = args[3] == "work/notes/tour.yaml"
+                value["content"] = args[3] == ".lf/scratch/tour.yaml"
                     ? "first:\n  - path: z.swift\n    why: Start here\nhide:\n  - path: docs/\n    why: Rename only\n" : content
             default:
                 value["patch"] = paths.map { path in
@@ -2251,7 +2250,7 @@ struct TaskFilesTests {
                 value["files"] = paths.map { file.merging(["path": $0, "old_path": NSNull()]) { $1 } }
             case "file":
                 value["path"] = args[3]
-                value["content"] = args[3] == "work/notes/tour.yaml" ? tour.withLock({ $0 }) : "one\n"
+                value["content"] = args[3] == ".lf/scratch/tour.yaml" ? tour.withLock({ $0 }) : "one\n"
             default:
                 value["patch"] = ["a.swift", "z.swift"].map { path in
                     "diff --git a/\(path) b/\(path)\n--- a/\(path)\n+++ b/\(path)\n@@ -1 +1 @@\n-uno\n+one\n"
@@ -2309,10 +2308,10 @@ struct TaskFilesTests {
         #expect(store.diffReview.shownReview?.files.first?.path == "a.swift")
 
         tour.withLock { $0 = "first:\n  - path: z.swift\n" }
-        store.invalidate(["work/notes/tour.yaml"])
+        store.invalidate([".lf/scratch/tour.yaml"])
         try await eventually { store.diffReview.shownReview?.files.first?.path == "z.swift" }
         #expect(store.diffReview.review == previousDiff)
-        #expect(store.browser.updated.isEmpty && !store.openAndScratch.contains("work/notes/tour.yaml"))
+        #expect(store.browser.updated.isEmpty && !store.openAndScratch.contains(".lf/scratch/tour.yaml"))
     }
 
     /// Nothing reports a tour run ending. Once its launch has answered, the
@@ -2442,15 +2441,14 @@ struct TaskFilesTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let checkout = URL(fileURLWithPath: directory.resolvingSymlinksInPath().path)
         try git(["init", "-q"], at: checkout)
-        try Data(".lf/journal/\n".utf8).write(to: checkout.appendingPathComponent(".git/info/exclude"))
+        try Data(".lf/journal/\n/.lf/scratch/\n".utf8).write(to: checkout.appendingPathComponent(".git/info/exclude"))
         try Data("target/\n".utf8).write(to: checkout.appendingPathComponent(".gitignore"))
         let tracked = checkout.appendingPathComponent("tracked.txt")
         try Data("one\n".utf8).write(to: tracked)
         try git(["add", "."], at: checkout)
         try git(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], at: checkout)
-        let scratch = checkout.appendingPathComponent("work/notes")
+        let scratch = checkout.appendingPathComponent(".lf/scratch")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        try Data("*\n".utf8).write(to: scratch.appendingPathComponent(".gitignore"))
         let traces = checkout.appendingPathComponent(".lf/journal/traces")
         let target = checkout.appendingPathComponent("target")
         try FileManager.default.createDirectory(at: traces, withIntermediateDirectories: true)
@@ -2461,11 +2459,11 @@ struct TaskFilesTests {
             .appendingPathComponent("tests/fixtures/dto/task_files.json"))
         let readings = OSAllocatedUnfairLock(initialState: 0)
         let store = TaskFilesStore(issue: "TEST-1", cwd: checkout.path, query: RegistryQuery { args, _ in
-            if args[1] == "files", args.contains("work/notes") {
-                return #"{"path":"work/notes","entries":[{"path":"work/notes/page.html","kind":"file"}],"next_cursor":null}"#
+            if args[1] == "files", args.contains(".lf/scratch") {
+                return #"{"path":".lf/scratch","entries":[{"path":".lf/scratch/page.html","kind":"file"}],"next_cursor":null}"#
             }
             if args[1] == "find" {
-                return #"{"paths":[],"scratch":["work/notes/page.html"],"scratch_directory":"work/notes","latest_scratch_page":"work/notes/page.html","truncated":false}"#
+                return #"{"paths":[],"scratch":[".lf/scratch/page.html"],"latest_scratch_page":".lf/scratch/page.html","truncated":false}"#
             }
             if args[1] == "changes" {
                 readings.withLock { $0 += 1 }
@@ -2484,7 +2482,7 @@ struct TaskFilesTests {
         #expect(readings.withLock { $0 } == 1)
         store.selection = "tracked.txt"
         try Data("<h1>Report</h1>".utf8).write(to: scratch.appendingPathComponent("page.html"))
-        try await eventually { store.browser.updated == ["work/notes/page.html"] }
+        try await eventually { store.browser.updated == [".lf/scratch/page.html"] }
         #expect(store.selection == "tracked.txt" && store.documents.isEmpty && readings.withLock { $0 } == 1)
         // A real change re-reads; FSEvents may split it into two batches, but the
         // reads it causes never cause more.
@@ -2496,14 +2494,14 @@ struct TaskFilesTests {
         #expect(readings.withLock { $0 } == settled)
     }
 
-    /// A Git checkout that ignores `work/notes/`, where agents write pages.
+    /// A Git checkout that ignores `.lf/scratch/`, where agents write pages.
     private func ignoringScratch() throws -> URL {
         let checkout = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
         try git(["init", "-q"], at: checkout)
-        let scratch = checkout.appendingPathComponent("work/notes")
+        let scratch = checkout.appendingPathComponent(".lf/scratch")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
-        try Data("*\n".utf8).write(to: scratch.appendingPathComponent(".gitignore"))
+        try Data("/.lf/scratch/\n".utf8).write(to: checkout.appendingPathComponent(".git/info/exclude"))
         return checkout
     }
 

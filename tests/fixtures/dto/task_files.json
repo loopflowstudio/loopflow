@@ -39,10 +39,9 @@
     "truncated": false
   },
   "find": {
-    "paths": ["work/notes/notes.md", "src/nested/Reader.swift"],
-    "scratch": ["work/notes/notes.md"],
-    "scratch_directory": "work/notes",
-    "latest_scratch_page": "work/notes/notes.md",
+    "paths": [".lf/scratch/notes.md", "src/nested/Reader.swift"],
+    "scratch": [".lf/scratch/notes.md"],
+    "latest_scratch_page": ".lf/scratch/notes.md",
     "truncated": false
   },
   "changes": {
@@ -66,7 +65,7 @@
       }
     ],
     "scratch": [
-      "work/notes/notes.md"
+      ".lf/scratch/notes.md"
     ],
     "scratch_truncated": false,
     "recovery_directory": "/task/git/loopflow-file-recovery"
@@ -84,7 +83,7 @@
   "file": {
     "issue_identifier": "TEST-1",
     "task_id": "task-files",
-    "path": "work/notes/notes.md",
+    "path": ".lf/scratch/notes.md",
     "content": "\ufeffnotes\r\n",
     "data": null,
     "state": "text",
@@ -115,7 +114,7 @@
     "file": {
       "issue_identifier": "TEST-1",
       "task_id": "task-files",
-      "path": "work/notes/notes.md",
+      "path": ".lf/scratch/notes.md",
       "content": "\ufeffnotes\r\n",
       "data": null,
       "state": "text",
@@ -159,7 +158,7 @@
     "revision": "r1",
     "scratch_files": [
       {
-        "path": "work/notes/notes.md",
+        "path": ".lf/scratch/notes.md",
         "stamp": "1732500000.0:10"
       }
     ]

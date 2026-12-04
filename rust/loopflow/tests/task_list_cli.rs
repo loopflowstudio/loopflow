@@ -4,10 +4,8 @@ use std::time::Duration;
 
 use loopflow_execution::{durable::TaskId, repository::location::ensure_repository};
 use loopflow_model::durable::RepositoryId;
-use loopflow_storage::{
-    sqlite::SqliteStore,
-    work::{edit::Disposition, task::NewTask},
-};
+use loopflow_model::plan::Disposition;
+use loopflow_storage::{sqlite::SqliteStore, work::task::NewTask};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 

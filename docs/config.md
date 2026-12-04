@@ -206,13 +206,12 @@ high as `agents`.
 | Setting | CLI flag | Config key |
 |---|---|---|
 | Harness / model | `-a claude:opus` | `agent: claude:opus` · `default_agent` · `agents` |
-| Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; without one, the plan [travels with the repository](work.md#share-the-plan-with-your-team) |
+| Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
 | Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Graphs |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
 | Changed file paths | `--diff files` | `context: {diff_files: true}` |
 | Changed paths, line counts and patch when it fits | `--diff patch` | `context: {diff: true}` |
 | Exclude from LF context | — | `context: {exclude: ["*.test.ts", dist]}` |
-| Working notes directory | — | `scratch: work/notes` (repository-relative, defaults to `.lf/scratch`) |
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
@@ -395,17 +394,11 @@ What enters a launch:
   includes the reference file and the first-turn block.
 - On a branch with no commits beyond its base, `--diff patch` shows
   uncommitted changes and lists untracked files for the agent to read directly.
-- Each checkout keeps working notes in `.lf/scratch/` by default. Set `scratch:`
-  in `.lf/config.yaml` to choose another repository-relative directory dedicated
-  to working notes. Loopflow creates a `.gitignore` inside that directory with a
-  `*` rule. Git continues tracking files already in its index. A custom directory is
-  reserved for working notes, which stay
-  visible to agents, `lf task files`, `lf task find`, `lf task grep`, and
-  `lf page open` and Desktop. Use `<scratch>` in skill instructions. Loopflow replaces
-  it with the checkout-relative directory when preparing the prompt. Quote paths
-  in shell examples, for example `lf page open "<scratch>/review.html"`.
-  The context manifest gives the resolved directory in its `scratch` field.
-  The untracked notes travel with the checkout through
+- Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
+  `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
+  `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
+  instructions. The untracked notes travel with the checkout through
   `lf task move`, `lf session send` and `lf session receive`, and rented runs.
 
 ## Skill and Graph discovery
@@ -433,8 +426,6 @@ cache when that directory has no `SKILL.md` of its own.
 `lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
 to harness menus. Run `lf self sync-skills --yes` after adding a personal
 skill. Add `--repo` to export this repository's definitions.
-Home exports expand `<scratch>` to `.lf/scratch`. Repository skill exports
-expand it to the checkout's configured directory.
 
 | Harness | Personal (`~/.lf/skills`), builtins, and builtin Graphs | `--repo`: repository `.lf/skills` and `.lf/graphs` |
 |---|---|---|

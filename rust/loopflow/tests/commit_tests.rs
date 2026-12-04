@@ -144,28 +144,30 @@ fn commit_skips_empty() {
     let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
     assert!(!result.committed);
     assert_eq!(before, repo.head_sha());
+    assert!(!repo.path().join(".lf/scratch").exists());
 }
 
 #[test]
 fn selected_commit_saves_tracked_scratch_without_unrelated_staged_work() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
-    repo.create_file("scratch/design.md", "existing design\n");
-    repo.create_file("scratch/questions.md", "questions\n");
+    repo.create_file(".lf/scratch/design.md", "existing design\n");
+    repo.create_file(".lf/scratch/questions.md", "questions\n");
     repo.stage_all();
     repo.commit("Existing scratch files");
     repo.create_file("other.md", "staged\n");
     repo.stage_all();
     repo.create_file("other.md", "later edit\n");
-    repo.create_file("scratch/design.md", "design\n");
-    std::fs::remove_file(repo.path().join("scratch/questions.md")).unwrap();
+    repo.create_file(".lf/scratch/design.md", "design\n");
+    std::fs::remove_file(repo.path().join(".lf/scratch/questions.md")).unwrap();
+    repo.create_file(".lf/scratch/private.md", "local notes\n");
     repo.create_file("new.md", "new content\n");
 
     commit_selected(
         repo.path(),
         &[
-            "scratch/design.md".into(),
-            "scratch/questions.md".into(),
+            ".lf/scratch/design.md".into(),
+            ".lf/scratch/questions.md".into(),
             "new.md".into(),
         ],
         Some("Save design"),
@@ -173,11 +175,11 @@ fn selected_commit_saves_tracked_scratch_without_unrelated_staged_work() {
     .unwrap();
 
     assert_eq!(
-        git_output(repo.path(), &["show", "HEAD:scratch/design.md"]),
+        git_output(repo.path(), &["show", "HEAD:.lf/scratch/design.md"]),
         "design\n"
     );
     assert_eq!(
-        git_output(repo.path(), &["ls-files", "--", "scratch/questions.md"]),
+        git_output(repo.path(), &["ls-files", "--", ".lf/scratch/questions.md"]),
         ""
     );
     assert_eq!(
@@ -188,6 +190,12 @@ fn selected_commit_saves_tracked_scratch_without_unrelated_staged_work() {
         git_output(repo.path(), &["diff", "--cached", "--name-only"]),
         "other.md\n"
     );
+    assert!(commit_selected(
+        repo.path(),
+        &[".lf/scratch/private.md".into()],
+        Some("Save notes"),
+    )
+    .is_err());
     assert_eq!(git_output(repo.path(), &["show", ":other.md"]), "staged\n");
     assert_eq!(
         std::fs::read_to_string(repo.path().join("other.md")).unwrap(),

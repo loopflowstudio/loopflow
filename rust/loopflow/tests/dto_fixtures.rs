@@ -123,10 +123,7 @@ fn wave_detail_preserves_graph_and_machine() {
     else {
         panic!("missing Project")
     };
-    assert_eq!(
-        project.status,
-        loopflow_execution::work::project::ProjectStatus::Started
-    );
+    assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
 
     let encoded = serde_json::to_string(&snapshot).unwrap();
     let decoded: WaveDetailSnapshot = serde_json::from_str(&encoded).unwrap();
@@ -179,6 +176,9 @@ fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
         items[0].reference.workspace.as_ref().unwrap().local_exists,
         Some(false)
     );
+    let pr = items[1].reference.pull_request.as_ref().unwrap();
+    assert_eq!(pr.number, 899);
+    assert_eq!(pr.phase, loopflow_model::plan::PublishedPrPhase::Open);
     let Evidence::Ok {
         items: detail_tasks,
         ..
@@ -247,9 +247,8 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.files[0].changes, 1);
     assert_eq!(files.file.content.as_deref(), Some("\u{feff}notes\r\n"));
     assert_eq!(files.image.data.as_deref(), Some("iVBORw0KGgo="));
-    assert_eq!(files.find.scratch_directory, "work/notes");
     assert_eq!(files.watch.scratch_files.len(), 1);
-    assert_eq!(files.watch.scratch_files[0].path, "work/notes/notes.md");
+    assert_eq!(files.watch.scratch_files[0].path, ".lf/scratch/notes.md");
     assert_eq!(
         serde_json::to_value(files).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -681,15 +680,22 @@ fn subscribe_frames_carry_each_reads_json_result() {
             }
             "plan_home" => {
                 assert_eq!(body["tracker"], serde_json::Value::Null);
-                assert_eq!(body["plan"]["git"]["remote"], "origin");
-                assert_eq!(body["plan"]["hub"]["machine"], "mini");
-                assert_eq!(body["plan"]["hub"]["unsent"], 1);
-                assert_eq!(body["plan"]["git"]["not_taken"]["count"], 3);
-                assert!(body["plan"]["git"]["not_taken"]["reason"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("wave design from mini "));
-                assert_eq!(body["plan"]["hub"]["not_taken"], serde_json::Value::Null);
+                assert!(body.get("plan").is_none());
+                assert_eq!(body["hub"]["machine"], "mini");
+                assert_eq!(
+                    body["hub"]["machine_id"],
+                    "home_11111111111111111111111111111111"
+                );
+                assert_eq!(
+                    body["hub"]["line"],
+                    "Hub mini, failing since Nov 18 06:02, 1 unsent, 3 not taken."
+                );
+                assert_eq!(body["hub"]["unsent"], 1);
+                assert_eq!(body["hub"]["not_taken"]["count"], 3);
+                assert_eq!(
+                    body["hub"]["not_taken"]["reason"],
+                    "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository"
+                );
             }
             other => panic!("unknown subscription {other}"),
         }
@@ -767,7 +773,7 @@ fn composed_lifecycle_preserves_completion_before_graph_arrival() {
 }
 
 #[test]
-fn tracker_sync_preserves_sent_actions_and_losing_values() {
+fn tracker_sync_preserves_sent_actions_and_retirement_notices() {
     use loopflow_execution::store::planning_sync::{ActionOwnerKind, TrackerKind};
     use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
     let value: serde_json::Value = serde_json::from_str(include_str!(
@@ -779,16 +785,12 @@ fn tracker_sync_preserves_sent_actions_and_losing_values() {
     assert_eq!(sync.actions[1].phase, ActionPhase::Sent);
     assert_eq!(sync.actions[2].change, "title");
     assert_eq!(sync.actions[2].local_value, "Local title");
-    assert_eq!(
-        sync.actions[2].tracker_value,
-        Some(serde_json::json!("Linear title"))
-    );
+    assert_eq!(sync.actions[2].phase, ActionPhase::Retired);
     assert_eq!(serde_json::to_value(&sync).unwrap(), value);
     assert_eq!(
         sync.lines()[2],
-        r#"title · conflicted · lost: "Local title" · linear: "Linear title""#
+        "title · retired · the tracker kept a different value"
     );
-    assert!(sync.lines()[3].contains("linear: null"));
     assert_eq!(sync.actions[1].owner_kind, ActionOwnerKind::Project);
     assert_eq!(sync.actions[0].tracker, TrackerKind::Linear);
     let mut unknown = value;

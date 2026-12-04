@@ -18,6 +18,8 @@ launchctl list | grep loopflow.cron            # macOS: LaunchAgents; Linux: cro
 ```bash
 lf install                                   # your stream's newest build (stable by default)
 lf install --preview                         # switch to every release as it ships
+lf install --stable                          # switch back (keeps a newer installed build)
+LF_HOME=/tmp/lf-test/.lf LF_INSTALL_DIR=/tmp/lf-test/bin sh release/install.sh --channel preview  # run from the checkout
 uv run python scripts/install.py local        # build only under local-bin/
 LF_HOME="$(mktemp -d)" local-bin/lf wave list --json # explicit disposable experiment
 cat release/SCHEDULE.md      # hosted-build and cron-host release boundaries
@@ -34,32 +36,59 @@ Use an explicit disposable `LF_HOME` for schema work.
 Older installed CLIs still call `scripts/install.py refresh` after updating
 main. That upgrade entry point delegates to `release/install.sh`, which verifies
 the published artifacts and promotes them through the same transaction.
+Stable and preview updates use the running CLI's bundled copy of this script
+with the selected release's checksums, so older packages get the current
+installer's store check.
 
-Promotion refuses a candidate carrying migrations origin/main has not added.
+Promotion refuses a candidate carrying migrations origin/main has not added, as
+well as any candidate whose known migrations are behind the store's applied
+migrations. For already-shipped releases, `install.sh` checks the candidate's
+`install preflight --json` before `recover-switch` or downloading
+`Loopflow.dmg` and refuses a `behind` response or a `current` response with a
+`frontier` different from `latest_known_migration`. Ordinary store opens remain
+tolerant so already-running holders and Graphs survive additive upgrades.
 Explicit private Homes migrate themselves. Promotion also snapshots the shared store, applies candidate migrations to the
 copy, and expands every lifecycle reachable by placed open Work. An unresolved
 flow or skill rejects the candidate before the installed binaries move.
+
+A private `LF_HOME` or an alternate `HOME` makes `install.sh` and `lf install`
+place only a standalone CLI; see [One main Machine](../docs/dev/machines.md#one-main-machine).
+
 On a Mac with Loopflow.app, `~/.local/bin/lf` links to the app's bundled
 `Contents/MacOS/lf`, so the terminal and Desktop always run one build; elsewhere
 it links to the selected build under `~/.lf/bin`. `lf install` promotes the complete
 signed bundle through one recoverable installation switch, quitting and reopening
 Desktop when necessary, including during scheduled updates. An interrupted switch
-finishes recovery before considering another update. `LF_INSTALL_CLI_ONLY=1` skips initial Desktop setup on an
-app-free Machine; an existing app always updates with the CLI. Direct promotion
-can reuse an installed bundle only when its helper matches the candidate.
-Updates follow the app reached by the public `lf` entry, preserving custom
-locations through ordinary and scheduled updates. `LF_APPLICATIONS_DIR` supplies
+finishes recovery before considering another update. `--cli-only` and
+`LF_INSTALL_CLI_ONLY=1` skip first-time Desktop setup. An existing Loopflow.app
+updates with the CLI. Direct promotion can reuse an installed bundle only when
+its helper matches the candidate.
+Scheduled and manual updates follow the public `lf` entry to its app, including
+in custom locations. `LF_APPLICATIONS_DIR` supplies
 an explicit destination; `/Applications` is the default for initial setup.
 Freshness checks the public link, bundled helper identity and store compatibility,
 as well as the app's release version. A matching version string alone is insufficient.
+
+```console
+$ sh release/install.sh --version 0.16.0
+Installing lf (aarch64-apple-darwin)...
+replacing 0.16.1 with 0.16.0
+Installed to ~/.local/bin/lf
+```
+
+`lf install` on `stable` or `preview` compares the stream's tag against the
+installed version before downloading. It keeps newer builds, including a dev
+build with the same package version as the release, and prints both versions.
+Installing an explicit older version on the main Machine (`install.sh --version <X>`)
+prints both builds and requires the candidate to know the store's applied migrations.
 
 Running holders and Graphs keep their process images. Promotion never kills
 bundled `lf` processes; renamed bundles remain while they are in use. An earlier
 build's holder keeps its terminals until their agents quit, and the new server
 keeps speaking to it. Installed files and already-running processes
 can therefore report different builds during an update. Promotion retains the
-prior published artifacts, which are [not a rollback path](../docs/dev/machines.md#one-main-machine),
-and does not restart Tasks or Graphs.
+prior published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
+Tasks and Graphs keep running.
 
 Use `release/` to keep the rationale and notes for each shipped version close
 to the code.
@@ -136,9 +165,9 @@ lf install --stable     # back to the default
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
-A Machine follows one stream, recorded as `stream:` in `~/.lf/config.yaml`.
-A flag switches it; `lf install` with no flag, `lf schedule` and a rerun of
-`install.sh` follow it, `stable` when none is recorded. `install.sh` installs
+Selecting a stream records `stream:` in the Home's `config.yaml` after the
+install succeeds or keeps a newer build. Subsequent installs follow the
+recorded stream. With no setting, the default is `stable`. `install.sh` installs
 `stable` or `preview`; `dev` comes from CI artifacts through `lf install --dev`,
 which on a Mac installs that run's signed, notarized Loopflow.app with its `lf`.
 Installation schedules `lf install` daily with launchd or cron, keeping any
@@ -149,8 +178,8 @@ install adds the line back.
 
 Installation also provisions a separate minute-based cleanup job: `lf task retire`
 reads completed Tasks' local retirement queue and exits after one pass. It pins
-the installed executable and Machine home; alternate HOME or LF_HOME skips
-account-wide scheduling. Cleanup does not update LF, and the updater does not
+the installed executable and Machine home; private Homes (custom `LF_HOME` or
+alternate `HOME`) skip account-wide scheduling. Cleanup does not update LF, and the updater does not
 execute cleanup. See [Task shell cleanup](../rust/loopflow-execution/src/transport/README.md#task-shells-and-completed-workspaces).
 
 The installed Loopflow.app updates itself through Sparkle from its stream's
@@ -194,8 +223,8 @@ Surveyed 2026-10-28 for LOO-669 (ideas only; no code taken).
 | Skip bad builds instead of yanking them | Claude Code, Rust's regression labels | Adopted: a `regressed-in:vX.Y.Z` issue holds `stable` below a regression |
 | One appcast per stream, chosen by a setting | Ghostty | Adopted: `appcast-preview.xml` and `appcast-stable.xml` |
 | Signed, notarized builds of main (`tip`) | Ghostty, Deno canary | Adopted: `Packages (main)` signs and notarizes the app for `dev` |
-| Refuse newer-format data and name which side to update | Rex, Firefox | Declined: older lf keeps opening a newer store, and destructive changes are staged |
-| A channel switch never installs older | 1Password, Claude Code `minimumVersion` | Partly: no install compares versions, so a switch, or a scheduled run on a Machine ahead of its stream, may install older |
+| Refuse newer-format data and name which side to update | Rex, Firefox | Split: running older `lf` keeps opening a newer store while destructive changes are staged; installation refuses any candidate behind the store's applied migrations |
+| A channel switch never installs older | 1Password, Claude Code `minimumVersion` | Adopted for streams: `lf install` keeps a newer installed build when its stream is behind; explicit `install.sh --version` at the same store frontier installs and prints both builds |
 | One install per machine; the app carries its CLI | Rex; Atuin's duplicate-install bugs | Adopted: `~/.local/bin/lf` links into Loopflow.app |
 | Separate data per channel | Zed, Warp, VS Code | Declined: the store is the work model, and Tasks must not split by stream |
 | Release branches and cherry-picks for hotfixes | Zed, Tailscale | Declined for now: fix forward on main; branch only when main can't carry the fix (Docker's rule) |

@@ -31,11 +31,11 @@ pub fn held_ids(
     Ok(held.into_iter().map(|(task, _)| task).collect())
 }
 
-fn live_rentals(sqlite: &SqliteStore) -> anyhow::Result<Vec<Rental>> {
-    let mut rentals = sqlite.rentals(None)?;
-    rentals.retain(|rental| rental.state.is_live());
-    Ok(rentals)
+pub fn live_rentals(sqlite: &SqliteStore) -> anyhow::Result<Vec<Rental>> {
+    Ok(sqlite.open_rentals()?)
 }
+
+pub type DrainPlan = fn(&SqliteStore, &Machine) -> anyhow::Result<()>;
 
 /// Bring every live rental up to date with its provider, ending none.
 /// Returns why some could not be asked.
@@ -46,7 +46,7 @@ pub fn refresh_all(sqlite: &SqliteStore) -> Vec<String> {
         Err(error) => return vec![format!("{error:#}")],
     };
     for rental in rentals {
-        let result = Sandboxes::from_env(rental.provider)
+        let result = Sandboxes::for_machine(sqlite, rental.provider)
             .and_then(|api| refresh(sqlite, &api, &rental).map(|_| ()));
         if let Err(error) = result {
             unreached.push(format!("{}: {error:#}", rental.provider_name));
@@ -57,7 +57,12 @@ pub fn refresh_all(sqlite: &SqliteStore) -> Vec<String> {
 
 /// Refresh one rental, then give it back if it is a Task rental whose work
 /// has drained or whose soft deadline came.
-fn reconcile(sqlite: &SqliteStore, api: &Sandboxes, rental: &Rental) -> anyhow::Result<()> {
+fn reconcile(
+    sqlite: &SqliteStore,
+    api: &Sandboxes,
+    rental: &Rental,
+    drain: DrainPlan,
+) -> anyhow::Result<()> {
     let Some(rental) = refresh(sqlite, api, rental)? else {
         return Ok(());
     };
@@ -70,7 +75,7 @@ fn reconcile(sqlite: &SqliteStore, api: &Sandboxes, rental: &Rental) -> anyhow::
     let Some(machine) = crate::store::machines::machine_by_id(sqlite, machine_id)? else {
         return Ok(());
     };
-    give_back(sqlite, api, &rental, &machine, false, false)
+    give_back(sqlite, api, &rental, &machine, false, false, drain)
 }
 
 /// Settle an unconfirmed create, notice a sandbox already gone, and update
@@ -136,9 +141,10 @@ pub fn end(
     rental: &Rental,
     machine: &Machine,
     force: bool,
+    drain: DrainPlan,
 ) -> anyhow::Result<()> {
     if let Some(running) = refresh(sqlite, api, rental)? {
-        return give_back(sqlite, api, &running, machine, true, force);
+        return give_back(sqlite, api, &running, machine, true, force, drain);
     }
     let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
     let settled = sqlite.rental(&rental.id)?;
@@ -160,9 +166,10 @@ pub fn give_back(
     machine: &Machine,
     explicit: bool,
     force: bool,
+    drain: DrainPlan,
 ) -> anyhow::Result<()> {
     let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
-    let mut holdings = remote_holdings(&machine.route).unwrap_or_else(|error| {
+    let mut holdings = remote_holdings(machine).unwrap_or_else(|error| {
         // An unreachable machine holds nothing we could copy or check; the
         // deadline still decides, and `--force` is what an explicit end needs.
         eprintln!("{label}: {error:#}");
@@ -194,14 +201,18 @@ pub fn give_back(
             }
         }
         GiveBack::End => {
-            let copied = match end_rental(sqlite, api, rental, || {
-                copy_up(sqlite, rental, machine, true)
-            })? {
-                Ended::Copied(counts) => Some(counts),
-                Ended::Uncopied(error) if !force => {
+            let final_copy = copy_up(sqlite, rental, machine, true)
+                .context("Session records or checkout notes could not be copied")
+                .and_then(|counts| {
+                    drain(sqlite, machine).context("drain unsent plan records")?;
+                    Ok(counts)
+                });
+            let copied = match final_copy {
+                Ok(counts) => Some(counts),
+                Err(error) if !force => {
                     let message = format!(
-                        "{label} stays: its Session records or checkout notes could not be copied ({error:#}); \
-                         `lf machine end {label} --force` deletes it without them"
+                        "{label} stays: final copy failed ({error:#}); \
+                         `lf machine end {label} --force` deletes it anyway"
                     );
                     return if explicit {
                         Err(anyhow!(message))
@@ -210,14 +221,12 @@ pub fn give_back(
                         Ok(())
                     };
                 }
-                Ended::Uncopied(error) => {
-                    eprintln!(
-                        "Discarded on {label}: Session records or checkout notes ({error:#})"
-                    );
-                    delete_sandbox(sqlite, api, rental)?;
+                Err(error) => {
+                    eprintln!("Discarded on {label}: {error:#}");
                     None
                 }
             };
+            delete_sandbox(sqlite, api, rental)?;
             if force && !holdings.unpushed.is_empty() {
                 eprintln!("Discarded on {label}: {}", holdings.unpushed.join(", "));
             }
@@ -229,30 +238,6 @@ pub fn give_back(
             );
             Ok(())
         }
-    }
-}
-
-#[derive(Debug)]
-enum Ended {
-    Copied(CopyCounts),
-    /// The copy failed, so nothing was deleted.
-    Uncopied(anyhow::Error),
-}
-
-/// Copy the machine's records here, then delete its sandbox. A failed copy
-/// deletes nothing: the sandbox may hold the only record of its work.
-fn end_rental(
-    sqlite: &SqliteStore,
-    api: &Sandboxes,
-    rental: &Rental,
-    copy: impl FnOnce() -> anyhow::Result<CopyCounts>,
-) -> anyhow::Result<Ended> {
-    match copy() {
-        Ok(counts) => {
-            delete_sandbox(sqlite, api, rental)?;
-            Ok(Ended::Copied(counts))
-        }
-        Err(error) => Ok(Ended::Uncopied(error)),
     }
 }
 
@@ -343,10 +328,11 @@ fn copy_up(
         .output()
         .context("could not run ssh")?;
     if !output.status.success() {
-        return Err(crate::machine::connection::transport_failure(
-            &machine.route,
-            String::from_utf8_lossy(&output.stderr).trim(),
-        ));
+        anyhow::bail!(
+            "Session history export on {} exited with {}",
+            machine.name(),
+            output.status
+        );
     }
     spool.rewind()?;
     crate::machine_records::import(sqlite, &home, &machine.id, BufReader::new(spool))
@@ -440,7 +426,7 @@ pub(crate) fn place_checkout_scratch(
 /// After a run forwarded to `machine` returns: if it is a live rental, give
 /// it back when its work has drained. Problems are reported, never raised;
 /// `lf machine end` or the periodic Task check gives it back later.
-pub fn settle(machine: &MachineId) {
+pub fn settle(machine: &MachineId, drain: DrainPlan) {
     let result = (|| -> anyhow::Result<()> {
         let store = open_store()?;
         let sqlite = &store.sqlite;
@@ -450,9 +436,9 @@ pub fn settle(machine: &MachineId) {
         if !rental.state.is_live() {
             return Ok(());
         }
-        let api = Sandboxes::from_env(rental.provider)
+        let api = Sandboxes::for_machine(sqlite, rental.provider)
             .context("`lf machine end` gives it back once its provider can be reached")?;
-        reconcile(sqlite, &api, &rental)
+        reconcile(sqlite, &api, &rental, drain)
     })();
     if let Err(error) = result {
         eprintln!("{machine}: {error:#}");
@@ -475,7 +461,7 @@ fn collect_running(sqlite: &SqliteStore, rental: &Rental) -> anyhow::Result<()> 
 ///
 /// # Errors
 /// When the store cannot be read, or a due rental's provider cannot be reached.
-pub fn check() -> anyhow::Result<()> {
+pub fn check(drain: DrainPlan) -> anyhow::Result<()> {
     let store = open_store()?;
     let sqlite = &store.sqlite;
     let mut due = Vec::new();
@@ -483,7 +469,7 @@ pub fn check() -> anyhow::Result<()> {
         if let Err(error) = collect_running(sqlite, &rental) {
             tracing::warn!(rental=%rental.id, "rental history collection: {error:#}");
         }
-        let api = match Sandboxes::from_env(rental.provider) {
+        let api = match Sandboxes::for_machine(sqlite, rental.provider) {
             Ok(api) => api,
             Err(error) => {
                 if now() >= rental.soft_deadline() {
@@ -492,7 +478,7 @@ pub fn check() -> anyhow::Result<()> {
                 continue;
             }
         };
-        if let Err(error) = reconcile(sqlite, &api, &rental) {
+        if let Err(error) = reconcile(sqlite, &api, &rental, drain) {
             eprintln!("{}: {error:#}", rental.provider_name);
         }
     }
@@ -515,18 +501,18 @@ for d in "$HOME"/src/*/; do
 done
 true"#;
 
-fn remote_holdings(route: &str) -> anyhow::Result<Holdings> {
+fn remote_holdings(machine: &Machine) -> anyhow::Result<Holdings> {
     let output = Command::new("ssh")
-        .args(crate::machine_route::bounded_ssh_args(route, false)?)
+        .args(crate::machine_route::bounded_ssh_args(
+            &machine.route,
+            false,
+        )?)
         .arg(HOLDINGS)
         .stdin(Stdio::null())
         .output()
         .context("could not run ssh")?;
     if !output.status.success() {
-        return Err(crate::machine::connection::transport_failure(
-            route,
-            String::from_utf8_lossy(&output.stderr).trim(),
-        ));
+        anyhow::bail!("SSH could not check unpushed work ({})", output.status);
     }
     Ok(read_holdings(&String::from_utf8_lossy(&output.stdout)))
 }
@@ -559,8 +545,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::{end, end_rental, read_holdings, reconcile, refresh, Ended};
-    use crate::machine_records::CopyCounts;
+    use super::{end, read_holdings, reconcile, refresh};
     use crate::rental::sandbox::Sandboxes;
     use loopflow_model::durable::MachineId;
     use loopflow_storage::rental::{
@@ -630,39 +615,6 @@ mod tests {
     }
 
     #[test]
-    fn give_back_copies_before_it_deletes() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, rental, api, log) = running(dir.path());
-        let ended = end_rental(&store, &api, &rental, || {
-            assert!(
-                !deleted(&log),
-                "the sandbox was deleted before its records were copied"
-            );
-            Ok(CopyCounts { sessions: 3 })
-        })
-        .unwrap();
-        assert!(matches!(ended, Ended::Copied(counts) if counts.sessions == 3));
-        assert!(deleted(&log));
-        assert_eq!(store.rental(&rental.id).unwrap().state, RentalState::Ended);
-    }
-
-    #[test]
-    fn a_failed_copy_leaves_the_machine_running() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, rental, api, log) = running(dir.path());
-        let ended = end_rental(&store, &api, &rental, || {
-            Err(anyhow::anyhow!("ssh timed out"))
-        })
-        .unwrap();
-        assert!(matches!(ended, Ended::Uncopied(_)));
-        assert!(!deleted(&log));
-        assert_eq!(
-            store.rental(&rental.id).unwrap().state,
-            RentalState::Running
-        );
-    }
-
-    #[test]
     fn refreshing_a_drained_rental_leaves_it_and_its_sandbox() {
         let dir = tempfile::tempdir().unwrap();
         let (store, rental, api, log) = running(dir.path());
@@ -681,7 +633,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (store, rental, api, log) = booting(dir.path());
         assert_eq!(rental.state, RentalState::Booting);
-        reconcile(&store, &api, &rental).unwrap();
+        reconcile(&store, &api, &rental, |_, _| Ok(())).unwrap();
         assert!(!deleted(&log), "a fresh boot may still be running");
         let later = rental.created_at + time::Duration::seconds(BOOT_SECONDS);
         assert!(rental.boot_abandoned(later));
@@ -741,7 +693,15 @@ mod tests {
             .unwrap();
         let (api, log) = answering("null");
 
-        end(&store, &api, &rental, &machine(&store, &rental), false).unwrap();
+        end(
+            &store,
+            &api,
+            &rental,
+            &machine(&store, &rental),
+            false,
+            |_, _| Ok(()),
+        )
+        .unwrap();
 
         assert_eq!(*log.borrow(), ["get"]);
         let settled = store.rental(&rental.id).unwrap();
@@ -766,7 +726,15 @@ mod tests {
         crate::store::ownership::set_rental_state(&store, &rental.id, RentalState::Ended).unwrap();
         let (api, log) = answering("null");
 
-        end(&store, &api, &rental, &machine(&store, &rental), false).unwrap();
+        end(
+            &store,
+            &api,
+            &rental,
+            &machine(&store, &rental),
+            false,
+            |_, _| Ok(()),
+        )
+        .unwrap();
 
         assert!(log.borrow().is_empty(), "the provider was asked again");
         let settled = store.rental(&rental.id).unwrap();
@@ -787,7 +755,15 @@ mod tests {
         let rental = store.attach_rental(&rental.id, &id).unwrap();
         let (api, log) = answering(r#"{"id": "sb-1", "gone": false, "route": null}"#);
 
-        let error = end(&store, &api, &rental, &machine(&store, &rental), false).unwrap_err();
+        let error = end(
+            &store,
+            &api,
+            &rental,
+            &machine(&store, &rental),
+            false,
+            |_, _| Ok(()),
+        )
+        .unwrap_err();
 
         assert!(format!("{error:#}").contains("--force"), "{error:#}");
         assert!(!deleted(&log));

@@ -1,6 +1,6 @@
 ---
 requires: none
-produces: <scratch>/simplification-opportunities.md and an unstarted Task per opportunity
+produces: .lf/scratch/simplification-opportunities.md and an unstarted Task per opportunity
 ---
 Find the highest-leverage simplifications in the area you are given.
 
@@ -36,7 +36,7 @@ APIs everything else is built on, in the system and in its infrastructure.
    below), the fix is usually in the core, not the layer.
 4. Pick 2–3 places where realigning would cascade into simpler code. Each is
    one big piece of work, not a list of small ones.
-5. Write `<scratch>/simplification-opportunities.md`.
+5. Write `.lf/scratch/simplification-opportunities.md`.
 
 "Is this called?" is too weak a test. Code can be called, tested and
 documented and still produce behavior nobody cares about. The test is whether

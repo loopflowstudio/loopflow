@@ -900,6 +900,49 @@ mod tests {
                     "{answer:?}"
                 );
             }
+            let repository = loopflow_model::durable::RepositoryId::new();
+            let protocol_version = loopflow_model::plan::PLAN_PROTOCOL_VERSION;
+            for (id, operation) in [
+                (
+                    "upload",
+                    ServerOperation::PlanApply(loopflow_model::plan::PlanApplyRequest {
+                        protocol_version,
+                        repository: repository.clone(),
+                        sender_machine: loopflow_model::durable::MachineId::new(),
+                        sender_seq: 1,
+                        records: Vec::new(),
+                    }),
+                ),
+                (
+                    "download",
+                    ServerOperation::PlanChanges(loopflow_model::plan::PlanChangesRequest {
+                        protocol_version,
+                        repository: repository.clone(),
+                        since: None,
+                    }),
+                ),
+                ("tracker", ServerOperation::PlanTracker { repository }),
+            ] {
+                client
+                    .send(text(&ClientMessage::Request {
+                        select: None,
+                        id: id.into(),
+                        operation: Operation::Server(operation),
+                        sender: None,
+                        request_id: None,
+                    }))
+                    .await
+                    .unwrap();
+                let answer = receive(&mut client).await.unwrap();
+                assert!(
+                    matches!(&answer, ServerMessage::Error {
+                    id: Some(of),
+                    code: loopflow_execution::engine::ErrorCode::Invalid,
+                    message, ..
+                } if of == id && message.contains("over SSH")),
+                    "{answer:?}"
+                );
+            }
             // A Session without a held terminal is refused without starting a provider.
             client
                 .send(text(&ClientMessage::Request {

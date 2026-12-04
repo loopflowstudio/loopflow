@@ -219,7 +219,7 @@ private struct WavePlanView: View {
 
     private var projectAndTasks: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            if let project = displayedPlan.project.present { WaveProjectView(project: project, repo: wave.repo) }
+            if let project = displayedPlan.project.present { WaveProjectView(project: project) }
             if isAwaitingDetail {
                 WorkSectionHeading("Tasks")
                 ProgressView("Loading Tasks…").accessibilityIdentifier("wave-detail-loading")
@@ -288,7 +288,6 @@ struct WaveHeaderProject: View {
 
 struct WaveProjectView: View {
     let project: ProjectPlanningSnapshot
-    let repo: String
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -302,7 +301,7 @@ struct WaveProjectView: View {
                 Text(unbound).font(Typography.meta).foregroundStyle(palette.textSecondary)
                     .textSelection(.enabled)
             }
-            TrackerSyncView(sync: project.sync, repo: repo)
+            TrackerSyncView(sync: project.sync)
         }.accessibilityIdentifier("wave-project")
     }
 }

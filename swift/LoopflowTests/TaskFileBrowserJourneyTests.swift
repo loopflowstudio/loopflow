@@ -10,7 +10,7 @@ import ViewInspector
 @MainActor
 struct TaskFileBrowserJourneyTests {
     let call = "src/nested/Calls.swift"
-    let page = "work/notes/report.html"
+    let page = ".lf/scratch/report.html"
     let source = "// readMore()\nfunc run() {\n    /* 😀 */ read()\n}\n"
 
     @Test(arguments: [false, true])
@@ -37,7 +37,6 @@ struct TaskFileBrowserJourneyTests {
     private func runJourney(_ fixture: WorkCLIFixture, server: LocalServerFixture, peer: Bool) async throws {
         let lf = fixture.lf
         try write("build/\n", to: ".gitignore", in: fixture.repo)
-        try write("scratch: work/notes\n", to: ".lf/config.yaml", in: fixture.repo)
         try write("func run() {}\n", to: call, in: fixture.repo)
         for name in ["A", "B"] {
             try write("struct \(name) {\n func read() {}\n}\n", to: "src/\(name).swift", in: fixture.repo)
@@ -60,7 +59,6 @@ struct TaskFileBrowserJourneyTests {
             return try JSONDecoder().decode(type, from: Data(json.utf8))
         }
         let inventory = try await cli(TaskFileInventory.self, ["find"])
-        #expect(inventory.scratchDirectory == "work/notes")
         #expect(inventory.paths.contains(call) && inventory.latestScratchPage == page)
         #expect(!inventory.paths.contains("build/ignored.swift"))
         let refs = try await cli(TaskGrepResults.self, ["grep", "--whole-word", "read"])
@@ -193,7 +191,7 @@ struct TaskFileBrowserJourneyTests {
                                   (.changes, .read), (.files, .edit)] {
             files.page = panePage
             files.mode = mode
-            let path = "work/notes/\(panePage.rawValue)-\(mode.rawValue).html"
+            let path = ".lf/scratch/\(panePage.rawValue)-\(mode.rawValue).html"
             for text in ["first", "settled"] {
                 try write(text, to: path, in: checkout)
                 if !peer { files.invalidate([path]) }

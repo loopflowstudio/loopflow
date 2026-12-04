@@ -69,12 +69,12 @@ struct WaveDetailReadingTests {
             reading["value"] = project
             wave["project"] = reading
         }.workMap.project.present)
-        let view = try WaveProjectView(project: unbound, repo: "/repo").inspect()
+        let view = try WaveProjectView(project: unbound).inspect()
         #expect(try view.find(text: sentence).string() == sentence)
 
         let linked = try #require(try planningWave().workMap.project.present)
         #expect(throws: (any Error).self) {
-            try WaveProjectView(project: linked, repo: "/repo").inspect().find(text: sentence)
+            try WaveProjectView(project: linked).inspect().find(text: sentence)
         }
     }
 

@@ -415,8 +415,7 @@ final class DiffReviewState {
         refreshTopPath()
     }
 
-    var scratchDirectory: String?
-    var tourPath: String? { scratchDirectory.map { $0 + "/tour.yaml" } }
+    let tourPath = TaskFilesStore.scratchDirectory + "/tour.yaml"
     private var tourGeneration = 0
 
     func refreshTour(readNewlyShownFiles: Bool = true) async {
@@ -427,16 +426,10 @@ final class DiffReviewState {
         let owner = machine
         let current = { !Task.isCancelled && generation == self.tourGeneration
             && target == self.comparison && checkout == self.cwd && owner == self.machine }
-        if scratchDirectory == nil {
-            let inventory = try? await query.taskFind(issue: issue, limit: 1)
-            guard current() else { return }
-            if scratchDirectory == nil { scratchDirectory = inventory?.scratchDirectory }
-        }
-        let path = tourPath
-        let file: TaskFileSnapshot? = if let path { try? await query.taskFile(issue: issue, path: path) } else { nil }
+        let file = try? await query.taskFile(issue: issue, path: tourPath)
         let tour = file?.state == .text ? file?.content.map(DiffTour.parse) : nil
         let age = await readTourAge(tour)
-        guard current(), path == tourPath else { return }
+        guard current() else { return }
         if tourWriting.isUnderway, tour != diffTour {
             tourWriting = .idle
             orderingChoice = .tour

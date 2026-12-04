@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 
-use loopflow_execution::git::scratch::ScratchDir;
+use loopflow_execution::git::scratch;
 use loopflow_execution::git::worktrees::create_named_worktree;
 use loopflow_execution::ops::{
     arm as land, create_or_update_pr, submit, LandOptions, NullProgress, OpsError, PrOptions,
@@ -463,14 +463,14 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     repo.create_file("first.txt", "first");
     repo.stage_all();
     repo.commit("checkpoint: first slice");
+    push_branch(&repo, "feature");
     repo.create_file("second.txt", "second");
     repo.stage_all();
     repo.commit("feature behavior");
-    ScratchDir::resolve(repo.path()).unwrap().ensure().unwrap();
+    scratch::ensure(repo.path()).unwrap();
     repo.create_file(".lf/scratch/working.md", "Working notes");
-    push_branch(&repo, "feature");
 
-    let push_log = repo.path().join("push.log");
+    let push_log = repo.bare_path().join("push.log");
     let hook = repo.bare_path().join("hooks/update");
     fs::write(
         &hook,
@@ -525,6 +525,7 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     assert!(repo.path().join("first.txt").exists());
     assert!(repo.path().join("second.txt").exists());
     assert!(repo.path().join(".lf/scratch/working.md").exists());
+    assert_eq!(output(&["ls-tree", "-r", "HEAD", "--", ".lf/scratch"]), "");
     assert_eq!(
         fs::read_to_string(&push_log)
             .expect("one final push receipt")
@@ -719,7 +720,7 @@ fn submit_and_land_make_no_presentation_attempt() {
 fn submit_readies_a_pr_with_an_ordinary_scratch_catalog() {
     let repo = TestRepo::new();
     repo.create_branch("feature");
-    ScratchDir::resolve(repo.path()).unwrap().ensure().unwrap();
+    scratch::ensure(repo.path()).unwrap();
     repo.create_file("scratch/catalog.md", "Project catalog");
     repo.create_file(".lf/scratch/plan.md", "Working notes");
     repo.stage_all();
@@ -1884,7 +1885,7 @@ fn waited_land_retains_intent_on_interrupt_and_finishes_only_after_merge() {
     }
     let branch = "waited-land";
     let worktree = repo.create_named_worktree(branch);
-    ScratchDir::resolve(&worktree).unwrap().ensure().unwrap();
+    scratch::ensure(&worktree).unwrap();
     fs::write(worktree.join("feature.txt"), "retain until completion\n").unwrap();
     for args in [
         vec!["add", "."],
@@ -2339,7 +2340,7 @@ fn delivery_keeps_scratch_local_through_conflict_resolution() {
             .unwrap()
             .success());
 
-        ScratchDir::resolve(&target).unwrap().ensure().unwrap();
+        scratch::ensure(&target).unwrap();
         fs::write(
             target.join(".lf/scratch/plan.md"),
             "plan readable during conflict\n",
@@ -2481,7 +2482,7 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
 
     let parent_path = repo.create_named_worktree("parent");
     fs::write(parent_path.join("parent.txt"), "parent work\n").unwrap();
-    ScratchDir::resolve(&parent_path).unwrap().ensure().unwrap();
+    scratch::ensure(&parent_path).unwrap();
     fs::write(parent_path.join(".lf/scratch/plan.md"), "parent plan\n").unwrap();
     git_in(&parent_path, &["add", "."]);
     git_in(&parent_path, &["commit", "-m", "parent work"]);
@@ -2501,7 +2502,7 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
             &parent_head,
         ],
     );
-    ScratchDir::resolve(&child_path).unwrap().ensure().unwrap();
+    scratch::ensure(&child_path).unwrap();
     fs::write(
         child_path.join(".lf/scratch/plan.md"),
         "child edited plan\n",

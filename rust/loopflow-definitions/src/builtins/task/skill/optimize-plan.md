@@ -5,7 +5,7 @@ action_style: procedural
 ---
 Choose the next change worth trying, or say that none is.
 
-Read the latest measurement, every row of the table in `<scratch>/measure.html`,
+Read the latest measurement, every row of the table in `.lf/scratch/measure.html`,
 and the code behind the current limiter. A hypothesis names one mechanism, one
 change and what it should do to the number: "defer X off the startup path, because it blocks first
 paint, for about 20% off p50". "Try memoizing something" is not a hypothesis.

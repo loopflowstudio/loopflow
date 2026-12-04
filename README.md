@@ -124,7 +124,7 @@ lf resume                                  # return to this checkout's conversat
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
-| Cut a release from version bump to tag and GitHub Release | `lf repo release run <version>` |
+| Run your repository's configured release process | `lf repo release run <version>` |
 | Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
 
 ## Requirements
@@ -168,7 +168,9 @@ Markdown at its `.md` URL.
 ## Developing Loopflow
 
 `AGENTS.md` is the style guide, `scripts/README.md` covers the test runner, and
-`RELEASE_NOTES.md` carries the release history.
+[GitHub Releases](https://github.com/loopflowstudio/loopflow/releases) carries
+the release history. To cut a Loopflow candidate from the newest dev build or
+promote it to stable, see the [release guide](release/README.md).
 
 ```bash
 uv run python scripts/install.py local       # build under local-bin/

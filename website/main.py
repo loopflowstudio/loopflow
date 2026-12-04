@@ -335,7 +335,7 @@ Every docs page below is raw Markdown at its `.md` URL (or send `Accept: text/ma
 ## Optional
 
 - [GitHub](https://github.com/loopflowstudio/loopflow): source, releases, install.sh
-- [Release notes](https://github.com/loopflowstudio/loopflow/blob/main/RELEASE_NOTES.md): the full chronology
+- [Release notes](https://github.com/loopflowstudio/loopflow/releases): notes and downloads
 """
 
 

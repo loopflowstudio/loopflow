@@ -17,7 +17,7 @@ Claude Code, Codex, OpenCode, Pi (1.3+), or Antigravity. Pull requests also need
 in.
 
 Prefer Cargo? `cargo install --git https://github.com/loopflowstudio/loopflow --bin lf`.
-On macOS, [`Loopflow-latest.dmg`](https://downloads.loopflow.studio/Loopflow-latest.dmg)
+On macOS, [`Loopflow.dmg`](https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg)
 bundles `lf` and its local server with Loopflow Desktop.
 
 ## 1. Launch an agent
@@ -151,7 +151,7 @@ lf land --no-wait                # arm auto-merge and return; nothing watches
 
 ```bash
 lf install                       # update on the recorded stream (stable by default)
-lf install --preview             # follow every release as it ships
+lf install --preview             # follow candidates and finals
 lf install --dev                 # follow green main builds (needs gh auth)
 lf install --stable              # follow stable again
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)

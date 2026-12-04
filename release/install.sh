@@ -243,15 +243,27 @@ main() {
         esac
         ;;
       preview)
-        # The releases list is newest first; prereleases are not a stream.
         if ! releases=$(curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=20"); then
           echo "Download failed: preview release lookup" >&2
           exit 1
         fi
         tag=$(printf '%s\n' "$releases" | tr ',' '\n' | awk '
-          /"tag_name":/ { gsub(/.*"tag_name":[[:space:]]*"|".*/, ""); candidate = $0 }
-          /"prerelease":[[:space:]]*false/ { if (candidate != "") { print candidate; exit } }
-          /"prerelease":[[:space:]]*true/ { candidate = "" }
+          { sub(/^[[:space:]]*\[?[[:space:]]*\{?[[:space:]]*/, "") }
+          /^[[:space:]]*"tag_name":/ {
+            sub(/^[[:space:]]*"tag_name":[[:space:]]*"/, "")
+            sub(/".*/, "")
+            candidate = $0; draft = 1
+          }
+          /^[[:space:]]*"draft":[[:space:]]*false/ { draft = 0 }
+          /^[[:space:]]*"published_at":[[:space:]]*"/ {
+            sub(/^[[:space:]]*"published_at":[[:space:]]*"/, "")
+            sub(/".*/, "")
+            if (!draft && candidate != "" && $0 > latest) {
+              latest = $0; tag = candidate
+            }
+            candidate = ""
+          }
+          END { print tag }
         ')
         if [ -z "$tag" ]; then
           echo "No published release found for the preview stream" >&2

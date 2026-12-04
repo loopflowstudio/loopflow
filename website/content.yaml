@@ -23,7 +23,7 @@ install:
   label: Install
   href: /download
   install_command: curl -fsSL https://loopflow.studio/install.sh | sh
-  download_url: https://downloads.loopflow.studio/Loopflow-latest.dmg
+  download_url: https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg
 footer:
   text: Loopflow · An open-source software instrument.
   links:

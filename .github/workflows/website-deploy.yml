@@ -1,0 +1,79 @@
+name: Website deploy
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      only_if_latest:
+        type: boolean
+        default: false
+    secrets:
+      FLY_API_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to deploy
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: website
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: site-source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the tagged release is on main
+        run: git -C site-source merge-base --is-ancestor HEAD origin/main
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+      - name: Get the tagged CLI for the generated command reference
+        id: cli
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONLY_IF_LATEST: ${{ inputs.only_if_latest }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$ONLY_IF_LATEST" = true ]; then
+            latest=$(gh api 'repos/{owner}/{repo}/releases/latest' --jq .tag_name)
+            if [ "$TAG" != "$latest" ]; then
+              echo "::notice::Skipping website deployment for $TAG because $latest is Latest"
+              exit 0
+            fi
+          fi
+          mkdir "$RUNNER_TEMP/site-cli"
+          cd "$RUNNER_TEMP/site-cli"
+          asset=lf-x86_64-unknown-linux-gnu.tar.gz
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --pattern SHA256SUMS
+          awk -v name="$asset" '$2 == name' SHA256SUMS | sha256sum --check -
+          tar -xzf "$asset" lf
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Deploy and verify the website
+        if: steps.cli.outputs.ready == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          LF_BIN: ${{ runner.temp }}/site-cli/lf
+        run: python3 scripts/deploy_website.py --tag "$TAG" --repo site-source

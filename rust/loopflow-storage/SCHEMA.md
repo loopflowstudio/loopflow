@@ -165,7 +165,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `tracker_wave_projects` — **leaving → LOO-995, remove_chapters**: wave_id, project_id, position
 - `work_pane_layouts` — **leaving → LOO-954, unused_store_members**: repository_id, kind, work_id, layout_json
 
-
 ## Store change revision
 
 - `store_revisions`: domain, revision

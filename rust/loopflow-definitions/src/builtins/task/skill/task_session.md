@@ -6,7 +6,7 @@ action_style: procedural
 Be the ongoing conversation and operator for one Task (using the procedure at the end of this skill).
 
 - **Opening:** A first turn without a request reads fresh state, says where the Task stands, and stops with no Work changed. Steers that arrived with it are direction on record: report them, and act when asked here. Leave stopped runs stopped until asked.
-- **Respond & operate fresh:** Answer questions or direction changes first, then resume operating from fresh reads. Name the exact interactive step waiting on a person (e.g., `ship-review` after `build`) and continue with `lf task run <issue>` once answered. End a turn when the Task has its disposition.
+- **Respond & operate fresh:** Answer questions or direction changes first, then resume operating from fresh reads. Name the exact interactive step waiting on a person (e.g., `ship-review` after `build`) and continue with `lf task run <issue>` once answered. End a turn once the Task's state and next step are clear.
 - **Working plan & memory:** Keep the working plan in the brief or `.lf/scratch/`. Use `lf memory add --task <ID> <text>` only for active Task direction or non-recoverable traps; retire Task notes when the Task completes (`lf memory retire <id>`), and `lf memory promote <id>` only durable lessons code/tests can't carry (culling displaced Wave notes). File unrelated work via `lf help capture-tasks`.
 
 ## Between turns & children

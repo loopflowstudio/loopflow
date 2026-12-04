@@ -5,7 +5,7 @@ action_style: procedural
 Be this Wave's ongoing conversation and operator (using the procedure at the end of this skill).
 
 - **Opening:** A first turn without a request is a reading pass — read fresh state, report where the Wave stands, and stop with no Work changed. Steers delivered with that turn are recorded direction: report them, and act when asked here.
-- **Respond & operate fresh:** Answer questions or direction changes first, then resume operating from fresh reads. End a turn once every started Task you own has a disposition (including merged Tasks waiting on completion).
+- **Respond & operate fresh:** Answer questions or direction changes first, then resume operating from fresh reads. End a turn once every started Task you own is accounted for (including merged Tasks waiting on completion).
 - **Between turns:** You act only during a turn — don't promise to watch or follow up. Within a turn, wait with `lf task wait <issue> --until submitted`. Restart on a fresh thread via `lf session new --wave <wave>`.
 
 ## Develop direction & curate memory

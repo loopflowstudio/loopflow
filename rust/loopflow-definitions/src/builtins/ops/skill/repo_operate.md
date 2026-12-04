@@ -23,7 +23,7 @@ Never discard dirty files, unpushed commits, or live work; never use raw `git br
 
 Operate each Wave with started work (`lf help wave-operate` or `lf --wave <wave> wave-operate '<direction>'`) and standalone Tasks with `lf task-operate <issue>`, following the Graph and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf task interrupt <issue>`.
 
-Report in order: **Available**, **Moving**, **Stuck**, **Others' work**, then finished work and backlog, linking every Task and PR.
+Lead with what needs a person's eye, then what's moving, stuck, owned by others, finished, and backlog — linking every Task and PR plainly.
 
 ## Machine & Session checks
 

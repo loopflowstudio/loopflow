@@ -54,9 +54,7 @@ In a conversation with no Task, handle questions, reading, and small fixes direc
 - **Publishing, merging, and completing are separate facts.** A merged PR does not complete a Task; verify the outcome holds and run `lf task complete <ID>`.
 - **Auto & landing:** `lf task auto on` and `lf -b task run` stand in at interactive steps and may merge the PR — use them only when asked to ship or land, and never turn `auto` back on after someone turned it off.
 - **Stacking & syncing:** `lf sync <other-ID>` builds on another open Task; `lf sync main` undoes it. Never `git merge` a Task branch or run `gh pr edit --base`.
-
-**Dispositions** (when reporting Task status, assign the first that fits; `"ready"` is not a disposition):
-`paused` (held quiet) · `moving` (live Graph) · `acted` (changed by this pass and reread) · `available` (review/demo/choice/merge waiting on a person) · `dependency or capacity` (named blocker/limit) · `unassigned` (unowned or stopped) · `unknown` (missing read/liveness).
+- **Reporting status:** say plainly where each Task actually stands (paused, running, waiting on a person's review/merge, blocked on a named dependency, or unknown from a failed read) instead of vague labels like `"ready"`.
 
 ## Notes, Memory & Surfaces
 

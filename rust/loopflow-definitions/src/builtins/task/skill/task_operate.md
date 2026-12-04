@@ -4,7 +4,7 @@ requires: a Task, or the current checkout's Task
 produces: a finished Task, or exactly what it is waiting on and the command to open its Session
 action_style: procedural
 ---
-Move the Task as far forward as its Graph allows, following the lifecycle invariants and dispositions in `LOOPFLOW.md`.
+Move the Task as far forward as its Graph allows, following the lifecycle invariants in `LOOPFLOW.md`.
 
 - A paused Task stays quiet (report its saved step and `lf task unpause <issue>`).
 - An unowned Task is read/discuss only — never launch or ship it.
@@ -26,4 +26,4 @@ Move the Task as far forward as its Graph allows, following the lifecycle invari
 
 ## Finish
 
-Report one disposition from `LOOPFLOW.md` (`paused`, `moving`, `acted`, `available`, `dependency or capacity`, `unassigned`, `unknown`) plus what showed it, leading with what someone can do now. Link the Task via `lf open --task <issue> --link --format markdown` (run `lf open '<url>'` only when asked).
+Say plainly where the Task stands, what you changed (if anything), and what someone can do next or what's blocking it — no boilerplate headers. Link the Task via `lf open --task <issue> --link --format markdown` (run `lf open '<url>'` only when asked).

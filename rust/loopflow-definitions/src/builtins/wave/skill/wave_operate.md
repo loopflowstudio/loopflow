@@ -11,7 +11,7 @@ A started Task you own with no live Graph is yours to advance. Work existing Tas
 Operate the named or bound Wave (if missing or ambiguous, say so and stop). Read `GOAL.md`, `lf memory list --wave <wave>`, `lf wave status <wave> --json`, `lf wave show <wave> --json`, and `lf task status <issue> --json` where needed. Keep going past partial read failures without stopping to fix auth.
 
 Match `runtime.owner` against `lf config user`:
-- **Yours** (matches you or names no person): assign one disposition from `LOOPFLOW.md`. If its Machine differs from `lf machine self`, delegate via `lf --machine <machine> task-operate <issue>` or report `unknown` — never run, repair, or complete it locally.
+- **Yours** (matches you or names no person): check and advance it if needed. If its Machine differs from `lf machine self`, delegate via `lf --machine <machine> task-operate <issue>` or report its state unknown — never run, repair, or complete it locally.
 - **Theirs:** list with person and Machine as `theirs · left alone`. Do not run, repair, complete, interrupt, or judge its liveness.
 - **Unowned:** backlog (list due/overdue items separately; due dates never auto-run or auto-complete).
 
@@ -32,4 +32,4 @@ Dig only into the tension that actually matters (not five required sections):
 
 ## Report
 
-List each started Task once under **Available**, **Moving**, **Stuck**, and **Others' work** (skipping empty headings), then due items, backlog, and any judgment/gaps. Format each row as `[identifier · Task title](Work URL) — disposition; next action/owner · [PR #n](PR URL)` using `lf open --task <issue> --link --format markdown` (never guess URLs or slugs).
+Lead with what needs a person's eye (reviews, demos, merges), then what's moving, stuck, or owned by someone else, plus any due items, backlog, or VSM tensions worth noting. Link each Task with `lf open --task <issue> --link --format markdown` (never guess URLs or slugs).

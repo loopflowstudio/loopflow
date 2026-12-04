@@ -68,3 +68,7 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 
 - An area without a linked ancestor ranks its own Tasks. Once there is a link, rank covers that Project's subtree and stops at nested links for the same tracker.
 - Project actions keep the tracker object's ID in their existing receipt field. A read of a replacement link cannot answer a send to the previous Project.
+
+## LOO-1197 sync
+
+- Kept the shorter developer docs from the parent branch. Moved the Hub v2 details into Planning and repointed the architecture link when accepting the deletion of `docs/dev/wire.md`.

@@ -206,3 +206,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - **Q1 naming a filed Work:** chose (a) — it becomes an area; `--name none` makes it a Task again. One rule (`short_name IS NOT NULL`) for section, `--named`, tracker and Session skill; the `waves` row is only a released mirror. Alternatives: (b) separate stored area fact (reverses no-`is_wave`); (c) as built until 0af6af.
 - **Q2 ending verbs (third time asked):** fence kept (Locked Decision 6). Review recommends two verbs `complete`/`abandon`, both asking about open children, no `retire`.
 - **`lf wave` aliases:** kept with one-line help each (LD8); review again recommends deleting them.
+
+## Pass 5f name and Desktop projection
+
+- A named parent without a released Wave row cannot supply a legacy Wave locator. Use the Work tree for that branch and keep the old row retired if an existing mirror moves there. A CLI replay before the fix showed that the old bridge flattened the child into the top-level Wave namespace and refused a valid sibling name. The CLI and Desktop both read the child's saved Work regardless of the mirror.
+- Desktop keeps a Work row in the nearest available Wave backlog when it has a matching ancestor there. Otherwise it stays reachable from the repository until the navigator Task. The Work list derives Area from the saved name in both cases.
+- Title-only filing stores a NULL description. The upgraded reader already coalesces it for the legacy string-shaped execution record. Explicit descriptions survive even when they supply the title. In a private upgraded store, the installed `lf task list --json` reported `Query returned no rows` after a filing with an explicit brief and again after a title-only filing. Mixed-build reads of new Work remain an upgrade check for ship-review.
+- The mirror upsert and retirement used primary-key probes. In a 10,000-row in-memory SQLite fixture the named upsert took 7.08 µs median and clearing a name took 6.88 µs for both statements.

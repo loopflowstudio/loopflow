@@ -1,19 +1,21 @@
-at: b9785f464f016188103a5ab5e7d87c131d6ac788
+at: a893f3b5c43110fef91c8eb3a366a7764b0969ca
 first:
-  - path: docs/config.md
-    why: Selecting Work when inspecting effective settings
   - path: docs/work.md
-    why: Work addresses, saved placement, and tracker links
-  - path: rust/loopflow-execution/src/engine/config/scope.rs
-    why: Inherited settings and editable file declarations
-  - path: rust/loopflow/src/lf/commands/setting.rs
-    why: Checkout reads follow saved settings and file edits
+    why: Work names, addressing, and list placement
   - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Linked issue edits survive disabled tracker delivery
+    why: Project legacy rows in the name edit transaction
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Release legacy locators while retaining foreign keys
+  - path: rust/loopflow/src/lf/commands/waves.rs
+    why: Name-based sections and Desktop inventory
+  - path: swift/LoopflowMac/WorkProjection.swift
+    why: Keep Work reachable without a Wave entry
+  - path: swift/LoopflowMac/Views/BacklogView.swift
+    why: Keep named Work in its existing Desktop backlog
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: Store titles and optional descriptions separately
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: Nested CLI replay and typed tracker exchanges
-  - path: rust/loopflow/tests/machine_commands.rs
-    why: Named Work reaches the hub under its UUID
-  - path: rust/loopflow/tests/wave_setup_tests.rs
-    why: An open scope follows inherited settings
+    why: CLI and Hub name reuse proof
+  - path: swift/LoopflowTests/WorkNavigationTests.swift
+    why: Headless Desktop grouping and backlog proof
 hide: []

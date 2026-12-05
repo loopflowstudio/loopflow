@@ -181,7 +181,8 @@ What the next `concept-review` must verify (Pass 5f):
 - **Unknown selector exits 0** (`lf work status nope`, same as released `lf task status`). Agents read exit codes. Its own small Task.
 - **`lf config explain agent --json` answers with every setting**, not the one asked for. Not compared against the release.
 - **Quiet commands:** `lf work pin` and `lf work links` on an unlinked Work print nothing.
-- **Hub arrival mints the mirror** for a named Work new to that Machine (read as code). After target 2 the role no longer reads the row, so only the released Desktop reader sees the difference.
+- **Hub arrival can mint a mirror** for a named Work new to that Machine when the legacy hierarchy can represent its parent. The Work list uses the saved name across Machines, and Desktop can place the row without its own Wave entry.
+- **Installed CLI mixed-build reads (ship-review).** In a private upgraded store, installed `lf task list --json` returned `Query returned no rows` after a new filing with an explicit brief and again after a title-only filing. The updated Work CLI and headless Desktop reads succeeded. The two controls show the symptom also occurs with a saved description.
 
 - **Named Work tracker refresh (ship-review).** Desktop's typed refresh still reads Project inventory. The public `lf work sync` exchanges the repository plan, with issue delivery available through an issue selector. Check guidance that still points to scoped sync for an area.
 
@@ -240,7 +241,7 @@ What the next `concept-review` must verify (Pass 5f):
 
 5e. **Finish the remaining retired-command fixtures and Work settings inspection** — *DONE (3b933b7d8e, b9785f464f).* The private nested CLI demo, focused Rust checks, three headless Swift checks, and repository checks passed. Work settings subscriptions follow inherited changes, and linked issue edits stay queued while delivery is disabled.
 
-5f. **Area is the name, everywhere** — *NEXT.* Retire the released Wave mirror on un-naming, derive `section: area` from `short_name` alone, keep named rows without a Wave entry in the Desktop projection, and finish the Work wording (Review targets 1–5). Teaches whether any released reader besides Desktop grouping still depends on the mirror; Hub arrival and Session FKs are the places to watch. Last pass before `ship-review`.
+5f. **Area is the name, everywhere** — *DONE (a893f3b5c4).* The private CLI demo, focused Rust checks and three headless Swift checks passed. Local and Hub-applied name removal free the address, and Desktop retains named rows. See the mixed-build read finding for ship-review.
 
 
 ## Security

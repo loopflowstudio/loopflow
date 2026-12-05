@@ -122,3 +122,11 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - A filtered text tree can show the immediate parent as a heading, including an ended parent. JSON contains only the selected rows. The default text list keeps the existing child indentation for ordinary Work.
 - Status and show expose the repository root as the parent of top-level Work. The list preserves unnamed rows and subscription frames; Pass 5 aligns their wire parent IDs.
 - In a private migrated store, the 101-row scope beside 10,000 other Work rows read in 0.242 ms median. The subtree used the primary key for the anchor and `tasks_parent` for descent. The Work-only tracker `order` insert failed the required released-owner CHECK.
+
+## Work telemetry
+
+- CLI usage and activity default to the repository root in a checkout. Outside a checkout, the existing Machine-wide view remains available. An explicit selector there must resolve in one registered repository.
+- A turn's recorded Task ID takes precedence over its recorded Wave ID. Both resolve through the current tree. Repository-only evidence can use a recorded local checkout path. A copied turn without a Work owner supplies no portable repository identity, so it stays in the Machine-wide view.
+- Work status totals the local turn ledger on the Machine answering status. A missing cost stays null. Usage continues to include collected turns and their provenance.
+- Keep the released served Wave, Project, and Task filters until the Pass 5 wire cutover. CLI usage and activity use a single Work scope with hidden Wave and Task flag spellings. Activity aliases the Session history feed.
+- Persisted Session owners and provider history can carry bare Work UUIDs. Their decoder validates Work IDs and keeps the released `task_id` field for this release. Apply the same identity rule as the remaining navigation reads move to Work.

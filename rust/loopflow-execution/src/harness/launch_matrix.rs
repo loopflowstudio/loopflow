@@ -182,6 +182,7 @@ fn check_prepared_providers(
     context: &LaunchContext,
     place: &crate::terminal_holder::Place,
 ) {
+    use crate::process::os_process::OsProcess;
     use crate::process::AttachmentHolder;
     use crate::terminal_holder::{client::Client, wire};
     use loopflow_model::id::TerminalId;
@@ -189,11 +190,6 @@ fn check_prepared_providers(
     use std::time::Duration;
 
     let store = crate::store::open_sqlite(&home.join("loopflow.db")).unwrap();
-    let launcher_pid = std::process::id();
-    let launcher = AttachmentHolder {
-        pid: Some(launcher_pid),
-        os_started_at: crate::process::os_process::process_started_at(launcher_pid).unwrap(),
-    };
     for kind in HarnessKind::ALL {
         let result = (|| -> anyhow::Result<()> {
             let capture = SessionRecorder::begin_at(
@@ -270,7 +266,18 @@ fn check_prepared_providers(
             let before_start = store
                 .agent_state(&recording.attachment.agent_process_id)?
                 .expect("the launcher has claimed an attachment");
-            assert_eq!(before_start.holder, Some(launcher));
+            let launcher = OsProcess::read(std::process::id())?.expect("launcher is running");
+            let holder = before_start
+                .holder
+                .expect("launch has an attachment holder");
+            // Linux derives birth time from ps's rounded elapsed seconds.
+            assert!(
+                holder
+                    .pid
+                    .zip(holder.os_started_at)
+                    .is_some_and(|(pid, birth)| launcher.matches_start(pid, birth)),
+                "{kind:?}: {holder:?} does not identify the launcher"
+            );
             let app_server = prepared.remote.as_ref().map(|_| {
                 before_start
                     .pid

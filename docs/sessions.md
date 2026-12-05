@@ -294,7 +294,8 @@ pending until delivery is recorded.
   you submit). In-TUI toggles `agy` does not save with the conversation (such
   as a `shift+tab` mode or `/model` pick) reset on a wake. If an Antigravity
   terminal was already running at the upgrade, its steers arrive after a
-  tool call or on the next turn. Reopen its Session to enable idle wake.
+  tool call or on the next turn. Quit Antigravity, then run `lf resume` to
+  enable idle wake. Attaching another viewer keeps the existing terminal.
 - **Idle chats** wake in the terminal they are open in when steered directly
   (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
   conversation), on every harness, while `lf server` is running. Task updates,

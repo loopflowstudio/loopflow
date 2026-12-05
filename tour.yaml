@@ -1,26 +1,19 @@
-at: 8e0f8b717286579f248aeff3c78980eb74737c34
+at: c6437d69b992ec9315fd76bbe4dcca8b0d3d92bd
 first:
-  - path: docs/config.md
-    why: Shows scoped settings, Machine overrides, and precedence
   - path: docs/work.md
-    why: Nested areas share tracker placement, search, and rank
-  - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Extends saved Work and retains outstanding tracker destinations
-  - path: rust/loopflow-storage/src/work/ancestry.rs
-    why: Resolves Work addresses and walks their ownership
+    why: Named Work briefs, settings, and the import experience
   - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Reads inherited settings and queues transactional setting edits
-  - path: rust/loopflow-execution/src/engine/config.rs
-    why: Validates and edits declarations at their selected destination
+    why: Atomic import, initiative links, and indexed inheritance
+  - path: rust/loopflow-execution/src/work/wave/bootstrap.rs
+    why: Authored identities, nested paths, and stale checkout handling
+  - path: rust/loopflow-execution/src/ops/wave_lifecycle.rs
+    why: Store-only creation, rename, and retirement
   - path: rust/loopflow-execution/src/config.rs
-    why: Resolves Work settings with inherited files and overrides
-  - path: rust/loopflow/src/lf/commands/config.rs
-    why: Routes config commands and prints declaration sources
-  - path: rust/loopflow-storage/src/sqlite/planning_order.rs
-    why: Reads Project members and saves their shared order
-  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
-    why: Exercises nested board order and replacement link readback
-  - path: rust/loopflow/tests/settings_launch_tests.rs
-    why: Exercises Work overrides through config and Task inventory
-  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Covers synced root settings, overrides, and removals
+    why: Saved settings with a checkout fallback before import
+  - path: rust/loopflow-execution/src/store/placement.rs
+    why: Machine defaults use the same saved settings
+  - path: rust/loopflow-execution/src/prompt/mod.rs
+    why: Saved briefs enter agent context through Work ancestry
+  - path: rust/loopflow/tests/wave_lifecycle.rs
+    why: CLI proof of nested import and clean Git
+hide: []

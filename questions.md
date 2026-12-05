@@ -78,3 +78,11 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Work settings use Hub v2's existing settings map. Edits at the same Work follow that field's Hub ordering. An explicit Machine-file declaration wins at the same scope and target. A directory outside Git keeps the file destination.
 - The first CLI slice gives config get, set, unset, explain, and settings a repository-scoped Work selector. The legacy Wave spelling still reaches authored files until the import pass. Scope-relative lookup and the other command families move in Pass 4.
 - An authored Wave can exist before its Work row. Its file settings still inherit the selected repository's stored root declarations. The import must preserve that result.
+
+## Legacy Wave import
+
+- An import receipt is local to the selected repository and its legacy path. Keep it through renames, retirements, and same-name replacements so rescans leave saved Work alone. Drop the receipts with the old reader in ee98b5.
+- On first import, the checkout goal becomes the brief in place of the released Project description. Stored settings outrank matching file keys. An existing or retired initiative link takes precedence over the file.
+- A Machine that encounters an older checkout before its own first import can still propose values for absent settings. A local receipt protects unsets on repeat scans. A peer joining from older files after an unset has no cross-Machine import receipt. Surface that case at ship-review.
+- An interrupted legacy lifecycle operation can leave partial file changes in a checkout. The new retry finishes its planning operation while preserving the checkout contents.
+- Pass 3c needs a linked Wave fixture where legacy GOAL.md differs from the last observed tracker description. Project readback currently writes the observation over the Work description, and the local import records a Hub edit. Check that tracker delivery or reconciliation preserves the imported brief.

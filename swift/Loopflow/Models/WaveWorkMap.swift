@@ -491,7 +491,7 @@ public struct TaskConditionSnapshot: Decodable, Sendable, Hashable {
     }
 }
 
-public enum PrPhase: String, Decodable, Sendable, Hashable {
+public enum PrPhase: String, Codable, Sendable, Hashable {
     case working, publishing, open, merged, abandoned
 }
 

@@ -443,7 +443,7 @@ fn invalid(error: impl ToString) -> StoreError {
 
 pub(super) fn validate(field: &PlanField) -> StoreResult<()> {
     match field {
-        PlanField::ShortName(Some(name)) => crate::work::edit::validate_wave_name(name)?,
+        PlanField::ShortName(Some(name)) => crate::work::edit::validate_work_name(name)?,
         PlanField::Binding(binding) => {
             let allowed = match binding.domain.as_str() {
                 "tracker" => matches!(

@@ -154,10 +154,11 @@ lf --work frontend config scope --skill design --json
 lf context --json                              # context budgets and current usage
 ```
 
-`--work sync` accepts a name that is unique in the repository. Use
-`--work platform/sync` to qualify it. Both forms ignore ASCII case. `lf config get`
-reads the declaration at the selected Work. `lf config settings` shows the
-effective values, including those it inherits.
+From the repository, `--work sync` selects a top-level `sync` or a unique
+nested match. Use `--work platform/sync` to select the nested Work explicitly.
+Both forms ignore ASCII case. `lf config get` reads the declaration at the
+selected Work. `lf config settings` shows the effective values, including those
+it inherits.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
 Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.

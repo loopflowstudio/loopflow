@@ -1008,7 +1008,7 @@ fn validate_wave_parent(
     repo: &str,
     parent: Option<&WaveId>,
 ) -> StoreResult<()> {
-    crate::work::edit::validate_wave_name(name)?;
+    crate::work::edit::validate_work_name(name)?;
     if let Some(parent) = parent {
         let parent_repo: String = conn.query_row(
             "SELECT repo FROM waves WHERE id=?1 AND retired_at IS NULL",

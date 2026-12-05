@@ -596,6 +596,38 @@ fn nested_work_keeps_its_identity_through_rename_and_reparenting() {
 }
 
 #[test]
+fn work_status_and_update_prefer_a_name_at_the_repository_root() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    run(&["work", "create", "--name", "platform"]);
+    let nested = run(&[
+        "work", "create", "--name", "sync", "--parent", "platform", "--json",
+    ]);
+    let top = run(&["work", "create", "--name", "sync", "--json"]);
+    let status = |address| run(&["work", "status", address, "--json"]);
+    assert_eq!(status("sync")["task"]["id"], top["task"]["id"]);
+    run(&["work", "update", "sync", "--name", "sync2"]);
+    assert_eq!(status("sync2")["task"]["id"], top["task"]["id"]);
+    assert_eq!(status("sync")["task"]["id"], nested["task"]["id"]);
+    assert_eq!(status("platform/sync")["task"]["id"], nested["task"]["id"]);
+
+    let invalid = command(
+        repo.path(),
+        home.path(),
+        &["work", "create", "--name", "a/b"],
+    )
+    .output()
+    .unwrap();
+    assert!(!invalid.status.success());
+    let error = String::from_utf8_lossy(&invalid.stderr);
+    assert!(
+        error.contains("Work name must be one segment") && error.contains("--name b --parent a"),
+        "{error}"
+    );
+}
+
+#[test]
 fn work_name_sets_area_membership_and_can_be_reused() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

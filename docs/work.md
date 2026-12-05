@@ -651,9 +651,13 @@ removal together after this release. Save edits with `lf work update` and
 ### Paths and inheritance
 
 Give Work a flat name such as `sync` to make it an area. Open siblings have
-unique names, ignoring ASCII case. Select Work by a path like `platform/sync`,
-a bare name relative to the current scope or unique in the repository, an ID,
-or a tracker identifier. Ambiguous bare names list the matching paths.
+unique names, ignoring ASCII case. A bare name looks for a direct child of the
+current Work first, then checks each ancestor up to the repository root. From
+the repository, `sync` selects a top-level `sync` before a nested one. If no
+scope has a matching child, a bare name can select a unique match anywhere in
+the repository. Select nested Work by a path like `platform/sync`, or address
+any Work by its ID or tracker identifier. Ambiguity errors offer paths and IDs
+you can use to select a match.
 
 ```bash
 lf work create --name platform

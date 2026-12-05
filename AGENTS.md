@@ -14,6 +14,7 @@ cargo fmt
 ```
 
 - Run one Cargo command at a time per checkout; leave workspace-wide clippy and full suites to CI.
+- For focused tests that use the fixture CLI, set `LOOPFLOW_TEST_LF` to the absolute path of an already built `lf`. The fixture otherwise starts its own Cargo build.
 - From an `lf`-launched shell, run `cargo test` with `LF_*` unset and `< /dev/null`:
   `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test … < /dev/null`
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern.

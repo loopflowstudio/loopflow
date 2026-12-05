@@ -783,7 +783,8 @@ non-ancestor returns an error.
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
 a terminal or another client. The JSON reading identifies `selected` and each
-entry's `owner` by `WorkId` (`"repo_…"`, a Wave UUID, or `"task_…"`),
+entry's `owner` as a Work ID string (a UUID or an existing `"repo_…"` or
+`"task_…"` ID),
 and includes the repository's delivery status in `hub`, with its Machine ID
 in `machine_id`. An unregistered repository returns an empty list with
 `selected: null` and `hub: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)

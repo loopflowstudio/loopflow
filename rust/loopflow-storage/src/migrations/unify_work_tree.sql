@@ -379,6 +379,28 @@ WHERE m.owner_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM tasks t WHERE t.id=m.owner_id)
     AND EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=m.repo AND r.selected=1);
 
+-- A released writer can promote a note to a Project while an older process
+-- is still using this store. Translate at the write so readers see one owner.
+CREATE TRIGGER work_memory_project_owner_update AFTER UPDATE OF owner_kind,owner_id ON work_memories
+WHEN NEW.owner_kind='project'
+BEGIN
+    UPDATE work_memories SET (owner_kind,owner_id)=(
+        SELECT CASE WHEN t.id IS NULL THEN 'repository' ELSE 'wave' END,
+               COALESCE(t.superseded_by_id,t.id)
+        FROM (SELECT NEW.owner_id AS id) former
+        LEFT JOIN projects p ON p.id=former.id
+        LEFT JOIN tasks t ON t.id=p.wave_id AND EXISTS(
+            SELECT 1 FROM repository_plans r WHERE r.id=t.repository_id AND r.repo=NEW.repo
+        )
+    ) WHERE id=NEW.id;
+END;
+
+CREATE TRIGGER work_memory_project_owner_insert AFTER INSERT ON work_memories
+WHEN NEW.owner_kind='project'
+BEGIN
+    UPDATE work_memories SET owner_id=owner_id WHERE id=NEW.id;
+END;
+
 -- A tracker action keeps its destination through the upgrade. Project actions
 -- belong to the Work that absorbed the Project, even when the Work's tracker
 -- link has changed. An unsent action for a discarded link cannot be delivered.

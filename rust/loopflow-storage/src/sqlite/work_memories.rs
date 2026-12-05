@@ -1,20 +1,21 @@
 use std::collections::HashMap;
 
 use super::{planning_write, SqliteStore};
-use crate::work::ancestry::{memory_owner_ref, WorkAncestry};
+use crate::work::ancestry::WorkAncestry;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MemoryId, WorkRef};
+use loopflow_model::durable::MemoryId;
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::WorkValue;
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{params, Connection, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 /// One note. Its text is its body; the first line reads as its heading.
 #[derive(Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct MemoryEntry {
     pub id: MemoryId,
-    pub owner: WorkRef,
-    /// `repository`, Wave address, Project name, or Task identifier.
+    pub owner: WorkId,
+    /// The owner’s Work address.
     pub owner_name: String,
     pub body: String,
     pub source: String,
@@ -31,16 +32,10 @@ struct MemoryFilter<'a> {
     text: Option<&'a str>,
 }
 
-// The released schema still requires owner_kind when writing a note.
-pub(super) fn owner_columns(owner: &WorkRef) -> (&'static str, Option<&str>) {
-    let id = (!matches!(owner, WorkRef::Repository(_))).then(|| owner.id());
-    (owner.kind(), id)
-}
-
 /// Each owner's display name, read once per owner in a reading.
 struct OwnerNames<'a> {
     conn: &'a Connection,
-    names: HashMap<WorkRef, String>,
+    names: HashMap<WorkId, String>,
 }
 
 impl<'a> OwnerNames<'a> {
@@ -51,29 +46,11 @@ impl<'a> OwnerNames<'a> {
         }
     }
 
-    fn name(&mut self, owner: &WorkRef) -> StoreResult<String> {
+    fn name(&mut self, owner: &WorkId) -> StoreResult<String> {
         if let Some(name) = self.names.get(owner) {
             return Ok(name.clone());
         }
-        let name = match owner {
-            WorkRef::Repository(_) => None,
-            WorkRef::Wave(id) => self
-                .conn
-                .prepare_cached("SELECT slug FROM wave_addresses WHERE id=?1")?
-                .query_row([id.as_str()], |row| row.get(0))
-                .optional()?,
-            WorkRef::Project(id) => self
-                .conn
-                .prepare_cached("SELECT project_name FROM projects WHERE id=?1")?
-                .query_row([id.as_str()], |row| row.get::<_, Option<String>>(0))
-                .optional()?
-                .flatten(),
-            WorkRef::Task(id) => super::children::short_task_id(self.conn, id)?,
-        };
-        let name = name.unwrap_or_else(|| match owner {
-            WorkRef::Repository(_) => "repository".into(),
-            _ => owner.id().into(),
-        });
+        let name = super::work_tree::label(self.conn, owner)?;
         self.names.insert(owner.clone(), name.clone());
         Ok(name)
     }
@@ -99,7 +76,7 @@ const SCOPED_ENTRIES: &str = "WITH RECURSIVE scopes(position,id) AS (
 
 fn entry_from_row(
     row: &Row<'_>,
-    owner: WorkRef,
+    owner: WorkId,
     owner_name: String,
 ) -> rusqlite::Result<MemoryEntry> {
     Ok(MemoryEntry {
@@ -127,8 +104,7 @@ fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Memory
     let row = rows.next()?.ok_or_else(|| {
         StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
     })?;
-    let repository = super::repositories::repository_id_in(conn, repo)?;
-    let owner = memory_owner_ref(conn, row.get(6)?, repository.as_ref())?;
+    let owner = saved_owner(conn, repo, row.get(6)?)?;
     let entry = entry_from_row(row, owner, String::new())?;
     if rows.next()?.is_some() {
         return Err(StoreError::InvalidData(format!(
@@ -148,11 +124,23 @@ fn sort_entries(entries: &mut [MemoryEntry]) {
     });
 }
 
+/// Released rows store NULL for repository notes; the wire names that root.
+pub(super) fn saved_owner(
+    conn: &Connection,
+    repo: &str,
+    owner: Option<WorkId>,
+) -> StoreResult<WorkId> {
+    match owner {
+        Some(owner) => Ok(owner),
+        None => super::work_tree::selected(conn, repo, None)?.ok_or(StoreError::NotFound),
+    }
+}
+
 impl SqliteStore {
     pub fn add_memory(
         &self,
         repo: &str,
-        owner: &WorkRef,
+        owner: &WorkId,
         text: &str,
         source: &str,
     ) -> StoreResult<MemoryId> {
@@ -185,10 +173,10 @@ impl SqliteStore {
     pub fn list_memory(
         &self,
         repo: &str,
-        selected: &WorkRef,
+        selected: &WorkId,
         local: bool,
         retired: bool,
-    ) -> StoreResult<(WorkRef, Vec<MemoryEntry>)> {
+    ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
         self.read_memory(
             repo,
             selected,
@@ -200,7 +188,7 @@ impl SqliteStore {
         )
     }
 
-    pub fn context_memory(&self, repo: &str, selected: &WorkRef) -> StoreResult<Vec<MemoryEntry>> {
+    pub fn context_memory(&self, repo: &str, selected: &WorkId) -> StoreResult<Vec<MemoryEntry>> {
         Ok(self.read_memory(repo, selected, MemoryFilter::default())?.1)
     }
 
@@ -218,7 +206,7 @@ impl SqliteStore {
     pub fn search_memory(
         &self,
         repo: &str,
-        selected: Option<&WorkRef>,
+        selected: Option<&WorkId>,
         text: &str,
         retired: bool,
     ) -> StoreResult<Vec<MemoryEntry>> {
@@ -250,14 +238,13 @@ impl SqliteStore {
         ))?;
         let mut rows = query.query(params![repo, retired, text])?;
         let mut entries = Vec::new();
-        let repository = super::repositories::repository_id_in(&snapshot, repo)?;
         let mut owners = HashMap::new();
         while let Some(row) = rows.next()? {
-            let id: Option<String> = row.get(6)?;
+            let id: Option<WorkId> = row.get(6)?;
             let resolved = match owners.get(&id) {
                 Some(resolved) => resolved,
                 None => {
-                    let stored = memory_owner_ref(&snapshot, id.clone(), repository.as_ref())?;
+                    let stored = saved_owner(&snapshot, repo, id.clone())?;
                     owners.entry(id).or_insert(ancestry.resolve(&stored)?)
                 }
             };
@@ -292,7 +279,7 @@ impl SqliteStore {
         &self,
         repo: &str,
         prefix: &str,
-        destination: Option<&WorkRef>,
+        destination: Option<&WorkId>,
     ) -> StoreResult<MemoryId> {
         self.change_memory(repo, prefix, |entry, ancestry| {
             require_active(entry)?;
@@ -336,9 +323,9 @@ impl SqliteStore {
     fn read_memory(
         &self,
         repo: &str,
-        selected: &WorkRef,
+        selected: &WorkId,
         filter: MemoryFilter<'_>,
-    ) -> StoreResult<(WorkRef, Vec<MemoryEntry>)> {
+    ) -> StoreResult<(WorkId, Vec<MemoryEntry>)> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let ancestry = WorkAncestry::new(&snapshot, repo);
@@ -351,15 +338,11 @@ impl SqliteStore {
         if filter.local {
             chain.truncate(1);
         }
-        let root = chain.last().and_then(|owner| match owner {
-            WorkRef::Repository(id) => Some(id.as_str()),
-            _ => None,
-        });
-        let ids = chain.iter().map(WorkRef::id).collect::<Vec<_>>();
+        let root = chain.last().filter(|id| id.is_repository());
         let mut query = snapshot.prepare_cached(SCOPED_ENTRIES)?;
         let mut rows = query.query(params![
             repo,
-            serde_json::to_string(&ids)?,
+            serde_json::to_string(&chain)?,
             root,
             filter.retired,
             filter.text,
@@ -397,14 +380,15 @@ fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
 #[cfg(test)]
 mod tests {
     use crate::work::task::NewTask;
-    use loopflow_model::durable::{TaskId, WorkRef};
+    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
 
     #[test]
     fn scoped_memory_reads_its_owners_by_index_among_ten_thousand_notes() {
         use rusqlite::params;
 
         let (_dir, store, task) = crate::test_fixture::store_with_task();
-        let owner = WorkRef::Task(task);
+        let owner = WorkId::parse(task.as_str()).unwrap();
         let repo = "/repo";
         store
             .add_memory(repo, &owner, "Review this", "cli")
@@ -429,7 +413,7 @@ mod tests {
             .query_map(
                 params![
                     repo,
-                    serde_json::json!([owner.id()]).to_string(),
+                    serde_json::json!([owner.as_str()]).to_string(),
                     None::<&str>,
                     false,
                     None::<&str>
@@ -461,7 +445,8 @@ mod tests {
         let path = dir.path().join("store.db");
         let store = crate::test_fixture::open(&path).unwrap();
         let repo = "/repo";
-        let repository = WorkRef::Repository(crate::test_fixture::repository(&store, repo));
+        let repository =
+            WorkId::parse(crate::test_fixture::repository(&store, repo).as_str()).unwrap();
         let root = Wave::new(WaveId::new(), "platform".into(), repo.into());
         let middle =
             Wave::new(WaveId::new(), "sync".into(), repo.into()).with_parent(root.id().clone());
@@ -470,10 +455,13 @@ mod tests {
         for wave in [&root, &middle, &leaf] {
             crate::test_fixture::wave(&store, wave);
         }
-        let leaf_work = WorkRef::Wave(leaf.id().clone());
+        let leaf_work = WorkId::parse(leaf.id().as_str()).unwrap();
         let entries = [
             (leaf_work.clone(), "Leaf"),
-            (WorkRef::Wave(middle.id().clone()), "Retired parent"),
+            (
+                WorkId::parse(middle.id().as_str()).unwrap(),
+                "Retired parent",
+            ),
             (repository, "Repository"),
         ];
         for (owner, body) in &entries {
@@ -491,14 +479,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Leaf", "Retired parent", "Repository"]
         );
-        assert_eq!(notes[1].owner, WorkRef::Wave(root.id().clone()));
+        assert_eq!(notes[1].owner, WorkId::parse(root.id().as_str()).unwrap());
     }
 
     #[test]
     fn saved_notes_drop_the_blank_lines_piped_input_brings() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let repository = WorkRef::Repository(crate::test_fixture::repository(&store, "/repo"));
+        let repository =
+            WorkId::parse(crate::test_fixture::repository(&store, "/repo").as_str()).unwrap();
         let id = store
             .add_memory(
                 "/repo",
@@ -516,7 +505,7 @@ mod tests {
     #[test]
     fn a_task_note_can_be_promoted_to_its_wave_and_inherited_from_there() {
         let (_dir, store, task, _) = crate::test_fixture::task();
-        let wave = WorkRef::Wave(task.wave_id.clone().unwrap());
+        let wave = WorkId::parse(task.wave_id.as_ref().unwrap().as_str()).unwrap();
         let id = task.id.clone();
         store
             .create_task(&NewTask {
@@ -529,7 +518,7 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let task = WorkRef::Task(id);
+        let task = WorkId::parse(id.as_str()).unwrap();
         let id = store
             .add_memory("/repo", &task, "Use the same wording.", "cli")
             .unwrap();
@@ -569,12 +558,15 @@ mod tests {
         };
         let parent = create("Parent", parent_project.id.clone(), None);
         let child = create("Child", child_project.id.clone(), Some(parent.clone()));
-        let child = WorkRef::Task(child);
+        let child = WorkId::parse(child.as_str()).unwrap();
         for (owner, body) in [
-            (WorkRef::Task(parent), "Parent task"),
-            (WorkRef::Wave(parent_project.wave_id), "Parent wave"),
+            (WorkId::parse(parent.as_str()).unwrap(), "Parent task"),
             (
-                WorkRef::Wave(child_project.wave_id),
+                WorkId::parse(parent_project.wave_id.as_str()).unwrap(),
+                "Parent wave",
+            ),
+            (
+                WorkId::parse(child_project.wave_id.as_str()).unwrap(),
                 "Child tracker project wave",
             ),
         ] {
@@ -597,10 +589,11 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
-        let selected = WorkRef::Repository(crate::test_fixture::repository(&store, "/repo"));
+        let selected =
+            WorkId::parse(crate::test_fixture::repository(&store, "/repo").as_str()).unwrap();
         let locator = RepositoryId::new();
         assert!(store.locate_repository("/repo", &locator).unwrap());
-        let locator = WorkRef::Repository(locator);
+        let locator = WorkId::parse(locator.as_str()).unwrap();
         assert_eq!(
             store.work_ancestors("/repo", &locator).unwrap(),
             std::slice::from_ref(&selected)
@@ -618,7 +611,7 @@ mod tests {
         let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
         let task = TaskId::new();
         let repo = crate::test_fixture::repository(&store, "/repo");
-        let repository = WorkRef::Repository(repo.clone());
+        let repository = WorkId::parse(repo.as_str()).unwrap();
         store
             .create_task(&NewTask {
                 id: task.clone(),
@@ -630,7 +623,7 @@ mod tests {
                 description: String::new(),
             })
             .unwrap();
-        let owner = WorkRef::Task(task.clone());
+        let owner = WorkId::parse(task.as_str()).unwrap();
         store
             .add_memory("/repo", &repository, "Inherited.", "cli")
             .unwrap();

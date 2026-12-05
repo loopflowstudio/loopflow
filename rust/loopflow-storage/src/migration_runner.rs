@@ -1743,8 +1743,8 @@ mod tests {
     #[test]
     fn unify_work_tree_reads_released_task_writes_after_upgrade() {
         use crate::sqlite::SqliteStore;
-        use loopflow_model::durable::{TaskId, WorkRef};
         use loopflow_model::id::WaveId;
+        use loopflow_model::{durable::TaskId, id::WorkId};
 
         let conn = upgrade_work_tree("");
         let task = TaskId::new();
@@ -1781,14 +1781,31 @@ mod tests {
         )
         .unwrap();
 
+        conn.execute(
+            "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
+             VALUES('mem_55555555555555555555555555555555','/repo','project',
+                    'proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','Saved to a released Project','cli',9,9)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE work_memories SET owner_kind='project',owner_id='proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa'
+             WHERE id='mem_44444444444444444444444444444444'",
+            [],
+        )
+        .unwrap();
+
         let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
         assert!(store.task_ids_in_wave(&wave).unwrap().contains(&task));
         let notes = store
-            .context_memory("/repo", &WorkRef::Task(task.clone()))
+            .context_memory("/repo", &WorkId::parse(task.as_str()).unwrap())
             .unwrap();
-        assert!(notes
-            .iter()
-            .any(|note| note.body == "Saved by a released lf"));
+        let wave_work = WorkId::parse(wave.as_str()).unwrap();
+        for body in ["Saved by a released lf", "Saved to a released Project"] {
+            assert!(notes
+                .iter()
+                .any(|note| note.body == body && note.owner == wave_work));
+        }
         let saved = store.task(&task).unwrap().unwrap();
         assert_eq!(
             store.task_completion_pending(&task).unwrap(),

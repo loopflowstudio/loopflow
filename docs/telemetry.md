@@ -23,7 +23,8 @@ lf session usage --weekly                 # weekly trend by step, harness, Task,
 
 From a registered repository, usage and activity default to its Work tree.
 Select a subtree by ID, tracker identifier, bare name, or a path such as
-`platform/sync`.
+`platform/sync`. In `lf activity --json`, each entry gives the recorded Work
+ID in `work` and its current address in `subject`.
 
 Each row reports input, output, and cache-read tokens, cost (where the provider
 reports it: Pi and OpenCode report per-turn cost; Claude, Codex and Antigravity

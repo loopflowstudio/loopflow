@@ -12,8 +12,8 @@ use crate::{
     CredentialState, ProviderAccount, ProviderAccountId, ProviderTokenReplacement, StoreError,
     StoreResult, WaveLocatorUpdate,
 };
-use loopflow_model::durable::{ProjectId, TaskId, WorkRef};
-use loopflow_model::id::{AgentSessionId, WaveId, WorkSelector};
+use loopflow_model::durable::TaskId;
+use loopflow_model::id::{AgentSessionId, WaveId, WorkId, WorkSelector};
 
 mod admission;
 pub mod children;
@@ -412,8 +412,9 @@ pub struct TaskCheckout {
 /// Stable identity fields for observation, independent of execution schema.
 #[derive(Debug)]
 pub struct WorkIdentity {
-    pub work: WorkRef,
-    pub parent: Option<WorkRef>,
+    pub work: WorkId,
+    pub parent: Option<WorkId>,
+    pub kind: &'static str,
     pub subject: String,
     pub external_id: Option<String>,
 }
@@ -888,32 +889,26 @@ impl SqliteStore {
              ORDER BY kind",
         )?;
         let rows = statement.query_map([], |row| {
-            let id: String = row.get(1)?;
-            let (work, parent) = match row.get::<_, u8>(0)? {
-                0 => (WorkRef::Wave(row.get(1)?), None),
-                1 => (
-                    WorkRef::Project(ProjectId::from_raw(id)),
-                    Some(WorkRef::Wave(row.get(2)?)),
-                ),
-                2 => (
-                    WorkRef::Task(TaskId::from_raw(id)),
-                    row.get::<_, Option<String>>(2)?
-                        .map(|id| WorkRef::Project(ProjectId::from_raw(id))),
-                ),
+            let kind = match row.get::<_, u8>(0)? {
+                0 => "wave",
+                1 => "project",
+                2 => "task",
                 _ => unreachable!("identity query selects only Wave, Project, and Task"),
             };
             Ok(WorkIdentity {
-                work,
-                parent,
+                work: row.get(1)?,
+                parent: row.get(2)?,
+                kind,
                 subject: row.get(3)?,
                 external_id: row.get(4)?,
             })
         })?;
         let mut identities = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         for identity in &mut identities {
-            if let WorkRef::Task(id) = &identity.work {
+            if identity.kind == "task" {
+                let id = TaskId::from_raw(identity.work.as_str());
                 identity.subject =
-                    children::short_task_id(&conn, id)?.ok_or(StoreError::NotFound)?;
+                    children::short_task_id(&conn, &id)?.ok_or(StoreError::NotFound)?;
             }
         }
         Ok(identities)

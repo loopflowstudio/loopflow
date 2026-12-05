@@ -3603,7 +3603,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         mini(&["memory", "show", memory, "--json"]),
     ] {
         let note: Value = serde_json::from_str(&show).unwrap();
-        assert_eq!(note["owner"]["kind"], "wave");
+        assert_eq!(note["owner"], hub_wave.as_str());
         assert_eq!(note["body"], "Mini edits after the exchange");
     }
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());

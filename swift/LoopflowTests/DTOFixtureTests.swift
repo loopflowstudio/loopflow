@@ -506,7 +506,9 @@ struct DTOFixtureTests {
         } else {
             Issue.record("expected a provider turn")
         }
-        #expect(snapshot.items[2].work.kind == .wave)
+        let area = snapshot.items[2].work
+        #expect(area == WorkId("00000000-0000-4000-8000-000000000001"))
+        #expect(try JSONDecoder().decode(WorkId.self, from: JSONEncoder().encode(area)) == area)
         #expect(snapshot.items[2].fact == .inputCaptured(sessionId: "run_00000000000000000000000000000002", captured: 4))
     }
 

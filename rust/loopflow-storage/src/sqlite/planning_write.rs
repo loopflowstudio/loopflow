@@ -183,13 +183,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
         }),
         "work_memories" => read_record(conn, "SELECT owner_id,repo,body,source,created_at,retired_at
             FROM work_memories WHERE id=?1", id, |row| {
-            let owner_id: Option<String> = row.get(0)?;
-            let repository = if owner_id.is_none() {
-                super::repositories::repository_id_in(conn, &row.get::<_, String>(1)?)?
-            } else {
-                None
-            };
-            let owner = crate::work::ancestry::memory_owner_ref(conn, owner_id, repository.as_ref())?;
+            let owner = super::work_memories::saved_owner(conn, &row.get::<_, String>(1)?, row.get(0)?)?;
             Ok(vec![
                 WorkValue::MemoryOwner(owner),
                 WorkValue::MemoryText(row.get(2)?),
@@ -266,7 +260,7 @@ fn write_record(
                 }
             }
             WorkValue::MemoryOwner(owner) => {
-                let (kind, id) = super::work_memories::owner_columns(owner);
+                let (kind, id) = super::work_records::memory_owner(conn, owner)?;
                 columns.insert("owner_kind".into(), kind.into());
                 columns.insert("owner_id".into(), id.into());
             }
@@ -765,7 +759,7 @@ fn ensure_record(
         }
         "work_memories" => {
             let owner = last!(MemoryOwner).ok_or_else(missing)?;
-            let (kind, owner_id) = super::work_memories::owner_columns(owner);
+            let (kind, owner_id) = super::work_records::memory_owner(conn, owner)?;
             let text = last!(MemoryText).ok_or_else(missing)?;
             let source = last!(MemorySource).ok_or_else(missing)?;
             let created_at = last!(MemoryCreatedAt).ok_or_else(missing)?;

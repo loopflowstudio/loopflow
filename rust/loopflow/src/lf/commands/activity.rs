@@ -9,7 +9,7 @@ use crate::lf::commands::work_catalog::{WorkCatalog, WorkOwner};
 use crate::lf::commands::WorkFilter;
 use loopflow_execution::output::parse_since;
 use loopflow_execution::session_record::SessionHistory;
-use loopflow_model::durable::WorkRef;
+use loopflow_model::id::WorkId;
 use loopflow_storage::rows::unix_to_datetime;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -29,8 +29,8 @@ pub struct WorkActivityEntry {
     #[serde(with = "time::serde::rfc3339")]
     pub recorded_at: OffsetDateTime,
     pub summary: String,
-    pub work: WorkRef,
-    /// Current display label: Wave name, Project slug, or Task identifier.
+    pub work: WorkId,
+    /// Current Work address.
     pub subject: String,
     pub fact: WorkActivityFact,
 }
@@ -217,7 +217,8 @@ pub(crate) fn build_snapshot(
 ) -> Result<WorkActivitySnapshot> {
     use loopflow_storage::sqlite::sessions::HistorySelection;
     let scope = super::session_history::work_scope(store, filter)?;
-    let mut catalog = if scope.is_none() {
+    let legacy_filter = filter.wave.is_some() || filter.project.is_some() || filter.task.is_some();
+    let mut catalog = if legacy_filter {
         WorkCatalog::new(store.work_identities()?)?
     } else {
         WorkCatalog::default()
@@ -241,26 +242,24 @@ pub(crate) fn build_snapshot(
                 return Ok(None);
             }
         }
-        let work = if let Some(task) = task {
-            WorkRef::Task(task.clone())
-        } else if let Some(wave) = wave {
-            WorkRef::Wave(wave.clone())
-        } else if let (Some(_), Some(repo)) = (&scope, repo) {
-            let Some(repository) = store.repository_id(repo)? else {
-                return Ok(None);
-            };
-            WorkRef::Repository(repository)
-        } else {
-            return Ok(None);
+        let work = match (task, wave, repo) {
+            (Some(id), _, _) => WorkId::parse(id.as_str())?,
+            (None, Some(id), _) => WorkId::parse(id.as_str())?,
+            (None, None, Some(repo)) if scope.is_some() => {
+                let Some(repository) = store.repository_id(repo)? else {
+                    return Ok(None);
+                };
+                WorkId::parse(repository.as_str())?
+            }
+            _ => return Ok(None),
         };
         if let Some(owner) = catalog.owners.get(&work) {
             return Ok(owner.matches(filter).then(|| owner.clone()));
         }
-        if scope.is_none() {
+        if legacy_filter {
             return Ok(None);
         }
-        let id = loopflow_model::id::WorkId::parse(work.id())?;
-        let Some(row) = store.work_by_id(&id)? else {
+        let Some(row) = store.work_by_id(&work)? else {
             return Ok(None);
         };
         let owner = WorkOwner {
@@ -452,7 +451,6 @@ fn print_snapshot(snapshot: &WorkActivitySnapshot) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loopflow_storage::work::task::TaskId;
 
     #[test]
     fn work_activity_fixture_round_trips() {
@@ -484,7 +482,7 @@ mod tests {
 
     fn task_owner(identifier: &str, project: &str, wave: &str) -> WorkOwner {
         WorkOwner {
-            work: WorkRef::Task(TaskId::new()),
+            work: WorkId::new(),
             subject: identifier.to_string(),
             selectors: vec![
                 format!("wave:{wave}"),
@@ -568,10 +566,21 @@ mod tests {
         store.conn.lock().unwrap().execute_batch(
             "PRAGMA ignore_check_constraints=ON; UPDATE agent_sessions SET work_source='invalid-source' WHERE id='input-10'; PRAGMA ignore_check_constraints=OFF"
         ).unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET short_name='delivery' WHERE id=?1",
+                [task.id.as_str()],
+            )
+            .unwrap();
         let snapshot = super::build_snapshot(&store, 0, 1, WorkFilter::default()).unwrap();
         assert!(snapshot.truncated);
         assert_eq!(snapshot.items.len(), 1);
         assert!(snapshot.items[0].id.contains("input-30"));
+        assert_eq!(snapshot.items[0].work.as_str(), task.id.as_str());
+        assert_eq!(snapshot.items[0].subject, "delivery");
         assert!(loopflow_execution::store::sessions::input_history(&store, "input-10").is_err());
     }
 
@@ -611,12 +620,11 @@ mod tests {
     }
 
     #[test]
-    fn wire_reuses_work_reference_and_one_fact_tag() {
+    fn wire_carries_work_id_and_one_fact_tag() {
         let owner = task_owner("W2-1", "control", "live");
         let value = serde_json::to_value(entry("captured", 10, &owner)).unwrap();
 
-        assert_eq!(value["work"]["kind"], "task");
-        assert_eq!(value["work"]["id"], owner.work.id());
+        assert_eq!(value["work"], owner.work.as_str());
         assert_eq!(value["subject"], "W2-1");
         assert_eq!(value["fact"]["kind"], "input_captured");
         assert!(value.get("evidence").is_none());

@@ -197,7 +197,8 @@ struct DesktopNativeSessionTests {
         let activityJSON = try await reads.read(binary: fixture.cli, home: snapshot,
             args: ["session", "history", "--since", "7d", "--limit", "50", "--json"], cwd: copiedRepo).get()
         let activity = try JSONDecoder().decode(WorkActivitySnapshot.self, from: Data(activityJSON.utf8))
-        #expect(activity.items.contains { $0.work == copiedRecord.work })
+        let work = WorkId(try #require(copiedRecord.work).id)
+        #expect(activity.items.contains { $0.work == work })
         await #expect(throws: (any Error).self) { try await query.prepareSession(id: copiedRecord.id) }
         let model = WorkModel(query: query, repoPath: fixture.repo)
         await model.refresh()

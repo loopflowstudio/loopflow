@@ -1176,7 +1176,7 @@ pub(super) fn apply_memory(
     Ok(())
 }
 
-fn memory_owner<'a>(
+pub(super) fn memory_owner<'a>(
     conn: &Connection,
     owner: &'a WorkId,
 ) -> StoreResult<(&'static str, Option<&'a str>)> {

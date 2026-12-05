@@ -5462,8 +5462,8 @@ mod tests {
                 promoted["body"]["selected"]
             );
             assert_eq!(
-                promoted["body"]["entries"][0]["owner"]["kind"],
-                "repository"
+                promoted["body"]["entries"][0]["owner"],
+                task.repository_id.as_str()
             );
 
             assert_eq!(

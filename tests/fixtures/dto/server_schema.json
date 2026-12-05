@@ -2126,7 +2126,6 @@
           ]
         },
         "spend_usd": {
-          "default": null,
           "format": "double",
           "type": [
             "number",
@@ -2155,16 +2154,6 @@
         },
         "tracker_state": {
           "$ref": "#/$defs/TrackerState"
-        },
-        "work": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WorkRow"
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       },
       "required": [
@@ -2179,6 +2168,7 @@
         "overview",
         "graph_processes",
         "comments",
+        "links",
         "spend_usd",
         "row",
         "parent",
@@ -4376,10 +4366,10 @@
           "type": "string"
         },
         "owner": {
-          "$ref": "#/$defs/WorkRef"
+          "$ref": "#/$defs/WorkId"
         },
         "owner_name": {
-          "description": "`repository`, Wave address, Project name, or Task identifier.",
+          "description": "The owner’s Work address.",
           "type": "string"
         },
         "retired_at": {
@@ -4439,7 +4429,7 @@
         "selected": {
           "anyOf": [
             {
-              "$ref": "#/$defs/WorkRef"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -8117,10 +8107,7 @@
                 "body": "Keep the receipt.",
                 "created_at": 1794000000,
                 "id": "mem_11111111111111111111111111111111",
-                "owner": {
-                  "id": "task_11111111111111111111111111111111",
-                  "kind": "task"
-                },
+                "owner": "task_11111111111111111111111111111111",
                 "owner_name": "LOO-1",
                 "retired_at": null,
                 "source": "server",
@@ -8130,10 +8117,7 @@
                 "body": "Scope\n\nRead the saved context.",
                 "created_at": 1794000000,
                 "id": "mem_22222222222222222222222222222222",
-                "owner": {
-                  "id": "repo_33333333333333333333333333333333",
-                  "kind": "repository"
-                },
+                "owner": "repo_33333333333333333333333333333333",
                 "owner_name": "repository",
                 "retired_at": null,
                 "source": "server",
@@ -8153,10 +8137,7 @@
               "unsent": 1
             },
             "plan_error": null,
-            "selected": {
-              "id": "task_11111111111111111111111111111111",
-              "kind": "task"
-            }
+            "selected": "task_11111111111111111111111111111111"
           }
         },
         {
@@ -15989,8 +15970,27 @@
       "type": "object"
     },
     "TaskRow": {
-      "description": "One Task. Wire type; no defaults.",
+      "description": "Saved Work with execution evidence when the read includes it.",
       "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "graph": {
           "anyOf": [
             {
@@ -16002,7 +16002,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/WorkId"
         },
         "identifier": {
           "type": "string"
@@ -16015,11 +16015,19 @@
           ]
         },
         "parent_id": {
-          "description": "The `id` of the Task this one was filed from; `null` for top-level work.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direct tree parent. Only the repository root has no parent."
+        },
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
         },
         "pr": {
           "anyOf": [
@@ -16031,13 +16039,6 @@
             }
           ],
           "description": "Its published pull request."
-        },
-        "project": {
-          "description": "Its Project's name; `null` outside any Project.",
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "reason": {
           "description": "Why it is in that state, or what it waits on.",
@@ -16054,6 +16055,13 @@
           ],
           "description": "The Machine that runs it when another Machine than this one owns it;\n`null` when this Machine owns it or nobody does."
         },
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "state": {
           "anyOf": [
             {
@@ -16063,26 +16071,30 @@
               "type": "null"
             }
           ],
-          "description": "`null` when live execution is on another Machine and was not read."
+          "description": "`null` when this reading only has saved planning facts."
         },
-        "title": {
-          "type": "string"
-        },
-        "wave": {
-          "description": "Its Wave's name; `null` outside any Wave.",
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "title": {
+          "type": "string"
         }
       },
       "required": [
         "id",
         "identifier",
         "title",
-        "wave",
-        "project",
+        "short_name",
         "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
         "state",
         "reason",
         "graph",
@@ -16665,7 +16677,7 @@
           "type": "string"
         },
         "parent_id": {
-          "description": "The stable ID of the Task this one was filed from.",
+          "description": "The direct Work parent.",
           "type": [
             "string",
             "null"
@@ -17827,14 +17839,14 @@
           "type": "string"
         },
         "subject": {
-          "description": "Current display label: Wave name, Project slug, or Task identifier.",
+          "description": "Current Work address.",
           "type": "string"
         },
         "summary": {
           "type": "string"
         },
         "work": {
-          "$ref": "#/$defs/WorkRef"
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
@@ -18226,76 +18238,6 @@
           "type": "object"
         }
       ]
-    },
-    "WorkRow": {
-      "properties": {
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "end_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ended_at": {
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "id": {
-          "$ref": "#/$defs/WorkId"
-        },
-        "identifier": {
-          "type": "string"
-        },
-        "parent_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WorkId"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "pinned": {
-          "type": "boolean"
-        },
-        "short_name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "status": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "parent_id",
-        "short_name",
-        "identifier",
-        "title",
-        "description",
-        "status",
-        "ended_at",
-        "end_reason",
-        "pinned"
-      ],
-      "type": "object"
     },
     "WorkSource": {
       "description": "How this attempt received its work attribution; absent for unrecorded history.",

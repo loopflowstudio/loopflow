@@ -7,7 +7,8 @@ use clap::{Args, Subcommand};
 use loopflow_execution::ops::{memory, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
-use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
+use loopflow_model::durable::{MemoryId, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::{Deserialize, Serialize};
 
@@ -74,10 +75,10 @@ impl Target {
         directory: &Path,
         repo: &str,
         repository: RepositoryId,
-    ) -> Result<WorkRef> {
+    ) -> Result<WorkId> {
         let (task, wave) = match self {
             Self::Ambient => (None, None),
-            Self::Repository => return Ok(WorkRef::Repository(repository)),
+            Self::Repository => return Ok(WorkId::parse(repository.as_str())?),
             Self::Wave(wave) => (None, Some(wave.as_str())),
             Self::Task(task) => (Some(task.as_str()), None),
         };
@@ -101,7 +102,7 @@ pub struct ListArgs {
 pub(crate) struct MemoryReading {
     /// The selected Work, or null when listing across the repository.
     /// Its own notes come first, followed by notes from its ancestors.
-    selected: Option<WorkRef>,
+    selected: Option<WorkId>,
     /// Notes whose owning Work has not reached this Machine stay out until it does.
     pub(crate) entries: Vec<MemoryEntry>,
     /// The repository's hub delivery status, or `null` if unregistered or unreadable.
@@ -142,8 +143,7 @@ async fn list(
         .resolve(&store, directory, repo, repository)
         .await?;
     let (selected, entries) =
-        if args.target == Target::Ambient && !args.local && matches!(owner, WorkRef::Repository(_))
-        {
+        if args.target == Target::Ambient && !args.local && owner.is_repository() {
             (
                 None,
                 store.sqlite.repository_memory(repo, None, args.retired)?,
@@ -492,7 +492,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
 
 /// One line per note; `lf memory show` prints the whole body. A scoped
 /// list marks each note local to the selected Work or inherited.
-fn print_list(entries: &[MemoryEntry], selected: Option<&WorkRef>) {
+fn print_list(entries: &[MemoryEntry], selected: Option<&WorkId>) {
     for entry in entries {
         let relation = match selected {
             Some(selected) if *selected == entry.owner => "  local",

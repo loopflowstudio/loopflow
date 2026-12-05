@@ -18,4 +18,5 @@
 ## Attribution, binding and ownership
 
 - Binding a Session to Work is write-once and applies prospectively (preserving earlier owners; unknown mid-turn splits stay unknown).
+- Activity reports the recorded Work ID in `work` and its current address in `subject`. Memory reads use Work ID strings for `selected` and each note’s `owner`.
 - Closed or headless sessions cannot become primary.

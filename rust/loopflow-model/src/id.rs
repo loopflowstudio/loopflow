@@ -316,6 +316,12 @@ macro_rules! uuid_id {
 
 // Work keeps every previously assigned identity. It mints bare UUIDs.
 uuid_id!(WorkId, "repo_", "proj_", "task_");
+
+impl WorkId {
+    pub fn is_repository(&self) -> bool {
+        self.as_str().starts_with("repo_")
+    }
+}
 uuid_id!(WaveId);
 uuid_id!(TraceId);
 uuid_id!(LfProcessId);

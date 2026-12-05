@@ -5,10 +5,7 @@
       "id": "session:run_00000000000000000000000000000001:12:completion",
       "recorded_at": "2026-07-21T17:25:00Z",
       "summary": "task/task_pursue recorder reported ok",
-      "work": {
-        "kind": "task",
-        "id": "task_00000000000000000000000000000001"
-      },
+      "work": "task_00000000000000000000000000000001",
       "subject": "W2-144",
       "fact": {
         "kind": "input_completion_recorded",
@@ -21,10 +18,7 @@
       "id": "session:run_00000000000000000000000000000001:{\"kind\":\"native_turn\",\"thread\":\"thread-1\",\"turn\":\"turn-1\",\"start_seq\":3,\"completion_seq\":9}:completed",
       "recorded_at": "2026-07-21T17:24:10Z",
       "summary": "task/task_pursue provider completed",
-      "work": {
-        "kind": "task",
-        "id": "task_00000000000000000000000000000001"
-      },
+      "work": "task_00000000000000000000000000000001",
       "subject": "W2-144",
       "fact": {
         "kind": "provider_history_recorded",
@@ -45,10 +39,7 @@
       "id": "session:run_00000000000000000000000000000002:4:captured",
       "recorded_at": "2026-07-21T17:21:40Z",
       "summary": "wave session input captured",
-      "work": {
-        "kind": "wave",
-        "id": "00000000-0000-4000-8000-000000000001"
-      },
+      "work": "00000000-0000-4000-8000-000000000001",
       "subject": "product",
       "fact": {
         "kind": "input_captured",

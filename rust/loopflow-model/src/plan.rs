@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::durable::{DurableDataError, MachineId, RepositoryId, WorkRef};
+use crate::durable::{DurableDataError, MachineId, RepositoryId};
 
 pub const PLAN_PROTOCOL_VERSION: u32 = 2;
 
@@ -171,7 +171,7 @@ plan_fields! {
     (WaveParent, "wave_parent", Option<String>),
     // Captured only once a Wave is removed, so live Waves exchange as before.
     (WaveRetired, "wave_retired", Option<i64>),
-    (MemoryOwner, "memory_owner", WorkRef),
+    (MemoryOwner, "memory_owner", crate::id::WorkId),
     // A note is its text; its first line reads as the heading.
     (MemoryText, "memory_text", String),
     (MemoryRetiredAt, "memory_retired_at", Option<i64>),

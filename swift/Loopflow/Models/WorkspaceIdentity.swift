@@ -1,5 +1,28 @@
 import Foundation
 
+public struct WorkId: Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(_ value: String) {
+        if let prefix = ["repo_", "task_", "proj_"].first(where: { value.lowercased().hasPrefix($0) }) {
+            rawValue = StructuredIdentity.prefixed(value, prefix)
+        } else {
+            rawValue = StructuredIdentity.uuid(value)
+        }
+    }
+
+    public var isRepository: Bool { rawValue.hasPrefix("repo_") }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 public struct WorkspaceIdentity: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case machineId = "machine_id"

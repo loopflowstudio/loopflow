@@ -1179,6 +1179,15 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     );
     let relative: serde_json::Value = serde_json::from_slice(&relative.stdout).unwrap();
     assert_eq!(relative["task"]["id"], sync["task"]["id"]);
+    let saved = json(&[
+        "memory",
+        "add",
+        "--work",
+        parent_id,
+        "Keep retries bounded.",
+        "--json",
+    ]);
+    let note = saved["id"].as_str().unwrap();
     run(&["work", "update", parent_id, "--name", "work-tree"]);
     run(&[
         "work",
@@ -1191,6 +1200,20 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["work", "show", "work-tree", "--json"])["task"]["description"],
         "A saved brief"
     );
+    let inherited = json(&["memory", "list", "--work", child_id, "--json"]);
+    assert_eq!(inherited["selected"], child_id);
+    let entry = &inherited["entries"][0];
+    assert_eq!(entry["owner"], parent_id);
+    assert_eq!(entry["owner_name"], "platform/sync/work-tree");
+    assert_eq!(entry["id"], note);
+    assert_eq!(json(&["memory", "show", note, "--json"]), *entry);
+
+    run(&["memory", "promote", note]);
+    let shown = json(&["memory", "show", note, "--json"]);
+    assert_eq!(shown["id"], note);
+    assert_eq!(shown["owner"], sync["task"]["id"]);
+    assert_eq!(shown["owner_name"], "platform/sync");
+    run(&["memory", "retire", note]);
     let current = json(&["work", "status", "work-tree", "--json"]);
     assert_eq!(current["task"]["id"], parent_id);
     assert_eq!(current["children"][0]["id"], child_id);

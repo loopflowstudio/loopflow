@@ -99,8 +99,8 @@ struct ServerProtocolTests {
             return
         }
         let notes = try result.decode(WorkMemoryReading.self)
-        #expect(notes.selected == .task(id: "task_11111111111111111111111111111111"))
-        #expect(notes.entries.last?.owner == WorkReference(kind: .repository, id: "repo_33333333333333333333333333333333"))
+        #expect(notes.selected == WorkId("task_11111111111111111111111111111111"))
+        #expect(notes.entries.last?.owner == WorkId("repo_33333333333333333333333333333333"))
         #expect(notes.entries.map(notes.isLocal) == [true, false])
         #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
         #expect(notes.entries.first?.id == id)

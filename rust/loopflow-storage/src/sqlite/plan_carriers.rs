@@ -1921,13 +1921,13 @@ mod tests {
 
     #[test]
     fn a_note_uses_its_works_role_when_exchanged() {
-        use loopflow_model::durable::WorkRef;
+        use loopflow_model::id::WorkId;
         use loopflow_model::plan::PlanRecordKind;
 
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (wave, _) = task(&laptop, "A Task");
-        let owner = WorkRef::Wave(wave);
+        let owner = WorkId::parse(wave.as_str()).unwrap();
         let id = laptop
             .add_memory(REPO, &owner, "Remember this", "cli")
             .unwrap();
@@ -1947,9 +1947,7 @@ mod tests {
             .iter()
             .find(|record| record.kind == PlanRecordKind::WorkMemory)
             .unwrap();
-        assert!(sent.fields.contains(&PlanField::MemoryOwner(
-            loopflow_model::id::WorkId::parse(owner.id()).unwrap()
-        )));
+        assert!(sent.fields.contains(&PlanField::MemoryOwner(owner.clone())));
 
         exchange(&laptop, &hub);
         let note = hub.show_memory(REPO, id.as_str()).unwrap();
@@ -1959,13 +1957,18 @@ mod tests {
 
     #[test]
     fn memory_edits_follow_hub_order_with_skewed_saved_times() {
-        use loopflow_model::durable::WorkRef;
+        use loopflow_model::id::WorkId;
 
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (wave, _) = task(&laptop, "A Task");
         let memory = laptop
-            .add_memory(REPO, &WorkRef::Wave(wave), "Initial note", "cli")
+            .add_memory(
+                REPO,
+                &WorkId::parse(wave.as_str()).unwrap(),
+                "Initial note",
+                "cli",
+            )
             .unwrap();
         let note = |store: &SqliteStore| store.show_memory(REPO, memory.as_str()).unwrap();
         let now = note(&laptop).created_at;
@@ -2458,7 +2461,7 @@ mod tests {
 
     #[test]
     fn an_interrupted_first_read_keeps_tasks_notes_and_a_running_graph_under_the_hubs_wave() {
-        use loopflow_model::durable::{ProjectId, WorkRef};
+        use loopflow_model::{durable::ProjectId, id::WorkId};
 
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
@@ -2479,16 +2482,15 @@ mod tests {
                 )
                 .unwrap();
         }
-        let notes = [
-            (WorkRef::Wave(old.clone()), WorkRef::Wave(shared.clone())),
-            (WorkRef::Project(old_project), WorkRef::Wave(shared.clone())),
-        ]
-        .map(|(before, after)| {
-            let note = laptop
-                .add_memory(REPO, &before, "Local knowledge", "cli")
-                .unwrap();
-            (note, after)
-        });
+        let note = laptop
+            .add_memory(
+                REPO,
+                &WorkId::parse(old.as_str()).unwrap(),
+                "Local knowledge",
+                "cli",
+            )
+            .unwrap();
+        let owner = WorkId::parse(shared.as_str()).unwrap();
         let graph = loopflow_model::id::LfProcessId::new();
         laptop
             .record_graph(
@@ -2565,12 +2567,7 @@ mod tests {
                     "tracker-project"
                 ))
             );
-            for (note, owner) in &notes {
-                assert_eq!(
-                    &store.show_memory(REPO, note.as_str()).unwrap().owner,
-                    owner
-                );
-            }
+            assert_eq!(store.show_memory(REPO, note.as_str()).unwrap().owner, owner);
         }
         assert!(hub.get_wave(&old).unwrap().is_none());
     }

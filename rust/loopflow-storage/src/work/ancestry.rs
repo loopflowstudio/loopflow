@@ -2,7 +2,7 @@
 
 use crate::sqlite::{repositories::repository_id_in, SqliteStore};
 use crate::StoreResult;
-use loopflow_model::durable::{ProjectId, RepositoryId, TaskId, WorkRef};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -237,47 +237,6 @@ pub(crate) fn placement_subtree(root: &str, provider: &str) -> String {
     )
 }
 
-// WorkRef is still the shape of the released CLI, Desktop, and Hub v1.
-// Derive it from the Work row when one is present.
-fn work_ref(id: String, root: bool, named: bool) -> StoreResult<WorkRef> {
-    if root {
-        Ok(WorkRef::Repository(RepositoryId::from_raw(id)))
-    } else if let Some(wave) = named.then(|| WaveId::parse(&id).ok()).flatten() {
-        Ok(WorkRef::Wave(wave))
-    } else {
-        Ok(WorkRef::Task(TaskId::from_raw(id)))
-    }
-}
-
-pub(crate) fn memory_owner_ref(
-    conn: &Connection,
-    owner_id: Option<String>,
-    repository: Option<&RepositoryId>,
-) -> StoreResult<WorkRef> {
-    let Some(id) = owner_id else {
-        return repository
-            .cloned()
-            .map(WorkRef::Repository)
-            .ok_or_else(|| crate::StoreError::InvalidData("missing memory owner id".into()));
-    };
-    let role = conn
-        .prepare_cached("SELECT id=repository_id,short_name IS NOT NULL FROM tasks WHERE id=?1")?
-        .query_row([&id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()?;
-    if let Some((root, named)) = role {
-        return work_ref(id, root, named);
-    }
-    // Hub v1 can deliver a note before its owner. Its legacy Project IDs
-    // and Wave IDs can still be resolved after the rest of the page arrives.
-    if id.starts_with("proj_") {
-        Ok(WorkRef::Project(ProjectId::from_raw(id)))
-    } else if let Ok(id) = WaveId::parse(&id) {
-        Ok(WorkRef::Wave(id))
-    } else {
-        Ok(WorkRef::Task(TaskId::from_raw(id)))
-    }
-}
-
 /// The selected Wave first, followed by the named ancestors that supply defaults.
 pub(crate) fn wave_lineage(conn: &Connection, id: &WaveId) -> StoreResult<Vec<WaveAncestor>> {
     let mut query = conn.prepare_cached(&format!(
@@ -320,61 +279,40 @@ impl<'a> WorkAncestry<'a> {
         Self { conn, repo }
     }
 
-    pub fn resolve(&self, work: &WorkRef) -> StoreResult<Option<WorkRef>> {
+    pub fn resolve(&self, work: &WorkId) -> StoreResult<Option<WorkId>> {
         Ok(self.ancestors(work)?.into_iter().next())
     }
 
     /// The selected node first, followed by the ancestors of its Work row.
-    pub fn ancestors(&self, selected: &WorkRef) -> StoreResult<Vec<WorkRef>> {
-        let id = match selected {
-            // Released commands can select a repository locator. Unscoped
-            // memory follows the selected repository at that checkout.
-            WorkRef::Repository(id) => {
-                let known = self
-                    .conn
-                    .prepare_cached("SELECT 1 FROM repository_plans WHERE id=?1 AND repo=?2")?
-                    .exists(params![id.as_str(), self.repo])?;
-                if !known {
-                    return Ok(Vec::new());
-                }
-                let Some(id) = repository_id_in(self.conn, self.repo)? else {
-                    return Ok(Vec::new());
-                };
-                id.to_string()
+    pub fn ancestors(&self, selected: &WorkId) -> StoreResult<Vec<WorkId>> {
+        let root;
+        let id = if selected.is_repository() {
+            // Memory requested through a retained locator follows the selected root.
+            let known = self
+                .conn
+                .prepare_cached("SELECT 1 FROM repository_plans WHERE id=?1 AND repo=?2")?
+                .exists(params![selected, self.repo])?;
+            if !known {
+                return Ok(Vec::new());
             }
-            // Existing callers can still hold a Project ID (including a v1
-            // memory record). Its Work owns the Project's former scope.
-            WorkRef::Project(id) => {
-                let wave = self
-                    .conn
-                    .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
-                    .query_row([id.as_str()], |row| row.get::<_, String>(0))
-                    .optional()?;
-                let Some(wave) = wave else {
-                    return Ok(Vec::new());
-                };
-                wave
-            }
-            _ => selected.id().to_owned(),
+            let Some(id) = repository_id_in(self.conn, self.repo)? else {
+                return Ok(Vec::new());
+            };
+            root = id;
+            root.as_str()
+        } else {
+            selected.as_str()
         };
         let mut query = self.conn.prepare_cached(&format!(
             "{}
-             SELECT t.id,t.id=t.repository_id,t.short_name
-             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+             SELECT t.id FROM lineage l CROSS JOIN tasks t ON t.id=l.id
              JOIN repository_plans r ON r.id=l.repository
              WHERE r.repo=?2 AND (t.short_name IS NULL OR t.abandoned_at IS NULL)
              ORDER BY l.depth",
             lineage("?1"),
         ))?;
-        let mut rows = query.query(params![id, self.repo])?;
-        let mut chain = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id = row.get::<_, String>(0)?;
-            let root = row.get::<_, bool>(1)?;
-            let named = row.get::<_, Option<String>>(2)?.is_some();
-            chain.push(work_ref(id, root, named)?);
-        }
-        Ok(chain)
+        let rows = query.query_map(params![id, self.repo], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
 
@@ -387,13 +325,13 @@ impl SqliteStore {
             .any(|wave| &wave.id == root))
     }
 
-    pub fn resolve_work(&self, repo: &str, work: &WorkRef) -> StoreResult<Option<WorkRef>> {
+    pub fn resolve_work(&self, repo: &str, work: &WorkId) -> StoreResult<Option<WorkId>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         WorkAncestry::new(&snapshot, repo).resolve(work)
     }
 
-    pub fn work_ancestors(&self, repo: &str, work: &WorkRef) -> StoreResult<Vec<WorkRef>> {
+    pub fn work_ancestors(&self, repo: &str, work: &WorkId) -> StoreResult<Vec<WorkId>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         WorkAncestry::new(&snapshot, repo).ancestors(work)

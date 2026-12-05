@@ -15,8 +15,8 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 3. **Replay retention — decided (a) on 2026-12-04 (moved to LOO-1264)**
    - Both prompts (`manifest.process`) and context breakdowns (`--context`/`--instructions`) share `history.db::session_history`'s 90-day retention window while `turns` stay permanent, dating removal of the legacy `runs/` reader.
 
-5. **Environment per door (taken: a, for ship-review)**
-   - (a) Terminal opens carry the shell's env, other doors use the Machine server's (today's behavior). (b) Always the Machine's: drops `env` from the wire. (c) Remember the first open's env: secrets at rest, passed over.
+5. **Environment per door — now taken (b), for ship-review (concept review 5, 2026-12-04).**
+   - (a) shell opens carry the shell's env was taken at kickoff, but as built only the first start had a shell: wake, recovery, credential restart and a later Desktop open switched to the Machine's silently, and server-side lookups (Pi's `PI_CODING_AGENT_DIR`) used the server's. (b) Always the Machine's: drops `env` from the wire; shell-only variables stop reaching work sessions. (c) Remember the first open's env: secrets at rest, passed over.
 
 6. **One PR or three — decided (b) on 2026-12-04**
    - LOO-1259 ships Pass 1 (direct launch + unified settlement + launch lock) and Pass 4 (shared framing, slim `Hosted`, scoped docs). Pass 2 (SQLite-only captures) filed as `LOO-1264`; Pass 3 (`process/` merge + `dispatch.rs`/`lifetime.rs`) filed as `LOO-1263`.
@@ -52,3 +52,5 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 18. **Local launch lock.** Keep the one owned flock through prompt and provider admission on bare resume. The CLI passes the file directly and drops it at spawn. CLI options and provider configuration carry no lock.
 
 19. **Legacy receipt cleanup.** LOO-1265 tracks removal of the compatibility reader after pre-direct-launch holders have drained.
+
+20. **Rename `session.continue` → `session.open` (concept review 5, finding 3).** Taken headless; the wire has no stability promise and Rust and Swift ship together. Alternative: keep the name; passed over because this PR already edits the Swift case, fixture and schema for the operation.

@@ -61,7 +61,14 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
         repo = binding.cwd.clone();
     }
     let wave = wave
-        .map(str::to_owned)
+        .map(|wave| {
+            loopflow_execution::work::wave::context::resolve_managed_wave_sync(
+                Some(&repo),
+                Some(wave),
+            )
+            .map(|wave| wave.slug().to_string())
+        })
+        .transpose()?
         .or_else(|| {
             binding
                 .as_ref()
@@ -716,17 +723,7 @@ mod tests {
         // launched since. Resume restores that Session's environment from capture.
         let paths: Vec<_> = contexts
             .iter()
-            .map(|context| {
-                let mut command = std::process::Command::new("provider");
-                context.configure_hooks(&mut command).unwrap();
-                command
-                    .get_envs()
-                    .find(|(key, _)| *key == "LF_CONTEXT_DELIVERY")
-                    .unwrap()
-                    .1
-                    .unwrap()
-                    .to_owned()
-            })
+            .map(|context| context.save_for_launch().unwrap())
             .collect();
         for index in [0, 1, 0] {
             std::env::set_var("LF_CONTEXT_DELIVERY", &paths[index]);

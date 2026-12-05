@@ -52,6 +52,7 @@ pub mod steer;
 pub mod store;
 pub mod task_graph;
 pub mod task_work;
+mod terminal_frame;
 pub mod terminal_holder;
 pub mod terminal_host;
 pub mod terminal_output;

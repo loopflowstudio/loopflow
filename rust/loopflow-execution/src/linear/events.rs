@@ -393,8 +393,12 @@ mod tests {
         );
         let conn = store.conn.lock().unwrap();
         assert_eq!(
-            conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-                .unwrap(),
+            conn.query_row(
+                "SELECT count(*) FROM tasks WHERE id<>repository_id AND short_name IS NULL",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
             1
         );
         assert_eq!(

@@ -77,7 +77,7 @@ fn render_wave_context(repo: &Path, wave: &str) -> String {
         Err(error) => format!("Graph catalog unavailable: {error}"),
     };
     format!(
-        "Drive the '{wave}' Wave's goal forward using its checkout-local files.\n\n<lf:goal-context>\nAvailable graphs:\n{graphs}\n</lf:goal-context>\n\n<lf:wave-executive-loop>\n1. What is most important?\n2. What signals are arriving?\n3. What works?\n4. What does not?\n5. What is the current strategy?\n6. How should strategy adjust?\n</lf:wave-executive-loop>"
+        "Drive the '{wave}' Wave's goal forward.\n\n<lf:goal-context>\nAvailable graphs:\n{graphs}\n</lf:goal-context>\n\n<lf:wave-executive-loop>\n1. What is most important?\n2. What signals are arriving?\n3. What works?\n4. What does not?\n5. What is the current strategy?\n6. How should strategy adjust?\n</lf:wave-executive-loop>"
     )
 }
 
@@ -160,7 +160,14 @@ pub(crate) async fn select_work(
                         None => None,
                     };
                 if let Some(selected) = &selected_wave {
-                    if wave.as_ref().map(Wave::id) != Some(selected.id()) {
+                    let within = match &wave {
+                        Some(wave) => store
+                            .sqlite
+                            .wave_contains(selected.id(), wave.id())
+                            .map_err(run_error)?,
+                        None => false,
+                    };
+                    if !within {
                         return Err(run_error("selected Wave does not own Task"));
                     }
                 }
@@ -297,13 +304,16 @@ pub(crate) async fn select_execution_work(
 }
 
 pub(super) async fn resolve_wave(store: &SharedStore, repo: &Path, value: &str) -> OpsResult<Wave> {
-    let wave = if let Ok(id) = WaveId::parse(value) {
-        store.get_wave(&id).await.map_err(run_error)?
-    } else {
-        let locator = crate::work::wave::discover(repo, value).map_err(run_error)?;
-        store.get_wave_at(&locator).await.map_err(run_error)?
-    };
-    wave.ok_or_else(|| run_error(format!("Wave {value:?} is not registered")))
+    if let Ok(id) = WaveId::parse(value) {
+        return store
+            .get_wave(&id)
+            .await
+            .map_err(run_error)?
+            .ok_or_else(|| run_error(format!("Wave {value:?} is not registered")));
+    }
+    crate::work::wave::context::resolve_managed_wave(Some(store), Some(repo), Some(value), None)
+        .await
+        .map_err(run_error)
 }
 
 fn run_error(error: impl std::fmt::Display) -> OpsError {
@@ -746,7 +756,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let plan = project(&release, "release-plan", "release-project");
+        let mut plan = project(&release, "release-plan", "release-project");
+        plan.description = "## Objective\n\ninfrastructure/release objective\n".into();
         store.create_project(&plan).await.unwrap();
         let task = task(&store, &release, &plan, repo.path().to_path_buf()).await;
         let child_row = serde_json::to_value(&release).unwrap();
@@ -822,13 +833,17 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-            // Source discovery preserves ancestry; diagnostics no longer inline bodies.
+            // Saved briefs keep following their Work while legacy notes follow the checkout.
             let prompt = components
                 .docs
                 .iter()
                 .map(|doc| doc.content.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
+            assert_eq!(
+                prompt.matches("infrastructure/release objective").count(),
+                1
+            );
             let ancestor = if address.starts_with("product/") {
                 "Product memory"
             } else {
@@ -1020,10 +1035,9 @@ mod tests {
             let resumed = crate::journal::with_test_ledger(
                 crate::store::database_path_from_env().unwrap(),
                 || {
-                    crate::harness::native_session::resume_session_with_env(
+                    crate::harness::native_session::resume_session(
                         &capture.artifact_key(),
-                        Some(&history),
-                        &Default::default(),
+                        Some(&history.agent_session),
                         None,
                         crate::harness::LaunchKind::Batch,
                     )
@@ -1207,6 +1221,9 @@ mod tests {
             "other".to_string(),
             repo.display().to_string(),
         );
+        let parent = Wave::new(WaveId::new(), "platform".into(), repo.display().to_string());
+        store.create_wave(&parent).await.unwrap();
+        let wave = wave.with_parent(parent.id().clone());
         store.create_wave(&wave).await.unwrap();
         store.create_wave(&other_wave).await.unwrap();
         let primary_project = project(&wave, "loopflow-api", "project-api");
@@ -1220,7 +1237,7 @@ mod tests {
             &repo,
             WorkSelection {
                 task: Some("LOO-267"),
-                wave: Some(wave.id().as_str()),
+                wave: Some(parent.id().as_str()),
             },
         )
         .await

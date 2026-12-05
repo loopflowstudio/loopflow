@@ -278,7 +278,6 @@ impl SteerDeliveryContext<'_> {
                 terminals.and_then(|registry| registry.cycle_readiness(terminal, idle.pid).ok());
             return match readiness {
                 Some(CycleReadiness::Ready) => Delivery::Wake,
-                Some(CycleReadiness::Cycling) => Delivery::Claimed,
                 Some(CycleReadiness::Draft) => Delivery::Draft,
                 Some(CycleReadiness::Unavailable) | None => Delivery::NeedsReopen,
             };

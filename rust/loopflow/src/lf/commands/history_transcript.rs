@@ -424,13 +424,16 @@ impl TranscriptSearch {
         if self.limit == 0 {
             return Ok(());
         }
+        use loopflow_storage::sqlite::sessions::HistorySelection;
+        let work = super::session_history::work_scope(store, filter)?;
         let pending = store.pending_inputs(
             filter.wave,
             filter.project,
             filter.task,
             None,
             (self.results.since, false, None),
-            loopflow_storage::sqlite::sessions::HistorySelection::Local,
+            work.as_ref()
+                .map_or(HistorySelection::Local, HistorySelection::LocalWork),
         )?;
         let sessions: BTreeSet<_> = pending
             .inputs
@@ -476,6 +479,7 @@ impl TranscriptSearch {
             filter.wave,
             filter.project,
             filter.task,
+            work.as_ref(),
             |machine_id, bytes| {
                 if !self.scan(bytes) {
                     return Ok(ControlFlow::Continue(()));

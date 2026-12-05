@@ -12,8 +12,9 @@ use serde_yaml_ng::Value;
 use sha2::Digest;
 use yaml_edit::{Mapping, YamlFile};
 
-use super::{keys::Root, settings::SettingScope, ConfigSource};
+use super::{settings::SettingScope, ConfigSource};
 use crate::engine::Error;
+use crate::work::wave::context::{resolve_address, WaveResolveError};
 
 /// Your own settings for a clone, beside the committed `.lf/config.yaml`.
 pub const PRIVATE_FILE: &str = ".lf/config.local.yaml";
@@ -30,7 +31,11 @@ pub fn private_path(repo: &Path) -> Result<PathBuf> {
     };
     let path = root.join(PRIVATE_FILE);
     let former = root.join(FORMER_PRIVATE_FILE);
-    if former.exists() && !path.exists() {
+    if former.exists()
+        && !path.exists()
+        && !crate::observe::is_symlink(&former)
+        && !tracked(&root, FORMER_PRIVATE_FILE)?
+    {
         protect_private_file(&path)?;
         fs::create_dir_all(path.parent().context("private file has a parent")?)?;
         match fs::rename(&former, &path) {
@@ -53,6 +58,11 @@ pub(crate) fn private_root(path: &Path) -> Result<&Path> {
 pub(crate) fn wave_key(repo: &Path, name: &str) -> Result<Option<String>> {
     if let Ok(id) = loopflow_model::id::WaveId::parse(name) {
         return Ok(Some(id.to_string()));
+    }
+    if let Some(work) =
+        super::settings::stored_lineage(repo, Some(name), &crate::store::lf_home_dir())?.last()
+    {
+        return Ok(Some(work.id.to_string()));
     }
     let config = crate::work::wave::config::try_read_wave_config(repo, name)?;
     Ok(config.and_then(|config| config.id).map(|id| id.to_string()))
@@ -80,7 +90,7 @@ pub enum Destination {
         #[serde(rename = "repo")]
         repository: PathBuf,
         wave: String,
-    },
+    }, // Released Desktop requests may still decode this destination.
     SharedWave {
         #[serde(rename = "repo")]
         repository: PathBuf,
@@ -109,14 +119,6 @@ impl ResolvedDestination {
             }
         }
         Ok(value)
-    }
-
-    pub fn root(&self) -> super::keys::Root {
-        if self.prefix.is_empty() && self.scope == SettingScope::Wave {
-            super::keys::Root::Wave
-        } else {
-            super::keys::Root::General
-        }
     }
 }
 
@@ -153,18 +155,13 @@ impl Destination {
             "--global selects personal global settings"
         );
         let repository = repo.to_owned();
+        let wave = wave.map(|wave| cli_wave_name(repo, wave)).transpose()?;
         Ok(match (global, shared, wave) {
             (true, _, _) => Self::PersonalGlobal {},
             (_, false, None) => Self::PersonalRepository { repository },
             (_, true, None) => Self::SharedRepository { repository },
-            (_, false, Some(wave)) => Self::PersonalWave {
-                repository,
-                wave: wave.into(),
-            },
-            (_, true, Some(wave)) => Self::SharedWave {
-                repository,
-                wave: wave.into(),
-            },
+            (_, false, Some(wave)) => Self::PersonalWave { repository, wave },
+            (_, true, Some(_)) => anyhow::bail!("--shared selects repository settings"),
         })
     }
 
@@ -185,27 +182,14 @@ impl Destination {
             Self::PersonalWave { repository, wave } => {
                 (repository, Some(wave), ConfigSource::Personal)
             }
-            Self::SharedWave { repository, wave } => {
-                (repository, Some(wave), ConfigSource::Repository)
-            }
+            Self::SharedWave { .. } => anyhow::bail!("Wave settings are stored with Work"),
         };
         ensure!(!repository.as_os_str().is_empty(), "select a repository");
         let repository =
             crate::git::worktree_root(repository).unwrap_or_else(|_| repository.clone());
         let wave = wave.map(|wave| wave_name(&repository, wave)).transpose()?;
-        if source == ConfigSource::Repository {
-            if let Some(wave) = wave
-                .as_deref()
-                .filter(|wave| loopflow_model::id::WaveId::parse(wave).is_ok())
-            {
-                anyhow::bail!(
-                    "Wave {wave} has no authored shared destination in {}",
-                    repository.display()
-                );
-            }
-        }
         let scope = if wave.is_some() {
-            SettingScope::Wave
+            SettingScope::Work
         } else {
             SettingScope::Repository
         };
@@ -222,13 +206,7 @@ impl Destination {
                     .unwrap_or_default(),
             )
         } else {
-            (
-                match &wave {
-                    Some(wave) => crate::work::wave::config::config_path(&repository, wave),
-                    None => repository.join(".lf/config.yaml"),
-                },
-                vec![],
-            )
+            (repository.join(".lf/config.yaml"), vec![])
         };
         Ok(ResolvedDestination {
             path,
@@ -241,19 +219,37 @@ impl Destination {
     }
 }
 
+fn cli_wave_name(repo: &Path, selector: &str) -> Result<String> {
+    if loopflow_model::id::WaveId::parse(selector).is_err() {
+        // File settings also work with an absent or unreadable registry.
+        if let Ok(Some(store)) = crate::store::read_existing_registry() {
+            match resolve_address(&store, Some(repo), selector) {
+                Ok(wave) if loopflow_model::id::work_path_segments(wave.slug()).is_some() => {
+                    return Ok(wave.slug().to_owned());
+                }
+                Err(error @ WaveResolveError::AmbiguousWave { .. }) => return Err(error.into()),
+                _ => {}
+            }
+        }
+    }
+    Ok(selector.into())
+}
+
 // Resolve UUID selectors from authored files, without requiring a Work database.
 pub fn wave_name(repo: &Path, selector: &str) -> Result<String> {
     ensure!(
-        !selector.trim().is_empty()
-            && !Path::new(selector).is_absolute()
-            && !selector
-                .split('/')
-                .any(|part| part == ".." || part.is_empty()),
+        loopflow_storage::work::wave::wave_path_prefixes(selector).is_some(),
         "invalid Wave name"
     );
     let Ok(id) = loopflow_model::id::WaveId::parse(selector) else {
         return Ok(selector.into());
     };
+    if [repo.join(".lf"), repo.join(".lf/wave")]
+        .iter()
+        .any(|path| crate::observe::is_symlink(path))
+    {
+        return Ok(selector.into());
+    }
     let root = repo.join(".lf/wave");
     let mut names = Vec::new();
     let mut directories = vec![root.clone()];
@@ -296,6 +292,26 @@ fn git(repo: &Path, args: &[&str]) -> Result<std::process::Output> {
         .output()?)
 }
 
+fn tracked(repo: &Path, path: &str) -> Result<bool> {
+    Ok(!crate::git::git_stdout(repo, &["ls-files", "--", path])?.is_empty())
+}
+
+pub(super) fn filter_scratch_backup(path: &Path, value: &mut Value) {
+    if value.get("scratch").is_none() {
+        return;
+    }
+    // A branch can ship a file at the private path or point it at shared YAML.
+    let trusted = path
+        .parent()
+        .is_some_and(|parent| !crate::observe::is_symlink(parent))
+        && !crate::observe::is_symlink(path)
+        && private_root(path)
+            .is_ok_and(|repo| tracked(repo, PRIVATE_FILE).is_ok_and(|tracked| !tracked));
+    if !trusted {
+        remove(value, &["scratch"]);
+    }
+}
+
 // Check Git protection when writing, never in a polling settings read.
 fn diagnose_private_file(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -306,9 +322,7 @@ fn diagnose_private_file(path: &Path) -> Result<()> {
         return Ok(());
     }
     ensure!(
-        !git(repo, &["ls-files", "--error-unmatch", PRIVATE_FILE])?
-            .status
-            .success(),
+        !tracked(repo, PRIVATE_FILE)?,
         "{} is tracked; remove it from the index explicitly before writing private settings",
         path.display()
     );
@@ -352,11 +366,7 @@ pub fn lock(path: &Path) -> Result<File> {
 }
 
 pub fn read_text(path: &Path) -> Result<String> {
-    settings_text(path, Root::General)
-}
-
-pub(crate) fn settings_text(path: &Path, root: Root) -> Result<String> {
-    Ok(SettingsSource::read(path, root)?.text)
+    Ok(SettingsSource::read(path)?.text)
 }
 
 #[derive(Debug)]
@@ -366,22 +376,10 @@ pub(crate) struct SettingsSource {
 }
 
 impl SettingsSource {
-    fn read(path: &Path, root: Root) -> Result<Self> {
+    fn read(path: &Path) -> Result<Self> {
         let text = match crate::observe::read_to_string(path) {
             Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if root == Root::Wave {
-                    if let Some((goal, mapping)) =
-                        crate::work::wave::config::goal_settings(path.with_file_name("GOAL.md"))?
-                    {
-                        return Ok(Self {
-                            path: goal,
-                            text: serde_yaml_ng::to_string(&mapping)?,
-                        });
-                    }
-                }
-                String::new()
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(error).with_context(|| format!("Read {}", path.display())),
         };
         Ok(Self {
@@ -390,12 +388,10 @@ impl SettingsSource {
         })
     }
 
-    pub(crate) fn verify(&self, path: &Path, root: Root, text: &str) -> Result<()> {
-        // A no-op keeps GOAL.md as the source. A changed edit writes config.yaml.
-        let expected_path = if text == self.text { &self.path } else { path };
-        let current = Self::read(path, root)?;
+    pub(crate) fn verify(&self, path: &Path, text: &str) -> Result<()> {
+        let current = Self::read(path)?;
         ensure!(
-            current.path == expected_path && current.text == text,
+            current.text == text,
             Error::conflict(format!(
                 "{} changed during this edit; retry with the current file",
                 path.display()
@@ -404,8 +400,11 @@ impl SettingsSource {
         Ok(())
     }
 
-    pub(crate) fn write(&self, path: &Path, root: Root, text: &str) -> Result<()> {
-        self.verify(path, root, &self.text)?;
+    pub(crate) fn write(&self, path: &Path, text: &str) -> Result<()> {
+        if path.ends_with(PRIVATE_FILE) {
+            protect_private_file(path)?;
+        }
+        self.verify(path, &self.text)?;
         if text != self.text {
             atomic_write(path, text)?;
         }
@@ -504,26 +503,14 @@ fn patch_node(node: &yaml_edit::YamlNode, before: &Value, after: &Value) -> Resu
 }
 
 pub fn update<T>(path: &Path, change: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
-    update_settings(path, Root::General, change)
+    LockedFile::open(path)?.update(change)
 }
 
-pub(crate) fn update_settings<T>(
-    path: &Path,
-    root: Root,
-    change: impl FnOnce(&mut Value) -> Result<T>,
-) -> Result<T> {
-    if path.ends_with(PRIVATE_FILE) {
-        protect_private_file(path)?;
-    }
-    LockedFile::open(path)?.update(root, change)
-}
-
-/// The same serialized, hand-edit-aware writer also edits definition frontmatter.
 pub(crate) fn update_text<T>(
     path: &Path,
     change: impl FnOnce(&str) -> Result<(String, T)>,
 ) -> Result<T> {
-    LockedFile::open(path)?.update_text(Root::General, change)
+    LockedFile::open(path)?.update_text(change)
 }
 
 /// Hold a preference writer's fence across configuration acquisition and its command.
@@ -541,22 +528,18 @@ impl LockedFile {
         })
     }
 
-    pub fn update<T>(&self, root: Root, change: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
-        self.update_text(root, |original| {
+    pub fn update<T>(&self, change: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
+        self.update_text(|original| {
             let mut after = parse_document(original, &self.path)?;
             let result = change(&mut after)?;
             Ok((edited_text(original, &after)?, result))
         })
     }
 
-    fn update_text<T>(
-        &self,
-        root: Root,
-        change: impl FnOnce(&str) -> Result<(String, T)>,
-    ) -> Result<T> {
-        let original = SettingsSource::read(&self.path, root)?;
+    fn update_text<T>(&self, change: impl FnOnce(&str) -> Result<(String, T)>) -> Result<T> {
+        let original = SettingsSource::read(&self.path)?;
         let (text, result) = change(&original.text)?;
-        original.write(&self.path, root, &text)?;
+        original.write(&self.path, &text)?;
         Ok(result)
     }
 }
@@ -641,12 +624,10 @@ pub fn edit(
     value: Option<Value>,
     root: super::keys::Root,
 ) -> Result<bool> {
-    update_settings(path, root, |document| {
-        edit_document(document, parts, value, root)
-    })
+    update(path, |document| edit_document(document, parts, value, root))
 }
 
-fn edit_document(
+pub(crate) fn edit_document(
     document: &mut Value,
     parts: &[&str],
     value: Option<Value>,

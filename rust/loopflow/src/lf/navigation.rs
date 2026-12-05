@@ -46,7 +46,13 @@ pub fn resolve_child(
 ) -> Result<Option<Vec<String>>, clap::Error> {
     // Hidden callbacks are still exact commands; they never become shortcuts.
     if let Some(child) = command.find_subcommand(name) {
-        return Ok(Some(vec![child.get_name().to_string()]));
+        // Released Task aliases still name their owner in the compatibility table.
+        let owner = if child.get_name() == "work" && name == "task" {
+            name
+        } else {
+            child.get_name()
+        };
+        return Ok(Some(vec![owner.to_owned()]));
     }
     // The retired PR group would otherwise abbreviate commands such as prune.
     if prefix.is_empty() && name == "pr" {
@@ -60,11 +66,12 @@ pub fn resolve_child(
     }
     let mut matches = Vec::new();
     if prefix.is_empty() {
+        if name == "activity" {
+            return Ok(Some(vec!["session".into(), "history".into()]));
+        }
         let owner = match name {
             "resume" => Some("session"),
-            // `lf release` stays the release command.
-            "release" => Some("repository"),
-            // These also name Task/Wave planning and repository release commands.
+            // Sync also names Task and Wave planning commands.
             "sync" | "publish" => Some("wt"),
             // `lf set` and `lf unset` stay the everyday spelling of `config set|unset`.
             "set" | "unset" => Some("config"),
@@ -114,6 +121,9 @@ fn flag<'a>(command: &'a Command, value: &str) -> Option<&'a clap::Arg> {
     command.get_arguments().find(|arg| {
         if let Some(long) = value.strip_prefix("--") {
             arg.get_long() == Some(long)
+                || arg
+                    .get_all_aliases()
+                    .is_some_and(|aliases| aliases.contains(&long))
         } else if let Some(short) = value.strip_prefix('-').and_then(|v| v.chars().next()) {
             arg.get_short() == Some(short)
         } else {
@@ -565,7 +575,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
                     .trim_end()
             ));
         }
-        output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --task <task>, --wt <name>, --wave <wave>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
+        output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --work <selector>, --wt <name>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
         output.push_str("\nOmit owners when a command is unique: lf land → lf wt land.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
         return Ok(output);
     }

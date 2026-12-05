@@ -30,8 +30,10 @@ impl SqliteStore {
     pub fn tracked_repositories(&self) -> StoreResult<Vec<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT DISTINCT r.repo FROM repository_plans r WHERE EXISTS (
-                SELECT 1 FROM tasks t WHERE t.repository_id=r.id AND t.external_issue_id IS NOT NULL)",
+            "SELECT DISTINCT r.repo FROM repository_plans r
+             WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.repository_id=r.id AND t.external_issue_id IS NOT NULL)
+                OR EXISTS (SELECT 1 FROM work_links l WHERE l.repo_id=r.id AND l.domain='tracker'
+                           AND l.external_kind='project' AND l.unlinked_at IS NULL)",
         )?;
         let rows = query.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

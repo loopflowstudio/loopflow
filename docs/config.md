@@ -1,9 +1,8 @@
 # Configuration
 
-Configure Loopflow with `lf set` or by editing YAML files directly. Every
-setting works across four scopes (your global defaults, your private repo/Wave
-overrides, committed repo defaults, and committed Wave defaults) and can
-target a single Skill or a single step inside a Graph.
+Use `lf config set` or its shortcut `lf set` to save settings on Work and
+sync them across your Machines. Use `--global`, `--local`, or `--shared`
+to save in a YAML file. Launch settings can target a Skill or Graph step.
 
 ## Common recipes
 
@@ -73,22 +72,23 @@ codex: provider usage limit; continuing on claude:fable
   revoked, a model it can't serve. OpenCode out of credits moves on with
   `opencode_error: Insufficient balance…`.
 
-Scope `agents` per repo, Wave, or Skill; a narrower `agents` replaces the
+Scope `agents` per repository, Work, or Skill. A narrower `agents` replaces the
 wider one as a unit:
 
 ```bash
 lf set agents codex,claude                   # this repo: Codex first
-lf --wave frontend set agents claude         # this Wave: Claude only
+lf config set --work frontend agents claude  # this Work: Claude only
 lf set --global skill.review.agents codex    # review: Codex only, everywhere
 ```
 
-### Private vs. shared repo and Wave settings
+### Save settings on Work or in a file
 
 ```bash
-lf set skill.design.agent claude                     # private repo preference (.lf/config.local.yaml)
-lf --wave frontend set skill.implement.agent claude  # private Wave preference
-lf --wave frontend set --shared default_agent claude # committed to .lf/wave/frontend/config.yaml
-lf unset skill.design.agent                          # remove override and reveal the next value
+lf config set skill.design.agent claude
+lf config set --work frontend skill.implement.agent claude
+lf config set --local chrome false
+lf config set --shared default_agent claude
+lf config unset --work frontend skill.implement.agent
 ```
 
 ### Target one step inside a Graph
@@ -147,15 +147,22 @@ lf config settings --skill implement           # effective values and where they
 lf config settings --skill implement --explain # every candidate, file, and why it won
 lf config settings --skill implement --all     # include built-in defaults
 lf config settings --graph release --step write-code --json
+lf config explain --work platform/sync agent --json # trace one key up the Work tree
 lf config catalog --json                       # every supported key, type, and scope
 lf config scope --json                         # checkout settings and editable declarations
-lf --wave frontend config scope --skill design --json
+lf --work frontend config scope --skill design --json
 lf context --json                              # context budgets and current usage
 ```
 
-`lf set` validates keys and types strictly and preserves comments in YAML
-files. Desktop's [Settings](surfaces.md#settings) window (`⌘,`) reads and
-writes the same files. **Project & Wave Config** has the **Applies to** and
+From the repository, `--work sync` selects a top-level `sync` or a unique
+nested match. Use `--work platform/sync` to select the nested Work explicitly.
+Both forms ignore ASCII case. `lf config get` reads the declaration at the
+selected Work. `lf config settings` shows the effective values, including those
+it inherits.
+
+`lf set` validates keys and types strictly. File edits preserve YAML comments.
+Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.
+**Project & Wave Config** has the **Applies to** and
 **Save in** selectors, a precedence ladder, and Undo. Simple controls reset
 immediately. YAML resets and moves show a preview.
 
@@ -167,12 +174,13 @@ picker to remove its saved choice and see the inherited value. A picker shows
 
 ## Where settings live
 
-| File | Applies to | Committed? |
+| Destination | Applies to | Delivery |
 |---|---|---|
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | No |
-| `.lf/config.local.yaml` | Your private repo and Wave preferences (shared across Task worktrees, auto-excluded from Git) | No |
-| `.lf/config.yaml` | Team repo defaults | Yes |
-| `.lf/wave/<name>/config.yaml` | Team Wave defaults | Yes |
+| Work settings (`work_settings`) | The repository root or selected Work and its descendants | Syncs across your Machines |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | Machine file |
+| `.lf/config.local.yaml` | Your repo and Work overrides across linked checkouts | Machine file, excluded from Git |
+| `.lf/config.yaml` | Repository defaults | Git |
+| `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
 ## Which value wins
 
@@ -180,12 +188,15 @@ Each setting resolves independently:
 
 1. Command-line flags (`-a`, `--setting`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
-3. Personal config (`.lf/config.local.yaml`, `~/.lf/config.yaml`)
-4. Repository config (`.lf/wave/<name>/config.yaml`, `.lf/config.yaml`, Skill frontmatter, Graph step)
+3. Personal settings (Work declarations, `.lf/config.local.yaml`, `~/.lf/config.yaml`)
+4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
 5. Built-in defaults
 
-Within one source: **Wave > repository > global**, and **Graph step > Skill >
-general**.
+Within one source, a child Work wins over its parent, then the repository, then
+global. At each level a Graph step wins over a Skill, then the general setting.
+A Machine file wins over the synced value at the same scope and target. The
+order also applies across related keys. For example, a child's `machine.tasks`
+wins over its parent's `machine.capacity`.
 
 For agent selection, every applicable `agent` (pinned choice) beats every
 `default_agent` (preferred starting agent). Within each class, the order above
@@ -262,10 +273,15 @@ lf -a pi implement
 lf -b -a pi:anthropic/claude-sonnet-4-6 implement
 ```
 
-Pi 1.3.0 is the baseline. Pi owns its own credentials and session files
-(API keys in your environment or Doppler work automatically). Headless runs use
-Pi RPC; interactive runs keep Pi's native terminal UI. Pi does not sandbox
-tools and does not support cross-harness history transfer.
+Pi 1.3.0 is the baseline. Pi owns its own credentials and session files. API keys
+in your environment or injected by Doppler work for chats and headless runs
+started from that shell. Work sessions use the Machine server's startup
+environment, including exports in the Machine's login shell startup files.
+Restart the Machine server to pick up changes to those files. Keys exported
+only in the terminal running `lf resume` do not reach the work session.
+
+Headless runs use Pi RPC and interactive runs keep Pi's native terminal UI. Pi
+does not sandbox tools and does not support cross-harness history transfer.
 
 ### Antigravity
 
@@ -274,7 +290,7 @@ brew install --cask antigravity-cli     # installs the `agy` command
 agy                                     # sign in
 lf -a agy implement
 lf -b -a agy:gemini-3.8-flash-high implement
-lf task run LOO-12 -a agy               # every step of the Task
+lf work run LOO-12 -a agy               # every step of the Task
 ```
 
 Loopflow's skills and Graphs appear in `agy`'s `/skills` after `lf install`
@@ -289,7 +305,7 @@ context and hears `lf steer` after its next tool. A spent quota, a signed-out
 `agy` or an unserved model moves a Graph step to the next `agents` entry:
 
 ```bash
-lf task status LOO-12
+lf work status LOO-12
 #   implement went on under claude after: agy_error: invalid model selection (--model "gemini-9" --effort ""): model gemini-9 is not recognized as a known model or custom model in settings
 ```
 
@@ -303,7 +319,7 @@ on every headless step, nothing is sandboxed and nothing asks.
 one you switch to gets the context block and your steers from its first
 prompt, and `lf resume` reopens the one you quit in.
 
-Reopen an Antigravity Task conversation with `lf resume --task LOO-12`.
+Reopen an Antigravity Task conversation with `lf resume --work LOO-12`.
 If steers or Task updates are waiting, the first turn reads them before you
 type. An already open, idle conversation wakes once its prompt is empty,
 leaving drafts, menus, and dialogs untouched.
@@ -335,8 +351,8 @@ lf --yolo implement                       # no prompts for one launch, over a co
 ```
 
 `yolo: false` brings back each vendor's own config and prompts in a
-conversation you attend: `lf`, `lf <skill>`, `lf task open`, `lf resume`.
-Unattended runs (`lf -b`, Task steps, `lf task auto on`, commit and PR text)
+conversation you attend: `lf`, `lf <skill>`, `lf work open`, `lf resume`.
+Unattended runs (`lf -b`, Task steps, `lf work auto on`, commit and PR text)
 never ask, whatever `yolo` says, because nobody is there to answer. A
 `yolo: false` on a skill or Graph step applies when someone opens that step.
 
@@ -360,12 +376,12 @@ Git commands work under `yolo: false` too.
 
 ```bash
 lf context                         # budgets, sources, and current usage
-lf context --wave billing          # measure one Wave's memory
-lf context --task LOO-14           # measure inherited Task + Wave + repo memory
+lf context --work billing          # measure one area's memory
+lf context --work LOO-14           # measure inherited memory
 ```
 
 ```yaml
-# .lf/config.yaml or .lf/wave/<name>/config.yaml
+# .lf/config.yaml
 context:
   budgets:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
@@ -377,7 +393,7 @@ and bytes. Launches proceed at any size.
 What enters a launch:
 - Providers load `AGENTS.md` natively.
 - Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the scratch directory,
-  the active Wave's `GOAL.md` (plus ancestor Waves), and active
+  the active Wave's brief (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
   Waves → repository` in a refreshed block that survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
@@ -396,10 +412,15 @@ What enters a launch:
   uncommitted changes and lists untracked files for the agent to read directly.
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
-  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
-  `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
-  instructions. The untracked notes travel with the checkout through
-  `lf task move`, `lf session send` and `lf session receive`, and rented runs.
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf work files`, `lf work find`,
+  `lf work grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
+  instructions. Untracked notes travel with the checkout through
+  `lf work move`, `lf session send` and `lf session receive`, and rented runs.
+  Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
+  for this clone and its linked worktrees, or `lf set --global scratch.backup true`
+  for all clones on this Machine. The preference belongs in
+  `.lf/config.local.yaml` or `~/.lf/config.yaml`.
+  [Working notes](ops.md#working-notes)
 
 ## Skill and Graph discovery
 
@@ -503,27 +524,6 @@ Linear, Asana and OpenCode, and is personal to this Machine.
 See [Choose who approves](subscriptions.md#choose-who-approves) for the
 command's environment.
 
-## Releases
-
-Declare per-target release hooks in `.lf/config.yaml`:
-
-```yaml
-release:
-  targets:
-    cli:
-      area: [packages/cli/]
-      tag_prefix: cli/
-      manifests: [packages/cli/package.json]   # omit to auto-detect
-      verify: [scripts/check-release cli]
-      prepare: [scripts/prepare-release cli {version}]
-      workflow: .github/workflows/release-cli.yml
-      completion: github-release               # tag | workflow | github-release
-```
-
-`verify` and `prepare` accept `{target}`, `{version}`, and `{previous_tag}`.
-The first release of a target takes an explicit `X.Y.Z`; later releases take
-`patch`, `minor`, or `major`.
-
 ## Merge policy
 
 ```yaml
@@ -542,9 +542,9 @@ clones of the same repo keep independent private preferences. A
 `lf.config.local.yaml` left in the checkout root by an earlier release moves
 there the first time LF looks for it.
 
-**What happens when a Wave is renamed?**
-Private Wave preferences are keyed by the Wave's UUID, so renaming or moving a
-Wave keeps its preferences intact, and reusing a retired Wave name starts clean.
+**What happens when Work is renamed?**
+Saved settings follow the immutable Work ID through a rename or move. Reusing
+a retired name starts a new Work with its own settings.
 
 **What stays in files vs. the database?**
 YAML files hold declared preferences (agents, context, machines, pools,

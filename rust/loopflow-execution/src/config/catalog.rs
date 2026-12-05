@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use super::settings::SettingScope;
 use super::{
     placement, AutomationConfig, ConfigDeclarations, ConfigSource, LogConfig, MergeMethod,
-    ReleaseConfig, SessionConfig, SummaryConfig, TrackerConfig, UserConfig,
+    SessionConfig, SummaryConfig, TrackerConfig, UserConfig,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
@@ -152,14 +152,24 @@ impl Definition {
                 Applicability::Personal => {
                     scope == SettingScope::Global && !matches!(layer, ConfigSource::Repository)
                 }
+                Applicability::PersonalScoped
+                    if matches!(self.key, "scratch" | "scratch.backup") =>
+                {
+                    matches!(layer, ConfigSource::Builtin | ConfigSource::Personal)
+                        && scope != SettingScope::Work
+                }
                 Applicability::PersonalScoped => !matches!(layer, ConfigSource::Repository),
-                Applicability::Repository => scope != SettingScope::Wave,
+                Applicability::Repository => scope != SettingScope::Work,
                 _ => true,
             }
     }
 
     pub fn accepts(&self, path: &[&str]) -> bool {
-        let fields = &path[self.key.split('.').count()..];
+        // A dotted YAML key (`scratch.backup: true`) is one path part shorter
+        // than the setting it spells; it is not a known structure.
+        let Some(fields) = path.get(self.key.split('.').count()..) else {
+            return false;
+        };
         if fields.is_empty() {
             return true;
         }
@@ -273,6 +283,12 @@ definitions! {
     files: Vec<String> = "[]", Personal, AppendReset, HostLocal, NextLaunch, Machines, "Home-relative files a remote launch copies to the same path when the destination has none";
 }
 
+definitions! {
+    #[derive(schemars::JsonSchema)]
+    ScratchConfig, SCRATCH_DEFINITIONS, "scratch.", {};
+    backup: bool = "false", PersonalScoped, Replace, HostLocal, DomainAction, Loopflow, "Back up untracked checkout notes to origin when Loopflow pushes the branch";
+}
+
 /// One heading of a Task's Diff: the files a path pattern matches, or the
 /// files no group matches (`- rest: Everything else`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -343,10 +359,10 @@ definitions! {
     diff_hidden: Vec<String> = "[]", Repository, AppendReset, Portable, NextRead, Desktop, "Path patterns a Task's Diff leaves out; every layer adds, [] clears lower ones";
     diff_groups: Vec<DiffGroup> = r#"[{title: Docs, paths: ["*.md", "*.mdx", "*.rst", "*.txt", "*.adoc", /docs/]}, {title: Data model, paths: [/migrations/, "*.sql", schema, /models/, "*.proto", dto]}, {rest: Everything else}, {title: Tests, paths: [/test/, tests/, /__tests__/, /spec/, /fixtures/, /test_, _test., .test., .spec., tests.]}, {title: Generated and lock files, paths: ["*.lock", "*.snap", "*.pbxproj", "-lock.json", .lock.json, .min., /generated/, /__generated__/, /__snapshots__/, /vendor/]}]"#, Repository, Replace, Portable, NextRead, Desktop, "Ordered headings for a Task's Diff; a file goes to the first group a path pattern matches, and to rest when none does";
     planning: Option<TrackerConfig> = "null", Repository, Replace, Portable, DomainAction, Planning, "Repository tracker and its settings";
-    release: ReleaseConfig = "{targets: {}}", Repository, Merge, ReferencedAssets, DomainAction, Release, "Repository release targets";
     land: LandMethod = "gh", Repository, Replace, Portable, DomainAction, Release, "Landing strategy: gh or local";
     merge_method: Option<MergeMethod> = "null", Repository, Replace, Portable, DomainAction, Release, "Preferred allowed merge method", unset "Squash when GitHub allows it";
     pr: bool = "false", Repository, Replace, Portable, DomainAction, Release, "Create a pull request after pushing";
+    scratch: ScratchConfig = "{}", PersonalScoped, Merge, HostLocal, DomainAction, Loopflow, "Checkout working notes";
     user: UserConfig = "{}", Personal, Merge, Portable, NextRead, Loopflow, "Display name; never an ownership credential", unset "Git's user.name";
     session: SessionConfig = "{}", Personal, Merge, HostLocal, NextRead, Loopflow, "Terminal and detached Session lifetime";
     stream: Option<String> = "null", Personal, Replace, HostLocal, DomainAction, Loopflow, "This Machine’s installation release stream", unset "stable";
@@ -413,6 +429,7 @@ fn all_definitions() -> impl Iterator<Item = &'static Definition> {
         .chain(CODEX_DEFINITIONS)
         .chain(CLAUDE_DEFINITIONS)
         .chain(MACHINE_DEFINITIONS)
+        .chain(SCRATCH_DEFINITIONS)
 }
 
 pub(super) fn has_child_settings(key: &str) -> bool {

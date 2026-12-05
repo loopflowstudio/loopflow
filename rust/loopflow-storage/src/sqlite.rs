@@ -12,8 +12,8 @@ use crate::{
     CredentialState, ProviderAccount, ProviderAccountId, ProviderTokenReplacement, StoreError,
     StoreResult, WaveLocatorUpdate,
 };
-use loopflow_model::durable::{ProjectId, TaskId, WorkRef};
-use loopflow_model::id::{AgentSessionId, WaveId};
+use loopflow_model::durable::TaskId;
+use loopflow_model::id::{AgentSessionId, WaveId, WorkId, WorkSelector};
 
 mod admission;
 pub mod children;
@@ -36,7 +36,10 @@ mod planning_sync;
 pub mod planning_write;
 mod pr_landings;
 mod processes;
+mod work_records;
+pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
+pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
 mod program_status;
 #[cfg(test)]
 mod project_content_tests;
@@ -72,7 +75,6 @@ pub mod wave_definitions;
 mod wave_lifecycle;
 pub mod work_memories;
 
-pub use children::ClosedTaskPage;
 pub use graph_inventory::{entry_of, AgentLimitRecovery, GraphExecutionFacts, UnrunGraph};
 pub use revisions::{Revisions, StoreRevisions};
 pub use session_events::{AnsweredTurn, CurrentConversation, TurnSpan};
@@ -155,18 +157,58 @@ pub struct SqliteStore {
     lease: Option<Arc<crate::pool::PoolLease>>,
 }
 
-fn waves_in(conn: &Connection, repo: Option<&str>) -> StoreResult<Vec<Wave>> {
-    let query = if repo.is_some() {
-        "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses WHERE repo = ?1 AND retired_at IS NULL ORDER BY created_at DESC"
+fn wave_rows_in(
+    conn: &Connection,
+    repo: Option<&str>,
+    leaf: Option<&str>,
+    path: Option<&str>,
+    parent: Option<&WaveId>,
+) -> StoreResult<Vec<Wave>> {
+    let scope = if repo.is_some() {
+        "r.repo=?3"
     } else {
-        "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses WHERE retired_at IS NULL ORDER BY created_at DESC"
+        "?3 IS NULL"
     };
-    let mut stmt = conn.prepare(query)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(repo), |row| {
+    let name = if leaf.is_some() {
+        "lower(w.short_name)=lower(?1)"
+    } else {
+        "?1 IS NULL"
+    };
+    let children = if parent.is_some() {
+        "w.parent_task_id=?4"
+    } else {
+        "?4 IS NULL"
+    };
+    let order = match (leaf, parent) {
+        (Some(_), _) => "a.repo,a.slug,w.id",
+        (_, Some(_)) => "w.created_at ASC,w.id",
+        _ => "w.created_at DESC,w.id",
+    };
+    let sql = format!(
+        "WITH RECURSIVE addresses(id,repo,parent,slug) AS (
+            SELECT w.id,r.repo,w.parent_task_id,w.short_name
+            FROM repository_plans r CROSS JOIN tasks w ON w.repository_id=r.id
+            WHERE w.short_name IS NOT NULL AND w.abandoned_at IS NULL
+              AND w.planning_completed_at IS NULL
+              AND EXISTS(SELECT 1 FROM waves legacy WHERE legacy.id=w.id AND legacy.retired_at IS NULL)
+              AND {name} AND {scope} AND {children}
+            UNION ALL
+            SELECT a.id,a.repo,w.parent_task_id,CASE
+                WHEN w.short_name IS NOT NULL THEN w.short_name || '/' || a.slug
+                ELSE a.slug END
+            FROM addresses a CROSS JOIN tasks w ON w.id=a.parent
+        )
+        SELECT w.id,w.short_name,a.repo,w.created_at,
+               parent.id,previous.promoted_at,w.abandoned_at,replacement.id,w.abandon_reason,a.slug
+        FROM addresses a CROSS JOIN tasks w ON w.id=a.id
+        JOIN waves previous ON previous.id=w.id
+        LEFT JOIN waves parent ON parent.id=w.parent_task_id
+        LEFT JOIN waves replacement ON replacement.id=w.superseded_by_id
+        WHERE a.parent IS NULL AND (?2 IS NULL OR lower(a.slug)=lower(?2))
+        ORDER BY {order}"
+    );
+    let mut query = conn.prepare_cached(&sql)?;
+    let rows = query.query_map(params![leaf, path, repo, parent], |row| {
         Ok(map_wave_row(row))
     })?;
     rows.map(|wave| wave?).collect()
@@ -370,8 +412,9 @@ pub struct TaskCheckout {
 /// Stable identity fields for observation, independent of execution schema.
 #[derive(Debug)]
 pub struct WorkIdentity {
-    pub work: WorkRef,
-    pub parent: Option<WorkRef>,
+    pub work: WorkId,
+    pub parent: Option<WorkId>,
+    pub kind: &'static str,
     pub subject: String,
     pub external_id: Option<String>,
 }
@@ -417,12 +460,13 @@ fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
 /// Every branch a Task names, on its checkout or any of its PRs, and whether
 /// that Task is still open.
 pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
-    let conn = open_unmigrated(path)?;
+    let mut conn = open_unmigrated(path)?;
+    let conn = conn.savepoint()?;
     let mut statement = conn.prepare(&format!(
         "SELECT b.branch,({open}) FROM tasks t JOIN \
          (SELECT task_id, branch FROM task_checkouts UNION SELECT task_id, branch FROM task_prs) b \
          ON b.task_id=t.id",
-        open = durable::task_open_sql("t"),
+        open = unmigrated_task_open(&conn)?,
     ))?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     rows.map(|row| row.map_err(StoreError::from)).collect()
@@ -430,11 +474,12 @@ pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
 
 /// This Machine's Task checkouts, read from a registry without migrating it.
 pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktreeOwnership>> {
-    let conn = open_unmigrated(path)?;
+    let mut conn = open_unmigrated(path)?;
+    let conn = conn.savepoint()?;
     let query = format!(
         "SELECT t.id,c.worktree,t.abandoned_at IS NULL AND t.planning_state IS 'completed',({open}) \
          FROM task_checkouts c JOIN tasks t ON t.id=c.task_id",
-        open = durable::task_open_sql("t"),
+        open = unmigrated_task_open(&conn)?,
     );
     let mut statement = conn.prepare(&query)?;
     let rows = statement.query_map([], |row| {
@@ -446,6 +491,17 @@ pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktree
         })
     })?;
     rows.map(|row| row.map_err(StoreError::from)).collect()
+}
+
+fn unmigrated_task_open(conn: &Connection) -> StoreResult<String> {
+    let unified = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tasks') WHERE name='short_name'")?
+        .exists([])?;
+    Ok(if unified {
+        durable::task_open_sql("t")
+    } else {
+        "(t.abandoned_at IS NULL AND t.planning_state IS NOT 'completed')".into()
+    })
 }
 
 fn migrate_plaintext_provider_tokens(
@@ -842,35 +898,30 @@ impl SqliteStore {
              SELECT 1, id, wave_id, project_slug, external_project_id FROM projects
              UNION ALL
              SELECT 2, id, project_id, issue_identifier, external_issue_id FROM tasks
+             WHERE id<>repository_id AND short_name IS NULL
              ORDER BY kind",
         )?;
         let rows = statement.query_map([], |row| {
-            let id: String = row.get(1)?;
-            let (work, parent) = match row.get::<_, u8>(0)? {
-                0 => (WorkRef::Wave(row.get(1)?), None),
-                1 => (
-                    WorkRef::Project(ProjectId::from_raw(id)),
-                    Some(WorkRef::Wave(row.get(2)?)),
-                ),
-                2 => (
-                    WorkRef::Task(TaskId::from_raw(id)),
-                    row.get::<_, Option<String>>(2)?
-                        .map(|id| WorkRef::Project(ProjectId::from_raw(id))),
-                ),
+            let kind = match row.get::<_, u8>(0)? {
+                0 => "wave",
+                1 => "project",
+                2 => "task",
                 _ => unreachable!("identity query selects only Wave, Project, and Task"),
             };
             Ok(WorkIdentity {
-                work,
-                parent,
+                work: row.get(1)?,
+                parent: row.get(2)?,
+                kind,
                 subject: row.get(3)?,
                 external_id: row.get(4)?,
             })
         })?;
         let mut identities = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         for identity in &mut identities {
-            if let WorkRef::Task(id) = &identity.work {
+            if identity.kind == "task" {
+                let id = TaskId::from_raw(identity.work.as_str());
                 identity.subject =
-                    children::short_task_id(&conn, id)?.ok_or(StoreError::NotFound)?;
+                    children::short_task_id(&conn, &id)?.ok_or(StoreError::NotFound)?;
             }
         }
         Ok(identities)
@@ -906,16 +957,11 @@ impl SqliteStore {
             .map(|dt| dt.unix_timestamp())
             .unwrap_or_else(now_unix);
 
-        validate_wave_parent(
-            &tx,
-            wave.id(),
-            wave.name(),
-            wave.repo(),
-            wave.parent_wave_id(),
-        )?;
+        validate_wave_parent(&tx, wave.name(), wave.repo(), wave.parent_wave_id())?;
         let parent: Option<Option<String>> = tx
             .query_row(
-                "SELECT parent_wave_id FROM waves WHERE id=?1",
+                "SELECT NULLIF(parent_task_id,repository_id) FROM tasks
+                 WHERE id=?1 AND short_name IS NOT NULL",
                 [wave.id()],
                 |r| r.get(0),
             )
@@ -933,6 +979,9 @@ impl SqliteStore {
                 loopflow_model::plan::WorkValue::WaveParent(
                     wave.parent_wave_id().map(ToString::to_string),
                 ),
+                loopflow_model::plan::WorkValue::WaveRetired(
+                    wave.retired_at().map(|at| at.unix_timestamp()),
+                ),
             ]
         };
         planning_write::create(
@@ -946,7 +995,16 @@ impl SqliteStore {
             children::wave_project_in(&tx, wave.id())?;
         }
         if !saved {
-            tx.execute("UPDATE waves SET created_at=?2,retired_at=?3,superseded_by_wave_id=?4,retirement_reason=?5 WHERE id=?1",params![wave.id(),created_at,wave.retired_at().map(|at|at.unix_timestamp()),wave.superseded_by_wave_id(),wave.retirement_reason()])?;
+            tx.execute(
+                "UPDATE tasks SET created_at=?2,superseded_by_id=?3,abandon_reason=?4 WHERE id=?1",
+                params![
+                    wave.id(),
+                    created_at,
+                    wave.superseded_by_wave_id(),
+                    wave.retirement_reason()
+                ],
+            )?;
+            planning_write::save_released_wave(&tx, wave.id().as_str())?;
         }
         tx.execute(
             "UPDATE waves SET promoted_at=COALESCE(promoted_at,?2) WHERE id=?1",
@@ -959,12 +1017,11 @@ impl SqliteStore {
 
 fn validate_wave_parent(
     conn: &Connection,
-    id: &WaveId,
     name: &str,
     repo: &str,
     parent: Option<&WaveId>,
 ) -> StoreResult<()> {
-    crate::work::edit::validate_wave_name(name)?;
+    crate::work::edit::validate_work_name(name)?;
     if let Some(parent) = parent {
         let parent_repo: String = conn.query_row(
             "SELECT repo FROM waves WHERE id=?1 AND retired_at IS NULL",
@@ -976,26 +1033,6 @@ fn validate_wave_parent(
                 "Wave directory parent belongs to another repository".into(),
             ));
         }
-        validate_wave_ancestry(conn, id.as_str(), parent.as_str())?;
-    }
-    Ok(())
-}
-
-fn validate_wave_ancestry(conn: &Connection, id: &str, parent: &str) -> StoreResult<()> {
-    let cycle: bool = conn
-        .prepare_cached(
-            "WITH RECURSIVE ancestors(id, parent_wave_id) AS (
-                SELECT id, parent_wave_id FROM waves WHERE id = ?1
-                UNION
-                SELECT w.id, w.parent_wave_id FROM waves w
-                JOIN ancestors a ON w.id = a.parent_wave_id
-             ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ?2)",
-        )?
-        .query_row(params![parent, id], |row| row.get(0))?;
-    if cycle {
-        return Err(StoreError::InvalidData(
-            "Wave parent would create a cycle".into(),
-        ));
     }
     Ok(())
 }
@@ -1346,24 +1383,12 @@ impl SqliteStore {
 
     pub fn list_waves(&self, repo: Option<&str>) -> StoreResult<Vec<Wave>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        waves_in(&conn, repo)
+        wave_rows_in(&conn, repo, None, None, None)
     }
 
     pub fn list_child_waves(&self, parent: &WaveId) -> StoreResult<Vec<Wave>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses
-             WHERE parent_wave_id = ?1 AND retired_at IS NULL
-             ORDER BY created_at ASC",
-        )?;
-        let rows = stmt.query_map(params![parent], |row| Ok(map_wave_row(row)))?;
-        let mut waves = Vec::new();
-        for wave in rows {
-            waves.push(wave??);
-        }
-        Ok(waves)
+        wave_rows_in(&conn, None, None, None, Some(parent))
     }
 
     pub fn get_wave(&self, wave_id: &WaveId) -> StoreResult<Option<Wave>> {
@@ -1380,36 +1405,26 @@ impl SqliteStore {
     }
 
     pub fn get_wave_at(&self, locator: &WaveLocator) -> StoreResult<Option<Wave>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses
-             WHERE repo = ?1 AND slug = ?2 AND retired_at IS NULL",
-        )?;
-        let wave = stmt
-            .query_row(params![locator.repo().to_string(), locator.slug()], |row| {
-                Ok(map_wave_row(row))
-            })
-            .optional()?;
-        wave.transpose()
+        let selector = WorkSelector::parse(locator.slug());
+        let waves = self.named_waves(Some(&locator.repo().to_string()), &selector)?;
+        Ok(waves.into_iter().find(|wave| wave.slug() == locator.slug()))
     }
 
-    pub fn find_waves_by_slug(&self, slug: &str) -> StoreResult<Vec<Wave>> {
+    /// Read named candidates and their paths from the leaf up. A qualified
+    /// address admits just its path, while a bare name can match any depth.
+    pub fn named_waves(
+        &self,
+        repo: Option<&str>,
+        selector: &WorkSelector<'_>,
+    ) -> StoreResult<Vec<Wave>> {
+        let address = selector.name_address().ok_or_else(|| {
+            StoreError::InvalidData(format!("invalid Work address {:?}", selector.id()))
+        })?;
+        let (leaf, path) = address
+            .rsplit_once('/')
+            .map_or((address, None), |(_, leaf)| (leaf, Some(address)));
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut stmt = conn.prepare(
-            "SELECT id, name, repo, created_at, parent_wave_id, promoted_at,
-                    retired_at, superseded_by_wave_id, retirement_reason, slug
-             FROM wave_addresses
-             WHERE slug = ?1 AND retired_at IS NULL
-             ORDER BY repo",
-        )?;
-        let rows = stmt.query_map(params![slug], |row| Ok(map_wave_row(row)))?;
-        let mut waves = Vec::new();
-        for wave in rows {
-            waves.push(wave??);
-        }
-        Ok(waves)
+        wave_rows_in(&conn, repo, Some(leaf), path, None)
     }
 
     pub fn relocate_waves(&self, updates: &[WaveLocatorUpdate]) -> StoreResult<()> {
@@ -1473,7 +1488,7 @@ impl SqliteStore {
                 )?),
                 None => None,
             };
-            validate_wave_parent(&tx, &update.wave_id, name, &repo, parent.as_ref())?;
+            validate_wave_parent(&tx, name, &repo, parent.as_ref())?;
             tx.execute(
                 "UPDATE waves SET repo=?2 WHERE id=?1 AND repo IS NOT ?2",
                 params![update.wave_id, repo],
@@ -1632,11 +1647,11 @@ mod fixture_tests {
         conn.execute_batch(
             "CREATE TABLE waves (id TEXT, name TEXT, created_at INTEGER, parent_wave_id TEXT);
              CREATE TABLE projects (id TEXT, wave_id TEXT, project_slug TEXT, external_project_id TEXT, created_at INTEGER);
-             CREATE TABLE tasks (id TEXT, project_id TEXT, issue_identifier TEXT, external_issue_id TEXT, created_at INTEGER);
+             CREATE TABLE tasks (id TEXT, project_id TEXT, issue_identifier TEXT, external_issue_id TEXT, created_at INTEGER, repository_id TEXT, short_name TEXT);
              INSERT INTO waves VALUES ('00000000-0000-0000-0000-000000000001', 'product', 1, NULL);
-             INSERT INTO projects VALUES ('proj_desktop', '00000000-0000-0000-0000-000000000001', 'desktop', 'linear-project', 2);
-             INSERT INTO tasks VALUES ('task_watcher', 'proj_desktop', 'LOO-293', 'linear-issue', 3);
-             INSERT INTO tasks VALUES ('task_abcdef10000000000000000000000001', NULL, 'lf-abcdef10000000000000000000000001', NULL, 4);",
+             INSERT INTO projects VALUES ('proj_00000000000040008000000000000002', '00000000-0000-0000-0000-000000000001', 'desktop', 'linear-project', 2);
+             INSERT INTO tasks VALUES ('task_00000000000040008000000000000003', 'proj_00000000000040008000000000000002', 'LOO-293', 'linear-issue', 3, 'root', NULL);
+             INSERT INTO tasks VALUES ('task_abcdef10000000000000000000000001', NULL, 'lf-abcdef10000000000000000000000001', NULL, 4, 'root', NULL);",
         ).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let reference = crate::test_fixture::open(&directory.path().join("reference.db")).unwrap();

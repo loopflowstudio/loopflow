@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 
-use crate::harness::native_exit::{NativeExit, Settled};
+use crate::harness::exit::{ExitSettlement, Settled};
 use crate::process::SessionAttachment;
 use crate::store::RecordingGap;
 use loopflow_model::id::TerminalId;
@@ -39,7 +39,7 @@ struct ClientState {
 }
 
 impl Client {
-    pub fn set(&self, record: Option<&NativeExit>) {
+    pub fn set(&self, record: Option<&ExitSettlement>) {
         let mut state = self.0.lock().expect("client attachment lock poisoned");
         state.attached = record
             .filter(|record| record.client)

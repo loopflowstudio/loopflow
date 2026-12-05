@@ -1,0 +1,1 @@
+Remove the unauthenticated Discord bridge (`lf discord serve`, Wave `chat:` config, `LF_DISCORD_TOKEN`, `surfaces/chat.md`, and its `final_answer` helper) rather than patching it, and collapse prompt `Surface` into launch `harness::Mode` so rendered headless and interactive prompts stay byte-identical while deleting the duplicate concept. Keep all existing tests green.

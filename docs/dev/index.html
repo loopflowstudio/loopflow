@@ -1297,6 +1297,428 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
     letter-spacing: -.03em;
 }
 
+/* Architecture page — Work tree and Session primitives */
+.arch-pillars {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-20);
+    margin: var(--space-24) 0 var(--space-32);
+    padding: var(--space-20) 0;
+    border-top: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
+}
+.arch-pillar h3 {
+    margin: 0 0 var(--space-8);
+    font-size: var(--t-text);
+    font-weight: 600;
+    color: var(--text);
+}
+.arch-pillar p {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.arch-figure {
+    margin: var(--space-24) 0 var(--space-32);
+    padding: var(--space-20);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    overflow-x: auto;
+}
+.arch-figure:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.arch-figure figcaption {
+    margin-top: var(--space-12);
+    padding-top: var(--space-12);
+    border-top: 1px solid var(--border);
+    font-size: var(--t-small);
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+.arch-svg {
+    display: block;
+    width: 100%;
+    min-width: 580px;
+    height: auto;
+    font-family: var(--font-sans);
+}
+.arch-svg .svg-box {
+    fill: var(--surface);
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-muted {
+    fill: var(--surface-muted);
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-accent {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 1.5;
+}
+.arch-svg .svg-box-working {
+    fill: var(--working-fill);
+    stroke: var(--working-ink);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-success {
+    fill: var(--success-fill);
+    stroke: var(--success-ink);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-warning {
+    fill: var(--warning-fill);
+    stroke: var(--warning-ink);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-dashed {
+    fill: var(--background);
+    stroke: var(--border-active);
+    stroke-width: 1.25;
+    stroke-dasharray: 5 4;
+}
+.arch-svg .svg-title {
+    fill: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+.arch-svg .svg-mono {
+    fill: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+.arch-svg .svg-mono-accent {
+    fill: var(--accent-ink);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+}
+.arch-svg .svg-sub {
+    fill: var(--text-secondary);
+    font-size: 12px;
+}
+.arch-svg .svg-edge {
+    fill: none;
+    stroke: var(--border-active);
+    stroke-width: 1.4;
+}
+.arch-svg .svg-edge-accent {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.6;
+}
+.arch-svg .svg-edge-dashed {
+    fill: none;
+    stroke: var(--border-active);
+    stroke-width: 1.25;
+    stroke-dasharray: 4 3;
+}
+.arch-svg .svg-arrow {
+    fill: var(--border-active);
+}
+.arch-svg .svg-arrow-accent {
+    fill: var(--accent);
+}
+
+.arch-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin: var(--space-20) 0 var(--space-32);
+}
+.arch-panel {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: var(--space-16) var(--space-20);
+}
+.arch-panel.is-accent {
+    border-color: var(--accent);
+}
+.arch-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-12);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-8);
+}
+.arch-panel h3,
+.arch-panel h4 {
+    margin: 0;
+    font-size: var(--t-text);
+    font-weight: 600;
+    color: var(--text);
+}
+.arch-panel p {
+    margin: 0 0 var(--space-12);
+    font-size: var(--t-small);
+    line-height: 1.55;
+    color: var(--text);
+    max-width: none;
+}
+.arch-panel p:last-child {
+    margin-bottom: 0;
+}
+.arch-panel ul {
+    margin: 0;
+    padding-left: var(--space-20);
+    font-size: var(--t-small);
+    line-height: 1.55;
+    max-width: none;
+}
+.arch-panel li {
+    margin-bottom: var(--space-4);
+}
+.arch-panel li:last-child {
+    margin-bottom: 0;
+}
+
+.arch-badge {
+    display: inline-block;
+    padding: 2px var(--space-8);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans);
+    font-size: var(--t-meta);
+    font-weight: 500;
+    line-height: 1.3;
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+}
+.arch-badge.is-sync {
+    background: var(--working-fill);
+    color: var(--working-ink);
+    border-color: var(--working-ink);
+}
+.arch-badge.is-local {
+    background: var(--warning-fill);
+    color: var(--warning-ink);
+    border-color: var(--warning-ink);
+}
+.arch-badge.is-external {
+    background: var(--success-fill);
+    color: var(--success-ink);
+    border-color: var(--success-ink);
+}
+.arch-badge.is-accent {
+    background: var(--tint-row);
+    color: var(--accent-ink);
+    border-color: var(--border-need);
+}
+
+.arch-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    margin: var(--space-16) 0 var(--space-16);
+}
+.arch-filter-btn {
+    appearance: none;
+    margin: 0;
+    padding: var(--space-4) var(--space-12);
+    min-height: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: var(--t-small);
+    font-weight: 500;
+    line-height: 1.3;
+    cursor: pointer;
+    width: auto;
+}
+.arch-filter-btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--border-active);
+}
+.arch-filter-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+}
+.arch-filter-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.arch-tree {
+    list-style: none;
+    margin: var(--space-20) 0 var(--space-24);
+    padding: var(--space-16) var(--space-20);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    max-width: none;
+}
+.arch-tree ul {
+    list-style: none;
+    margin: var(--space-8) 0 0 var(--space-20);
+    padding: 0 0 0 var(--space-16);
+    border-left: 1px solid var(--border-strong);
+    max-width: none;
+}
+.arch-tree li {
+    margin: 0 0 var(--space-12);
+    list-style: none;
+}
+.arch-tree li:last-child {
+    margin-bottom: 0;
+}
+.arch-node {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-12);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--background);
+}
+.arch-node-title {
+    font-weight: 600;
+    font-size: var(--t-small);
+    color: var(--text);
+}
+.arch-node-meta {
+    width: 100%;
+    font-size: var(--t-small);
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+.arch-boundary-list {
+    display: grid;
+    gap: var(--space-12);
+    margin: var(--space-16) 0 var(--space-24);
+}
+.arch-boundary-row {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--space-16);
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+.arch-boundary-row[hidden] {
+    display: none;
+}
+.arch-boundary-label {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+}
+.arch-boundary-body {
+    font-size: var(--t-small);
+    line-height: 1.55;
+    color: var(--text);
+}
+.arch-boundary-body p {
+    margin: 0 0 var(--space-8);
+    font-size: var(--t-small);
+    max-width: none;
+}
+.arch-boundary-body p:last-child {
+    margin-bottom: 0;
+}
+
+.arch-callout {
+    margin: var(--space-20) 0 var(--space-24);
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    font-size: var(--t-small);
+    line-height: 1.6;
+    color: var(--text);
+}
+.arch-callout p {
+    margin: 0;
+    font-size: var(--t-small);
+    max-width: none;
+}
+
+.arch-pipeline {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-12);
+    margin: var(--space-20) 0 var(--space-32);
+    list-style: none;
+    padding: 0;
+    max-width: none;
+}
+.arch-pipeline li {
+    margin: 0;
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+}
+.arch-step-num {
+    display: inline-block;
+    margin-right: var(--space-8);
+    font-family: var(--font-mono);
+    font-size: var(--t-meta);
+    color: var(--accent-ink);
+    font-weight: 700;
+}
+.arch-pipeline strong {
+    font-size: var(--t-small);
+    color: var(--text);
+}
+.arch-pipeline p {
+    margin: var(--space-8) 0 0;
+    font-size: var(--t-small);
+    line-height: 1.45;
+    color: var(--text-secondary);
+    max-width: none;
+}
+
+.arch-details {
+    margin: var(--space-16) 0 var(--space-24);
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+.arch-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: var(--t-small);
+    color: var(--text);
+}
+.arch-details[open] summary {
+    margin-bottom: var(--space-12);
+    padding-bottom: var(--space-8);
+    border-bottom: 1px solid var(--border);
+}
+.arch-details pre {
+    margin: var(--space-8) 0 0;
+}
+
+@media (max-width: 820px) {
+    .arch-pillars,
+    .arch-grid-2,
+    .arch-pipeline {
+        grid-template-columns: 1fr;
+    }
+    .arch-boundary-row {
+        grid-template-columns: 1fr;
+        gap: var(--space-8);
+    }
+}
+
 /* Portable-only additions. The shared docs system lives in website/static/style.css. */
 
 .portable-docs .docs-hero {
@@ -1313,8 +1735,13 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
     .portable-docs .docs-outline,
     .portable-docs .docs-md-link,
     .portable-docs .docs-pager,
+    .portable-docs .arch-filter-bar,
     .portable-docs > footer {
         display: none;
+    }
+
+    .portable-docs .arch-boundary-row[hidden] {
+        display: grid;
     }
 
     .portable-docs .docs-hero {
@@ -1395,592 +1822,798 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
 <a href="https://loopflow.studio/architecture.md" class="md-link" title="This page as raw markdown, for agents and copying">Markdown source</a>              </p>
             </div>
             <h1>Architecture</h1>
-            <p class="docs-deck">A developer's path through the whole system</p>
+            <p class="docs-deck">One recursive Work tree, External Connections, and durable Session primitives</p>
           </header>
-<p>Loopflow records commands, preserves agent conversations, and drives Graphs.
-Process records an lf command and its outcome; LfSession records a conversation; a Graph is one lf process
-and the step processes it starts. <a href="#what-runs-on-a-machine">What runs on a Machine</a>
-shows where chats, batches, work sessions and workers run and which processes
-keep them alive.</p>
-<p>This guide specifies the accepted model. The reference owns
-<a href="https://loopflow.studio/architecture/reference-cutover#cutover-status">cutover status</a>, the remaining work
-map and the checked current-source inventory.</p>
-<p>This guide is for developers changing Loopflow. It starts with the smallest
-complete path, then opens into the areas that own the system. Command
-syntax lives in the <a href="https://loopflow.studio/docs/lf-reference"><code>lf</code> reference</a>; the exhaustive checked inventory
-lives in <a href="https://loopflow.studio/architecture/reference">Architecture Reference</a>.</p>
-<h2 id="run-one-skill">Run one Skill<a class="anchor-link" href="#run-one-skill" title="Link to this section">#</a></h2>
-<pre tabindex="0"><code class="language-bash">lf implement
-</code></pre>
-<p>That command discovers <code>implement</code>, assembles its context, chooses a provider,
-records its Process, reserves an LfSession, captures the input, then launches the
-provider. It needs no Wave, Task, or server process. The LfSession and its
-history survive the command, so a later command can reopen the conversation.</p>
-<pre tabindex="0"><code class="language-text">request
-  |
-  v
-lf CLI --&gt; Skill discovery --&gt; prompt --&gt; provider route --&gt; harness
-                                                          |
-                                                          v
-                                               LfSession history
-                                               + immutable input/output artifacts
-</code></pre>
-<p>Before the provider starts, the current Machine has the conversation reservation
-and its immutable input. SQLite owns identity, attribution, attachment authority and
-history references; payload files retain large captured inputs and output.
-Admission failure stops before provider launch. General command logging has a
-different boundary: unavailable/bootstrap stores leave explicitly unrecorded
-Processes rather than bypassing installation authority to create a receipt.</p>
-<p>LfSession history records provider outcomes, retries and usage. Process records
-the command's outcome. A provider can finish successfully before a later command
-operation fails; neither result overwrites the other. Missing telemetry stays
-missing. The <a href="https://loopflow.studio/architecture/reference-models#core-models-and-apis">execution contract</a>
-defines these ownership boundaries.</p>
-<p>The implementation follows the same order as the diagram:</p>
-<table tabindex="0">
-<thead>
-<tr>
-<th>Stage</th>
-<th>Concrete owner</th>
-<th>Produces</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Parse and dispatch</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow/src/lf/mod.rs"><code>lf/mod.rs</code></a></td>
-<td>One command and launch context</td>
-</tr>
-<tr>
-<td>Find the Skill</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/skills/catalog.rs"><code>skills/catalog.rs</code></a></td>
-<td>One selected Skill source</td>
-</tr>
-<tr>
-<td>Assemble context</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/prompt/mod.rs"><code>prompt/mod.rs</code></a></td>
-<td>System and task prompts</td>
-</tr>
-<tr>
-<td>Select the model and harness</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/agent/mod.rs"><code>agent/mod.rs</code></a></td>
-<td>Configured launch and headless fallback order</td>
-</tr>
-<tr>
-<td>Launch and normalize</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/harness"><code>harness/</code></a></td>
-<td>Provider output and usage events</td>
-</tr>
-<tr>
-<td>Record command and conversation evidence</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/journal"><code>journal/</code></a> and the store</td>
-<td>Process completion, LfSession history and immutable payloads</td>
-</tr>
-</tbody>
-</table>
-<p><a href="https://loopflow.studio/architecture/execution">Follow the complete execution path →</a></p>
-<h2 id="add-one-capability-at-a-time">Add one capability at a time<a class="anchor-link" href="#add-one-capability-at-a-time" title="Link to this section">#</a></h2>
-<p>The Skill runner is useful by itself. The rest of Loopflow grows outward by
-adding one kind of capability at each layer. Tracked Work owns autonomous
-progression; attributed conversations consume the same execution and delivery
-operations available to helpers without becoming standing Work identities.</p>
-<pre tabindex="0"><code class="language-text">one Skill run
-    |
-    +-- Graph: compose Skills, mechanical operations, and review boundaries
-    |
-    +-- Work: preserve purpose and input across independent processes
-    |
-    +-- Task delivery: bind concrete Work to one active remote branch, worktree, and PR
-    |
-    +-- Controllers: pursue Work end to end using the layers above
-    |
-    +-- Machine: place execution, credentials, services, files, and locks
-    |
-    `-- Views: project planning, command, conversation, provider, Git, and OS evidence
-</code></pre>
-<table tabindex="0">
-<thead>
-<tr>
-<th>Area</th>
-<th>What it adds</th>
-<th>Start here</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Execution</td>
-<td>Skill discovery, prompt assembly, provider routing, harnesses, command and conversation history</td>
-<td><a href="https://loopflow.studio/architecture/execution">Execution</a></td>
-</tr>
-<tr>
-<td>Planning</td>
-<td>Graph composition, Wave/Task Work, Steer, questions, review GraphSteps</td>
-<td><a href="https://loopflow.studio/architecture/planning">Planning</a></td>
-</tr>
-<tr>
-<td>Delivery</td>
-<td>Managed worktrees, commits, one active Task branch/PR, CI repair, merge</td>
-<td><a href="https://loopflow.studio/architecture/delivery">Delivery</a></td>
-</tr>
-<tr>
-<td>Machines</td>
-<td>Execution destinations, Task ownership and SSH routing</td>
-<td><a href="https://loopflow.studio/architecture/machines">Machines and processes</a></td>
-</tr>
-<tr>
-<td>Terminals</td>
-<td>Where an agent runs, held terminals, views, headless work</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/transport/README.md">Transport</a></td>
-</tr>
-<tr>
-<td>Client access and installation</td>
-<td>Server admission, registration/update and continuity across replacement</td>
-<td><a href="https://loopflow.studio/architecture/server">Client API server</a></td>
-</tr>
-<tr>
-<td>Data</td>
-<td>Truth owners, SQLite, files, external systems, projections, consistency</td>
-<td><a href="https://loopflow.studio/architecture/data">Data and persistence</a></td>
-</tr>
-<tr>
-<td>Codebase</td>
-<td>Source territories, public surfaces, processes, extension points</td>
-<td><a href="https://loopflow.studio/architecture/codebase">Codebase map</a></td>
-</tr>
-</tbody>
-</table>
-<p>The source tree makes the planning boundary literal:</p>
-<pre tabindex="0"><code class="language-text">work/
-wave/{mod,config,context,
-      memory,relocate}
-project
-task
+<p>Loopflow is built from two internal primitives — <strong><code>Work</code></strong> (one recursive tree of intent and context) and <strong><code>Session</code></strong> (a durable agent conversation) — plus <strong>External Connections</strong> that project Linear, Asana, GitHub, and docs onto <code>Work</code> without importing their taxonomies into Loopflow.</p>
 
-ops/task.rs                   Task launch: a fresh Graph in the Task checkout
-lf/commands/graph.rs           Graph process: one process per Graph
+<p>Everything else — Skills, Graphs, workspaces, multi-Machine routing, and Desktop views — composes on top of those primitives without adding a second authority store. Transitional SQLite table names and cutover status live in <a href="https://loopflow.studio/architecture/reference-cutover">Cutover status</a> and <a href="https://loopflow.studio/architecture/reference">Architecture Reference</a>.</p>
 
-execution kernel: graph/ + agent/ + prompt/ + harness/ + command and conversation history
-composition surfaces: lf/ + bin/
-</code></pre>
-<p><code>work</code> never imports the Graph runner. The execution kernel works without either
-layer and never loads Work. CLI callers resolve Work identity and Wave memory,
-then pass ordinary launch inputs into the kernel.</p>
-<p>Release delivery also separates proof from authority:</p>
-<pre tabindex="0"><code class="language-text">merged release commit
-        |
-        v
-candidate ref --&gt; hosted matrix --&gt; signed artifact receipt
-                                           |
-                                           v
-                                  immutable version tag
-                                           |
-                                           v
-                                      publication
-</code></pre>
-<p>The candidate ref and receipt are disposable recovery state. The version tag
-is created only after the exact commit and artifact hashes are proven; retries
-after that point publish the same bytes under the same tag.</p>
-<p>Each area page starts with a real command or artifact, follows its request or
-data flow, and ends with the contracts that neighboring areas may rely on.</p>
+<div class="arch-pillars">
+  <div class="arch-pillar">
+    <h3>One <code>Work</code> tree</h3>
+    <p>No Waves, Projects, or Tasks inside Loopflow — one recursive node carrying identity, optional name, intent, inherited context, and lazy local execution.</p>
+  </div>
+  <div class="arch-pillar">
+    <h3>External connections</h3>
+    <p>Linear Projects and Issues, Asana Tasks, GitHub PRs, and Notion docs live outside the core model behind one typed <code>Connection</code> seam.</p>
+  </div>
+  <div class="arch-pillar">
+    <h3>One <code>Session</code> primitive</h3>
+    <p>Durable conversation identity separated cleanly from ephemeral CLI commands, live provider OS processes, and running Graph cursors.</p>
+  </div>
+</div>
+
+<h2 id="work-one-recursive-tree">Work: one recursive tree<a class="anchor-link" href="#work-one-recursive-tree" title="Link to this section">#</a></h2>
+
+<p>Inside Loopflow there is only one planning object: <strong><code>Work</code></strong>. A repository is the root node, a named area is a node with a short slug, and a leaf change is a node with a lazy workspace. Every node has the exact same fields and can hold children to any depth.</p>
+
+<figure class="arch-figure" tabindex="0">
+  <svg class="arch-svg" viewBox="0 0 760 258" role="img" aria-label="Anatomy of a single Work node showing core synced fields, inherited context, external connections, and lazy Machine-local execution state">
+    <defs>
+      <marker id="w-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow"></path>
+      </marker>
+      <marker id="w-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow-accent"></path>
+      </marker>
+    </defs>
+
+    <!-- Core Work node -->
+    <rect x="20" y="34" width="248" height="190" rx="8" class="svg-box-accent"></rect>
+    <text x="36" y="60" class="svg-title">Work (one recursive type)</text>
+    <text x="36" y="84" class="svg-mono-accent">id</text>
+    <text x="124" y="84" class="svg-sub">UUID (immutable)</text>
+    <text x="36" y="104" class="svg-mono">parent_id</text>
+    <text x="124" y="104" class="svg-sub">Work? (null = root)</text>
+    <text x="36" y="124" class="svg-mono">name</text>
+    <text x="124" y="124" class="svg-sub">slug? (sibling-unique)</text>
+    <text x="36" y="144" class="svg-mono">title</text>
+    <text x="124" y="144" class="svg-sub">1-sentence summary</text>
+    <text x="36" y="164" class="svg-mono">description</text>
+    <text x="124" y="164" class="svg-sub">Markdown?</text>
+    <text x="36" y="184" class="svg-mono">ended_at</text>
+    <text x="124" y="184" class="svg-sub">retire | abandon</text>
+    <text x="36" y="208" class="svg-sub">Same schema at every depth</text>
+
+    <!-- Branch 1: Inherited & synced -->
+    <rect x="320" y="14" width="420" height="66" rx="8" class="svg-box-working"></rect>
+    <text x="336" y="38" class="svg-title">Inherited context · synced across your Machines</text>
+    <text x="336" y="58" class="svg-sub">Memory (root → leaf) · Settings · Steers · Subtree spend</text>
+
+    <!-- Branch 2: External connections -->
+    <rect x="320" y="96" width="420" height="66" rx="8" class="svg-box-success"></rect>
+    <text x="336" y="120" class="svg-title">External connections · typed links outside core</text>
+    <text x="336" y="140" class="svg-sub">Linear · Asana · GitHub · Notion · Chat (zero core coupling)</text>
+
+    <!-- Branch 3: Lazy local execution -->
+    <rect x="320" y="178" width="420" height="66" rx="8" class="svg-box-warning"></rect>
+    <text x="336" y="202" class="svg-title">Lazy execution state · local to one Machine</text>
+    <text x="336" y="222" class="svg-sub">Workspace (worktree + branch) · Graph cursor · Ownership · Pins</text>
+
+    <!-- Connectors -->
+    <path d="M 268 96 L 294 96 L 294 47 L 314 47" class="svg-edge-accent" marker-end="url(#w-accent)"></path>
+    <line x1="268" y1="129" x2="314" y2="129" class="svg-edge-accent" marker-end="url(#w-accent)"></line>
+    <path d="M 268 162 L 294 162 L 294 211 L 314 211" class="svg-edge" marker-end="url(#w-arrow)"></path>
+  </svg>
+  <figcaption>One Work primitive holds the tree. Context flows down and syncs across your Machines; external tools attach by link; execution state attaches lazily on the Machine where you run it.</figcaption>
+</figure>
+
+<h3>Same object at every depth</h3>
+
+<p>Naming a <code>Work</code> gives it a human address (<code>platform/sync</code> or bare <code>sync</code>, preferring direct root children) without turning it into a different type. Unnamed nodes print and resolve by short ID prefix. Retiring a node lifts open children to its parent; abandoning leaves them in place.</p>
+
+<ul class="arch-tree" aria-label="Example recursive Work tree">
+  <li>
+    <div class="arch-node">
+      <span class="arch-node-title">loopflow</span>
+      <code>root Work</code>
+      <span class="arch-badge is-sync">Synced</span>
+      <span class="arch-node-meta"><code>parent_id: null</code> · default personal Settings and repository-wide Memory</span>
+    </div>
+    <ul>
+      <li>
+        <div class="arch-node">
+          <span class="arch-node-title">platform</span>
+          <code>name: "platform"</code>
+          <span class="arch-badge is-sync">Named Work</span>
+          <span class="arch-badge is-external">Connection: Linear Project</span>
+          <span class="arch-node-meta">Markdown <code>description</code> holds the area brief; descendants inherit its Settings, Memory, and nearest Project link</span>
+        </div>
+        <ul>
+          <li>
+            <div class="arch-node">
+              <span class="arch-node-title">platform/sync</span>
+              <code>name: "sync"</code>
+              <span class="arch-badge is-sync">Settings: agent=codex</span>
+              <span class="arch-badge is-local">Local Pin</span>
+              <span class="arch-node-meta">Nested area with zero forced external Project; addressed as <code>platform/sync</code> or <code>sync</code></span>
+            </div>
+            <ul>
+              <li>
+                <div class="arch-node">
+                  <span class="arch-node-title">Unify Work tree and connections</span>
+                  <code>LOO-1199</code>
+                  <span class="arch-badge is-external">Connection: Linear Issue</span>
+                  <span class="arch-badge is-local">Lazy Workspace + Graph</span>
+                  <span class="arch-node-meta">Acquired a sibling Git worktree, branch, and frozen Graph cursor when started via <code>lf work run</code></span>
+                </div>
+              </li>
+            </ul>
+          </li>
+          <li>
+            <div class="arch-node">
+              <span class="arch-node-title">Backfill cursor replay test</span>
+              <code>platform/8f4c12</code>
+              <span class="arch-badge is-sync">Unnamed Work</span>
+              <span class="arch-node-meta">No external ticket required; still inherits <code>platform</code> Memory and Settings</span>
+            </div>
+          </li>
+        </ul>
+      </li>
+      <li>
+        <div class="arch-node">
+          <span class="arch-node-title">Fix SSH route reconnect timeout</span>
+          <code>fix-ssh-timeout</code>
+          <span class="arch-badge is-sync">Direct root child</span>
+          <span class="arch-node-meta">Lives directly under the root without belonging to any named area</span>
+        </div>
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<h3>What syncs across your Machines vs what stays local</h3>
+
+<p>Everything in Loopflow is personal across your own Machines; team collaboration lives in connected external tools. Filter the boundaries below:</p>
+
+<div class="arch-filter-bar" data-filter-group="work-boundaries" role="group" aria-label="Filter Work boundaries">
+  <button type="button" class="arch-filter-btn" data-filter="all" aria-pressed="true">All boundaries</button>
+  <button type="button" class="arch-filter-btn" data-filter="sync" aria-pressed="false">Synced · Hub v2</button>
+  <button type="button" class="arch-filter-btn" data-filter="external" aria-pressed="false">External connections</button>
+  <button type="button" class="arch-filter-btn" data-filter="local" aria-pressed="false">Machine-local</button>
+</div>
+
+<div class="arch-boundary-list" data-filter-target="work-boundaries">
+  <div class="arch-boundary-row" data-tags="sync">
+    <div class="arch-boundary-label">
+      <span class="arch-badge is-sync">Synced · Hub v2</span>
+      <strong><code>Work</code> tree</strong>
+    </div>
+    <div class="arch-boundary-body">
+      <p>Immutable UUID, <code>parent_id</code>, optional <code>name</code>, <code>title</code>, Markdown <code>description</code>, planned branch, published PR reference, and single ended state (<code>ended_at</code>, <code>end_reason</code>, <code>superseded_by</code>).</p>
+    </div>
+  </div>
+
+  <div class="arch-boundary-row" data-tags="sync">
+    <div class="arch-boundary-label">
+      <span class="arch-badge is-sync">Synced · Hub v2</span>
+      <strong>Context &amp; direction</strong>
+    </div>
+    <div class="arch-boundary-body">
+      <p><strong>Memory</strong> (durable notes owned by any <code>Work</code>, read root-to-leaf), <strong>Settings</strong> (personal preferences written by <code>lf config set [--work]</code>), and <strong>Steers</strong> (ordered human direction). Machine-only overrides live in <code>.lf/config.local.yaml</code>; repo defaults in <code>.lf/config.yaml</code>.</p>
+    </div>
+  </div>
+
+  <div class="arch-boundary-row" data-tags="external sync">
+    <div class="arch-boundary-label">
+      <span class="arch-badge is-external">External · Hub v2</span>
+      <strong><code>Connection</code> links</strong>
+    </div>
+    <div class="arch-boundary-body">
+      <p>Typed bindings (<code>domain</code>, <code>provider</code>, <code>kind</code>, <code>external_id</code>, <code>identifier</code>, <code>url</code>, <code>config</code>) linking a <code>Work</code> to external objects in Linear, Asana, GitHub, Notion, or chat. Synced across your Machines so every Machine sees the same links.</p>
+    </div>
+  </div>
+
+  <div class="arch-boundary-row" data-tags="local">
+    <div class="arch-boundary-label">
+      <span class="arch-badge is-local">Machine-local</span>
+      <strong>Execution &amp; UI state</strong>
+    </div>
+    <div class="arch-boundary-body">
+      <p><strong>Workspace</strong> (worktree path, branch, base commit), frozen <strong>Graph cursor</strong>, append-only <strong>Ownership</strong> claims, pending merge-wait completions, sidebar <strong>Pins</strong>, and live OS processes never leave the Machine that owns them.</p>
+    </div>
+  </div>
+</div>
+
+<pre tabindex="0"><code>lf work create "Unify nested Work addressing" --parent platform/sync
+lf config set agent codex --work platform/sync
+lf work status platform/sync
+lf work run LOO-1199</code></pre>
+
+<p><a href="https://loopflow.studio/architecture/planning">Follow planning and Hub sync →</a></p>
+
+<h2 id="external-connections">External connections<a class="anchor-link" href="#external-connections" title="Link to this section">#</a></h2>
+
+<p><strong>Project</strong>, <strong>Issue</strong>, <strong>Task</strong>, <strong>Initiative</strong>, <strong>Pull Request</strong>, and <strong>Document</strong> are shapes belonging to external tools, not Loopflow concepts. Loopflow externalizes all of them behind one <strong>Connection</strong> boundary so the core <code>Work</code> tree stays tiny and uniform.</p>
+
+<figure class="arch-figure" tabindex="0">
+  <svg class="arch-svg" viewBox="0 0 760 248" role="img" aria-label="Boundary diagram showing Loopflow's single Work tree connected across a strict adapter wall to Linear, Asana, GitHub, and Docs/Chat">
+    <defs>
+      <marker id="ext-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow"></path>
+      </marker>
+      <marker id="ext-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow-accent"></path>
+      </marker>
+    </defs>
+
+    <!-- Left: Loopflow Core -->
+    <rect x="16" y="24" width="214" height="200" rx="8" class="svg-box-accent"></rect>
+    <text x="32" y="50" class="svg-title">Loopflow core</text>
+    <text x="32" y="72" class="svg-mono-accent">Work tree</text>
+    <text x="32" y="92" class="svg-sub">Arbitrary-depth hierarchy</text>
+    <text x="32" y="110" class="svg-sub">Personal across Machines</text>
+    <text x="32" y="136" class="svg-mono">Connection(</text>
+    <text x="40" y="154" class="svg-mono">domain, provider,</text>
+    <text x="40" y="172" class="svg-mono">kind, external_id</text>
+    <text x="32" y="190" class="svg-mono">)</text>
+    <text x="32" y="212" class="svg-sub">Never imports connector types</text>
+
+    <!-- Strict boundary line -->
+    <line x1="274" y1="14" x2="274" y2="234" class="svg-edge-dashed"></line>
+    <text x="274" y="244" text-anchor="middle" class="svg-sub">connector boundary</text>
+
+    <!-- Right: External tools -->
+    <rect x="324" y="16" width="420" height="46" rx="6" class="svg-box-working"></rect>
+    <text x="340" y="37" class="svg-title">Linear connector</text>
+    <text x="340" y="53" class="svg-sub">Initiative · Project · Issue · Team · comments · issue ID = Work UUID</text>
+
+    <rect x="324" y="74" width="420" height="46" rx="6" class="svg-box-working"></rect>
+    <text x="340" y="95" class="svg-title">Asana connector</text>
+    <text x="340" y="111" class="svg-sub">Portfolio · Project · Task · comments · external GID = Work UUID</text>
+
+    <rect x="324" y="132" width="420" height="46" rx="6" class="svg-box-success"></rect>
+    <text x="340" y="153" class="svg-title">Git &amp; GitHub connector</text>
+    <text x="340" y="169" class="svg-sub">Branches · commits · sole open PR · checks · merge settlement</text>
+
+    <rect x="324" y="190" width="420" height="46" rx="6" class="svg-box-muted"></rect>
+    <text x="340" y="211" class="svg-title">Docs &amp; Chat connectors</text>
+    <text x="340" y="227" class="svg-sub">Notion pages/folders · Git side refs · Discord/Slack threads</text>
+
+    <!-- Arrows -->
+    <path d="M 230 92 L 296 92 L 296 39 L 318 39" class="svg-edge-accent" marker-end="url(#ext-accent)"></path>
+    <path d="M 230 112 L 296 112 L 296 97 L 318 97" class="svg-edge-accent" marker-end="url(#ext-accent)"></path>
+    <path d="M 230 136 L 296 136 L 296 155 L 318 155" class="svg-edge" marker-end="url(#ext-arrow)"></path>
+    <path d="M 230 156 L 296 156 L 296 213 L 318 213" class="svg-edge" marker-end="url(#ext-arrow)"></path>
+  </svg>
+  <figcaption>External tools keep their own shapes. Connectors translate between external objects and Work links without pushing tracker hierarchy rules into Loopflow.</figcaption>
+</figure>
+
+<div class="arch-grid-2">
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3>Anti-flattening tracker projection</h3>
+      <span class="arch-badge is-sync">Linear · Asana</span>
+    </div>
+    <p>Trackers have fixed two-level hierarchies (Project → Issue/Task), while Loopflow's <code>Work</code> tree nests freely. Filing a remote item inherits the nearest ancestor <code>Work</code> linked to a Project for that tracker; inbound deltas confirming that Project preserve deeper local nesting instead of flattening it.</p>
+  </div>
+
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3>UUID identity round-trip</h3>
+      <span class="arch-badge is-external">No title matching</span>
+    </div>
+    <p>New Work stamps its UUID onto the external object at filing time (Linear issue ID, Asana external GID). When another Machine discovers the item through the tracker, it recovers the exact same <code>Work</code> ID. A <code>Work</code> can hold zero, one, or multiple connections across domains.</p>
+  </div>
+</div>
+
+<h2 id="session-and-runtime-primitives">Session and runtime primitives<a class="anchor-link" href="#session-and-runtime-primitives" title="Link to this section">#</a></h2>
+
+<p>Execution centers on one durable primitive — <strong><code>Session</code></strong> — backed by three thin, strictly separated OS runtime owners. Trace joins never transfer control authority: an unterminated row is not a live process, a visible PID is not kill authority, and process exit <code>0</code> is not delivered Work.</p>
+
+<figure class="arch-figure" tabindex="0">
+  <svg class="arch-svg" viewBox="0 0 760 306" role="img" aria-label="Ownership diagram separating Work, Session, Evidence store, Provider, Command, and GraphRun">
+    <defs>
+      <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow"></path>
+      </marker>
+      <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow-accent"></path>
+      </marker>
+    </defs>
+
+    <!-- Work -->
+    <rect x="16" y="20" width="166" height="86" rx="8" class="svg-box-accent"></rect>
+    <text x="30" y="45" class="svg-title">Work</text>
+    <text x="30" y="65" class="svg-sub">Tree node, inherited</text>
+    <text x="30" y="81" class="svg-sub">context, connections,</text>
+    <text x="30" y="97" class="svg-sub">lazy Workspace</text>
+
+    <!-- Session -->
+    <rect x="266" y="16" width="222" height="94" rx="8" class="svg-box-working"></rect>
+    <text x="280" y="41" class="svg-title">Session</text>
+    <text x="280" y="61" class="svg-sub">Durable conversation identity:</text>
+    <text x="280" y="78" class="svg-sub">ID, name, interactive flag,</text>
+    <text x="280" y="95" class="svg-sub">provider thread pointer</text>
+
+    <!-- History + payloads -->
+    <rect x="564" y="20" width="180" height="86" rx="8" class="svg-box-muted"></rect>
+    <text x="578" y="45" class="svg-title">Evidence</text>
+    <text x="578" y="65" class="svg-sub">Append-only turn log,</text>
+    <text x="578" y="81" class="svg-sub">usage, immutable prompts</text>
+    <text x="578" y="97" class="svg-sub">and transcript files</text>
+
+    <!-- Provider -->
+    <rect x="266" y="180" width="222" height="84" rx="8" class="svg-box-success"></rect>
+    <text x="280" y="204" class="svg-title">Provider</text>
+    <text x="280" y="224" class="svg-sub">Live agent OS process (Claude,</text>
+    <text x="280" y="240" class="svg-sub">Codex, OpenCode, Antigravity);</text>
+    <text x="280" y="256" class="svg-sub">birth-validated PID</text>
+
+    <!-- Command -->
+    <rect x="540" y="180" width="204" height="84" rx="8" class="svg-box"></rect>
+    <text x="554" y="204" class="svg-title">Step &amp; Hook</text>
+    <text x="554" y="224" class="svg-sub">Plain lf child process;</text>
+    <text x="554" y="240" class="svg-sub">owner row holds its PID</text>
+    <text x="554" y="256" class="svg-sub">and OS birth directly</text>
+
+    <!-- GraphRun -->
+    <rect x="16" y="180" width="188" height="84" rx="8" class="svg-box-warning"></rect>
+    <text x="30" y="204" class="svg-title">GraphRun</text>
+    <text x="30" y="224" class="svg-sub">Compiled graph + cursor</text>
+    <text x="30" y="240" class="svg-sub">in memory; stopped</text>
+    <text x="30" y="256" class="svg-sub">means history</text>
+
+    <!-- Edges -->
+    <line x1="266" y1="63" x2="188" y2="63" class="svg-edge-accent" marker-end="url(#arrow-accent)"></line>
+    <text x="195" y="53" class="svg-sub">write-once</text>
+    <text x="208" y="79" class="svg-sub">bind</text>
+
+    <line x1="488" y1="63" x2="558" y2="63" class="svg-edge" marker-end="url(#arrow-muted)"></line>
+    <text x="498" y="53" class="svg-sub">records</text>
+
+    <line x1="354" y1="110" x2="354" y2="174" class="svg-edge" marker-end="url(#arrow-muted)"></line>
+    <text x="344" y="140" text-anchor="end" class="svg-sub">attached via</text>
+    <text x="344" y="156" text-anchor="end" class="svg-sub">CAS + OS lock</text>
+
+    <path d="M 616 180 L 616 145 L 456 145 L 456 116" class="svg-edge-dashed" marker-end="url(#arrow-muted)"></path>
+    <text x="502" y="137" class="svg-sub">via_agent provenance</text>
+
+    <path d="M 204 226 L 234 226 L 234 284 L 642 284 L 642 270" class="svg-edge" marker-end="url(#arrow-muted)"></path>
+    <text x="438" y="300" text-anchor="middle" class="svg-sub">spawns plain step commands</text>
+  </svg>
+  <figcaption>Each runtime owner tracks its own PID, start, and exit directly. Dashed links record provenance only and never authorize killing or replacing another owner.</figcaption>
+</figure>
+
+<div class="arch-grid-2">
+  <div class="arch-panel is-accent">
+    <div class="arch-panel-head">
+      <h3><code>Session</code></h3>
+      <span class="arch-badge is-sync">Durable conversation</span>
+    </div>
+    <p>Keeps its ID, name, feedback, and native provider thread across terminal closes, reconnects, upgrades, and provider restarts.</p>
+    <ul>
+      <li><code>interactive</code> is independent of purpose, Graph membership, and completion.</li>
+      <li>Idle never means non-continuable; unbound chats retire on exit while Work and review sessions stay open.</li>
+      <li>After Work completes, an unviewed session closes ~15 minutes after live work settles (wall-clock <code>SystemTime</code>); abandoning stops it immediately.</li>
+    </ul>
+  </div>
+
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3><code>Provider</code></h3>
+      <span class="arch-badge is-external">Live OS process</span>
+    </div>
+    <p>One live provider OS process (Claude Code, Codex <code>app-server</code>, OpenCode, or Antigravity), distinct from <code>Session</code>, attached <code>Command</code>, and viewer PIDs.</p>
+    <ul>
+      <li>Never kill a shared provider process for one thread; resume never adopts a live process blindly.</li>
+      <li>Unknown liveness never ages into replacement or cleanup authority.</li>
+      <li>Cleanup, abandon, restore, and repair share one boot-time-bounded liveness gate.</li>
+    </ul>
+  </div>
+
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3><code>Step &amp; Hook</code></h3>
+      <span class="arch-badge">Owner-tracked liveness</span>
+    </div>
+    <p>Ordinary CLI reads and commands write no process journal row. Actors that need liveness (Sessions, Graph runs, Graph steps, and landings) store their own PID, OS start time, and exit directly on the owner row.</p>
+    <ul>
+      <li>Liveness is one OS check against the owner row you already read.</li>
+      <li>Provider success and step exit never overwrite each other; causal provenance grants zero kill authority.</li>
+    </ul>
+  </div>
+
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3><code>GraphRun</code></h3>
+      <span class="arch-badge is-local">Running Graph</span>
+    </div>
+    <p>One running Graph process holding compiled steps and cursor in memory while spawning plain step commands.</p>
+    <ul>
+      <li>Mechanical steps create no <code>Session</code>; routing steps read structured answers from their step <code>Session</code>.</li>
+      <li>A stopped Graph is history; nothing resumes it, and <code>lf work run</code> starts a fresh one from the saved cursor.</li>
+    </ul>
+  </div>
+</div>
+
+<h3>Attachment, takeover, and write-once binding</h3>
+
+<ul>
+  <li><strong>Compare-and-swap attachment:</strong> Live attachment uses opaque CAS tokens plus Session-scoped OS locks (database locks are released before provider I/O; live lock files are never unlinked). Taking over revokes the previous client's input and steer authority without replacing the live <code>Provider</code> or interrupting a turn. Passive viewing acquires no claim.</li>
+  <li><strong>Prospective write-once bind:</strong> <code>lf session bind</code> attaches an unassigned <code>Session</code> to a <code>Work</code> once (CLI writes after stating the permanent target; Desktop confirms). Binding cannot clear or move an owner, cannot change Graph membership, and preserves earlier recorded usage; uncertain mid-turn allocation stays unknown.</li>
+</ul>
+
+<p><a href="https://loopflow.studio/architecture/reference-models#core-models-and-apis">Read core model contracts and APIs →</a></p>
+
 <h2 id="what-runs-on-a-machine">What runs on a Machine<a class="anchor-link" href="#what-runs-on-a-machine" title="Link to this section">#</a></h2>
-<pre tabindex="0"><code class="language-bash">lf implement                 # the agent is this command's child
-lf resume --task LOO-12      # a view of a terminal the holder keeps
-lf task run LOO-12           # starts a Graph process and returns
-ps -axo command | grep '^lf '
-# lf server run
-# lf holder run
-# lf --task task_… graph run
-</code></pre>
-<p>Three processes stay up: one Machine server, a holder for each build that
-still has agents, and a Graph process for each running Graph. Every other <code>lf</code>
-is a command that ends.</p>
-<pre tabindex="0"><code class="language-text">your terminal            lf &lt;skill&gt; ──────────────────────────► agent        chat
-script or pipe           lf -b &lt;skill&gt; ───────────────────────► agent        batch
 
-your terminal ─ view ─┐
-Desktop pane  ─ view ─┼─► Machine server ─► holder ─► PTY ─► agent or shell   work session or Desktop shell
-phone         ─ view ─┘         │
-                                └─ store, hooks, steers, Work reads and writes
+<p>Three processes stay up on a Machine: one <strong>Machine server</strong>, one <strong>terminal holder</strong> per build with live terminals, and one <strong>Graph runner</strong> per active Graph. Every other <code>lf</code> invocation runs and exits.</p>
 
-lf task run / lf task auto on ──────────► Graph process ─► step lf ─► agent          worker
-        │                                │
-        └─ one startup line, then gone   └─ logs/graph-&lt;id&gt;.log
-</code></pre>
-<p>Transport selects one of the <a href="https://loopflow.studio/docs/glossary#loopflows-words">four launch kinds</a>
-before delegation. Managed launches report turns to the Machine server and
-require it at startup.</p>
-<table tabindex="0">
-<thead>
-<tr>
-<th>Launch</th>
-<th>Reports turns</th>
-<th>Where the agent runs</th>
-<th>Examples</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Chat</td>
-<td>No</td>
-<td>In the caller's terminal, which owns its lifetime</td>
-<td><code>lf &lt;skill&gt;</code> at a terminal, including <code>lf research --task LOO-12</code></td>
-</tr>
-<tr>
-<td>Batch</td>
-<td>No</td>
-<td>Headless under the caller, returning output to it</td>
-<td><code>lf -b &lt;skill&gt;</code></td>
-</tr>
-<tr>
-<td>Work session</td>
-<td>Yes</td>
-<td>On a PTY in a holder, independent of its viewers</td>
-<td>Task, Wave and repository conversations, or a conversation opened in a held terminal through Desktop or a framed <code>lf --machine</code> view</td>
-</tr>
-<tr>
-<td>Worker</td>
-<td>Yes</td>
-<td>Headless, with its lifetime set by the step or caller</td>
-<td>Headless steps of <code>lf task run</code> or <code>lf task auto on</code> or landing's <code>ci-fix</code></td>
-</tr>
-</tbody>
-</table>
-<p>The checkout, <code>--task</code> and <code>LF_AS</code> supply Task attribution. Usage counts toward
-that Task, and hooks on every launch read the Session's steers from the store,
-including steers for that Task. Chats and batches use the launch's context;
-work sessions and workers also report boundaries so the server can refresh it.</p>
-<p>Desktop Task shells use held terminals too. <code>lf session list</code> shows
-<code>detached</code> when a running conversation has no view.</p>
-<table tabindex="0">
-<thead>
-<tr>
-<th>Process</th>
-<th>One per</th>
-<th>Holds</th>
-<th>Restarts</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Machine server (<code>lf server run</code>)</td>
-<td>Machine</td>
-<td>Client connections, hook boundaries, the registry of held terminals with one terminal emulator each, views, exit settlement</td>
-<td>On every install; the OS supervisor keeps it up</td>
-</tr>
-<tr>
-<td>Holder (<code>lf holder run</code>)</td>
-<td>Build with live terminals</td>
-<td>PTYs, their children, a ring of recent output per PTY. No store, no Sessions</td>
-<td>Never; it exits when its last terminal ends</td>
-</tr>
-<tr>
-<td>Graph process (<code>lf … graph run</code>)</td>
-<td>Running Graph</td>
-<td>The graph, its cursor and its step children</td>
-<td>Never; a stopped Graph is history and <code>lf task run</code> starts a fresh one</td>
-</tr>
-</tbody>
-</table>
-<p>What survives what follows from that table. Closing a view ends nothing.
-Restarting or upgrading the server ends nothing: it greets the holders it
-finds, rebuilds each screen from the holder's ring and carries on, and views
-reconnect at the PTY byte they had reached. An install replaces the server and
-leaves holders on the build that started them, so a conversation keeps its
-build until it is quit and resumed. Killing the <code>lf task run</code> that started a
-Graph leaves the Graph running. Logout and reboot end every process; Sessions
-and Graph history remain, and <code>lf resume</code> or <code>lf task run</code> starts new ones.</p>
-<p>The server is in no agent's byte path except as the relay between a held PTY
-and its views. A hook that cannot reach it logs a gap and the turn continues;
-a holder that loses it keeps its agents and says nothing about them. The
-store is opened by whichever process is writing: commands, Graph processes
-and the server. The holder never opens it.</p>
-<p>Conversations started by a build from before held terminals run under an
-<code>lf session serve</code> process of their own until their agent quits. Nothing
-starts one now, and nothing sweeps them. <code>lf resume</code> of one, or opening its
-Desktop pane, restarts it: lf ends that process by its verified pid and birth,
-waits for it to exit and resumes the thread from provider history where any
-resume of it would run: in a held terminal for a work session, in the caller's
-terminal for a chat. One it cannot verify, or that does not exit, keeps running
-and the message names its pid.</p>
-<p>The <a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/transport/README.md">transport README</a> owns the
-holder and view protocols; the
-<a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow/src/server/README.md">server README</a> owns client
-operations and hook boundaries.</p>
-<h2 id="the-whole-system">The whole system<a class="anchor-link" href="#the-whole-system" title="Link to this section">#</a></h2>
-<pre tabindex="0"><code class="language-text">                                      shared truth
-                              planning   GitHub     providers
-                                 ^          ^           ^
-                                 |          |           |
-user / agent --&gt; lf CLI --------+----------+-----------+
-                    |
-          +---------+----------+
-          |                    |
-          v                    v
-  authored definitions    tracked Work
-  Skills / Graphs /       Wave -&gt; Task
-  goals / memory                  |
-          |                       +---------&gt; Task delivery
-          |                       |                ^
-          |                       v                |
-          +------------&gt; Task advancement --------+
-          |                       |
-          +-----------------------+ Skill boundary
-                                  v
-                       shared execution components
-              discovery / prompt / route / harness
-                              |
-                              v
-                        Process / LfSession
-                              |
-                              v
-                  status / planning / usage / app
+<figure class="arch-figure" tabindex="0">
+  <svg class="arch-svg" viewBox="0 0 760 286" role="img" aria-label="Process topology on a Machine showing chats, batches, held work sessions via Machine server and terminal holder, and Graph workers">
+    <defs>
+      <marker id="topo-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow"></path>
+      </marker>
+      <marker id="topo-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow-accent"></path>
+      </marker>
+    </defs>
 
-another machine is another Machine; cross it explicitly with `lf --machine`
-</code></pre>
-<p>Each Machine's server also admits clients: Desktop over a private socket, and
-a paired phone over an authenticated connection (<a href="https://loopflow.studio/architecture/server">client API server</a>).
-It does not centralize execution across Machines. Machine routing selects
-where commands run, the server admits clients, and installation owns server
-registration and updates. A Machine owns its processes, credentials,
-planning store, execution history, and OS locks. Repository files carry authored
-definitions and memory. The tracker (Git, Linear or Asana) and GitHub
-keep shared planning and delivery truth. Readers join those sources; they do not replace them with a universal
-ledger.</p>
-<h2 id="core-models">Core models<a class="anchor-link" href="#core-models" title="Link to this section">#</a></h2>
-<pre tabindex="0"><code class="language-text">Repository
-  |-- Task                    repository work, optionally outside a Wave
-  `-- Wave                    enduring objective, memory, cadence and default graph
-        `-- Project           a group of Tasks that starts and ends; optional provider binding
-              `-- Task        identity, worktree, PR and captured graph position
+    <!-- Row 1: Chat & Batch -->
+    <rect x="14" y="14" width="152" height="52" rx="6" class="svg-box-muted"></rect>
+    <text x="26" y="36" class="svg-title">Terminal / script</text>
+    <text x="26" y="54" class="svg-mono">lf &lt;skill&gt; | lf -b</text>
 
-Process                          one actual lf process; immutable causal parent
-LfSession                  one conversation; nullable attached LfProcess
-  `-- history                 provider starts, outcomes, retries and usage
-Graph                          one lf process; cursor in its memory, graph in GraphProcess
-  `-- step processes              plain commands; the Graph process records each one's node
-</code></pre>
+    <line x1="166" y1="40" x2="544" y2="40" class="svg-edge" marker-end="url(#topo-arrow)"></line>
+    <text x="284" y="32" class="svg-sub">direct child (no holder required)</text>
+
+    <rect x="550" y="14" width="196" height="52" rx="6" class="svg-box"></rect>
+    <text x="564" y="36" class="svg-title">Agent · chat or batch</text>
+    <text x="564" y="54" class="svg-sub">ends with caller; transcript at exit</text>
+
+    <!-- Row 2: Views -> Server -> Holder -> Agent -->
+    <rect x="14" y="96" width="152" height="90" rx="6" class="svg-box-muted"></rect>
+    <text x="26" y="120" class="svg-title">Views (multi-attach)</text>
+    <text x="26" y="140" class="svg-sub">Terminal (lf resume)</text>
+    <text x="26" y="157" class="svg-sub">Desktop pane</text>
+    <text x="26" y="174" class="svg-sub">Paired phone</text>
+
+    <line x1="166" y1="141" x2="210" y2="141" class="svg-edge-accent" marker-end="url(#topo-accent)"></line>
+
+    <rect x="216" y="90" width="174" height="102" rx="6" class="svg-box-accent"></rect>
+    <text x="228" y="112" class="svg-title">Machine server</text>
+    <text x="228" y="130" class="svg-mono-accent">lf server run</text>
+    <text x="228" y="149" class="svg-sub">libghostty-vt screens,</text>
+    <text x="228" y="165" class="svg-sub">views, hooks, steers,</text>
+    <text x="228" y="181" class="svg-sub">restarts on lf install</text>
+
+    <line x1="390" y1="141" x2="432" y2="141" class="svg-edge-accent" marker-end="url(#topo-accent)"></line>
+
+    <rect x="438" y="96" width="146" height="90" rx="6" class="svg-box-success"></rect>
+    <text x="450" y="118" class="svg-title">Terminal holder</text>
+    <text x="450" y="136" class="svg-mono">lf holder run</text>
+    <text x="450" y="155" class="svg-sub">1 per build SHA,</text>
+    <text x="450" y="171" class="svg-sub">2 MiB PTY ring</text>
+
+    <line x1="584" y1="141" x2="614" y2="141" class="svg-edge" marker-end="url(#topo-arrow)"></line>
+
+    <rect x="620" y="102" width="126" height="78" rx="6" class="svg-box"></rect>
+    <text x="632" y="124" class="svg-title">Work session</text>
+    <text x="632" y="143" class="svg-sub">Held PTY +</text>
+    <text x="632" y="159" class="svg-sub">agent or shell</text>
+
+    <!-- Row 3: Graph runner -> Worker -->
+    <rect x="14" y="218" width="152" height="54" rx="6" class="svg-box-muted"></rect>
+    <text x="26" y="240" class="svg-title">Trigger command</text>
+    <text x="26" y="258" class="svg-mono">lf work run</text>
+
+    <line x1="166" y1="245" x2="210" y2="245" class="svg-edge-dashed" marker-end="url(#topo-arrow)"></line>
+
+    <rect x="216" y="214" width="196" height="62" rx="6" class="svg-box-warning"></rect>
+    <text x="228" y="236" class="svg-title">Graph runner</text>
+    <text x="228" y="254" class="svg-mono">lf --work … graph run</text>
+    <text x="228" y="269" class="svg-sub">cursor + logs/graph-&lt;id&gt;.log</text>
+
+    <line x1="412" y1="245" x2="544" y2="245" class="svg-edge" marker-end="url(#topo-arrow)"></line>
+    <text x="438" y="237" class="svg-sub">step lf process</text>
+
+    <rect x="550" y="218" width="196" height="54" rx="6" class="svg-box"></rect>
+    <text x="564" y="240" class="svg-title">Worker (headless)</text>
+    <text x="564" y="258" class="svg-sub">reports hooks; outlives server</text>
+  </svg>
+  <figcaption>The Machine server never sits in an agent's byte path except as the relay between a held PTY and its attached views. The terminal holder opens neither a database nor an async runtime.</figcaption>
+</figure>
+
+<h3>Four launch modes</h3>
+
+<p>Every launch is classified along two axes: <strong>interactive vs headless</strong>, and <strong>managed by the Machine server vs bare</strong>:</p>
+
+<div class="arch-filter-bar" data-filter-group="launch-kinds" role="group" aria-label="Filter launch modes">
+  <button type="button" class="arch-filter-btn" data-filter="all" aria-pressed="true">All four</button>
+  <button type="button" class="arch-filter-btn" data-filter="interactive" aria-pressed="false">Interactive</button>
+  <button type="button" class="arch-filter-btn" data-filter="headless" aria-pressed="false">Headless</button>
+  <button type="button" class="arch-filter-btn" data-filter="managed" aria-pressed="false">Managed</button>
+  <button type="button" class="arch-filter-btn" data-filter="bare" aria-pressed="false">Bare</button>
+</div>
+
+<div class="arch-boundary-list" data-filter-target="launch-kinds">
+  <div class="arch-boundary-row" data-tags="interactive managed">
+    <div class="arch-boundary-label">
+      <strong>Work session</strong>
+      <div><span class="arch-badge is-sync">Interactive</span> <span class="arch-badge is-accent">Managed</span></div>
+    </div>
+    <div class="arch-boundary-body">
+      <p><strong>Where:</strong> Held PTY inside <code>lf holder run</code>, independent of any viewer window. Started by <code>lf resume --work</code>, interactive Graph steps, or Desktop panes.</p>
+      <p><strong>Server role:</strong> Records turns, wakes idle conversations on steers/comments, mediates multi-view sizing. Drops terminal-host vars (<code>REX_BLOCK</code>, <code>TMUX_PANE</code>).</p>
+    </div>
+  </div>
+
+  <div class="arch-boundary-row" data-tags="headless managed">
+    <div class="arch-boundary-label">
+      <strong>Worker</strong>
+      <div><span class="arch-badge">Headless</span> <span class="arch-badge is-accent">Managed</span></div>
+    </div>
+    <div class="arch-boundary-body">
+      <p><strong>Where:</strong> Headless process bound to its Graph step or caller (<code>lf work run</code>, <code>lf work auto on</code>, landing <code>ci-fix</code>).</p>
+      <p><strong>Server role:</strong> Reports turn boundaries and reads steers; keeps running if the server stops.</p>
+    </div>
+  </div>
+
+  <div class="arch-boundary-row" data-tags="interactive bare">
+    <div class="arch-boundary-label">
+      <strong>Chat</strong>
+      <div><span class="arch-badge is-sync">Interactive</span> <span class="arch-badge">Bare</span></div>
+    </div>
+    <div class="arch-boundary-body">
+      <p><strong>Where:</strong> Directly in the caller's terminal (<code>lf &lt;skill&gt;</code>, <code>lf -i</code>); <code>Ctrl+C</code> and <code>Ctrl+Z</code> go straight to the agent and it ends with the terminal.</p>
+      <p><strong>Server role:</strong> Optional; works without a server, preserves terminal-host vars, and captures the transcript at exit.</p>
+    </div>
+  </div>
+
+  <div class="arch-boundary-row" data-tags="headless bare">
+    <div class="arch-boundary-label">
+      <strong>Batch</strong>
+      <div><span class="arch-badge">Headless</span> <span class="arch-badge">Bare</span></div>
+    </div>
+    <div class="arch-boundary-body">
+      <p><strong>Where:</strong> Headless child of its caller (<code>lf -b &lt;skill&gt;</code>); prints output and exits.</p>
+      <p><strong>Server role:</strong> None; reads transcript at exit.</p>
+    </div>
+  </div>
+</div>
+
+<h3>What survives what</h3>
+
 <table tabindex="0">
-<thead>
-<tr>
-<th>Model</th>
-<th>Represents</th>
-<th>Primary truth</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Skill</td>
-<td>Reusable instructions and declared context</td>
-<td>Repository, builtin or installed Markdown</td>
-</tr>
-<tr>
-<td>Graph</td>
-<td>Reusable graph of agent, mechanical and routing steps</td>
-<td>Repository or builtin YAML</td>
-</tr>
-<tr>
-<td>Process</td>
-<td>One actual lf process, its caller and command completion</td>
-<td><code>processes</code></td>
-</tr>
-<tr>
-<td>LfSession</td>
-<td>An interactive or headless conversation across attachments and native reconnection</td>
-<td><code>agent_sessions</code>, subordinate history and provider-native conversation</td>
-</tr>
-<tr>
-<td>Running Graph</td>
-<td>One Graph process and the steps it starts, including taskless execution</td>
-<td>The Graph process and its child step processes in <code>processes</code></td>
-</tr>
-<tr>
-<td>Wave</td>
-<td>Enduring objective, memory, cadence and budget</td>
-<td>Wave files, local Wave identity and its one Project, linked to a Linear Project when connected</td>
-</tr>
-<tr>
-<td>Project</td>
-<td>All of a Wave’s Tasks, grouped under one name, summary and status</td>
-<td><code>projects</code> row, shared through the tracker</td>
-</tr>
-<tr>
-<td>Task</td>
-<td>A concrete change, investigation or document</td>
-<td><code>tasks</code>, the tracker, Git and GitHub</td>
-</tr>
-<tr>
-<td>Steer</td>
-<td>An authored correction to Work</td>
-<td>Ordered Work input</td>
-</tr>
-<tr>
-<td>Machine</td>
-<td>A machine's store, credentials and exact process authority</td>
-<td>Machine identity and observed route</td>
-</tr>
-<tr>
-<td>Task ownership</td>
-<td>Who works on a Task, on which Machine, or unowned</td>
-<td>Append-only <code>task_ownership</code> log; each person's Machine-local Wave → Machine default places their unowned Work</td>
-</tr>
-</tbody>
+  <thead>
+    <tr>
+      <th>Event</th>
+      <th>Running agents</th>
+      <th>Open views</th>
+      <th>Recovery</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Closing a view or tab</td>
+      <td>Keep running</td>
+      <td>Closed view detaches; others stay live</td>
+      <td>Reattach anytime with <code>lf resume --work</code></td>
+    </tr>
+    <tr>
+      <td><code>lf install</code> or server crash</td>
+      <td>Keep running in their build's holder</td>
+      <td>Pause briefly, then catch up from holder's 2 MiB ring</td>
+      <td>New server greets surviving holders; nothing is resent</td>
+    </tr>
+    <tr>
+      <td>Provider process killed</td>
+      <td>That agent ends</td>
+      <td>Report exit</td>
+      <td>Work's primary session restarts on its saved thread</td>
+    </tr>
+    <tr>
+      <td>Holder killed or OS reboot</td>
+      <td>End</td>
+      <td>Close / reconnect</td>
+      <td>Sessions and Graph history remain; Work sessions and runs restart</td>
+    </tr>
+    <tr>
+      <td>Server unreachable during hook</td>
+      <td>Turn continues</td>
+      <td>Unaffected</td>
+      <td>Hook logs a <code>RecordingGap</code>; agent never blocks on the server</td>
+    </tr>
+  </tbody>
 </table>
-<p>An LfSession keeps its ID, name, feedback and native conversation when its
-command process changes. Its <code>interactive</code> field is independent of purpose,
-Graph membership and completion. Default conversation views show interactive
-Sessions; explicit filters expose headless and completed history. Large captured
-payloads remain files, but readers select and page rows before opening them.</p>
-<p>Connect uses the live AgentProcess when possible. Passive display acquires no claim.
-Transferring the attachment revokes the old client's ability to start
-or steer turns and mutate Session state, including queued writes. It does not
-replace the AgentProcess or interrupt an existing turn. Client replacement
-leaves the AgentProcess alive and never authorizes killing a shared one
-for one thread. AgentProcess PID, client PID and attached LfProcess are distinct.</p>
-<p>Process ancestry records the actual lf caller. A direct child names its parent's
-Process; an agent-issued child also records <code>via_agent</code> and LfSession provenance.
-The provider's AgentProcess resolves to its attached LfProcess at child admission.
-A delayed command from a replaced provider retains historical provenance; old
-Process parents are never rewritten. Causal ancestry grants no control authority.</p>
-<p>Every Graph started for a Task, by naming it or in its checkout, is part of its work.
-Only <code>lf task run</code> and <code>lf task auto on</code> advance the Task's captured graph position;
-independent Graphs leave that position unchanged. Each launch starts a fresh
-Graph process.
-Taskless and Task-owned Graphs use the same Graph runner. The Graph process holds the compiled graph
-and cursor in memory; template composition compiles into the graph, and loop
-passes are positions in it. Each step is a real child Process whose argv carries
-the Graph name, launch sequence and position. A step's result is how its process
-exited; a deciding or routing step also answers through the Session turn its
-Process captured. Mechanical work creates no agent conversation. A Session reaches
-its Graph through the step Process that captured its input. A killed Graph process leaves
-its Processes as history; nothing resumes it, and its caller launches fresh work.</p>
-<p>Task requires repository identity and may belong to a Wave through its planning
-row. Constructors fill omitted ancestors and reject mismatches.
-Bind fills an unassigned conversation's Task once. CLI states the permanent
-target and writes; Desktop confirms it. Bind cannot clear or move an assignment
-or change Graph membership. Done and landed Tasks remain valid targets. Earlier
-usage retains its recorded owner; binding affects subsequent work, and uncertain
-mid-turn allocation remains unknown.</p>
-<p>Reserving actual Task work (<code>lf task run</code> or <code>lf task checkout</code> allocating a
-checkout) claims an unowned Task in its append-only ownership log. Recording an
-inspection command's Process does not claim a Task. Missing history alone cannot
-prove untouched backlog; unrelated competing plans remain unresolved.</p>
-<p>The <a href="https://loopflow.studio/architecture/reference-models#core-models-and-apis">reference</a> owns the field and
-write contracts and the current-state conversion boundary. Process and LfSession
-are the execution owners; Run has no separate lifecycle.</p>
-<h2 id="follow-the-common-paths">Follow the common paths<a class="anchor-link" href="#follow-the-common-paths" title="Link to this section">#</a></h2>
-<h3 id="direct-work">Direct work<a class="anchor-link" href="#direct-work" title="Link to this section">#</a></h3>
-<pre tabindex="0"><code class="language-bash">lf debug -c
-lf qa --diff files
-</code></pre>
-<p>These commands need the execution area only: discover, prompt, route, launch,
-record, return.</p>
-<h3 id="direct-task-work">Direct Task work<a class="anchor-link" href="#direct-task-work" title="Link to this section">#</a></h3>
-<pre tabindex="0"><code class="language-bash">lf checkout INF-123
-lf --task INF-123 research &quot;write .lf/scratch/runtime.md&quot;
-lf --task INF-123 research &quot;write .lf/scratch/prompts.md&quot;
-lf commit -m &quot;Reconcile Task research&quot;
-lf publish
-lf submit
-lf task status INF-123 --json
-</code></pre>
-<p><code>checkout</code> creates or reuses tracked Task Work and its checkout placement
-without starting execution. Publication creates its optional, sole PR. Each <code>--task</code> command
-starts an independent LfSession in that worktree; several may overlap and write distinct
-scratch paths. Any caller may then use the ordinary Work and delivery commands.
-Those commands act on delivery facts, not on Graph-driving authority. <code>submit</code> and <code>land</code> therefore work the same whether the Task was pursued by a
-Task Graph, piecemeal helper LfSessions, or another system.</p>
-<h3 id="task-graphs">Task Graphs<a class="anchor-link" href="#task-graphs" title="Link to this section">#</a></h3>
-<pre tabindex="0"><code class="language-bash">lf --wave product wave-operate        # one finite pass over your started Tasks
-lf task run INF-123
-lf --wave &lt;wave&gt; wave-operate &quot;ship invoices first&quot;
-lf wave status product
-</code></pre>
-<p><code>task run</code> places the Task and starts a fresh Graph process from its saved
-position, returning once the process registers. It stops at the next interactive
-step for review in the Task conversation. <code>-b</code> waits and runs those steps headless;
-<code>lf task auto on</code> approves continuation through delivery. A stopped process stays history.
-A direct <code>lf --task ISSUE graph GRAPH</code> uses the same runner without moving the
-Task's graph position. Replanning keeps existing Task identity and execution.
-See <a href="https://loopflow.studio/docs/orchestration#where-a-person-takes-part">Task workflows</a>.</p>
-<h3 id="another-machine">Another machine<a class="anchor-link" href="#another-machine" title="Link to this section">#</a></h3>
-<pre tabindex="0"><code class="language-bash">lf --machine build-home session list --json
-lf --machine build-home --wave product wave-operate
-</code></pre>
-<p>The origin transports one command. The target resolves its own Machine state and
-runs the same <code>lf</code>. Reads are local unless this hop is explicit.</p>
-<h2 id="how-to-read-the-code">How to read the code<a class="anchor-link" href="#how-to-read-the-code" title="Link to this section">#</a></h2>
-<p>Start with the area that owns the behavior, then follow the object passed to
-the next area. Do not begin with the storage implementation unless storage is
-the behavior.</p>
+
+<p>The <a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/transport/README.md">transport README</a> owns holder and view protocols; the <a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow/src/server/README.md">server README</a> owns client operations and hook boundaries.</p>
+
+<h2 id="composition-skills-graphs-workspaces-and-machines">Composition: Skills, Graphs, Workspaces, and Machines<a class="anchor-link" href="#composition-skills-graphs-workspaces-and-machines" title="Link to this section">#</a></h2>
+
+<p>A single <code>lf implement</code> needs neither <code>Work</code> nor a server. It runs six clean stages from CLI entry to evidence recording, and everything higher in Loopflow composes on top of this kernel:</p>
+
+<ol class="arch-pipeline">
+  <li>
+    <span class="arch-step-num">01</span><strong>Parse &amp; dispatch</strong>
+    <p><code>lf/mod.rs</code> resolves the command, flags, and launch context.</p>
+  </li>
+  <li>
+    <span class="arch-step-num">02</span><strong>Discover Skill</strong>
+    <p><code>skills/catalog.rs</code> selects and freezes one Skill source.</p>
+  </li>
+  <li>
+    <span class="arch-step-num">03</span><strong>Assemble context</strong>
+    <p><code>prompt/mod.rs</code> builds prompts and full file indexes without silent truncation.</p>
+  </li>
+  <li>
+    <span class="arch-step-num">04</span><strong>Route provider</strong>
+    <p><code>agent/mod.rs</code> selects harness, model, and fallback order.</p>
+  </li>
+  <li>
+    <span class="arch-step-num">05</span><strong>Launch &amp; normalize</strong>
+    <p><code>harness/</code> runs the provider and normalizes output and usage.</p>
+  </li>
+  <li>
+    <span class="arch-step-num">06</span><strong>Record evidence</strong>
+    <p><code>journal/</code> persists Command, Session, and immutable payloads.</p>
+  </li>
+</ol>
+
+<div class="arch-callout">
+  <p><strong>Strict layering rule:</strong> <code>Work</code> never imports the Graph runner, and the execution kernel (<code>graph/</code>, <code>agent/</code>, <code>prompt/</code>, <code>harness/</code>, <code>journal/</code>) never loads <code>Work</code>. Callers at the CLI or server edge resolve <code>Work</code> ancestry, inherited <code>Settings</code>, and <code>Memory</code>, then pass ordinary launch inputs into execution.</p>
+</div>
+
+<div class="arch-grid-2">
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3>Graphs &amp; Steers</h3>
+      <span class="arch-badge">Orchestration</span>
+    </div>
+    <p>Taking up a Graph freezes its compiled steps on the <code>Work</code>. <code>lf work run</code> advances from the saved cursor to the next <code>interactive:</code> step (such as <code>ship-review</code>) unless <code>auto</code> is enabled.</p>
+    <p><code>lf steer &lt;work&gt; "…"</code> appends ordered input delivered to active workers and conversations after a tool call or before the next turn, waking idle sessions. Receipts report exact reach: <code>owner</code>, <code>shared</code>, or <code>here</code>.</p>
+  </div>
+
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3>Workspaces &amp; Machines</h3>
+      <span class="arch-badge">Delivery · Routing</span>
+    </div>
+    <p>Checkout placement (warm <code>&lt;repo&gt;.ready</code> worktree, <code>lf sync</code> stacking), <code>lf publish</code> (sole PR), <code>lf submit</code>, <code>lf land</code>, and <code>lf work complete</code> are separate facts backed by Git and GitHub authority.</p>
+    <p>One Machine is one OS user plus one <code>LF_HOME</code> (<code>~/.lf</code> is main). Reads are local by default; cross Machines explicitly with <code>lf --machine &lt;name&gt;</code>.</p>
+  </div>
+</div>
+
+<p><a href="https://loopflow.studio/architecture/execution">Execution →</a> · <a href="https://loopflow.studio/architecture/delivery">Delivery →</a> · <a href="https://loopflow.studio/architecture/machines">Machines and processes →</a></p>
+
+<h2 id="persistence-and-evidence-boundaries">Persistence and evidence boundaries<a class="anchor-link" href="#persistence-and-evidence-boundaries" title="Link to this section">#</a></h2>
+
+<div class="arch-grid-2">
+  <div class="arch-panel is-accent">
+    <div class="arch-panel-head">
+      <h3>Live state store</h3>
+      <span class="arch-badge is-sync">Act now</span>
+    </div>
+    <p>Holds state required to act now: the <code>Work</code> tree, Connections, Settings, Memory, Steers, local Workspaces, Graph cursors, Pins, and live runtime owner rows.</p>
+  </div>
+
+  <div class="arch-panel">
+    <div class="arch-panel-head">
+      <h3>History store + payload files</h3>
+      <span class="arch-badge">Read later</span>
+    </div>
+    <p>Holds append-heavy turn logs and usage on its own write lock, with large prompts and transcripts stored as immutable files on disk. Deleting history never breaks running Graphs or Session lists; write failures degrade explicitly to a <code>RecordingGap</code>.</p>
+  </div>
+</div>
+
+<ul>
+  <li><strong>Admission before spawn:</strong> Agent launches publish their reservation before spawning a provider; file publication and database commit remain separate crash boundaries.</li>
+  <li><strong>No cross-system transactions:</strong> Local stores, filesystem, Git, trackers, GitHub, and providers never share a distributed transaction; every seam uses the smallest proving boundary and records uncertainty explicitly.</li>
+  <li><strong>Distinct absence states:</strong> Readers keep <code>empty</code>, <code>truncated</code>, <code>unavailable</code>, <code>stale</code>, and <code>unknown</code> distinct. Missing telemetry stays missing; caches are never mutation authority.</li>
+</ul>
+
+<p><a href="https://loopflow.studio/architecture/data">Read data and persistence →</a></p>
+
+<h2 id="subsystem-guides-and-cutover">Subsystem guides and cutover<a class="anchor-link" href="#subsystem-guides-and-cutover" title="Link to this section">#</a></h2>
+
+<p>Start with the area that owns the behavior, then follow the typed value passed to the next area. Current transitional SQLite table names and the checked source inventory live in the reference pages below.</p>
+
 <table tabindex="0">
-<thead>
-<tr>
-<th>If you are changing…</th>
-<th>Read</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>provider launch, retries, usage, or telemetry</td>
-<td><a href="https://loopflow.studio/architecture/execution">Execution</a></td>
-</tr>
-<tr>
-<td>Graph semantics, Work state, Steer, questions, review GraphSteps and Task advancement</td>
-<td><a href="https://loopflow.studio/architecture/planning">Planning</a></td>
-</tr>
-<tr>
-<td>worktrees, commits, PR ranges, checks, or landing</td>
-<td><a href="https://loopflow.studio/architecture/delivery">Delivery</a></td>
-</tr>
-<tr>
-<td>remote execution, Task ownership, process control, promotion</td>
-<td><a href="https://loopflow.studio/architecture/machines">Machines and processes</a></td>
-</tr>
-<tr>
-<td>where an agent runs, held terminals, views, headless launches</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/transport/README.md">Transport</a></td>
-</tr>
-<tr>
-<td>client operations, hook boundaries, subscriptions</td>
-<td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow/src/server/README.md">Server</a></td>
-</tr>
-<tr>
-<td>schema, files, projections, DTOs, or consistency</td>
-<td><a href="https://loopflow.studio/architecture/data">Data and persistence</a></td>
-</tr>
-<tr>
-<td>module ownership, APIs, binaries, routes, or code size</td>
-<td><a href="https://loopflow.studio/architecture/codebase">Codebase map</a></td>
-</tr>
-</tbody>
+  <thead>
+    <tr>
+      <th>If you are changing…</th>
+      <th>Read</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>Work</code> tree, Connections, Hub v2, tracker sync, Graphs, Steer</td>
+      <td><a href="https://loopflow.studio/architecture/planning">Planning</a></td>
+    </tr>
+    <tr>
+      <td>Skill discovery, prompts, provider routing, harnesses, <code>Session</code> recording</td>
+      <td><a href="https://loopflow.studio/architecture/execution">Execution</a></td>
+    </tr>
+    <tr>
+      <td><code>Session</code>, <code>Command</code>, <code>Provider</code>, <code>GraphRun</code>, binding, and liveness</td>
+      <td><a href="https://loopflow.studio/architecture/reference-models#core-models-and-apis">Core models and APIs</a></td>
+    </tr>
+    <tr>
+      <td>Held PTYs, <code>lf holder run</code>, <code>libghostty-vt</code> screens, view protocol</td>
+      <td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow-execution/src/transport/README.md">Transport README</a></td>
+    </tr>
+    <tr>
+      <td>Client admission, Desktop/phone subscriptions, hook boundaries</td>
+      <td><a href="https://github.com/loopflowstudio/loopflow/blob/main/rust/loopflow/src/server/README.md">Server README</a> and <a href="https://loopflow.studio/architecture/server">Client API server</a></td>
+    </tr>
+    <tr>
+      <td>Workspaces, commits, sole PR, checks, stacking, and landing</td>
+      <td><a href="https://loopflow.studio/architecture/delivery">Delivery</a></td>
+    </tr>
+    <tr>
+      <td>Machine routing, SSH, ownership, installation, and promotion</td>
+      <td><a href="https://loopflow.studio/architecture/machines">Machines and processes</a></td>
+    </tr>
+    <tr>
+      <td>Environment variable authority at launch and transport edges</td>
+      <td><a href="https://loopflow.studio/architecture/environment">Environment</a></td>
+    </tr>
+    <tr>
+      <td>Live state vs history store, migrations, projections, and DTOs</td>
+      <td><a href="https://loopflow.studio/architecture/data">Data and persistence</a></td>
+    </tr>
+    <tr>
+      <td>Crate layout, binaries, and architecture guardrails</td>
+      <td><a href="https://loopflow.studio/architecture/codebase">Codebase map</a></td>
+    </tr>
+    <tr>
+      <td>Transitional SQLite tables and cutover progress</td>
+      <td><a href="https://loopflow.studio/architecture/reference-cutover">Cutover status</a></td>
+    </tr>
+    <tr>
+      <td>Checked inventory of tables, CLI commands, processes, shims, and vocabulary</td>
+      <td><a href="https://loopflow.studio/architecture/reference">Architecture Reference</a></td>
+    </tr>
+  </tbody>
 </table>
-<p>For exhaustive lookup, open the <a href="https://loopflow.studio/architecture/reference">checked architecture reference</a>.
-Its bounded checker compares CLI families, process boundaries, SQLite tables,
-HTTP routes, providers, subprocess edges, projections, and historical vocabulary.
-A successful check covers that inventory, not configured runtime behavior.</p>
+
 <h2 id="research">Research<a class="anchor-link" href="#research" title="Link to this section">#</a></h2>
-<p><a href="https://github.com/loopflowstudio/loopflow/blob/7232e533e14be764951b8eb35bfef8262086e5a5/docs/dev/research/session-experience.html">Session experience comparison</a> reviews T3 Code,
-Paradev and Paseo commit history and tests, with Loopflow findings and Task handoffs.
-It records source observations from November 2026, not a live product benchmark.</p>          <nav aria-label="Documentation pages" class="docs-pager">
+
+<p><a href="https://github.com/loopflowstudio/loopflow/blob/7232e533e14be764951b8eb35bfef8262086e5a5/docs/dev/research/session-experience.html">Session experience comparison</a> reviews T3 Code, Paradev, and Paseo commit history and tests alongside Loopflow transport and recovery findings.</p>
+
+<script>
+document.querySelectorAll('[data-filter-group]').forEach(function (bar) {
+  var group = bar.dataset.filterGroup;
+  var target = document.querySelector('[data-filter-target="' + group + '"]');
+  if (!target) return;
+  var buttons = bar.querySelectorAll('[data-filter]');
+  var rows = target.querySelectorAll('[data-tags]');
+  buttons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var filter = button.dataset.filter;
+      buttons.forEach(function (b) {
+        b.setAttribute('aria-pressed', b === button ? 'true' : 'false');
+      });
+      rows.forEach(function (row) {
+        var tags = (row.dataset.tags || '').split(/\s+/);
+        row.hidden = filter !== 'all' && tags.indexOf(filter) === -1;
+      });
+    });
+  });
+});
+</script>
+          <nav aria-label="Documentation pages" class="docs-pager">
 <a href="https://loopflow.studio/architecture/execution" class="docs-pager-link docs-pager-next"><span class="docs-pager-direction">Next</span><span class="docs-pager-title">Execution</span></a>          </nav>
         </article>
         <nav aria-label="On this page" class="docs-outline">
           <p class="docs-outline-heading">On this page</p>
           <ol>
             <li>
-<a href="#run-one-skill">Run one Skill</a>            </li>
+<a href="#work-one-recursive-tree">Work: one recursive tree</a>            </li>
             <li>
-<a href="#add-one-capability-at-a-time">Add one capability at a time</a>            </li>
+<a href="#external-connections">External connections</a>            </li>
+            <li>
+<a href="#session-and-runtime-primitives">Session and runtime primitives</a>            </li>
             <li>
 <a href="#what-runs-on-a-machine">What runs on a Machine</a>            </li>
             <li>
-<a href="#the-whole-system">The whole system</a>            </li>
+<a href="#composition-skills-graphs-workspaces-and-machines">Composition: Skills, Graphs, Workspaces, and Machines</a>            </li>
             <li>
-<a href="#core-models">Core models</a>            </li>
+<a href="#persistence-and-evidence-boundaries">Persistence and evidence boundaries</a>            </li>
             <li>
-<a href="#follow-the-common-paths">Follow the common paths</a>            </li>
-            <li>
-<a href="#how-to-read-the-code">How to read the code</a>            </li>
+<a href="#subsystem-guides-and-cutover">Subsystem guides and cutover</a>            </li>
             <li>
 <a href="#research">Research</a>            </li>
           </ol>

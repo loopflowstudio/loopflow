@@ -163,6 +163,10 @@ impl Error {
         }
     }
 
+    pub fn is_outcome_unknown(error: &anyhow::Error) -> bool {
+        Self::named(error).is_some_and(|error| error.code == ErrorCode::OutcomeUnknown)
+    }
+
     pub fn outcome_unknown(error: &anyhow::Error) -> Self {
         Self::new(
             ErrorCode::OutcomeUnknown,

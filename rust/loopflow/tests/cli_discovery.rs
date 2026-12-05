@@ -224,7 +224,7 @@ fn removed_run_dispatch_reports_owners_without_launching() {
         assert_eq!(result.status.code(), Some(2));
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains("ambiguous command 'run'"), "{error}");
-        assert!(error.contains("lf task run"), "{error}");
+        assert!(error.contains("lf work run"), "{error}");
         assert!(result.stdout.is_empty());
     }
     let overview = String::from_utf8(success(run(repo.path(), home.path(), &["help"]))).unwrap();
@@ -425,7 +425,7 @@ fn ambiguous_commands_never_fall_back_to_installed_definitions() {
         assert_eq!(result.status.code(), Some(2));
         let message = String::from_utf8_lossy(&result.stderr);
         assert!(message.contains("lf session rename"), "{message}");
-        assert!(message.contains("lf wave rename"), "{message}");
+        assert!(message.contains("lf machine rename"), "{message}");
     }
     let selected = success(run(
         repo.path(),
@@ -647,7 +647,7 @@ fn history_owns_recorded_reads_and_replay() {
     else {
         panic!("expected the default history feed");
     };
-    assert_eq!(feed.task.as_deref(), Some("LOO-123"));
+    assert_eq!(feed.work.as_deref(), Some("LOO-123"));
     assert_eq!(feed.since, "24h");
     assert!(feed.json);
 
@@ -686,8 +686,14 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
             success(run(repo.path(), home.path(), &["help", "history", verb]))
         );
     }
-    let retired = run(repo.path(), home.path(), &["help", "activity"]);
-    assert_eq!(retired.status.code(), Some(2));
+    assert_eq!(
+        success(run(repo.path(), home.path(), &["help", "activity"])),
+        success(run(
+            repo.path(),
+            home.path(),
+            &["help", "session", "history"]
+        )),
+    );
     assert!(!home.path().join(".lf").exists());
 
     for (command, args, expected) in [
@@ -803,6 +809,21 @@ fn sign_in_has_one_owner_without_predecessor_aliases() {
 }
 
 #[test]
+fn release_skills_remain_available_after_retiring_the_command() {
+    let repo = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    for args in [&["release", "check"][..], &["repo", "release", "check"][..]] {
+        let output = run(repo.path(), home.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("release"));
+    }
+    for skill in ["release-run", "release-notes"] {
+        let help = success(run(repo.path(), home.path(), &["help", skill]));
+        assert!(String::from_utf8_lossy(&help).contains("skill (builtin)"));
+    }
+}
+
+#[test]
 fn moved_commands_have_one_owner_and_keep_their_short_names() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
@@ -814,9 +835,7 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         (vec!["submit"], vec!["wt", "submit"]),
         (vec!["land"], vec!["wt", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
-        (vec!["release", "run"], vec!["repo", "release", "run"]),
         (vec!["ci"], vec!["repo", "ci"]),
-        (vec!["reteam"], vec!["wave", "plan", "reteam"]),
     ] {
         assert!(tree.find_subcommand(short[0]).is_none(), "{short:?}");
         let help = success(run(
@@ -956,43 +975,15 @@ fn retired_installation_and_capture_paths_do_not_resolve() {
 }
 
 #[test]
-fn command_tree_only_retains_the_running_provider_hook_alias() {
-    fn check(command: &clap::Command) {
-        // Running providers keep this Stop callback across upgrades (LOO-724).
-        let expected_aliases = if command.get_name() == "__context-block" {
-            assert!(command.is_hide_set());
-            vec!["__planning-check"]
-        } else {
-            Vec::new()
-        };
-        assert_eq!(
-            command.get_all_aliases().collect::<Vec<_>>(),
-            expected_aliases,
-            "{}",
-            command.get_name()
-        );
-        for arg in command.get_arguments() {
-            // Loaded 0.14.14 cron jobs pass `--flow`; LOO-574 removes the alias.
-            if command.get_name() == "run"
-                && arg.get_long() == Some("graph")
-                && arg.get_all_aliases() == Some(vec!["flow"])
-            {
-                continue;
-            }
-            assert!(
-                arg.get_all_aliases().unwrap_or_default().is_empty(),
-                "{arg}"
-            );
-            assert!(
-                arg.get_all_short_aliases().unwrap_or_default().is_empty(),
-                "{arg}"
-            );
-        }
-        for child in command.get_subcommands() {
-            check(child);
-        }
-    }
-    check(&loopflow::lf::navigation::command_tree());
+fn running_provider_hook_keeps_its_released_alias() {
+    // Running providers keep this Stop callback across upgrades (LOO-724).
+    let tree = loopflow::lf::navigation::command_tree();
+    let hook = tree.find_subcommand("__context-block").unwrap();
+    assert!(hook.is_hide_set());
+    assert_eq!(
+        hook.get_all_aliases().collect::<Vec<_>>(),
+        ["__planning-check"]
+    );
 }
 
 #[test]
@@ -1063,10 +1054,8 @@ fn wave_catalog_reads_imported_definitions_and_keeps_empty_goals() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["name"], "parent");
     assert_eq!(rows[1]["name"], "parent/child");
-    assert!(rows[1]["description"]
-        .as_str()
-        .unwrap()
-        .contains("Empty goal"));
+    assert_eq!(rows[0]["description"], "Keep exports reliable.");
+    assert_eq!(rows[1]["description"], "No brief saved");
 }
 
 #[test]
@@ -1794,7 +1783,7 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                 index += 1;
                 if matches!(
                     flag.as_str(),
-                    "-a" | "--agent" | "--machine" | "--repo" | "--wave" | "--task"
+                    "-a" | "--agent" | "--machine" | "--repo" | "--wave" | "--task" | "--wt"
                 ) && index < tokens.len()
                 {
                     index += 1;
@@ -1843,5 +1832,40 @@ fn skill_and_loopflow_cli_examples_resolve_against_command_tree() {
                 tokens.join(" ")
             );
         }
+    }
+}
+
+#[test]
+fn nested_global_flags_have_distinct_ids() {
+    fn walk(cmd: &clap::Command, path: &str, ancestor_globals: &[String]) {
+        let mut own_globals = Vec::new();
+        for arg in cmd.get_arguments() {
+            if !arg.is_global_set() {
+                continue;
+            }
+            let id = arg.get_id().as_str().to_string();
+            assert!(
+                !ancestor_globals.contains(&id),
+                "subcommand `{path}` defines a global arg with id `{id}` that collides with an ancestor global flag; give the nested flag a distinct #[arg(id = ...)]"
+            );
+            own_globals.push(id);
+        }
+        let mut next = ancestor_globals.to_vec();
+        next.extend(own_globals);
+        for sub in cmd.get_subcommands() {
+            let sub_path = format!("{path} {}", sub.get_name());
+            walk(sub, &sub_path, &next);
+        }
+    }
+
+    let root = Cli::command();
+    let root_globals: Vec<String> = root
+        .get_arguments()
+        .filter(|arg| arg.is_global_set())
+        .map(|arg| arg.get_id().as_str().to_string())
+        .collect();
+    for sub in root.get_subcommands() {
+        let sub_path = format!("lf {}", sub.get_name());
+        walk(sub, &sub_path, &root_globals);
     }
 }

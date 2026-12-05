@@ -206,7 +206,7 @@ pub fn parked(issue: &str) -> OpsResult<Option<String>> {
         };
         let id = &task.identifier;
         let next = match graph.control.action {
-            WorkflowAction::Run => format!("`lf task run {id}` continues past it."),
+            WorkflowAction::Run => format!("`lf work run {id}` continues past it."),
             WorkflowAction::Wait => format!("`lf task auto on {id}` lands it."),
             WorkflowAction::Done => format!("`lf task complete {id}` finishes it."),
             WorkflowAction::Pause
@@ -313,7 +313,7 @@ mod tests {
         assert_eq!(
             parked(id).unwrap().as_deref(),
             Some(
-                format!("Waiting for you at ship-review. `lf task run {id}` continues past it.")
+                format!("Waiting for you at ship-review. `lf work run {id}` continues past it.")
                     .as_str()
             )
         );

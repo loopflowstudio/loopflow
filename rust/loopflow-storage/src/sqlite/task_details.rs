@@ -8,12 +8,14 @@ use super::children::{
     ids_json, map_task_event_row, map_task_pr_row, tracker_states_in, TASK_PR_COLUMNS,
 };
 use super::task_pause::PauseCleanup;
+use super::work_tree::{work_links_in, work_rows_in, WorkLink, WorkRow};
 use super::{AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;
 use crate::work::task::{Task, TaskEvent, TaskId, TaskPr, TaskPrId};
 use crate::{StoreError, StoreResult, TrackerState};
 use loopflow_model::durable::{RepositoryId, TaskOwnership};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
 
 #[derive(Debug)]
@@ -25,6 +27,8 @@ pub struct TaskPlanLinks {
 /// Durable facts about a set of Tasks, read in one snapshot.
 #[derive(Debug)]
 pub struct TaskDetailFacts {
+    pub work: HashMap<WorkId, WorkRow>,
+    pub work_links: HashMap<WorkId, Vec<WorkLink>>,
     pub working_groups: HashMap<TaskId, WorkingGroup>,
     pub states: HashMap<TaskId, TaskState>,
     /// Unsettled pauses, with the first worker OS session awaiting cleanup when recorded.
@@ -147,6 +151,8 @@ impl SqliteStore {
             }
         }
         let facts = TaskDetailFacts {
+            work: work_rows_in(&snapshot, tasks)?,
+            work_links: work_links_in(&snapshot, &json)?,
             working_groups,
             states,
             pause_cleanup,
@@ -187,8 +193,8 @@ impl SqliteStore {
             )?,
             completion_pending: keyed(
                 &snapshot,
-                "SELECT id,COALESCE(completion_error,'Completion requested') FROM tasks
-                 WHERE id IN (SELECT value FROM json_each(?1)) AND completion_request IS NOT NULL",
+                "SELECT task_id,COALESCE(error,'Completion requested') FROM task_completion_requests
+                 WHERE task_id IN (SELECT value FROM json_each(?1))",
                 &json,
                 |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, String>(1)?)),
             )?,

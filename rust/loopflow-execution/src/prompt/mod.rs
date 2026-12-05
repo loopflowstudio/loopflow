@@ -7,6 +7,7 @@ pub mod attribution;
 pub mod change;
 pub mod context_budget;
 pub mod process;
+pub mod soul;
 pub mod structured_reply;
 
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,7 @@ pub enum DocumentSource {
     Skill,
     Scratch,
     Wave,
+    WorkBrief,
     RepoMemory,
     WorkMemory,
     Docs,
@@ -302,6 +304,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
             DocumentSource::Docs
             | DocumentSource::Scratch
             | DocumentSource::Wave
+            | DocumentSource::WorkBrief
             | DocumentSource::RepoMemory
             | DocumentSource::WorkMemory => docs.push(doc),
             DocumentSource::Summary => summaries.push(doc),
@@ -426,15 +429,8 @@ fn memory_document(entry: &loopflow_storage::sqlite::work_memories::MemoryEntry)
 pub(crate) fn render_memory(
     entry: &loopflow_storage::sqlite::work_memories::MemoryEntry,
 ) -> String {
-    use loopflow_model::durable::WorkRef;
-    let kind = match &entry.owner {
-        WorkRef::Repository(_) => "",
-        WorkRef::Wave(_) => "Wave ",
-        WorkRef::Project(_) => "Project ",
-        WorkRef::Task(_) => "Task ",
-    };
     format!(
-        "Memory ({kind}{}, source {})\n\n{}",
+        "Memory ({}, source {})\n\n{}",
         entry.owner_name, entry.source, entry.body
     )
 }
@@ -532,13 +528,32 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
     let Some(wave) = wave else {
         return Ok(docs);
     };
-    let mut prefix = String::new();
-    for segment in wave.split('/') {
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(segment);
-        let directory = repo_root.join(".lf/wave").join(&prefix);
+    let Some(prefixes) = loopflow_storage::work::wave::wave_path_prefixes(wave) else {
+        return Ok(docs);
+    };
+    let saved = saved_wave_briefs(repo_root, wave).unwrap_or_else(|error| {
+        warn!(%error, "Work briefs could not be read for context");
+        Vec::new()
+    });
+    let mut briefs: std::collections::BTreeMap<_, _> = saved
+        .into_iter()
+        .map(|brief| (brief.path.clone(), brief))
+        .collect();
+    for prefix in prefixes {
+        let use_saved = briefs.remove(prefix).is_some_and(|brief| {
+            let stored = brief.description.is_some() || brief.legacy_imported;
+            if let Some(content) = brief.description {
+                docs.push(Document {
+                    path: format!("work/{}/description", brief.id),
+                    content,
+                    source: DocumentSource::WorkBrief,
+                });
+            }
+            stored
+        });
+        let Some(directory) = crate::work::wave::config::legacy_directory(repo_root, prefix) else {
+            continue;
+        };
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -549,13 +564,19 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
             .collect::<Result<Vec<_>, _>>()?;
         paths.sort();
         for path in paths {
-            if !path.is_file() || path.extension().is_none_or(|extension| extension != "md") {
+            if path.is_symlink()
+                || !path.is_file()
+                || path.extension().is_none_or(|extension| extension != "md")
+            {
                 continue;
             }
             let name = path
                 .file_name()
                 .expect("document has a name")
                 .to_string_lossy();
+            if use_saved && name == "GOAL.md" {
+                continue;
+            }
             let content = std::fs::read_to_string(&path)?;
             docs.push(Document {
                 path: format!(".lf/wave/{prefix}/{name}"),
@@ -565,6 +586,22 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
         }
     }
     Ok(docs)
+}
+
+fn saved_wave_briefs(
+    repo: &Path,
+    wave: &str,
+) -> anyhow::Result<Vec<loopflow_storage::sqlite::WorkBrief>> {
+    let database = crate::store::database_path_from_env()?;
+    if !crate::observe::database_exists(&database)? {
+        return Ok(Vec::new());
+    }
+    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
+        &database,
+        crate::store::token_key::encryption_key,
+    )?;
+    let repo = crate::repository::discover(repo)?;
+    Ok(store.work_briefs(&repo.to_string(), wave)?)
 }
 
 enum ResolvedDocTarget<'a> {
@@ -1345,10 +1382,20 @@ pub fn drop_duplicate_docs(
                         ContextScope::Global,
                         "the system channel already supplies the builtin operating instructions",
                     )
+                } else if components.operate
+                    && matches!(doc.path.as_str(), "SOUL.md" | ".lf/SOUL.md")
+                {
+                    (
+                        Kind::OperatingInstructions,
+                        ContextScope::Repo,
+                        "the system channel already supplies SOUL.md",
+                    )
                 } else if !seen.insert((source_path, doc.content.clone())) {
                     let (kind, scope) = match doc.source {
                         DocumentSource::Scratch => (Kind::Scratch, ContextScope::Repo),
-                        DocumentSource::Wave => (Kind::Document, ContextScope::Wave),
+                        DocumentSource::Wave | DocumentSource::WorkBrief => {
+                            (Kind::Document, ContextScope::Wave)
+                        }
                         DocumentSource::Diff => (Kind::Diff, ContextScope::Repo),
                         _ => (Kind::Document, ContextScope::Repo),
                     };
@@ -1394,6 +1441,9 @@ pub fn format_system_sections(components: &PromptComponents) -> Vec<String> {
     let mut parts = Vec::new();
 
     if components.operate {
+        if let Some((_, soul)) = soul::soul_section(Path::new(&components.repo_root)) {
+            parts.push(soul);
+        }
         parts.push(loopflow_section());
     }
 
@@ -1843,10 +1893,10 @@ mod tests {
             let procedures =
                 prompt.replace(loopflow_definitions::builtins::LOOPFLOW_DOC.trim(), "");
             let advances_tasks =
-                procedures.contains("lf task run") || procedures.contains("lf task-operate");
+                procedures.contains("lf work run") || procedures.contains("lf task-operate");
             assert_eq!(advances_tasks, orchestrates, "{name}");
             assert_eq!(
-                prompt.contains("--repo <repo> set machine"),
+                prompt.contains("--repo <repo> config set machine.tasks"),
                 scope == Some("repo"),
                 "{name}: lf set machine"
             );

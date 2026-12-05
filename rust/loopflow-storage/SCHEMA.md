@@ -16,21 +16,26 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Wave
 
+- `legacy_wave_imports`: repo_id, path, work_id
 - `wave_lifecycle_operations`: id, repo, wave_id, kind, operation_json
 - `waves`: id, name, repo, created_at, parent_wave_id, promoted_at, retired_at, superseded_by_wave_id, retirement_reason, work_state, work_terminal_at, ~~current_project_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_lf_process_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_pid~~ (leaving → LOO-995, remove_chapters), ~~project_activation_os_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_ended_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_exit_code~~ (leaving → LOO-995, remove_chapters), ~~project_activation_error~~ (leaving → LOO-995, remove_chapters)
+- `work_pins`: work_id, pinned_at
+- `work_settings`: work_id, key, value_json, updated_at
 
-## Wave Project
+## Tracker Project
 
 - `project_changes`: order_effects_json, seq, id, project_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
 - `projects`: id, wave_id, external_project_id, created_at, project_slug, project_name, project_summary, planning_rank, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), ~~planning_initiatives~~ (leaving → LOO-995, remove_chapters), planning_teams, description, pm_snapshot_synced_at, updated_at, work_state, work_terminal_at, ~~iteration~~ (leaving → LOO-995, remove_chapters), status, ~~legacy_current~~ (leaving → LOO-995, remove_chapters), ~~krs~~ (leaving → LOO-995, remove_chapters), ~~metric_targets~~ (leaving → LOO-995, remove_chapters)
+- `work_links`: id, repo_id, work_id, domain, provider, external_kind, external_id, external_identifier, external_url, external_scope_id, config_json, synced_at, unlinked_at, created_at, updated_at
 
 ## Task
 
 - `relocated_task_processes` — **leaving → LOO-965, process_rows_on_owners**: task_id, process_id
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
-- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id
+- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
+- `task_completion_requests`: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id
 - `task_events`: id, task_id, kind_json, created_at
 - `task_linear_ingested_comments`: task_id, comment_id, ingested_at
@@ -43,8 +48,8 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_ship_events` — **leaving → LOO-971, task_auto**: id, task_id, kind, at, lf_process_id, person, pid, os_started_at, ended_at, exit_code, error, caller_session_id
 - `task_state_deliveries`: seq, id, task_id, target, base_revision, base_state, attempted, settled, error, conflict_json
 - `task_summaries`: task_id, ended, ended_at, graph, loop_passes, ~~ship_events~~ (leaving → LOO-971, task_auto), wall_seconds, reflect, auto
-- `tasks`: id, repository_id, project_id, external_issue_id, issue_identifier, created_at, issue_title, issue_description, pm_snapshot_synced_at, ~~worktree~~ (leaving → LOO-954, unused_store_members), workspace_slug, abandon_reason, updated_at, abandoned_at, ~~primary_session_id~~ (leaving → LOO-954, unused_store_members), planning_revision, planning_rank, planning_assignee, planning_state, planning_completed_at, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), planning_url, planning_branch_name, planning_team_id, ~~planning_completed~~ (leaving → LOO-877, task_facts_once), planning_deleted_at, ~~branch~~ (leaving → LOO-954, unused_store_members), ~~base_commit~~ (leaving → LOO-954, unused_store_members), ~~parent_pr_id~~ (leaving → LOO-954, unused_store_members), completion_request, completion_error, planning_due_date, ~~checkout_machine_id~~ (leaving → LOO-954, unused_store_members), ~~paused~~ (leaving → LOO-938, plan_hub), ~~shipped_at~~ (leaving → LOO-971, task_auto), ~~ship_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_restarts~~ (leaving → LOO-954, unused_store_members), ~~ship_approved_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_at~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~regressed_in~~ (leaving → LOO-730, unused_store_members), ~~ship_stopped_person~~ (leaving → LOO-954, unused_store_members), parent_task_id, planning_pull_request
-- `tracker_actions`: seq, id, wave_id, project_id, task_id, subject, kind, value_json, base_json, ~~conflict_json~~ (leaving → LOO-1187, work_plan_carrier), phase, tracker, remote_id, confirmed_revision, error, sent_at, looked_at, retired_at
+- `tasks`: id, repository_id, project_id, external_issue_id, issue_identifier, created_at, issue_title, issue_description, pm_snapshot_synced_at, ~~worktree~~ (leaving → LOO-954, unused_store_members), ~~workspace_slug~~ (leaving → LOO-1199, unify_work_tree), abandon_reason, updated_at, abandoned_at, ~~primary_session_id~~ (leaving → LOO-954, unused_store_members), planning_revision, planning_rank, planning_assignee, planning_state, planning_completed_at, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), planning_url, planning_branch_name, planning_team_id, ~~planning_completed~~ (leaving → LOO-877, task_facts_once), planning_deleted_at, ~~branch~~ (leaving → LOO-954, unused_store_members), ~~base_commit~~ (leaving → LOO-954, unused_store_members), ~~parent_pr_id~~ (leaving → LOO-954, unused_store_members), ~~completion_request~~ (leaving → LOO-1199, unify_work_tree), ~~completion_error~~ (leaving → LOO-1199, unify_work_tree), planning_due_date, ~~checkout_machine_id~~ (leaving → LOO-954, unused_store_members), ~~paused~~ (leaving → LOO-938, plan_hub), ~~shipped_at~~ (leaving → LOO-971, task_auto), ~~ship_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_restarts~~ (leaving → LOO-954, unused_store_members), ~~ship_approved_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_at~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~regressed_in~~ (leaving → LOO-730, unused_store_members), ~~ship_stopped_person~~ (leaving → LOO-954, unused_store_members), parent_task_id, planning_pull_request, short_name, superseded_by_id
+- `tracker_actions`: seq, id, wave_id, project_id, task_id, subject, kind, value_json, base_json, ~~conflict_json~~ (leaving → LOO-1187, work_plan_carrier), phase, tracker, remote_id, confirmed_revision, error, sent_at, looked_at, retired_at, work_id
 
 ## PR landing
 

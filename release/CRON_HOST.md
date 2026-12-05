@@ -3,10 +3,9 @@
 Run the infrastructure Wave's daily telemetry job on the Machine that runs the
 Wave's Tasks. That setting is the authority; a hostname in a document is not.
 
-Loopflow releases no longer run on this Machine: `.github/workflows/release.yml`
-builds, signs, and publishes them from GitHub Actions ([`release/README.md`](README.md)),
-and `lf release run` no longer publishes Loopflow. The daily `release-run` job
-and `loopflow-release-publisher` host hook have been retired from
+Loopflow releases run from GitHub Actions via `.github/workflows/release.yml`
+([`release/README.md`](README.md)), not on this Machine. The daily `release-run`
+job and `loopflow-release-publisher` host hook have been retired from
 `scripts/bootstrap-cron-host.sh`.
 
 ```bash
@@ -21,7 +20,7 @@ value in this Machine's local store) and bootstrap from that Machine:
 
 ```bash
 lf set machine mini --wave infrastructure
-lf wave status infrastructure --json | jq -r '.wave.machine.id'   # must equal `lf machine id`
+lf plan list infrastructure --json | jq -r '.waves[0].wave.machine.id'   # must equal `lf machine id`
 ```
 
 `bootstrap-cron-host.sh` fails before changing any schedule when the Wave is

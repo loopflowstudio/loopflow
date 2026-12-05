@@ -25,7 +25,7 @@ pub struct LfProcess {
     pub error: Option<String>,
 }
 
-/// The lf taking a Session's attachment: what attaching records of it.
+/// The launcher taking a Session's attachment and its initial OS holder.
 #[derive(Debug, Clone)]
 pub struct AttachingLf {
     pub lf_process_id: LfProcessId,
@@ -273,8 +273,9 @@ pub enum Departure {
     },
 }
 
-/// The OS process of the lf holding a Session's attachment, as it recorded
-/// itself when it attached. A holder that recorded none cannot be confirmed.
+/// The OS process holding a Session's attachment. A held terminal's child
+/// takes over from its launcher. Chat and headless runs keep their launching lf.
+/// A holder with no recorded identity cannot be confirmed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttachmentHolder {
     pub pid: Option<u32>,
@@ -295,7 +296,7 @@ pub struct AgentProcessState {
     pub launcher_lf_process_id: Option<LfProcessId>,
     pub attached_lf_process_id: Option<LfProcessId>,
     pub attachment_token: Option<loopflow_model::id::AttachmentToken>,
-    /// `None` when no lf holds the attachment.
+    /// `None` when the attachment is released.
     pub holder: Option<AttachmentHolder>,
     pub provider: Option<String>,
     pub interactive: bool,

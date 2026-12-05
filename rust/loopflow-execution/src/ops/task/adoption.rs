@@ -119,7 +119,7 @@ async fn resolve_checkout(
     let (mut checkout, mut checkout_task) = match scope {
         Some(PrimaryScope::Task(id)) => (Some(root), Some(id)),
         None => (Some(root), None),
-        Some(PrimaryScope::Repository(_) | PrimaryScope::Wave(_)) => {
+        Some(PrimaryScope::Repository(_) | PrimaryScope::Named(_)) => {
             if worktree.is_some() {
                 return Err(task_error("This checkout is shared by its repository or Wave; select a Session without --worktree, or use an unassociated linked checkout"));
             }

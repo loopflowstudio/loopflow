@@ -1,5 +1,4 @@
 use std::future::Future;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,8 +8,7 @@ use tokio::sync::Barrier;
 
 use super::test_fixture::{now, token, Fixture, PlanningEnvironment};
 use super::{
-    planning_refresh_lock, refresh_wave, resolve_planning_token, LinearTestContext,
-    LINEAR_TEST_CONTEXT,
+    planning_refresh_lock, resolve_planning_token, LinearTestContext, LINEAR_TEST_CONTEXT,
 };
 use crate::linear::test_server::{self, json_response, QueuedResponse};
 use crate::linear::LinearProjectId;
@@ -81,10 +79,6 @@ fn gated(mut response: QueuedResponse) -> (QueuedResponse, Arc<Barrier>, Arc<Bar
     (response, entered, release)
 }
 
-async fn forced_read(repo: &Path) -> OpsResult<()> {
-    refresh_wave(repo, "product").await.map(|_| ())
-}
-
 #[tokio::test]
 #[allow(clippy::await_holding_lock)] // Serialize process-wide Machine selection.
 async fn pm_read_linear_oauth_recovers() {
@@ -112,6 +106,21 @@ async fn pm_read_linear_oauth_recovers() {
         updated_at: timestamp,
     };
     fixture.store.create_project(&project).await.unwrap();
+    let previous = serde_json::from_value(json!({
+        "id": "project-1", "slug": "reliability", "name": "Reliability",
+        "summary": "", "status": "started", "team_ids": ["team-1"],
+        "description": project.description,
+        "revision": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    loopflow_storage::sqlite::linear_events::accept_linear_project_in(
+        &fixture.store.sqlite,
+        wave.id(),
+        &previous,
+        1,
+        loopflow_storage::planning_sync::TrackerKind::Linear,
+    )
+    .unwrap();
     fixture.seed_snapshot(&wave);
     fixture.seed(now() - 1).await;
     let (oauth, exchanges) = test_server::spawn(vec![
@@ -124,16 +133,20 @@ async fn pm_read_linear_oauth_recovers() {
             "id":"team-1", "name":"Fixture", "key":"FIX",
             "description":"<!-- loopflow-repository: loopflowstudio/fixture -->"
         }]}}})),
-        json_response(StatusCode::OK, json!({"data":{"project":{"id":"project-1", "name":"Product — Reliability", "description":"", "status":{"type":"started"},
+        json_response(StatusCode::OK, json!({"data":{"project":{"id":"project-1", "updatedAt":"2026-02-01T00:00:00Z", "name":"Product — Reliability", "description":"", "status":{"type":"started"},
             "content":"workflow: feature\n\n## Definition\n\nFresh definition.\n\n## KRs\n\n- [ ] Fresh proof",
             "teams":{"nodes":[{"id":"team-1"}]}}}})),
         json_response(StatusCode::OK, json!({"data":{"project":{"issues":{
             "nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}
         }}}})),
     ], Some("Bearer A2".into())).await;
-    scoped(fixture.context(&graphql), &oauth, forced_read(&repo))
-        .await
-        .unwrap();
+    scoped(
+        fixture.context(&graphql),
+        &oauth,
+        fixture.force_wave_inventory(&repo),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         serde_json::to_value(fixture.store.get_wave(wave.id()).await.unwrap()).unwrap(),
         stored_wave
@@ -198,8 +211,14 @@ async fn pm_read_linear_oauth_invalid_grant() {
         let original = fixture.seed(now() - 1).await;
         let (oauth, exchanges) = test_server::spawn(vec![rejected("invalid_grant")]).await;
         let (graphql, requests) = test_server::spawn(vec![]).await;
-        let error =
-            failure_message(scoped(fixture.context(&graphql), &oauth, forced_read(&repo)).await);
+        let error = failure_message(
+            scoped(
+                fixture.context(&graphql),
+                &oauth,
+                fixture.force_wave_inventory(&repo),
+            )
+            .await,
+        );
         assert!(
             error.contains("invalid_grant")
                 && error.contains("doppler run -- lf machine login linear")
@@ -532,12 +551,18 @@ async fn pm_read_linear_oauth_sqlite_contention_has_bounded_failure_and_recovers
     conn.execute_batch("BEGIN IMMEDIATE").unwrap();
     let (url, requests) = test_server::spawn(vec![rotated(), rotated()]).await;
     let start = Instant::now();
-    let result = scoped(fixture.context(""), &url, forced_read(&repo)).await;
+    let result = scoped(
+        fixture.context(""),
+        &url,
+        fixture.force_wave_inventory(&repo),
+    )
+    .await;
     assert!(result.is_err());
     assert!(start.elapsed() < Duration::from_secs(6));
     assert_eq!(requests.lock().await.len(), 1);
-    // Keep SQLite blocked until the cancelled persistence closure settles;
-    // releasing it first races the closure's own deadline and can permit a commit.
+    // Inventory now waits for credential resolution's own deadline. Once that
+    // attempt ends, an expired write will decline to commit after SQLite wakes.
+    conn.execute_batch("ROLLBACK").unwrap();
     let guard = planning_refresh_lock(
         Provider::Linear,
         &fixture.database,
@@ -545,7 +570,6 @@ async fn pm_read_linear_oauth_sqlite_contention_has_bounded_failure_and_recovers
     )
     .await
     .unwrap();
-    conn.execute_batch("ROLLBACK").unwrap();
     fixture.assert_token(&original).await;
     assert_eq!(fixture.wave_refresh_at(&wave), previous);
     drop(guard);

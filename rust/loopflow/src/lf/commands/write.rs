@@ -498,7 +498,7 @@ writes! {
         wave: String,
         preview: bool,
     } => loopflow_execution::ops::wave_lifecycle::WaveRemoval;
-    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview, false)?,
+    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview)?,
 
     #[serde(rename = "wave.machine")]
     WaveMachine {
@@ -529,8 +529,7 @@ writes! {
         on, agent, ..
     } => super::session::moved(on.as_deref(), agent)?,
 
-    /// `lf wave create <wave> [--objective <objective>] --json`: the Wave and
-    /// its authored files; an existing Wave is unchanged.
+    /// Register a Wave and save its objective. An existing Wave keeps its identity.
     #[serde(rename = "wave.create")]
     WaveCreate {
         directory: PathBuf,
@@ -549,16 +548,17 @@ writes! {
         ))?
     },
 
-    /// `lf wave sync <wave> --json`: the planning refresh.
+    /// Refresh the selected Wave's planning for Desktop.
     #[serde(rename = "wave.sync")]
     WaveSync { directory: PathBuf, wave: String } => Option<crate::lf::commands::waves::WaveDetailSnapshot>;
     { wave, .. } => {
-        let refreshed = super::ops::refresh_status(directory, Some(wave))?;
+        let refreshed = super::ops::refresh_status(
+            directory, Some(wave), loopflow_execution::ops::planning_sync::WaveInventory::IfStale,
+        )?;
         super::waves::desktop_status(directory, refreshed.as_deref().unwrap_or(wave))?
     },
 
-    /// `lf wave plan connect [<wave> [<project>]|--all] [--team-key <key>]
-    /// [--team-name <name>] --json`: one receipt per Wave connected.
+    /// Connect Waves to the repository's Linear Team. Returns one receipt per Wave.
     #[serde(rename = "wave.plan.connect")]
     WavePlanConnect {
         directory: PathBuf,
@@ -585,8 +585,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf wave plan reteam [--apply] --json`: the moves onto the
-    /// repository's Team; a plan without `apply`.
+    /// Plan or apply the tracker moves onto the repository's Linear Team.
     #[serde(rename = "wave.plan.reteam")]
     WavePlanReteam { directory: PathBuf, apply: bool } => loopflow_execution::ops::linear::LinearReteamResult;
     { apply, .. } => {
@@ -600,18 +599,6 @@ writes! {
     { name, .. } => super::graph::Customized {
         path: loopflow_execution::graph::customize(name, &loopflow_execution::repo::working_directory_in(directory)?)?,
     },
-
-    /// `lf repo release run [<version>] [-t <target>] --json`, started
-    /// detached: the Process carrying the release.
-    #[serde(rename = "repo.release")]
-    RepoRelease {
-        directory: PathBuf,
-        version: Option<String>,
-        target: Option<String>,
-    } => loopflow_execution::engine::launch::Launched;
-    {
-        version, target, ..
-    } => loopflow_execution::engine::repo::release(directory, version.as_deref(), target.as_deref())?,
 
     /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
     #[serde(rename = "checkout.commit")]
@@ -1001,7 +988,6 @@ macro_rules! directory_of {
             | Write::WavePlanConnect { directory, .. }
             | Write::WavePlanReteam { directory, .. }
             | Write::GraphCustomize { directory, .. }
-            | Write::RepoRelease { directory, .. }
             | Write::CheckoutCommit { directory, .. }
             | Write::CheckoutSync { directory, .. }
             | Write::CheckoutCreate { directory, .. }
@@ -1251,8 +1237,9 @@ impl Write {
             _ => anyhow::bail!("not a Session preparation"),
         };
         args.extend(words.into_iter().map(str::to_owned));
-        let cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
+        let mut cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
             .and_then(crate::lf::Cli::checked)?;
+        super::work_route::resolve_navigation(&mut cli, self.directory())?;
         Ok((cli, args))
     }
 
@@ -1585,7 +1572,6 @@ mod tests {
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","message":"ship by Friday"}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
-            r#"{"kind":"repo.release","directory":"/r","version":"minor","target":null}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,
             r#"{"kind":"checkout.sync","directory":"/r","onto":null,"preview":true,"manual":false,"continue":false,"abort":false,"adopt":false}"#,
             r#"{"kind":"checkout.create","directory":"/r","name":"spike","preview":false,"persistent":false,"stack":false}"#,

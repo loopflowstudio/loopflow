@@ -71,33 +71,58 @@ public struct TrackerState: Decodable, Sendable, Hashable {
     }
 }
 
+public struct WorkTrackerLink: Codable, Sendable, Hashable {
+    public let workId: WorkId
+    public let domain: String
+    public let provider: String
+    public let kind: String
+    public let externalId: String
+    public let identifier: String?
+    public let url: String?
+
+    enum CodingKeys: String, CodingKey {
+        case workId = "work_id", externalId = "external_id"
+        case domain, provider, kind, identifier, url
+    }
+}
+
 public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable {
     public let trackerState: TrackerState
     public let sync: TrackerSync
     public let id: String
     public let repositoryId: String
     public let repo: String
-    public let projectId: String?
-    public internal(set) var waveId: String?
+    public internal(set) var area: WorkId?
+    public var areaId: String? { area?.rawValue }
+    private let rankArea: WorkId?
+    public let pinned: Bool
+    public let links: [WorkTrackerLink]
     public let trackerId: String?
-    /// The Task this one was filed from.
-    public let parentId: String?
+    /// The direct Work parent.
+    public internal(set) var parentId: String?
+    /// The flat name segment when this Work is a named area.
+    public let shortName: String?
     public let identifier: String
-    public let name: String
+    public let title: String
     public let description: String
     public let rank: UInt32
-    public let state: String?
-    public let completedAt: String?
+    public let status: String?
+    public let endedAt: Int64?
+    public let endReason: String?
     public let dueDate: String?
     public let assignee: String?
 
     enum CodingKeys: String, CodingKey {
-        case repositoryId = "repo_id", projectId = "project_id", waveId = "wave_id"
+        case repositoryId = "repo_id", area = "area_id", rankArea = "rank_area_id"
+        case pinned, links
         case repo
-        case id, identifier, name, description, rank, state, assignee, sync
+        case id, identifier, title, description, rank, status, assignee, sync
+        case endedAt = "ended_at", endReason = "end_reason"
+        case name, state
         case trackerState = "tracker_state"
         case trackerId = "tracker_id"
         case parentId = "parent_id"
+        case shortName = "short_name"
         case completedAt = "completed_at"
         case dueDate = "due_date"
     }
@@ -109,21 +134,46 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
         id = try values.decode(String.self, forKey: .id)
         repositoryId = try values.decode(String.self, forKey: .repositoryId)
         repo = try values.decode(String.self, forKey: .repo)
-        projectId = try values.decode(String?.self, forKey: .projectId)
-        waveId = try values.decode(String?.self, forKey: .waveId)
+        area = try values.decode(WorkId?.self, forKey: .area)
+        rankArea = try values.contains(.title) ? values.decode(WorkId?.self, forKey: .rankArea) : area
+        pinned = try values.decode(Bool.self, forKey: .pinned)
+        links = try values.decode([WorkTrackerLink].self, forKey: .links)
         trackerId = try values.decode(String?.self, forKey: .trackerId)
         parentId = try values.decode(String?.self, forKey: .parentId)
+        shortName = try values.decode(String?.self, forKey: .shortName)
         identifier = try values.decode(String.self, forKey: .identifier)
-        name = try values.decode(String.self, forKey: .name)
-        description = try values.decode(String.self, forKey: .description)
+        if values.contains(.title) {
+            title = try values.decode(String.self, forKey: .title)
+            description = try values.decode(String?.self, forKey: .description) ?? ""
+            status = try values.decode(String?.self, forKey: .status)
+            endedAt = try values.decode(Int64?.self, forKey: .endedAt)
+            endReason = try values.decode(String?.self, forKey: .endReason)
+        } else {
+            // Cached planning rows from revision 16.
+            title = try values.decode(String.self, forKey: .name)
+            description = try values.decode(String.self, forKey: .description)
+            status = try values.decode(String?.self, forKey: .state)
+            let completedAt = try values.decode(String?.self, forKey: .completedAt)
+            endedAt = completedAt.flatMap { timestamp in
+                let date = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
+                    ?? (try? Date.ISO8601FormatStyle().parse(timestamp))
+                return date.map { Int64($0.timeIntervalSince1970) }
+            }
+            endReason = nil
+        }
         rank = try values.decode(UInt32.self, forKey: .rank)
-        state = try values.decode(String?.self, forKey: .state)
-        completedAt = try values.decode(String?.self, forKey: .completedAt)
         dueDate = try values.decode(String?.self, forKey: .dueDate)
         assignee = try values.decode(String?.self, forKey: .assignee)
     }
 
-    public var isSuccessful: Bool { state == "completed" }
+    public var isSuccessful: Bool { status == "completed" }
+
+    public var rankScope: (WorkId, String?) {
+        if let project = links.first(where: { $0.domain == "tracker" && $0.kind == "project" }) {
+            return (project.workId, project.provider)
+        }
+        return (rankArea ?? WorkId(repositoryId), nil)
+    }
 }
 
 public struct TaskRuntimeSnapshot: Decodable, Sendable, Hashable {
@@ -237,8 +287,8 @@ public struct TaskWorktreeSnapshot: Decodable, Sendable, Hashable {
 
 /// Where a Task sits on the Wave board, derived once in Rust: the board, the
 /// sidebar's Working Tasks and every count read it.
-public enum TaskSection: String, Decodable, Sendable, Hashable {
-    case backlog, working, done, abandoned
+public enum TaskSection: String, Codable, Sendable, Hashable {
+    case area, backlog, working, done, abandoned
 }
 
 public enum WorkingGroup: String, Codable, CaseIterable, Sendable {
@@ -364,10 +414,18 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
 
 public enum WorkNextMoveOwner: String, Decodable, Sendable, Hashable {
     case user
-    case wave
-    case task
+    case work
     case ci
     case external
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        let label = try value.decode(String.self)
+        guard let owner = Self(rawValue: label == "wave" || label == "task" ? "work" : label) else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown next move owner \(label)")
+        }
+        self = owner
+    }
 }
 
 public struct WorkNextMove: Decodable, Sendable, Hashable {

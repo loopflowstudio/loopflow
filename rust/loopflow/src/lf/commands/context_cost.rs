@@ -154,15 +154,7 @@ fn read_steps(filter: WorkFilter) -> Result<Vec<Step>> {
         &database,
         loopflow_execution::store::token_key::encryption_key,
     )?;
-    let sessions = loopflow_execution::store::sessions::conversation_history(
-        &store,
-        filter.wave,
-        filter.project,
-        filter.task,
-        None,
-        FIRST_WEEK_START,
-        false,
-    )?;
+    let sessions = super::session_history::history(&store, filter, None, FIRST_WEEK_START)?;
     sessions
         .iter()
         .map(|session| {

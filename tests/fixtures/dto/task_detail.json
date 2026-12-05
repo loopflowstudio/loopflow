@@ -1,24 +1,16 @@
 {
+  "spend_usd": 1.25,
   "task": {
     "id": "task_11111111111111111111111111111111",
     "identifier": "LOO-2",
     "title": "Route incoming mail",
-    "wave": "infrastructure",
-    "project": "Gmail",
-    "parent_id": null,
-    "state": "active",
-    "reason": "Review the demo in the Task's conversation",
-    "graph": {
-      "name": "feature",
-      "step": "demo"
-    },
-    "pr": {
-      "number": 1719,
-      "url": "https://github.com/loopflowstudio/loopflow/pull/1719",
-      "phase": "open"
-    },
-    "next": "lf task run LOO-2",
-    "runs_on": null
+    "parent_id": "repo_44444444444444444444444444444444",
+    "short_name": null,
+    "description": null,
+    "status": "unstarted",
+    "ended_at": null,
+    "end_reason": null,
+    "pinned": false
   },
   "reading": {
     "kind": "here"
@@ -69,7 +61,7 @@
     "name": "feature",
     "control": {
       "action": "run",
-      "label": "demo · next: end"
+      "label": "demo \u00b7 next: end"
     },
     "interactive_steps": [
       {
@@ -143,6 +135,38 @@
     "branch": "jack/loo-1-parse-mail",
     "pr_number": 1718
   },
-  "parent": null,
-  "children": []
+  "parent": {
+    "id": "repo_44444444444444444444444444444444",
+    "identifier": "repository",
+    "title": "Mail service",
+    "parent_id": null,
+    "reason": "Not started",
+    "pr": null,
+    "next": null,
+    "runs_on": null,
+    "short_name": null,
+    "description": null,
+    "status": "unstarted",
+    "ended_at": null,
+    "end_reason": null,
+    "pinned": false,
+    "lifecycle": "unstarted",
+    "position": null
+  },
+  "children": [],
+  "links": [],
+  "lifecycle": "active",
+  "reason": "Review the demo in the Task's conversation",
+  "position": {
+    "name": "feature",
+    "step": "demo"
+  },
+  "pr": {
+    "number": 1719,
+    "url": "https://github.com/loopflowstudio/loopflow/pull/1719",
+    "phase": "open"
+  },
+  "next": "lf work run LOO-2",
+  "runs_on": null,
+  "runtime": null
 }

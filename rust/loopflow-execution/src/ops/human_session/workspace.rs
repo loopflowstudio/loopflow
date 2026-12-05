@@ -5,7 +5,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::store::SharedStore;
-use loopflow_model::durable::{MachineId, WorkRef};
+use loopflow_model::durable::MachineId;
 use loopflow_storage::work::task::TaskId;
 
 use super::SessionRecord;
@@ -57,7 +57,7 @@ impl WorkspaceResolver {
             .clone()
     }
 
-    fn resolve(&mut self, cwd: &Path, work: Option<&WorkRef>) -> Option<SessionWorkspace> {
+    fn resolve(&mut self, cwd: &Path, task: Option<&TaskId>) -> Option<SessionWorkspace> {
         if let Some(root) = self.root(cwd) {
             return Some(SessionWorkspace {
                 machine_id: self.home.clone(),
@@ -68,9 +68,10 @@ impl WorkspaceResolver {
         }
         // An unavailable cwd is not an ancestor match: only a checkout recorded
         // at it, or the Session's own Task's checkout, places it.
-        let (task, path) = self.checkouts.iter().find(|(task, path)| {
-            path == cwd || matches!(work, Some(WorkRef::Task(id)) if id == task)
-        })?;
+        let (task, path) = self
+            .checkouts
+            .iter()
+            .find(|(id, path)| path == cwd || task == Some(id))?;
         Some(SessionWorkspace {
             machine_id: self.home.clone(),
             worktree: path.clone(),
@@ -100,7 +101,7 @@ pub async fn associate(store: &SharedStore, sessions: &mut [SessionRecord]) -> R
                     .then(|| "Persistent checkout is unavailable".into()),
             })
         } else {
-            resolver.resolve(cwd, session.work.as_ref())
+            resolver.resolve(cwd, session.task_ids.first())
         };
     }
     Ok(())
@@ -109,7 +110,7 @@ pub async fn associate(store: &SharedStore, sessions: &mut [SessionRecord]) -> R
 #[cfg(test)]
 mod tests {
     use super::WorkspaceResolver;
-    use loopflow_model::durable::{MachineId, WorkRef};
+    use loopflow_model::durable::MachineId;
     use loopflow_storage::work::task::TaskId;
 
     #[tokio::test]
@@ -139,7 +140,7 @@ mod tests {
         std::fs::create_dir(repo.path().join("sub")).unwrap();
         let aliases = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(repo.path(), aliases.path().join("alias")).unwrap();
-        let other_work = WorkRef::Task(TaskId::new());
+        let other_work = TaskId::new();
         let retired = (TaskId::new(), repo.path().join("sub"));
         let mut retired_only = WorkspaceResolver::new(home.clone(), vec![retired]);
         assert!(retired_only
@@ -155,7 +156,7 @@ mod tests {
             assert_eq!(workspace.worktree, repo.path().canonicalize().unwrap());
         }
         assert!(resolver
-            .resolve(sibling.path(), Some(&WorkRef::Task(id.clone())))
+            .resolve(sibling.path(), Some(&id))
             .unwrap()
             .task_id
             .is_none());
@@ -184,7 +185,7 @@ mod tests {
         assert!(resolver.resolve(&missing.join("unbound"), None).is_none());
         assert_eq!(
             resolver
-                .resolve(&missing.join("bound"), Some(&WorkRef::Task(id.clone())))
+                .resolve(&missing.join("bound"), Some(&id))
                 .unwrap()
                 .task_id,
             Some(id.clone())

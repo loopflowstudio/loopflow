@@ -47,9 +47,6 @@ mod task_graph_launch_tests;
 #[path = "../tests/work/wave_repository_ownership.rs"]
 mod wave_repository_ownership;
 #[cfg(test)]
-#[path = "../tests/work/wave_resolution_matrix.rs"]
-mod wave_resolution_matrix;
-#[cfg(test)]
 #[path = "../tests/work/wave_resolution_tests.rs"]
 mod wave_resolution_tests;
 

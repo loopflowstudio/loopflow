@@ -9,18 +9,19 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 
 | Survives | Where it lives | Resume with |
 |---|---|---|
-| Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --task <ID>` or `lf resume <SESSION>` |
-| Task worktree, branch, PR, and thread | Beside your repo and on GitHub/tracker | `lf task run <ID>` |
-| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf task status <ID>` |
-| Stopped Graph runs | Recorded as history with per-step exit codes | `lf task runs <ID>` · `lf graph show <RUN_ID>` |
+| Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
+| Task worktree, branch, PR, and thread | Beside your repo and on GitHub/tracker | `lf work run <ID>` |
+| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work status <ID>` |
+| Stopped Graph runs | Recorded as history with per-step exit codes | `lf work runs <ID>` · `lf graph show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf wt prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf wt list` |
+| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf work checkout <ID>` or `lf wt create <name>` |
 
 ## 2. Diagnose what happened
 
 ```bash
 lf doctor                                    # installation, store, lock contention, PTYs, stray processes
 lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
-lf task status <ID>                          # Graph step, conversation state, and reason
+lf work status <ID>                          # Graph step, conversation state, and reason
 lf graph show <RUN_ID>                       # per-step status and exit codes
 lf session history show <SESSION_ID> --final # agent's final output
 lf session list                              # live conversations
@@ -31,12 +32,12 @@ lf graph list --runs --state current         # live Graph runs
 
 | Symptom | Command |
 |---|---|
-| Task is waiting for your input | `lf resume --task <ID>` |
+| Task is waiting for your input | `lf resume --work <ID>` |
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
-| Need to stop it right now | `lf task interrupt <ID>` |
-| Need to hold the Graph and keep talking to the Task | `lf task pause <ID>` (`lf task unpause <ID> --run` to resume) |
-| Stopped at a failed step, ready to retry | `lf task run <ID>` |
-| Need to redo an earlier step | `lf task run <ID> --from <step>` |
+| Need to stop it right now | `lf work interrupt <ID>` |
+| Need to hold the Graph and keep talking to the Task | `lf work pause <ID>` (`lf work unpause <ID> --run` to resume) |
+| Stopped at a failed step, ready to retry | `lf work run <ID>` |
+| Need to redo an earlier step | `lf work run <ID> --from <step>` |
 
 ## A Task stopped advancing
 
@@ -44,20 +45,20 @@ lf graph list --runs --state current         # live Graph runs
 exited.
 
 ```bash
-lf task status <ID> --json
-lf session usage --days 0 --task <ID> --json   # every Session input the Task ever made
-lf session list --task <ID>
+lf work status <ID> --json
+lf session usage --days 0 --work <ID> --json   # every Session input the Task ever made
+lf session list --work <ID>
 ```
 
 Dirty files under a live Graph are ongoing progress. An idle Task Graph does not
 prove helper Sessions are idle, and a finished launcher does not prove its
 interactive Session closed: check Sessions separately.
 
-`lf task interrupt <ID>` stops a running Graph. An agent step and jobs in its
+`lf work interrupt <ID>` stops a running Graph. An agent step and jobs in its
 worker’s OS session exit. A command already in progress finishes, then the run
 exits 130. If nothing is running, interrupt reports that.
 
-`lf task pause <ID>` holds off new Graph runs and worker recovery until you
+`lf work pause <ID>` holds off new Graph runs and worker recovery until you
 unpause. The conversation stays available. If status still reads `Pausing`
 after an interrupted cleanup, repeat the pause command. See
 [Pause a Task](work.md#pause-a-task).
@@ -68,12 +69,12 @@ names the exact path and branch to restore before launching.
 ## The Task is idle, but waiting on something
 
 Task state says what the Task is doing (`idle`, `active`, `moving`, `paused`,
-…); whether anyone owns it is separate (`lf task claim`, `lf task unassign`). What it is waiting on (a child Task, review, CI, merge) is its
-`reason`; Desktop's condition, with the evidence behind it, is in `lf task show`:
+…); whether anyone owns it is separate (`lf work claim`, `lf work unassign`). What it is waiting on (a child Task, review, CI, merge) is its
+`reason`; Desktop's condition, with the evidence behind it, is in `lf work show`:
 
 ```bash
-lf task status <ID> --json
-lf task show <ID> --json
+lf work status <ID> --json
+lf work show <ID> --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,
@@ -133,7 +134,7 @@ the same conversation. Classified usage-limit or model-unavailable errors move
 through your `agents` list; once exhausted, Graph steps wait 5, 15, 30, then
 60 minutes before stopping.
 
-| Reason prefix in `lf task status` | Meaning | Graph step behavior |
+| Reason prefix in `lf work status` | Meaning | Graph step behavior |
 |---|---|---|
 | `provider_rate_limited:` | Account usage limit reached | Moves to next `agents` entry; waits if all spent |
 | `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
@@ -147,7 +148,7 @@ lf config settings --skill qa --explain
 ```
 
 Sign in again natively on the execution Machine if credentials expired, then
-continue with `lf task run <ID>`. See [Native authentication](subscriptions.md).
+continue with `lf work run <ID>`. See [Native authentication](subscriptions.md).
 
 ## Agent not found
 
@@ -171,7 +172,7 @@ conversation, or launch with `--yolo`:
 lf -a agy --yolo implement
 ```
 
-Headless steps (`lf task run`, `lf -b`) are not sandboxed.
+Headless steps (`lf work run`, `lf -b`) are not sandboxed.
 
 ## Claude refuses to skip permissions
 
@@ -205,22 +206,22 @@ run `lf resume`.
 ## Setup failed or unconfirmed Task creation
 
 - **Setup failed in a new Task's conversation** (`Setup stopped: checkout failed`):
-  fix the reported Git/worktree error and run `lf resume --task <ID>` to retry
+  fix the reported Git/worktree error and run `lf resume --work <ID>` to retry
   setup.
 - **Lost reply on creation / `outcome_unknown`:** inspect before retrying so
   you don't duplicate work:
 
 ```bash
 lf server receipt REQUEST_ID --json
-lf task status <ID> --json
-lf task runs <ID>
+lf work status <ID> --json
+lf work runs <ID>
 ```
 
 ## Context too large
 
 ```bash
 lf --context qa --docs src/small/            # preview input without launching
-lf session usage --context --task <ID>       # breakdown by source against budgets
+lf session usage --context --work <ID>       # breakdown by source against budgets
 ```
 
 Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
@@ -255,15 +256,17 @@ lf server diagnostics --json                 # server threads, SQLite opens, spa
 ```
 
 Expect one `lf server run` for `~/.lf`, one `lf holder run` per build with open
-work sessions (each exits a minute after its last conversation ends), and one
-`lf` per active Graph or headless run. Servers started for a custom `LF_HOME`
+work sessions (each launches its provider—`claude`, `codex`, `opencode`, `pi`,
+or `agy`—directly with no nested `lf` inside the terminal, and exits a minute
+after its last conversation ends), one `lf` per attached terminal view, and
+one `lf` per active Graph or headless run. Servers started for a custom `LF_HOME`
 exit after 10 minutes idle or when that directory is removed, taking their
 holders with them. Stop leftovers individually by PID, never `pkill lf`, which
 kills live work in other checkouts.
 
-## A Wave isn't moving
+## A named area has no active pass
 
-Wave passes are finite (`lf --wave <wave> wave-operate`). Nothing runs between
+Operating passes are finite (`lf --work <area> wave-operate`). Nothing runs between
 passes unless scheduled in your own crontab or macOS LaunchAgent.
 
 Next: [`lf` reference](lf-reference.md) for every command and flag.

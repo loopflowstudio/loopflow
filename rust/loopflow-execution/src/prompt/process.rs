@@ -215,7 +215,6 @@ fn prepare_prompt(
         yolo: config.yolo,
         structured_replies: structured_replies_for_context(&client_context, action_style),
         directive_relay: None,
-        launch_lock: None,
         env: [(
             crate::config::USER_NAME_ENV.to_string(),
             components.user_name.clone().unwrap_or_default(),
@@ -765,6 +764,7 @@ Test skill body.
 
         let mut config = default_test_config();
         config.setting_layers = Some(vec![crate::config::ConfigDeclarations {
+            depth: 0,
             source: crate::config::ConfigSource::Personal,
             scope: crate::config::settings::SettingScope::Global,
             path: "personal config".into(),

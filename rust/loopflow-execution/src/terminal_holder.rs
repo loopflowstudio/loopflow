@@ -15,7 +15,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::ExitStatus;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,7 @@ use anyhow::{Context, Result};
 use fs2::FileExt;
 
 use crate::transport::input::Paste;
-use wire::{Answer, Cycle, CycleState, Exit, Gap, Held, Launch, Request, Start, Tag};
+use wire::{Answer, ChildIdentity, Cycle, Exit, Gap, Held, Launch, Request, Start, Tag};
 
 fn json(tag: Tag, value: &impl serde::Serialize, into: &mut VecDeque<u8>) {
     let payload = serde_json::to_vec(value).expect("holder frames serialize");
@@ -37,7 +37,7 @@ const INPUT: usize = 1024 * 1024;
 /// Frames queued for one reader before the ring is read again.
 const READER_QUEUE: usize = 4 * wire::CHUNK;
 /// Grace for the old provider to release the PTY on a wake.
-pub(crate) const CYCLE_GRACE: Duration = Duration::from_secs(10);
+pub(crate) const END_GRACE: Duration = Duration::from_secs(20);
 /// How long a holder with no running child waits for a start.
 #[cfg(not(any(test, feature = "test-support")))]
 const IDLE: Duration = Duration::from_secs(60);
@@ -124,7 +124,7 @@ pub fn run() -> Result<()> {
 
 struct Terminal {
     request: String,
-    pid: u32,
+    child: ChildIdentity,
     rows: u16,
     cols: u16,
     /// Closed only when the terminal ends.
@@ -141,46 +141,16 @@ struct Terminal {
     cooked: Option<libc::termios>,
     input: VecDeque<u8>,
     input_paste: Paste,
-    cycling: Option<PendingCycle>,
+    ending: Option<Ending>,
+    kept: bool,
     cycle: Option<Cycle>,
     retiring: bool,
     exit: Option<Exit>,
 }
 
-struct PendingCycle {
-    launch: Option<Launch>,
-    reply: Option<mpsc::Sender<Answer>>,
+struct Ending {
+    reply: mpsc::Sender<Answer>,
     kill_at: Option<Instant>,
-}
-
-impl PendingCycle {
-    fn deadline(&self) -> Option<Instant> {
-        self.kill_at.map(|kill_at| {
-            if self.reply.is_some() {
-                kill_at - CYCLE_GRACE
-            } else {
-                kill_at
-            }
-        })
-    }
-
-    fn answer(&mut self, answer: Answer) {
-        if let Some(reply) = self.reply.take() {
-            let _ = reply.send(answer);
-        }
-    }
-
-    fn expire(&mut self, pid: u32, now: Instant) {
-        let Some(kill_at) = self.kill_at else { return };
-        if now >= kill_at - CYCLE_GRACE && self.reply.is_some() {
-            // SIGTERM is already in flight. Keep the launch even after the reply.
-            self.answer(Answer::CyclePending);
-        }
-        if now >= kill_at {
-            self.kill_at = None;
-            crate::os_process::kill_process_group(pid);
-        }
-    }
 }
 
 /// The PTY's attributes, when it still answers.
@@ -193,15 +163,11 @@ fn attributes(fd: RawFd) -> Option<libc::termios> {
 }
 
 impl Terminal {
-    fn cancel_replacement(&mut self, message: &str) {
-        // The outgoing child has already been signalled. Keep its cycle
-        // until it is reaped, even if we can no longer start the replacement.
-        if let Some(cycle) = self.cycling.as_mut() {
-            cycle.launch = None;
-            cycle.kill_at = None;
-            cycle.answer(Answer::Error {
-                message: message.into(),
-            });
+    fn release(&mut self) {
+        self.kept = false;
+        if self.exit.is_some() {
+            self.master = None;
+            self.input.clear();
         }
     }
 
@@ -271,7 +237,7 @@ impl Terminal {
     }
 
     fn forward_input(&mut self) {
-        if self.cycling.is_some() {
+        if self.ending.is_some() || self.kept {
             return;
         }
         let Some(master) = self.master.as_mut() else {
@@ -294,7 +260,7 @@ impl Terminal {
         Held {
             terminal: terminal.to_owned(),
             request: self.request.clone(),
-            pid: self.pid,
+            child: self.child,
             rows: self.rows,
             cols: self.cols,
             written: self.written,
@@ -316,7 +282,7 @@ enum Mode {
     Writer {
         terminal: String,
     },
-    Cycling(mpsc::Receiver<Answer>),
+    Ending(mpsc::Receiver<Answer>),
 }
 
 struct Connection {
@@ -324,6 +290,7 @@ struct Connection {
     received: Vec<u8>,
     output: VecDeque<u8>,
     mode: Mode,
+    kept: Option<(String, u32)>,
     /// Close once `output` is written.
     closing: bool,
     closed: bool,
@@ -454,8 +421,8 @@ pub(crate) fn serve_for_home(
         let timeout = holder
             .terminals
             .values()
-            .filter_map(|terminal| terminal.cycling.as_ref())
-            .filter_map(PendingCycle::deadline)
+            .filter_map(|terminal| terminal.ending.as_ref())
+            .filter_map(|ending| ending.kill_at)
             .map(|deadline| deadline.saturating_duration_since(now))
             .chain(idle_timeout)
             .chain(home_timeout)
@@ -476,6 +443,7 @@ pub(crate) fn serve_for_home(
                         received: Vec::new(),
                         output: VecDeque::new(),
                         mode: Mode::Requests,
+                        kept: None,
                         closing: false,
                         closed: false,
                     });
@@ -497,8 +465,13 @@ pub(crate) fn serve_for_home(
         }
         let now = Instant::now();
         for terminal in holder.terminals.values_mut() {
-            if let Some(cycle) = terminal.cycling.as_mut() {
-                cycle.expire(terminal.pid, now);
+            if let Some(ending) = terminal
+                .ending
+                .as_mut()
+                .filter(|end| end.kill_at.is_some_and(|at| at <= now))
+            {
+                crate::os_process::kill_process_group(terminal.child.pid);
+                ending.kill_at = None;
             }
         }
         for connection in &mut connections {
@@ -507,7 +480,7 @@ pub(crate) fn serve_for_home(
             }
             holder.advance(connection);
             if connection.closed {
-                holder.close_input(connection);
+                holder.disconnect(connection);
             }
         }
         for terminal in holder.terminals.values_mut() {
@@ -519,7 +492,7 @@ pub(crate) fn serve_for_home(
         }
         connections.retain_mut(|connection| {
             if connection.closed {
-                holder.close_input(connection);
+                holder.disconnect(connection);
             }
             !connection.closed
         });
@@ -552,7 +525,7 @@ pub(crate) fn serve_for_home(
         let running = holder
             .terminals
             .values()
-            .any(|terminal| terminal.exit.is_none())
+            .any(|terminal| terminal.exit.is_none() || terminal.kept)
             || connections
                 .iter()
                 .any(|connection| matches!(connection.mode, Mode::Reader { .. }));
@@ -573,7 +546,16 @@ fn terminal_fd(terminal: &Terminal) -> RawFd {
 }
 
 impl Holder<'_> {
-    fn close_input(&mut self, connection: &mut Connection) {
+    fn disconnect(&mut self, connection: &mut Connection) {
+        if let Some((name, pid)) = connection.kept.take() {
+            if let Some(held) = self
+                .terminals
+                .get_mut(&name)
+                .filter(|held| held.child.pid == pid)
+            {
+                held.release();
+            }
+        }
         if let Mode::Writer { terminal } = &connection.mode {
             if let Some(held) = self.terminals.get_mut(terminal) {
                 held.input.extend(held.input_paste.finish());
@@ -587,7 +569,7 @@ impl Holder<'_> {
         loop {
             match &connection.mode {
                 // A reader sends nothing; whatever arrives is dropped.
-                Mode::Reader { .. } | Mode::Cycling(_) => {
+                Mode::Reader { .. } | Mode::Ending(_) => {
                     connection.received.clear();
                     return;
                 }
@@ -614,7 +596,7 @@ impl Holder<'_> {
             };
             let line: Vec<u8> = connection.received.drain(..=end).collect();
             let answer = match serde_json::from_slice::<Request>(&line[..end]) {
-                Ok(request) => self.answer(request, &mut connection.mode),
+                Ok(request) => self.answer(request, &mut connection.mode, &mut connection.kept),
                 Err(error) => Some(Answer::Error {
                     message: format!("unreadable request: {error}"),
                 }),
@@ -625,7 +607,12 @@ impl Holder<'_> {
         }
     }
 
-    fn answer(&mut self, request: Request, mode: &mut Mode) -> Option<Answer> {
+    fn answer(
+        &mut self,
+        request: Request,
+        mode: &mut Mode,
+        kept: &mut Option<(String, u32)>,
+    ) -> Option<Answer> {
         let unknown = |terminal: &str| Answer::Error {
             message: format!("holder does not hold terminal {terminal}"),
         };
@@ -646,49 +633,36 @@ impl Holder<'_> {
                     .collect(),
             },
             Request::Child { terminal } => match self.terminals.get(&terminal) {
-                Some(held) => Answer::Child { pid: held.pid },
+                Some(held) => Answer::Child {
+                    pid: held.child.pid,
+                },
                 None => unknown(&terminal),
             },
             Request::Start(start) => match self.start(start) {
-                Ok(pid) => Answer::Started { pid },
+                Ok(child) => Answer::Started(child),
                 Err(error) => Answer::Error {
                     message: format!("{error:#}"),
                 },
             },
-            Request::CycleState { terminal, pid } => Answer::CycleState {
-                state: self
-                    .terminals
-                    .get(&terminal)
-                    .filter(|held| held.pid == pid && held.exit.is_none() && !held.retiring)
-                    .map_or(CycleState::Unavailable, |held| {
-                        if held.cycling.is_some() {
-                            CycleState::Cycling
-                        } else {
-                            CycleState::Ready
-                        }
-                    }),
-            },
-            Request::Cycle {
-                terminal,
-                pid,
-                launch,
-            } => match self.cycle(&terminal, pid, launch) {
+            Request::End { terminal, pid } if kept.is_none() => match self.end(&terminal, pid) {
                 Ok(Some(reply)) => {
-                    *mode = Mode::Cycling(reply);
+                    *kept = Some((terminal, pid));
+                    *mode = Mode::Ending(reply);
                     return None;
                 }
-                Ok(None) => Answer::CycleSkipped,
+                Ok(None) => Answer::Skipped,
                 Err(error) => Answer::Error {
                     message: format!("{error:#}"),
                 },
             },
+            Request::End { .. } => Answer::Skipped,
             Request::Retire { terminal } => match self.terminals.get_mut(&terminal) {
                 None => unknown(&terminal),
                 Some(held) => {
-                    held.cancel_replacement("terminal retired");
+                    held.release();
                     if held.exit.is_none() {
                         held.retiring = true;
-                        crate::os_process::kill_process_group(held.pid);
+                        crate::os_process::kill_process_group(held.child.pid);
                     }
                     Answer::Done
                 }
@@ -759,7 +733,7 @@ impl Holder<'_> {
         })
     }
 
-    fn start(&mut self, start: Start) -> Result<u32> {
+    fn start(&mut self, start: Start) -> Result<ChildIdentity> {
         anyhow::ensure!(
             !start.terminal.is_empty()
                 && start.terminal.len() <= 64
@@ -770,13 +744,51 @@ impl Holder<'_> {
             "terminal id {:?} is not a plain name",
             start.terminal
         );
-        if let Some(held) = self.terminals.get(&start.terminal) {
+        if let Some(held) = self.terminals.get_mut(&start.terminal) {
+            if held.request == start.request {
+                return Ok(held.child);
+            }
             anyhow::ensure!(
-                held.request == start.request,
-                "terminal {} was started by another request",
+                held.kept,
+                "terminal {} is not kept for a start",
                 start.terminal
             );
-            return Ok(held.pid);
+            let previous = held
+                .exit
+                .clone()
+                .context("the previous child has not exited")?;
+            let slave = reopen_slave(held)?;
+            // A live replacement must never leave the previous child's exit
+            // receipt behind for a subsequent adoption.
+            let receipt = self.place.terminal(&start.terminal).join("exit.json");
+            if let Err(error) = std::fs::remove_file(&receipt) {
+                if error.kind() != io::ErrorKind::NotFound {
+                    return Err(error).context("remove previous child exit");
+                }
+            }
+            let child = match spawn(
+                &start.terminal,
+                start.launch,
+                slave,
+                &self.exits,
+                &self.waker,
+            ) {
+                Ok(child) => child,
+                Err(error) => {
+                    let _ = record_exit(&self.place.terminal(&start.terminal), &previous);
+                    return Err(error);
+                }
+            };
+            held.child = child;
+            held.request = start.request;
+            held.exit = None;
+            held.kept = false;
+            held.drained = false;
+            held.cycle = Some(Cycle {
+                previous,
+                pid: child.pid,
+            });
+            return Ok(child);
         }
         let (master, slave) = crate::transport::terminal_pair().map_err(|error| {
             anyhow::anyhow!(crate::transport::pty_failure(
@@ -788,7 +800,7 @@ impl Holder<'_> {
         crate::transport::nonblocking(master.as_raw_fd())?;
         let cooked = attributes(master.as_raw_fd());
         let slave_name = crate::transport::tty_name(slave.as_raw_fd());
-        let pid = spawn(
+        let child = spawn(
             &start.terminal,
             start.launch,
             slave,
@@ -799,7 +811,7 @@ impl Holder<'_> {
             start.terminal,
             Terminal {
                 request: start.request,
-                pid,
+                child,
                 rows: start.rows,
                 cols: start.cols,
                 master: Some(master),
@@ -811,27 +823,22 @@ impl Holder<'_> {
                 cooked,
                 input: VecDeque::new(),
                 input_paste: Paste::default(),
-                cycling: None,
+                ending: None,
+                kept: false,
                 cycle: None,
                 retiring: false,
                 exit: None,
             },
         );
-        Ok(pid)
+        Ok(child)
     }
 
-    fn cycle(
-        &mut self,
-        name: &str,
-        pid: u32,
-        launch: Launch,
-    ) -> Result<Option<mpsc::Receiver<Answer>>> {
-        anyhow::ensure!(!launch.argv.is_empty(), "cycle has no command");
+    fn end(&mut self, name: &str, pid: u32) -> Result<Option<mpsc::Receiver<Answer>>> {
         let Some(terminal) = self.terminals.get_mut(name).filter(|terminal| {
             terminal.exit.is_none()
                 && !terminal.retiring
-                && terminal.pid == pid
-                && terminal.cycling.is_none()
+                && terminal.child.pid == pid
+                && terminal.ending.is_none()
                 && terminal.input.is_empty()
                 && !terminal.input_paste.is_open()
         }) else {
@@ -847,13 +854,13 @@ impl Holder<'_> {
             if error.raw_os_error() == Some(libc::ESRCH) {
                 return Ok(None);
             }
-            return Err(error).context("end child for terminal cycle");
+            return Err(error).context("end child for wake");
         }
         let (reply, answer) = mpsc::channel();
-        terminal.cycling = Some(PendingCycle {
-            launch: Some(launch),
-            reply: Some(reply),
-            kill_at: Some(Instant::now() + 2 * CYCLE_GRACE),
+        terminal.kept = true;
+        terminal.ending = Some(Ending {
+            reply,
+            kill_at: Some(Instant::now() + END_GRACE),
         });
         Ok(Some(answer))
     }
@@ -863,60 +870,37 @@ impl Holder<'_> {
         let Some(terminal) = self
             .terminals
             .get_mut(name)
-            .filter(|terminal| terminal.pid == pid)
+            .filter(|terminal| terminal.child.pid == pid)
         else {
             return;
         };
         terminal.drain(RING / 16384 + 1);
-        let mut exit = Exit {
+        let exit = Exit {
             code: status.code(),
             signal: status.signal(),
             at: time::OffsetDateTime::now_utc().unix_timestamp(),
             written: terminal.written,
         };
-        if let Some(mut cycle) = terminal.cycling.take() {
-            if let Some(launch) = cycle.launch.take() {
-                match reopen_slave(terminal)
-                    .and_then(|slave| spawn(name, launch, slave, &self.exits, &self.waker))
-                {
-                    Ok(pid) => {
-                        terminal.pid = pid;
-                        terminal.drained = false;
-                        terminal.cycle = Some(Cycle {
-                            previous: exit,
-                            pid,
-                        });
-                        cycle.answer(Answer::Started { pid });
-                        return;
-                    }
-                    Err(error) => {
-                        let message =
-                            format!("could not replace child in terminal {name}: {error:#}");
-                        eprintln!("lf holder: {message}");
-                        cycle.answer(Answer::Error { message });
-                    }
-                }
-            }
-            // This exit follows our SIGTERM and needs recovery even if the
-            // outgoing provider returned zero.
-            exit.code = Some(1);
-            exit.signal = None;
+        if !terminal.kept {
+            // Closing the master hangs up whatever the child left on the PTY.
+            terminal.master = None;
+            terminal.input.clear();
         }
-        // Closing the master hangs up whatever the child left on the PTY.
-        terminal.master = None;
-        terminal.input.clear();
         if let Err(error) = record_exit(&self.place.terminal(name), &exit) {
             eprintln!("lf holder: cannot write exit of terminal {name}: {error:#}");
+        }
+        if let Some(ending) = terminal.ending.take() {
+            let _ = ending.reply.send(Answer::Ended { exit: exit.clone() });
         }
         terminal.exit = Some(exit);
     }
 
     /// Queue a reader's next frames from its terminal's ring.
     fn feed(&self, connection: &mut Connection) {
-        if let Mode::Cycling(reply) = &connection.mode {
+        if let Mode::Ending(reply) = &connection.mode {
             if let Ok(answer) = reply.try_recv() {
                 connection.output.extend(wire::line(&answer));
-                connection.closing = true;
+                connection.mode = Mode::Requests;
             }
             return;
         }
@@ -962,7 +946,11 @@ impl Holder<'_> {
             wire::encode(Tag::Out, &chunk, &mut connection.output);
             *at += chunk.len() as u64;
         }
-        if let Some(exit) = held.exit.as_ref().filter(|_| *at == held.written) {
+        if let Some(exit) = held
+            .exit
+            .as_ref()
+            .filter(|_| !held.kept && *at == held.written)
+        {
             json(Tag::Exit, exit, &mut connection.output);
             connection.closing = true;
         }
@@ -1003,17 +991,13 @@ fn spawn(
     slave: File,
     exits: &mpsc::Sender<(String, u32, ExitStatus)>,
     waker: &UnixStream,
-) -> Result<u32> {
-    let program = launch.argv.first().context("launch has no command")?;
+) -> Result<ChildIdentity> {
     let exits = exits.clone();
     let waker = waker.try_clone()?;
     let name = terminal.to_owned();
-    let mut command = Command::new(program);
-    command
-        .args(&launch.argv[1..])
-        .env_clear()
-        .envs(launch.env)
-        .current_dir(launch.cwd);
+    let terminal_stdin = launch.command.stdin.is_none();
+    let terminal_stderr = launch.command.stderr.is_none();
+    let mut command = launch.command.into_command()?;
     if let Some(placement) = launch.placement {
         if let Some(tty) = crate::transport::tty_name(slave.as_raw_fd()) {
             command
@@ -1021,16 +1005,20 @@ fn spawn(
                 .env("LF_TERMINAL_TTY", tty);
         }
     }
-    command
-        .stdin(slave.try_clone()?)
-        .stdout(slave.try_clone()?)
-        .stderr(slave);
-    // SAFETY: these syscalls only affect the child; fd 0 is the slave PTY after dup2.
+    if terminal_stdin {
+        command.stdin(slave.try_clone()?);
+    }
+    command.stdout(slave.try_clone()?);
+    if terminal_stderr {
+        command.stderr(slave.try_clone()?);
+    }
+    // SAFETY: these syscalls only affect the child. Keep the slave descriptor
+    // open until exec so it can become the controlling tty even with file stdin.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             // A detached holder may inherit SIGHUP = SIG_IGN.
             libc::signal(libc::SIGHUP, libc::SIG_DFL);
-            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+            if libc::setsid() < 0 || libc::ioctl(slave.as_raw_fd(), libc::TIOCSCTTY as _, 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(())
@@ -1038,17 +1026,23 @@ fn spawn(
     }
     let mut child = command
         .spawn()
-        .with_context(|| format!("start {program}"))?;
+        .with_context(|| format!("start {}", command.get_program().to_string_lossy()))?;
     // The master must see the child's end even if nobody is watching.
     drop(command);
     let pid = child.id();
+    let identity = ChildIdentity {
+        pid,
+        started_at: crate::process::os_process::process_started_at(pid)
+            .ok()
+            .flatten(),
+    };
     std::thread::spawn(move || {
         if let Ok(status) = child.wait() {
             let _ = exits.send((name, pid, status));
             let _ = (&waker).write_all(&[1]);
         }
     });
-    Ok(pid)
+    Ok(identity)
 }
 
 /// Write `exit.json` whole or not at all.
@@ -1110,7 +1104,7 @@ fn poll(
         // A reader with ring left to send waits on its socket, not the child.
         let behind = matches!(&connection.mode, Mode::Reader { terminal, at, .. }
             if !connection.closing
-                && terminals.get(terminal).is_some_and(|held| *at < held.written || held.exit.is_some()));
+                && terminals.get(terminal).is_some_and(|held| *at < held.written || (!held.kept && held.exit.is_some())));
         if !connection.output.is_empty() || behind {
             events |= libc::POLLOUT;
         }
@@ -1124,7 +1118,7 @@ fn poll(
         if !terminal.drained {
             events |= libc::POLLIN;
         }
-        if !terminal.input.is_empty() && terminal.cycling.is_none() {
+        if !terminal.input.is_empty() && !terminal.kept && terminal.ending.is_none() {
             events |= libc::POLLOUT;
         }
         if events != 0 {

@@ -1,44 +1,94 @@
 # Releases
 
 ```bash
-gh workflow run release.yml --ref main -f candidate=0.17.0
+lf release-run 'ship 0.17.0'
+```
+
+The agent cuts a candidate if preview has none, writes and lands the release
+notes on `main`, promotes the newest candidate, and reports the release tag,
+commit, and URL. Each step is also one command you can run yourself:
+
+```bash
+gh workflow run release.yml --ref main -f candidate=0.17.0     # 1. cut v0.17.0-rc.N
 gh run watch RUN_ID --exit-status
-gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1
+git fetch origin main
+git switch -c release-notes-0.17.0 origin/main                 # 2. write the notes
+lf release-notes 0.17.0
+git add -- release/                                            #    stage the notes and absorbed files
+git commit -m 'Write v0.17.0 release notes'
+lf land                                                        #    land them on main
+gh workflow run release.yml --ref main -f promote=v0.17.0-rc.1  # 3. ship it
 gh run watch RUN_ID --exit-status
 ```
 
-Take each `RUN_ID` from the end of the dispatch URL. The candidate dispatch
-cuts the next `v0.17.0-rc.N` from the newest successful `Packages (main)` run,
-the build selected by `lf install --dev`. Run `gh run view RUN_ID` to see the
-planned tag and commit in the annotations. Use that tag for promotion, which
-rebuilds its exact commit as `v0.17.0`.
-For the first candidate after cutover, wait for `Packages (main)` to finish
-successfully on the workflow's merge commit or a later commit. Those builds
-support stamping the release tag as the version.
+Take each `RUN_ID` from the end of the dispatch URL (or `gh run list --workflow release.yml --branch main --event workflow_dispatch`).
+The candidate dispatch cuts the next `v0.17.0-rc.N` from the newest successful
+`Packages (main)` run, the build selected by `lf install --dev`. Run
+`gh run view RUN_ID` to see the planned tag and commit in the annotations.
+To draft notes during the build, pass that commit to `lf release-notes`. Use
+the published candidate tag for promotion, which rebuilds its exact commit as
+`v0.17.0`.
+
+## Release notes
+
+Every final ships with notes a person would read: what changed for people
+using Loopflow, grouped by what they can do now, each claim linked to the PRs
+behind it. [v0.16.0](v0.16.0/NOTES.md) is the model.
+
+If a change needs upgrade steps, add a file under `release/unreleased/`.
+
+`lf release-notes 0.17.0` writes `release/v0.17.0/NOTES.md` in the current
+checkout. It reports the range from the previous final through the commit you
+pass. With no commit, it uses the first available of the published `v0.17.0`
+tag, the newest `v0.17.0-rc.N`, and the default branch tip. It reads the PRs
+and Tasks in that range and folds the upgrade guidance from
+`release/unreleased/` at the target commit into the notes. It removes the
+files it folds in, keeping any with later history or local edits. Edit the
+draft like any other file and land it from a branch.
+
+Promotion and `final` use `release/vX.Y.Z/NOTES.md` from the dispatch commit
+on `main` as the GitHub Release body. Sparkle shows that body as the
+"what's new" page in `Loopflow.app`. Missing or empty notes stop the run
+before building and print the command to run (`lf release-notes X.Y.Z`).
+Candidates can build while the notes PR lands. Promotion rebuilds the
+candidate's exact commit.
+
+Candidates keep GitHub's generated list of PRs since the previous tag; preview
+users get the full notes with the final.
+
+To fix the notes of a published release, edit its `NOTES.md`, land it, and
+republish the body:
+
+```bash
+gh release edit v0.17.0 --notes-file release/v0.17.0/NOTES.md
+```
 
 ## Cutting and promoting a release
 
 Loopflow publishes through manual `.github/workflows/release.yml` runs on
-`main`. The daily host schedule and `lf release run` have been retired for
-this repository. Pass exactly one of `candidate`, `promote`, or `final`.
+`main`. Pass exactly one of `candidate`, `promote`, or `final`.
 A version alone means a candidate, and a version with candidates on preview
 ships by promoting the newest one. `final` skips the candidate.
-For an urgent fix, cut a final in one run. Both `candidate` and `final` use
-the newest dev build by default. Pass the fix's SHA on `origin/main` to
+For an urgent fix on a version without a candidate, write and land the notes
+for that commit, then cut a final in one run. Both `candidate` and `final`
+use the newest dev build by default. Pass the fix's SHA on `origin/main` to
 include it before its dev build finishes.
 Every final must be newer than all published finals.
 
 ```bash
+git fetch origin main
+git switch -c release-notes-0.17.1 origin/main
+lf release-notes 0.17.1 SHA
+git add -- release/
+git commit -m 'Write v0.17.1 release notes'
+lf land
 gh workflow run release.yml --ref main -f final=0.17.1 -f ref=SHA
 gh run watch RUN_ID --exit-status
 ```
 
 The Git tag sets the version in the signed binaries and `Loopflow.app`.
 Workspace manifests stay at `0.0.0`. Untagged development builds report
-`<nearest version>+<sha>`. GitHub generates candidate notes since the
-previous tag and final notes since the previous final. Edit
-the notes on the GitHub Release page. Historical `release/vX.Y.Z/` archives
-end at `v0.16.0`.
+`<nearest version>+<sha>`.
 
 Each final deploys the website from its tag. To redeploy by hand,
 pass a published release tag on `main`.
@@ -65,7 +115,7 @@ Publication uses the credentials in the protected GitHub Actions environments.
 If a run fails before publication, a fresh dispatch can use the same version.
 The `candidate` and `final` inputs can pick up a fix on `main`. Promotion
 rebuilds the selected candidate's commit. The new run replaces a draft whose
-commit or assets differ.
+commit, notes, or assets differ.
 
 If publication succeeds and a later step fails, `lf install` can see the
 release while the app's updater is still behind. Re-run the failed jobs to
@@ -129,7 +179,7 @@ signed, notarized app from the CI run and reopens it if it was running.
 
 ```bash
 uv run python scripts/install.py local         # build under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf wave list --json
+LF_HOME="$(mktemp -d)" local-bin/lf plan list --all --json
 ```
 
 `lf install` names each package as it downloads. In a terminal, release

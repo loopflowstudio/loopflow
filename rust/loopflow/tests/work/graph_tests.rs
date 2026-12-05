@@ -746,10 +746,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
             .iter()
             .find(|session| session["id"] == session_id_for_capture(home.path(), run_id.trim()))
             .unwrap();
-        assert_eq!(
-            session["work"],
-            serde_json::json!({"kind": "task", "id": child.task.id})
-        );
+        assert_eq!(session["work"], serde_json::json!(child.task.id));
         // The parent's own pending claim delivery may record a failed sync; its
         // Work is otherwise untouched by the child's Graph.
         let mut parent_after = runtime
@@ -856,18 +853,16 @@ printf '%s' "$answer" > "$LF_HOME/$step.answer"
         let mut master = -1;
         let mut slave = -1;
         // SAFETY: valid output pointers; null selects default terminal settings.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0);
         // SAFETY: openpty returned two fresh independently owned descriptors.
         let mut master = unsafe { fs::File::from_raw_fd(master) };
         // SAFETY: slave is the other fresh descriptor returned by openpty.
@@ -1315,7 +1310,9 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
     );
     assert!(runs[0]["observed_at"].as_i64().is_some());
     let after_launch = events();
-    assert!(read("INF-999").is_empty(), "another Task sees none of them");
+    let sibling_checkout = repo.create_named_worktree("history-sibling");
+    support::register_sibling_task(&task, "INF-999", "history-sibling", &sibling_checkout);
+    assert!(read("INF-999").is_empty(), "another Work sees none of them");
     assert_eq!(
         events(),
         after_launch,
@@ -1413,11 +1410,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     repo.create_branch("task-binding");
     let bound = launch(repo.path(), &["-i", "binding-work"]);
     let listed = session(&bound);
-    assert_eq!(
-        listed["work"],
-        serde_json::json!({"kind": "task", "id": task.task.id}),
-        "{listed}"
-    );
+    assert_eq!(listed["work"], serde_json::json!(task.task.id), "{listed}");
     assert_eq!(listed["wave_id"], serde_json::json!(task.task.wave_id));
     assert_eq!(task_runs("INF-123"), vec![bound.clone()]);
     assert_eq!(
@@ -1446,10 +1439,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     // Explicit selection wins over the checkout.
     repo.checkout("task-binding");
     let explicit = launch(repo.path(), &["--task", "INF-124", "-i", "binding-work"]);
-    assert_eq!(
-        session(&explicit)["work"],
-        serde_json::json!({"kind": "task", "id": sibling.id})
-    );
+    assert_eq!(session(&explicit)["work"], serde_json::json!(sibling.id));
     assert_eq!(task_runs("INF-124"), vec![explicit]);
     assert_eq!(task_runs("INF-123"), vec![bound.clone()]);
     assert_eq!(starts(&task.task.id), 1);
@@ -1482,7 +1472,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     let after_landing = launch(repo.path(), &["-i", "binding-work"]);
     assert_eq!(
         session(&after_landing)["work"],
-        serde_json::json!({"kind": "task", "id": task.task.id})
+        serde_json::json!(task.task.id)
     );
     assert_eq!(task_runs("INF-123"), vec![after_landing, bound]);
 }

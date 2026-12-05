@@ -18,7 +18,7 @@ use crate::{RecordingGap, StoreResult};
 const FILE: &str = "history.db";
 /// The schema store connections attach the file as.
 const ALIAS: &str = "history";
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 /// The file's schema. It only adds: a new version creates what it lacks and
 /// nothing migrates old rows. `{p}` names the schema the objects go in: empty
@@ -113,6 +113,9 @@ CREATE INDEX IF NOT EXISTS {p}turns_ended ON turns(ended_at) WHERE ended_at IS N
 CREATE INDEX IF NOT EXISTS {p}turns_process ON turns(lf_process_id, session_id)
     WHERE lf_process_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_task ON turns(task_id) WHERE task_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS {p}turns_work_cost ON turns(COALESCE(task_id,wave_id,repository))
+    WHERE cost_usd IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS {p}session_export_changes (
     position INTEGER PRIMARY KEY,

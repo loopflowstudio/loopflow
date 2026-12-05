@@ -532,21 +532,28 @@ fn scopes(filter: &str) -> String {
     // Membership is derived here; receipts alone retain delivery state.
     // Reuse Task inventory's association rule: the Session's recorded Task.
     // UNION terminates even in malformed cyclic ancestry.
-    format!("WITH RECURSIVE member_tasks(id) AS MATERIALIZED (
+    format!(
+        "WITH RECURSIVE member_tasks(id) AS MATERIALIZED (
         SELECT s.task_id FROM agent_sessions s WHERE s.id=?1 AND s.task_id IS NOT NULL AND {}
         ), conducted_tasks(id) AS MATERIALIZED (
         SELECT id FROM tasks WHERE parent_task_id IN member_tasks
-        ), member_waves(id) AS (
-        SELECT wave_id FROM agent_sessions WHERE id=?1
-        UNION SELECT pr.wave_id FROM projects pr JOIN tasks t ON t.project_id=pr.id WHERE t.id IN member_tasks
-        UNION SELECT w.parent_wave_id FROM waves w JOIN member_waves m ON w.id=m.id WHERE w.parent_wave_id IS NOT NULL
+        ), work_ancestors(id) AS (
+        SELECT id FROM member_tasks
+        UNION SELECT coalesce(task_id,wave_id) FROM agent_sessions
+              WHERE id=?1 AND primary_scope='wave'
+        UNION SELECT wave_id FROM agent_sessions WHERE id=?1 AND wave_id IS NOT NULL
+              AND primary_scope IS NOT 'wave' AND NOT EXISTS(SELECT 1 FROM member_tasks)
+        UNION SELECT t.parent_task_id FROM work_ancestors a CROSS JOIN tasks t ON t.id=a.id
+              WHERE t.parent_task_id IS NOT NULL
         ), applicable(id) AS (
         SELECT p.id FROM steers p WHERE {filter}
         -- A notice (`notice:<Task>:<key>`) is owned by the Task it is about
         -- and read by the conversations that conduct it, never by its own.
         (p.session_id=?1 OR (p.task_id IN member_tasks AND p.source NOT LIKE 'notice:%')
          OR (p.task_id IN conducted_tasks AND p.source LIKE 'notice:%')
-         OR p.wave_id IN member_waves
+         OR p.wave_id IN work_ancestors
+         OR (p.task_id=(SELECT task_id FROM agent_sessions WHERE id=?1 AND primary_scope='wave')
+             AND {SHARED_SOURCE})
          OR p.repo=(SELECT repo FROM agent_sessions WHERE id=?1))
         AND NOT EXISTS(SELECT 1 FROM steers newer WHERE newer.source=p.source AND newer.seq>p.seq)
         -- A Task update (`update:<writer Session or ->:<key>`) is for the
@@ -559,7 +566,8 @@ fn scopes(filter: &str) -> String {
         AND (p.session_id=?1 OR p.created_at>=(SELECT created_at FROM agent_sessions WHERE id=?1)
          OR NOT {READ_BY_ITS_KIND})
         )",
-        super::task_work::counts_for_task("s"))
+        super::task_work::counts_for_task("s")
+    )
 }
 
 /// A claim whose hook never stamped it lapses after this long, and the steer

@@ -10,7 +10,7 @@ public struct WorkActivityEntry: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let recordedAt: Date
     public let summary: String
-    public let work: WorkReference
+    public let work: WorkId
     public let subject: String
     public let fact: WorkActivityFact
 
@@ -24,7 +24,7 @@ public struct WorkActivityEntry: Decodable, Sendable, Hashable, Identifiable {
         id = try c.decode(String.self, forKey: .id)
         recordedAt = try c.decodeRFC3339(forKey: .recordedAt)
         summary = try c.decode(String.self, forKey: .summary)
-        work = try c.decode(WorkReference.self, forKey: .work)
+        work = try c.decode(WorkId.self, forKey: .work)
         subject = try c.decode(String.self, forKey: .subject)
         fact = try c.decode(WorkActivityFact.self, forKey: .fact)
     }

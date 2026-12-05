@@ -68,18 +68,16 @@ pub fn spawn_in_terminal(
     let mut master = -1;
     let mut slave = -1;
     // SAFETY: valid output pointers; null selects default PTY settings.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: openpty returned two independently owned descriptors.
     let master = unsafe { File::from_raw_fd(master) };
     // SAFETY: the fresh slave descriptor is owned only by this File.
@@ -180,4 +178,18 @@ pub fn record_native(home: &std::path::Path, id: &str, input: &str, native: &str
         [id, input, native],
     )
     .unwrap();
+}
+
+/// Send a typed request to a running fixture server without changing the process environment.
+#[allow(dead_code)]
+pub fn request_on_machine(
+    home: &std::path::Path,
+    operation: loopflow::server::wire::Operation,
+) -> anyhow::Result<serde_json::Value> {
+    let endpoint = loopflow_execution::transport::directory(home)?.join("machine.sock");
+    Ok(
+        loopflow_execution::machine::client::Connection::open_at(&endpoint)?
+            .request(operation)?
+            .result,
+    )
 }

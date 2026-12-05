@@ -3,9 +3,10 @@ extends: builtin
 ---
 ## In this repository
 
-For automatic restarts, name the triggering event, how often it occurs in
-ordinary use, and what happens to a draft someone is typing.
+For Session launch changes, show which CLI invocations work with the Machine
+server stopped, which need it, and where startup time is spent.
 
-For changes to Modal or Daytona credential forwarding, telemetry or outbound
-data, mobile or Tailscale server auth, or install and release publishing,
-explain the change and suggest `lf security-review` before delivery.
+For automatic restarts, give the trigger, frequency, and effect on an unsent draft.
+
+Suggest `lf security-review` for changes to Modal or Daytona credential forwarding,
+telemetry, outbound data, mobile or Tailscale auth, or install and release publishing.

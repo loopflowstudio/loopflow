@@ -32,7 +32,7 @@ fn session_history_reads_plan_by_window() {
     });
     let history = drill
         .into_iter()
-        .filter(|sql| sql.starts_with("WITH windowed"));
+        .filter(|sql| sql.starts_with("WITH members") && sql.contains("windowed(seq)"));
     let before = traced.len();
     traced.extend(history);
     assert!(traced.len() > before, "the drill reads history");

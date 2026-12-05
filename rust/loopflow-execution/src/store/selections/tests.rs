@@ -642,7 +642,7 @@ fn repository_queries_include_tasks_without_a_wave() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE tasks SET project_id=NULL WHERE issue_identifier='FIX-2'",
+            "UPDATE tasks SET project_id=NULL, parent_task_id=repository_id WHERE issue_identifier='FIX-2'",
             [],
         )
         .unwrap();
@@ -1033,8 +1033,12 @@ fn released_work_upgrades_to_saved_intent_without_rewriting_work() {
     );
     let conn = store.conn.lock().unwrap();
     assert_eq!(
-        conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id AND short_name IS NULL",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
         4
     );
     loopflow_storage::test_fixture::validate_persisted_json(&conn).unwrap();

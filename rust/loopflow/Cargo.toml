@@ -67,10 +67,6 @@ name = "golden_prompt"
 path = "tests/golden_prompt.rs"
 
 [[test]]
-name = "release_tests"
-path = "tests/release_tests.rs"
-
-[[test]]
 name = "task_pr_authority_tests"
 path = "tests/task_pr_authority_tests.rs"
 
@@ -161,3 +157,6 @@ tokio = { version = "1", features = ["test-util"] }
 [[test]]
 name = "transport_tests"
 path = "tests/transport_tests.rs"
+
+[lints]
+workspace = true

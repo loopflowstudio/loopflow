@@ -6,7 +6,6 @@ use super::{
 };
 use std::fs::{File, OpenOptions};
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
 use crate::durable::TaskState;
@@ -328,7 +327,7 @@ fn _valid_task_url(value: &str) -> bool {
 
 fn _missing_task_pr_url(task: &Task) -> OpsError {
     task_error(format!(
-        "Task {} has no valid provider URL in the cached PM snapshot. Run `lf wave status --sync` before publishing this Task PR",
+        "Task {} has no valid provider URL in the cached PM snapshot. Run `lf work sync` before publishing this Task PR",
         task.identifier,
     ))
 }
@@ -396,13 +395,12 @@ pub fn matching_task_pr_merge_request(
 pub fn clear_task_pr_merge_before_head_mutation(
     repo: &Path,
     mutation_is_unconditional: bool,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<bool> {
     block_on_task(async move {
         let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
             return Ok(false);
         };
-        clear_task_pr_merge(&store, &task, repo, mutation_is_unconditional, inherit_pr).await
+        clear_task_pr_merge(&store, &task, repo, mutation_is_unconditional).await
     })
 }
 
@@ -435,7 +433,6 @@ pub(super) async fn clear_task_pr_merge(
     task: &Task,
     repo: &Path,
     mutation_is_unconditional: bool,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<bool> {
     let Some(mut pr) = store
         .active_task_pr(&task.id)
@@ -466,7 +463,7 @@ pub(super) async fn clear_task_pr_merge(
             .github()
             .expect("merge request validation requires GitHub PR")
             .number;
-        crate::ops::pr::disable_auto_merge(repo, number, inherit_pr)?;
+        crate::ops::pr::disable_auto_merge(repo, number)?;
     }
     pr.publication
         .as_mut()
@@ -486,7 +483,6 @@ pub fn request_task_pr_merge(
     repo: &Path,
     mode: PrMergeMode,
     head_sha: Option<&str>,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<bool> {
     let head_sha = head_sha.map(str::to_string);
     block_on_task(async move {
@@ -543,7 +539,7 @@ pub fn request_task_pr_merge(
                 .as_ref()
                 .expect("merge request validation requires GitHub PR")
                 .number;
-            crate::ops::pr::disable_auto_merge(repo, number, inherit_pr)?;
+            crate::ops::pr::disable_auto_merge(repo, number)?;
         }
         let now = time::OffsetDateTime::now_utc();
         let requested_at = publication
@@ -572,13 +568,14 @@ fn has_remote(repo: &Path) -> OpsResult<bool> {
 
 pub fn fetch_task_refs(repo: &Path) -> OpsResult<()> {
     if crate::git::has_origin(repo)? {
-        git_output(
+        crate::git::git_stdout(
             repo,
             &[
                 "fetch",
                 "--prune",
                 "origin",
                 "+refs/heads/*:refs/remotes/origin/*",
+                "+refs/lf/scratch/*:refs/lf/scratch/*",
             ],
         )
         .map_err(|error| task_error(format!("failed to fetch task base and branches: {error}")))?;
@@ -833,7 +830,6 @@ async fn require_task_pr_range_nonempty_in(
 pub fn attach_task_github_pr(
     repo: &Path,
     github_pr: Option<&crate::ops::pr::PrInfo>,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<bool> {
     block_on_task(async move {
         let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
@@ -886,7 +882,7 @@ pub fn attach_task_github_pr(
         // before replacing its head; the previously acknowledged identity
         // remains stored if that reconciliation fails. First attachment has
         // no merge request and can be saved immediately.
-        invalidate_stale_merge_request(repo, publication, github_pr, inherit_pr)?;
+        invalidate_stale_merge_request(repo, publication, github_pr)?;
         publication.github = Some(GithubPr {
             number,
             url: url.clone(),
@@ -926,7 +922,6 @@ fn invalidate_stale_merge_request(
     repo: &Path,
     publication: &mut PrPublication,
     github_pr: &crate::ops::pr::PrInfo,
-    inherit_pr: &impl Fn(&mut Command),
 ) -> OpsResult<()> {
     let Some(request) = publication.merge.as_ref() else {
         return Ok(());
@@ -947,7 +942,7 @@ fn invalidate_stale_merge_request(
                 github_pr.number
             ))
         })?;
-        crate::ops::pr::disable_auto_merge(repo, number, inherit_pr)?;
+        crate::ops::pr::disable_auto_merge(repo, number)?;
     }
     publication.merge = None;
     Ok(())
@@ -1201,7 +1196,7 @@ pub(super) async fn reconcile_task_pr_observation(
         github: None,
         merge: None,
     });
-    invalidate_stale_merge_request(&repo, publication, &github_pr, &|_| {})?;
+    invalidate_stale_merge_request(&repo, publication, &github_pr)?;
     publication.github = Some(GithubPr {
         number,
         url: url.clone(),

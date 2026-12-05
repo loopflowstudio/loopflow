@@ -93,9 +93,13 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
     let counts = import(&here, laptop_home.path(), &origin, export.as_slice()).unwrap();
     assert_eq!(counts, CopyCounts { sessions: 1 });
 
-    let copied =
-        crate::store::machines::copied_sessions(&here, Some(&TaskId::parse(TASK).unwrap()), None)
-            .unwrap();
+    let copied = crate::store::machines::copied_sessions(
+        &here,
+        Some(&TaskId::parse(TASK).unwrap()),
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(copied.len(), 1);
     assert_eq!(copied[0].id, SESSION);
     assert_eq!(copied[0].title, "Rent pods");
@@ -110,7 +114,7 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
     );
     crate::store::machines::rename_machine(&here, "code-1", "builder").unwrap();
     assert_eq!(
-        crate::store::machines::copied_sessions(&here, None, None).unwrap()[0].origin_name(),
+        crate::store::machines::copied_sessions(&here, None, None, None).unwrap()[0].origin_name(),
         "builder"
     );
     assert_eq!(
@@ -178,7 +182,7 @@ fn copying_again_brings_rows_up_to_date() {
     )
     .unwrap();
     assert_eq!(counts.sessions, 1);
-    let copied = crate::store::machines::copied_sessions(&here, None, None).unwrap();
+    let copied = crate::store::machines::copied_sessions(&here, None, None, None).unwrap();
     assert_eq!(copied[0].completed_at, Some(200));
 }
 
@@ -201,7 +205,7 @@ fn copies_are_the_final_record_once_the_origin_is_gone() {
         .unwrap();
     }
     crate::store::machines::remove_machine(&here, "code-1").unwrap();
-    let copied = crate::store::machines::copied_sessions(&here, None, None).unwrap();
+    let copied = crate::store::machines::copied_sessions(&here, None, None, None).unwrap();
     assert_eq!(copied.len(), 1);
     assert_eq!(copied[0].origin_name(), origin.as_str());
     assert_eq!(here.copy_counts(&origin).unwrap().sessions, 1);
@@ -264,9 +268,11 @@ fn an_export_from_another_machine_is_refused() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("nothing was copied"), "{error}");
-    assert!(crate::store::machines::copied_sessions(&here, None, None)
-        .unwrap()
-        .is_empty());
+    assert!(
+        crate::store::machines::copied_sessions(&here, None, None, None)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

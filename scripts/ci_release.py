@@ -120,6 +120,23 @@ def _check_new_final(tag: str, releases: list[dict]) -> None:
         raise ValueError(f"{tag} must be newer than the published final {newest[1]}")
 
 
+def _read_release_notes(tag: str) -> str:
+    version = tag.removeprefix("v")
+    match = VERSION.fullmatch(version)
+    if not tag.startswith("v") or match is None or match[4] is not None:
+        raise ValueError(f"invalid final tag {tag}")
+    path = f"release/{tag}/NOTES.md"
+    # The workflow checks out the dispatch commit, distinct from the build commit.
+    result = subprocess.run(
+        ["git", "cat-file", "blob", f"HEAD:{path}"], cwd=ROOT, capture_output=True, check=False
+    )
+    body = result.stdout.decode("utf-8")
+    if result.returncode or not body.strip():
+        problem = "missing" if result.returncode else "empty"
+        raise ValueError(f"{problem} {path} on main; run `lf release-notes {version}` and land it")
+    return body
+
+
 def plan_release(
     candidate: str = "", promote: str = "", *, final: str = "", ref: str = ""
 ) -> ReleasePlan:
@@ -140,12 +157,10 @@ def plan_release(
     if final_tag in tags:
         raise ValueError(f"{final_tag} already exists")
 
-    tag = final_tag
     if candidate:
         number = max((value[3] for value in tags.values() if value[:3] == key[:3]), default=0) + 1
         if number == 999:
             raise ValueError(f"{final_tag} has used all 998 candidate numbers")
-        tag = f"{final_tag}-rc.{number}"
 
     if promote:
         candidate_tag = f"v{version}"
@@ -167,18 +182,17 @@ def plan_release(
         raise ValueError(f"{commit} is not an ancestor of origin/main")
     if not candidate:
         _check_new_final(final_tag, releases if promote else _releases())
-    # The next candidate follows every existing tag on its version line. Finals skip candidates.
+        _read_release_notes(final_tag)
+        return ReleasePlan(final_tag, commit)
+
+    # Only candidates ask GitHub to generate notes from a previous tag.
     reachable = _git("tag", "--merged", commit).splitlines()
     previous = max(
-        (
-            tag
-            for tag in reachable
-            if tag in tags and tags[tag][:3] <= key[:3] and (candidate or "-rc." not in tag)
-        ),
+        (tag for tag in reachable if tag in tags and tags[tag][:3] <= key[:3]),
         key=tags.__getitem__,
         default="",
     )
-    return ReleasePlan(tag, commit, previous)
+    return ReleasePlan(f"{final_tag}-rc.{number}", commit, previous)
 
 
 def _sha256(path: Path) -> str:
@@ -228,8 +242,12 @@ def _check_identity(plan: ReleasePlan, release: dict | None) -> None:
         raise RuntimeError(f"{plan.tag} is public but its Git tag is missing")
 
 
-def _draft_matches_plan(release: dict, plan: ReleasePlan) -> bool:
-    return release["target_commitish"] == plan.commit and release["prerelease"] == plan.prerelease
+def _draft_matches_plan(release: dict, plan: ReleasePlan, body: str | None) -> bool:
+    return (
+        release["target_commitish"] == plan.commit
+        and release["prerelease"] == plan.prerelease
+        and (body is None or (release["name"] == plan.tag and release["body"] == body))
+    )
 
 
 def _r2_client():
@@ -242,19 +260,22 @@ def _r2_client():
     )
 
 
-def _create_draft(plan: ReleasePlan) -> dict:
+def _create_draft(plan: ReleasePlan, body: str | None) -> dict:
     target = {"tag_name": plan.tag, "target_commitish": plan.commit}
-    notes_input = dict(target)
-    if plan.previous_tag:
-        notes_input["previous_tag_name"] = plan.previous_tag
-    notes = _api(f"{RELEASES}/generate-notes", method="POST", data=notes_input)
+    name = plan.tag
+    if body is None:
+        notes_input = dict(target)
+        if plan.previous_tag:
+            notes_input["previous_tag_name"] = plan.previous_tag
+        notes = _api(f"{RELEASES}/generate-notes", method="POST", data=notes_input)
+        name, body = notes["name"], notes["body"]
     return _api(
         RELEASES,
         method="POST",
         data={
             **target,
-            "name": notes["name"],
-            "body": notes["body"],
+            "name": name,
+            "body": body,
             "draft": True,
             "prerelease": plan.prerelease,
             "make_latest": "false",
@@ -271,10 +292,11 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
         _check_asset_digests(release, expected)
         return
 
+    body = None if plan.prerelease else _read_release_notes(plan.tag)
     retained = _asset_digests(release) if release else {}
     # An interrupted upload may have any subset of the planned assets.
     if release and (
-        not _draft_matches_plan(release, plan) or not retained.items() <= expected.items()
+        not _draft_matches_plan(release, plan, body) or not retained.items() <= expected.items()
     ):
         print(f"Replacing stale draft for {plan.tag}", flush=True)
         _run("gh", "api", "--method", "DELETE", f"{RELEASES}/{release['id']}")
@@ -282,7 +304,7 @@ def stage_release(plan: ReleasePlan, directory: Path) -> None:
         retained = {}
 
     if release is None:
-        release = _create_draft(plan)
+        release = _create_draft(plan, body)
     missing = [str(directory / name) for name in expected if name not in retained]
     if missing:
         _run("gh", "release", "upload", plan.tag, "--clobber", *missing)
@@ -341,8 +363,10 @@ def publish_release(plan: ReleasePlan, directory: Path) -> None:
     if release is None:
         raise RuntimeError(f"no staged release for {plan.tag}")
     _check_identity(plan, release)
-    if release["draft"] and not _draft_matches_plan(release, plan):
-        raise RuntimeError(f"the draft for {plan.tag} does not match the release plan")
+    if release["draft"]:
+        body = None if plan.prerelease else _read_release_notes(plan.tag)
+        if not _draft_matches_plan(release, plan, body):
+            raise RuntimeError(f"the draft for {plan.tag} does not match the release plan")
     _check_asset_digests(release, _write_checksums(directory))
     dmg = directory / "Loopflow.dmg"
     key = base64.b64decode(os.environ["SPARKLE_ED_PRIVATE_KEY"].strip(), validate=True)

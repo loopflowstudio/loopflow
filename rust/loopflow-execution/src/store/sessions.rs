@@ -299,6 +299,23 @@ pub fn conversation_history(
     .map(|(rows, _)| rows)
 }
 
+pub fn work_conversation_history(
+    store: &SqliteStore,
+    work: &loopflow_storage::sqlite::sessions::WorkHistoryScope,
+    since: i64,
+) -> StoreResult<Vec<SessionHistory>> {
+    conversation_inputs(
+        store,
+        None,
+        None,
+        None,
+        None,
+        (since, false, None),
+        HistorySelection::Work(work),
+    )
+    .map(|(rows, _)| rows)
+}
+
 /// Select the recent presentation budget before history decoding. Every
 /// unterminated input is retained; explicit drills use conversation_history.
 pub fn recent_conversation_history(

@@ -42,7 +42,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
     if team_current(store, &repository.to_string_lossy()).await {
         return Ok(());
     }
-    let client = super::tracker::Tracker::for_items(&repository).await?;
+    let client = super::tracker::Tracker::for_items(store, &repository).await?;
     // A coworker deleted the item: remove the Task from the plan, keeping its work.
     if client.removed(issue.as_str()).await.map_err(message)? {
         store
@@ -154,24 +154,33 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     };
     let mut live = Vec::new();
     let mut finished = Vec::new();
-    let waves: Vec<_> = store
-        .list_waves(None)
-        .await
-        .map_err(message)?
-        .into_iter()
-        .filter(|wave| same_scope(Path::new(wave.repo())))
-        .collect();
-    for path in store.sqlite.tracked_repositories().map_err(message)? {
-        if same_scope(Path::new(&path)) {
-            let (open, closed) = store.sqlite.tracked_issue_ids(&path).map_err(message)?;
+    let tracker = super::tracker::queued_tracker(repo)
+        .ok_or_else(|| message("tracker configuration changed during refresh"))?;
+    let mut project_repos = HashMap::new();
+    let repositories = store.sqlite.tracked_repositories().map_err(message)?;
+    for path in std::iter::once(repository).chain(
+        repositories
+            .iter()
+            .map(String::as_str)
+            .filter(|path| *path != repository),
+    ) {
+        if same_scope(Path::new(path)) {
+            let (open, closed) = store.sqlite.tracked_issue_ids(path).map_err(message)?;
             live.extend(open);
             finished.extend(closed);
+            for external in store
+                .sqlite
+                .linked_projects(path, tracker)
+                .map_err(message)?
+            {
+                project_repos.entry(external).or_insert(path);
+            }
         }
     }
     let through = now
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(message)?;
-    let client = super::tracker::Tracker::for_items(repo).await?;
+    let client = super::tracker::Tracker::for_items(store, repo).await?;
     let (changes, watermark) = client
         .changes(&scope, since.as_deref(), &through, &live, &finished)
         .await
@@ -192,31 +201,17 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
             }
         }
         let owner = if let Some(task) = &existing {
-            Some(
-                super::task::repository_for_task(store, task)?
-                    .display()
-                    .to_string(),
-            )
+            super::task::repository_for_task(store, task)?
+                .display()
+                .to_string()
         } else {
-            // An issue in the Project a Wave links is that Wave's; any other
-            // issue is this repository's, and ingestion imports it only when
-            // it is in no Project at all.
-            let linked = match &project {
-                Some(project) => store
-                    .project_by_tracker_id(&project.id)
-                    .await
-                    .map_err(message)?,
-                None => None,
-            };
-            match linked {
-                Some(linked) => waves
-                    .iter()
-                    .find(|wave| wave.id() == &linked.wave_id)
-                    .map(|wave| wave.repo().to_owned()),
-                None => Some(repository.to_owned()),
-            }
+            issue
+                .project_id
+                .as_ref()
+                .and_then(|id| project_repos.get(id).copied())
+                .unwrap_or(repository)
+                .to_owned()
         };
-        let Some(owner) = owner else { continue };
         super::tracker::ingest_task(
             store,
             std::path::Path::new(&owner),
@@ -323,7 +318,7 @@ pub(crate) async fn check_owned_work(
             if super::tracker::local_tracker(&store.sqlite, Path::new(&repo)).is_none() {
                 return next_inventory;
             }
-            check_repository_bounded(store, &repo, window).await;
+            try_check_scope(store, &repo, window).await;
             let next = super::tracker::delta_scope(Path::new(&repo))
                 .and_then(|scope| store.sqlite.last_scope_attempt(&scope).map_err(message));
             // Wake when the shared attempt expires, even if another reader made it.
@@ -357,7 +352,7 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
     {
         return false;
     }
-    check_repository_bounded(store, repository, fresh_for(repository)).await;
+    try_check_scope(store, repository, fresh_for(repository)).await;
     let Ok(scope) = super::tracker::delta_scope(std::path::Path::new(repository)) else {
         return false;
     };
@@ -371,24 +366,18 @@ pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Bring the repository's scope delta up to date within five seconds; whether
-/// it changed local state. Unavailable or slow trackers leave state as it is.
-async fn check_repository_bounded(store: &Store, repository: &str, fresh_for: i64) -> bool {
-    let check = tokio::time::timeout(
-        Duration::from_secs(5),
-        check_scope(store, repository, fresh_for),
-    )
-    .await;
-    match check {
-        Ok(Ok(changed)) => changed,
-        result => {
-            tracing::debug!(%repository, ?result, "tracker check pending");
+/// A failed scope check leaves the saved plan available.
+async fn try_check_scope(store: &Store, repository: &str, fresh_for: i64) -> bool {
+    match check_scope(store, repository, fresh_for).await {
+        Ok(changed) => changed,
+        Err(error) => {
+            tracing::debug!(%repository, %error, "tracker check pending");
             false
         }
     }
 }
 
-/// Bound on-demand work and retain local planning when Linear is unavailable.
+/// Exchange changes and retain local planning when the tracker is unavailable.
 pub async fn sync_repository(store: &Store, repository: &str) -> bool {
     sync_scope(store, repository, fresh_for(repository), Scope::All).await
 }
@@ -402,15 +391,8 @@ pub(crate) async fn refresh_repository(store: &Store, repository: &str, scope: S
 }
 
 async fn sync_scope(store: &Store, repository: &str, fresh_for: i64, scope: Scope<'_>) -> bool {
-    let changed = check_repository_bounded(store, repository, fresh_for).await;
-    if let Err(error) = super::tracker::drain::drain_repository(
-        store,
-        repository,
-        scope,
-        super::tracker::drain::Bound::PASS,
-    )
-    .await
-    {
+    let changed = try_check_scope(store, repository, fresh_for).await;
+    if let Err(error) = super::tracker::drain::drain_repository(store, repository, scope).await {
         tracing::debug!(%error, "tracker actions pending");
     }
     changed

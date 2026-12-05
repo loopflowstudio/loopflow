@@ -1,12 +1,12 @@
 import Foundation
 
 /// The server protocol uses one connection per client, a negotiated revision,
-/// and requests multiplexed by id. Mirrors `rust/loopflow/src/server/wire.rs`;
+/// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    public static let revision = 15
-    /// Session attach and continue require Task and Machine selectors.
-    public static let minRevision = 10
+    public static let revision = 17
+    /// Work readings share one planning record.
+    public static let minRevision = 17
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
     /// The largest message a ticketed connection carries.
@@ -218,10 +218,10 @@ public enum ServerOperation: Encodable, Sendable {
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?)
     case requestUpload(bytes: Int)
-    /// Continue an existing Session in a held terminal the server starts with its own
-    /// environment, answered `{terminal_id}`. Repeating `request` starts nothing.
-    /// Naming the Task continues it wherever it runs.
-    case sessionContinue(session: String, request: String, rows: Int, cols: Int, task: String?, agent: String?)
+    /// Open an existing Session in its Machine's environment, answered
+    /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
+    /// opens it wherever it runs.
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?)
     /// Start a Task shell named `shellID` in the checkout of the Machine that runs
     /// the Task, answered `{terminal_id}`; repeating `shellID` starts nothing.
     /// A Task with no checkout is `not_found {reason: "not_started"}`.
@@ -231,8 +231,9 @@ public enum ServerOperation: Encodable, Sendable {
     case taskShellAttach(issue: String, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, session, request, rows, cols, task, machine, agent, terminalID = "terminal_id"
+        case kind, bytes, session, request, rows, cols, task, machine, settings, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
+        case placement
         case query, change
     }
     public func encode(to encoder: Encoder) throws {
@@ -265,16 +266,17 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encodeNil(forKey: .terminalID)
             try box.encode(task, forKey: .task)
             try box.encodeNil(forKey: .machine)
-        case .sessionContinue(let session, let request, let rows, let cols, let task, let agent):
+        case .sessionOpen(let session, let request, let rows, let cols, let task):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.continue", forKey: .kind)
+            try box.encode("session.open", forKey: .kind)
             try box.encode(session, forKey: .session)
             try box.encode(request, forKey: .request)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
             try box.encode(task, forKey: .task)
             try box.encodeNil(forKey: .machine)
-            try box.encode(agent, forKey: .agent)
+            try box.encodeNil(forKey: .settings)
+            try box.encodeNil(forKey: .placement)
         case .taskShellStart(let issue, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("task.shell.start", forKey: .kind)
@@ -398,6 +400,7 @@ public enum ServerMessage: Sendable {
     /// `session.attach`; null once a subscription is confirmed. `revisions` is
     /// what a write advanced; nil for reads and server operations.
     case response(id: String, traceID: String, result: RawJSON, revisions: Revisions?)
+    case progress(id: String, step: String)
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal.
     case bridged(terminalID: String)
@@ -435,6 +438,8 @@ public enum ServerMessage: Sendable {
         case "response":
             self = .response(id: try text("id"), traceID: try text("trace_id"), result: try field("result"),
                              revisions: try field("revisions").decode(Revisions?.self))
+        case "progress":
+            self = .progress(id: try text("id"), step: try text("step"))
         case "bridged": self = .bridged(terminalID: try text("terminal_id"))
         case "reading": self = .reading(id: try text("id"), checkpoint: try text("checkpoint"), frame: try field("frame"))
         case "bulk": self = .bulk(id: try text("id"), ticket: try text("ticket"), bytes: try field("bytes").decode(Int.self))

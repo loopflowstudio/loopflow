@@ -888,11 +888,12 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             assert_eq!(snapshot.machine_id, Some(local.clone()));
             assert_eq!(snapshot.task_id, fixture.task.id.as_str());
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
+            let compact = fixture.task.id.as_str().replace('-', "");
             for issue in [
                 "FILES-1",
                 fixture.task.id.as_str(),
-                &fixture.task.id.as_str()[5..9],
-                &fixture.task.id.as_str()[..9],
+                &compact[..4],
+                &compact[..9],
                 fixture.task.tracker_id.as_ref().unwrap().as_str(),
             ] {
                 let file = super::task_file(issue, ".lf/scratch/note.md", None, false).unwrap();
@@ -2019,7 +2020,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
             || {
                 let repo = std::env::current_dir().unwrap();
                 let error = super::task_status(&repo, None, |_| false).unwrap_err();
-                assert!(error.to_string().contains("Task was deleted"), "{error}");
+                assert!(error.to_string().contains("Work was deleted"), "{error}");
                 let status = super::task_status(&repo, Some("HISTORY-1"), |_| false).unwrap();
                 let snapshot = status.execution.as_ref().unwrap();
                 assert_eq!(
@@ -2593,12 +2594,13 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
         "{error}"
     );
     db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,?2,?3,?4)",
+        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?5)",
         [
             parent.task.id.as_str(),
             &parent.task.worktree.as_ref().unwrap().display().to_string(),
             &parent.task.branch,
             &parent.task.base_commit,
+            &parent.task.workspace_slug,
         ],
     )
     .unwrap();
@@ -3141,7 +3143,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     assert!(refusal(None).contains("#101 open, running"));
     let blocked = refusal(abandon);
     assert!(
-        blocked.contains("lf task interrupt WORK-2") && blocked.contains(live.as_str()),
+        blocked.contains("lf work interrupt WORK-2") && blocked.contains(live.as_str()),
         "{blocked}"
     );
     conn.execute(

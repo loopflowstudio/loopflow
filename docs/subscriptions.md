@@ -66,7 +66,7 @@ status. Other clients handle model-specific authentication when they start.
 
 Each retry after a wait restarts at the first entry of `agents` using whatever
 native login is active on the Machine, so renewing usage or signing in picks up
-automatically. `lf task status <ID>` shows the wait and next retry time.
+automatically. `lf work status <ID>` shows the wait and next retry time.
 
 ## Sign in on any Machine
 
@@ -164,7 +164,7 @@ approver needs no terminal, so unattended sign-ins use one.
 ```bash
 lf ondemand add code --provider daytona --vcpus 4 --memory-gb 8 --max 2 \
   --max-usd-per-hour 0.40 --logins codex,github
-lf task run LOO-570 --rent code
+lf work run LOO-570 --rent code
 ```
 
 Task placement signs in to the template's `--logins` or, when unset, to the

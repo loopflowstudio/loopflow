@@ -25,9 +25,9 @@ is also the one Machine that talks to the tracker.
 **1. A Task is a conversation with a workflow behind it.**
 
 ```bash
-lf task create "fix the flaky retry test" --run       # files it, starts its workflow, opens its conversation
-lf -b task create "fix the flaky retry test" --run    # straight to a merged PR, no stops
-lf resume --task <ID>                                 # pick up its conversation from any terminal
+lf work create "fix the flaky retry test" --run       # files it, starts its workflow, opens its conversation
+lf -b work create "fix the flaky retry test" --run    # straight to a merged PR, no stops
+lf resume --work <ID>                                 # pick up its conversation from any terminal
 ```
 
 Each Task carries:
@@ -37,17 +37,17 @@ Each Task carries:
   it. Open it in several terminals or Desktop at once; it outlives closed
   windows, `lf install` updates, crashes and reboots.
 - **A workflow (Graph).** Steps like `design`, `implement`, `qa`, `ship-review`,
-  and `deliver`, each running in the Task's own worktree and branch. `lf task run`
+  and `deliver`, each running in the Task's own worktree and branch. `lf work run`
   pauses at `interactive:` steps for your input and runs the rest headless;
-  `lf -b task run` or `lf task auto on` runs every step autonomously.
+  `lf -b work run` or `lf work auto on` runs every step autonomously.
 - **Its own pull request, branch and tracker issue,** kept together, through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
-lf task status <ID>                          # where it stands and what it needs from you
-lf session usage --task <ID>                 # tokens and cost across every run
+lf work status <ID>                          # where it stands and what it needs from you
+lf session usage --work <ID>                 # tokens and cost across every run
 lf land                                      # merge when CI passes; repair failures if not
 ```
 
@@ -75,29 +75,23 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 ```bash
 lf audit                        # run one Skill right now
 lf graph ship-api               # design with you, then run the rest headless
-lf task run <ID> ship-api       # run a Task through it, pausing at design
-lf -b task run <ID> ship-api    # run every step headless to a merged PR
+lf work run <ID> ship-api       # run a Task through it, pausing at design
+lf -b work run <ID> ship-api    # run every step headless to a merged PR
 ```
 
 Built-in Graphs (`feature`, `code`, `quick`, `research`, `optimize`) work out of
 the box and are templates you can customize (`lf graph customize feature`).
 Extend built-in or repository Skills with `extends: lf:<name>` or `extends: <name>` instead of forking them.
 
-**3. Organize Tasks into Waves.** A Wave is an area of work with its own goal
-(`GOAL.md`), memory (`lf memory`) and plan, and its own setup for every Task in
-it: the Graph, the agent, and the machine where it runs. Your repository is the
-Wave for Tasks without one.
-
-```yaml
-# .lf/wave/infrastructure/config.yaml (committed)
-graph: code
-auto: on              # infrastructure Tasks go from request to merged PR
-agent: claude:opus
-```
+**3. Organize Work into named areas.** Group related Work under a durable
+brief and share settings and memory through its descendants.
 
 ```bash
-lf --wave infrastructure set machine mini    # run your infra Tasks on a remote box
-lf wave status infrastructure                # every setting and where it came from
+lf work create --name infrastructure --description "Keep production reliable."
+lf --work infrastructure config set graph code
+lf --work infrastructure config set agent claude:opus
+lf --work infrastructure config set machine.tasks mini
+lf work list --work infrastructure
 ```
 
 **Without a Task,** `lf` still launches any agent or Skill directly:
@@ -120,7 +114,7 @@ lf resume                                  # return to this checkout's conversat
   steps move to the next agent in your `agents` list, or wait and try again.
 - **Workflows are files in your repository.** Skills are Markdown and Graphs
   are YAML under `.lf/`, reviewed like code. A Graph can loop
-  (`sync → implement` inside `concept-review → realign`), branch (`xor`), write the docs before the
+  (`sync → implement` inside `concept-review`), branch (`xor`), write the docs before the
   code (`write-docs`), keep QA playbooks (`.lf/qa/`), and stop for you with
   one summary page (`ship-review`).
 - **Your team keeps its tools.** Teammates review PRs on GitHub and comment in
@@ -168,7 +162,7 @@ Each page picks up where the previous one leaves off:
 
 ```text
 .lf/                      # Committed repo config and extensions
-  config.yaml             # Default graph, tracker, context, release targets
+  config.yaml             # Default graph, tracker, context, merge method
   config.local.yaml       # Your private repo/Wave preferences (auto-excluded from Git)
   skills/                 # Repo Skills (extend or replace builtins)
   graphs/                 # Repo Graphs
@@ -176,7 +170,7 @@ Each page picks up where the previous one leaves off:
   theme.css               # Optional CSS custom properties for review pages
   qa/                     # Repo QA playbooks, updated by `qa`
   wave/<name>/            # Wave GOAL.md and config.yaml
-.lf/scratch/              # Working notes (excluded from Git; carried across Machines)
+.lf/scratch/              # Git-ignored working notes with optional per-branch backup
 ~/.lf/                    # Global config, skills, and local SQLite stores
   loopflow.db             # Active state: Tasks, work memory, Sessions, running Processes
   history.db              # Turns (kept) and Session history (90 days)
@@ -185,7 +179,7 @@ Each page picks up where the previous one leaves off:
 ## Context at a glance
 
 Providers load `AGENTS.md` natively; Loopflow adds `LOOPFLOW.md` (the operating
-contract), the scratch directory, work memory, and `.lf/wave/` goals automatically. Pull in more context when
+contract), the scratch directory, work memory, and Work briefs automatically. Pull in more context when
 you need it:
 
 ```bash

@@ -87,6 +87,7 @@ HOME_HTML = (
     .replace("{download_url}", INSTALL_CONTENT["download_url"])
     .replace("{install_command}", INSTALL_CONTENT["install_command"])
 )
+ARCHITECTURE_HTML = (Path(__file__).parent / "architecture.html").read_text()
 
 # Copy buttons carry the text they copy.
 COPY_SCRIPT = """
@@ -205,9 +206,13 @@ DOCS_AREAS = (
 ARCHITECTURE_AREA = DocArea(
     "Developer architecture",
     "dev/index",
-    "Follow one Skill run through the implementation, then open the subsystem you need.",
+    "Start with one Work tree, External Connections, and Session primitives, then open the subsystem you need.",
     (
-        DocPage("Architecture", "dev/index", "A developer's path through the whole system"),
+        DocPage(
+            "Architecture",
+            "dev/index",
+            "One recursive Work tree, External Connections, and durable Session primitives",
+        ),
         DocPage(
             "Execution",
             "dev/execution",
@@ -999,7 +1004,11 @@ def _docs_page(slug: str, title: str, architecture: bool = False):
                             cls="docs-page-header",
                         ),
                         DocsDirectory() if slug == "index" and not architecture else None,
-                        *render_markdown(body, slug),
+                        *(
+                            [NotStr(ARCHITECTURE_HTML)]
+                            if slug == "dev/index"
+                            else render_markdown(body, slug)
+                        ),
                         DocsPager(
                             slug,
                             pages=ARCHITECTURE_PAGES if architecture else DOC_PAGES,

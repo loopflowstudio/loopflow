@@ -1,13 +1,7 @@
-use crate::support;
-
-use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use loopflow_execution::graph::Command as GraphCommand;
-use loopflow_test_support::TestRepo;
 use serde_json::Value;
-use support::EnvGuard;
 
 fn run(repo: &Path, home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_lf"))
@@ -55,31 +49,4 @@ fn ci_remains_a_read_only_home_report_outside_a_checkout() {
     assert_eq!(sessions, 0);
     // Nothing references the finished read, so its exit forgets it.
     assert_eq!(processes, 0);
-}
-
-#[test]
-fn release_bump_uses_the_same_operation_from_cli_and_captured_graph() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        "Cargo.toml",
-        "[package]\nname = \"fixture\"\nversion = \"0.9.0\"\n",
-    );
-    success(run(repo.path(), home.path(), &["release", "bump", "0.9.1"]));
-    assert!(fs::read_to_string(repo.path().join("Cargo.toml"))
-        .unwrap()
-        .contains("version = \"0.9.1\""));
-
-    let captured = GraphCommand {
-        command: "repo".into(),
-        args: ["release", "bump", "0.9.2"].map(str::to_string).to_vec(),
-    };
-    // A Graph runs the captured operation under its current owner.
-    let argv = captured.current().argv();
-    let argv: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
-    success(run(repo.path(), home.path(), &argv));
-    assert!(fs::read_to_string(repo.path().join("Cargo.toml"))
-        .unwrap()
-        .contains("version = \"0.9.2\""));
 }

@@ -40,7 +40,12 @@ fn codex_task(
     home: &Path,
     files: &[(&str, &str)],
 ) -> (loopflow_test_support::MachineServer, PathBuf, String) {
-    let server = loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), home);
+    let server = loopflow_test_support::MachineServer::start_with_env(
+        env!("CARGO_BIN_EXE_lf"),
+        home,
+        &format!("{}:/usr/bin:/bin", home.join("bin").display()),
+        &[("CODEX_HOME", home.join(".codex").as_os_str())],
+    );
     let worktree = repo.create_named_worktree("native");
     for (path, content) in files {
         let path = worktree.join(path);
@@ -684,7 +689,7 @@ exit 23
     let first = invoke("start");
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
-    assert!(first.contains("Memory (Wave fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
+    assert!(first.contains("Memory (fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
     assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));
@@ -1809,7 +1814,11 @@ exit 17
     }
     let db = rusqlite::Connection::open(&registered.database).unwrap();
     let tasks: i64 = db
-        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id AND short_name IS NULL",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(tasks, 1, "launching never creates another Task");
     fs::remove_dir_all(task_checkout).unwrap();

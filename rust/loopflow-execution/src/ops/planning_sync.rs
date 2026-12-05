@@ -36,7 +36,7 @@ pub fn find_task(
 /// runs after its reply; queued actions are durable rows, so a server that
 /// stops before it runs loses nothing. Failure leaves its successful local
 /// mutation and durable pending state intact.
-pub(crate) async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
+pub async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
     let (deferred, owner) = (repo.to_owned(), saved.cloned());
     if crate::journal::request::after_reply(move || {
         after_reply(|store| async move { sync_saved(&store, &deferred, owner.as_ref()).await })
@@ -71,13 +71,9 @@ pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionO
     if super::tracker::local_tracker(&store.sqlite, Path::new(repo)).is_none() {
         return;
     }
-    if let Err(error) = super::tracker::drain::drain_repository(
-        store,
-        repo,
-        saved.map_or(Scope::All, Scope::First),
-        super::tracker::drain::Bound::PASS,
-    )
-    .await
+    if let Err(error) =
+        super::tracker::drain::drain_repository(store, repo, saved.map_or(Scope::All, Scope::First))
+            .await
     {
         tracing::debug!(%error, "planning synchronization pending after local save");
         crate::journal::request::diagnostic(format_args!(
@@ -100,14 +96,23 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
     })
 }
 
+/// When a planning refresh reads the Wave's complete Linear inventory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveInventory {
+    IfStale,
+    Force,
+}
+
 /// Exchange the repository delta and queued saves, then read the Wave's
-/// Linear inventory. Desktop runs this on a clock, so it makes no tracker
-/// Project except one a queued Task is sent into.
-pub async fn refresh_wave(wave: &crate::work::wave::Wave, tracker: TrackerKind) -> OpsResult<()> {
+/// Linear inventory when due or explicitly requested.
+pub async fn refresh_wave(
+    wave: &crate::work::wave::Wave,
+    inventory: WaveInventory,
+) -> OpsResult<()> {
     let store = planning_store().await?;
-    if super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())).is_none() {
+    let Some(tracker) = super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())) else {
         return Ok(());
-    }
+    };
     let project = store.sqlite.wave_project(wave.id()).map_err(message)?;
     super::tracker_events::refresh_repository(
         &store,
@@ -115,14 +120,8 @@ pub async fn refresh_wave(wave: &crate::work::wave::Wave, tracker: TrackerKind) 
         Scope::First(&ActionOwner::Project(project)),
     )
     .await;
-    if tracker == TrackerKind::Linear
-        && store
-            .project_of_wave(wave.id())
-            .await
-            .map_err(message)?
-            .is_some_and(|project| project.tracker_id.is_some())
-    {
-        super::linear::refresh_wave(Path::new(wave.repo()), wave.slug()).await?;
+    if tracker == TrackerKind::Linear {
+        super::linear::refresh_wave_inventory(&store, wave, inventory).await?;
     }
     Ok(())
 }
@@ -162,6 +161,10 @@ pub(super) async fn open_planning_store(config: &StorageConfig) -> OpsResult<Sto
 pub(crate) async fn lock_wave_planning(
     wave: &WaveId,
 ) -> OpsResult<Arc<crate::store::PlanningLocks>> {
+    lock_work_planning(wave.as_str()).await
+}
+
+pub(crate) async fn lock_work_planning(work: &str) -> OpsResult<Arc<crate::store::PlanningLocks>> {
     // Keep the existing lock inode namespace shared with already-running callers.
     let path = crate::store::lf_home_dir().join("chapter-locks");
     #[cfg(any(test, feature = "test-support"))]
@@ -174,7 +177,7 @@ pub(crate) async fn lock_wave_planning(
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path.join(format!("{wave}.lock")))
+        .open(path.join(format!("{work}.lock")))
         .map_err(|error| OpsError::Message(error.to_string()))?;
     // The OS releases the lock if the holder exits.
     for _ in 0..300 {

@@ -25,17 +25,13 @@ struct TaskHistoryFilter: Equatable {
         if !task.isCompleted || task.condition.unresolvedExecution { return true }
         guard task.lifecycle == .done, showCompleted else { return false }
         if days == 0 { return true }
-        guard let timestamp = task.task.completedAt, let date = Self.completionDate(timestamp) else { return false }
+        guard let timestamp = task.task.endedAt else { return false }
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
         return date <= now && date >= now.addingTimeInterval(-Double(days) * 86_400)
-    }
-
-    static func completionDate(_ timestamp: String) -> Date? {
-        if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp) { return date }
-        return try? Date.ISO8601FormatStyle().parse(timestamp)
     }
 }
 
-/// Closed Tasks paged from `lf task list --done`, most recently closed first.
+/// Closed Tasks paged from `lf work list --closed`, most recently closed first.
 /// The Wave's status carries only open Tasks.
 struct ClosedTaskHistory {
     private(set) var tasks: [RoadmapTask] = []
@@ -50,9 +46,8 @@ struct ClosedTaskHistory {
 
     /// Whether the pages reach back to `date`.
     func reaches(_ date: Date) -> Bool {
-        guard let oldest = tasks.last(where: { $0.task.completedAt != nil })?.task.completedAt,
-              let closed = TaskHistoryFilter.completionDate(oldest) else { return false }
-        return closed < date
+        guard let oldest = tasks.last(where: { $0.task.endedAt != nil })?.task.endedAt else { return false }
+        return Date(timeIntervalSince1970: TimeInterval(oldest)) < date
     }
 
     /// The open inventory, then closed Tasks it does not already hold.

@@ -26,7 +26,7 @@ use tokio::sync::OnceCell;
 
 use crate::linear::local_identifier;
 use crate::ops::tracker::{TrackerError, TrackerResult};
-use loopflow_storage::planning::{TrackerComment, TrackerEvent, TrackerItem};
+use loopflow_storage::planning::{TrackerComment, TrackerEvent, TrackerItem, TrackerProject};
 
 const ASANA_BASE_URL: &str = "https://app.asana.com/api/1.0";
 const TASK_FIELDS: &str = "gid,external,name,html_notes,completed,completed_at,modified_at,permalink_url,due_on,assignee.gid,memberships.project.gid";
@@ -40,7 +40,6 @@ const PAGE_LIMIT: &str = "100";
 
 #[derive(Debug, Clone)]
 pub struct AsanaClient {
-    client: reqwest::Client,
     token: String,
     /// The repository's Asana team: its planning scope, like a Linear Team.
     team: String,
@@ -48,6 +47,7 @@ pub struct AsanaClient {
     repository: String,
     /// The team project's gid, resolved once per client.
     project: Arc<OnceCell<String>>,
+    project_links: std::collections::HashSet<String>,
     base_url: String,
 }
 
@@ -85,6 +85,7 @@ struct Project {
     name: String,
     html_notes: Option<String>,
     modified_at: Option<String>,
+    permalink_url: Option<String>,
 }
 
 impl Project {
@@ -123,6 +124,9 @@ struct Story {
     created_by: Option<Reference>,
 }
 
+static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
+    std::sync::LazyLock::new(crate::ops::tracker::http_client);
+
 impl AsanaClient {
     pub fn new(token: String, team: &str, repository: String) -> Self {
         Self::with_base_url(token, team, repository, ASANA_BASE_URL.to_string())
@@ -135,11 +139,11 @@ impl AsanaClient {
         base_url: String,
     ) -> Self {
         Self {
-            client: reqwest::Client::new(),
             token,
             team: team_gid(team),
             repository,
             project: Arc::default(),
+            project_links: Default::default(),
             base_url,
         }
     }
@@ -191,12 +195,59 @@ impl AsanaClient {
             .find(|project| project.identity().as_deref() == Some(id)))
     }
 
-    /// The revision of the Asana project mirroring Loopflow Project `id`, if any.
-    pub(crate) async fn project_revision(&self, id: &str) -> TrackerResult<Option<Option<String>>> {
-        Ok(self
-            .wave_project(id)
-            .await?
-            .map(|project| project.modified_at))
+    pub(crate) fn with_project_links(mut self, links: Vec<String>) -> Self {
+        self.project_links = links.into_iter().collect();
+        self
+    }
+
+    pub(crate) async fn named_project(&self, key: &str) -> TrackerResult<Option<TrackerProject>> {
+        let key = key.trim();
+        let gid = key
+            .strip_prefix("https://app.asana.com/")
+            .and_then(|path| {
+                path.rsplit_once("/project/")
+                    .map(|(_, project)| project)
+                    .or_else(|| path.strip_prefix("0/"))
+                    .map(|project| project.split(['/', '?', '#']).next().unwrap_or(project))
+            })
+            .unwrap_or(key);
+        let mut matches = self.team_projects().await?.into_iter().filter(|project| {
+            project.gid == gid
+                || project.name.eq_ignore_ascii_case(key)
+                || project.permalink_url.as_deref() == Some(key)
+        });
+        let Some(project) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(message(format!(
+                "several Asana Projects match {key:?}; use the Project ID"
+            )));
+        }
+        let description = project
+            .html_notes
+            .as_deref()
+            .map(rich_text::to_markdown)
+            .map(|notes| {
+                notes
+                    .lines()
+                    .take_while(|line| !line.starts_with(IDENTITY_LABEL))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .trim()
+                    .to_owned()
+            });
+        Ok(Some(TrackerProject {
+            id: project.identity().unwrap_or(project.gid),
+            revision: project.modified_at,
+            slug: loopflow_storage::planning::project_slug(&project.name),
+            name: project.name,
+            summary: String::new(),
+            description,
+            status: loopflow_model::plan::ProjectStatus::Planned,
+            url: project.permalink_url,
+            team_ids: vec![self.team.clone()],
+        }))
     }
 
     /// Move the task into the Wave Project `target`, leaving any other mirrored
@@ -206,7 +257,9 @@ impl AsanaClient {
             .team_projects()
             .await?
             .into_iter()
-            .filter(|project| project.identity().is_some())
+            .filter(|project| {
+                project.identity().is_some() || self.project_links.contains(&project.gid)
+            })
             .map(|project| project.gid)
             .collect();
         for member in task.memberships.iter().filter_map(|m| m.project.as_ref()) {
@@ -389,7 +442,12 @@ impl AsanaClient {
             .filter_map(|m| m.project.as_ref().map(|p| p.gid.as_str()))
             .collect();
         let in_scope = members.contains(&repository);
-        let project_id = if members.iter().any(|gid| *gid != repository) {
+        let project_id = if let Some(gid) = members
+            .iter()
+            .find(|gid| **gid != repository && self.project_links.contains(**gid))
+        {
+            Some((*gid).to_owned())
+        } else if members.iter().any(|gid| *gid != repository) {
             self.team_projects()
                 .await?
                 .into_iter()
@@ -474,8 +532,7 @@ impl AsanaClient {
         } else {
             format!("{query}&")
         };
-        let mut request = self
-            .client
+        let mut request = HTTP_CLIENT
             .request(
                 method,
                 format!("{}{route}?{query}opt_fields={fields}", self.base_url),
@@ -484,20 +541,24 @@ impl AsanaClient {
         if let Some(data) = data {
             request = request.json(&json!({"data": data}));
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| message(format!("Asana request failed: {error}")))?;
+        let response = request.send().await.map_err(|error| {
+            message(crate::ops::tracker::http_error(
+                "Asana request failed",
+                error,
+            ))
+        })?;
         let status = response.status();
         let retry_after = response
             .headers()
             .get("retry-after")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<i64>().ok());
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| message(format!("failed to read Asana response: {error}")))?;
+        let body = response.bytes().await.map_err(|error| {
+            message(crate::ops::tracker::http_error(
+                "failed to read Asana response",
+                error,
+            ))
+        })?;
         if status == StatusCode::NOT_FOUND {
             return Err(AsanaFailure::NotFound);
         }

@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -14,6 +14,10 @@ use loopflow_storage::sqlite::task_pause::StoppingSession;
 
 /// Bound both execution and inherited output pipes, then reap the owned group.
 pub fn bounded_output(command: &mut Command, timeout: Duration) -> std::io::Result<Output> {
+    collect_output(command, timeout, u64::MAX - 1)
+}
+
+fn collect_output(command: &mut Command, timeout: Duration, max_stream: u64) -> io::Result<Output> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -29,14 +33,23 @@ pub fn bounded_output(command: &mut Command, timeout: Duration) -> std::io::Resu
     let (sender, receiver) = mpsc::channel();
     let stdout = child.stdout.take().expect("stdout was piped");
     let stderr = child.stderr.take().expect("stderr was piped");
-    for (index, mut pipe) in [
+    for (index, pipe) in [
         (0, Box::new(stdout) as Box<dyn Read + Send>),
         (1, Box::new(stderr)),
     ] {
         let sender = sender.clone();
         thread::spawn(move || {
             let mut bytes = Vec::new();
-            let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
+            let result = pipe
+                .take(max_stream + 1)
+                .read_to_end(&mut bytes)
+                .and_then(|n| {
+                    if n as u64 > max_stream {
+                        Err(io::Error::other("command inspection output limit exceeded"))
+                    } else {
+                        Ok(bytes)
+                    }
+                });
             let _ = sender.send((index, result));
         });
     }
@@ -228,10 +241,17 @@ pub mod foreground;
 #[cfg(test)]
 mod installation_tests;
 mod lifeline;
+mod machine_environment;
+mod provider_launch;
 pub use lifeline::{
-    agent_process_lifeline_path, hold_agent_process_lifeline, inherit_lifelines,
-    release_agent_lifeline, spawn_agent_process, spawn_native_agent_process, WATCHDOG,
+    agent_process_lifeline_path, release_agent_lifeline, spawn_agent_process,
+    spawn_native_agent_process, WATCHDOG,
 };
+pub(crate) use lifeline::{open_agent_process_lifeline, retain_lifeline};
+pub use machine_environment::MachineEnvironment;
+pub(crate) use machine_environment::SHELL_DEADLINE;
+pub use provider_launch::ProviderLaunch;
+pub(crate) use provider_launch::{current_environment, open_diagnostics};
 
 pub(crate) fn current_process_group_id() -> Option<u32> {
     // SAFETY: getpgrp has no preconditions and does not dereference memory.
@@ -351,16 +371,6 @@ pub fn which_on_path(name: &Path) -> Option<PathBuf> {
     which_in(name, &std::env::var_os("PATH")?)
 }
 
-/// The executable `command` would start, resolved on the `PATH` it will run
-/// with, as spawning it resolves it.
-pub(crate) fn which_command(command: &std::process::Command) -> Option<PathBuf> {
-    let path = match command.get_envs().find(|(name, _)| *name == "PATH") {
-        Some((_, path)) => path.map(std::ffi::OsStr::to_os_string),
-        None => std::env::var_os("PATH"),
-    };
-    which_in(Path::new(command.get_program()), &path?)
-}
-
 fn which_in(name: &Path, path: &std::ffi::OsStr) -> Option<PathBuf> {
     if name.components().count() > 1 {
         return executable_file(name).then(|| name.to_path_buf());
@@ -402,12 +412,25 @@ pub(crate) fn shell_escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-
     use std::os::unix::process::CommandExt;
     use std::process::Command;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use super::terminate_process_group;
+    use super::{bounded_output, terminate_process_group};
+
+    #[test]
+    fn deadline_covers_child_and_inherited_pipes() {
+        for script in ["sleep 30", "sleep 30 & exit 0"] {
+            let started = Instant::now();
+            let error = bounded_output(
+                Command::new("sh").args(["-c", script]),
+                Duration::from_millis(100),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            assert!(started.elapsed() < Duration::from_secs(2));
+        }
+    }
 
     #[test]
     fn a_program_is_found_only_as_an_executable_file() {

@@ -27,7 +27,7 @@ struct WorkNavigationProofTests {
             var task = template
             var planning = try #require(task["task"] as? [String: Any])
             planning["id"] = "scroll-task-\(index)"
-            planning["name"] = "Work item \(index)"
+            planning["title"] = "Work item \(index)"
             planning["rank"] = Double(index)
             planning["completed"] = false
             task["task"] = planning
@@ -39,10 +39,9 @@ struct WorkNavigationProofTests {
         }
         snapshot["tasks"] = evidence
         let roadmap = String(decoding: try JSONSerialization.data(withJSONObject: snapshot), as: UTF8.self)
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmap
-            case "wave" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
             case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Unexpected operation in navigator proof")
@@ -154,10 +153,9 @@ struct WorkNavigationProofTests {
         tasks["items"] = items; plan["tasks"] = tasks
         let roadmap = String(decoding: try JSONSerialization.data(withJSONObject: plan), as: UTF8.self)
         let planning = RoadmapSource(roadmap)
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch (args.first, args.dropFirst().first) {
             case ("plan", "list"): return await planning.read()
-            case ("wave", "list"): return "[]"
             case ("session", "history"): return #"{"truncated":false,"items":[]}"#
             case ("session", "list"): return try await named.page(args)
             case ("session", "rename"): return try await named.rename(args)
@@ -439,10 +437,9 @@ struct WorkNavigationProofTests {
         let surfaces = try terminals.map { try #require($0.surface) }
         let layouts = paths.map { fixtureWork(registry, fixtureWorkspace($0)).multiplexer.layout }
         let sessionJSON = String(decoding: try JSONSerialization.data(withJSONObject: records), as: UTF8.self)
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return #"{"generated_at":1,"waves":[]}"#
-            case "wave" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessionJSON),"next":null}"#
             default: throw RegistryQueryError("Local row must focus its existing shell")
             }
@@ -590,10 +587,9 @@ struct WorkNavigationProofTests {
           "title":"Other repository conversation","detail":"Existing external client","cwd":"/src/context",
           "state":"active","work_path":null,"action":\(sessionActionFixtureJSON(state: "active")),"blocked": false, "title_source":"generated","ended": null, "start": null, "outlook": null, "status_line": null, "graph_membership":{"kind":"independent"},"task_ids": [], "agent_process_id": "44444444-4444-4444-8444-444444444444", "turn":null,"raw":false,"terminal_ids":[],"open_argv":["lf","session","resume","context-session"]}]
         """
-        let query = RegistryQuery { args, cwd in
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, cwd in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmap
-            case "wave" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().first == "list":
                 return #"{"entries":\#(cwd == "/src/context" ? otherRecords : records),"next":null}"#
             case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#

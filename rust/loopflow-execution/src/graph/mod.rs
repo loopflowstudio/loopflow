@@ -166,7 +166,7 @@ impl Command {
             "install" => Some("self"),
             "usage" => Some("session"),
             "replay" => Some("history"),
-            "release" | "ci" | "tokens" => Some("repo"),
+            "ci" | "tokens" => Some("repo"),
             _ => None,
         };
         if let Some(owner) = owner {
@@ -1544,7 +1544,10 @@ mod tests {
         let pursue = compile_graph(&load_graph("pursue", tmp.path()).unwrap(), tmp.path()).unwrap();
         assert_eq!(
             edges(&pursue),
-            [("implement".to_string(), 1), ("realign".to_string(), 3)]
+            [
+                ("implement".to_string(), 1),
+                ("concept-review".to_string(), 2)
+            ]
         );
 
         // A block's last step returns to its first; nesting needs no names.
@@ -1904,7 +1907,7 @@ Design the feature.
                 assert!(!step.interactive);
                 assert!(step.returns.is_none());
                 let content = step.skill.content.as_ref().unwrap();
-                assert!(content.contains("lf wave list --json"));
+                assert!(content.contains("lf work list --named --json"));
                 assert!(content.contains("LF_GRAPH_ID"));
                 step.skill.name.as_str()
             })

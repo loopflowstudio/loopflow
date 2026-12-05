@@ -268,7 +268,6 @@ extension ConfigurationDefinition {
         return switch key {
         case "context.budgets": "Context budgets"
         case "diff_groups": "Diff groups"
-        case "release": "Release targets"
         case "session": "Session lifetime"
         case "machines": "Registered Machines"
         case "connections": "Connection addresses"

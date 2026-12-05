@@ -22,9 +22,12 @@ struct NewTaskTests {
         let graphs = try #require(JSONSerialization.jsonObject(with: Data(fixture("wave_graph.json").utf8)) as? [Any])
         let repository = String(decoding: try JSONSerialization.data(withJSONObject: graphs[1]), as: UTF8.self)
         let calls = OSAllocatedUnfairLock<[[String]]>(initialState: [])
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(serve: { read in
+            #expect(read == .waveGraph(directory: "/repo", wave: nil))
+            return ReadOutput(repository)
+        }) { args, _ in
             calls.withLock { $0.append(args) }
-            return args.starts(with: ["task"]) ? receipt : repository
+            return receipt
         }
         let created = try await query.createTask(request: "-v is ignored", wave: "product", graph: "auto", run: true, cwd: "/repo")
         #expect(created.receipt.task.identifier == "LOO-1")
@@ -32,17 +35,16 @@ struct NewTaskTests {
         #expect(created.session?.id == created.receipt.sessionId)
         #expect(created.session?.openArgv.isEmpty == false)
         // Until the Task's reading arrives, its row says where it stands.
-        #expect(created.row.setupPosition == "Starting code")
+        #expect(created.row?.setupPosition == "Starting code")
         let shown = try await query.waveGraph(wave: nil, cwd: "/repo")
         #expect(shown.wave == nil)
         #expect(shown.default.name == "code")
         #expect(shown.default.source == "builtin")
         let submitted = calls.withLock { $0 }
         #expect(UUID(uuidString: submitted[0][3]) != nil)
-        #expect([Array(submitted[0].prefix(2)) + Array(submitted[0].dropFirst(4)), submitted[1]] == [
-            ["task", "create", "--wave", "product", "--graph", "auto", "--run", "--json", "--", "-v is ignored"],
-            ["wave", "graph", "show", "--no-wave", "--json"],
-        ])
+        #expect(submitted.count == 1)
+        #expect(Array(submitted[0].prefix(2)) + Array(submitted[0].dropFirst(4)) ==
+            ["task", "create", "--wave", "product", "--graph", "auto", "--run", "--json", "--", "-v is ignored"])
         // A headless `-b` run answers with no conversation.
         let batch = try RegistryQuery.decode([TaskCreated].self, from: fixture("task_create_receipt.json"))[1]
         #expect(batch.receipt.sessionId == nil && batch.session == nil)
@@ -75,11 +77,13 @@ struct NewTaskTests {
     func sheetDefaultsToTheReportedWorkflow() async throws {
         let catalog = try fixture("graph_catalog.json")
         let defaultGraph = #"{"wave_id": null, "wave": null, "default": {"name": "feature", "source": "repository"}}"#
-        let query = RegistryQuery { args, _ in
-            if args.starts(with: ["graph", "list"]) { return catalog }
-            if args.starts(with: ["wave", "graph", "show"]) { return defaultGraph }
-            throw RegistryQueryError("The sheet only reads the catalog and the default")
-        }
+        let query = RegistryQuery(serve: { read in
+            switch read {
+            case .graphList: return ReadOutput(catalog)
+            case .waveGraph: return ReadOutput(defaultGraph)
+            default: throw RegistryQueryError("The sheet only reads the catalog and the default")
+            }
+        }) { _, _ in throw RegistryQueryError("Expected a graph read") }
         let model = WorkModel(query: query, repoPath: "/src/loopflow")
         await model.loadGraphCatalog()
         await model.loadGraphDefault(wave: nil)
@@ -112,9 +116,14 @@ struct NewTaskTests {
         entries.append(quick)
         let catalog = String(decoding: try JSONSerialization.data(withJSONObject: entries), as: UTF8.self)
         let defaultGraph = #"{"wave_id": null, "wave": null, "default": {"name": "feature", "source": "repository"}}"#
-        let model = WorkModel(query: RegistryQuery { args, _ in
-            args.starts(with: ["graph", "list"]) ? catalog : defaultGraph
-        }, repoPath: "/src/loopflow")
+        let query = RegistryQuery(serve: { read in
+            switch read {
+            case .graphList: return ReadOutput(catalog)
+            case .waveGraph: return ReadOutput(defaultGraph)
+            default: throw RegistryQueryError("Expected a graph read")
+            }
+        }) { _, _ in throw RegistryQueryError("Expected a graph read") }
+        let model = WorkModel(query: query, repoPath: "/src/loopflow")
         await model.loadGraphCatalog()
         await model.loadGraphDefault(wave: nil)
         var graph: String?

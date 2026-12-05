@@ -79,7 +79,7 @@ fn machine_defaults_route_unowned_tasks_until_one_is_claimed() {
     let route = crate::store::ownership::task_execution_route(&store, &task.id).unwrap();
     assert_eq!(route.machine_id, mini);
     assert!(
-        matches!(route.source, TaskExecutionSource::OwningMachine(OwningMachineSource::Preference(selected)) if selected.scope == crate::config::settings::SettingScope::Wave)
+        matches!(route.source, TaskExecutionSource::OwningMachine(OwningMachineSource::Preference(selected)) if selected.scope == crate::config::settings::SettingScope::Work)
     );
     // Only your Machine for the Wave claims; this one refuses without writing.
     assert!(crate::store::ownership::claim_task(&store, &task.id).is_err());

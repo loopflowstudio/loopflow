@@ -57,9 +57,6 @@ pub fn release_launcher(log: &std::fs::File) -> Result<()> {
     use std::io::Write;
     std::io::stdout().flush()?;
     std::io::stderr().flush()?;
-    if crate::transport::current().is_some() {
-        crate::transport::detach_viewers()?;
-    }
     crate::terminal_output::redirect(log, 1)?;
     crate::terminal_output::redirect(log, 2)?;
     crate::os_process::detached::release();

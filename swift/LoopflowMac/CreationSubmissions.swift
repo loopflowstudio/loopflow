@@ -198,7 +198,7 @@ private struct RecoveredCreationInspector: View {
                     guard let row = reading.row else {
                         throw RegistryQueryError("The recovered Task is no longer available on its original Machine.")
                     }
-                    var lines = ["\(row.task.identifier) · \(row.task.name)", row.section.rawValue.capitalized, row.task.description]
+                    var lines = ["\(row.task.identifier) · \(row.task.title)", row.section.rawValue.capitalized, row.task.description]
                     if let graph = reading.overview?.graph {
                         lines.append("Graph \(graph.name): \(graph.position.step)")
                     }

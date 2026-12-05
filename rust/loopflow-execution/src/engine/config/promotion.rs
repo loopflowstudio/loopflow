@@ -14,8 +14,7 @@ use crate::engine::Error;
 
 fn broader(source: &Destination) -> Option<Destination> {
     match source {
-        Destination::PersonalRepository { repository }
-        | Destination::SharedWave { repository, .. } => Some(Destination::SharedRepository {
+        Destination::PersonalRepository { repository } => Some(Destination::SharedRepository {
             repository: repository.clone(),
         }),
         Destination::PersonalWave { repository, .. } => Some(Destination::PersonalRepository {
@@ -291,11 +290,9 @@ impl<'a> Move<'a> {
 
     fn install(&self, patches: &BTreeMap<PathBuf, String>, undo: bool) -> Result<()> {
         let write = |address: &ResolvedDestination| {
-            self.documents[&address.path].original.write(
-                &address.path,
-                address.root(),
-                &patches[&address.path],
-            )
+            self.documents[&address.path]
+                .original
+                .write(&address.path, &patches[&address.path])
         };
         let (first, second) = if undo {
             (self.source, self.receiving)
@@ -304,11 +301,9 @@ impl<'a> Move<'a> {
         };
         write(first)?;
         if first.path != second.path {
-            self.documents[&first.path].original.verify(
-                &first.path,
-                first.root(),
-                &patches[&first.path],
-            )?;
+            self.documents[&first.path]
+                .original
+                .verify(&first.path, &patches[&first.path])?;
             write(second)?;
         }
         Ok(())
@@ -422,35 +417,6 @@ mod tests {
     use crate::config::files::Destination;
     use crate::engine::config::{get, set};
     use loopflow_test_support::TestRepo;
-
-    #[test]
-    fn a_move_rechecks_which_wave_document_supplied_the_declaration() {
-        let _lock = loopflow_test_support::env_lock().lock().unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
-        let repo = TestRepo::new();
-        repo.create_file(".lf/wave/scan/GOAL.md", "---\nagent: codex\n---\n");
-        let wave = Destination::SharedWave {
-            repository: repo.path().into(),
-            wave: "scan".into(),
-        };
-        let shared = super::broader(&wave).unwrap().resolve().unwrap();
-        let wave = wave.resolve().unwrap();
-        let mut operation = super::Move::read(&wave, &shared, "agent").unwrap();
-        operation.forward().unwrap();
-        let patches = operation.patches().unwrap();
-
-        std::fs::write(&wave.path, "agent: codex\n").unwrap();
-        let error = operation.install(&patches, false).unwrap_err();
-        assert_eq!(
-            error.downcast_ref::<crate::engine::Error>().unwrap().code,
-            crate::engine::ErrorCode::Conflict
-        );
-        assert_eq!(
-            std::fs::read_to_string(wave.path).unwrap(),
-            "agent: codex\n"
-        );
-    }
 
     #[test]
     fn finish_an_interrupted_move_only_if_both_declarations_still_match() {

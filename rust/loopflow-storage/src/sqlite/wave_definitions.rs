@@ -1,11 +1,12 @@
 //! Saved Wave bootstrap inputs and atomic hierarchy registration.
 
 use super::repositories::RepositoryRegistration;
+use super::work_records::LegacyWaveImport;
 use super::{plan_carriers, planning_write, SqliteStore};
 use crate::work::edit::WorkEdit;
 use crate::work::wave::{Wave, WaveLocator};
-use crate::StoreResult;
-use loopflow_model::durable::{ProjectId, RepositoryId};
+use crate::{StoreError, StoreResult};
+use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WaveId;
 use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -24,6 +25,8 @@ pub struct WaveBootstrapRow {
 pub struct WaveBootstrapInputs {
     pub repository: RepositoryRegistration,
     pub waves: Vec<WaveBootstrapRow>,
+    pub imported: std::collections::BTreeMap<String, WaveId>,
+    authored: Vec<WaveId>,
 }
 
 const WAVE_BOOTSTRAP_SELECT: &str =
@@ -50,9 +53,20 @@ fn bootstrap_inputs_in(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let repository = super::repositories::registration_in(conn, repo)?;
+    let mut query =
+        conn.prepare_cached("SELECT path,work_id FROM legacy_wave_imports WHERE repo_id=?1")?;
+    let imported = query
+        .query_map(
+            [repository.selected.as_ref().map(RepositoryId::as_str)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(WaveBootstrapInputs {
-        repository: super::repositories::registration_in(conn, repo)?,
+        repository,
         waves,
+        imported,
+        authored: authored.to_vec(),
     })
 }
 
@@ -66,24 +80,12 @@ pub(super) fn adopt_wave_in(
     parent: Option<&str>,
     origin: planning_write::WriteOrigin,
 ) -> StoreResult<bool> {
-    let held: Option<WaveId> = conn
-        .prepare_cached(
-            "SELECT id FROM waves WHERE repo=?1 AND ifnull(parent_wave_id,'')=ifnull(?2,'')
-             AND name=?3 AND retired_at IS NULL AND id<>?4",
-        )?
-        .query_row(params![repo, parent, name, id], |row| row.get(0))
-        .optional()?;
-    let Some(held) = held else { return Ok(false) };
-
-    conn.execute(
-        "UPDATE waves SET retired_at=unixepoch() WHERE id=?1",
-        [&held],
-    )?;
-    conn.execute(
-        "UPDATE waves SET superseded_by_wave_id=NULL,retirement_reason=NULL
-         WHERE id=?1 AND superseded_by_wave_id IS NOT NULL",
-        [id],
-    )?;
+    let repository =
+        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
+    let parent = parent.unwrap_or(repository.as_str());
+    let Some(held) = release_work_name(conn, parent, name, id.as_str())? else {
+        return Ok(false);
+    };
     planning_write::create(
         conn,
         repo,
@@ -91,81 +93,153 @@ pub(super) fn adopt_wave_in(
             id.as_str(),
             &[
                 Edit::WaveName(name.to_owned()),
-                Edit::WaveParent(parent.map(str::to_owned)),
+                Edit::WaveParent(Some(parent.to_owned())),
                 Edit::WaveRetired(None),
             ],
         ),
         origin,
     )?;
-    if let Some(parent) = parent {
-        super::validate_wave_ancestry(conn, id.as_str(), parent)?;
+    super::children::wave_project_in(conn, id)?;
+    supersede_work_in(conn, repo, &held, id.as_str())?;
+    plan_carriers::discard(conn, repo, "tasks", &held)?;
+    Ok(true)
+}
+
+pub(super) fn release_work_name(
+    conn: &Connection,
+    parent: &str,
+    name: &str,
+    winner: &str,
+) -> StoreResult<Option<String>> {
+    let held: Option<String> = conn
+        .prepare_cached(
+            "UPDATE tasks SET abandoned_at=unixepoch(),planning_state='canceled'
+         WHERE parent_task_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
+           AND abandoned_at IS NULL AND planning_completed_at IS NULL AND id<>?3
+         RETURNING id",
+        )?
+        .query_row(params![parent, name, winner], |row| row.get(0))
+        .optional()?;
+    if let Some(id) = held.as_ref().filter(|id| WaveId::parse(id).is_ok()) {
+        planning_write::save_released_wave(conn, id)?;
     }
-    conn.execute(
-        "UPDATE waves SET superseded_by_wave_id=?2,retirement_reason='adopted the shared Wave'
-         WHERE id=?1",
-        params![held, id],
-    )?;
+    Ok(held)
+}
+
+/// Keep the arriving identity and its fields. Open descendants and local
+/// attachments follow it. Ended descendants stay where their history belongs.
+pub(super) fn supersede_work_in(
+    conn: &Connection,
+    repo: &str,
+    previous: &str,
+    winner: &str,
+) -> StoreResult<()> {
+    conn.prepare_cached(
+        "UPDATE tasks SET superseded_by_id=?2,abandon_reason='adopted the shared Wave' WHERE id=?1",
+    )?
+    .execute(params![previous, winner])?;
+    if WaveId::parse(previous).is_ok() {
+        planning_write::save_released_wave(conn, previous)?;
+    }
     let children = moved_ids(
         conn,
-        "UPDATE waves SET parent_wave_id=?2 WHERE parent_wave_id=?1 AND retired_at IS NULL
+        "UPDATE tasks SET parent_task_id=?2
+         WHERE parent_task_id=?1 AND abandoned_at IS NULL
+           AND CASE WHEN short_name IS NOT NULL THEN planning_completed_at IS NULL
+                    ELSE planning_state IS NOT 'completed' END
          RETURNING id",
-        params![held, id],
+        params![previous, winner],
     )?;
-    plan_carriers::moved(conn, repo, "waves", "wave_parent", &children)?;
-    move_memory(conn, repo, "wave", held.as_str(), id.as_str())?;
-    let previous = super::children::held_wave_project_in(conn, &held)?;
-    if let Some(previous) = &previous {
-        let mut fields = planning_write::read(conn, "projects", previous.as_str())?;
-        for field in &mut fields {
-            if let Edit::ProjectWave(wave) = field {
-                *wave = id.to_string();
-            }
+    let previous_wave = WaveId::parse(previous).ok();
+    let winner_wave = WaveId::parse(winner).ok();
+    let previous_project = previous_wave
+        .as_ref()
+        .map(|wave| super::children::held_wave_project_in(conn, wave))
+        .transpose()?
+        .flatten();
+    let winner_project = winner_wave
+        .as_ref()
+        .map(|wave| super::children::held_wave_project_in(conn, wave))
+        .transpose()?
+        .flatten();
+    for id in &children {
+        conn.prepare_cached("UPDATE tasks SET project_id=?2 WHERE id=?1 AND project_id=?3")?
+            .execute(params![
+                id,
+                winner_project.as_ref().map(|id| id.as_str()),
+                previous_project.as_ref().map(|id| id.as_str())
+            ])?;
+        if WaveId::parse(id).is_ok()
+            && conn
+                .prepare_cached("SELECT short_name IS NOT NULL FROM tasks WHERE id=?1")?
+                .query_row([id], |row| row.get::<_, bool>(0))?
+        {
+            planning_write::save_released_wave(conn, id)?;
         }
-        // The tracker link is unique even across retired Waves. Carry it
-        // forward until an arriving Project supplies the hub's fields.
-        conn.execute(
-            "UPDATE projects SET external_project_id=NULL WHERE id=?1 AND external_project_id IS NOT NULL",
-            [previous.as_str()],
-        )?;
-        let project = match super::children::held_wave_project_in(conn, id)? {
-            Some(project) => project,
-            None => {
-                let project = ProjectId::for_wave(id);
-                planning_write::create(
-                    conn,
-                    repo,
-                    &WorkEdit::for_target(project.as_str(), &fields),
-                    origin,
-                )?;
-                project
-            }
-        };
-        let tasks = moved_ids(
-            conn,
-            "UPDATE tasks SET project_id=?2,planning_revision=planning_revision+1,updated_at=unixepoch()
-             WHERE project_id=?1 RETURNING id",
-            params![previous.as_str(), project.as_str()],
-        )?;
-        plan_carriers::moved(conn, repo, "tasks", "task_project", &tasks)?;
-        move_memory(conn, repo, "project", previous.as_str(), project.as_str())?;
-        super::tracker_actions::retire_wave_in(conn, &held)?;
-    } else {
-        super::children::wave_project_in(conn, id)?;
     }
-
-    // A superseded identity stays available to local history. Its old plan
-    // records must not be offered to the hub as additional Work.
+    if let (Some(project), Some(wave)) = (&previous_project, &previous_wave) {
+        conn.prepare_cached("UPDATE projects SET external_project_id=NULL WHERE id=?1")?
+            .execute([project.as_str()])?;
+        super::tracker_actions::retire_wave_in(conn, wave)?;
+    }
+    plan_carriers::moved(conn, repo, "tasks", "parent_id", &children)?;
+    let settings = conn
+        .prepare_cached(
+            "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at)
+         SELECT ?2,key,value_json,updated_at FROM work_settings WHERE work_id=?1",
+        )?
+        .execute(params![previous, winner])?;
+    if settings != 0 {
+        plan_carriers::moved(conn, repo, "tasks", "settings", &[winner.to_owned()])?;
+    }
     for sql in [
-        "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
-        "DELETE FROM plan_changes WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
+        "UPDATE legacy_wave_imports SET work_id=?2 WHERE work_id=?1",
+        "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
+        "INSERT OR IGNORE INTO work_pins(work_id,pinned_at)
+         SELECT ?2,pinned_at FROM work_pins WHERE work_id=?1",
+        "DELETE FROM work_pins WHERE work_id=?1 AND ?1<>?2",
     ] {
-        let mut clear = conn.prepare_cached(sql)?;
-        clear.execute(params![repo, "waves", held])?;
-        if let Some(previous) = previous.as_ref() {
-            clear.execute(params![repo, "projects", previous.as_str()])?;
-        }
+        conn.prepare_cached(sql)?
+            .execute(params![previous, winner])?;
     }
-    Ok(true)
+    let mut movement = conn.prepare_cached(
+        "UPDATE work_links AS previous SET work_id=?2,
+             unlinked_at=COALESCE(previous.unlinked_at,CASE WHEN previous.domain='tracker' AND EXISTS(
+                 SELECT 1 FROM work_links winner WHERE winner.work_id=?2
+                    AND (winner.domain,winner.provider,winner.external_kind)=
+                        (previous.domain,previous.provider,previous.external_kind)
+                    AND winner.unlinked_at IS NULL
+             ) THEN unixepoch() END)
+         WHERE work_id=?1 RETURNING id,domain,provider,external_kind,external_id",
+    )?;
+    let moved = movement
+        .query_map(params![previous, winner], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                loopflow_model::plan::LinkBinding {
+                    domain: row.get(1)?,
+                    provider: row.get(2)?,
+                    external_kind: row.get(3)?,
+                    external_id: row.get(4)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, binding) in moved {
+        let ids = std::slice::from_ref(&id);
+        plan_carriers::moved(conn, repo, "work_links", "work_id", ids)?;
+        plan_carriers::moved(conn, repo, "work_links", "unlinked_at", ids)?;
+        super::work_records::project_link(
+            conn,
+            winner,
+            &binding,
+            planning_write::WriteOrigin::Hub,
+        )?;
+    }
+    if let Some(project) = previous_project {
+        move_memory(conn, repo, project.as_str(), winner)?;
+    }
+    move_memory(conn, repo, previous, winner)
 }
 
 fn moved_ids(
@@ -175,22 +249,38 @@ fn moved_ids(
 ) -> StoreResult<Vec<String>> {
     let mut statement = conn.prepare_cached(sql)?;
     let ids = statement
-        .query_map(values, |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(ids)
+        .query_map(values, |row| row.get::<_, Option<String>>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids.into_iter().flatten().collect())
 }
 
-fn move_memory(conn: &Connection, repo: &str, kind: &str, old: &str, new: &str) -> StoreResult<()> {
+fn move_memory(conn: &Connection, repo: &str, old: &str, new: &str) -> StoreResult<()> {
     let notes = moved_ids(
         conn,
-        "UPDATE work_memories SET owner_id=?4 WHERE repo=?1 AND owner_kind=?2 AND owner_id=?3
+        "UPDATE work_memories SET owner_id=?3,owner_kind='wave' WHERE repo=?1 AND owner_id=?2
          RETURNING id",
-        params![repo, kind, old, new],
+        params![repo, old, new],
     )?;
     plan_carriers::moved(conn, repo, "work_memories", "memory_owner", &notes)
 }
 
 impl SqliteStore {
+    pub fn retired_work_name(
+        &self,
+        repo: &str,
+        parent: Option<&WaveId>,
+        name: &str,
+    ) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT 1 FROM tasks WHERE parent_task_id=COALESCE(?2,
+                 (SELECT id FROM repository_plans WHERE repo=?1 AND selected=1))
+             AND short_name IS NOT NULL AND abandoned_at IS NOT NULL
+             AND lower(short_name)=lower(?3)",
+        )?;
+        Ok(query.exists(params![repo, parent, name])?)
+    }
+
     pub fn wave_bootstrap_inputs(
         &self,
         repo: &str,
@@ -204,14 +294,15 @@ impl SqliteStore {
     pub fn commit_wave_bootstrap(
         &self,
         repo: &str,
-        authored: &[WaveId],
         inputs: &WaveBootstrapInputs,
         registration: Option<(&RepositoryRegistration, &RepositoryId)>,
         additions: &[WaveBootstrapRow],
+        imports: &[LegacyWaveImport],
+        objective: Option<(&WaveId, &str)>,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if bootstrap_inputs_in(&tx, repo, authored)? != *inputs {
+        if bootstrap_inputs_in(&tx, repo, &inputs.authored)? != *inputs {
             return Ok(false);
         }
         if let Some((saved, id)) = registration {
@@ -257,6 +348,20 @@ impl SqliteStore {
             // A Wave is made with its one Project.
             super::children::wave_project_in(&tx, &wave.id)?;
         }
+        for legacy in imports {
+            super::work_records::import_wave(&tx, repo, legacy)?;
+        }
+        if let Some((id, objective)) = objective {
+            super::work_records::apply_work(
+                &tx,
+                repo,
+                id.as_str(),
+                &[loopflow_model::plan::PlanField::Description(Some(
+                    objective.into(),
+                ))],
+                planning_write::WriteOrigin::Local,
+            )?;
+        }
         tx.commit()?;
         Ok(true)
     }
@@ -270,25 +375,23 @@ impl SqliteStore {
         let at = crate::rows::now_unix();
         for wave in waves {
             let live: bool = tx.query_row(
-                "SELECT retired_at IS NULL FROM waves WHERE id=?1",
+                "SELECT abandoned_at IS NULL FROM tasks WHERE id=?1 AND short_name IS NOT NULL",
                 [wave],
                 |row| row.get(0),
             )?;
             if !live {
                 continue;
             }
+            tx.execute(
+                "UPDATE tasks SET abandon_reason=?2 WHERE id=?1",
+                params![wave, reason],
+            )?;
             planning_write::local(
                 &tx,
                 &crate::work::edit::WorkEdit::for_target(
                     wave.as_str(),
                     &[Edit::WaveRetired(Some(at))],
                 ),
-            )?;
-            tx.execute(
-                "UPDATE waves SET retirement_reason=?2, work_state='abandoned',
-                     work_terminal_at=COALESCE(work_terminal_at, ?3)
-                 WHERE id=?1",
-                params![wave, reason, at],
             )?;
             // A removed Wave's unsent Project and Task changes never reach the tracker.
             super::tracker_actions::retire_wave_in(&tx, wave)?;

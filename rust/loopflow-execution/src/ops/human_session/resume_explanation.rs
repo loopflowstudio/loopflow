@@ -132,7 +132,7 @@ pub async fn explain_resume(
         _ => None,
     };
     let wave = match &scope {
-        Some(PrimaryScope::Wave(wave)) => Some(wave.as_str()),
+        Some(PrimaryScope::Named(wave)) => Some(wave.as_str()),
         _ => None,
     };
     let mut report = SessionResumeExplanation {
@@ -154,7 +154,7 @@ pub async fn explain_resume(
         report.resolution.wave = ContextFact::Unbound;
     }
     if selector.is_none() {
-        if let Some(scope @ (PrimaryScope::Repository(_) | PrimaryScope::Wave(_))) = &scope {
+        if let Some(scope @ (PrimaryScope::Repository(_) | PrimaryScope::Named(_))) = &scope {
             let path = match &report.resolution.repository_path {
                 ContextFact::Bound { value, .. } => Path::new(value),
                 _ => cwd,

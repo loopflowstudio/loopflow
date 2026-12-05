@@ -171,7 +171,7 @@ enum TaskRunStopped {
     #[error("the run of {run} failed {TASK_RUN_ATTEMPTS} times with the same error; this Task run stops here: {cause}")]
     Repeated { run: String, cause: String },
     #[error(
-        "the run of {run} stopped before any agent started, and `lf task run {issue}` starts it again there: {cause}"
+        "the run of {run} stopped before any agent started, and `lf work run {issue}` starts it again there: {cause}"
     )]
     Unlaunched {
         issue: String,
@@ -179,7 +179,7 @@ enum TaskRunStopped {
         cause: String,
     },
     #[error(
-        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf task run {issue}` starts the run again at it"
+        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf work run {issue}` starts the run again at it"
     )]
     Limit {
         issue: String,
@@ -543,7 +543,6 @@ fn spawn_task_child(
     if let Some(cursor) = interrupt {
         command.env(graph_process::TASK_INTERRUPT_CURSOR_ENV, cursor.to_string());
     }
-    loopflow_execution::transport::configure_child(&mut command);
     let output = match log {
         Some(log) => {
             command
@@ -582,13 +581,9 @@ fn registration(
     }
 }
 
-/// Whether this run lets whoever started it go once it is under way: it runs
-/// in a held terminal or detached, and is neither `-b` nor interactive.
+/// A detached run releases its launcher once it is underway.
 pub(crate) fn lets_launcher_go(cli: &Cli) -> bool {
-    !cli.batch
-        && !cli.interactive
-        && (loopflow_execution::transport::current().is_some()
-            || loopflow_execution::os_process::detached::launched())
+    !cli.batch && !cli.interactive && loopflow_execution::os_process::detached::launched()
 }
 
 /// The child a Task run starts: this launcher's options, the Task, then `tail`.
@@ -1059,7 +1054,6 @@ impl RunningGraph<'_> {
                 &[self.cwd],
                 self.task.as_ref(),
             )?;
-            loopflow_execution::transport::configure_child(command.as_std_mut());
             let output = loopflow_execution::terminal_output::TerminalOutput::for_child(
                 command.as_std_mut(),
             )?;

@@ -127,13 +127,10 @@ pub fn auto_on(directory: &Path, issue: &str, environment: &[(String, String)]) 
 /// <issue>` does. Nothing is killed: the run waits at its next interactive or
 /// merging step until `task.auto.on` turns auto on again.
 pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
-    let was_on = crate::ops::task::auto::off(issue, reason)
+    let (issue, was_on) = crate::ops::task::auto::off(issue, reason)
         .map_err(written)?
         .ok_or_else(|| missing(issue))?;
-    Ok(AutoOff {
-        issue: issue.to_owned(),
-        was_on,
-    })
+    Ok(AutoOff { issue, was_on })
 }
 
 /// Save a direction once. When the owner could not be reached, wait for the

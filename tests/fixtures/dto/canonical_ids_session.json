@@ -1,9 +1,6 @@
 {
   "id": "SESSION_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-  "work": {
-    "kind": "task",
-    "id": "TASK_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
-  },
+  "work": "TASK_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
   "title": "Simplify cross-Work questions",
   "title_source": "generated",
   "detail": "review-design",

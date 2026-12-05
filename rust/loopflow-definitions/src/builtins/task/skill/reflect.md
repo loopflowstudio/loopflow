@@ -1,40 +1,31 @@
 ---
 requires: a Task that people steered, corrected or reviewed
-produces: edits to this repository's skills or agent guide, or nothing
+produces: default/template updates, executable checks, or minimal skill/guide edits, or nothing
 ---
-Turn what people had to say during this Task into instructions, so nobody has to say it twice.
+Turn what people had to say during this Task into durable improvements so nobody has to say it twice.
 
-**Read what people said, not what agents said.** The Task's conversations,
-review comments on the PR, direction sent while steps ran:
+**Read what people said, not what agents said.** The Task's conversations, review comments on the PR, direction sent while steps ran:
 
 ```bash
-lf task detail <ID>                 # comments, PR, Graphs, current Session
-lf session history --task <ID>      # the Task's conversations
+lf work detail <ID>                 # comments, PR, Graphs, current Session
+lf session history --work <ID>      # the Task's conversations
 gh pr view --comments
 ```
 
-For each correction or redirection, ask one question: would a better
-instruction have produced this the first time?
+**Leave most of it.** Most feedback is specific to this change and teaches nothing general. Act only when the same miss would recur on future Tasks.
 
-**Leave most of it.** Most feedback is about this change and teaches nothing
-general. A lesson is worth writing when the same miss would happen on the
-next Task.
+**Promote in strict order — prose is the last resort:**
 
-**Put the lesson where the step that missed it will read it.**
+1. **Change the single-source-of-truth default, template, or script** that future work copies (config default, generator, fixture helper, CLI flag default). Findings that stay only in notes or reports get ignored by the next run.
+2. **Convert the invariant into an executable check** — a compiler lint, type constraint, static rule, or unit/integration test.
+3. **Write prose only when neither (1) nor (2) can carry it.**
 
-- One skill's method goes in this repository's addition to that skill,
-  `.lf/skills/<name>.md`. A file with `extends: lf:<name>` (or `extends: <skill>`)
-  in its frontmatter appends to the parent, so write only the lesson. Copy the
-  whole skill with `lf skill customize <name> --full` only to change what it
-  already says.
-- A rule for every agent in this repository goes in the agent guide.
+**Scope prose narrowly so it does not bleed across domains:**
 
-Write it as the instruction the step needed, in the skill's own voice, not as
-a story about this Task. Don't name who said it.
+- Never add domain-specific rules (one UI framework, one subsystem, one experiment harness) to a repo-wide generic skill override like `.lf/skills/implement.md` or `.lf/skills/concept-review.md` — child skills using `extends:` inherit them into unrelated work. Put domain rules in a scoped skill or alongside the owning module.
+- A rule for every agent in the repository goes in `AGENTS.md` only if no linter or test can catch it. Leave `SOUL.md` human-curated unless explicitly asked to edit it.
+- Write in the file's own imperative voice, never as a story about this Task and never naming who said it.
 
-**Remove as much as you add.** Before adding a line, read the file you are
-editing and delete what the new line replaces, what no longer holds, and what
-the skill would do anyway. A skill that only grows stops being read.
+**Remove as much as you add.** Before adding prose, delete what it replaces, what is now enforced by code/tests, and what agents already infer from neighboring code. Instructions that only grow stop working.
 
-With nothing said by a person, or nothing general in it, change nothing and
-say so in one line. Otherwise list each edit with the words that prompted it.
+With nothing said by a person, or nothing general in it, change nothing and say so in one line. Otherwise list each edit with the words that prompted it.

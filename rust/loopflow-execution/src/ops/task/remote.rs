@@ -96,7 +96,7 @@ pub(crate) fn source_for_task(issue: &str) -> OpsResult<Option<TaskSource>> {
     };
     let source: TaskSource = serde_json::from_str(&value.to_string_lossy())
         .map_err(|error| OpsError::Message(format!("invalid SSH Task source: {error}")))?;
-    let selector = loopflow_model::id::TaskSelector::parse(issue);
+    let selector = loopflow_model::id::WorkSelector::parse(issue);
     Ok(
         (selector.matches(&source.identifier) || selector.matches(source.task_id.as_str()))
             .then_some(source),

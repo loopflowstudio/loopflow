@@ -131,6 +131,7 @@ fn resolve_global_settings(outside: &super::settings::Outside) -> Result<super::
     let mut value = super::files::read(&path)?;
     super::remote::apply_document(outside.remote.as_deref(), &outside.home, &path, &mut value)?;
     let declarations = [super::ConfigDeclarations {
+        depth: 0,
         source: super::ConfigSource::Personal,
         scope: super::settings::SettingScope::Global,
         path,

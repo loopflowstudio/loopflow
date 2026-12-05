@@ -1,84 +1,37 @@
-Read when the change launches Graphs or Tasks through the server socket.
+Read when the change touches Task creation, `--run` launches, served `task.create` or what a launched conversation receives.
 
-# Loopflow served launches
+# Served launches on a private Machine
 
-Build with `cargo build -p loopflow --bin lf`. Use a disposable Git repository
-and separate `HOME` and `LF_HOME`; clear inherited `LF_*`, then set `LF_BIN` to
-the absolute branch-built binary. Create the `LF_HOME` directory before starting
-that binary's `server run`. `server status` prints JSON with the socket path.
-Never fault the installed Machine's store.
+Use the branch `lf` copied out of `target/` so a rebuild never replaces a running binary:
 
-Connect over the Unix socket with newline-delimited JSON: send the current
-hello from `rust/loopflow-execution/tests/fixtures/dto/server/hello.json`, then requests shaped like
-the adjacent `graph_run.json` or `task_run.json`. A local Graph containing
-`- cmd: help` needs no provider-backed step; Task checkout may still warm a
-primary conversation as described above. For disposable
-Tasks, use a local bare Git origin, `planning: {provider: git, personal: true}`
-and `graph: qa-normal` in `.lf/config.yaml`. Commit and push those definitions,
-then `lf task create --title "Launch QA" --json` creates local planning data.
-Create with stdin closed; `--graph` on creation requires `--run`.
-Before `task.auto.on`, place the Task with `lf checkout <id> --json`; creating or
-binding a prepared Session alone does not place its checkout. `task.auto.on` returns
-what `task.run` returns (`state: running`, `graph_process`, `merges: true`); on a
-Task whose run is live it turns auto on and returns that run. `task.auto.off`
-takes `reason: null` and answers `{issue, was_on}`; nothing but `task.auto.on` turns auto on.
+```bash
+mkdir -p /tmp/lfqa/bin && cp target/debug/lf /tmp/lfqa/bin/lf
+cp .lf/qa/claude-standin.py /tmp/lfqa/bin/claude   # stand-in provider; logs to $CLAUDE_QA_LOG
+cat > /tmp/lfqa/env.sh <<'EOF'
+for v in $(env | grep -E '^(LF_|CLAUDECODE|CLAUDE_CODE)' | cut -d= -f1); do unset $v; done
+unfunction lf 2>/dev/null   # the zsh `lf` wrapper function shadows PATH and adds noise under `set -x`
+export LF_HOME=/tmp/lfqa/home PATH=/tmp/lfqa/bin:$PATH
+export CLAUDE_CONFIG_DIR=/tmp/lfqa/claudecfg CLAUDE_QA_LOG=/tmp/lfqa/claude.log
+cd /tmp/lfqa/repo
+EOF
+```
 
-For a checkout without launching a Graph, run `lf wt create qa --json`, take
-its `path`, then pass it to `lf task create --worktree <path> --title ... --json`.
-Creation returns a receipt containing the Task: use `task.id`.
+Give `repo` a bare `origin` and push `main`, plus `.lf/graphs/qa.yaml` (`- cmd: help task`, `- interactive: demo`) and `graph: qa` in `.lf/config.yaml`.
 
-To exercise external observations, subscribe to `task.get` and inspect
-`row.condition.local_progress.dirty`. Edit a tracked file, add an untracked
-file, and move the disposable checkout aside and back. Read-only queries of
-`store_revisions` before and after establish whether the change arrived without
-a store write. A simultaneous selection of `task.title` should send no frame
-for those edits. `graph.list` and `config.settings` are request-only reads;
-repeat them after editing `.lf/graphs/` or `.lf/config.yaml` externally.
+- **Settings inherit into launches.** An `agent` set on any ancestor Work (`lf --work platform config set agent codex`) picks the provider for a child's conversation. That launched a real `codex` once. Set `agent claude` on the area (or the root) before `--run` so the stand-in answers.
+- The first CLI call that needs the server starts `lf server run` under the private Home, plus `lf holder run` once a conversation is held. Find both with `ps -axo pid,ppid,command | grep -F /tmp/lfqa` and stop them by PID at the end.
+- `lf task wait <id> --until` takes only `submitted` or `terminal`. `lf work status <id>` shows `Graph qa: Waiting for you at demo.` when setup and the Graph are done.
+- What the conversation received: `<checkout>/.lf/prompts/*-context-manifest.md` (JSON: `memory`, `wave`, `files`). `lf work context <id>` counts tokens, but memory delivered through the manifest shows under MEMORY as 0.
+- `lf work abandon` while the conversation is still live cancels the Work but keeps the checkout ("retained checkout/PR: Session … has live or unresolved execution").
 
-A Swift command-line probe can import the built module with
-`swiftc -I swift/.build/debug/Modules probe.swift swift/.build/debug/Loopflow.build/*.o -o probe`.
-Encode `ServerClientMessage` values in the probe, then send those exact JSON
-lines to the private server. This exercises production encoding, not a window.
+## Speaking the served protocol directly
 
-For `checkout.commit`, encode `ServedWrite.checkoutCommit` with `push` set
-to `false` on an unpublished branch, then send `push: true` with a clean
-checkout. Compare `git rev-parse HEAD` and `git ls-remote --heads origin
-<branch>` after each request. The second request should publish the existing
-SHA. Run the same pair through the CLI using the operation's Swift `argv`.
-An installed server can handle the same wire request in its own private home.
-Send an unknown operation first and verify that a supported request still
-works on that connection. Feed the response to Swift's `ServerMessage(line:)`
-with an extra envelope field to exercise decoding across versions.
+`lf server connect` pipes newline-delimited JSON to the server, starting it if needed. Keep stdin open long enough to read the answers:
 
-To delay a report, SIGSTOP the launched command before it reports, leaving its
-execution owner running. Check that a live owner waits beyond the unknown grace.
-In this disposable home only, make the registry unavailable and restore it;
-check recovery both before and after the uncertain reply. Resume the command
-and inspect its actual result without launching it again. Find completed direct
-Graphs with `lf graph list --runs`, then `lf graph show <ID>`. Stop the private
-server and every remaining child after the scenarios.
+```bash
+(cat requests.jsonl; perl -e 'select(undef,undef,undef,8)') | lf server connect > answers.jsonl
+```
 
-For Task-run retries, a bare `lf task run` returns at registration; poll
-`lf task status <id>` (`Graph <name>: running|stopped at <step>`) rather than
-`lf task wait`, which blocks until the Task is done. `lf task show <id> --json`
-has the position at `.execution.work.graph.position`, and `lf graph show
-<run-id>` lists that attempt's steps. A Graph reads the Task's checkout, so a
-Graph file added on `main` is invisible until the branch has it. To make a step
-slow or failing, point `LF_BIN` at a wrapper that intercepts that step's argv;
-the stand-in step registers no process, so `lf task interrupt` reports it as
-"between steps".
-
-For watch recovery, save the baseline's opaque `checkpoint`, close the socket,
-then reconnect with the same operation and `select` plus `resume: <checkpoint>`.
-An unchanged watch sends its acknowledgement only; send a numeric `checkpoint`
-to confirm it is live. Change Work with the CLI while disconnected and check the
-complete replacement. Restart the private server to check incarnation changes.
-For a terminal `task.wait`, drop after its final reading but before consuming
-`ended`; resuming that token must still end. Read field paths from the live
-body or schema: `task.get` exposes `task.title`.
-
-`scripts/test_desktop.sh --filter
-WorkCLISubscriptionTests/serverReplacementKeepsWorkCurrent` exercises the
-production Work model against a real private server: last reading during an
-outage, offline edits, continued updates after replacement, and cancellation
-during another outage. It is a headless automated check, not a window walkthrough.
+The first line is a hello at the build's revision (`lf server describe` names it):
+`{"type":"hello","revision":17,"min_revision":17,"client":{"kind":"desktop","platform":"macos","name":"qa","version":"0"}}`.
+Each request carries the whole envelope: `{"type":"request","id":"1","operation":{…},"select":null,"sender":null,"request_id":null}`. A write also sets `request_id`, inside the operation and outside it. Operation shapes are in `tests/fixtures/dto/server_schema.json` under `$defs.Read` / `$defs.Write` (`task.create` needs every key, `wave` and `parent` included). Replaying a write with the same `request_id` returns the first answer and files nothing new. A hello below the oldest revision gets `{"type":"error","code":"incompatible",…}`.

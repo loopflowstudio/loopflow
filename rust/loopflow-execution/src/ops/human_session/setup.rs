@@ -17,13 +17,13 @@ use crate::store::SharedStore;
 /// The Task `session` belongs to and the Graph it took up, when it has never
 /// run that Graph.
 pub(super) fn owed(store: &SharedStore, session: &LfSession) -> Result<Option<(TaskId, String)>> {
-    let Some(task) = &session.task_id else {
+    let Some(task) = store.sqlite.session_task(&session.id)? else {
         return Ok(None);
     };
     Ok(store
         .sqlite
-        .unrun_task_graph(task)?
-        .map(|unrun| (task.clone(), unrun.graph)))
+        .unrun_task_graph(&task)?
+        .map(|unrun| (task, unrun.graph)))
 }
 
 /// Set up `task`, which owes `graph`'s start; `request_id` names the creation
@@ -34,13 +34,14 @@ pub(super) async fn finish(
     (task, graph): (TaskId, String),
     request_id: Option<&str>,
     agent: Option<&str>,
+    progress: &(dyn Fn(String) + Sync),
 ) -> Result<LfSession> {
     if let Some(request) = session
         .request
         .as_deref()
         .and_then(|text| text.lines().next())
     {
-        println!("{request}");
+        progress(request.to_owned());
     }
     let started = Instant::now();
     let (session, task) = match step(request_id, "checkout", checkout(store, session, &task)).await
@@ -52,16 +53,19 @@ pub(super) async fn finish(
             return Err(error.context("Checkout failed"));
         }
     };
-    println!("Checkout ready  {:.1} s", started.elapsed().as_secs_f64());
+    progress(format!(
+        "Checkout ready  {:.1} s",
+        started.elapsed().as_secs_f64()
+    ));
     // The agent starts once the checkout exists, whatever happens to the Graph.
     match step(request_id, "graph", async {
         start_graph(&session, &task, agent)
     })
     .await
     {
-        Ok(()) => println!("Graph {graph} started"),
+        Ok(()) => progress(format!("Graph {graph} started")),
         Err(error) => {
-            println!("Graph did not start: {error:#}");
+            progress(format!("Graph did not start: {error:#}"));
             stopped(store, &task.id, "graph", &error).await;
         }
     }
@@ -147,6 +151,6 @@ fn start_graph(session: &LfSession, task: &Task, agent: Option<&str>) -> Result<
         argv.extend(["--agent".into(), agent.to_owned()]);
     }
     argv.extend(["task".into(), "run".into(), task.identifier.clone()]);
-    crate::os_process::detached::start_lf(&session.cwd, &argv, &[], &|_| {})?;
+    crate::os_process::detached::start_lf(&session.cwd, &argv, &[])?;
     Ok(())
 }

@@ -46,7 +46,7 @@ fn commit_stages_and_commits() {
 
     let options = commit_options("test commit");
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(result.committed);
     assert_eq!(last_commit_message(&repo), "test commit");
 }
@@ -129,7 +129,7 @@ fn commit_with_push() {
         ..commit_options("push commit")
     };
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(result.committed);
     assert_eq!(repo.head_sha(), repo.bare_head_sha());
 }
@@ -141,7 +141,7 @@ fn commit_skips_empty() {
 
     let options = commit_options("skip");
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(!result.committed);
     assert_eq!(before, repo.head_sha());
     assert!(!repo.path().join(".lf/scratch").exists());
@@ -208,13 +208,7 @@ fn whole_and_selected_commits_save_a_whitespace_filename() {
     let repo = TestRepo::new();
     let name = " ";
     repo.create_file(name, "first");
-    let result = commit_workflow(
-        repo.path(),
-        &commit_options("First"),
-        &NullProgress,
-        &|_| {},
-    )
-    .unwrap();
+    let result = commit_workflow(repo.path(), &commit_options("First"), &NullProgress).unwrap();
     assert!(result.committed);
     assert_eq!(git_output(repo.path(), &["show", "HEAD: "]), "first");
 
@@ -272,13 +266,8 @@ fn commit_failures_report_hook_output_or_exit_status() {
             let error = if selected {
                 commit_selected(repo.path(), &["notes.md".into()], Some("Save notes")).unwrap_err()
             } else {
-                commit_workflow(
-                    repo.path(),
-                    &commit_options("Save notes"),
-                    &NullProgress,
-                    &|_| {},
-                )
-                .unwrap_err()
+                commit_workflow(repo.path(), &commit_options("Save notes"), &NullProgress)
+                    .unwrap_err()
             }
             .to_string();
             assert!(error.contains("git commit"), "{error}");
@@ -299,7 +288,7 @@ fn commit_generates_message_when_none() {
     };
 
     // Without an agent available, generation fails and falls back to prefix-only.
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(result.committed);
     let message = last_commit_message(&repo);
     assert!(
@@ -338,7 +327,7 @@ fn a_commit_message_comes_from_the_next_agent_when_codex_is_out_of_quota() {
         ..CommitOptions::for_task("implement")
     };
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
 
     assert!(result.committed);
     assert!(
@@ -450,7 +439,6 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
         &persistent.path,
         &commit_options("Checkpoint durable changes"),
         &NullProgress,
-        &|_| {},
     )
     .unwrap();
     assert_eq!(
@@ -478,7 +466,6 @@ fn rejected_push_does_not_rewrite_remote_history() {
             ..commit_options("replacement")
         },
         &NullProgress,
-        &|_| {},
     );
     assert!(
         result.is_err(),

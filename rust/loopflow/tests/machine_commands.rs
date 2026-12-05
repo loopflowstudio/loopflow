@@ -112,18 +112,16 @@ esac
         let mut master = -1;
         let mut slave = -1;
         // SAFETY: valid output pointers; null selects default terminal settings.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0);
         // SAFETY: openpty returned two fresh owned descriptors.
         let mut master = unsafe { fs::File::from_raw_fd(master) };
         // SAFETY: slave is the other fresh owned descriptor from openpty.
@@ -660,7 +658,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
         .output()
         .unwrap();
     assert_success(&set);
-    assert!(String::from_utf8_lossy(&set.stdout).contains(".lf/config.local.yaml"));
+    assert!(String::from_utf8_lossy(&set.stdout).contains("work_settings"));
 
     let mut record: Value = serde_json::from_str::<Vec<Value>>(include_str!(
         "../../../tests/fixtures/dto/sessions.json"
@@ -1243,7 +1241,7 @@ fn addressed_commands_validate_identity_before_reads_writes_and_forwarding() {
     for args in [
         vec!["--help"],
         vec!["--version"],
-        vec!["wave", "show", "--json"],
+        vec!["work", "list", "--named", "--json"],
         vec!["--repo", "/unavailable", "--explain"],
         vec!["machine", "rename", "mini", "changed"],
         vec!["self", "doctor", "--json"],
@@ -1829,7 +1827,7 @@ def up():
         if kind == "plan.apply" and os.path.exists(hold):
             with open(hold) as f:
                 title = f.read()
-            hold_tracker = any(field == {{"field": "task_title", "value": title}}
+            hold_tracker = any(field == {{"field": "title", "value": title}}
                                for record in operation["records"] for field in record["fields"])
         if kind == "plan.tracker" and hold_tracker:
             open(hold + ".waiting", "a").close()
@@ -2750,9 +2748,9 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
 }
 
 #[test]
-fn a_wave_reaches_a_fresh_hub_without_setup_there() {
+fn named_work_reaches_a_fresh_hub_without_setup_there() {
     use loopflow_execution::machine::{client::Connection, socket_path, wire::ServerOperation};
-    use loopflow_execution::work::wave;
+    use loopflow_model::id::WorkId;
     use loopflow_test_support::{MachineServer, TestRepo};
     use std::time::{Duration, Instant};
 
@@ -2788,7 +2786,7 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         assert_eq!(tracker["machine_id"], id);
         assert_eq!(tracker["unsent"], 0);
         assert_eq!(
-            hub(&["memory", "list", "--wave", "local-first", "--json"]),
+            hub(&["memory", "list", "--work", "local-first", "--json"]),
             tracker
         );
         let listed = fixture.json(&["machine", "list", "--json"]);
@@ -2802,9 +2800,9 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         assert_eq!(marked, [id]);
     };
     // This Machine already holds its writes. Sync works with both servers off.
-    laptop(&["wave", "create", "local-first"]);
+    laptop(&["work", "create", "--name", "local-first"]);
     assert_hub(local_id.as_str(), "this Machine");
-    assert_eq!(laptop(&["task", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
     assert!(!flags.join("dialed").exists());
 
     let lf = env!("CARGO_BIN_EXE_lf");
@@ -2815,24 +2813,34 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
     assert_eq!(laptop(&["machine", "hub", "mini"]).trim(), "Hub mini.");
-    laptop(&["wave", "create", "billing"]);
+    let create = |name| {
+        let receipt: Value =
+            serde_json::from_str(&laptop(&["work", "create", "--name", name, "--json"])).unwrap();
+        WorkId::parse(receipt["task"]["id"].as_str().unwrap()).unwrap()
+    };
+    let billing = create("billing");
     let repository = local
         .repository_id(local_path.to_str().unwrap())
         .unwrap()
         .unwrap();
-    let wave = local
-        .get_wave_at(&wave::discover(&local_path, "billing").unwrap())
-        .unwrap()
-        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
-    while remote.get_wave(wave.id()).unwrap().is_none() {
+    while remote.work_by_id(&billing).unwrap().is_none() {
         assert!(
             Instant::now() < deadline,
-            "Wave is absent on mini: {}",
+            "Work is absent on mini: {}",
             laptop(&["repo", "tracker"])
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    assert_eq!(
+        remote
+            .work_by_id(&billing)
+            .unwrap()
+            .unwrap()
+            .short_name
+            .as_deref(),
+        Some("billing")
+    );
     let checkout = remote.repository_path(&repository).unwrap().unwrap();
     assert_eq!(
         git(Path::new(&checkout), &["rev-parse", "HEAD"]),
@@ -2844,7 +2852,7 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
     );
     assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
     assert!(flags.join("dialed").exists());
-    laptop(&["task", "sync"]);
+    laptop(&["work", "sync"]);
     assert_hub(mini_id.as_str(), "mini");
 
     assert_eq!(
@@ -2863,15 +2871,11 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
     // Let the worker finish any in-flight exchange and read the cleared setting.
     sync_server();
     fs::remove_file(flags.join("dialed")).unwrap();
-    laptop(&["wave", "create", "stays-here"]);
-    assert_eq!(laptop(&["task", "sync"]).trim(), "nothing unsent");
+    let local_only = create("stays-here");
+    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
     sync_server();
     assert!(!flags.join("dialed").exists());
-    let local_only = local
-        .get_wave_at(&wave::discover(&local_path, "stays-here").unwrap())
-        .unwrap()
-        .unwrap();
-    assert!(remote.get_wave(local_only.id()).unwrap().is_none());
+    assert!(remote.work_by_id(&local_only).unwrap().is_none());
 }
 
 #[test]
@@ -3095,7 +3099,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
         assert!(laptop(&["task", "list"]).contains(&format!(" · #{number} {phase}")));
     };
     let on_mini = |number| {
-        use loopflow_model::plan::WorkValue;
+        use loopflow_model::plan::PlanField;
 
         let page = plan
             .remote
@@ -3108,7 +3112,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
             .unwrap();
         assert!(
             record.fields.iter().any(|field| {
-                matches!(field, WorkValue::TaskPullRequest(pr) if pr.number == number)
+                matches!(field, PlanField::PullRequest(pr) if pr.number == number)
             }),
             "{:?}",
             record.fields
@@ -3168,7 +3172,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
             .output()
             .unwrap()
     };
-    assert_success(&laptop(&["wave", "create", "billing"]));
+    assert_success(&laptop(&["work", "create", "--name", "billing"]));
     let sync = || {
         let result = laptop(&["task", "sync"]);
         assert!(
@@ -3333,8 +3337,8 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let bare = repo.bare_path();
     let remote_path = plan.remote_path.to_str().unwrap();
 
-    ok(&["wave", "create", "billing"]);
-    mini(&["wave", "create", "billing"]);
+    ok(&["work", "create", "--name", "billing"]);
+    mini(&["work", "create", "--name", "billing"]);
     let local_path = plan.local_path.to_str().unwrap();
     let wave_id = |store: &loopflow_execution::store::sqlite::SqliteStore, path: &str| {
         let live = store.list_waves(Some(path)).unwrap();
@@ -3392,7 +3396,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
-    for sync in [["task", "sync"], ["wave", "sync"]] {
+    for sync in [["task", "sync"], ["work", "sync"]] {
         let stopped = laptop(&sync);
         assert!(!stopped.status.success());
         assert!(
@@ -3403,8 +3407,8 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         );
     }
     ok(&["memory", "list"]);
-    ok(&["wave", "list"]);
-    ok(&["wave", "create", "local-only-at-first"]);
+    ok(&["work", "list", "--named"]);
+    ok(&["work", "create", "--name", "local-only-at-first"]);
     let local_only: Value = serde_json::from_str(&ok(&[
         "task",
         "create",
@@ -3431,7 +3435,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         ),
     );
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["wave", "sync", "billing"]);
+    ok(&["work", "sync"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(
         plan.local
@@ -3605,7 +3609,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         mini(&["memory", "show", memory, "--json"]),
     ] {
         let note: Value = serde_json::from_str(&show).unwrap();
-        assert_eq!(note["owner"]["kind"], "wave");
+        assert_eq!(note["owner"], hub_wave.as_str());
         assert_eq!(note["body"], "Mini edits after the exchange");
     }
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
@@ -5086,7 +5090,7 @@ fn the_laptop_says_where_a_moved_task_runs_and_prunes_its_checkout() {
     let list = laptop(&["task", "list"]);
     let row = list
         .lines()
-        .find(|line| line.starts_with(&identifier))
+        .find(|line| line.trim_start().starts_with(&identifier))
         .unwrap_or_else(|| panic!("{identifier} missing from:\n{list}"));
     assert!(row.contains("Runs on mini since "), "{row}");
     let machines = laptop(&["machine", "list"]);
@@ -5754,6 +5758,18 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
 fn scratch_notes_move_with_a_task_in_both_directions() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
+    for path in [&plan.local_path, &plan.remote_path] {
+        let private = loopflow_execution::config::files::private_path(path).unwrap();
+        loopflow_execution::config::files::update(&private, |document| {
+            loopflow_execution::config::settings::insert(
+                document,
+                &["scratch", "backup"],
+                true.into(),
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
     fs::create_dir_all(plan.local_path.join(".lf/scratch")).unwrap();
     fs::write(plan.local_path.join(".lf/scratch/existing.md"), "base").unwrap();
     git(&plan.local_path, &["add", "-f", ".lf/scratch/existing.md"]);
@@ -5822,12 +5838,16 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
         ".lf/scratch/plan.md"
     );
     assert_eq!(git(&local, &["status", "--porcelain"]), "");
+    let branch = git(&local, &["branch", "--show-current"]);
+    let reference = format!("refs/lf/scratch/{branch}");
+    let origin = plan._repos[0].bare_path();
     assert_eq!(
-        git(
-            plan._repos[0].bare_path(),
-            &["for-each-ref", "refs/lf/scratch"]
-        ),
-        ""
+        git(origin, &["show", &format!("{reference}:plan.md")]),
+        "mini's plan"
+    );
+    assert_eq!(
+        git(origin, &["ls-tree", "-r", "--name-only", &reference]),
+        "plan.md\nship-review.html\nshot.png"
     );
 }
 
@@ -6598,14 +6618,15 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
         loopflow_execution::machine::client::Connection::open_at(&peer_socket).unwrap();
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
-        .request(loopflow::server::wire::ServerOperation::SessionContinue {
+        .request(loopflow::server::wire::ServerOperation::SessionOpen {
             session: primary.clone(),
             task: None,
             machine: None,
-            agent: None,
+            settings: None,
             request: "existing-primary".into(),
             rows: 24,
             cols: 80,
+            placement: None,
         })
         .unwrap();
     let started: loopflow::server::wire::SessionStarted =
@@ -6984,7 +7005,7 @@ fn server_routed_task_workspace() {
     // Read here, mini's record names this Machine's Task and opens with `lf open`.
     let record = &scoped["entries"][0];
     assert_eq!(record["task_ids"][0], task.as_str(), "{record}");
-    assert_eq!(record["work"]["id"], task.as_str(), "{record}");
+    assert_eq!(record["work"], task.as_str(), "{record}");
     assert!(!record.to_string().contains("lf resume"), "{record}");
     let argv = record["open_argv"].as_array().unwrap();
     assert_eq!(argv[1..3], ["open", "--task"], "{record}");
@@ -7301,6 +7322,9 @@ fn server_routed_task_workspace() {
         &format!(
             r#"#!/bin/bash
 if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+for arg in "$@"; do
+    if [ "$arg" = --dangerously-skip-permissions ]; then exit 2; fi
+done
 while [ "$#" -ge 2 ]; do
     if [ "$1" = --resume ] && [ "$2" = "{thread}" ]; then
         printf 'on mini: %s\n' "$(pwd -P)"
@@ -7316,14 +7340,15 @@ exit 1
         ),
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
-    let resume = loopflow::server::wire::ServerOperation::SessionContinue {
+    let resume = loopflow::server::wire::ServerOperation::SessionOpen {
         session: session.into(),
         task: Some(task.to_string()),
         machine: None,
-        agent: None,
+        settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
         rows: 24,
         cols: 400,
+        placement: None,
     };
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let held = client.request(&resume).unwrap().result["terminal_id"].clone();
@@ -7664,8 +7689,8 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
     let issue = status["task"]["identifier"].as_str().unwrap();
     let refusal = format!("Task is paused; run `lf task unpause --run {issue}` to resume it");
     assert_eq!(receipt, format!("{issue} paused"));
-    assert_eq!(status["task"]["state"], "paused");
-    assert_eq!(status["task"]["reason"], refusal);
+    assert_eq!(status["lifecycle"], "paused");
+    assert_eq!(status["reason"], refusal);
     assert_eq!(
         status["graph"]["sentence"],
         "Paused in build at implement. `lf task unpause --run` resumes it."
@@ -7926,7 +7951,7 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
     let held = fixture.json(&["task", "auto", "off", task.as_str(), "--json"]);
     assert_eq!(
         held,
-        serde_json::json!({"issue": task.as_str(), "was_on": false})
+        serde_json::json!({"issue": plan.remote.task(&task).unwrap().unwrap().identifier, "was_on": false})
     );
 
     let commands = fs::read_to_string(record.join("commands")).unwrap();
@@ -8044,8 +8069,8 @@ fn a_status_read_and_steer_for_unowned_work_ignore_wave_placement() {
     let status: Value =
         serde_json::from_slice(&run(&["task", "status", task.as_str(), "--json"])).unwrap();
     assert_eq!(status["reading"]["kind"], "here");
-    assert_eq!(status["task"]["state"], "unstarted");
-    assert!(status["task"]["runs_on"].is_null());
+    assert_eq!(status["lifecycle"], "unstarted");
+    assert!(status["runs_on"].is_null());
     let scoped: Value =
         serde_json::from_slice(&run(&["--task", task.as_str(), "task", "status", "--json"]))
             .unwrap();
@@ -8172,11 +8197,11 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
             .contains("unreachable"),
         "{offline}"
     );
-    assert_eq!(offline["task"]["runs_on"]["machine"]["id"], owner.as_str());
-    assert_eq!(offline["task"]["state"], Value::Null, "{offline}");
-    assert_eq!(offline["task"]["next"], Value::Null, "{offline}");
+    assert_eq!(offline["runs_on"]["machine"]["id"], owner.as_str());
+    assert_eq!(offline["lifecycle"], Value::Null, "{offline}");
+    assert_eq!(offline["next"], Value::Null, "{offline}");
     assert_eq!(offline["graph"], Value::Null, "{offline}");
-    let reason = offline["task"]["reason"].as_str().unwrap();
+    let reason = offline["reason"].as_str().unwrap();
     assert!(reason.starts_with("Runs on mini since "), "{reason}");
     assert!(
         reason.ends_with(", so its Graph and Sessions are not read here"),
@@ -8197,8 +8222,8 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         format!("machine {owner} is not added; run `lf machine add {owner}` first"),
         "{sibling}"
     );
-    assert_eq!(sibling["task"]["runs_on"]["machine"]["id"], owner.as_str());
-    assert_eq!(sibling["task"]["next"], Value::Null);
+    assert_eq!(sibling["runs_on"]["machine"]["id"], owner.as_str());
+    assert_eq!(sibling["next"], Value::Null);
 
     let tasks: Value = serde_json::from_str(&run(&["task", "list", "--json"])).unwrap();
     let listed = tasks
@@ -8240,7 +8265,7 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         .unwrap();
     let terminal = status();
     assert_eq!(terminal["reading"]["kind"], "unobserved", "{terminal}");
-    assert_eq!(terminal["task"]["state"], "abandoned", "{terminal}");
+    assert_eq!(terminal["lifecycle"], "abandoned", "{terminal}");
     let human = run(&["task", "status", task.as_str()]);
     assert!(
         human.contains("abandoned") && !human.contains("Runs on "),
@@ -8454,9 +8479,12 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     plan.link_tracker_on_laptop(&task);
     let mut answer: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/dto/task_detail.json")).unwrap();
-    answer["parent"] = answer["task"].clone();
     answer["parent"]["identifier"] = "LOO-1".into();
-    answer["children"] = serde_json::json!([answer["task"]]);
+    let mut child = answer["task"].clone();
+    for key in ["lifecycle", "reason", "position", "pr", "next", "runs_on"] {
+        child[key] = answer[key].clone();
+    }
+    answer["children"] = serde_json::json!([child]);
     answer["children"][0]["identifier"] = "LOO-3".into();
     let record = fixture.root.path().join("entry");
     fs::create_dir_all(&record).unwrap();
@@ -8494,12 +8522,9 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     }
     let mut expected = answer;
     expected["reading"] = serde_json::json!({"kind": "owner"});
-    expected["task"]["runs_on"] = read["task"]["runs_on"].clone();
+    expected["runs_on"] = read["runs_on"].clone();
     assert_eq!(read, expected);
-    assert_eq!(
-        read["task"]["runs_on"]["machine"]["label"], "mini",
-        "{read}"
-    );
+    assert_eq!(read["runs_on"]["machine"]["label"], "mini", "{read}");
     let (_, request) = entry_input(&record);
     assert_eq!(request["operation"]["issue"], task.as_str());
     assert_eq!(request["operation"]["kind"], "task.status");
@@ -8827,7 +8852,7 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
         let (plan, task) = task_on_mini(&fixture);
         let mut answer = answer.clone();
         answer["task_ids"] = serde_json::json!([task.as_str()]);
-        answer["work"]["id"] = task.as_str().into();
+        answer["work"] = task.as_str().into();
         answer["workspace"]["task_id"] = task.as_str().into();
         answer["workspace"]["machine_id"] =
             loopflow_execution::store::machines::local_machine(&plan.remote)
@@ -8857,7 +8882,7 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
         assert_eq!(request["operation"]["kind"], kind);
         assert_eq!(request["operation"]["task"], task.as_str(), "{request}");
         assert_eq!(opened["task_ids"][0], task.as_str(), "{kind}: {opened}");
-        assert_eq!(opened["work"]["id"], task.as_str(), "{kind}");
+        assert_eq!(opened["work"], task.as_str(), "{kind}");
         assert_eq!(opened["workspace"]["task_id"], task.as_str(), "{kind}");
         let argv: Vec<&str> = opened["open_argv"]
             .as_array()
@@ -8881,11 +8906,8 @@ fn server_socket(home: &Path, name: &str) -> std::path::PathBuf {
         home.canonicalize().unwrap().as_os_str().as_encoded_bytes(),
     ));
     // SAFETY: geteuid has no preconditions.
-    std::path::PathBuf::from(format!(
-        "/tmp/lf-{}-{}/{name}.sock",
-        unsafe { libc::geteuid() },
-        &digest[..16]
-    ))
+    let euid = unsafe { libc::geteuid() };
+    std::path::PathBuf::from(format!("/tmp/lf-{euid}-{}/{name}.sock", &digest[..16]))
 }
 
 /// Watch held `terminal` through the server's entrance as a viewer without
@@ -8972,7 +8994,11 @@ fn the_terminal_showing_a_moved_task_says_how_to_open_it_on_mini() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let path = format!(
+        "{}:/usr/bin:/bin",
+        fixture.root.path().join("bin").display()
+    );
+    let _laptop = loopflow_test_support::MachineServer::start_with_path(lf, &local_home, &path);
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
     let _ended = EndRecorded(vec![local_home.clone(), remote_home]);
     let (task, worktree) = placed_task(&plan, "viewed-task");
@@ -8993,38 +9019,37 @@ printf 'ready\r\n'
 read -r answer < /dev/tty
 "#,
     );
-    // The conversation runs in a held terminal, as a Task conversation a
-    // terminal views does.
-    let path = format!(
-        "{}:/usr/bin:/bin",
-        fixture.root.path().join("bin").display()
-    );
+    // Start the Task's conversation in a held terminal before moving it.
+    let prepared = fixture
+        .command(&[
+            "-a",
+            "claude",
+            "resume",
+            "--task",
+            &identifier,
+            "--prepare",
+            "--json",
+        ])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert_success(&prepared);
+    let prepared: serde_json::Value = serde_json::from_slice(&prepared.stdout).unwrap();
+    let session = prepared["id"].as_str().unwrap();
     let started = loopflow_execution::machine::client::Connection::open_at(&server_socket(
         &local_home,
         "machine",
     ))
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
-        loopflow::server::wire::ServerOperation::SessionStart {
-            session: None,
+        loopflow::server::wire::ServerOperation::SessionOpen {
+            session: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
-            argv: [lf, "-i", "-a", "claude", ":", "keep going"]
-                .iter()
-                .map(|arg| arg.to_string())
-                .collect(),
-            cwd: worktree.clone(),
-            env: [
-                ("HOME", local_home.to_str().unwrap()),
-                ("LF_HOME", local_home.to_str().unwrap()),
-                ("LF_BIN", lf),
-                ("PATH", path.as_str()),
-                ("RUST_LOG", "off"),
-            ]
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect(),
             rows: 24,
             cols: 80,
+            task: None,
+            machine: None,
+            settings: None,
             placement: None,
         },
     ))
@@ -9040,22 +9065,14 @@ read -r answer < /dev/tty
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let local_db = rusqlite::Connection::open(local_home.join("loopflow.db")).unwrap();
-    let (session, task_of): (String, Option<String>) = local_db
+    let task_of: String = local_db
         .query_row(
-            "SELECT id,task_id FROM agent_sessions WHERE held_terminal_id=?1",
-            [&terminal],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "SELECT task_id FROM agent_sessions WHERE held_terminal_id=?1 AND id=?2",
+            [terminal.as_str(), session],
+            |row| row.get(0),
         )
         .unwrap();
-    if task_of.as_deref() != Some(task.as_str()) {
-        assert_success(
-            &fixture
-                .command(&["session", "bind", &session, "--task", task.as_str()])
-                .current_dir(&worktree)
-                .output()
-                .unwrap(),
-        );
-    }
+    assert_eq!(task_of, task.as_str());
     // The transcript Claude would have written for the conversation lf named.
     let args = fs::read_to_string(&args).unwrap();
     let words: Vec<&str> = args.split_whitespace().collect();
@@ -9513,8 +9530,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     };
     for scope in [
         ["--since", "1d"],
+        ["--work", task.identifier.as_str()],
         ["--task", task.identifier.as_str()],
         ["--project", project.slug.as_str()],
+        ["--work", "owners"],
         ["--wave", "owners"],
     ] {
         let hits = search(&scope);
@@ -9527,14 +9546,22 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         );
     }
     for scope in [
-        ["--task", "MISSING-123"],
-        ["--wave", "unrelated"],
         ["--project", "unrelated"],
         ["--since", "2099-01-01T00:00:00Z"],
         ["--limit", "0"],
     ] {
         assert_eq!(search(&scope), json!([]), "{scope:?}");
     }
+    let unknown = fixture.run(&[
+        "session",
+        "history",
+        "search",
+        "MARBLES",
+        "--work",
+        "unrelated",
+    ]);
+    assert!(!unknown.status.success());
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown Work"));
     assert_eq!(
         search(&["--task", &task.identifier, "--since", "30m"]),
         json!([]),

@@ -1,4 +1,4 @@
-use crate::lf::{DeliveryArgs, ReleaseCommand, SyncArgs, WtCommand};
+use crate::lf::{DeliveryArgs, SyncArgs, WtCommand};
 use anyhow::{anyhow, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
@@ -11,11 +11,7 @@ use loopflow_execution::naming::git_user;
 use loopflow_execution::ops::branch_prune::{
     prune_branches, BranchCopy, EntryStatus as BranchPruneStatus, TaskBranches,
 };
-use loopflow_execution::ops::{
-    preview_release_notes, release_bump, release_check, release_issues, release_notes,
-    release_promote, release_publish, release_regress, release_status, release_tag, LandOptions,
-    Progress,
-};
+use loopflow_execution::ops::{LandOptions, Progress};
 use loopflow_execution::output::{column_width, Colors};
 use loopflow_execution::repo::find_repo_root;
 use loopflow_execution::skills::SkillSyncOptions;
@@ -109,65 +105,6 @@ fn run_publish(
         None => println!("{verb} {}", published.url),
     }
     Ok(())
-}
-
-pub fn run_release(cmd: &ReleaseCommand) -> Result<()> {
-    let progress = CliProgress;
-    match cmd {
-        ReleaseCommand::Run {
-            version,
-            target,
-            json,
-        } => release_run_cmd(version.as_deref(), target.as_deref(), *json, &progress),
-        ReleaseCommand::Check { target } => release_check_cmd(target.as_deref()),
-        ReleaseCommand::Notes {
-            version,
-            prev_tag,
-            preview,
-            target,
-        } => release_notes_cmd(
-            version,
-            prev_tag.as_deref(),
-            target.as_deref(),
-            *preview,
-            &progress,
-        ),
-        ReleaseCommand::Bump { version, target } => {
-            release_bump_cmd(version, target.as_deref(), &progress)
-        }
-        ReleaseCommand::Tag { version, target } => release_tag_cmd(version, target.as_deref()),
-        ReleaseCommand::Publish {
-            tag,
-            notes,
-            assets,
-            finalize,
-        } => {
-            let repo_root = find_repo_root()?;
-            release_publish(&repo_root, tag, notes.as_deref(), assets, *finalize)?;
-            println!(
-                "GitHub Release {tag}: {}",
-                if *finalize {
-                    "published"
-                } else {
-                    "draft staged"
-                }
-            );
-            Ok(())
-        }
-        ReleaseCommand::Status { target } => release_status_cmd(target.as_deref()),
-        ReleaseCommand::Issues {
-            version,
-            json,
-            target,
-        } => release_issues_cmd(version.as_deref(), *json, target.as_deref()),
-        ReleaseCommand::Regress { version, title } => {
-            println!("{}", release_regress(&find_repo_root()?, version, title)?);
-            Ok(())
-        }
-        ReleaseCommand::Promote { dry_run, target } => {
-            release_promote_cmd(*dry_run, target.as_deref(), &progress)
-        }
-    }
 }
 
 /// Progress for `--json` runs: stdout carries only the JSON.
@@ -301,59 +238,6 @@ fn run_step_commit(repo: &Path, step: &str, agent_override: Option<&str>) -> Res
     Ok(())
 }
 
-pub fn connect_wave(
-    repo_root: &std::path::Path,
-    wave: Option<&str>,
-    project: Option<&str>,
-    all: bool,
-    team_key: Option<&str>,
-    team_name: Option<&str>,
-    json: bool,
-) -> Result<()> {
-    let results = loopflow_execution::engine::wave::planning_connect(
-        repo_root,
-        wave,
-        project,
-        all,
-        team_key,
-        team_name,
-        &CliProgress,
-    )?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&results)?);
-        return Ok(());
-    }
-    for result in &results {
-        let project = match (&result.project_id, result.created) {
-            (Some(id), false) => format!("Linear Project `{}` ({id}) linked", result.project_name),
-            (Some(id), true) => format!("Linear Project `{}` ({id}) made", result.project_name),
-            (None, _) => format!(
-                "Linear Project `{}` is not made yet; `{}` makes it",
-                result.project_name,
-                loopflow_execution::ops::tracker::make_project_command(&result.wave)
-            ),
-        };
-        let team_state = if result.team_created {
-            format!(
-                ", repository Team {} created ({}-*)",
-                result.team_id, result.team_key
-            )
-        } else {
-            format!(
-                ", repository Team {} adopted ({}-*)",
-                result.team_id, result.team_key
-            )
-        };
-        println!("{}: {project}{team_state}", result.wave);
-        if let loopflow_execution::ops::wave_lifecycle::AuthoredFiles::Uncommitted { reason } =
-            &result.files
-        {
-            println!(".lf/config.yaml is not committed on the main checkout: {reason}");
-        }
-    }
-    Ok(())
-}
-
 pub fn sync_planning(
     repo: &std::path::Path,
     wave: Option<&str>,
@@ -384,83 +268,24 @@ pub fn sync_planning(
 }
 
 /// Refresh the selected Wave, or exchange the repository plan by its carriers.
-pub fn refresh_status(directory: &Path, wave: Option<&str>) -> Result<Option<String>> {
+pub fn refresh_status(
+    directory: &Path,
+    wave: Option<&str>,
+    inventory: loopflow_execution::ops::planning_sync::WaveInventory,
+) -> Result<Option<String>> {
     let repo = crate::lf::commands::tracker::status_repository(directory)?;
-    let Some(tracker) = loopflow_execution::ops::tracker::queued_tracker(&repo) else {
+    if loopflow_execution::ops::tracker::queued_tracker(&repo).is_none() {
         loopflow_execution::ops::task::sync_plan(&repo)?;
         return Ok(None);
-    };
+    }
     let wave = resolve_managed_wave_sync(Some(&repo), wave).map_err(|error| match error {
         WaveResolveError::NoContext => anyhow!("Select a Wave to refresh"),
         error => error.into(),
     })?;
     loopflow_execution::runtime::block_on(loopflow_execution::ops::planning_sync::refresh_wave(
-        &wave, tracker,
+        &wave, inventory,
     ))?;
     Ok(Some(wave.slug().to_owned()))
-}
-
-pub fn reteam(repo: &std::path::Path, apply: bool, json: bool) -> Result<()> {
-    let result = loopflow_execution::engine::wave::planning_reteam(repo, apply, &CliProgress)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_pm_reteam_result(&result);
-    }
-    Ok(())
-}
-
-fn print_pm_reteam_result(result: &loopflow_execution::ops::linear::LinearReteamResult) {
-    let verb = if result.applied { "moved" } else { "will move" };
-    println!(
-        "repository {} (waves: {}) → team {} ({}-*){}",
-        result.repository,
-        result.waves.join(", "),
-        result.team_id,
-        result.team_key,
-        if result.applied {
-            ""
-        } else {
-            "  [dry run — pass --apply to execute]"
-        }
-    );
-
-    if !result.project_moves.is_empty() {
-        println!("  {verb} Project(s) ({}):", result.project_moves.len());
-        for pm in &result.project_moves {
-            let from = if pm.from_teams.is_empty() {
-                "no team".to_string()
-            } else {
-                format!("team(s) [{}]", pm.from_teams.join(", "))
-            };
-            println!("    wave/{}: {}  (from {from})", pm.wave, pm.name);
-        }
-    }
-
-    if result.moves.is_empty() {
-        println!("  {verb}: none");
-    } else {
-        println!("  {verb} ({}):", result.moves.len());
-        for mv in &result.moves {
-            match &mv.new_identifier {
-                Some(new_id) => println!(
-                    "    wave/{}: {} → {new_id}  {}",
-                    mv.wave, mv.old_identifier, mv.title
-                ),
-                None => println!(
-                    "    wave/{}: {}  {}  (Linear assigns the new number at move time)",
-                    mv.wave, mv.old_identifier, mv.title
-                ),
-            }
-        }
-    }
-
-    if result.task_updates > 0 {
-        println!("  reconciled Task identifiers: {}", result.task_updates);
-    }
-    if result.already > 0 {
-        println!("  already in repository Team: {} (skipped)", result.already);
-    }
 }
 
 fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResult) {
@@ -474,250 +299,6 @@ fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResu
     for diagnostic in &result.diagnostics {
         println!("diagnostic: {diagnostic}");
     }
-}
-
-fn release_check_cmd(target_name: Option<&str>) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    let changes = release_check(&repo_root, target_name)?;
-
-    if changes.commits.is_empty() {
-        eprintln!("No commits in the target area since the last tag.");
-        return Err(loopflow_execution::process::CommandExit(1).into());
-    }
-
-    let is_tty = std::io::stdout().is_terminal();
-    if is_tty {
-        for commit in &changes.commits {
-            let short_sha = commit.sha.get(..7).unwrap_or(&commit.sha);
-            println!("{short_sha} {}", commit.title);
-        }
-        for pr in &changes.merged_prs {
-            println!(
-                "#{:<6} {} (+{} -{}, {} files)",
-                pr.number, pr.title, pr.additions, pr.deletions, pr.changed_files
-            );
-        }
-        println!(
-            "\n{} commit(s), {} merged PR(s) in the release range.",
-            changes.commits.len(),
-            changes.merged_prs.len()
-        );
-    } else {
-        let json = serde_json::to_string_pretty(&changes)?;
-        println!("{}", json);
-    }
-
-    Ok(())
-}
-
-fn release_run_cmd(
-    version_input: Option<&str>,
-    target_name: Option<&str>,
-    json: bool,
-    progress: &impl Progress,
-) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    let outcome = loopflow_execution::engine::repo::carry_release(
-        &repo_root,
-        version_input,
-        target_name,
-        progress,
-    )?;
-    if json {
-        println!("{}", serde_json::to_string(&outcome)?);
-        return Ok(());
-    }
-    match outcome {
-        loopflow_execution::ops::ReleaseRunOutcome::NoChanges {
-            target, latest_tag, ..
-        } => {
-            let latest = latest_tag.as_deref().unwrap_or("(none)");
-            println!("No release ({target}): no merged PRs since {latest}");
-        }
-        loopflow_execution::ops::ReleaseRunOutcome::Released(receipt) => {
-            print_release_receipt("Released", &receipt);
-        }
-        loopflow_execution::ops::ReleaseRunOutcome::Resumed(receipt) => {
-            print_release_receipt("Resumed", &receipt);
-        }
-    }
-    Ok(())
-}
-
-fn print_release_receipt(action: &str, receipt: &loopflow_execution::ops::ReleaseReceipt) {
-    println!("{action} {} ({})", receipt.tag, receipt.target);
-    println!("Commit: {}", receipt.commit);
-    if let Some(url) = receipt.workflow_url.as_deref() {
-        println!("Workflow URL: {url}");
-    }
-    println!(
-        "GitHub Release: {}",
-        if receipt.release_exists { "yes" } else { "no" }
-    );
-}
-
-fn release_notes_cmd(
-    version: &str,
-    prev_tag: Option<&str>,
-    target_name: Option<&str>,
-    preview: bool,
-    progress: &impl Progress,
-) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    if preview {
-        print!(
-            "{}",
-            preview_release_notes(
-                &repo_root,
-                version,
-                prev_tag,
-                target_name,
-                &NotesPreviewProgress
-            )?
-        );
-        return Ok(());
-    }
-    release_notes(&repo_root, version, prev_tag, target_name, progress)?;
-    println!(
-        "RELEASE_NOTES.md updated for v{}",
-        version.trim_start_matches('v')
-    );
-    Ok(())
-}
-
-struct NotesPreviewProgress;
-
-impl Progress for NotesPreviewProgress {
-    fn status(&self, message: &str) {
-        eprintln!("{message}");
-    }
-    fn warning(&self, message: &str) {
-        eprintln!("{message}");
-    }
-    fn error(&self, message: &str) {
-        eprintln!("{message}");
-    }
-    fn confirm(&self, _message: &str) -> bool {
-        false
-    }
-}
-
-fn release_bump_cmd(
-    version: &str,
-    target_name: Option<&str>,
-    progress: &impl Progress,
-) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    release_bump(&repo_root, version, target_name, progress)?;
-    println!("Manifests bumped to v{}", version.trim_start_matches('v'));
-    Ok(())
-}
-
-fn release_tag_cmd(version: &str, target_name: Option<&str>) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    let tag = release_tag(&repo_root, version, target_name)?;
-    println!("{}", tag);
-    Ok(())
-}
-
-fn release_issues_cmd(version: Option<&str>, json: bool, target_name: Option<&str>) -> Result<()> {
-    let issues = release_issues(&find_repo_root()?, version, target_name)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&issues)?);
-        return Ok(());
-    }
-    if issues.is_empty() {
-        match version {
-            Some(version) => println!("No regressions reported against {version}."),
-            None => println!("No open regressions."),
-        }
-    }
-    for issue in &issues {
-        println!(
-            "{} #{} {}: {}",
-            issue.regressed_in,
-            issue.number,
-            issue.state.to_lowercase(),
-            issue.title
-        );
-        match issue.holds.as_slice() {
-            [] => println!("  holds nothing"),
-            tags => println!("  holds {}", tags.join(", ")),
-        }
-        println!("  {}", issue.url);
-    }
-    Ok(())
-}
-
-fn release_promote_cmd(
-    dry_run: bool,
-    target_name: Option<&str>,
-    progress: &impl Progress,
-) -> Result<()> {
-    let stable = release_promote(&find_repo_root()?, target_name, dry_run, progress)?;
-    let current = stable
-        .current
-        .as_ref()
-        .map_or("(none)", |release| release.tag.as_str());
-    match &stable.next {
-        Some(next) if dry_run => println!("Stable: {current} (would move to {})", next.tag),
-        Some(next) => println!("Stable: {} (was {current})", next.tag),
-        None => println!("Stable: {current} (stays)"),
-    }
-    for hold in &stable.holds {
-        println!("  {hold}");
-    }
-    Ok(())
-}
-
-fn release_status_cmd(target_name: Option<&str>) -> Result<()> {
-    let repo_root = find_repo_root()?;
-    let status = release_status(&repo_root, target_name)?;
-    println!("Target: {}", status.target);
-    let preview = status.preview_tag.as_deref().unwrap_or("(none)");
-    match status.preview_published_at {
-        Some(at) => println!("Preview: {preview} (published {})", at.format("%Y-%m-%d")),
-        None => println!("Preview: {preview}"),
-    }
-    if let Some(stable) = &status.stable {
-        let current = stable
-            .current
-            .as_ref()
-            .map_or("(none)", |release| release.tag.as_str());
-        match &stable.next {
-            Some(next) => println!(
-                "Stable: {current} (moves to {} on the next promote or release run)",
-                next.tag
-            ),
-            None => println!("Stable: {current}"),
-        }
-        for hold in &stable.holds {
-            println!("  {hold}");
-        }
-    }
-
-    match status.workflow_status.as_deref() {
-        Some(workflow_status) => {
-            let conclusion = status.workflow_conclusion.as_deref().unwrap_or("(pending)");
-            println!("Workflow: {workflow_status} / {conclusion}");
-        }
-        None => println!("Workflow: (not found)"),
-    }
-
-    if let Some(url) = status.workflow_url.as_deref() {
-        println!("Workflow URL: {url}");
-    }
-
-    match status.notes_status {
-        Some(status) => println!("Release notes: {status}"),
-        None => println!("Release notes: (no release tag)"),
-    }
-
-    println!(
-        "GitHub Release: {}",
-        if status.release_exists { "yes" } else { "no" }
-    );
-    Ok(())
 }
 
 pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {

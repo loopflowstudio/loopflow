@@ -160,7 +160,7 @@ def test_resource_check_reports_a_hung_app(
     assert (build_dir / "LoopflowSwift_Loopflow.bundle").is_dir()
 
 
-def test_release_command_reports_timeout(
+def test_packaging_command_reports_timeout(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def time_out(cmd: list[str], **kwargs: object) -> None:

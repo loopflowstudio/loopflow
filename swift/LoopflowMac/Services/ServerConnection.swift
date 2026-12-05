@@ -28,7 +28,8 @@ struct ServerConnectionReading: Decodable, Equatable {
 
     var title: String? {
         switch state {
-        case .connecting, .connected: return nil
+        case .connecting: return message
+        case .connected: return nil
         case .reconnecting: return "Reconnecting… Input paused; last screen may be stale."
         case .unavailable: return message ?? "Session unavailable. Input paused; last screen may be stale."
         case .ended: return message ?? "Session ended."
@@ -135,6 +136,8 @@ final class ServerConnection {
         channel.disconnect()
         received.removeAll()
         guard reading.state != .ended else { return }
+        // The launcher drops its startup socket when it becomes the viewer.
+        if reading.state == .connecting, reading.message != nil { return }
         reading = ServerConnectionReading(generation: reading.generation, state: .unavailable, nativeReady: false,
                                           message: "Connection status unavailable. Input paused.")
         changed?(reading)

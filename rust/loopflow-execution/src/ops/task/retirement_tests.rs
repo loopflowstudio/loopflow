@@ -446,8 +446,8 @@ impl Workspace {
         .unwrap();
         {
             let conn = store.sqlite.conn.lock().unwrap();
-            conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,workspace_slug,planning_state,planning_completed_at) VALUES(?1,?2,?1,'Retire workspace','',1,1,?3,'completed','2026-11-03T00:00:00Z')", params![id.as_str(),repository.as_str(),branch]).unwrap();
-            conn.execute("INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,?2,?3,?4)", params![id.as_str(),checkout.to_str().unwrap(),branch,head]).unwrap();
+            conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,planning_state,planning_completed_at) VALUES(?1,?2,?1,'Retire workspace','',1,1,'completed','2026-11-03T00:00:00Z')", params![id.as_str(),repository.as_str()]).unwrap();
+            conn.execute("INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?3)", params![id.as_str(),checkout.to_str().unwrap(),branch,head]).unwrap();
             conn.execute("INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,github_url,github_head_sha,merge_commit,created_at,updated_at) VALUES(?1,?1,1,?3,?3,?2,1,1,'https://example.test/pull/1',?2,?2,1,1)", params![id.as_str(),head,branch]).unwrap();
         }
         let task = store.get_task(&id).await.unwrap().unwrap();
@@ -568,6 +568,18 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let fixture = Workspace::new().await;
+        let scratch = crate::git::scratch::reference(&fixture.branch);
+        fixture.repo.create_file(
+            crate::config::files::PRIVATE_FILE,
+            "scratch: {backup: true}\n",
+        );
+        let notes = crate::git::scratch::ensure(&fixture.checkout).unwrap();
+        std::fs::write(notes.join("plan.md"), "retain until retirement").unwrap();
+        crate::git::scratch::back_up(&fixture.checkout);
+        assert_eq!(
+            git(&fixture.remote, &["show", &format!("{scratch}:plan.md")]),
+            "retain until retirement"
+        );
         fixture.due();
         git(
             fixture.repo.path(),
@@ -598,6 +610,7 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         )
         .is_empty());
         assert!(fixture.checkout.join("discard-me").exists());
+        assert!(!git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
         assert_eq!(
             fixture
                 .store
@@ -608,9 +621,13 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
                 .phase,
             "closing"
         );
-        // A failed first effect must not be replayed: reject every later push.
+        // The branch deletion must not be replayed. Scratch retires with the checkout.
         let hook = fixture.remote.join("hooks/pre-receive");
-        std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\nwhile read old new ref; do\n  case \"$ref\" in refs/heads/*) exit 1;; esac\ndone\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
         git(
             fixture.repo.path(),
@@ -623,6 +640,8 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         let pending = fixture.store.sqlite.pending_retirements().unwrap();
         sweep(&fixture.store, &pending).await.unwrap();
         assert!(!fixture.checkout.exists());
+        assert!(git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
+        assert!(git(fixture.repo.path(), &["for-each-ref", &scratch]).is_empty());
         assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
         assert!(fixture.repo.path().join(".git").exists());
         assert!(fixture

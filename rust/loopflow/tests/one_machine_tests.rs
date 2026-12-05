@@ -197,13 +197,14 @@ esac
 #[test]
 fn custom_home_initializes_once_and_refuses_schema_repair() {
     let home = tempfile::tempdir().unwrap();
+    let repo = TestRepo::new();
     success(
-        command(home.path(), home.path(), &["wave", "list", "--json"])
+        command(home.path(), repo.path(), &["work", "list", "--json"])
             .output()
             .unwrap(),
     );
     success(
-        command(home.path(), home.path(), &["wave", "list", "--json"])
+        command(home.path(), repo.path(), &["work", "list", "--json"])
             .output()
             .unwrap(),
     );

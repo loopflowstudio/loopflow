@@ -789,7 +789,7 @@ fn task_pr_missing_cached_linear_url_refuses_before_remote_mutation() {
     );
 
     assert!(
-        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no valid provider URL") && message.contains("lf wave status --sync")),
+        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no valid provider URL") && message.contains("lf work sync")),
         "missing provider identity should be actionable: {result:?}"
     );
     assert!(!github_marker.exists(), "GitHub must not mutate");
@@ -1009,7 +1009,6 @@ fn pushed_task_commit_revokes_auto_before_exposing_the_new_head() {
             ..CommitOptions::for_task("commit")
         },
         &NullProgress,
-        &|_| {},
     )
     .expect("commit and push new head");
 

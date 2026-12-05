@@ -133,9 +133,11 @@ fn task_abandonment_cli_saves_offline_and_preserves_unresolved_work() {
             }
             receipt = Some(saved);
             let abandoned: bool = db
-                .query_row("SELECT abandoned_at IS NOT NULL FROM tasks", [], |row| {
-                    row.get(0)
-                })
+                .query_row(
+                    "SELECT abandoned_at IS NOT NULL FROM tasks WHERE id=?1",
+                    [registered.task.id.as_str()],
+                    |row| row.get(0),
+                )
                 .unwrap();
             assert!(abandoned);
             assert_eq!(

@@ -974,7 +974,7 @@ final class SessionsWorkspaceRegistry {
                 switch workspace.key.kind {
                 case .task:
                     belongs = record.taskIds.isEmpty ? nil : record.names(task: workspace.key.id)
-                case .wave: belongs = record.waveId.map { $0 == workspace.key.id }
+                case .wave: belongs = record.namedWorkId.map { $0.rawValue == workspace.key.id }
                 case .repository: belongs = nil
                 }
                 // A peer's physical Task ids cannot disprove the local Work
@@ -1904,7 +1904,7 @@ struct SessionsContentView: View {
         guard let found = model.task(id: taskId) else { return }
         let origin = navigation
         let key = key(for: .task(id: taskId))
-        let entry = workspaces.workspace(for: key, title: found.task.task.name, location: found.task.reference.workspace?.identity)
+        let entry = workspaces.workspace(for: key, title: found.task.task.title, location: found.task.reference.workspace?.identity)
         let issue = found.task.task.identifier
         let lf: String
         let checkout: WorkspaceIdentity

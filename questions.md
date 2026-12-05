@@ -258,3 +258,7 @@ Keep the released Session Wave column as a current-membership projection during 
 ### CI repair for e0c7bcc6e6
 
 Keep tracker Project membership independent of Work ancestry once the Wave has a Work row. Move the Work parent in the two Session tests and retain their checkout and transaction assertions.
+
+### CI repair for 1e53f738c5
+
+Keep the unified Work list order unchanged. The settings regression fixture creates both a named parent and an unnamed child with the same planning rank, so their generated IDs can put either row first. Check the configured child's Graph by its returned ID.

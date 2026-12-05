@@ -7,7 +7,7 @@ Prefer runnable scripts over command lists in prose.
 | Script | Purpose |
 | --- | --- |
 | `scripts/test.py` | Branch-scoped test planner and runner (`--list`, `--reuse-passing --rust-filter`) |
-| `scripts/check_architecture.py` | Verifies `docs/dev/reference.md` ownership map, shims, and retired vocabulary |
+| `scripts/check_architecture.py` | Verifies `docs/dev/reference.md` map (main + `history.db`), leaving/contract ratchets, `ops/` seams, and `--behavioral` guards |
 | `scripts/check_repo_rules.py` | Static repository lints (DTOs, empty `__init__.py`, workflows, Swift, CSS, boundaries) |
 | `scripts/check_migrations.py` | Migration immutability, ordering, and staged removal checks |
 | `scripts/schema_page.py` | Generates and checks `rust/loopflow-storage/SCHEMA.md` |

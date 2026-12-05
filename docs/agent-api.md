@@ -139,7 +139,7 @@ Every read surface returns structured JSON, and works remotely with
 ```bash
 lf work list --named --json                           # named areas
 lf work status <area> --json                          # links, children, subtree spend, and execution
-lf work list --tree --json                            # open Work in tree order
+lf work list --json                            # open Work with their parent IDs
 lf work status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
 lf memory list --json                                 # active memory entries
 lf memory search "retry" --json                       # search memory across the repository

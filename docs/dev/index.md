@@ -388,7 +388,7 @@ Task Graph, piecemeal helper LfSessions, or another system.
 lf --wave product wave-operate        # one finite pass over your started Tasks
 lf task run INF-123
 lf --wave <wave> wave-operate "ship invoices first"
-lf wave status product
+lf work status product
 ```
 
 `task run` places the Task and starts a fresh Graph process from its saved

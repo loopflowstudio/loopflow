@@ -29,20 +29,20 @@ struct WorkCLISubscriptionTests {
         let model = WorkModel(query: query, repoPath: fixture.repo.path)
         let keeping = Task { await model.keepWorkCurrent() }
         do {
-            try await eventually { model.task(id: id)?.task.task.name == "Before outage" }
+            try await eventually { model.task(id: id)?.task.task.title == "Before outage" }
             await server.stop()
             try await eventually { model.roadmap.failure != nil }
-            #expect(model.task(id: id)?.task.task.name == "Before outage")
+            #expect(model.task(id: id)?.task.task.title == "Before outage")
 
             _ = try await fixture.run(["task", "update", id, "--title", "Changed while offline"])
             _ = try await server.status()
             try await eventually {
                 model.roadmap.failure == nil
-                    && model.task(id: id)?.task.task.name == "Changed while offline"
+                    && model.task(id: id)?.task.task.title == "Changed while offline"
             }
             // Recovery must leave a live observation, not just refresh once.
             _ = try await fixture.run(["task", "update", id, "--title", "Changed after recovery"])
-            try await eventually { model.task(id: id)?.task.task.name == "Changed after recovery" }
+            try await eventually { model.task(id: id)?.task.task.title == "Changed after recovery" }
 
             await server.stop()
             try await eventually { model.roadmap.failure != nil }
@@ -195,7 +195,7 @@ struct WorkCLISubscriptionTests {
             guard let plan = model.selectionPlans.value?.first(where: {
                 $0.dashboardID == nil && $0.selection.expression == .wave(wave.wave.id)
             }) else { return false }
-            return model.task(id: id)?.task.task.state == state
+            return model.task(id: id)?.task.task.status == state
                 && !plan.contents.contains { $0.work.id == id }
         }
         #expect(model.selection == .task(id: id))
@@ -227,7 +227,7 @@ struct WorkCLISubscriptionTests {
         #expect(registry.retained(workspace.key) === workspace)
         model.goBack()
         #expect(model.selection == .task(id: id))
-        try await eventually { model.task(id: id)?.task.task.name == "Updated after navigation" }
+        try await eventually { model.task(id: id)?.task.task.title == "Updated after navigation" }
         #expect(selectedPlanMembers(model).isEmpty)
         let returned = TaskWorkflowHeader(model: model, task: try #require(model.task(id: id)?.task),
                                           work: model.taskWork[id])
@@ -274,7 +274,7 @@ struct WorkCLISubscriptionTests {
         // Moving must preserve the conversation the working Task already opened.
         try await eventually { workspace.multiplexer.sessionPane?.sessionId != nil }
         let layout = workspace.multiplexer.layout
-        _ = try await fixture.run(["wave", "create", "product", "--json"])
+        _ = try await fixture.run(["work", "create", "--name", "product", "--json"])
         let before = try #require(model.task(id: id)?.task)
         model.moveTask(before, toWave: "product")
         #expect(model.navigation.notices.current == nil,

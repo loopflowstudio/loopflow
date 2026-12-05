@@ -16,7 +16,8 @@ use crate::graph::Skill;
 pub enum SettingScope {
     Global,
     Repository,
-    Wave,
+    #[serde(alias = "wave")]
+    Work,
 }
 
 #[derive(
@@ -1393,7 +1394,7 @@ mod tests {
         assert_eq!(order(&[personal.clone(), repo], None), ["codex", "claude"]);
         let wave = layer(
             ConfigSource::Personal,
-            SettingScope::Wave,
+            SettingScope::Work,
             "agents: [claude]",
         );
         assert_eq!(order(&[personal.clone(), wave], None), ["claude"]);
@@ -1432,7 +1433,7 @@ mod tests {
         assert!(reasons(&narrowed).contains(&("agents".into(), "selected".into())));
         let codex_wave = layer(
             ConfigSource::Personal,
-            SettingScope::Wave,
+            SettingScope::Work,
             "agents: [codex]",
         );
         assert_eq!(order(&[fallback, codex_wave], None), ["codex"]);
@@ -1770,7 +1771,7 @@ mod tests {
                 "graphs: {release: {steps: {write-code: {default_agent: claude:personal}}}}"),
             layer(ConfigSource::Personal, SettingScope::Global, "default_agent: codex:global"),
             layer(ConfigSource::Personal, SettingScope::Repository, "default_agent: codex:repo"),
-            layer(ConfigSource::Personal, SettingScope::Wave,
+            layer(ConfigSource::Personal, SettingScope::Work,
                 "default_agent: codex:wave\nskills: {implement: {default_agent: codex:skill}}\ngraphs: {release: {steps: {write-code: {default_agent: codex:step}}}}"),
         ];
         for (count, expected) in [
@@ -1927,7 +1928,7 @@ mod tests {
             assert!(resolve_layers(
                 &[layer(
                     source,
-                    SettingScope::Wave,
+                    SettingScope::Work,
                     "planning: {provider: git}"
                 )],
                 None,
@@ -1950,7 +1951,7 @@ mod tests {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let skill = occurrence();
         let layers = vec![
-            layer(ConfigSource::Repository, SettingScope::Wave, "agent: claude\nyolo: true"),
+            layer(ConfigSource::Repository, SettingScope::Work, "agent: claude\nyolo: true"),
             layer(ConfigSource::Personal, SettingScope::Global, "agent: claude\nskills: {implement: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}"),
             layer(ConfigSource::Personal, SettingScope::Repository, "agent: codex\nyolo: false"),
         ];

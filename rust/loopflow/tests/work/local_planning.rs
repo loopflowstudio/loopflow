@@ -135,7 +135,7 @@ fn stored_task_publishes_and_completes_after_verified_merge() {
     let completed = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_eq!(completed["execution"]["status"], "done");
     assert_eq!(completed["execution"]["task_id"], id);
-    assert!(completed["task"]["completed_at"].is_string());
+    assert!(completed["task"]["ended_at"].is_number());
     assert!(
         !home.path().join("gh-unexpected").exists(),
         "{}",
@@ -860,7 +860,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
         &["desktop", "task", identity.as_str(), "--json"],
     );
     assert_eq!(completed["execution"]["status"], "done");
-    assert!(completed["task"]["completed_at"].is_string());
+    assert!(completed["task"]["ended_at"].is_number());
     assert!(completed["execution"]["worktree"].is_null());
     let other_id = other["id"].as_str().unwrap();
     lf(
@@ -1555,7 +1555,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|t| t["task"]["name"] == "Saved offline")
+            .find(|t| t["task"]["title"] == "Saved offline")
             .unwrap();
         assert_eq!(task["task"]["sync"], status["sync"]);
         assert!(task["reference"]["workspace"].is_null());

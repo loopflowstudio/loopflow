@@ -10,7 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
 use loopflow::lf::commands::read::Read;
-use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand, TaskCommand, WaveCommand};
+use loopflow::lf::{Cli, Commands, GraphCommand, SkillCommand, TaskCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
@@ -830,124 +830,6 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
     }
 }
 
-fn run_wave_command(repo: &Path, command: &WaveCommand) -> anyhow::Result<()> {
-    match command {
-        WaveCommand::Graph { cmd } => {
-            use loopflow::lf::WaveGraphCommand;
-            loopflow_execution::runtime::block_on(async {
-                match cmd {
-                    WaveGraphCommand::Show {
-                        wave,
-                        no_wave,
-                        json,
-                    } => {
-                        let selected = loopflow_execution::ops::task::wave_graph(
-                            repo,
-                            wave.as_deref(),
-                            !*no_wave,
-                        )
-                        .await?;
-                        if *json {
-                            println!("{}", serde_json::to_string_pretty(&selected)?);
-                        } else {
-                            println!(
-                                "{} · {} ({} default)",
-                                selected.wave.as_deref().unwrap_or("repository"),
-                                selected.default.name,
-                                selected.default.source.as_str()
-                            );
-                        }
-                    }
-                }
-                Ok(())
-            })
-        }
-
-        WaveCommand::Plan { cmd: None, .. } => {
-            unreachable!("read commands dispatch separately")
-        }
-        WaveCommand::Plan { cmd: Some(cmd), .. } => {
-            use loopflow::lf::WavePlanCommand;
-            match cmd {
-                WavePlanCommand::Connect {
-                    wave,
-                    project,
-                    all,
-                    team_key,
-                    team_name,
-                    json,
-                } => loopflow::lf::commands::ops::connect_wave(
-                    repo,
-                    wave.as_deref(),
-                    project.as_deref(),
-                    *all,
-                    team_key.as_deref(),
-                    team_name.as_deref(),
-                    *json,
-                ),
-                WavePlanCommand::Reteam { apply, json } => {
-                    loopflow::lf::commands::ops::reteam(repo, *apply, *json)
-                }
-            }
-        }
-        WaveCommand::Create { .. } => {
-            unreachable!("shared mutation dispatch precedes this command")
-        }
-        WaveCommand::Remove {
-            wave,
-            preview,
-            delete_backlog,
-            json,
-        } => {
-            let removal = loopflow_execution::ops::wave_lifecycle::remove(
-                repo,
-                wave,
-                *preview,
-                *delete_backlog,
-            )?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&removal)?);
-            } else {
-                println!(
-                    "{}",
-                    loopflow_execution::ops::wave_lifecycle::render_removed(&removal)
-                );
-            }
-            Ok(())
-        }
-        WaveCommand::List { .. }
-        | WaveCommand::Status { .. }
-        | WaveCommand::Sync { .. }
-        | WaveCommand::Show { .. } => {
-            unreachable!("read commands dispatch separately")
-        }
-        WaveCommand::Rename {
-            wave,
-            new_name,
-            repo: target,
-            json,
-        } => {
-            let renamed = loopflow_execution::runtime::block_on(
-                loopflow_execution::ops::wave_lifecycle::rename(
-                    repo,
-                    wave,
-                    new_name.as_deref(),
-                    target.as_deref(),
-                ),
-            )?;
-            if *json {
-                println!("{}", serde_json::to_string_pretty(&renamed)?);
-            } else {
-                println!(
-                    "{}",
-                    loopflow_execution::ops::wave_lifecycle::render_renamed(&renamed)
-                );
-            }
-            Ok(())
-        }
-    }
-}
-
 /// A Task read, answered by the Machine that runs the Task.
 fn task_read<T: serde::de::DeserializeOwned>(read: Read) -> anyhow::Result<T> {
     Ok(serde_json::from_value(read.read()?)?)
@@ -999,7 +881,7 @@ fn run_work_status(
             .context("only a registered Task can be subscribed")?;
         return loopflow::lf::commands::waves::subscribe_task_status(
             repo,
-            task.identifier,
+            task.id.to_string(),
             loopflow_execution::read_stream::Transport::Stdio,
         )
         .map(drop);
@@ -1007,12 +889,18 @@ fn run_work_status(
     if json {
         loopflow::lf::commands::waves::print_task_detail(status, None)?;
     } else {
-        println!(
-            "Tracker state: {}",
-            serde_json::to_value(status.tracker_state.state)?
-                .as_str()
-                .expect("planning state is a string")
-        );
+        if status
+            .task
+            .as_ref()
+            .is_some_and(|work| work.tracker_id.is_some())
+        {
+            println!(
+                "Tracker state: {}",
+                serde_json::to_value(status.tracker_state.state)?
+                    .as_str()
+                    .expect("planning state is a string")
+            );
+        }
         if let Some(task) = &status.task {
             let label = loopflow::lf::commands::work::label(task)?;
             println!("{} · {label}", task.title);
@@ -1045,8 +933,9 @@ fn run_work_status(
                     session.title
                 );
             }
-        } else {
-            println!("No saved Task; retained tracker events are not Work.");
+        }
+        if status.task.is_none() {
+            println!("No Work saved for this selector.");
         }
         if let Some(at) = status.tracker_state.synced_at {
             println!("Synced at: {at}");
@@ -1132,7 +1021,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             query,
             named,
             pinned,
-            tree,
             work,
             project,
             state,
@@ -1161,7 +1049,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 list_work(
                     repo,
                     args,
-                    *tree,
                     *json,
                     closed.then_some(ClosedWorkArgs {
                         since: since.as_deref(),
@@ -1951,15 +1838,6 @@ fn run() -> anyhow::Result<()> {
     loopflow_execution::installation::canonicalize_selected_home()?;
     let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
     loopflow_execution::read_stream::select_output(loopflow::lf::selected_paths(&args));
-    let planning_read = matches!(
-        &cli.command,
-        Some(Commands::Wave {
-            cmd: WaveCommand::Show { .. }
-                | WaveCommand::Graph {
-                    cmd: loopflow::lf::WaveGraphCommand::Show { .. }
-                }
-        })
-    );
     let desktop_read = desktop_intent_read(&cli);
     init_tracing(cli.verbose);
     // A turn or tool boundary binds no Work. A managed launch reports to
@@ -2003,7 +1881,6 @@ fn run() -> anyhow::Result<()> {
             cli.command,
             Some(
                 Commands::Task { .. }
-                    | Commands::Wave { .. }
                     | Commands::Repo {
                         cmd: Some(
                             loopflow::lf::RepoCommand::Ci { .. }
@@ -2017,7 +1894,6 @@ fn run() -> anyhow::Result<()> {
     if reads_work
         && !cli.context
         && !cli.explain
-        && !planning_read
         && !reads_task_checkout(&cli)
         && !desktop_read
         && !matches!(
@@ -2068,32 +1944,6 @@ fn run() -> anyhow::Result<()> {
             return loopflow::lf::commands::desktop::shell(shell);
         }
         _ => {}
-    }
-    if planning_read {
-        let _cwd = cli
-            .wt
-            .as_deref()
-            .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
-            .transpose()?;
-        let _scope = if cli.wave.is_some() || cli.task.is_some() {
-            let context = loopflow::lf::commands::context::explain(
-                cli.wave.as_deref(),
-                cli.task.as_deref(),
-                None,
-            )?;
-            match context.wave {
-                loopflow_execution::ops::context::ContextFact::Bound { value, .. } => Some(
-                    EnvGuard::set(loopflow_execution::work::wave::context::WAVE_ID_ENV, value),
-                ),
-                loopflow_execution::ops::context::ContextFact::Unavailable { reason } => {
-                    anyhow::bail!(reason)
-                }
-                loopflow_execution::ops::context::ContextFact::Unbound => None,
-            }
-        } else {
-            None
-        };
-        return execute_command(&cli, &args, None);
     }
     if cli.task.is_none() && cli.wt.is_none() {
         if let Some(result) = loopflow::lf::navigation::inspect(&cli) {
@@ -2855,7 +2705,7 @@ fn dispatch_here(
             print_task(&task, *json)
         });
     }
-    // `lf task run` places the Task and fills its defaults; from here it is
+    // `lf work run` places the Task and fills its defaults; from here it is
     // `lf --task ISSUE graph GRAPH`.
     if let Some(Commands::Task {
         cmd:
@@ -3204,43 +3054,6 @@ fn execute_command(
                     repo,
                 },
         }) => loopflow::lf::commands::ops::run_sync_skills(*yes, *no_prune, *repo),
-        Some(Commands::Wave {
-            cmd: WaveCommand::List { json, all },
-        }) => loopflow::lf::commands::waves::ls(*json, *all),
-        Some(Commands::Wave {
-            cmd:
-                WaveCommand::Status {
-                    wave,
-                    subscribe: true,
-                    ..
-                },
-        }) => loopflow::lf::commands::waves::subscribe_status(wave.clone()),
-        Some(Commands::Wave {
-            cmd: WaveCommand::Status { wave, json, .. },
-        }) => loopflow::lf::commands::waves::status(wave.as_deref(), *json, true),
-        Some(Commands::Wave {
-            cmd: WaveCommand::Sync { wave, json },
-        }) => {
-            let directory = std::env::current_dir()?;
-            loopflow_execution::runtime::block_on(
-                loopflow_execution::ops::wave_lifecycle::register_authored(&directory),
-            )?;
-            let refreshed = loopflow::lf::commands::ops::refresh_status(
-                &directory,
-                wave.as_deref(),
-                loopflow_execution::ops::planning_sync::WaveInventory::Force,
-            )?;
-            loopflow::lf::commands::waves::status(
-                refreshed.as_deref().or(wave.as_deref()),
-                *json,
-                false,
-            )
-        }
-        Some(Commands::Wave {
-            cmd: WaveCommand::Plan {
-                wave, cmd: None, ..
-            },
-        }) => loopflow::lf::commands::waves::status(wave.as_deref(), true, false),
         Some(Commands::Plan {
             cmd:
                 loopflow::lf::PlanCommand::Board {
@@ -3282,52 +3095,7 @@ fn execute_command(
             }
         }
 
-        Some(Commands::Wave {
-            cmd: cmd @ WaveCommand::Rename { .. },
-        }) => in_directory_runtime(args, |repo| run_wave_command(repo, cmd)),
-        Some(Commands::Wave {
-            cmd: cmd @ WaveCommand::Graph { .. },
-        }) => {
-            let cwd = std::env::current_dir()?;
-            let repo = loopflow_execution::repo::discover_repo_root(&cwd)?.unwrap_or(cwd);
-            run_wave_command(&repo, cmd)
-        }
-        Some(Commands::Wave {
-            cmd:
-                WaveCommand::Show {
-                    wave,
-                    task,
-                    all,
-                    subscribe: true,
-                    ..
-                },
-        }) => std::env::current_dir()
-            .map_err(anyhow::Error::from)
-            .and_then(|directory| {
-                loopflow::lf::commands::waves::subscribe_show(
-                    directory,
-                    wave.clone(),
-                    task.clone(),
-                    *all,
-                    loopflow_execution::read_stream::Transport::Stdio,
-                )
-            })
-            .map(drop),
-        Some(Commands::Wave {
-            cmd:
-                WaveCommand::Show {
-                    wave,
-                    task,
-                    json,
-                    all,
-                    ..
-                },
-        }) => {
-            loopflow::lf::commands::waves::show(wave.as_deref(), task.as_deref(), *json, *all, true)
-        }
-        Some(Commands::Wave { cmd }) => {
-            in_repo_runtime(args, "lf wave", |repo| run_wave_command(repo, cmd))
-        }
+        Some(Commands::Wave { .. }) => unreachable!("Wave aliases are normalized at parsing"),
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {
@@ -3839,21 +3607,6 @@ mod tests {
 
     #[test]
     fn reorder_args_moves_flags_to_nested_owners() {
-        let args: Vec<String> = ["lf", "wave", "plan", "--all", "connect"]
-            .map(String::from)
-            .to_vec();
-        let reordered = reorder_args(args);
-        assert_eq!(reordered, vec!["lf", "wave", "plan", "connect", "--all"]);
-        assert!(matches!(
-            Cli::try_parse_from(reordered).unwrap().command,
-            Some(Commands::Wave {
-                cmd: loopflow::lf::WaveCommand::Plan {
-                    cmd: Some(loopflow::lf::WavePlanCommand::Connect { all: true, .. }),
-                    ..
-                }
-            })
-        ));
-
         let args: Vec<String> = [
             "lf", "task", "--wave", "systems", "create", "--title", "file it",
         ]

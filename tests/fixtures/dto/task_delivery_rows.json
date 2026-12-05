@@ -3,12 +3,9 @@
     "task": {
       "id": "source-issue",
       "identifier": "W2-SOURCE",
-      "name": "Authored commits",
       "description": "",
       "rank": 4,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -22,9 +19,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Authored commits",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -61,7 +63,7 @@
       }
     },
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Merged; complete the Task"
     },
     "section": "working",
@@ -304,12 +306,9 @@
     "task": {
       "id": "source-issue",
       "identifier": "W2-SOURCE",
-      "name": "Authored commits",
       "description": "",
       "rank": 4,
       "assignee": null,
-      "state": "completed",
-      "completed_at": "2026-10-07T20:00:00Z",
       "due_date": null,
       "sync": {
         "actions": []
@@ -323,9 +322,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Authored commits",
+      "status": "completed",
+      "ended_at": 1791403200,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -362,7 +366,7 @@
       }
     },
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is complete"
     },
     "section": "done",
@@ -603,12 +607,9 @@
     "task": {
       "id": "source-issue",
       "identifier": "W2-SOURCE",
-      "name": "Authored commits",
       "description": "",
       "rank": 4,
       "assignee": null,
-      "state": "completed",
-      "completed_at": "2026-10-07T20:00:00Z",
       "due_date": null,
       "sync": {
         "actions": []
@@ -622,9 +623,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Authored commits",
+      "status": "completed",
+      "ended_at": 1791403200,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -661,7 +667,7 @@
       }
     },
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is complete"
     },
     "section": "done",
@@ -902,12 +908,9 @@
     "task": {
       "id": "follow-up-issue",
       "identifier": "W2-FOLLOW",
-      "name": "Verify the installed command",
       "description": "",
       "rank": 5,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": "2026-10-08",
       "sync": {
         "actions": []
@@ -921,9 +924,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Verify the installed command",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -932,7 +940,7 @@
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "section": "backlog",
@@ -984,12 +992,9 @@
     "task": {
       "id": "backlog",
       "identifier": "W2-A5",
-      "name": "Clean backlog",
       "description": "",
       "rank": 5,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": "2026-10-08",
       "sync": {
         "actions": []
@@ -1003,9 +1008,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Clean backlog",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -1014,7 +1024,7 @@
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "section": "backlog",
@@ -1066,12 +1076,9 @@
     "task": {
       "id": "source-issue",
       "identifier": "W2-SOURCE",
-      "name": "Authored commits",
       "description": "",
       "rank": 4,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -1085,9 +1092,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Authored commits",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -1124,7 +1136,7 @@
       }
     },
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Merged; complete the Task"
     },
     "section": "working",
@@ -1367,12 +1379,9 @@
     "task": {
       "id": "source-issue",
       "identifier": "W2-SOURCE",
-      "name": "Authored commits",
       "description": "",
       "rank": 4,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -1386,9 +1395,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Authored commits",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -1425,7 +1439,7 @@
       }
     },
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Merged; complete the Task"
     },
     "section": "done",

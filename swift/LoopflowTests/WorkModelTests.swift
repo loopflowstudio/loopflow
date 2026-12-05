@@ -81,7 +81,7 @@ struct WorkModelTests {
         await model.refresh()
 
         #expect(model.selection == .task(id: "issue-now"))
-        #expect(model.task(id: "issue-now")?.task.task.name
+        #expect(model.task(id: "issue-now")?.task.task.title
             == "Make lf roadmap the machine-wide view")
 
         model.select(.task(id: "missing"))
@@ -120,14 +120,14 @@ struct WorkModelTests {
         var items = try #require(tasks["items"] as? [[String: Any]])
         let index = try #require(items.firstIndex { ($0["task"] as? [String: Any])?["id"] as? String == "issue-now" })
         var planning = try #require(items[index]["task"] as? [String: Any])
-        planning["name"] = "Updated while selected"
+        planning["title"] = "Updated while selected"
         items[index]["task"] = planning
         tasks["items"] = items
         wire["tasks"] = tasks
         let updated = try JSONDecoder().decode(RoadmapSnapshot.self, from: JSONSerialization.data(withJSONObject: wire))
         model.applyFixture(roadmap: .available(updated), waves: .available(fixture.waves),
             workActivity: .available(fixture.workActivity), repos: [])
-        #expect(model.task(id: "issue-now")?.task.task.name == "Updated while selected")
+        #expect(model.task(id: "issue-now")?.task.task.title == "Updated while selected")
         #expect(model.selection == .task(id: "issue-now"))
         #expect(model.task(id: "issue-now")?.task.task.identifier == "W2-144")
     }
@@ -386,7 +386,7 @@ struct WorkModelStreamTests {
         #expect(model.selection == .task(id: "issue-now"))
         #expect(model.observingMachineId == "machine-local")
         await feed.send(try fixture.planningFrame(sequence: 2, answers: scope.id, renaming: "Updated"))
-        try await eventually { model.task(id: "issue-now")?.task.task.name == "Updated" }
+        try await eventually { model.task(id: "issue-now")?.task.task.title == "Updated" }
         model.confirmMachine("machine-local")
         #expect(model.selection == .task(id: "issue-now"))
         #expect(model.observingMachineId == "machine-local")
@@ -482,7 +482,7 @@ struct WorkModelStreamTests {
             #expect(try Data(contentsOf: cacheURL) == saved)
         }
         await feed.send(try fixture.planningFrame(sequence: 4, answers: scope.id, renaming: "Recovered"))
-        try await eventually { model.task(id: "issue-now")?.task.task.name == "Recovered" }
+        try await eventually { model.task(id: "issue-now")?.task.task.title == "Recovered" }
         #expect(model.roadmap.failure == nil)
         #expect(!model.showsSavedPlanning)
     }
@@ -589,7 +589,7 @@ struct WorkModelStreamTests {
         model.select(.task(id: "issue-now"))
         let renamed = try fixture.planningFrame(sequence: 3, answers: nil, renaming: "Renamed elsewhere")
         await feed.send(renamed)
-        try await eventually { model.task(id: "issue-now")?.task.task.name == "Renamed elsewhere" }
+        try await eventually { model.task(id: "issue-now")?.task.task.title == "Renamed elsewhere" }
         #expect(model.selection == .task(id: "issue-now"))
         #expect(model.workStatus == .current)
 
@@ -597,7 +597,7 @@ struct WorkModelStreamTests {
         await feed.send(try fixture.planningFrame(sequence: 2, answers: nil))
         await feed.send(try fixture.unrelatedFrame(sequence: 4))
         try await Task.sleep(for: .milliseconds(50))
-        #expect(model.task(id: "issue-now")?.task.task.name == "Renamed elsewhere")
+        #expect(model.task(id: "issue-now")?.task.task.title == "Renamed elsewhere")
         #expect(!model.roadmap.isLoading)
     }
 
@@ -621,7 +621,7 @@ struct WorkModelStreamTests {
         // The other Machine has the same repository path and none of these Sessions.
         model.confirmMachine("machine-b")
         await feed.send(try fixture.planningFrame(sequence: 4, answers: scope.id, renaming: "Other Machine"))
-        try await eventually { model.task(id: "issue-now")?.task.task.name == "Other Machine" }
+        try await eventually { model.task(id: "issue-now")?.task.task.title == "Other Machine" }
         #expect(model.selection == nil)
         #expect(model.sessions.value == nil)
     }
@@ -675,10 +675,10 @@ struct WorkModelStreamTests {
         await feed.send(try fixture.planningFrame(sequence: 2, answers: scope.id, renaming: "Stale"))
         try await Task.sleep(for: .milliseconds(50))
         #expect(await finished.value == false)
-        #expect(model.task(id: "issue-now")?.task.task.name != "Stale")
+        #expect(model.task(id: "issue-now")?.task.task.title != "Stale")
         await feed.send(try fixture.planningFrame(sequence: 3, answers: refresh.id, renaming: "Answered"))
         await refreshing.value
-        #expect(model.task(id: "issue-now")?.task.task.name == "Answered")
+        #expect(model.task(id: "issue-now")?.task.task.title == "Answered")
     }
 
     @Test("Plan changes invalidate an open catalogue without unrelated reloads")
@@ -971,7 +971,7 @@ struct WorkModelStreamTests {
         answers = try await feed.request(2).id
         // Planning recovery alone cannot revive the old Session reading.
         await feed.send(try fixture.planningFrame(sequence: 1, answers: answers, renaming: "After restart"))
-        try await eventually { model.task(id: "issue-now")?.task.task.name == "After restart" }
+        try await eventually { model.task(id: "issue-now")?.task.task.title == "After restart" }
         #expect(preview() == "failed")
         await feed.send(try sessionFrame(2, turn: nil))
         try await eventually { model.sessions.failure == nil }
@@ -1139,9 +1139,9 @@ private struct WorkTestFixture {
             var rows = try #require(evidence["items"] as? [[String: Any]])
             for row in rows.indices {
                 guard var plan = rows[row]["task"] as? [String: Any], plan["id"] as? String == task else { continue }
-                plan["state"] = "completed"
+                plan["status"] = "completed"
                 plan["completed"] = true
-                plan["completed_at"] = Date().addingTimeInterval(-60).formatted(.iso8601)
+                plan["ended_at"] = Int64(Date().timeIntervalSince1970) - 60
                 rows[row]["task"] = plan
                 rows[row]["runtime"] = NSNull()
                 rows[row]["lifecycle"] = "done"
@@ -1244,7 +1244,7 @@ struct TaskPlanningReadabilityTests {
         var task = try #require(other["task"] as? [String: Any])
         task["id"] = "context-task"
         task["identifier"] = "CTX-1"
-        task["name"] = "Readable context Task"
+        task["title"] = "Readable context Task"
         task["repo"] = "/src/context"
         task["repo_id"] = "context-repo"
         task["area_id"] = NSNull()
@@ -1272,7 +1272,7 @@ struct TaskPlanningReadabilityTests {
         planning(roadmapFails)
         model.applyTaskList(list, wave: nil, reason: "")
         if !roadmapFails { model.applyTaskList(nil, wave: nil, reason: "List offline") }
-        let expected = roadmapFails ? "Fresh list name" : record.task.name
+        let expected = roadmapFails ? "Fresh list name" : record.task.title
         #expect(model.taskPresentation(id: record.id).title == expected)
         #expect(model.taskPresentation(id: record.id).context == nil)
         let row = WorkTaskIdentity(presentation: model.taskPresentation(id: record.id))
@@ -1322,19 +1322,19 @@ struct TaskPlanningReadabilityTests {
         if roadmapFailsFirst { try await failRoadmap() }
         await publishTask(1)
         if !roadmapFailsFirst { try await failRoadmap() }
-        try await eventually { shows(record.task.name, nil) }
+        try await eventually { shows(record.task.title, nil) }
         let row = WorkTaskIdentity(presentation: model.taskPresentation(id: record.id))
-        #expect(try row.inspect().find(text: record.task.name).string() == record.task.name)
+        #expect(try row.inspect().find(text: record.task.title).string() == record.task.title)
         #expect(throws: (any Error).self) { try row.inspect().find(text: "Last known") }
         #expect(model.workStatus.message?.contains("Planning offline") == true)
         // Both readings failed: identity stays readable and says so.
         await feed.send(WorkFrame(sequence: 2, answers: scope.id, unavailable: "Task offline",
                                   content: .task(nil), wire: nil))
         try await eventually { model.taskPresentation(id: record.id).context == "Last known" }
-        #expect(shows(retainedRoadmap ? "Older roadmap name" : record.task.name, "Last known"))
+        #expect(shows(retainedRoadmap ? "Older roadmap name" : record.task.title, "Last known"))
         // An identical row restores current identity; a healthy roadmap then supplies the name.
         await publishTask(3)
-        try await eventually { shows(record.task.name, nil) }
+        try await eventually { shows(record.task.title, nil) }
         await feed.send(try fixture.planningFrame(sequence: 3, answers: scope.id, renaming: "Recovered roadmap name"))
         try await eventually { shows("Recovered roadmap name", nil) }
         #expect(model.workStatus.message?.contains("Planning offline") != true)
@@ -1387,11 +1387,11 @@ struct TaskPlanningReadabilityTests {
         let record = try #require(model.task(id: "issue-now")?.task)
         let member = WorkViewPlan.Content(
             work: .init(repository: "repo", kind: .task, id: record.runtime?.workId ?? record.id),
-            title: record.task.name, states: [.working], identifier: record.task.identifier,
+            title: record.task.title, states: [.working], identifier: record.task.identifier,
             workingGroup: .active, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
         model.applyTaskList(fixtureViewPlan(owner: key, members: [member]), wave: nil, reason: "")
         let navigator = WorkNavigator(model: model, onOpenSession: { _ in })
-        #expect(try navigator.inspect().find(text: record.task.name).string() == record.task.name)
+        #expect(try navigator.inspect().find(text: record.task.title).string() == record.task.title)
         #expect(throws: (any Error).self) { try navigator.inspect().find(text: "Loading planning…") }
         if saved {
             #expect(try navigator.inspect().find(text: "Updating…").string() == "Updating…")
@@ -1494,7 +1494,7 @@ struct TaskPlanningReadabilityTests {
         #expect(model.visibleTasks.contains { $0.section == .working })
         #expect(model.sidebarTaskIDs.isEmpty)
         let record = try #require(model.task(id: "issue-now")?.task)
-        #expect(model.taskPresentation(id: record.id).title == record.task.name)
+        #expect(model.taskPresentation(id: record.id).title == record.task.title)
         #expect(model.taskPresentation(id: record.id).context == "Updating…")
         let keeping = Task { await model.keepWorkCurrent() }
         defer { keeping.cancel() }
@@ -1510,7 +1510,7 @@ struct TaskPlanningReadabilityTests {
             workingGroup: .active, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
         model.applyTaskList(fixtureViewPlan(owner: key, members: [content]), wave: nil, reason: "")
         #expect(model.sidebarTaskIDs == [record.id])
-        #expect(model.taskPresentation(id: record.id).title == record.task.name, "current roadmap identity keeps priority")
+        #expect(model.taskPresentation(id: record.id).title == record.task.title, "current roadmap identity keeps priority")
         model.applyTaskList(fixtureViewPlan(owner: key, members: []), wave: nil, reason: "")
         #expect(model.sidebarTaskIDs.isEmpty, "a fresh empty list supersedes saved membership")
         keeping.cancel()
@@ -1532,7 +1532,7 @@ struct TaskPlanningReadabilityTests {
             let own = try #require(model.visibleTasks.first)
             model.select(.task(id: own.id))
             let crumbs = TitleBar(model: model)
-            #expect(try crumbs.inspect().find(text: own.task.name).string() == own.task.name)
+            #expect(try crumbs.inspect().find(text: own.task.title).string() == own.task.title)
             #expect(try crumbs.inspect().find(text: "Updating…").string() == "Updating…")
             #expect(model.workStatus == .updating)
             // ⌘1–9 and `lf desktop ls` follow the sidebar's list: none is saved here.

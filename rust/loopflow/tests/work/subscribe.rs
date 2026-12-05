@@ -551,7 +551,7 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
         tasks.body(Duration::from_secs(10), |body| listed(body, open));
         // The tracker is unreachable: the saved decision shows with its failed delivery.
         status.body(Duration::from_secs(10), |body| {
-            body["task"]["completed_at"].is_null() != completed
+            body["task"]["ended_at"].is_null() != completed
                 && body["sync"]["actions"].as_array().is_some_and(|actions| {
                     actions
                         .iter()

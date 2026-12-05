@@ -304,15 +304,15 @@ fn task_detail_says_each_fact_once() {
     assert_eq!(detail.plan.spend_usd, Some(1.25));
     assert_eq!(
         detail.task.parent_id.as_ref(),
-        detail.parent.as_ref().map(|row| &row.id)
+        detail.parent.as_ref().map(|row| &row.work.id)
     );
-    assert!(detail.parent.as_ref().unwrap().parent_id.is_none());
+    assert!(detail.parent.as_ref().unwrap().work.parent_id.is_none());
     assert_eq!(
-        detail.task.state,
+        detail.evidence.lifecycle,
         Some(loopflow_execution::durable::TaskState::Active)
     );
     assert_eq!(
-        detail.task.graph.as_ref().unwrap().step.as_deref(),
+        detail.evidence.position.as_ref().unwrap().step.as_deref(),
         Some("demo")
     );
     let graph = detail.graph.as_ref().unwrap();
@@ -353,10 +353,10 @@ fn task_detail_requires_where_it_runs_and_whose_reading_it_is() {
     missing.as_object_mut().unwrap().remove("reading");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
     let mut missing = wire.clone();
-    missing["task"].as_object_mut().unwrap().remove("runs_on");
+    missing.as_object_mut().unwrap().remove("runs_on");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
     let mut missing = wire.clone();
-    missing["task"].as_object_mut().unwrap().remove("state");
+    missing.as_object_mut().unwrap().remove("lifecycle");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
     let mut missing = wire.clone();
     missing["task"]
@@ -366,15 +366,15 @@ fn task_detail_requires_where_it_runs_and_whose_reading_it_is() {
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
 
     let mut elsewhere = wire;
-    elsewhere["task"]["state"] = serde_json::Value::Null;
-    elsewhere["task"]["runs_on"] = serde_json::json!({
+    elsewhere["lifecycle"] = serde_json::Value::Null;
+    elsewhere["runs_on"] = serde_json::json!({
         "machine": {"id": "home_0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", "label": "modal-3"},
         "since": 1_763_900_000
     });
     elsewhere["reading"] =
         serde_json::json!({"kind": "unobserved", "reason": "modal-3 is not registered here"});
     let detail: TaskDetail = serde_json::from_value(elsewhere.clone()).unwrap();
-    assert!(detail.task.state.is_none());
+    assert!(detail.evidence.lifecycle.is_none());
     assert_eq!(
         detail.reading,
         TaskReading::Unobserved {
@@ -382,7 +382,7 @@ fn task_detail_requires_where_it_runs_and_whose_reading_it_is() {
         }
     );
     assert_eq!(
-        detail.task.runs_on.as_ref().unwrap().machine.name(),
+        detail.evidence.runs_on.as_ref().unwrap().machine.name(),
         "modal-3"
     );
     assert_eq!(serde_json::to_value(&detail).unwrap(), elsewhere);
@@ -405,15 +405,15 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
     assert_eq!(pane.plan.spend_usd, None);
     let parent = pane.parent.as_ref().unwrap();
     let task = pane.task.as_ref().unwrap();
-    assert_eq!(parent.identifier, "LOO-1");
-    assert_eq!(task.parent_id.as_ref(), Some(&parent.id));
-    assert_eq!(pane.children[0].parent_id.as_ref(), Some(&task.id));
-    assert_eq!(pane.children[0].identifier, "LOO-3");
+    assert_eq!(parent.work.identifier, "LOO-1");
+    assert_eq!(task.parent_id.as_ref(), Some(&parent.work.id));
+    assert_eq!(pane.children[0].work.parent_id.as_ref(), Some(&task.id));
+    assert_eq!(pane.children[0].work.identifier, "LOO-3");
     assert_eq!(task.title, "Route incoming mail");
     let link = &pane.plan.links[0];
     assert_eq!(link.kind, "project");
     assert_eq!(link.external_id, "project-gmail");
-    assert_ne!(link.work_id, task.id);
+    assert_ne!(link.work_id.as_str(), task.id);
     assert_eq!(pane.tracker_state.synced_at, Some(1790683200));
     assert_eq!(
         pane.tracker_state.state,
@@ -1290,10 +1290,7 @@ fn closed_task_pages_round_trip_plan_rows_and_their_continuation() {
     use loopflow::lf::commands::waves::ClosedTaskPageSnapshot;
     let fixture = include_str!("../../../tests/fixtures/dto/closed_task_page.json");
     let page: ClosedTaskPageSnapshot = serde_json::from_str(fixture).unwrap();
-    assert_eq!(
-        page.tasks[0].task.completed_at.as_deref(),
-        Some("2026-07-14T18:30:00Z")
-    );
+    assert_eq!(page.tasks[0].task.ended_at, Some(1784053800));
     assert_eq!(page.next.as_deref(), Some(page.tasks[0].task.id.as_str()));
     assert_eq!(
         serde_json::to_value(&page).unwrap(),
@@ -1375,7 +1372,10 @@ fn task_create_answers_with_the_conversation_record_and_row() {
     assert_eq!(Some(&session.id), admitted.receipt.session_id.as_ref());
     assert!(!session.open_argv.is_empty());
     // The row a client selects before planning lists the Task.
-    assert_eq!(answers[0].row.task.id, admitted.receipt.task.id.as_str());
+    assert_eq!(
+        answers[0].row.task.id,
+        admitted.receipt.task.task.id.as_str()
+    );
     assert_eq!(
         answers[0].row.section,
         loopflow_execution::durable::TaskSection::Working
@@ -1399,10 +1399,10 @@ fn work_creation_receipt_carries_one_work_row() {
     use loopflow::lf::commands::task_create::WorkCreated;
     let json = include_str!("../../../tests/fixtures/dto/work_create_receipt.json");
     let created: WorkCreated = serde_json::from_str(json).unwrap();
-    assert_eq!(created.task.short_name.as_deref(), Some("sync"));
+    assert_eq!(created.receipt.task.short_name.as_deref(), Some("sync"));
     assert_eq!(
-        created.task.parent_id.as_ref(),
-        created.parent.as_ref().map(|row| &row.id)
+        created.receipt.task.parent_id.as_ref(),
+        created.receipt.parent.as_ref().map(|row| &row.id)
     );
     assert_eq!(
         serde_json::to_value(&created).unwrap(),

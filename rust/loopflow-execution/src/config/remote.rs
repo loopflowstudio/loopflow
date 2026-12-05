@@ -202,7 +202,7 @@ fn _read_preferences(path: &Path, scope: SettingScope) -> Result<Value> {
                     &mut settings,
                     &PathBuf::from(format!("{}#waves.{id}", path.display())),
                     ConfigSource::Personal,
-                    SettingScope::Wave,
+                    SettingScope::Work,
                 );
                 kept.insert(id.into(), settings);
             }
@@ -239,7 +239,7 @@ fn validate_document(value: &Value, scope: SettingScope) -> Result<()> {
         {
             loopflow_model::id::WaveId::parse(id.as_str().context("Wave selector must be an ID")?)
                 .map_err(anyhow::Error::msg)?;
-            validate_document(value, SettingScope::Wave)?;
+            validate_document(value, SettingScope::Work)?;
         }
     }
     Ok(())

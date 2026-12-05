@@ -970,7 +970,7 @@ struct DesktopPerformanceTests {
             var planning = try #require(task["task"] as? [String: Any])
             planning["id"] = "perf-task-\(index)"
             planning["identifier"] = "PERF-\(index)"
-            planning["name"] = String(format: "Task %03d", index)
+            planning["title"] = String(format: "Task %03d", index)
             planning["rank"] = Double(index)
             planning["completed"] = false
             task["task"] = planning

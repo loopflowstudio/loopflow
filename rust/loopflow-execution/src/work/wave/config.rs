@@ -175,7 +175,7 @@ pub(super) fn legacy_wave(repo: &Path, name: &str) -> Result<Option<LegacyWave>,
         &mut document,
         &path,
         crate::config::ConfigSource::Repository,
-        crate::config::settings::SettingScope::Wave,
+        crate::config::settings::SettingScope::Work,
     );
     let settings = serde_yaml_ng::from_value(document).map_err(parse)?;
     Ok(Some(LegacyWave {

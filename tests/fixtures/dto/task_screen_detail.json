@@ -2,12 +2,9 @@
   "task": {
     "id": "task_11111111111141118111111111111111",
     "identifier": "W2-131",
-    "name": "Show the all-wave roadmap and launch or attach",
     "description": "Consume the shared roadmap DTO.",
     "rank": 1,
     "assignee": null,
-    "state": "unstarted",
-    "completed_at": null,
     "due_date": null,
     "sync": {
       "actions": []
@@ -21,6 +18,7 @@
     "repo_id": "repo_00000000000040008000000000000001",
     "repo": "/src/loopflow",
     "area_id": "wave-1",
+    "rank_area_id": "wave-1",
     "short_name": null,
     "pinned": false,
     "links": [
@@ -33,7 +31,11 @@
         "identifier": null,
         "url": null
       }
-    ]
+    ],
+    "title": "Show the all-wave roadmap and launch or attach",
+    "status": "unstarted",
+    "ended_at": null,
+    "end_reason": null
   },
   "section": "working",
   "state": "paused",

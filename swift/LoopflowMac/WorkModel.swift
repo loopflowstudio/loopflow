@@ -388,12 +388,12 @@ final class WorkModel {
         }
         for (task, key) in working {
             guard let location = task.reference.workspace?.identity else { continue }
-            registry.prefetch(key, title: task.task.name, location: location, completed: false)
+            registry.prefetch(key, title: task.task.title, location: location, completed: false)
         }
         for key in registry.restoreCandidates {
             guard let task = task(id: key.id)?.task,
                   let location = task.reference.workspace?.identity else { continue }
-            registry.prefetch(key, title: task.task.name, location: location, completed: task.isCompleted)
+            registry.prefetch(key, title: task.task.title, location: location, completed: task.isCompleted)
         }
     }
 
@@ -510,7 +510,7 @@ final class WorkModel {
         let key = workspaceKey(for: .task(id: task.id), repository: workspaceRepository ?? "")
         // The Task's workspace carries the opening's spinner and error, retained or not.
         let workspace = opensConversation && isLocalRepository
-            ? workspaceRegistry?.workspace(for: key, title: task.task.name, location: nil) : nil
+            ? workspaceRegistry?.workspace(for: key, title: task.task.title, location: nil) : nil
         let request = UUID()
         workspace?.conversationError = nil
         if opensConversation, isLocalRepository {
@@ -635,7 +635,7 @@ final class WorkModel {
         let record = destination.record
         store.reconcile(sessions.value ?? [])
         let key = workspaceKey(for: .task(id: destination.task.id), repository: repositoryID)
-        let target = registry.workspace(for: key, title: destination.task.task.name, location: record.workspace?.identity)
+        let target = registry.workspace(for: key, title: destination.task.task.title, location: record.workspace?.identity)
         let workspace = placeSession(record, in: target, store: store, registry: registry)
         await connectLinkedOpening(destination, store: store, workspace: workspace)
     }
@@ -2255,7 +2255,7 @@ final class WorkModel {
         let records = taskRecords(id: id)
         let workID = records.first.map { $0.task.runtime?.workId ?? $0.task.id } ?? id
         let candidates = records.map {
-            TaskPresentation(title: $0.task.task.name, identifier: $0.task.task.identifier, context: $0.context)
+            TaskPresentation(title: $0.task.task.title, identifier: $0.task.task.identifier, context: $0.context)
         }
         if let current = candidates.first(where: { $0.context == nil }) { return current }
         var retained = candidates.first
@@ -2706,7 +2706,7 @@ final class WorkModel {
             return
         }
         let key = workspaceKey(for: .task(id: found.task.id), repository: repository)
-        let workspace = registry.workspace(for: key, title: found.task.task.name, location: record.workspace?.identity)
+        let workspace = registry.workspace(for: key, title: found.task.task.title, location: record.workspace?.identity)
         workspace.measurementRepository = repoPath
         if let paneLayouts { workspace.startNewLayout(layouts: paneLayouts, query: query) }
         workspace.conversationError = nil

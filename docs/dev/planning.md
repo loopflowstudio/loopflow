@@ -76,7 +76,7 @@ root supplies that group.
 
 Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
 saves. A linked Wave scans its full Project inventory on first refresh and when
-the saved inventory is an hour old. `lf wave sync` forces the scan. Inventory
+the saved inventory is an hour old. The Desktop Wave refresh can force the scan. Inventory
 pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
 comments, completions, and moves. A tracker event or an exact read confirms removal.
 

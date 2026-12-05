@@ -42,9 +42,9 @@ impl From<RoadmapTask> for PlanBoardTask {
     fn from(row: RoadmapTask) -> Self {
         Self {
             state: row.lifecycle,
-            id: row.task.id,
-            identifier: row.task.identifier,
-            title: row.task.name,
+            id: row.task.work.id,
+            identifier: row.task.work.identifier,
+            title: row.task.work.title,
             section: row.section,
             pr: row.reference.pull_request.map(|pr| BoardPr { url: pr.url }),
             waiting_on: matches!(

@@ -3,7 +3,7 @@ use loopflow_execution::command::CommandIo;
 use std::io::Read;
 use std::path::Path;
 
-use crate::lf::{Cli, Commands, TaskCommand, WaveCommand};
+use crate::lf::{Cli, Commands, TaskCommand};
 use anyhow::{Context, Result};
 
 pub fn accepts(cli: &Cli) -> bool {
@@ -30,10 +30,6 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Auto {
                     cmd: crate::lf::AutoCommand::Off { .. }
                 }
-        ),
-        Some(Commands::Wave { cmd }) => matches!(
-            cmd,
-            WaveCommand::Create { .. } | WaveCommand::Sync { json: true, .. }
         ),
         Some(Commands::Session { cmd }) => super::session::is_mutation(cmd),
         Some(Commands::Graph {
@@ -98,20 +94,10 @@ fn execute(cli: &Cli, args: &[String], directory: &Path, io: &mut CommandIo<'_>)
         .as_ref()
         .map(|binding| cli.cwd.as_deref().unwrap_or(&binding.cwd))
         .unwrap_or(directory);
-    let wave = cli.wave.as_deref().or_else(|| {
-        binding
-            .as_ref()
-            .and_then(|binding| binding.wave_name.as_deref())
-    });
-    local(cli, directory, wave, io)
+    local(cli, directory, io)
 }
 
-fn local(
-    cli: &Cli,
-    directory: &Path,
-    selected_wave: Option<&str>,
-    io: &mut CommandIo<'_>,
-) -> Result<()> {
+fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
     match cli.command.as_ref().context("missing mutation")? {
         Commands::Task {
             cmd:
@@ -149,27 +135,6 @@ fn local(
             let repo = selected_task_repository(cli, directory, cmd.selector())?;
             task(&repo, cmd, io)
         }
-        Commands::Wave {
-            cmd: WaveCommand::Sync { wave, .. },
-        } => {
-            let wave = wave.as_deref().or(selected_wave);
-            let refreshed = super::ops::refresh_status(
-                directory,
-                wave,
-                loopflow_execution::ops::planning_sync::WaveInventory::Force,
-            )?;
-            writeln!(
-                io.output,
-                "{}",
-                super::waves::status_json(directory, refreshed.as_deref().or(wave), false)?
-            )?;
-            Ok(())
-        }
-        Commands::Wave { cmd } => wave(
-            &loopflow_execution::repo::require_repo_root(directory, "this command")?,
-            cmd,
-            io,
-        ),
         Commands::Session { cmd } => super::session::mutate(cli, directory, cmd, io),
         Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Portfolio { cmd, json },
@@ -410,37 +375,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             Ok(())
         }
         _ => unreachable!("accepts selects Task mutations"),
-    }
-}
-
-fn wave(repo: &Path, command: &WaveCommand, io: &mut CommandIo<'_>) -> Result<()> {
-    match command {
-        WaveCommand::Create {
-            wave,
-            objective,
-            project,
-            json,
-        } => {
-            let added = loopflow_execution::runtime::block_on(
-                loopflow_execution::ops::wave_lifecycle::add_with_tracker(
-                    repo,
-                    wave,
-                    objective.as_deref(),
-                    *project,
-                ),
-            )?;
-            if *json {
-                writeln!(io.output, "{}", serde_json::to_string_pretty(&added)?)?;
-            } else {
-                writeln!(
-                    io.output,
-                    "{}",
-                    loopflow_execution::ops::wave_lifecycle::render_added(&added)
-                )?;
-            }
-            Ok(())
-        }
-        _ => unreachable!("accepts selects Wave mutations"),
     }
 }
 

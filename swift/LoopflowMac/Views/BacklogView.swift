@@ -193,7 +193,7 @@ struct BacklogList {
         let needle = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
         rows = all.filter { task in
             Self.passes(task, state.filter) && (needle.isEmpty
-                || "\(task.task.identifier) \(task.task.name) \(task.task.description)".localizedCaseInsensitiveContains(needle))
+                || "\(task.task.identifier) \(task.task.title) \(task.task.description)".localizedCaseInsensitiveContains(needle))
         }
         selection = state.selection.intersection(rows.map(\.id))
     }
@@ -437,7 +437,7 @@ struct BacklogList {
         if !state.query.isEmpty { lines.append("  search “\(state.query)”") }
         if rows.isEmpty { lines.append("  \(empty.title)") }
         lines += rows.map { task in
-            var line = "  \(task.task.identifier) \(task.task.name)"
+            var line = "  \(task.task.identifier) \(task.task.title)"
             if let standing = Self.standing(task) { line += " · \(standing)" }
             if let ownership = ownership(task) { line += " · \(ownership)" }
             if selection.contains(task.id) { line = "›" + line.dropFirst() }
@@ -828,7 +828,7 @@ struct BacklogView: View {
             .accessibilityIdentifier("backlog-row-brief-\(task.id)")
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 BacklogIdentifier(identifier: task.task.identifier)
-                Text(task.task.name).font(isOpen ? Typography.textStrong : Typography.text)
+                Text(task.task.title).font(isOpen ? Typography.textStrong : Typography.text)
                     .lineLimit(isOpen ? nil : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if list.state.editing == task.id {
@@ -860,7 +860,7 @@ struct BacklogView: View {
         .frame(maxWidth: .infinity, minHeight: HitTarget.comfortable, alignment: .leading)
         .background(selected && !isOpen ? palette.selectionFill : .clear)
         .modifier(BacklogDrag(enabled: list.canReorder, id: task.id, title: list.targets(task.id).count > 1
-                              ? "\(list.targets(task.id).count) Tasks" : task.task.name,
+                              ? "\(list.targets(task.id).count) Tasks" : task.task.title,
                               targeted: Binding(get: { dropTarget == task.id },
                                                 set: { if $0 { dropTarget = task.id } else if dropTarget == task.id { dropTarget = nil } }),
                               drop: { drop($0, before: task.id, list) }))

@@ -243,7 +243,7 @@ fn work_address(
         },
         source: ConfigSource::Personal,
         scope: if work.is_some() {
-            SettingScope::Wave
+            SettingScope::Work
         } else {
             SettingScope::Repository
         },
@@ -270,7 +270,7 @@ pub fn explain_legacy_work(
     }
 
     let mut destination = work_address(repo, None, false)?;
-    destination.scope = crate::config::settings::SettingScope::Wave;
+    destination.scope = crate::config::settings::SettingScope::Work;
     destination.wave = Some(address.into());
     explain_at(&destination, key)
 }

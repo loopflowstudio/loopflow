@@ -272,26 +272,3 @@ pub(crate) fn render(selector: &str, view: SessionView, json: bool) -> Result<St
     )?;
     Ok(output)
 }
-
-pub(crate) fn format_tokens(value: i64) -> String {
-    if value >= 1_000_000 {
-        format!("{:.1}M", value as f64 / 1_000_000.0)
-    } else if value >= 1_000 {
-        format!("{:.1}k", value as f64 / 1_000.0)
-    } else if value > 0 {
-        value.to_string()
-    } else {
-        String::new()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::format_tokens;
-
-    #[test]
-    fn tokens_keep_the_compact_human_format() {
-        assert_eq!(format_tokens(184_000), "184.0k");
-        assert_eq!(format_tokens(0), "");
-    }
-}

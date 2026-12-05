@@ -750,7 +750,7 @@ fn file_layers(
                 {
                     layers.push(ConfigDeclarations {
                         source: ConfigSource::Repository,
-                        scope: settings::SettingScope::Wave,
+                        scope: settings::SettingScope::Work,
                         depth,
                         path,
                         value,
@@ -766,7 +766,7 @@ fn file_layers(
                 scope: if depth == 0 {
                     settings::SettingScope::Repository
                 } else {
-                    settings::SettingScope::Wave
+                    settings::SettingScope::Work
                 },
                 depth: depth.saturating_sub(1),
                 path: settings::work_locator(&item.id),
@@ -813,7 +813,7 @@ pub(crate) fn private_wave_layers(
         {
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
-                scope: settings::SettingScope::Wave,
+                scope: settings::SettingScope::Work,
                 depth,
                 path: format!("{}#waves.{id}", path.display()).into(),
                 value,
@@ -862,7 +862,7 @@ fn personal_file_layers(
                         let value = value.get("waves")?.get(id)?.clone();
                         Some(ConfigDeclarations {
                             source: ConfigSource::Personal,
-                            scope: settings::SettingScope::Wave,
+                            scope: settings::SettingScope::Work,
                             depth,
                             path: format!("{}#waves.{id}", path.display()).into(),
                             value,
@@ -899,7 +899,7 @@ pub fn wave_config_keys() -> BTreeSet<String> {
         .filter(|definition| {
             definition.applies(
                 ConfigSource::Repository,
-                settings::SettingScope::Wave,
+                settings::SettingScope::Work,
                 false,
             )
         })
@@ -986,7 +986,7 @@ mod tests {
         assert_eq!(resolved.config.machine.capacity, None);
         assert_eq!(resolved.config.agent_order()[0].as_str(), "codex");
         let source = resolved.settings["agent"].selected().unwrap();
-        assert_eq!(source.scope, SettingScope::Wave);
+        assert_eq!(source.scope, SettingScope::Work);
         assert!(source.locator.ends_with(&format!("#waves.{child}")));
         assert_eq!(resolved.config.graph.as_deref(), Some("review"));
         assert_eq!(resolved.settings["yolo"].value.as_bool(), Some(false));

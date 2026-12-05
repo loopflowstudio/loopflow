@@ -1,14 +1,4 @@
-//! `lf wave list`, `lf wave status`, and `lf wave show` — read the wave registry (`store`).
-//!
-//! `lf wave list` lists durable Wave identities, authored goals, Task counts and
-//! Machine placement. `lf wave status [wave]` adds the Wave's Project, Task
-//! conditions and Session history; it never reads process health or a live
-//! loop. With no argument it resolves the ambient Wave. Reads preserve missing
-//! evidence; `--json` prints the record the server sends.
-//!
-//! Evidence the machine could not read stays [`Evidence::Unavailable`] — an
-//! audit surface that renders "I could not look" as "nothing happened" is worse
-//! than one that says nothing at all.
+//! Work list and status projections, including the inventory used by Desktop.
 
 use loopflow_execution::store::selections;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -22,8 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use super::work_route::TaskPeer;
 use crate::lf::commands::session::SessionFacts;
-use crate::lf::commands::session_history::format_tokens;
-use crate::lf::commands::task_row::{TaskDetail, TaskGraphRow, TaskReading, TaskRow, TaskThread};
+use crate::lf::commands::task_row::{
+    RelatedWork, TaskDetail, TaskEvidence, TaskGraphRow, TaskReading, TaskRow, TaskThread,
+};
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
 use loopflow_execution::output::Colors;
@@ -138,51 +129,70 @@ impl<T> Reading<T> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskSummary {
+    #[serde(flatten)]
+    pub work: TaskRow,
     #[serde(rename = "repo_id")]
     pub repository_id: String,
     pub repo: String,
-    /// The closest named Work on this row's lineage, including itself.
+    /// Placement in the released Desktop sidebar.
     #[serde(deserialize_with = "Option::deserialize")]
     pub area_id: Option<String>,
-    pub pinned: bool,
+    /// Nearest named Work for local board ordering.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub rank_area_id: Option<String>,
     pub links: Vec<WorkLink>,
     pub tracker_state: loopflow_execution::store::TrackerState,
     pub sync: loopflow_storage::planning_sync::TrackerSync,
-    pub id: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub tracker_id: Option<String>,
-    /// The direct Work parent.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub parent_id: Option<String>,
-    pub identifier: String,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub short_name: Option<String>,
-    pub name: String,
-    pub description: String,
     pub rank: u32,
-    pub state: Option<String>,
-    pub completed_at: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub due_date: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub assignee: Option<String>,
+}
+
+impl std::ops::Deref for TaskSummary {
+    type Target = TaskRow;
+
+    fn deref(&self) -> &Self::Target {
+        &self.work
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NextMoveOwner {
     User,
-    Wave,
-    Task,
+    #[serde(alias = "wave", alias = "task")]
+    Work,
+    // The condition still distinguishes a handoff from work proceeding here.
+    #[serde(skip)]
+    #[schemars(skip)]
+    OtherWork,
     Ci,
     External,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct NextMove {
+    #[serde(serialize_with = "serialize_next_move_owner")]
     pub owner: NextMoveOwner,
     pub reason: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+fn serialize_next_move_owner<S: serde::Serializer>(
+    owner: &NextMoveOwner,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match owner {
+        NextMoveOwner::OtherWork => NextMoveOwner::Work,
+        owner => *owner,
+    }
+    .serialize(serializer)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRuntimeSnapshot {
     pub work_id: String,
     /// Completion and abandonment are independent of Graph position.
@@ -494,7 +504,7 @@ pub struct RoadmapTask {
     pub next_move: NextMove,
     pub condition: TaskConditionSnapshot,
     pub actions: TaskActionModel,
-    /// The graph the Task took up, else the one its first `lf task run` takes up.
+    /// The graph the Task took up, else the one its first `lf work run` takes up.
     pub graph_name: Option<String>,
     /// The layer that chose it: `task`, `personal`, `wave`, `repo`, `global` or `default`.
     pub graph_source: Option<loopflow_execution::config::ConfigSource>,
@@ -544,36 +554,20 @@ fn scope_waves_to_repo(waves: Vec<Wave>, directory: &Path, all: bool) -> Result<
         .collect())
 }
 
-pub fn ls(json: bool, all: bool) -> Result<()> {
-    loopflow_execution::runtime::block_on(async {
-        let Some(snapshots) = list(all).await? else {
-            return no_registry(json, "[]");
-        };
-        if json {
-            println!("{}", serde_json::to_string(&snapshots)?);
-        } else {
-            print_wave_table(&snapshots);
-        }
-        Ok(())
-    })
-}
-
-/// `lf wave list`'s rows; `None` before this Machine has a registry.
-pub async fn list(all: bool) -> Result<Option<Vec<WaveSnapshot>>> {
+/// The released Desktop Wave inventory, when this Machine has a registry.
+pub async fn desktop_waves() -> Result<Option<Vec<WaveSnapshot>>> {
     let Some(store) = open_existing_store().await?.map(std::sync::Arc::new) else {
         return Ok(None);
     };
-    Ok(Some(wave_snapshots(&store, all).await?))
+    Ok(Some(wave_snapshots(&store).await?))
 }
 
-/// The rows of `lf wave list`, in its order: every Wave `lf wave remove` has
-/// not removed. Desktop's sidebar reads the same rows.
-pub(crate) async fn wave_snapshots(store: &SharedStore, all: bool) -> Result<Vec<WaveSnapshot>> {
+/// Wave rows for Desktop's sidebar.
+async fn wave_snapshots(store: &SharedStore) -> Result<Vec<WaveSnapshot>> {
     let waves = store
         .list_waves(None)
         .await
         .map_err(|err| anyhow!("failed to read wave registry: {err}"))?;
-    let waves = scope_waves_to_repo(waves, &std::env::current_dir()?, all)?;
     let mut snapshots = Vec::with_capacity(waves.len());
     let mut checkouts = Checkouts::default();
     for wave in waves {
@@ -584,49 +578,19 @@ pub(crate) async fn wave_snapshots(store: &SharedStore, all: bool) -> Result<Vec
     Ok(snapshots)
 }
 
-/// `lf wave status [wave]` — one Wave's Project, Tasks and Session evidence.
-/// `lf wave status [<wave>]` observes the tracker first; `lf wave plan
-/// <wave>` reads what the store records and `lf wave sync` exchanges planning.
-pub fn status(wave: Option<&str>, json: bool, observe: bool) -> Result<()> {
-    let directory = std::env::current_dir()?;
-    loopflow_execution::runtime::block_on(async {
-        let Some(status) = read_status(&directory, wave, observe).await? else {
-            return no_registry(json, "null");
-        };
-        if json {
-            println!("{}", serde_json::to_string(&status)?);
-        } else {
-            print_status(&status);
-        }
-        Ok(())
-    })
-}
-
-/// What `lf --cwd <directory> wave status [<wave>] --json` prints.
-pub fn status_json(directory: &Path, wave: Option<&str>, observe: bool) -> Result<String> {
-    let status = loopflow_execution::runtime::block_on(read_status(directory, wave, observe))?;
-    Ok(serde_json::to_string(&status)?)
-}
-
 /// `lf --cwd <directory> wave plan <wave>`: one Wave's stored plan; None
 /// without a registry.
 pub fn desktop_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
-    loopflow_execution::runtime::block_on(read_status(directory, Some(wave), false))
+    loopflow_execution::runtime::block_on(read_status(directory, wave))
 }
 
 /// One Wave's status; None without a registry.
-async fn read_status(
-    directory: &Path,
-    wave: Option<&str>,
-    observe: bool,
-) -> Result<Option<WaveDetailSnapshot>> {
+async fn read_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
     let Some(store) = open_existing_store().await?.map(std::sync::Arc::new) else {
         return Ok(None);
     };
-    let wave = loopflow_execution::work::wave::context::resolve_in(&store, directory, wave).await?;
-    if observe {
-        loopflow_execution::ops::tracker_events::sync_repository(&store, wave.repo()).await;
-    }
+    let wave =
+        loopflow_execution::work::wave::context::resolve_in(&store, directory, Some(wave)).await?;
     Ok(Some(wave_detail(&store, &wave).await?))
 }
 
@@ -663,23 +627,6 @@ pub fn desktop_closed_tasks(
 
 /// `lf task list --closed`'s default `--limit`.
 pub const CLOSED_TASK_PAGE: usize = 50;
-
-/// `lf wave status --subscribe`: `lf wave status --json` now and each time it
-/// changes. The subscription reads the store; it does not observe the tracker.
-pub fn subscribe_status(wave: Option<String>) -> Result<()> {
-    loopflow_execution::read_stream::run(
-        loopflow_execution::read_stream::Watch::State,
-        (),
-        |store, ()| {
-            let wave = wave.clone();
-            async move {
-                let store = loopflow_execution::read_stream::require_store(store)?;
-                let wave = resolve_status_wave(&store, wave.as_deref()).await?;
-                Ok(serde_json::to_value(wave_detail(&store, &wave).await?)?)
-            }
-        },
-    )
-}
 
 /// One Wave's `lf wave status` reading.
 pub(crate) async fn wave_detail(store: &SharedStore, wave: &Wave) -> Result<WaveDetailSnapshot> {
@@ -906,51 +853,54 @@ pub struct TaskListArgs {
 pub fn list_work(
     repo: &Path,
     args: TaskListArgs,
-    tree: bool,
     json: bool,
     page: Option<ClosedWorkArgs<'_>>,
 ) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
         let reading = read_work_list(store.as_ref(), repo, &args, page).await?;
-        let roots = &reading.tasks;
-        let visible: HashSet<&str> = roots.iter().map(|row| row.task.id.as_str()).collect();
-        fn parent(row: &RoadmapTask) -> Option<&str> {
-            row.task.parent_id.as_deref()
-        }
-        let ordered = if tree {
-            task_hierarchy_by(roots, |row| parent(row).filter(|id| visible.contains(id)))
-        } else if !json && page.is_none() {
-            task_hierarchy(roots)
-        } else {
-            roots.iter().map(|row| (row, 0, row.section)).collect()
-        };
         if json {
             if page.is_some() {
-                if tree {
-                    let ordered_page = ClosedTaskPageSnapshot {
-                        tasks: ordered.iter().map(|(row, _, _)| (*row).clone()).collect(),
-                        next: reading.next.clone(),
-                    };
-                    println!("{}", serde_json::to_string(&ordered_page)?);
-                } else {
-                    println!("{}", serde_json::to_string(&reading)?);
-                }
+                println!("{}", serde_json::to_string(&reading)?);
             } else {
-                let tasks: Vec<_> = ordered.iter().map(|(row, _, _)| row).collect();
-                println!("{}", serde_json::to_string(&tasks)?);
+                println!("{}", serde_json::to_string(&reading.tasks)?);
             }
             return Ok(());
         }
+        if page.is_some() {
+            for row in &reading.tasks {
+                let task = &row.task;
+                let ended = task
+                    .ended_at
+                    .map(loopflow_execution::output::format_time)
+                    .unwrap_or_else(|| "-".into());
+                println!("{} · {ended} · {}", task.identifier, task.title);
+            }
+            if let Some(next) = reading.next {
+                println!("more: lf work list --closed --after {next} (keep the same filters)");
+            }
+            return Ok(());
+        }
+        let roots = &reading.tasks;
+        let visible: HashSet<&str> = roots.iter().map(|row| row.task.id.as_str()).collect();
+        let ordered = task_hierarchy_by(roots, |row| {
+            row.task
+                .parent_id
+                .as_deref()
+                .filter(|id| visible.contains(id))
+        });
         let Some(store) = store else {
             return Ok(());
         };
         let mut previous_parent = None;
         let mut context = false;
         for (row, mut depth, _) in ordered {
-            if tree && depth == 0 {
-                let hidden =
-                    parent(row).filter(|id| !id.starts_with("repo_") && !visible.contains(id));
+            if depth == 0 {
+                let hidden = row
+                    .task
+                    .parent_id
+                    .as_deref()
+                    .filter(|id| !id.starts_with("repo_") && !visible.contains(id));
                 context = hidden.is_some();
                 if let Some(id) = hidden.filter(|_| hidden != previous_parent) {
                     let parent = store
@@ -972,20 +922,11 @@ pub fn list_work(
             depth += usize::from(context);
             let indent = "  ".repeat(depth);
             let task = &row.task;
-            if page.is_some() {
-                println!(
-                    "{indent}{} · {} · {}",
-                    task.identifier,
-                    task.completed_at.as_deref().unwrap_or("-"),
-                    task.name
-                );
-                continue;
-            }
             if row.section == TaskSection::Area {
-                println!("{indent}{} · {}", task.identifier, task.name);
+                println!("{indent}{} · {}", task.identifier, task.title);
                 continue;
             }
-            let id = loopflow_model::durable::TaskId::from_raw(task.id.clone());
+            let id = loopflow_model::durable::TaskId::from_raw(task.id.as_str());
             let mut owner = owner_text(row.runtime.as_ref()).to_string();
             let place = loopflow_execution::ops::task_ownership::move_line(&store.sqlite, &id)?
                 .or_else(|| {
@@ -1007,10 +948,7 @@ pub fn list_work(
                 .map_or_else(String::new, |pr| {
                     format!(" · #{} {}", pr.number, pr.phase.as_str())
                 });
-            println!("{indent}{} · {owner} · {}{pr}", task.identifier, task.name);
-        }
-        if let Some(next) = reading.next {
-            println!("more: lf work list --closed --after {next} (keep the same filters)");
+            println!("{indent}{} · {owner} · {}{pr}", task.identifier, task.title);
         }
         Ok(())
     })
@@ -1067,7 +1005,7 @@ pub(super) fn owner_detail(peer: &TaskPeer, repo: &Path, task: &Task) -> Result<
     let mut detail: TaskDetail = serde_json::from_value(answer.result)?;
     if detail.reading == TaskReading::Here {
         detail.reading = TaskReading::Owner;
-        detail.task.runs_on = Some(peer.runs_on.clone());
+        detail.evidence.runs_on = Some(peer.runs_on.clone());
     }
     Ok(detail)
 }
@@ -1140,7 +1078,11 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
     println!("{} · {}", task.title, task.identifier);
     if detail.reading == TaskReading::Owner {
         // A finished Task runs nowhere; its last claim only names who answered.
-        match task.state.is_some_and(|state| state.is_terminal()) {
+        match detail
+            .evidence
+            .lifecycle
+            .is_some_and(|state| state.is_terminal())
+        {
             true => println!("Read from {}'s server.", runs_on.machine.name()),
             false => println!(
                 "{}; read from its server.",
@@ -1148,7 +1090,7 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
             ),
         }
     }
-    if let Some(state) = task.state {
+    if let Some(state) = detail.evidence.lifecycle {
         println!(
             "State: {state}{} · {}",
             detail
@@ -1156,10 +1098,10 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
                 .as_ref()
                 .map(crate::lf::commands::task_row::auto_phrase)
                 .unwrap_or_default(),
-            task.reason
+            detail.evidence.reason
         );
     } else {
-        println!("{}", task.reason);
+        println!("{}", detail.evidence.reason);
     }
     if let Some(worktree) = &detail.worktree {
         println!("  worktree: {}", worktree.display());
@@ -1168,7 +1110,7 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
         println!("  branch: {branch}");
     }
     detail.plan.print(task);
-    if let Some(graph) = &task.graph {
+    if let Some(graph) = &detail.evidence.position {
         match &graph.step {
             Some(step) => println!("Graph: {} · {step}", graph.name),
             None => println!("Graph: {}", graph.name),
@@ -1186,10 +1128,10 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
         );
     }
     if let Some(parent) = &detail.parent {
-        println!("  parent: {}", parent.identifier);
+        println!("  parent: {}", parent.work.identifier);
     }
     print_task_children(&detail.children);
-    if let Some(pr) = &task.pr {
+    if let Some(pr) = &detail.evidence.pr {
         println!("PR #{}: {}", pr.number, pr.url);
     }
     for process in &detail.graph_processes {
@@ -1204,7 +1146,7 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
                 .unwrap_or_default()
         );
     }
-    if let Some(next) = &task.next {
+    if let Some(next) = &detail.evidence.next {
         println!("Next: {next}");
     }
 }
@@ -1345,7 +1287,11 @@ impl WorkPlan {
         if let Some(reason) = &task.end_reason {
             println!("Ended: {reason}");
         }
-        if let Some(description) = task.description.as_ref().filter(|text| !text.is_empty()) {
+        if let Some(description) = task
+            .description
+            .as_ref()
+            .filter(|text| !text.is_empty() && text.trim() != task.title.trim())
+        {
             println!("{description}");
         }
         for link in &self.links {
@@ -1378,9 +1324,9 @@ pub struct DesktopTaskPane {
     pub row: Option<RoadmapTask>,
     /// The tree parent; `null` for the repository root.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub parent: Option<TaskRow>,
+    pub parent: Option<RelatedWork>,
     /// The Tasks filed from this one, in filing order.
-    pub children: Vec<TaskRow>,
+    pub children: Vec<RelatedWork>,
 }
 
 pub(crate) async fn task_pane(
@@ -1392,10 +1338,10 @@ pub(crate) async fn task_pane(
             let family = task_with_family(store, task).await?;
             let plan = WorkPlan {
                 links: family.roadmap.task.links.clone(),
-                spend_usd: store.sqlite.work_cost(&family.saved.id)?,
+                spend_usd: store.sqlite.work_cost(&WorkId::parse(task.id.as_str())?)?,
             };
             (
-                Some(family.saved.with_execution(&family.roadmap)),
+                Some(family.roadmap.task.work.clone()),
                 Some(family.roadmap),
                 family.parent,
                 family.children,
@@ -1441,20 +1387,12 @@ async fn roadmap_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<Road
     snapshot_task_details(store, tasks, false, &shared)
 }
 
-/// The rows of `tasks`, as `lf task list --json` prints them.
-async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<TaskRow>> {
-    let mut saved = store.sqlite.work_rows(&tasks)?;
-    roadmap_rows(store, tasks)
+async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<RelatedWork>> {
+    Ok(roadmap_rows(store, tasks)
         .await?
-        .into_iter()
-        .map(|row| {
-            let id = loopflow_model::id::WorkId::parse(&row.task.id)?;
-            let work = saved
-                .remove(&id)
-                .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
-            Ok(TaskRow::from(work).with_execution(&row))
-        })
-        .collect()
+        .iter()
+        .map(RelatedWork::from)
+        .collect())
 }
 
 pub(crate) fn saved_row(
@@ -1470,9 +1408,8 @@ pub(crate) fn saved_row(
 #[derive(Debug)]
 pub(crate) struct TaskFamily {
     pub roadmap: RoadmapTask,
-    pub saved: TaskRow,
-    pub parent: Option<TaskRow>,
-    pub children: Vec<TaskRow>,
+    pub parent: Option<RelatedWork>,
+    pub children: Vec<RelatedWork>,
 }
 
 /// Read the Work, its direct parent, and its children with their execution evidence.
@@ -1488,42 +1425,15 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
     };
     let children = store.sqlite.task_children(&task.id)?;
     let relatives: Vec<_> = parent.iter().chain(&children).collect();
-    let mut saved_relatives = store.sqlite.work_rows(&relatives)?;
     let tasks = std::iter::once(task).chain(relatives);
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
-    let row = rows.next().expect("one Work reads one row");
-    let mut family = rows.map(|row| {
-        let id = loopflow_model::id::WorkId::parse(&row.task.id)?;
-        let work = saved_relatives
-            .remove(&id)
-            .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
-        Ok::<_, anyhow::Error>(TaskRow::from(work).with_execution(&row))
-    });
-    let parent = parent.as_ref().and_then(|_| family.next()).transpose()?;
-    let children = family.collect::<Result<_>>()?;
+    let roadmap = rows.next().expect("one Work reads one row");
+    let mut family = rows.map(|row| RelatedWork::from(&row));
     Ok(TaskFamily {
-        roadmap: row,
-        saved,
-        parent,
-        children,
+        roadmap,
+        parent: parent.as_ref().and_then(|_| family.next()),
+        children: family.collect(),
     })
-}
-
-/// The tree parent of Work just filed, when it is below a named area or another child.
-pub(crate) fn parent_identifier(
-    store: &loopflow_storage::sqlite::SqliteStore,
-    task: &Task,
-) -> Result<Option<String>> {
-    let id = loopflow_model::id::WorkId::parse(task.id.as_str())?;
-    let parent = store.work_by_id(&id)?.and_then(|work| work.parent_id);
-    Ok(
-        match parent.filter(|id| id.as_str() != task.repository_id.as_str()) {
-            Some(parent) => Some(
-                store.work_label(&loopflow_model::durable::TaskId::from_raw(parent.as_str()))?,
-            ),
-            None => None,
-        },
-    )
 }
 
 /// `lf task complete --json`: the completed Task and what its completion did
@@ -1541,7 +1451,7 @@ pub struct TaskCompleted {
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CompletedChild {
     /// The child as it stands now.
-    pub task: TaskRow,
+    pub task: RelatedWork,
     pub outcome: loopflow_storage::sqlite::children::ChildOutcome,
     /// What becoming done did with its own children.
     pub children: Vec<CompletedChild>,
@@ -1564,7 +1474,7 @@ pub(crate) fn task_completed(
     }
     fn join(
         children: &[ChildCompletion],
-        rows: &mut HashMap<String, TaskRow>,
+        rows: &mut HashMap<String, RelatedWork>,
     ) -> Result<Vec<CompletedChild>> {
         children
             .iter()
@@ -1593,7 +1503,7 @@ pub(crate) fn task_completed(
                 tasks.extend(store.get_task(id).await?);
             }
             for row in task_rows(&store, tasks.iter().collect()).await? {
-                rows.insert(row.id.to_string(), row);
+                rows.insert(row.work.id.clone(), row);
             }
             anyhow::Ok(())
         })?;
@@ -1611,19 +1521,19 @@ pub fn print_work_plan(task: &Task) -> Result<()> {
             .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
         let family = task_with_family(&store, task).await?;
         if let Some(parent) = family.parent {
-            println!("  parent: {}", parent.identifier);
+            println!("  parent: {}", parent.work.identifier);
         }
         print_task_children(&family.children);
-        WorkPlan::read(&store.sqlite, task)?.print(&family.saved);
+        WorkPlan::read(&store.sqlite, task)?.print(&family.roadmap.task.work);
         Ok(())
     })
 }
 
-fn print_task_children(children: &[TaskRow]) {
+fn print_task_children(children: &[RelatedWork]) {
     let width = |text: fn(&TaskRow) -> &str| {
         children
             .iter()
-            .map(|row| text(row).chars().count())
+            .map(|row| text(&row.work).chars().count())
             .max()
             .unwrap_or(0)
     };
@@ -1631,9 +1541,9 @@ fn print_task_children(children: &[TaskRow]) {
     for child in children {
         println!(
             "  child: {:identifier$}  {:title$}  {}",
-            child.identifier,
-            child.title,
-            child.standing()
+            child.work.identifier,
+            child.work.title,
+            child.evidence.standing()
         );
     }
 }
@@ -1739,7 +1649,9 @@ async fn task_detail(
         stack_parent: status
             .execution
             .and_then(|execution| execution.stack_parent),
-        task: family.saved.with_execution(&family.roadmap),
+        task: family.roadmap.task.work.clone(),
+        evidence: TaskEvidence::of(&family.roadmap),
+        runtime: family.roadmap.runtime,
         sessions,
         graph,
         graph_processes: status
@@ -1751,23 +1663,27 @@ async fn task_detail(
     };
     // A Task another Machine runs is read here only when that Machine is not
     // asked; a move from here that has not arrived is this Machine's to read.
-    if let Some(runs_on) = detail
-        .task
-        .runs_on
-        .as_ref()
-        .filter(|_| detail.task.state != Some(TaskState::Moving) || unanswered.is_some())
+    if let Some(runs_on) =
+        detail.evidence.runs_on.as_ref().filter(|_| {
+            detail.evidence.lifecycle != Some(TaskState::Moving) || unanswered.is_some()
+        })
     {
         let reason = match unanswered {
             Some(reason) => reason,
             None => unasked(&store.sqlite, runs_on)?,
         };
-        if detail.task.state.is_none_or(|state| !state.is_terminal()) {
-            detail.task.reason = super::task_row::unobserved_reason(runs_on, &reason);
-            detail.task.state = None;
-            detail.task.graph = None;
+        if detail
+            .evidence
+            .lifecycle
+            .is_none_or(|state| !state.is_terminal())
+        {
+            detail.evidence.reason = super::task_row::unobserved_reason(runs_on, &reason);
+            detail.evidence.lifecycle = None;
+            detail.evidence.position = None;
             detail.worktree = None;
             detail.branch = None;
             detail.graph = None;
+            detail.runtime = None;
             detail.graph_processes.clear();
             detail.sessions.clear();
             detail.conversation = None;
@@ -2046,13 +1962,6 @@ async fn wave_tasks(
     )?))
 }
 
-/// The wave `lf wave status` is about: the name the caller typed, else the wave this
-/// process is running inside.
-async fn resolve_status_wave(store: &SharedStore, requested: Option<&str>) -> Result<Wave> {
-    loopflow_execution::work::wave::context::resolve_in(store, &std::env::current_dir()?, requested)
-        .await
-}
-
 fn age_secs(since: &str, now: time::OffsetDateTime) -> Option<i64> {
     let since =
         time::OffsetDateTime::parse(since, &time::format_description::well_known::Rfc3339).ok()?;
@@ -2222,9 +2131,9 @@ fn snapshot_tasks(
     )?;
     details.sort_by_cached_key(|task| {
         orders[task.task.repository_id.as_str()].order.key(
-            &task.task.id,
+            task.task.id.as_str(),
             task.task.rank,
-            starts.get(&task.task.id).copied(),
+            starts.get(task.task.id.as_str()).copied(),
         )
     });
     Ok(details)
@@ -2470,7 +2379,7 @@ async fn snapshot_task_detail(
                 )
                 .then(|| {
                     format!(
-                        "Task planning has invalidation or removal evidence; run `lf task sync {}`",
+                        "Task planning has invalidation or removal evidence; run `lf work sync {}`",
                         task.identifier
                     )
                 })
@@ -2525,7 +2434,7 @@ async fn snapshot_task_detail(
     );
     let next_move = if let Some(runs_on) = elsewhere {
         NextMove {
-            owner: NextMoveOwner::Task,
+            owner: NextMoveOwner::Work,
             reason: loopflow_execution::ops::task_ownership::runs_elsewhere(runs_on),
         }
     } else if let Some(reason) = run_control
@@ -2539,25 +2448,22 @@ async fn snapshot_task_detail(
         }
     } else if let Some(reason) = conducting.clone() {
         NextMove {
-            owner: NextMoveOwner::Task,
+            owner: NextMoveOwner::Work,
             reason,
         }
     } else if unassigned(&runtime) {
         NextMove {
             owner: NextMoveOwner::User,
-            reason: "Unassigned; nothing moves it until `lf task claim` or `lf task run`".into(),
+            reason: "Unassigned; nothing moves it until `lf work claim` or `lf work run`".into(),
         }
     } else if execution.state != TaskExecutionState::Idle && !runtime.status.is_terminal() {
         NextMove {
-            owner: match execution.state {
-                TaskExecutionState::Blocked | TaskExecutionState::Unknown => NextMoveOwner::Wave,
-                _ => NextMoveOwner::Task,
-            },
+            owner: NextMoveOwner::Work,
             reason: execution.reason.clone(),
         }
     } else if let Some(finished) = finished {
         NextMove {
-            owner: NextMoveOwner::Wave,
+            owner: NextMoveOwner::Work,
             reason: finished.reason(open_children),
         }
     } else {
@@ -2635,7 +2541,13 @@ async fn snapshot_task_detail(
         .get(&work_id)
         .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
     let mut section = TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some());
-    if section == TaskSection::Backlog && work.short_name.is_some() {
+    if section == TaskSection::Backlog
+        && work.short_name.is_some()
+        && task
+            .wave_id
+            .as_ref()
+            .is_some_and(|wave| wave.as_str() == task.id.as_str())
+    {
         section = TaskSection::Area;
     }
     let owned_by_you = runtime.owner.as_ref().is_some_and(|holder| {
@@ -2904,7 +2816,7 @@ fn derive_task_condition(
                 .clone()
                 .unwrap_or_else(|| "local Task progress is unavailable".into()),
         )
-    } else if next_move.owner != NextMoveOwner::Task {
+    } else if next_move.owner != NextMoveOwner::Work {
         (TaskConditionState::Waiting, next_move.reason.clone())
     } else {
         (TaskConditionState::Clear, next_move.reason.clone())
@@ -2980,24 +2892,17 @@ fn task_summary(
     repo: String,
 ) -> TaskSummary {
     TaskSummary {
+        work: TaskRow::from(work.clone()),
         repository_id: task.repository_id.to_string(),
         repo,
-        area_id: work.area_id.as_ref().map(ToString::to_string),
-        pinned: work.pinned,
+        area_id: task.wave_id.as_ref().map(ToString::to_string),
+        rank_area_id: work.area_id.as_ref().map(ToString::to_string),
         links,
         tracker_state,
         due_date: task.due_date.clone(),
         sync,
-        id: task.id.to_string(),
         tracker_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
-        identifier: work.identifier.clone(),
-        parent_id: work.parent_id.as_ref().map(ToString::to_string),
-        short_name: work.short_name.clone(),
-        name: task.title.clone(),
-        description: task.description.clone(),
         rank: task.rank,
-        state: task.state.clone(),
-        completed_at: task.completed_at.clone(),
         assignee: task.assignee.clone(),
     }
 }
@@ -3019,7 +2924,7 @@ fn next_move_for_task(
     if pr_phase == Some(PrPhase::Open) {
         if pr_presentation_current == Some(false) {
             return NextMove {
-                owner: NextMoveOwner::Wave,
+                owner: NextMoveOwner::OtherWork,
                 reason: "refresh reviewer-facing PR copy for the current head before settlement"
                     .to_string(),
             };
@@ -3053,11 +2958,11 @@ fn next_move_for_task(
             };
         }
         return NextMove {
-            owner: NextMoveOwner::Wave,
+            owner: NextMoveOwner::OtherWork,
             reason: "PR is published but settlement is not armed with `lf land`".to_string(),
         };
     }
-    let owner = NextMoveOwner::Wave;
+    let owner = NextMoveOwner::OtherWork;
     NextMove {
         owner,
         reason: status.reason().to_string(),
@@ -3071,74 +2976,10 @@ fn format_time(ts: time::OffsetDateTime) -> Option<String> {
 
 /// With no registry on this machine, `lf wave list`/`status` have nothing to read —
 /// emit the empty snapshot (`[]`/`null`) or a User note, and succeed.
-fn no_registry(json: bool, empty: &str) -> Result<()> {
-    if json {
-        println!("{empty}");
-    } else {
-        println!("No wave registry on this machine yet.");
-    }
-    Ok(())
-}
-
-fn print_wave_table(snapshots: &[WaveSnapshot]) {
-    if snapshots.is_empty() {
-        println!("No waves in the registry.");
-        return;
-    }
-    let colors = Colors::default();
-    println!(
-        "{bold}{name:<16}  {repo:<28}  {status:<8}  {tasks:>5}  {machine:<16}{reset}",
-        bold = colors.bold,
-        reset = colors.reset,
-        name = "WAVE",
-        repo = "REPOSITORY",
-        status = "STATUS",
-        tasks = "TASKS",
-        machine = "MACHINE",
-    );
-    for wave in snapshots {
-        println!(
-            "{name:<16}  {repo:<28}  {status:<8}  {tasks:>5}  {machine:<16}",
-            name = truncate(&wave.name, 16),
-            repo = truncate_start(&wave.repo, 28),
-            status = wave.status.label(),
-            tasks = wave.active_tasks,
-            machine = truncate(
-                wave.machine
-                    .as_ref()
-                    .map_or("unplaced", |machine| &machine.route),
-                16
-            ),
-        );
-    }
-}
-
 fn work_status_is_terminal(status: &WorkStatus) -> bool {
     matches!(status, WorkStatus::Done | WorkStatus::Abandoned)
 }
 
-fn print_setup(setup: &loopflow_execution::work::wave::setup::WaveSetup) {
-    use loopflow_execution::work::wave::setup::SetupValue;
-    let line = |label: &str, value: &SetupValue| {
-        println!(
-            "  {label:<16} {} ({})",
-            value.value.as_deref().unwrap_or("-"),
-            value.source.as_str()
-        );
-    };
-    println!("  setup");
-    line("graph", &setup.graph);
-    line("auto", &setup.auto);
-    line("agent", &setup.agent);
-    for (skill, value) in &setup.skill_agents {
-        line(&format!("  {skill}"), value);
-    }
-    line("tasks machine", &setup.tasks_machine);
-    line("session machine", &setup.session_machine);
-}
-
-/// The Wave line `lf wave show` and `lf wave status` open with. A removed Wave
-/// reads `removed`, with its date and its successor when one exists.
 fn print_wave_heading(wave: &WaveSnapshot) {
     let colors = Colors::default();
     println!(
@@ -3157,84 +2998,6 @@ fn print_wave_heading(wave: &WaveSnapshot) {
     }
     if let Some(successor) = &wave.superseded_by_wave_id {
         println!("  superseded by {successor}");
-    }
-}
-
-fn print_status(status: &WaveDetailSnapshot) {
-    let wave = &status.wave;
-    print_wave_heading(wave);
-    println!("  goal      {}", wave.goal);
-    match &wave.machine {
-        Some(machine) => println!("  machine      {} ({})", machine.id, machine.route),
-        None => println!("  machine      unplaced"),
-    }
-    print_setup(&status.setup);
-    print_project(&status.project);
-    match &status.tasks {
-        Evidence::Unavailable { reason } => println!("  tasks unavailable: {reason}"),
-        Evidence::Ok { items, .. } => {
-            if items.is_empty() {
-                println!("  tasks     none");
-            }
-            for task in items {
-                let state = task
-                    .runtime
-                    .as_ref()
-                    .map(|runtime| runtime.status.label())
-                    .unwrap_or(task.task.state.as_deref().unwrap_or("unstarted"));
-                println!(
-                    "  {}  {:<10}  {:<12}  {}  {}",
-                    task.task.identifier,
-                    state,
-                    owner_text(task.runtime.as_ref()),
-                    task.task.name,
-                    task.next_move.reason
-                );
-                if let Some(due) = &task.task.due_date {
-                    println!("    due        {due}");
-                }
-                for line in task.task.sync.lines() {
-                    println!("    {line}");
-                }
-                if let Some(workspace) = &task.reference.workspace {
-                    println!("    workspace  {}  {}", workspace.slug, workspace.worktree);
-                }
-                if let Some(url) = &task.reference.issue_url {
-                    println!("    issue      {url}");
-                }
-                if let Some(pr) = &task.reference.pull_request {
-                    println!("    PR #{}  {}", pr.number, pr.url);
-                }
-            }
-        }
-    }
-    print_history(&status.history);
-}
-
-fn print_history(history: &Evidence<SessionHistory>) {
-    match history {
-        Evidence::Unavailable { reason } => println!("  sessions unavailable: {reason}"),
-        Evidence::Ok { items, .. } if items.is_empty() => {
-            println!("  sessions   no Session history in the window")
-        }
-        Evidence::Ok { items, truncated } => {
-            println!("  sessions");
-            for run in items {
-                println!(
-                    "    {label:<24}  {status:<12}  tok {tokens:>7}  {age:>7} ago",
-                    label = truncate(run.label(), 24),
-                    status = run.status(),
-                    tokens = run
-                        .total_tokens()
-                        .map(format_tokens)
-                        .unwrap_or_else(|| "-".to_string()),
-                    age = format_age(now().unix_timestamp() - run.observed_at),
-                );
-            }
-            if *truncated {
-                println!("    (older history beyond the window cap are not shown)");
-            }
-        }
     }
 }
 
@@ -3269,7 +3032,7 @@ fn task_roadmap_row(task: &RoadmapTask, now: time::OffsetDateTime) -> RoadmapRow
         section: task.section,
         id: task.task.identifier.clone(),
         issue_url: task.reference.issue_url.clone(),
-        title: task.task.name.clone(),
+        title: task.task.title.clone(),
         rank: (task.task.rank != u32::MAX).then_some(task.task.rank),
         age_secs: task
             .runtime
@@ -3485,8 +3248,7 @@ fn owner_text(runtime: Option<&TaskRuntimeSnapshot>) -> &str {
 fn owner_label(owner: &NextMoveOwner) -> &'static str {
     match owner {
         NextMoveOwner::User => "user",
-        NextMoveOwner::Wave => "wave",
-        NextMoveOwner::Task => "task",
+        NextMoveOwner::Work | NextMoveOwner::OtherWork => "work",
         NextMoveOwner::Ci => "ci",
         NextMoveOwner::External => "external",
     }
@@ -3511,18 +3273,6 @@ fn truncate(value: &str, width: usize) -> String {
     }
     let head: String = value.chars().take(width.saturating_sub(1)).collect();
     format!("{head}\u{2026}")
-}
-
-fn truncate_start(value: &str, width: usize) -> String {
-    let length = value.chars().count();
-    if length <= width {
-        return value.to_string();
-    }
-    let tail = value
-        .chars()
-        .skip(length.saturating_sub(width.saturating_sub(1)))
-        .collect::<String>();
-    format!("\u{2026}{tail}")
 }
 
 #[cfg(test)]
@@ -4063,10 +3813,20 @@ mod tests {
                 .iter()
                 .find(|item| Some(item.id.as_str()) == detail.task.tracker_id.as_deref())
                 .unwrap();
-            assert_eq!(detail.task.state, item.state);
-            assert_eq!(detail.task.completed_at, item.completed_at);
+            assert_eq!(detail.task.status, item.state);
+            assert_eq!(
+                detail.task.ended_at,
+                item.completed_at
+                    .as_deref()
+                    .map(|at| time::OffsetDateTime::parse(
+                        at,
+                        &time::format_description::well_known::Rfc3339
+                    )
+                    .unwrap()
+                    .unix_timestamp())
+            );
             let terminal =
-                loopflow_execution::linear::terminal_reason(detail.task.state.as_deref());
+                loopflow_execution::linear::terminal_reason(detail.task.status.as_deref());
             assert_eq!(
                 matches!(detail.section, TaskSection::Done | TaskSection::Abandoned),
                 terminal.is_some()
@@ -4313,15 +4073,6 @@ mod tests {
     }
 
     #[test]
-    fn repository_columns_keep_the_distinguishing_path_tail() {
-        assert_eq!(
-            truncate_start("/long/shared/prefix/alpha", 10),
-            "\u{2026}fix/alpha"
-        );
-        assert_eq!(truncate_start("beta", 10), "beta");
-    }
-
-    #[test]
     fn invalid_task_lifecycle_makes_the_user_the_next_owner() {
         let next = next_move_for_task(
             &WorkStatus::Ready,
@@ -4351,7 +4102,7 @@ mod tests {
             derive_task_condition(
                 Some(&runtime),
                 &NextMove {
-                    owner: NextMoveOwner::Task,
+                    owner: NextMoveOwner::Work,
                     reason: "settled".to_string(),
                 },
                 LocalProgressEvidence {
@@ -4436,7 +4187,7 @@ mod tests {
             completion_pending: None,
         };
         let next_move = NextMove {
-            owner: NextMoveOwner::Task,
+            owner: NextMoveOwner::Work,
             reason: "Task is ready".to_string(),
         };
         let evidence = || LocalProgressEvidence {
@@ -4461,7 +4212,7 @@ mod tests {
         let delegated = derive_task_condition(
             Some(&runtime),
             &NextMove {
-                owner: NextMoveOwner::Wave,
+                owner: NextMoveOwner::OtherWork,
                 reason: "Waiting for Project selection".to_string(),
             },
             evidence(),
@@ -4610,7 +4361,7 @@ mod tests {
             let condition = derive_task_condition(
                 None,
                 &NextMove {
-                    owner: NextMoveOwner::Task,
+                    owner: NextMoveOwner::Work,
                     reason: "ready".into(),
                 },
                 LocalProgressEvidence {
@@ -4641,7 +4392,7 @@ mod tests {
                     let terminal = derive_task_condition(
                         Some(&runtime),
                         &NextMove {
-                            owner: NextMoveOwner::Wave,
+                            owner: NextMoveOwner::Work,
                             reason: "Task is terminal".into(),
                         },
                         condition.local_progress.clone(),
@@ -4657,7 +4408,7 @@ mod tests {
                     let pending_delivery = derive_task_condition(
                         Some(&runtime),
                         &NextMove {
-                            owner: NextMoveOwner::Wave,
+                            owner: NextMoveOwner::Work,
                             reason: "Task is terminal".into(),
                         },
                         LocalProgressEvidence {
@@ -4706,7 +4457,7 @@ mod tests {
             let condition = derive_task_condition(
                 Some(&runtime),
                 &NextMove {
-                    owner: NextMoveOwner::Wave,
+                    owner: NextMoveOwner::Work,
                     reason: "done".into(),
                 },
                 LocalProgressEvidence {
@@ -4805,7 +4556,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(published.owner, NextMoveOwner::Wave);
+        assert_eq!(published.owner, NextMoveOwner::OtherWork);
 
         for (mode, owner) in [
             (PrMergeMode::User, NextMoveOwner::User),

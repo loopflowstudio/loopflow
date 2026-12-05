@@ -1,7 +1,4 @@
-//! `lf task status`'s Task row: each fact once, with the Task's Sessions, Graph
-//! processes and comments. Every list read (`lf task list`, `lf wave show`,
-//! `lf wave status`) prints `RoadmapTask` records, the same record the server
-//! sends.
+//! Saved Work and the execution evidence that accompanies a status read.
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -12,7 +9,6 @@ use loopflow_execution::durable::{GraphProcessDetail, TaskState};
 use loopflow_execution::session::GraphProcessSummaryState;
 use loopflow_model::comment::{TaskComment, TaskComments};
 use loopflow_model::durable::TaskRunsOn;
-use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::rows::unix_to_datetime;
 use loopflow_storage::sqlite::work_tree::WorkRow;
@@ -20,7 +16,7 @@ use loopflow_storage::sqlite::work_tree::WorkRow;
 /// Saved Work with execution evidence when the read includes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRow {
-    pub id: WorkId,
+    pub id: String,
     pub identifier: String,
     pub title: String,
     /// The flat name segment, when this Work has one.
@@ -28,7 +24,7 @@ pub struct TaskRow {
     pub short_name: Option<String>,
     /// The direct tree parent. Only the repository root has no parent.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub parent_id: Option<WorkId>,
+    pub parent_id: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub description: Option<String>,
     /// The saved planning status, independent of execution state.
@@ -40,12 +36,16 @@ pub struct TaskRow {
     pub end_reason: Option<String>,
     /// Sidebar preference on the answering Machine.
     pub pinned: bool,
-    /// `null` when this reading only has saved planning facts.
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TaskEvidence {
+    /// Null when execution on the owning Machine was not observed.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub state: Option<TaskState>,
+    pub lifecycle: Option<TaskState>,
     /// Why it is in that state, or what it waits on.
     pub reason: String,
-    pub graph: Option<TaskRowGraph>,
+    pub position: Option<TaskRowGraph>,
     /// Its published pull request.
     pub pr: Option<PublishedPullRequest>,
     /// The command that moves it on; `null` while it moves by itself, runs on
@@ -75,6 +75,9 @@ pub struct TaskDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub task: TaskRow,
+    #[serde(flatten)]
+    pub evidence: TaskEvidence,
+    pub runtime: Option<super::waves::TaskRuntimeSnapshot>,
     /// Whose store answered for the Task's Graph, Sessions and Graph processes.
     pub reading: TaskReading,
     /// As `lf session list` lists them, joined by `id`.
@@ -102,9 +105,9 @@ pub struct TaskDetail {
     pub stack_parent: Option<loopflow_execution::ops::task::TaskStackParent>,
     /// The tree parent; `null` for the repository root.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub parent: Option<TaskRow>,
+    pub parent: Option<RelatedWork>,
     /// The Tasks filed from this one, in filing order.
-    pub children: Vec<TaskRow>,
+    pub children: Vec<RelatedWork>,
 }
 
 /// Whose store a `lf task status` reading of the Task's Graph and Sessions
@@ -114,9 +117,9 @@ pub struct TaskDetail {
 pub enum TaskReading {
     /// This Machine, which owns the Task or where nobody does.
     Here,
-    /// The server of the Machine in `task.runs_on`.
+    /// The server of the Machine in `runs_on`.
     Owner,
-    /// Neither: the Task runs on `task.runs_on`, and `reason` says why that
+    /// Neither: the Task runs on `runs_on`, and `reason` says why that
     /// Machine was not read.
     Unobserved { reason: String },
 }
@@ -130,12 +133,33 @@ pub fn unobserved_reason(runs_on: &TaskRunsOn, reason: &str) -> String {
     )
 }
 
-impl TaskRow {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RelatedWork {
+    #[serde(flatten)]
+    pub work: TaskRow,
+    #[serde(flatten)]
+    pub evidence: TaskEvidence,
+}
+
+impl From<&RoadmapTask> for RelatedWork {
+    fn from(row: &RoadmapTask) -> Self {
+        Self {
+            work: row.task.work.clone(),
+            evidence: TaskEvidence::of(row),
+        }
+    }
+}
+
+impl TaskEvidence {
     /// Where the Task stands, in a few words: "idle at ship-review · #12 open".
     pub fn standing(&self) -> String {
-        let open = self.state.is_none_or(|state| !state.is_terminal());
-        let mut standing = match self.state {
-            Some(state) => match self.graph.as_ref().and_then(|graph| graph.step.as_deref()) {
+        let open = self.lifecycle.is_none_or(|state| !state.is_terminal());
+        let mut standing = match self.lifecycle {
+            Some(state) => match self
+                .position
+                .as_ref()
+                .and_then(|graph| graph.step.as_deref())
+            {
                 Some(step) if open => format!("{state} at {step}"),
                 _ => state.to_string(),
             },
@@ -213,46 +237,42 @@ impl From<TaskComments> for TaskThread {
 impl From<WorkRow> for TaskRow {
     fn from(work: WorkRow) -> Self {
         Self {
-            id: work.id,
+            id: work.id.to_string(),
             identifier: work.identifier,
             title: work.title,
             short_name: work.short_name,
-            parent_id: work.parent_id,
+            parent_id: work.parent_id.map(Into::into),
             description: work.description,
             status: work.status,
             ended_at: work.ended_at,
             end_reason: work.end_reason,
             pinned: work.pinned,
-            state: None,
-            reason: String::new(),
-            graph: None,
-            pr: None,
-            next: None,
-            runs_on: None,
         }
     }
 }
 
-impl TaskRow {
-    pub(crate) fn with_execution(mut self, task: &RoadmapTask) -> Self {
-        self.state = task.lifecycle.observed_here(task.runs_on.is_some());
-        self.next = next_command(&self.identifier, task);
-        self.reason = task
-            .conducting
-            .as_ref()
-            .unwrap_or(&task.next_move.reason)
-            .clone();
-        self.graph = task
-            .graph_name
-            .clone()
-            .filter(|_| self.state.is_some())
-            .map(|name| TaskRowGraph {
-                name,
-                step: task.step.clone(),
-            });
-        self.pr.clone_from(&task.reference.pull_request);
-        self.runs_on.clone_from(&task.runs_on);
-        self
+impl TaskEvidence {
+    pub(crate) fn of(row: &RoadmapTask) -> Self {
+        let lifecycle = row.lifecycle.observed_here(row.runs_on.is_some());
+        Self {
+            lifecycle,
+            next: next_command(&row.task.identifier, row),
+            reason: row
+                .conducting
+                .as_ref()
+                .unwrap_or(&row.next_move.reason)
+                .clone(),
+            position: row
+                .graph_name
+                .clone()
+                .filter(|_| lifecycle.is_some())
+                .map(|name| TaskRowGraph {
+                    name,
+                    step: row.step.clone(),
+                }),
+            pr: row.reference.pull_request.clone(),
+            runs_on: row.runs_on.clone(),
+        }
     }
 }
 

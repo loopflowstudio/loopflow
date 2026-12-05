@@ -14,7 +14,7 @@ public extension TaskConditionState {
 /// What a Task's row speaks: its ID and name, then, when it needs someone, the
 /// word its row says, the shared reason the CLI prints and who moves next.
 public func taskConditionAccessibilityLabel(_ task: RoadmapTask) -> String {
-    let name = "\(task.task.identifier), \(task.task.name)."
+    let name = "\(task.task.identifier), \(task.task.title)."
     guard let need = task.need else { return name }
     return "\(name) \(need.title). \(task.condition.reason). Next owner: \(task.nextMove.owner.rawValue)."
 }

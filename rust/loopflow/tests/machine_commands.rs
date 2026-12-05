@@ -7678,8 +7678,8 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
     let issue = status["task"]["identifier"].as_str().unwrap();
     let refusal = format!("Task is paused; run `lf task unpause --run {issue}` to resume it");
     assert_eq!(receipt, format!("{issue} paused"));
-    assert_eq!(status["task"]["state"], "paused");
-    assert_eq!(status["task"]["reason"], refusal);
+    assert_eq!(status["lifecycle"], "paused");
+    assert_eq!(status["reason"], refusal);
     assert_eq!(
         status["graph"]["sentence"],
         "Paused in build at implement. `lf task unpause --run` resumes it."
@@ -8058,8 +8058,8 @@ fn a_status_read_and_steer_for_unowned_work_ignore_wave_placement() {
     let status: Value =
         serde_json::from_slice(&run(&["task", "status", task.as_str(), "--json"])).unwrap();
     assert_eq!(status["reading"]["kind"], "here");
-    assert_eq!(status["task"]["state"], "unstarted");
-    assert!(status["task"]["runs_on"].is_null());
+    assert_eq!(status["lifecycle"], "unstarted");
+    assert!(status["runs_on"].is_null());
     let scoped: Value =
         serde_json::from_slice(&run(&["--task", task.as_str(), "task", "status", "--json"]))
             .unwrap();
@@ -8186,11 +8186,11 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
             .contains("unreachable"),
         "{offline}"
     );
-    assert_eq!(offline["task"]["runs_on"]["machine"]["id"], owner.as_str());
-    assert_eq!(offline["task"]["state"], Value::Null, "{offline}");
-    assert_eq!(offline["task"]["next"], Value::Null, "{offline}");
+    assert_eq!(offline["runs_on"]["machine"]["id"], owner.as_str());
+    assert_eq!(offline["lifecycle"], Value::Null, "{offline}");
+    assert_eq!(offline["next"], Value::Null, "{offline}");
     assert_eq!(offline["graph"], Value::Null, "{offline}");
-    let reason = offline["task"]["reason"].as_str().unwrap();
+    let reason = offline["reason"].as_str().unwrap();
     assert!(reason.starts_with("Runs on mini since "), "{reason}");
     assert!(
         reason.ends_with(", so its Graph and Sessions are not read here"),
@@ -8211,8 +8211,8 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         format!("machine {owner} is not added; run `lf machine add {owner}` first"),
         "{sibling}"
     );
-    assert_eq!(sibling["task"]["runs_on"]["machine"]["id"], owner.as_str());
-    assert_eq!(sibling["task"]["next"], Value::Null);
+    assert_eq!(sibling["runs_on"]["machine"]["id"], owner.as_str());
+    assert_eq!(sibling["next"], Value::Null);
 
     let tasks: Value = serde_json::from_str(&run(&["task", "list", "--json"])).unwrap();
     let listed = tasks
@@ -8254,7 +8254,7 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         .unwrap();
     let terminal = status();
     assert_eq!(terminal["reading"]["kind"], "unobserved", "{terminal}");
-    assert_eq!(terminal["task"]["state"], "abandoned", "{terminal}");
+    assert_eq!(terminal["lifecycle"], "abandoned", "{terminal}");
     let human = run(&["task", "status", task.as_str()]);
     assert!(
         human.contains("abandoned") && !human.contains("Runs on "),
@@ -8508,12 +8508,9 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     }
     let mut expected = answer;
     expected["reading"] = serde_json::json!({"kind": "owner"});
-    expected["task"]["runs_on"] = read["task"]["runs_on"].clone();
+    expected["runs_on"] = read["runs_on"].clone();
     assert_eq!(read, expected);
-    assert_eq!(
-        read["task"]["runs_on"]["machine"]["label"], "mini",
-        "{read}"
-    );
+    assert_eq!(read["runs_on"]["machine"]["label"], "mini", "{read}");
     let (_, request) = entry_input(&record);
     assert_eq!(request["operation"]["issue"], task.as_str());
     assert_eq!(request["operation"]["kind"], "task.status");

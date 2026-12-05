@@ -147,7 +147,7 @@ struct WorkNavigationTests {
         func word(_ id: String) throws -> String? {
             TaskRowStatus(task: try #require(tasks.first { $0.id == id })).word
         }
-        #expect(tasks.first { $0.id == "issue-now" }?.task.state == "unstarted")
+        #expect(tasks.first { $0.id == "issue-now" }?.task.status == "unstarted")
         #expect(try word("issue-now") == "Moving")
         #expect(try word("issue-review") == "Waiting")
         #expect(try word("issue-later") == "Done, date unavailable")
@@ -588,10 +588,10 @@ struct WorkNavigationTests {
         #expect(!start.isDisabled())
         // The brief and a Dashboard tile's header name the Task; neither size says it again.
         #expect(throws: Never.self) { try offer.inspect().find(text: "Not started") }
-        #expect(throws: (any Error).self) { try offer.inspect().find(text: task.task.name) }
+        #expect(throws: (any Error).self) { try offer.inspect().find(text: task.task.title) }
         let tile = try offer.environment(\.compactPanes, true).inspect()
         #expect(throws: Never.self) { try tile.find(text: "Not started") }
-        #expect(throws: (any Error).self) { try tile.find(text: task.task.name) }
+        #expect(throws: (any Error).self) { try tile.find(text: task.task.title) }
         #expect(model.navigation.notices.current == nil)
     }
 
@@ -960,7 +960,7 @@ struct WorkNavigationTests {
         model.select(.task(id: "issue-review"))
         let task = try #require(model.task(id: "issue-review"))
         let view = WorkSurfaceView(model: model, onNewSession: { _ in })
-        #expect(throws: Never.self) { try view.inspect().find(text: task.task.task.name) }
+        #expect(throws: Never.self) { try view.inspect().find(text: task.task.task.title) }
         #expect(throws: Never.self) { try view.inspect().find(text: task.task.task.description) }
         #expect(throws: Never.self) { try view.inspect().find(button: "New session") }
         model.select(.wave(id: task.wave!.wave.id))

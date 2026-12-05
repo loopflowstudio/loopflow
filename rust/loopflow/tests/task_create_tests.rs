@@ -442,7 +442,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     let session = answer["session_id"].as_str().unwrap().to_owned();
     let reason = |status: &std::process::Output| {
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["task"]["reason"].as_str().unwrap().to_owned()
+        status["reason"].as_str().unwrap().to_owned()
     };
     // Until setup answers, the Task is starting the Graph it took up.
     let before = task.run(&["task", "status", &issue, "--json"]);
@@ -457,7 +457,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
             assert!(reason.starts_with("Setup stopped"), "{text}");
             assert!(
                 reason.ends_with(&format!(
-                    "Reopen the conversation or run `lf task run {issue}` to retry."
+                    "Reopen the conversation or run `lf work run {issue}` to retry."
                 )),
                 "{text}"
             );
@@ -1017,14 +1017,21 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
     );
     let answer: loopflow::lf::commands::task_create::WorkCreated =
         serde_json::from_slice(&created.stdout).unwrap();
-    assert_eq!(answer.graph.as_deref(), Some("feature"));
+    assert_eq!(answer.receipt.graph.as_deref(), Some("feature"));
     assert_ne!(
-        answer.task.state,
+        answer.evidence.lifecycle,
         Some(loopflow_execution::durable::TaskState::Unstarted)
     );
-    assert_eq!(answer.session.map(|session| session.id), answer.session_id);
     assert_eq!(
-        answer.task.graph.as_ref().map(|graph| graph.name.as_str()),
+        answer.receipt.session.map(|session| session.id),
+        answer.receipt.session_id
+    );
+    assert_eq!(
+        answer
+            .evidence
+            .position
+            .as_ref()
+            .map(|graph| graph.name.as_str()),
         Some("feature")
     );
     task.wait_for_graphs();
@@ -1042,8 +1049,8 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
     assert!(!failed.status.success());
     let receipt: loopflow::lf::commands::task_create::WorkCreated =
         serde_json::from_slice(&failed.stdout).unwrap();
-    assert_eq!(receipt.task.title, "Ordinary failure");
-    assert_eq!(receipt.graph.as_deref(), Some("gate"));
+    assert_eq!(receipt.receipt.task.title, "Ordinary failure");
+    assert_eq!(receipt.receipt.graph.as_deref(), Some("gate"));
 }
 
 fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value) {
@@ -1070,6 +1077,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let platform = json(&["work", "create", "--name", "platform", "--json"]);
     assert_eq!(platform["task"]["status"], "unstarted");
     let area = json(&["work", "status", "platform", "--json"]);
+    assert_eq!(
+        json(&["wave", "status", "platform", "--json"])["task"],
+        area["task"]
+    );
+    assert_eq!(
+        json(&["wave", "show", "platform", "--json"])["task"],
+        json(&["work", "show", "platform", "--json"])["task"],
+    );
     assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
     let root = json(&[
         "work",
@@ -1127,6 +1142,12 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         .iter()
         .find(|row| row["task"]["id"] == parent_id)
         .unwrap();
+    let status = json(&["work", "status", parent_id, "--json"]);
+    assert_eq!(parent["task"], status["task"]);
+    assert!(status["task"].get("state").is_none());
+    for (field, value) in parent["task"].as_object().unwrap() {
+        assert_eq!(&filed["task"][field], value, "{field}");
+    }
     assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
     assert_eq!(filed["task"]["area_id"], sync["task"]["id"]);
     run(&["--work", parent_id, "config", "set", "graph", "code"]);
@@ -1152,6 +1173,15 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         notes["entries"][0]["body"],
         "Transport stays independent of SSH"
     );
+    run(&["work", "update", parent_id, "--name", "loose"]);
+    let desktop = json(&["desktop", "plan", "--all", "--json"]);
+    let tasks = desktop["tasks"]["items"].as_array().unwrap();
+    for id in [parent_id, child_id] {
+        let row = tasks.iter().find(|row| row["task"]["id"] == id).unwrap();
+        assert_eq!(row["task"]["area_id"], sync["task"]["id"]);
+        assert_eq!(row["section"], "backlog");
+    }
+    run(&["work", "update", parent_id, "--name", "none"]);
     run(&["work", "checkout", parent_id]);
     let db = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
     db.execute(
@@ -1179,9 +1209,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let checkout = before["worktree"].as_str().unwrap();
     assert!(before["branch"].is_string());
     assert!(before["graph"].is_object());
-    assert_eq!(before["task"]["pr"]["number"], 42);
+    assert_eq!(before["pr"]["number"], 42);
     assert_eq!(before["parent"]["id"], sync["task"]["id"]);
-    assert_eq!(before["task"]["state"], "idle");
+    assert_eq!(before["lifecycle"], "idle");
     run(&["work", "create", "--name", "sync"]);
     let relative = fixture
         .command()
@@ -1216,7 +1246,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     run(&["work", "pin", "work-tree"]);
     let detail = json(&["work", "show", "work-tree", "--json"]);
     assert_eq!(detail["task"]["description"], "A saved brief");
-    assert_eq!(detail["row"]["task"]["area_id"], parent_id);
+    assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(detail["row"]["task"]["short_name"], "work-tree");
     assert_eq!(detail["row"]["task"]["pinned"], true);
     assert_eq!(detail["row"]["task"]["parent_id"], sync["task"]["id"]);
@@ -1227,7 +1257,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(detail["links"][0]["external_id"], "external-project");
     let child_detail = json(&["work", "show", child_id, "--json"]);
     assert_eq!(child_detail["row"]["task"]["parent_id"], parent_id);
-    assert_eq!(child_detail["row"]["task"]["area_id"], parent_id);
+    assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
+    assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);
     assert_eq!(child_detail["links"], detail["links"]);
     let desktop = json(&["desktop", "plan", "--all", "--json"]);
     let inventory = desktop["tasks"]["items"].as_array().unwrap();
@@ -1258,7 +1289,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let rendered = String::from_utf8(run(&["work", "show", "work-tree"])).unwrap();
     assert!(rendered.contains(checkout), "{rendered}");
     assert!(rendered.contains("A saved brief"), "{rendered}");
-    assert_eq!(current["task"]["pr"], before["task"]["pr"]);
+    assert_eq!(current["pr"], before["pr"]);
     let scoped = json(&[
         "work",
         "list",
@@ -1358,15 +1389,20 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["work", "list", "--pinned", "--json"]),
         serde_json::json!([])
     );
-    let tree = json(&["work", "list", "--named", "--tree", "--json"]);
-    let tree = tree.as_array().unwrap();
-    let position = |id: &serde_json::Value| {
-        tree.iter()
-            .position(|row| row["task"]["id"] == *id)
+    assert_eq!(run(&["wave", "list"]), run(&["work", "list", "--named"]));
+    let planning_records = |args: &[&str]| {
+        json(args)
+            .as_array()
             .unwrap()
+            .iter()
+            .map(|row| row["task"].clone())
+            .collect::<Vec<_>>()
     };
-    assert!(position(&parent["task"]["id"]) > position(&sync["task"]["id"]));
-    assert!(position(&sync["task"]["id"]) > position(&platform["task"]["id"]));
+    assert_eq!(
+        planning_records(&["wave", "list", "--json"]),
+        planning_records(&["work", "list", "--named", "--json"]),
+    );
+    assert!(!fixture.run(&["work", "list", "--tree"]).status.success());
     let failed = fixture.run(&["work", "complete", "platform"]);
     assert!(!failed.status.success());
     let refusal = String::from_utf8_lossy(&failed.stderr);
@@ -1421,7 +1457,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let id = remaining["task"]["id"].as_str().unwrap();
     let retained = json(&["work", "status", id, "--json"]);
     assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
-    let tree = String::from_utf8(run(&["work", "list", "--tree"])).unwrap();
+    let tree = String::from_utf8(run(&["work", "list"])).unwrap();
     assert!(
         tree.lines()
             .zip(tree.lines().skip(1))
@@ -1430,6 +1466,23 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
                 && b.ends_with("Under A")),
         "{tree}"
     );
+    run(&["work", "reopen", "scratch-a"]);
+    let reopened = json(&["work", "status", "scratch-a", "--json"]);
+    assert_eq!(reopened["task"]["id"], ended["task"]["id"]);
+    assert!(reopened["task"]["ended_at"].is_null());
+    run(&["work", "abandon", "scratch-a"]);
+    let newer = json(&["work", "create", "--name", "scratch-a", "--json"]);
+    assert_eq!(
+        json(&["work", "status", "scratch-a", "--json"])["task"],
+        newer["task"]
+    );
+    run(&["work", "abandon", "scratch-a"]);
+    let collision = fixture.run(&["work", "reopen", "scratch-a"]);
+    assert!(!collision.status.success());
+    let collision = String::from_utf8_lossy(&collision.stderr);
+    for id in [&newer["task"]["id"], &ended["task"]["id"]] {
+        assert!(collision.contains(id.as_str().unwrap()), "{collision}");
+    }
     let unnamed = json(&["work", "create", "To retire", "--json"]);
     let unnamed = unnamed["task"]["id"].as_str().unwrap();
     let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);

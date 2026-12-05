@@ -42,8 +42,7 @@ pub(crate) fn subtree(root: &str) -> String {
     )
 }
 
-/// Resolve a Work inside the selected repository. Only open Work claims a
-/// name; identity and tracker links remain usable after a Work ends.
+/// Resolve Work in this repository, preferring open Work at a matching name.
 pub(crate) fn select_in(
     conn: &Connection,
     repository: &RepositoryId,
@@ -73,42 +72,48 @@ pub(crate) fn select_in_scope(
             .expect("a Work name has a segment");
         let scope_lineage = lineage("?4");
         let path = work_path("n.id");
-        let mut names = conn.prepare_cached(&format!(
-            "{scope_lineage}, names(id,parent,path) AS (
-                SELECT id,parent_task_id,short_name
-                FROM tasks
-                WHERE repository_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
-                  AND abandoned_at IS NULL AND planning_completed_at IS NULL AND planning_deleted_at IS NULL
-                UNION ALL
-                SELECT n.id,t.parent_task_id,coalesce(t.short_name || '/', '') || n.path
-                FROM names n CROSS JOIN tasks t ON t.id=n.parent
-             ), matches AS (
-                SELECT n.id,min(COALESCE(s.depth,2147483647)) AS distance
-                FROM names n LEFT JOIN lineage s ON s.id=n.parent AND s.repository=?1
-                WHERE (s.id IS NOT NULL AND lower(n.path)=lower(?3))
-                   OR (n.parent IS NULL AND (instr(?3,'/')=0 OR lower(n.path)=lower(?3)))
-                GROUP BY n.id
-             ), ranked AS (
-                SELECT id,dense_rank() OVER (ORDER BY distance) AS preference FROM matches
-             ) SELECT n.id,{path} AS path FROM ranked n WHERE preference=1 ORDER BY path,n.id",
-        ))?;
-        let matches = names
-            .query_map(params![repository, leaf, address, scope], |row| {
-                Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        match matches.as_slice() {
-            [(id, _)] => return Ok(Some(id.clone())),
-            [] => {}
-            _ => {
-                return Err(crate::StoreError::InvalidData(format!(
-                    "Work {address:?} is ambiguous: {}",
-                    matches
-                        .iter()
-                        .map(|(_, path)| path.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )))
+        // Keep ordinary selection on the partial name index. Only scan this
+        // repository's ended rows when no open name matches the full address.
+        for condition in [
+            "abandoned_at IS NULL AND planning_completed_at IS NULL AND planning_deleted_at IS NULL",
+            "(abandoned_at IS NOT NULL OR planning_completed_at IS NOT NULL OR planning_deleted_at IS NOT NULL)",
+        ] {
+            let mut names = conn.prepare_cached(&format!(
+                "{scope_lineage}, names(id,parent,path) AS (
+                    SELECT id,parent_task_id,short_name FROM tasks
+                    WHERE repository_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
+                      AND {condition}
+                    UNION ALL
+                    SELECT n.id,t.parent_task_id,coalesce(t.short_name || '/', '') || n.path
+                    FROM names n CROSS JOIN tasks t ON t.id=n.parent
+                 ), matches AS (
+                    SELECT n.id,min(COALESCE(s.depth,2147483647)) AS distance
+                    FROM names n LEFT JOIN lineage s ON s.id=n.parent AND s.repository=?1
+                    WHERE (s.id IS NOT NULL AND lower(n.path)=lower(?3))
+                       OR (n.parent IS NULL AND (instr(?3,'/')=0 OR lower(n.path)=lower(?3)))
+                    GROUP BY n.id
+                 ), ranked AS (
+                    SELECT id,dense_rank() OVER (ORDER BY distance) AS preference FROM matches
+                 ) SELECT n.id,{path} AS path FROM ranked n WHERE preference=1 ORDER BY path,n.id",
+            ))?;
+            let matches = names
+                .query_map(params![repository, leaf, address, scope], |row| {
+                    Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            match matches.as_slice() {
+                [(id, _)] => return Ok(Some(id.clone())),
+                [] => {}
+                _ => {
+                    return Err(crate::StoreError::InvalidData(format!(
+                        "Work {address:?} is ambiguous: {}",
+                        matches
+                            .iter()
+                            .map(|(id, path)| format!("{path} ({id})"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )))
+                }
             }
         }
     }

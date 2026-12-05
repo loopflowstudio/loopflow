@@ -4,12 +4,9 @@
       "task": {
         "id": "ts_22222222222222222222222222222222",
         "identifier": "INF-123",
-        "name": "Surface nightly failures",
         "description": "Surface one focused failure.",
         "rank": 1,
         "assignee": "user-1",
-        "state": "completed",
-        "completed_at": "2026-07-14T18:30:00Z",
         "due_date": null,
         "sync": {
           "actions": [
@@ -106,6 +103,7 @@
         "repo_id": "repo_00000000000040008000000000000001",
         "repo": "/src/loopflow",
         "area_id": "wave-1",
+        "rank_area_id": "wave-1",
         "short_name": null,
         "pinned": false,
         "links": [
@@ -118,7 +116,11 @@
             "identifier": null,
             "url": null
           }
-        ]
+        ],
+        "title": "Surface nightly failures",
+        "status": "completed",
+        "ended_at": 1784053800,
+        "end_reason": null
       },
       "reference": {
         "issue_url": "https://linear.app/loopflow/issue/INF-123/surface-nightly-failures",

@@ -336,7 +336,14 @@ fn write_record(
             )?.execute([id])?;
         }
     }
-    if table == "waves" && changed {
+    let mirrored_disposition = table == "tasks"
+        && columns.contains_key("planning_completed_at")
+        && conn
+            .prepare_cached(
+                "SELECT 1 FROM waves JOIN tasks USING(id) WHERE id=?1 AND short_name IS NOT NULL",
+            )?
+            .exists([id])?;
+    if changed && (table == "waves" || mirrored_disposition) {
         save_released_wave(conn, id)?;
     }
     if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
@@ -676,8 +683,11 @@ pub(super) fn save_released_wave(conn: &Connection, id: &str) -> StoreResult<()>
         "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at,superseded_by_wave_id,
                            retirement_reason,work_state,work_terminal_at)
          SELECT w.id,w.short_name,r.repo,w.created_at,(SELECT id FROM waves WHERE id=w.parent_task_id),
-                w.abandoned_at,(SELECT id FROM waves WHERE id=w.superseded_by_id),w.abandon_reason,
-                CASE WHEN w.abandoned_at IS NOT NULL THEN 'abandoned' ELSE 'ready' END,w.abandoned_at
+                COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
+                (SELECT id FROM waves WHERE id=w.superseded_by_id),w.abandon_reason,
+                CASE WHEN w.abandoned_at IS NOT NULL THEN 'abandoned'
+                     WHEN w.planning_completed_at IS NOT NULL THEN 'done' ELSE 'ready' END,
+                COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at))
          FROM tasks w JOIN repository_plans r ON r.id=w.repository_id WHERE w.id=?1
          ON CONFLICT(id) DO UPDATE SET
              name=excluded.name,created_at=excluded.created_at,

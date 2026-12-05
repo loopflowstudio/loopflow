@@ -477,7 +477,7 @@ private struct TaskCompleteSheet: View {
             Text(child.task.identifier)
                 .font(Typography.mono)
                 .foregroundStyle(palette.textSecondary)
-            Text(child.task.name)
+            Text(child.task.title)
                 .font(Typography.text)
                 .foregroundStyle(palette.text)
                 .lineLimit(1)

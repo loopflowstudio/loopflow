@@ -1590,7 +1590,7 @@
           "$ref": "#/$defs/ChildOutcome"
         },
         "task": {
-          "$ref": "#/$defs/TaskRow",
+          "$ref": "#/$defs/RelatedWork",
           "description": "The child as it stands now."
         }
       },
@@ -1835,6 +1835,132 @@
       ],
       "type": "object"
     },
+    "CreationTask": {
+      "description": "The served creation receipt's released Task fields.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRowGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_id": {
+          "description": "The direct tree parent. Only the repository root has no parent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "runs_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRunsOn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "identifier",
+        "title",
+        "short_name",
+        "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
+        "state",
+        "reason",
+        "graph",
+        "pr",
+        "next",
+        "runs_on"
+      ],
+      "type": "object"
+    },
     "Customized": {
       "description": "What `lf graph customize` wrote.",
       "properties": {
@@ -2027,7 +2153,7 @@
         "children": {
           "description": "The Tasks filed from this one, in filing order.",
           "items": {
-            "$ref": "#/$defs/TaskRow"
+            "$ref": "#/$defs/RelatedWork"
           },
           "type": "array"
         },
@@ -2086,7 +2212,7 @@
         "parent": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskRow"
+              "$ref": "#/$defs/RelatedWork"
             },
             {
               "type": "null"
@@ -4522,8 +4648,7 @@
     "NextMoveOwner": {
       "enum": [
         "user",
-        "wave",
-        "task",
+        "work",
         "ci",
         "external"
       ],
@@ -8474,6 +8599,137 @@
       ],
       "type": "string"
     },
+    "RelatedWork": {
+      "description": "Saved Work with execution evidence when the read includes it.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "lifecycle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when execution on the owning Machine was not observed."
+        },
+        "next": {
+          "description": "The command that moves it on; `null` while it moves by itself, runs on\nanother Machine or is closed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_id": {
+          "description": "The direct tree parent. Only the repository root has no parent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRowGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its published pull request."
+        },
+        "reason": {
+          "description": "Why it is in that state, or what it waits on.",
+          "type": "string"
+        },
+        "runs_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRunsOn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Machine that runs it when another Machine than this one owns it;\n`null` when this Machine owns it or nobody does."
+        },
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "identifier",
+        "title",
+        "short_name",
+        "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
+        "lifecycle",
+        "reason",
+        "position",
+        "pr",
+        "next",
+        "runs_on"
+      ],
+      "type": "object"
+    },
     "RemovalTask": {
       "properties": {
         "id": {
@@ -8968,7 +9224,7 @@
           ]
         },
         "graph_name": {
-          "description": "The graph the Task took up, else the one its first `lf task run` takes up.",
+          "description": "The graph the Task took up, else the one its first `lf work run` takes up.",
           "type": [
             "string",
             "null"
@@ -12332,7 +12588,7 @@
       "enum": [
         "global",
         "repository",
-        "wave"
+        "work"
       ],
       "type": "string"
     },
@@ -14158,7 +14414,7 @@
         "parent": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskRow"
+              "$ref": "#/$defs/CreationTask"
             },
             {
               "type": "null"
@@ -14189,7 +14445,7 @@
           ]
         },
         "task": {
-          "$ref": "#/$defs/TaskRow"
+          "$ref": "#/$defs/CreationTask"
         },
         "worktree": {
           "type": [
@@ -14964,7 +15220,7 @@
               "type": "null"
             }
           ],
-          "description": "Where the run's carrier (`lf task run`) died before the run stopped;\n`null` for a run that runs, stopped on its own, or never started."
+          "description": "Where the run's carrier (`lf work run`) died before the run stopped;\n`null` for a run that runs, stopped on its own, or never started."
         },
         "outlook": {
           "anyOf": [
@@ -15324,7 +15580,7 @@
           "type": "object"
         },
         {
-          "description": "`lf task run` (`lf_process_id`) carries the Task on from `step`, and\nruns `at`. `running` is read from that Process: a run that ended\nwithout arriving stopped, and the next `lf task run` starts it again\nat `at`; the steps before it stay done.",
+          "description": "`lf work run` (`lf_process_id`) carries the Task on from `step`, and\nruns `at`. `running` is read from that Process: a run that ended\nwithout arriving stopped, and the next `lf work run` starts it again\nat `at`; the steps before it stay done.",
           "properties": {
             "at": {
               "type": "string"
@@ -15957,69 +16213,22 @@
             "null"
           ]
         },
-        "graph": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRowGraph"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "id": {
-          "$ref": "#/$defs/WorkId"
+          "type": "string"
         },
         "identifier": {
           "type": "string"
         },
-        "next": {
-          "description": "The command that moves it on; `null` while it moves by itself, runs on\nanother Machine or is closed.",
+        "parent_id": {
+          "description": "The direct tree parent. Only the repository root has no parent.",
           "type": [
             "string",
             "null"
           ]
         },
-        "parent_id": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WorkId"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The direct tree parent. Only the repository root has no parent."
-        },
         "pinned": {
           "description": "Sidebar preference on the answering Machine.",
           "type": "boolean"
-        },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PublishedPullRequest"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Its published pull request."
-        },
-        "reason": {
-          "description": "Why it is in that state, or what it waits on.",
-          "type": "string"
-        },
-        "runs_on": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRunsOn"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Machine that runs it when another Machine than this one owns it;\n`null` when this Machine owns it or nobody does."
         },
         "short_name": {
           "description": "The flat name segment, when this Work has one.",
@@ -16027,17 +16236,6 @@
             "string",
             "null"
           ]
-        },
-        "state": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskState"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "`null` when this reading only has saved planning facts."
         },
         "status": {
           "description": "The saved planning status, independent of execution state.",
@@ -16060,13 +16258,7 @@
         "status",
         "ended_at",
         "end_reason",
-        "pinned",
-        "state",
-        "reason",
-        "graph",
-        "pr",
-        "next",
-        "runs_on"
+        "pinned"
       ],
       "type": "object"
     },
@@ -16604,9 +16796,10 @@
       ]
     },
     "TaskSummary": {
+      "description": "Saved Work with execution evidence when the read includes it.",
       "properties": {
         "area_id": {
-          "description": "The closest named Work on this row's lineage, including itself.",
+          "description": "Placement in the released Desktop sidebar.",
           "type": [
             "string",
             "null"
@@ -16618,18 +16811,28 @@
             "null"
           ]
         },
-        "completed_at": {
+        "description": {
           "type": [
             "string",
             "null"
           ]
         },
-        "description": {
-          "type": "string"
-        },
         "due_date": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -16645,23 +16848,28 @@
           },
           "type": "array"
         },
-        "name": {
-          "type": "string"
-        },
         "parent_id": {
-          "description": "The direct Work parent.",
+          "description": "The direct tree parent. Only the repository root has no parent.",
           "type": [
             "string",
             "null"
           ]
         },
         "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
           "type": "boolean"
         },
         "rank": {
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "rank_area_id": {
+          "description": "Nearest named Work for local board ordering.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repo": {
           "type": "string"
@@ -16670,12 +16878,14 @@
           "type": "string"
         },
         "short_name": {
+          "description": "The flat name segment, when this Work has one.",
           "type": [
             "string",
             "null"
           ]
         },
-        "state": {
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
           "type": [
             "string",
             "null"
@@ -16683,6 +16893,9 @@
         },
         "sync": {
           "$ref": "#/$defs/TrackerSync"
+        },
+        "title": {
+          "type": "string"
         },
         "tracker_id": {
           "type": [
@@ -16695,23 +16908,25 @@
         }
       },
       "required": [
+        "id",
+        "identifier",
+        "title",
+        "short_name",
+        "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
         "repo_id",
         "repo",
         "area_id",
-        "pinned",
+        "rank_area_id",
         "links",
         "tracker_state",
         "sync",
-        "id",
         "tracker_id",
-        "parent_id",
-        "identifier",
-        "short_name",
-        "name",
-        "description",
         "rank",
-        "state",
-        "completed_at",
         "due_date",
         "assignee"
       ],
@@ -20718,8 +20933,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 16,
-  "x-revision": 16,
+  "x-min-revision": 17,
+  "x-revision": 17,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -298,6 +298,12 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
+        if matches!(self.command, Some(Commands::Wave { .. })) {
+            let Some(Commands::Wave { cmd }) = self.command.take() else {
+                unreachable!("matched the compatibility command");
+            };
+            self.command = Some(Commands::Task { cmd: cmd.into() });
+        }
         // Container reads and Session navigation accept the same selector in
         // either flag position. Keep the released checkout routing for callers
         // that explicitly supply both a Task and its Wave on older commands.
@@ -578,7 +584,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: commands::memory::MemoryCommand,
     },
-    /// Manage Wave identity and planning
+    /// Compatibility spelling for named Work. See `lf work --help`.
     #[command(hide = true)]
     Wave {
         #[command(subcommand)]
@@ -1164,7 +1170,7 @@ impl Commands {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Task { cmd } => cmd.changes_work(),
-            Self::Wave { cmd } => cmd.changes_work(),
+            Self::Wave { cmd } => matches!(cmd, WaveCommand::Sync { .. }),
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
@@ -1232,19 +1238,6 @@ impl TaskCommand {
             | Self::Pause { .. }
             | Self::Unpause { .. }
             | Self::Interrupt { .. } => true,
-        }
-    }
-}
-
-impl WaveCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Show { .. } | Self::Graph { .. } | Self::List { .. } | Self::Status { .. } => {
-                false
-            }
-            Self::Plan { cmd, .. } => cmd.is_some(),
-            Self::Remove { preview, .. } => !preview,
-            Self::Create { .. } | Self::Sync { .. } | Self::Rename { .. } => true,
         }
     }
 }
@@ -1682,21 +1675,6 @@ In a repository, settings sync across your Machines. Use --work <name> to select
 `lf config settings --skill <name> --json` explains effective values and sources.";
 
 #[derive(Subcommand, Debug)]
-pub enum WaveGraphCommand {
-    /// Show the graph the Wave's Tasks take up by default; select one with
-    /// `lf --work <name> config set graph <graph>`
-    Show {
-        #[arg(conflicts_with = "no_wave")]
-        wave: Option<String>,
-        /// Show the default for Tasks filed in the repository, without a Wave
-        #[arg(long)]
-        no_wave: bool,
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand, Debug)]
 pub enum GraphCommand {
     /// List authored graphs, or Graphs that ran
     List {
@@ -2009,142 +1987,87 @@ pub enum SessionCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum WaveCommand {
-    /// Read a Wave's Project and Tasks without starting work; an explicit Wave includes history
-    Show {
-        wave: Option<String>,
-        /// Find an exact Task, including historical planning
-        #[arg(long)]
-        task: Option<String>,
-        #[arg(long)]
-        json: bool,
-        /// Read every repository on this Machine
-        #[arg(long)]
-        all: bool,
-        /// Print a JSON line now and each time the plan changes, until stdin closes
-        #[arg(short = 's', long, requires = "json")]
-        subscribe: bool,
-        #[command(flatten)]
-        selection: crate::lf::Selection,
-    },
-    /// Show the graph the Wave's Tasks take up by default
-    Graph {
-        #[command(subcommand)]
-        cmd: WaveGraphCommand,
-    },
-    /// Compatibility spelling for Work creation
-    #[command(hide = true)]
-    Create {
-        wave: String,
-        /// Brief for the new area
-        #[arg(long)]
-        objective: Option<String>,
-        /// Create and link a Project in the repository's tracker
-        #[arg(long)]
-        project: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Remove a Wave and its child Waves. Open Tasks move to the parent Wave, or the
-    /// repository; completed Tasks and Sessions stay readable in history.
-    #[command(after_help = "Run again to finish an interrupted removal.")]
-    Remove {
-        wave: String,
-        /// Show what removal does without changing anything
-        #[arg(long)]
-        preview: bool,
-        /// Delete unstarted Tasks instead of moving them; started Tasks always move
-        #[arg(long)]
-        delete_backlog: bool,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Print one Wave's Project and Tasks as Desktop shows them; `connect`
-    /// and `reteam` change where its planning lives
-    #[command(args_conflicts_with_subcommands = true)]
-    Plan {
-        wave: Option<String>,
-        #[arg(long)]
-        json: bool,
-        #[command(subcommand)]
-        cmd: Option<WavePlanCommand>,
-    },
-    /// Send one Wave's queued tracker changes and read its tracker Project,
-    /// then show its status; with no tracker, exchange the repository's plan
-    Sync {
-        /// Wave name (default: the ambient wave)
-        wave: Option<String>,
-        /// Emit the status snapshot as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// List this repository's Waves; removed Waves stay readable by `lf wave show`.
     List {
-        /// Emit the wave snapshot as JSON (Loopflow's dashboard snapshot)
         #[arg(long)]
         json: bool,
-        /// List Waves from every repository on this machine, not just the
-        /// current repository (worktrees collapse to their main checkout).
-        #[arg(long)]
-        all: bool,
-    },
-    /// Show one Wave's Project, Tasks and execution evidence.
-    Status {
-        /// Wave name (default: the ambient wave)
-        wave: Option<String>,
-        /// Emit the status snapshot as JSON
-        #[arg(long)]
-        json: bool,
-        /// Print a JSON line now and each time the status changes, until stdin closes
-        #[arg(short = 's', long, requires = "json")]
+        #[arg(short = 's', long)]
         subscribe: bool,
         #[command(flatten)]
-        selection: crate::lf::Selection,
+        selection: Selection,
     },
-    /// Rename a Wave, keeping its Tasks, Project and Sessions
-    Rename {
-        wave: String,
-        /// The new name; omit to keep it while changing --repo
-        new_name: Option<String>,
-        /// Move the Wave to another repository
-        #[arg(long)]
-        repo: Option<PathBuf>,
+    Status {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
         #[arg(long)]
         json: bool,
+        #[arg(short = 's', long)]
+        subscribe: bool,
+        #[command(flatten)]
+        selection: Selection,
+    },
+    Show {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
+        #[arg(short = 's', long)]
+        subscribe: bool,
+        #[command(flatten)]
+        selection: Selection,
+    },
+    Sync {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
     },
 }
 
-#[derive(Subcommand, Debug)]
-pub enum WavePlanCommand {
-    /// Link a Wave's Project to a Linear Project in the repository's Team
-    /// (Task prefix), or make one; a new Wave name is added first
-    Connect {
-        /// Wave name (auto-detected if omitted)
-        wave: Option<String>,
-        /// An existing Linear Project to link: its URL, id or name.
-        /// Without one, the Wave's Project is made in Linear.
-        #[arg(conflicts_with = "all")]
-        project: Option<String>,
-        /// Import legacy Wave directories and connect every named area
-        #[arg(long, conflicts_with = "wave")]
-        all: bool,
-        /// Repository Team key = Task prefix (e.g. LOO). Defaults from the repository name.
-        #[arg(long = "team-key")]
-        team_key: Option<String>,
-        /// Repository Team display name. Defaults to the repository name.
-        #[arg(long = "team-name")]
-        team_name: Option<String>,
-        /// Print one receipt per connected Wave
-        #[arg(long)]
-        json: bool,
-    },
-    /// Reconcile linked Waves to the repository's Linear Team
-    Reteam {
-        #[arg(long)]
-        apply: bool,
-        /// Print the plan, or what moved
-        #[arg(long)]
-        json: bool,
-    },
+impl From<WaveCommand> for TaskCommand {
+    fn from(command: WaveCommand) -> Self {
+        match command {
+            WaveCommand::List {
+                json,
+                subscribe,
+                selection,
+            } => Self::List {
+                query: None,
+                named: true,
+                pinned: false,
+                work: None,
+                project: None,
+                state: None,
+                json,
+                closed: false,
+                since: None,
+                after: None,
+                limit: commands::waves::CLOSED_TASK_PAGE,
+                subscribe,
+                selection,
+            },
+            WaveCommand::Status {
+                issue,
+                json,
+                subscribe,
+                selection,
+            } => Self::Status {
+                issue,
+                json,
+                subscribe,
+                selection,
+            },
+            WaveCommand::Show {
+                issue,
+                json,
+                subscribe,
+                selection,
+            } => Self::Show {
+                issue,
+                json,
+                subscribe,
+                selection,
+            },
+            WaveCommand::Sync { issue } => Self::Sync { issue },
+        }
+    }
 }
 
 #[derive(Args, Debug)]
@@ -2249,6 +2172,7 @@ impl AutoCommand {
 pub enum TaskCommand {
     /// Read one Work, its PR, checks, Graphs, comments and current Session
     Detail {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
@@ -2265,9 +2189,6 @@ pub enum TaskCommand {
         /// List Work pinned on this Machine
         #[arg(long)]
         pinned: bool,
-        /// Show placement in the Work tree
-        #[arg(long, conflicts_with = "subscribe")]
-        tree: bool,
         /// Limit to a Work subtree
         #[arg(long, aliases = ["task", "wave"])]
         work: Option<String>,
@@ -2299,6 +2220,7 @@ pub enum TaskCommand {
     },
     /// Show the Work brief, placement, and execution details
     Show {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
@@ -2310,14 +2232,18 @@ pub enum TaskCommand {
     },
 
     /// Exchange the repository plan with its hub, or sync a selected Work with its tracker
-    Sync { issue: Option<String> },
-    /// Ensure tracked Work Work and its worktree without launching a Graph
+    Sync {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
+    },
+    /// Prepare a Work checkout without launching a Graph
     Checkout {
+        #[arg(value_name = "WORK")]
         issue: Option<String>,
         #[arg(long)]
         name: Option<String>,
         /// Fork from another Work's branch; push if absent or an unpublished parent is ahead
-        #[arg(long = "stack-on", value_name = "PARENT_TASK")]
+        #[arg(long = "stack-on", value_name = "PARENT")]
         stack_on: Option<String>,
         #[arg(long)]
         directive: Option<String>,
@@ -2343,6 +2269,7 @@ no auto on: a run carried again after it dies stops at its next interactive step
 using lf open's ordinary host selection. Preview and --quote open nothing."
     )]
     Run {
+        #[arg(value_name = "WORK")]
         issue: Option<String>,
         /// A graph to take up in place of the Work's own
         graph: Option<String>,
@@ -2352,7 +2279,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         name: Option<String>,
         /// Fork from another Work's branch; push if absent or an unpublished parent is ahead
-        #[arg(long = "stack-on", value_name = "PARENT_TASK")]
+        #[arg(long = "stack-on", value_name = "PARENT")]
         stack_on: Option<String>,
         #[arg(long)]
         directive: Option<String>,
@@ -2380,6 +2307,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         after_help = "Work with open children refuses to complete, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level) where they stay open, or --children abandon to mark merged descendants done and abandon the rest, closing their PRs and deleting their branches. --children abandon refuses while a descendant it would abandon has a running Graph, headless run or active turn; a conversation idle at an interactive step is closed. `lf work reopen` reopens completed or canceled Work."
     )]
     Complete {
+        #[arg(value_name = "WORK")]
         issue: String,
         /// What happens to open children: rehome keeps them open under the nearest open ancestor; abandon settles them
         #[arg(long, value_enum)]
@@ -2393,6 +2321,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Reopen a done or abandoned Work at its current Graph position
     Reopen {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         reason: Option<String>,
@@ -2450,6 +2379,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Claim the Work for you on this Machine
     Claim {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
@@ -2457,12 +2387,14 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     /// Unassign the Work: nobody owns it and its tracker shows no assignee; nothing
     /// moves it until someone claims or runs it. History stays intact
     Unassign {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
     },
     /// Read recorded execution location without preparing or transferring Work
     Location {
+        #[arg(value_name = "WORK")]
         issue: String,
         /// Observe added Machines as well as this one
         #[arg(long)]
@@ -2474,6 +2406,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// End Work and move its open children to its parent
     Retire {
+        #[arg(value_name = "WORK")]
         issue: Option<String>,
         #[arg(long)]
         reason: Option<String>,
@@ -2483,7 +2416,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     /// Show durable Work facts and its recorded work
     Status {
         /// Work selector. Defaults to this checkout's Work.
-        #[arg(value_name = "SELECTOR")]
+        #[arg(value_name = "WORK")]
         issue: Option<String>,
         #[arg(long)]
         json: bool,
@@ -2495,6 +2428,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Show this Work's patch
     Diff {
+        #[arg(value_name = "WORK")]
         issue: String,
         path: Option<String>,
         #[arg(long, default_value = "parent")]
@@ -2513,6 +2447,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// List this Work's changed paths and comparison revisions
     Changes {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long, default_value = "parent")]
         base: String,
@@ -2524,12 +2459,14 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// What each of this Work's Session inputs was made of
     Context {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
     },
     /// Page the Graphs that ran for this Work
     Runs {
+        #[arg(value_name = "WORK")]
         issue: String,
         /// Previous page's next identity
         #[arg(long)]
@@ -2539,6 +2476,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Find declarations of a name in this Work's checkout
     Symbols {
+        #[arg(value_name = "WORK")]
         issue: String,
         name: String,
         /// Limit the search to this checkout-relative file
@@ -2549,6 +2487,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Search for literal text in this Work's checkout
     Grep {
+        #[arg(value_name = "WORK")]
         issue: String,
         query: String,
         /// Match only at word boundaries
@@ -2559,6 +2498,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Find files anywhere in this Work's checkout, including scratch
     Find {
+        #[arg(value_name = "WORK")]
         issue: String,
         query: Option<String>,
         /// Maximum paths to return
@@ -2569,6 +2509,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// List one directory in this Work's worktree
     Files {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(default_value = ".")]
         directory: String,
@@ -2581,6 +2522,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Read one file from the Work checkout
     File {
+        #[arg(value_name = "WORK")]
         issue: String,
         path: String,
         /// Read the file at this commit (parent, head or a resolved SHA) instead of the working tree
@@ -2594,6 +2536,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Save UTF-8 stdin with an expected revision and retained recovery files
     Save {
+        #[arg(value_name = "WORK")]
         issue: String,
         path: String,
         #[arg(long)]
@@ -2604,7 +2547,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     /// Cancel Work and close any linked issue or PR. Its children keep their placement.
     Abandon {
         /// Work ID, name, path, or tracker identifier. Defaults to this checkout's Work.
-        #[arg(value_name = "SELECTOR")]
+        #[arg(value_name = "WORK")]
         issue: Option<String>,
         #[arg(short = 'f', long)]
         force: bool,
@@ -2612,9 +2555,13 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         json: bool,
     },
     /// Cancel unfinished placed work, clean up delivery, then trash the tracker item
-    Delete { issue: String },
+    Delete {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
     /// Update the title, description or placement of Work
     Update {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         title: Option<String>,
@@ -2634,24 +2581,32 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         assignee: Option<String>,
         /// Parent Work selector, or `none` for the repository root
-        #[arg(long, value_name = "SELECTOR")]
+        #[arg(long, value_name = "WORK")]
         parent: Option<String>,
         /// Print the updated Work as JSON
         #[arg(long)]
         json: bool,
     },
     /// Pin Work to this Machine's sidebar
-    Pin { issue: String },
+    Pin {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
     /// Remove a Work pin on this Machine
-    Unpin { issue: String },
+    Unpin {
+        #[arg(value_name = "WORK")]
+        issue: String,
+    },
     /// Show tracker links on Work and its ancestors
     Links {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
     },
     /// Link a tracker Project. Omit the Project to create one.
     Link {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(value_parser = ["linear:project", "asana:project"])]
         target: String,
@@ -2661,6 +2616,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Remove the Project link directly on this Work
     Unlink {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(value_parser = ["linear:project", "asana:project"])]
         target: String,
@@ -2673,6 +2629,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
   lf work move LOO-12 --machine mini"
     )]
     Move {
+        #[arg(value_name = "WORK")]
         issue: String,
         /// Destination Machine label or ID
         #[arg(long, value_name = "LABEL_OR_ID")]
@@ -2682,6 +2639,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Post progress to the Work's thread; an agent's report carries its Session's provenance
     Report {
+        #[arg(value_name = "WORK")]
         issue: String,
         message: String,
         #[arg(short = 'w', long, hide = true)]
@@ -2697,12 +2655,14 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Hold the Work’s Graph at its current step and keep its conversation open
     Pause {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
     },
     /// Lift the hold on a Work and optionally run its interrupted step
     Unpause {
+        #[arg(value_name = "WORK")]
         issue: String,
         /// Resume automatic work. Keep review, an auto-off landing stop, and the end in place.
         #[arg(long)]
@@ -2712,12 +2672,14 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Stop the Work's running Graph or Work run and its scheduled automation
     Interrupt {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long)]
         json: bool,
     },
     /// Wait without polling an LM
     Wait {
+        #[arg(value_name = "WORK")]
         issue: String,
         #[arg(long, default_value = "terminal", value_parser = ["submitted", "terminal"])]
         until: String,
@@ -3680,7 +3642,6 @@ mod tests {
             vec!["lf", "--repo", "loopflow", "steer", "keep attribution"],
             vec!["lf", "steer", "session_1", "keep attribution"],
             vec!["lf", "steer", "LOO-1", "keep attribution"],
-            vec!["lf", "wave", "rename", "product", "--repo", "../other"],
             vec!["lf", "task", "move", "LOO-1", "--machine", "mini"],
             vec![
                 "lf", "--wave", "product", "config", "set", "machine", "mini",
@@ -3817,13 +3778,16 @@ mod tests {
         let command = Cli::try_parse_from(["lf", "list"]).unwrap();
         assert!(matches!(command.command, Some(Commands::List { .. })));
         assert!(Cli::try_parse_from(["lf", "--list"]).is_err());
-        let waves = Cli::try_parse_from(["lf", "wave", "list", "--json"]).unwrap();
+        let waves = Cli::try_parse_from(["lf", "wave", "list", "--json"])
+            .and_then(Cli::checked)
+            .unwrap();
         assert!(matches!(
             waves.command,
-            Some(Commands::Wave {
-                cmd: WaveCommand::List {
+            Some(Commands::Task {
+                cmd: TaskCommand::List {
                     json: true,
-                    all: false
+                    named: true,
+                    ..
                 }
             })
         ));
@@ -3942,24 +3906,6 @@ mod tests {
             .map(|arg| arg.get_id().to_string())
             .collect::<Vec<_>>();
         assert!(hidden_flags.is_empty(), "{hidden_flags:?}");
-    }
-
-    #[test]
-    fn pm_init_accepts_positional_wave() {
-        let cli = Cli::try_parse_from(["lf", "wave", "plan", "connect", "pm"]).expect("parse");
-        let Some(Commands::Wave {
-            cmd:
-                WaveCommand::Plan {
-                    cmd: Some(WavePlanCommand::Connect { wave, all, .. }),
-                    ..
-                },
-        }) = cli.command
-        else {
-            panic!("expected pm init command");
-        };
-
-        assert_eq!(wave.as_deref(), Some("pm"));
-        assert!(!all);
     }
 
     #[test]
@@ -4382,97 +4328,6 @@ mod tests {
 
         assert!(Cli::try_parse_from(["lf", "wt", "sync", "--continue", "--abort"]).is_err());
         assert!(Cli::try_parse_from(["lf", "wt", "sync", "--plan", "--manual"]).is_err());
-    }
-
-    #[test]
-    fn pm_init_accepts_all_flag() {
-        let cli = Cli::try_parse_from(["lf", "wave", "plan", "connect", "--all"]).expect("parse");
-        let Some(Commands::Wave {
-            cmd:
-                WaveCommand::Plan {
-                    cmd:
-                        Some(WavePlanCommand::Connect {
-                            wave,
-                            all,
-                            team_key,
-                            team_name,
-                            ..
-                        }),
-                    ..
-                },
-        }) = cli.command
-        else {
-            panic!("expected pm init command");
-        };
-
-        assert_eq!(wave, None);
-        assert!(all);
-        assert_eq!(team_key, None);
-        assert_eq!(team_name, None);
-    }
-
-    #[test]
-    fn pm_init_accepts_team_key_and_name() {
-        let cli = Cli::try_parse_from([
-            "lf",
-            "wave",
-            "plan",
-            "connect",
-            "product",
-            "--team-key",
-            "PRD",
-            "--team-name",
-            "Product",
-        ])
-        .expect("parse");
-        let Some(Commands::Wave {
-            cmd:
-                WaveCommand::Plan {
-                    cmd:
-                        Some(WavePlanCommand::Connect {
-                            team_key,
-                            team_name,
-                            ..
-                        }),
-                    ..
-                },
-        }) = cli.command
-        else {
-            panic!("expected pm init command");
-        };
-
-        assert_eq!(team_key.as_deref(), Some("PRD"));
-        assert_eq!(team_name.as_deref(), Some("Product"));
-    }
-
-    #[test]
-    fn pm_reteam_defaults_to_dry_run() {
-        let cli = Cli::try_parse_from(["lf", "wave", "plan", "reteam"]).expect("parse");
-        let Some(Commands::Wave {
-            cmd:
-                WaveCommand::Plan {
-                    cmd: Some(WavePlanCommand::Reteam { apply, .. }),
-                    ..
-                },
-        }) = cli.command
-        else {
-            panic!("expected pm reteam command");
-        };
-        assert!(!apply);
-
-        let cli =
-            Cli::try_parse_from(["lf", "wave", "plan", "reteam", "--apply"]).expect("parse apply");
-        let Some(Commands::Wave {
-            cmd:
-                WaveCommand::Plan {
-                    cmd: Some(WavePlanCommand::Reteam { apply, .. }),
-                    ..
-                },
-        }) = cli.command
-        else {
-            panic!("expected pm reteam command");
-        };
-        assert!(apply);
     }
 
     #[test]

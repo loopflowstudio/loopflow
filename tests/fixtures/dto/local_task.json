@@ -46,7 +46,7 @@
     },
     "latest_graph_process": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "ready"
     },
     "pr": null,
@@ -73,14 +73,11 @@
     "runs_on": null,
     "task": {
       "assignee": null,
-      "completed_at": null,
       "description": "Keep the escaped quote",
       "due_date": null,
       "id": "task_0123456789ab40008000000000000001",
       "identifier": "012345",
-      "name": "Retain quoted input",
       "rank": 0,
-      "state": "unstarted",
       "sync": {
         "actions": []
       },
@@ -93,9 +90,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Retain quoted input",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "graph_name": "code",
     "graph_source": "builtin",

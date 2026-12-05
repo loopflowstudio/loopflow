@@ -774,7 +774,7 @@ fn task_run_returns_while_its_graph_keeps_running() {
         home.join("returned"),
         home.join("release"),
     );
-    // A launching shell that keeps living after `lf task run` returns.
+    // A launching shell that keeps living after `lf work run` returns.
     let mut shell = Command::new("/bin/sh");
     for (name, _) in
         std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("LF_"))
@@ -801,7 +801,7 @@ fn task_run_returns_while_its_graph_keeps_running() {
     while !returned.exists() {
         assert!(
             Instant::now() < deadline,
-            "lf task run never returned: {}",
+            "lf work run never returned: {}",
             fs::read_to_string(&out).unwrap_or_default()
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -1025,7 +1025,7 @@ struct GraphTask {
     _env: support::EnvGuard,
 }
 
-/// How one `lf task run` ended once its run stopped: a bare run returns as its
+/// How one `lf work run` ended once its run stopped: a bare run returns as its
 /// Graph process registers and keeps going in that Graph's log.
 struct Ran {
     code: Option<i32>,
@@ -1289,12 +1289,12 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         );
     }
 
-    /// Run `lf task run …` and wait for the run it started to stop.
+    /// Run `lf work run …` and wait for the run it started to stop.
     fn task_run(&self, args: &[&str]) -> Ran {
         self.ran(self.run(args))
     }
 
-    /// `lf task run …` that must succeed, waited.
+    /// `lf work run …` that must succeed, waited.
     fn task_run_ok(&self, args: &[&str]) {
         let ran = self.task_run(args);
         assert!(
@@ -1305,7 +1305,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         );
     }
 
-    /// Wait for the run a returned `lf task run` printed, if it printed one:
+    /// Wait for the run a returned `lf work run` printed, if it printed one:
     /// until the Task's records show nothing running and its carrier has
     /// exited. Its code is its last Graph run's: a carrier's result is its Graph's.
     fn ran(&self, output: std::process::Output) -> Ran {
@@ -1512,36 +1512,15 @@ fn a_task_takes_up_its_waves_graph_and_keeps_the_one_it_named() {
     let output = task.run(&["task", "status", "INF-123", "--json"]);
     assert!(output.status.success(), "{output:?}");
     let status: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let mut fields: Vec<_> = status
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    fields.sort_unstable();
-    assert_eq!(
-        fields,
-        [
-            "auto",
-            "children",
-            "comments",
-            "conversation",
-            "graph",
-            "graph_processes",
-            "parent",
-            "reading",
-            "sessions",
-            "stack_parent",
-            "summary",
-            "task"
-        ]
-    );
+    assert!(status["task"].get("state").is_none());
+    assert!(status["task"].get("graph").is_none());
+    assert!(status["lifecycle"].is_string());
     assert_eq!(status["graph"], graph);
     assert_eq!(
-        status["task"]["graph"],
+        status["position"],
         serde_json::json!({"name": "feature", "step": "review"})
     );
-    assert_eq!(status["task"]["next"], "lf work run INF-123");
+    assert_eq!(status["next"], "lf work run INF-123");
     drop(task);
 
     // A Task that named its own keeps it when later runs name nothing.
@@ -1955,7 +1934,7 @@ fn a_restarted_wait_with_no_explicit_agent_ignores_the_readers() {
 }
 
 /// With no stop for a person ahead the run may merge; it is carried again
-/// as `lf task run` all the same.
+/// as `lf work run` all the same.
 #[test]
 fn an_auto_tasks_restarted_wait_keeps_its_explicit_agent() {
     assert_eq!(
@@ -2013,7 +1992,7 @@ sys.exit(code)
     assert!(!ran.success(), "{}", ran.text);
     assert!(
         ran.text.contains(
-            "stopped after a provider refusal at graph show late: codex_error: You’ve hit your usage limit. there is no `agents` list; `lf task run INF-123` starts the run again at it"
+            "stopped after a provider refusal at graph show late: codex_error: You’ve hit your usage limit. there is no `agents` list; `lf work run INF-123` starts the run again at it"
         ),
         "{}",
         ran.text
@@ -2030,7 +2009,7 @@ sys.exit(code)
         );
         assert!(status.contains("there is no `agents` list"), "{status}");
         assert!(
-            status.contains("`lf task run INF-123` starts the run again at it"),
+            status.contains("`lf work run INF-123` starts the run again at it"),
             "{status}"
         );
     }
@@ -2224,7 +2203,7 @@ fn a_question_with_nobody_there_ends_the_step() {
         assert!(
             asked
                 .text
-                .contains("answer with `lf steer INF-123 \"…\"`, then `lf task run INF-123`"),
+                .contains("answer with `lf steer INF-123 \"…\"`, then `lf work run INF-123`"),
             "{provider}: {}",
             asked.text
         );
@@ -2239,7 +2218,7 @@ fn a_question_with_nobody_there_ends_the_step() {
         let status = task.text_status();
         assert!(status.contains(reason), "{provider}: {status}");
         assert!(
-            status.contains("answer with `lf steer INF-123 \"…\"`, then `lf task run INF-123`"),
+            status.contains("answer with `lf steer INF-123 \"…\"`, then `lf work run INF-123`"),
             "{provider}: {status}"
         );
         assert!(
@@ -2686,7 +2665,7 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
         task.graph()["control"],
         serde_json::json!({"action": "wait", "label": "Waiting: land"})
     );
-    // Plain `lf task run` at a landing step with auto off also waits without spawning a throwaway GraphProcess.
+    // Plain `lf work run` at a landing step with auto off also waits without spawning a throwaway GraphProcess.
     let graphs_before = support::recorded_graphs(task.home.path()).len();
     let waiting = task.task_run(&["task", "run", "INF-123"]);
     assert!(waiting.success(), "{}", waiting.text);
@@ -3049,7 +3028,7 @@ fn smart_unpause_starts_an_uncaptured_graph_and_preserves_review_and_end() {
 }
 
 /// `lf task interrupt` ends a worker's turn while it runs: the turn is recorded
-/// interrupted, nothing starts the run again, and the next `lf task run` takes
+/// interrupted, nothing starts the run again, and the next `lf work run` takes
 /// the step up and moves the Graph on.
 #[test]
 fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
@@ -4445,7 +4424,7 @@ fn debug_run(task: &GraphTask) -> String {
     out
 }
 
-/// Start `lf task run INF-123 <args>` in its own process group, holding at its
+/// Start `lf work run INF-123 <args>` in its own process group, holding at its
 /// stand-in, and once `before` ran, SIGKILL its Graph and steps the way a
 /// crash would, with its carrier too when `carrier`.
 fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: impl FnOnce()) {
@@ -4465,7 +4444,7 @@ fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: im
     .unwrap();
     wait_for("the stand-in", || stand_ins(task).len() > turns);
     before();
-    // The run's carrier is the detached `lf task run` the launcher let go;
+    // The run's carrier is the detached `lf work run` the launcher let go;
     // the Graph and its steps run in groups of their own. A crash takes them
     // all, the carrier first so it cannot start its Graph again.
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
@@ -4522,7 +4501,7 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     task.repo.commit("Define a Graph with a step before review");
     kill_a_carried_run(&task, &["carried"], true, || {});
     fs::remove_file(task.home.path().join("hold")).unwrap();
-    // The recovery pass runs `lf task run` again, which stops at review as
+    // The recovery pass runs `lf work run` again, which stops at review as
     // the first one would have; nothing turned auto on.
     wait_for("the carried run to stop at review", || {
         task.graph()["position"] == at("review")
@@ -4555,7 +4534,7 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     let reason = execution["reason"].as_str().unwrap_or_default();
     assert!(
         reason.starts_with("Run died ")
-            && reason.ends_with("at demo · started 5 times; `lf task run INF-123` starts it again"),
+            && reason.ends_with("at demo · started 5 times; `lf work run INF-123` starts it again"),
         "{execution} {}",
         debug_run(&task)
     );

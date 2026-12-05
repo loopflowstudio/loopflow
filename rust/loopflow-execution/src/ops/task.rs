@@ -104,7 +104,7 @@ pub struct TaskProcessOptions {
     pub reason: Option<String>,
     pub name: Option<String>,
     pub graph: Option<String>,
-    /// The step `lf task run --from` starts the Task's Graph at.
+    /// The step `lf work run --from` starts the Task's Graph at.
     pub from: Option<String>,
     pub stack_on: Option<String>,
     pub directive: Option<String>,
@@ -706,7 +706,7 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
     store.work_status(&work).await.map_err(task_error)
 }
 
-/// What `lf task run` set out to do once the Task was placed.
+/// What `lf work run` set out to do once the Task was placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
@@ -839,7 +839,7 @@ impl TaskRunMode {
     }
 }
 
-/// Where `lf task run` begins, chosen the same way for launch and
+/// Where `lf work run` begins, chosen the same way for launch and
 /// explanation without writing anything.
 #[derive(Debug)]
 pub struct TaskRunSelection {
@@ -1033,7 +1033,7 @@ pub fn select_task_run(
         (None, None) if step == START => graph.find(START).map(RunStart::from),
         (None, None) if step == END => {
             return Err(task_error(format!(
-                "Task {issue} is at the end of graph {}; `lf task run {issue} --from <step>` runs part of it again, `lf task run {issue} <graph>` takes up another. Steps: {}",
+                "Task {issue} is at the end of graph {}; `lf work run {issue} --from <step>` runs part of it again, `lf work run {issue} <graph>` takes up another. Steps: {}",
                 graph.name,
                 graph.describe_steps()
             )))
@@ -1044,7 +1044,7 @@ pub fn select_task_run(
             None => {
                 let place = graph.interactive_step(step).ok_or_else(|| {
                     task_error(format!(
-                        "Task {issue} is at {step:?}, which graph {} no longer names; `lf task run {issue} --from <step>` chooses where to go on. Steps: {}",
+                        "Task {issue} is at {step:?}, which graph {} no longer names; `lf work run {issue} --from <step>` chooses where to go on. Steps: {}",
                         graph.name,
                         graph.describe_steps()
                     ))
@@ -1066,7 +1066,7 @@ pub fn select_task_run(
     })
 }
 
-/// Put the Task where `lf task run` sets out: on a run carried by this
+/// Put the Task where `lf work run` sets out: on a run carried by this
 /// process, at the interactive step `--from` names, or at `end` when nothing
 /// remains. What the run asks of auto is written once the Task has its Graph.
 /// Two runs setting out together leave one: the other reads the Task again.
@@ -2726,7 +2726,7 @@ pub fn task_worktree_blocker_after(
                 )
             } else {
                 format!(
-                    "Task {} worktree initialization did not complete at {path} on branch {branch:?}; finish or restore that exact path before `lf task run {}`; Task identity and PR history are unchanged",
+                    "Task {} worktree initialization did not complete at {path} on branch {branch:?}; finish or restore that exact path before `lf work run {}`; Task identity and PR history are unchanged",
                     task.identifier, task.identifier
                 )
             };
@@ -2743,7 +2743,7 @@ pub fn task_worktree_blocker_after(
     Ok(Some(TaskWorktreeBlocker {
         initializing: false,
         reason: format!(
-            "Task {} worktree {} is missing; restore that exact path{branch} before `lf task run {}`; Task identity and PR history are unchanged",
+            "Task {} worktree {} is missing; restore that exact path{branch} before `lf work run {}`; Task identity and PR history are unchanged",
             task.identifier,
             task.worktree()?.display(),
             task.identifier,
@@ -2794,7 +2794,7 @@ pub fn task_status(
             None => Some(
                 checkout_owner(&store, repo)
                     .await?
-                    .ok_or_else(|| task_error("this checkout has no Task"))?,
+                    .ok_or_else(|| task_error("this checkout has no Work"))?,
             ),
         };
         if issue.is_none() {
@@ -2808,7 +2808,7 @@ pub fn task_status(
             && crate::ops::tracker::local_tracker(&store.sqlite, repo)
                 == Some(loopflow_storage::planning_sync::TrackerKind::Linear)
         {
-            let selector = issue.ok_or_else(|| task_error("this checkout has no Task"))?;
+            let selector = issue.ok_or_else(|| task_error("this checkout has no Work"))?;
             let read = super::linear::inspect_task_planning_async(
                 repo,
                 selector,
@@ -3335,7 +3335,7 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
 }
 
 /// Prepare the Task's conversation beside work that does not open it here:
-/// `lf task run`, `lf task auto on` and `lf task checkout`. The Machine server's
+/// `lf work run`, `lf task auto on` and `lf work checkout`. The Machine server's
 /// recovery pass starts a prepared conversation that never ran. Best-effort.
 pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {

@@ -4,9 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    public static let revision = 16
-    /// Work readings carry stable Work IDs.
-    public static let minRevision = 16
+    public static let revision = 17
+    /// Work readings share one planning record.
+    public static let minRevision = 17
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
     /// The largest message a ticketed connection carries.

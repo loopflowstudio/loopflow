@@ -87,7 +87,7 @@ struct TaskConceptTests {
         ]))
         model.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         let key = WorkWorkspaceKey(repository: row.task.repositoryId, kind: .task, id: row.id)
-        let member = WorkViewPlan.Content(work: key, title: row.task.name, states: [.open, .paused, .working],
+        let member = WorkViewPlan.Content(work: key, title: row.task.title, states: [.open, .paused, .working],
                                           identifier: row.task.identifier, workingGroup: .paused, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
         var backlog = member
         backlog.states = [.backlog, .paused]
@@ -103,7 +103,7 @@ struct TaskConceptTests {
         #expect(row.opensConversationAutomatically)
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: key.repository)
-        registry.open(key, title: row.task.name, location: .init(machineId: "local", worktree: "/tmp/task"))
+        registry.open(key, title: row.task.title, location: .init(machineId: "local", worktree: "/tmp/task"))
         #expect(registry.selectedWork == key && registry.warmWork.contains(key))
         let view = try TaskWorkflowBar(model: model, task: row, work: .available(
             TaskOverview(sessions: [], graphProcesses: [], graph: nil))).inspect()
@@ -269,7 +269,7 @@ struct TaskConceptTests {
         let conversation = try #require(phase.sessions.first { $0.id == "bound" })
         #expect(task.selectionStates.contains(.busy))
         let status = SessionProgramStatus(sessions: [conversation], unavailable: nil)
-        let row = TaskRow(id: task.id, presentation: .init(title: task.task.name, identifier: task.task.identifier, context: nil),
+        let row = TaskRow(id: task.id, presentation: .init(title: task.task.title, identifier: task.task.identifier, context: nil),
                           task: task, status: status)
         #expect(try row.inspect().find(text: "Blocked").string() == "Blocked")
         let programStatus = try #require(conversation.programStatus)

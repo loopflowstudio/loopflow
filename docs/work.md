@@ -35,7 +35,7 @@ detaches it back onto the default branch.
 `lf work run`, `lf work auto on`, and `lf work checkout`
 prepare the Task's primary conversation and the local server starts it in the
 background within seconds (with no background conversation cap). An in-place
-`lf -i task run` uses your current terminal instead. Pass `--open` to attach
+`lf -i work run` uses your current terminal instead. Pass `--open` to attach
 when launch returns: a direct CLI call attaches in the current terminal, while
 an agent tool call opens a sibling tab ([Workspaces](workspaces.md#choose-where-it-appears)).
 If opening fails, the Graph keeps running: fix the host issue and run
@@ -153,7 +153,7 @@ Use `lf work interrupt LOO-12` to stop the current run and allow another to star
 ## See where everything stands
 
 ```bash
-lf work list --tree                            # the repository Work tree
+lf work list                            # the repository Work tree
 lf work status LOO-12                          # state, Graph step, PR, Sessions, and Graph runs
 lf work changes LOO-12                         # diff summary so far
 lf work wait LOO-13                            # block until done or abandoned
@@ -176,6 +176,11 @@ available in Desktop’s workflow tooltip:
 LOO-12  moving
   Graph code: build is running implement. You are next needed at ship-review.
 ```
+
+Create, status, and list JSON use the same planning fields under `task`.
+`status` is the saved planning status, and `ended_at` is a Unix timestamp in
+seconds or `null`. Status and list put execution facts such as `lifecycle`
+and `runtime` alongside `task`.
 
 When turns under a Task or its descendants have recorded provider cost,
 `lf work status` also shows the rolled-up subtree spend;
@@ -306,8 +311,7 @@ at ship-review. lf work status LOO-15
 A merge is news once Loopflow has seen it: `lf land` and auto mode see their
 own, and a PR merged by hand on GitHub is picked up fresh at `lf work complete`.
 
-`lf work list --tree` lists a child under its parent. Any open child whose parent is
-done or abandoned is listed on its own; its link stays.
+`lf work list` lists children under their parent, with an ended parent shown above its open children.
 
 ## Finish
 
@@ -658,7 +662,7 @@ lf work create --name sync --parent platform
 lf --work platform/sync config explain agent --json
 lf memory list --work platform/sync
 lf work create "Unify Work tree" --parent platform/sync
-lf work list --work platform --tree
+lf work list --work platform
 ```
 
 Settings and memory inherit through every parent up to the repository. Set an
@@ -679,8 +683,7 @@ value, and effective `links`. Each link's `work_id` identifies the Work that
 owns it.
 
 `lf work list` includes named areas, with checked-out Work still shown with its
-execution state. Add `--tree` to see children under their parent, including
-open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
+execution state. It shows children under their parent, including open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
 Use `lf work list --named` for areas, and `lf work links platform/sync` to see

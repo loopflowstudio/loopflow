@@ -111,8 +111,6 @@ pub(super) fn run_with_io(
             cmd: crate::lf::PlanCommand::Board { .. }
         }) | Some(crate::lf::Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Shell { .. }
-        }) | Some(crate::lf::Commands::Wave {
-            cmd: crate::lf::WaveCommand::Show { .. }
         })
     );
     // Only a command that may start an agent carries `forward`; a named value

@@ -5,19 +5,6 @@
     "identifier": "LOO-2",
     "title": "Route incoming mail",
     "parent_id": "repo_44444444444444444444444444444444",
-    "state": "active",
-    "reason": "Review the demo in the Task's conversation",
-    "graph": {
-      "name": "feature",
-      "step": "demo"
-    },
-    "pr": {
-      "number": 1719,
-      "url": "https://github.com/loopflowstudio/loopflow/pull/1719",
-      "phase": "open"
-    },
-    "next": "lf work run LOO-2",
-    "runs_on": null,
     "short_name": null,
     "description": null,
     "status": "unstarted",
@@ -153,9 +140,7 @@
     "identifier": "repository",
     "title": "Mail service",
     "parent_id": null,
-    "state": "unstarted",
     "reason": "Not started",
-    "graph": null,
     "pr": null,
     "next": null,
     "runs_on": null,
@@ -164,8 +149,24 @@
     "status": "unstarted",
     "ended_at": null,
     "end_reason": null,
-    "pinned": false
+    "pinned": false,
+    "lifecycle": "unstarted",
+    "position": null
   },
   "children": [],
-  "links": []
+  "links": [],
+  "lifecycle": "active",
+  "reason": "Review the demo in the Task's conversation",
+  "position": {
+    "name": "feature",
+    "step": "demo"
+  },
+  "pr": {
+    "number": 1719,
+    "url": "https://github.com/loopflowstudio/loopflow/pull/1719",
+    "phase": "open"
+  },
+  "next": "lf work run LOO-2",
+  "runs_on": null,
+  "runtime": null
 }

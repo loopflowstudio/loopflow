@@ -3,12 +3,9 @@
     "task": {
       "id": "backlog",
       "identifier": "W2-A5",
-      "name": "Clean backlog",
       "description": "",
       "rank": 5,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -22,9 +19,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Clean backlog",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -33,7 +35,7 @@
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "section": "backlog",
@@ -85,12 +87,9 @@
     "task": {
       "id": "completed",
       "identifier": "W2-A6",
-      "name": "Completed",
       "description": "",
       "rank": 6,
       "assignee": null,
-      "state": "completed",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -104,9 +103,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Completed",
+      "status": "completed",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -139,7 +143,7 @@
       }
     },
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is complete"
     },
     "section": "done",
@@ -386,12 +390,9 @@
     "task": {
       "id": "stale",
       "identifier": "W2-A7",
-      "name": "Stale active intent",
       "description": "",
       "rank": 7,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -405,9 +406,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Stale active intent",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -440,7 +446,7 @@
       }
     },
     "next_move": {
-      "owner": "task",
+      "owner": "work",
       "reason": "implementing"
     },
     "section": "working",
@@ -657,12 +663,9 @@
     "task": {
       "id": "unavailable",
       "identifier": "W2-A8",
-      "name": "Unavailable evidence",
       "description": "",
       "rank": 8,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -676,9 +679,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Unavailable evidence",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -711,7 +719,7 @@
       }
     },
     "next_move": {
-      "owner": "task",
+      "owner": "work",
       "reason": "implementing"
     },
     "section": "backlog",
@@ -764,12 +772,9 @@
     "task": {
       "id": "user",
       "identifier": "W2-A2",
-      "name": "User wait",
       "description": "",
       "rank": 2,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -783,9 +788,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "User wait",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -1036,12 +1046,9 @@
     "task": {
       "id": "dirty",
       "identifier": "W2-A3",
-      "name": "Dirty worktree",
       "description": "",
       "rank": 3,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -1055,9 +1062,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Dirty worktree",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
@@ -1090,7 +1102,7 @@
       }
     },
     "next_move": {
-      "owner": "task",
+      "owner": "work",
       "reason": "implementing"
     },
     "section": "backlog",
@@ -1143,12 +1155,9 @@
     "task": {
       "id": "commits",
       "identifier": "W2-A4",
-      "name": "Authored commits",
       "description": "",
       "rank": 4,
       "assignee": null,
-      "state": "unstarted",
-      "completed_at": null,
       "due_date": null,
       "sync": {
         "actions": []
@@ -1162,9 +1171,14 @@
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
       "area_id": null,
+      "rank_area_id": null,
       "short_name": null,
       "pinned": false,
-      "links": []
+      "links": [],
+      "title": "Authored commits",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,

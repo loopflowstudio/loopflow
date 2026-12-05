@@ -1904,7 +1904,7 @@ struct SessionsContentView: View {
         guard let found = model.task(id: taskId) else { return }
         let origin = navigation
         let key = key(for: .task(id: taskId))
-        let entry = workspaces.workspace(for: key, title: found.task.task.name, location: found.task.reference.workspace?.identity)
+        let entry = workspaces.workspace(for: key, title: found.task.task.title, location: found.task.reference.workspace?.identity)
         let issue = found.task.task.identifier
         let lf: String
         let checkout: WorkspaceIdentity

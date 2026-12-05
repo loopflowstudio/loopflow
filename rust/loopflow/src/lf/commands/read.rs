@@ -21,7 +21,7 @@ use super::graph_inventory;
 use super::machine::machines;
 use super::memory::{self, ListArgs};
 use super::usage;
-use super::waves::list as list_waves;
+use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -978,7 +978,7 @@ impl Read {
                 Err(invalid("task.files.watch requires a subscription").into())
             }
             Self::WaveList => {
-                let waves = block_on(list_waves(true))??;
+                let waves = block_on(desktop_waves())??;
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),

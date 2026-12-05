@@ -27,7 +27,7 @@ struct WorkNavigationProofTests {
             var task = template
             var planning = try #require(task["task"] as? [String: Any])
             planning["id"] = "scroll-task-\(index)"
-            planning["name"] = "Work item \(index)"
+            planning["title"] = "Work item \(index)"
             planning["rank"] = Double(index)
             planning["completed"] = false
             task["task"] = planning

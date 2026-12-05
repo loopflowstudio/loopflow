@@ -632,7 +632,7 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     assert_eq!(child["task"]["parent_id"], parent_id);
     // The receipt names the parent Task as a list would show it.
     assert_eq!(child["parent"]["identifier"], parent_name);
-    assert_eq!(child["parent"]["state"], "unstarted");
+    assert_eq!(child["parent"]["status"], "unstarted");
     assert_eq!(parent["parent"]["id"], parent["task"]["parent_id"]);
     let child_name = child["task"]["identifier"].as_str().unwrap().to_owned();
 
@@ -793,10 +793,10 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
 
     // Merged with children open: it says so, and nothing asks to complete it.
     let status = json(lf(&["task", "status", &parent, "--json"]));
-    assert_eq!(status["task"]["pr"]["phase"], "merged");
-    assert_eq!(status["task"]["reason"], "Merged · 3 children open");
-    assert!(status["task"]["next"].is_null(), "{}", status["task"]);
-    assert_ne!(status["task"]["state"], "done");
+    assert_eq!(status["pr"]["phase"], "merged");
+    assert_eq!(status["reason"], "Merged · 3 children open");
+    assert!(status["next"].is_null(), "{}", status["task"]);
+    assert_ne!(status["lifecycle"], "done");
     assert_eq!(status["children"][0]["parent_id"], parent_id);
     let listed = lf(&["task", "list"]);
     let line = |listed: &str, start: String| listed.lines().any(|line| line.starts_with(&start));
@@ -848,7 +848,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         "{refusal}"
     );
     let status = json(lf(&["task", "status", &parent, "--json"]));
-    assert_ne!(status["task"]["state"], "done");
+    assert_ne!(status["lifecycle"], "done");
     let written: (Option<i64>, i64) = database
         .query_row(
             "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1),
@@ -879,7 +879,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
                 (
                     child["task"]["identifier"].as_str().unwrap().to_owned(),
                     child["outcome"].as_str().unwrap().to_owned(),
-                    child["task"]["state"].as_str().unwrap().to_owned(),
+                    child["task"]["lifecycle"].as_str().unwrap().to_owned(),
                 )
             })
             .collect::<Vec<_>>()
@@ -922,7 +922,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
             "abandoned".into()
         )]
     );
-    let state = |task: &str| json(lf(&["task", "status", task, "--json"]))["task"]["state"].clone();
+    let state = |task: &str| json(lf(&["task", "status", task, "--json"]))["lifecycle"].clone();
     assert_eq!(state(&parent), "done");
     assert_eq!(state(&landed), "done");
     assert_eq!(state(&unstarted), "abandoned");
@@ -936,7 +936,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let reopened = json(lf(&["task", "reopen", &parent, "--json"]));
     assert_eq!(reopened["state"], "started");
     assert_eq!(
-        json(lf(&["task", "status", &parent, "--json"]))["task"]["pr"]["phase"],
+        json(lf(&["task", "status", &parent, "--json"]))["pr"]["phase"],
         "merged"
     );
     let reopened = json(lf(&["task", "reopen", &reviewing, "--json"]));
@@ -957,15 +957,12 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         .unwrap();
     lf(&["task", "claim", &planned]);
     let status = json(lf(&["task", "status", &planned, "--json"]));
-    assert_eq!(status["task"]["reason"], "Finished · 1 child open");
-    assert!(status["task"]["next"].is_null(), "{}", status["task"]);
+    assert_eq!(status["reason"], "Finished · 1 child open");
+    assert!(status["next"].is_null(), "{}", status["task"]);
     lf(&["task", "abandon", &follow_up]);
     let status = json(lf(&["task", "status", &planned, "--json"]));
-    assert_eq!(status["task"]["reason"], "Finished; complete the Task");
-    assert_eq!(
-        status["task"]["next"],
-        format!("lf task complete {planned}")
-    );
+    assert_eq!(status["reason"], "Finished; complete the Task");
+    assert_eq!(status["next"], format!("lf task complete {planned}"));
     lf(&["task", "complete", &planned]);
     assert_eq!(state(&planned), "done");
 

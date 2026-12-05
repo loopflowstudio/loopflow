@@ -9,13 +9,7 @@
     "status": "unstarted",
     "ended_at": null,
     "end_reason": null,
-    "pinned": false,
-    "state": "unstarted",
-    "reason": "Not started",
-    "graph": null,
-    "pr": null,
-    "next": "lf work run platform/sync",
-    "runs_on": null
+    "pinned": false
   },
   "graph": null,
   "session_id": null,
@@ -31,14 +25,15 @@
     "status": "unstarted",
     "ended_at": null,
     "end_reason": null,
-    "pinned": false,
-    "state": "unstarted",
-    "reason": "Not started",
-    "graph": null,
-    "pr": null,
-    "next": "lf work run platform",
-    "runs_on": null
+    "pinned": false
   },
   "worktree": null,
-  "branch": null
+  "branch": null,
+  "lifecycle": "unstarted",
+  "reason": "Not started",
+  "position": null,
+  "pr": null,
+  "next": "lf work run platform/sync",
+  "runs_on": null,
+  "runtime": null
 }

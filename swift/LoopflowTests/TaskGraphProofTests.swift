@@ -273,7 +273,7 @@ struct TaskGraphTests {
         model.bindWorkspaces(registry, repository: "fixture-repository")
         model.select(.task(id: task.id))
         let key = model.workspaceKey(for: .task(id: task.id), repository: "fixture-repository")
-        let panes = registry.workspace(for: key, title: task.task.name, location: identity).multiplexer
+        let panes = registry.workspace(for: key, title: task.task.title, location: identity).multiplexer
         try await eventually("Task navigation reveals its existing conversation") { panes.focusedPane.sessionId == record.id }
         #expect(await calls.calls.allSatisfy { !$0.starts(with: ["task", "run"]) })
 

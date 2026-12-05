@@ -69,7 +69,7 @@ fn resolved_placement(
             scope: if work.depth == 1 {
                 SettingScope::Repository
             } else {
-                SettingScope::Wave
+                SettingScope::Work
             },
             depth: work.depth,
             path: work_locator(&work.id),
@@ -104,7 +104,7 @@ fn resolved_placement(
             source: ConfigSource::Personal,
             depth,
             scope: match scope.map(|scope| &scope.scope) {
-                Some(DefaultScope::Wave(_)) => SettingScope::Wave,
+                Some(DefaultScope::Wave(_)) => SettingScope::Work,
                 Some(DefaultScope::Repository(_)) => SettingScope::Repository,
                 None => SettingScope::Global,
             },

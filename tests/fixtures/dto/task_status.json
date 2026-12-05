@@ -14,13 +14,7 @@
     "status": "unstarted",
     "ended_at": null,
     "end_reason": null,
-    "pinned": false,
-    "state": null,
-    "reason": "",
-    "graph": null,
-    "pr": null,
-    "next": null,
-    "runs_on": null
+    "pinned": false
   },
   "ownership": {
     "owner": {
@@ -105,12 +99,7 @@
     "identifier": "LOO-1",
     "title": "Parse incoming mail",
     "parent_id": null,
-    "state": "idle",
     "reason": "Merged · 2 children open",
-    "graph": {
-      "name": "code",
-      "step": "end"
-    },
     "pr": {
       "number": 1718,
       "url": "https://github.com/loopflowstudio/loopflow/pull/1718",
@@ -123,7 +112,12 @@
     "status": "unstarted",
     "ended_at": null,
     "end_reason": null,
-    "pinned": false
+    "pinned": false,
+    "lifecycle": "idle",
+    "position": {
+      "name": "code",
+      "step": "end"
+    }
   },
   "children": [
     {
@@ -131,12 +125,7 @@
       "identifier": "LOO-3",
       "title": "Retry the bounced mail",
       "parent_id": "task_11111111111111111111111111111111",
-      "state": "idle",
       "reason": "Waiting at ship-review",
-      "graph": {
-        "name": "code",
-        "step": "ship-review"
-      },
       "pr": null,
       "next": "lf work run LOO-3",
       "runs_on": null,
@@ -145,7 +134,12 @@
       "status": "unstarted",
       "ended_at": null,
       "end_reason": null,
-      "pinned": false
+      "pinned": false,
+      "lifecycle": "idle",
+      "position": {
+        "name": "code",
+        "step": "ship-review"
+      }
     }
   ],
   "links": [

@@ -535,14 +535,14 @@ struct DTOFixtureTests {
 
         #expect(detail.project.present?.sync.actions[1].kind == "order")
         #expect(detail.tasks.items.map(\.task.identifier) == ["INF-123", "INF-124"])
-        #expect(detail.tasks.items[0].task.state == "unstarted")
+        #expect(detail.tasks.items[0].task.status == "unstarted")
         #expect(detail.tasks.items[0].runtime?.provider == nil)
         #expect(detail.tasks.items[0].task.sync.actions[0].kind == "create")
         #expect(detail.tasks.items[0].task.id == detail.tasks.items[0].runtime?.workId)
         #expect(detail.tasks.items[0].task.trackerId == "issue-1")
         // Both the area and the parent Task are direct Work parents.
         #expect(detail.tasks.items.map(\.task.parentId) == [detail.wave.id, detail.tasks.items[0].task.id])
-        #expect(detail.tasks.items[0].task.completedAt == nil)
+        #expect(detail.tasks.items[0].task.endedAt == nil)
         #expect(detail.tasks.items[0].pr?.publication?.github?.number == 912)
         #expect(detail.tasks.items[0].pr?.id == "pr_33333333333333333333333333333333")
         #expect(detail.tasks.items[0].pr?.publication?.merge?.mode == .user)
@@ -613,7 +613,7 @@ struct DTOFixtureTests {
         let page = try JSONDecoder().decode(ClosedTaskPage.self, from: loadFixtureData("closed_task_page.json"))
         let task = try #require(page.tasks.first)
         #expect(task.task.isSuccessful)
-        #expect(task.task.completedAt == "2026-07-14T18:30:00Z")
+        #expect(task.task.endedAt == "2026-07-14T18:30:00Z")
         #expect(page.next == task.id)
     }
 
@@ -976,6 +976,27 @@ struct DTOFixtureTests {
         #expect(decoded.rankScope == (WorkId(parent), "linear"))
         #expect(try JSONDecoder().decode(WorkTrackerLink.self, from: JSONEncoder().encode(link)) == link)
         #expect(decoded.id == task["id"] as? String)
+    }
+
+    @Test
+    func cachedPlanningRowReadsAsTheCurrentWorkRecord() throws {
+        let page = try loadFixture("closed_task_page.json")
+        let rows = try #require(page["tasks"] as? [[String: Any]])
+        var row = try #require(rows.first)
+        let current = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        var record = try #require(row["task"] as? [String: Any])
+        record["name"] = record.removeValue(forKey: "title")
+        record["state"] = record.removeValue(forKey: "status")
+        record["completed_at"] = "2026-07-14T18:30:00Z"
+        record.removeValue(forKey: "ended_at")
+        record.removeValue(forKey: "end_reason")
+        row["task"] = record
+        var nextMove = try #require(row["next_move"] as? [String: Any])
+        nextMove["owner"] = "wave"
+        row["next_move"] = nextMove
+        let cached = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        #expect(cached.task == current.task)
+        #expect(cached.nextMove.owner == .work)
     }
 
     @Test("Task tracker state is required independently of delivery")

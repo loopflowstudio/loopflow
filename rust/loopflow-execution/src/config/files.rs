@@ -189,7 +189,7 @@ impl Destination {
             crate::git::worktree_root(repository).unwrap_or_else(|_| repository.clone());
         let wave = wave.map(|wave| wave_name(&repository, wave)).transpose()?;
         let scope = if wave.is_some() {
-            SettingScope::Wave
+            SettingScope::Work
         } else {
             SettingScope::Repository
         };

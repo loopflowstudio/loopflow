@@ -382,9 +382,9 @@ struct WorkDestinationTests {
         model.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         let key = model.workspaceKey(for: .task(id: task.id), repository: "repo")
         model.applySelectionPlans([fixtureViewPlan(owner: .init(repository: "repo", kind: .repository, id: "repo"),
-                                                   members: [fixtureViewContent(work: key, title: task.task.name)])], reason: "")
+                                                   members: [fixtureViewContent(work: key, title: task.task.title)])], reason: "")
         if onRepositoryPage { model.select(nil) } else { model.selectWorkingTasksDashboard() }
-        let tile = registry.workspace(for: key, title: task.task.name, location: location)
+        let tile = registry.workspace(for: key, title: task.task.title, location: location)
         let store = registry.sessionStore(repository: "repo", repoPath: task.task.repo, query: query)
         return (model, registry, tile, ConversationPlaceholder(workspace: tile, model: model, sessions: store))
     }
@@ -633,7 +633,7 @@ struct WorkDestinationTests {
         model.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         // A saved layout restores a headless Run the window's Session inventory excludes.
         let workspace = registry.workspace(for: model.workspaceKey(for: .task(id: task.id), repository: "repo"),
-            title: task.task.name, location: nil)
+            title: task.task.title, location: nil)
         workspace.multiplexer.load(sessionId: "headless-run")
 
         await model.openTaskConversation(task.id)
@@ -834,7 +834,7 @@ struct WorkDestinationTests {
 
         // A shell starts through the local server by Task; Close names the Machine it started on.
         let remote = registry.workspace(for: WorkWorkspaceKey(repository: "repository", kind: .task, id: taskID),
-                                        title: task.task.name, location: remoteIdentity)
+                                        title: task.task.title, location: remoteIdentity)
         let shellPane = try #require(try remote.newShell())
         let tab = try #require(shellPane.content.selectedShell)
         #expect(tab.location == remoteIdentity)
@@ -1290,7 +1290,7 @@ struct WorkDestinationTests {
         #expect(destination.navigation.selectedSessionId == nil)
         await destination.refresh()
         #expect(destination.selection == .task(id: task.id))
-        #expect(destination.task(id: task.id)?.task.task.name == task.task.name)
+        #expect(destination.task(id: task.id)?.task.task.title == task.task.title)
         #expect(destination.visibleRoadmaps.isEmpty)
         #expect(destination.breadcrumb?.task?.task.id == task.id)
         let registry = SessionsWorkspaceRegistry()
@@ -1347,7 +1347,7 @@ struct WorkDestinationTests {
         #expect(model.searchDestinations("").first?.id == .task(task.id))
         await model.openPaletteTask(task.id)
         #expect(model.selection == .task(id: task.id))
-        #expect(model.task(id: task.id)?.task.task.name == task.task.name)
+        #expect(model.task(id: task.id)?.task.task.title == task.task.title)
         #expect(model.visibleRoadmaps.flatMap { $0.tasks.items }.isEmpty)
     }
 
@@ -2294,7 +2294,7 @@ struct WorkDestinationTests {
         let row = try #require(items.first { ($0["task"] as? [String: Any])?["id"] as? String == task.task.id })
         let session = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record))
         let answer: [String: Any] = [
-            "task": ["id": task.task.id, "identifier": task.task.identifier, "title": task.task.name],
+            "task": ["id": task.task.id, "identifier": task.task.identifier, "title": task.task.title],
             "graph": "code", "session_id": record.id, "milestone": "admitted", "session": session,
             "row": row,
         ]

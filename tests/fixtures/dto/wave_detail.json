@@ -72,12 +72,9 @@
         "task": {
           "id": "ts_22222222222222222222222222222222",
           "identifier": "INF-123",
-          "name": "Surface nightly failures",
           "description": "Surface one focused failure.",
           "rank": 1,
           "assignee": "user-1",
-          "state": "unstarted",
-          "completed_at": null,
           "due_date": null,
           "sync": {
             "actions": [
@@ -174,6 +171,7 @@
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
           "area_id": "wave-1",
+          "rank_area_id": "wave-1",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -186,7 +184,11 @@
               "identifier": "release-feedback",
               "url": null
             }
-          ]
+          ],
+          "title": "Surface nightly failures",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/INF-123/surface-nightly-failures",
@@ -468,12 +470,9 @@
         "task": {
           "id": "issue-2",
           "identifier": "INF-124",
-          "name": "Classify publish failures",
           "description": "",
           "rank": 2,
           "assignee": null,
-          "state": "unstarted",
-          "completed_at": null,
           "due_date": null,
           "sync": {
             "actions": [
@@ -570,6 +569,7 @@
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
           "area_id": "wave-1",
+          "rank_area_id": "wave-1",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -582,7 +582,11 @@
               "identifier": "release-feedback",
               "url": null
             }
-          ]
+          ],
+          "title": "Classify publish failures",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "reference": {
           "issue_url": null,
@@ -591,7 +595,7 @@
         },
         "runtime": null,
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "Task is ready to start"
         },
         "actions": {

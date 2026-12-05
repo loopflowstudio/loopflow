@@ -233,7 +233,6 @@
               "state": "available"
             },
             "assignee": null,
-            "completed_at": null,
             "description": "Exercise the persisted lifecycle.",
             "due_date": null,
             "follow_up_sources": [],
@@ -241,15 +240,14 @@
             "identifier": "INF-123",
             "tracker_id": "issue-81928071-6f48-4343-b343-29dcb93f7cc9",
             "parent_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
-            "name": "Prove Task PR transitions",
             "rank": 0,
-            "state": null,
             "sync": {
               "actions": []
             },
             "repo_id": "repo_00000000000040008000000000000001",
             "repo": "/private/tmp/.tmpRKKNhK",
             "area_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
+            "rank_area_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
             "short_name": null,
             "pinned": false,
             "links": [
@@ -262,7 +260,11 @@
                 "identifier": "task-pr-tests",
                 "url": "https://linear.app/loopflow/project/task-pr-tests-7b839056f5c3"
               }
-            ]
+            ],
+            "title": "Prove Task PR transitions",
+            "status": null,
+            "ended_at": null,
+            "end_reason": null
           },
           "graph_name": "feature",
           "graph_source": null,

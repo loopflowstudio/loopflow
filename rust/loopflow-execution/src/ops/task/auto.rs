@@ -1,4 +1,4 @@
-//! A Task's auto setting. `lf task auto on` is an `lf task run` whose request asks
+//! A Task's auto setting. `lf task auto on` is an `lf work run` whose request asks
 //! for auto, and `auto: on` in configuration turns it on as a Task takes up
 //! its Graph. Auto is a setting on the Task, one `task_auto` row, held before
 //! and after it takes up a Graph. The run reads it at each interactive step,
@@ -85,7 +85,7 @@ pub(super) fn configured(store: &SharedStore, task: &Task) -> OpsResult<()> {
         return Ok(());
     }
     let layer = match resolved.settings["auto"].selected() {
-        Some(chosen) if chosen.scope == crate::config::settings::SettingScope::Wave => {
+        Some(chosen) if chosen.scope == crate::config::settings::SettingScope::Work => {
             ConfigLayer::Wave
         }
         Some(chosen) if chosen.source == crate::config::ConfigSource::Repository => {

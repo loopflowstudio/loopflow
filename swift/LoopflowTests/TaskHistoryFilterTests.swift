@@ -50,9 +50,13 @@ struct TaskHistoryFilterTests {
     private func task(_ state: String, date: String?, runtime: String? = nil, missing: Bool = false, review: Bool = false) throws -> RoadmapTask {
         var row = try #require(historyRows().first)
         var plan = try #require(row["task"] as? [String: Any])
-        plan["state"] = state
+        plan["status"] = state
         plan["completed"] = state == "completed"
-        plan["completed_at"] = date.map { $0 as Any } ?? NSNull()
+        plan["ended_at"] = date.flatMap { timestamp in
+            let date = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
+                ?? (try? Date.ISO8601FormatStyle().parse(timestamp))
+            return date.map { Int64($0.timeIntervalSince1970) as Any }
+        } ?? NSNull()
         row["task"] = plan
         row["lifecycle"] = runtime ?? (state == "completed" ? "done" : ["canceled", "duplicate"].contains(state) ? "abandoned" : "unstarted")
         if let runtime {
@@ -75,7 +79,7 @@ struct TaskHistoryFilterTests {
         // A Task that closed between readings stays a single row.
         #expect(history.merged(after: page.tasks).count == 1)
         #expect(history.merged(after: []).map(\.id) == page.tasks.map(\.id))
-        let closedAt = try #require(TaskHistoryFilter.completionDate("2026-07-14T18:30:00Z"))
+        let closedAt = try Date.ISO8601FormatStyle().parse("2026-07-14T18:30:00Z")
         #expect(history.reaches(closedAt.addingTimeInterval(1)))
         #expect(!history.reaches(closedAt.addingTimeInterval(-1)))
         #expect(history.next == page.next)
@@ -87,7 +91,7 @@ struct TaskHistoryFilterTests {
         for date in ["2026-09-25T12:00:00Z", "2026-09-25T05:00:00-07:00", "2026-10-02T12:00:00.000Z"] {
             #expect(visible(try task("completed", date: date), filter))
         }
-        for date in ["2026-09-25T11:59:59.9999Z", "2026-10-02T12:00:00.0001Z", "2026-09-12T12:00:00Z"] {
+        for date in ["2026-09-25T11:59:59.9999Z", "2026-10-02T12:00:01Z", "2026-09-12T12:00:00Z"] {
             #expect(!visible(try task("completed", date: date), filter))
         }
         #expect(!visible(try task("completed", date: nil), filter))

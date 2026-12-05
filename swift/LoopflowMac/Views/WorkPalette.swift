@@ -35,12 +35,12 @@ extension WorkModel {
         }
         for task in roadmap.value?.tasks.items ?? [] {
             let home = roadmap.value?.waves.first { $0.wave.id == task.task.areaId }?.wave.name ?? "No Wave"
-            rows.append(.init(id: .task(task.id), title: task.task.name,
+            rows.append(.init(id: .task(task.id), title: task.task.title,
                               detail: "Task · \(home) · \(task.task.identifier) · \(task.task.repo)", key: task.task.identifier))
         }
         if let linked = navigation.selectedTaskEvidence,
            !rows.contains(where: { $0.id == .task(linked.task.id) }) {
-            rows.append(.init(id: .task(linked.task.id), title: linked.task.task.name,
+            rows.append(.init(id: .task(linked.task.id), title: linked.task.task.title,
                               detail: "Task · \(linked.wave?.wave.name ?? "No Wave") · \(linked.task.task.identifier)",
                               key: linked.task.task.identifier))
         }
@@ -124,14 +124,14 @@ extension WorkModel {
             guard !query.isEmpty else { return waves }
             let tasks = visibleTasks.map { task in
                 let home = visibleRoadmaps.first { $0.wave.id == task.task.areaId }?.wave.displayName ?? "No Wave"
-                return WorkPaletteRow(id: .task(task.id), title: task.task.name,
+                return WorkPaletteRow(id: .task(task.id), title: task.task.title,
                     detail: "Task · \(home) · \(task.task.identifier)", key: task.task.identifier)
             }
             rows = waves + tasks
         case .wave(let id):
             rows = (wave(id: id)?.tasks.items ?? []).map { task in
                 let word = TaskRowStatus(task: task, status: programStatus(task: task.id)).word
-                return WorkPaletteRow(id: .task(task.id), title: task.task.name,
+                return WorkPaletteRow(id: .task(task.id), title: task.task.title,
                     detail: task.task.identifier + (word.map { " · \($0)" } ?? ""), key: task.task.identifier)
             }
         }
@@ -275,7 +275,7 @@ struct TaskLinkView: View {
                 if let reason = result.tasks.unavailableReason { FailureLine("Planning is unavailable.", machine: reason) }
                 ForEach(result.tasks.items) { task in
                     let wave = result.waves.first { $0.wave.id == task.task.areaId }
-                    Button("\(task.task.identifier) · \(task.task.name)\n\(task.task.repo)") {
+                    Button("\(task.task.identifier) · \(task.task.title)\n\(task.task.repo)") {
                         Task { await model.chooseLinkedTask(wave: wave, task: task) }
                     }.buttonStyle(.plain)
                 }

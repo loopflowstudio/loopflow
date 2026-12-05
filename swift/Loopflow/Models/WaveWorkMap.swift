@@ -94,6 +94,7 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
     public let repo: String
     public internal(set) var area: WorkId?
     public var areaId: String? { area?.rawValue }
+    private let rankArea: WorkId?
     public let pinned: Bool
     public let links: [WorkTrackerLink]
     public let trackerId: String?
@@ -102,19 +103,22 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
     /// The flat name segment when this Work is a named area.
     public let shortName: String?
     public let identifier: String
-    public let name: String
+    public let title: String
     public let description: String
     public let rank: UInt32
-    public let state: String?
-    public let completedAt: String?
+    public let status: String?
+    public let endedAt: Int64?
+    public let endReason: String?
     public let dueDate: String?
     public let assignee: String?
 
     enum CodingKeys: String, CodingKey {
-        case repositoryId = "repo_id", area = "area_id"
+        case repositoryId = "repo_id", area = "area_id", rankArea = "rank_area_id"
         case pinned, links
         case repo
-        case id, identifier, name, description, rank, state, assignee, sync
+        case id, identifier, title, description, rank, status, assignee, sync
+        case endedAt = "ended_at", endReason = "end_reason"
+        case name, state
         case trackerState = "tracker_state"
         case trackerId = "tracker_id"
         case parentId = "parent_id"
@@ -131,29 +135,44 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
         repositoryId = try values.decode(String.self, forKey: .repositoryId)
         repo = try values.decode(String.self, forKey: .repo)
         area = try values.decode(WorkId?.self, forKey: .area)
+        rankArea = try values.contains(.title) ? values.decode(WorkId?.self, forKey: .rankArea) : area
         pinned = try values.decode(Bool.self, forKey: .pinned)
         links = try values.decode([WorkTrackerLink].self, forKey: .links)
         trackerId = try values.decode(String?.self, forKey: .trackerId)
         parentId = try values.decode(String?.self, forKey: .parentId)
         shortName = try values.decode(String?.self, forKey: .shortName)
         identifier = try values.decode(String.self, forKey: .identifier)
-        name = try values.decode(String.self, forKey: .name)
-        description = try values.decode(String.self, forKey: .description)
+        if values.contains(.title) {
+            title = try values.decode(String.self, forKey: .title)
+            description = try values.decode(String?.self, forKey: .description) ?? ""
+            status = try values.decode(String?.self, forKey: .status)
+            endedAt = try values.decode(Int64?.self, forKey: .endedAt)
+            endReason = try values.decode(String?.self, forKey: .endReason)
+        } else {
+            // Cached planning rows from revision 16.
+            title = try values.decode(String.self, forKey: .name)
+            description = try values.decode(String.self, forKey: .description)
+            status = try values.decode(String?.self, forKey: .state)
+            let completedAt = try values.decode(String?.self, forKey: .completedAt)
+            endedAt = completedAt.flatMap { timestamp in
+                let date = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp))
+                    ?? (try? Date.ISO8601FormatStyle().parse(timestamp))
+                return date.map { Int64($0.timeIntervalSince1970) }
+            }
+            endReason = nil
+        }
         rank = try values.decode(UInt32.self, forKey: .rank)
-        state = try values.decode(String?.self, forKey: .state)
-        completedAt = try values.decode(String?.self, forKey: .completedAt)
         dueDate = try values.decode(String?.self, forKey: .dueDate)
         assignee = try values.decode(String?.self, forKey: .assignee)
     }
 
-    public var isSuccessful: Bool { state == "completed" }
+    public var isSuccessful: Bool { status == "completed" }
 
-    /// The rank group used by the planning store.
     public var rankScope: (WorkId, String?) {
         if let project = links.first(where: { $0.domain == "tracker" && $0.kind == "project" }) {
             return (project.workId, project.provider)
         }
-        return (area ?? WorkId(repositoryId), nil)
+        return (rankArea ?? WorkId(repositoryId), nil)
     }
 }
 
@@ -395,10 +414,18 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
 
 public enum WorkNextMoveOwner: String, Decodable, Sendable, Hashable {
     case user
-    case wave
-    case task
+    case work
     case ci
     case external
+
+    public init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        let label = try value.decode(String.self)
+        guard let owner = Self(rawValue: label == "wave" || label == "task" ? "work" : label) else {
+            throw DecodingError.dataCorruptedError(in: value, debugDescription: "Unknown next move owner \(label)")
+        }
+        self = owner
+    }
 }
 
 public struct WorkNextMove: Decodable, Sendable, Hashable {

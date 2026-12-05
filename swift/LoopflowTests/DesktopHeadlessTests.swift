@@ -507,7 +507,7 @@ struct DesktopHeadlessTests {
         let tasks = try #require(root["tasks"] as? [String: Any])
         var row = try #require((tasks["items"] as? [[String: Any]])?.first)
         var planning = try #require(row["task"] as? [String: Any])
-        planning["state"] = state
+        planning["status"] = state
         planning["completed"] = state == "completed"
         row["task"] = planning
         row["runtime"] = NSNull()

@@ -74,12 +74,9 @@
         "task": {
           "id": "issue-now",
           "identifier": "W2-144",
-          "name": "Make lf roadmap the machine-wide view",
           "description": "Envelope over the per-wave join.",
           "rank": 4,
           "assignee": null,
-          "state": "unstarted",
-          "completed_at": null,
           "due_date": null,
           "sync": {
             "actions": []
@@ -93,6 +90,7 @@
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
           "area_id": "wave-1",
+          "rank_area_id": "wave-1",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -105,7 +103,11 @@
               "identifier": "loopflow-api",
               "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
             }
-          ]
+          ],
+          "title": "Make lf roadmap the machine-wide view",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-144/make-lf-roadmap-the-machine-wide-view",
@@ -130,7 +132,7 @@
           "owner": null
         },
         "next_move": {
-          "owner": "task",
+          "owner": "work",
           "reason": "ready"
         },
         "section": "backlog",
@@ -346,12 +348,9 @@
         "task": {
           "id": "issue-review",
           "identifier": "W2-131",
-          "name": "Show the all-wave roadmap and launch or attach",
           "description": "Consume the shared roadmap DTO.",
           "rank": 1,
           "assignee": null,
-          "state": "unstarted",
-          "completed_at": null,
           "due_date": null,
           "sync": {
             "actions": []
@@ -365,6 +364,7 @@
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
           "area_id": "wave-1",
+          "rank_area_id": "wave-1",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -377,7 +377,11 @@
               "identifier": "loopflow-api",
               "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
             }
-          ]
+          ],
+          "title": "Show the all-wave roadmap and launch or attach",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-131/show-the-all-wave-roadmap",
@@ -659,12 +663,9 @@
         "task": {
           "id": "issue-available",
           "identifier": "W2-156",
-          "name": "Wave Chat consumes the roadmap snapshot",
           "description": "Derive Now/Available from one read.",
           "rank": 6,
           "assignee": null,
-          "state": "unstarted",
-          "completed_at": null,
           "due_date": null,
           "sync": {
             "actions": []
@@ -678,6 +679,7 @@
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
           "area_id": "wave-1",
+          "rank_area_id": "wave-1",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -690,7 +692,11 @@
               "identifier": "loopflow-api",
               "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
             }
-          ]
+          ],
+          "title": "Wave Chat consumes the roadmap snapshot",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "reference": {
           "issue_url": null,
@@ -699,7 +705,7 @@
         },
         "runtime": null,
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "Task is ready to start"
         },
         "section": "backlog",
@@ -751,12 +757,9 @@
         "task": {
           "id": "issue-later",
           "identifier": "W2-141",
-          "name": "Now + Available work views — research",
           "description": "Research delivered in merged PR.",
           "rank": 0,
           "assignee": null,
-          "state": "completed",
-          "completed_at": null,
           "due_date": null,
           "sync": {
             "actions": []
@@ -770,6 +773,7 @@
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
           "area_id": "wave-1",
+          "rank_area_id": "wave-1",
           "short_name": null,
           "pinned": false,
           "links": [
@@ -782,7 +786,11 @@
               "identifier": "loopflow-api",
               "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
             }
-          ]
+          ],
+          "title": "Now + Available work views — research",
+          "status": "completed",
+          "ended_at": null,
+          "end_reason": null
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-141/now-available-work-views-research",
@@ -815,7 +823,7 @@
           }
         },
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "Linear Task is complete"
         },
         "section": "done",

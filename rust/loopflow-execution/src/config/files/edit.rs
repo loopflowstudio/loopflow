@@ -128,7 +128,7 @@ impl<'a> Setting<'a> {
             key,
             prefix,
             preference,
-            root: if destination.scope == settings::SettingScope::Wave {
+            root: if destination.scope == settings::SettingScope::Work {
                 Root::Wave
             } else {
                 Root::General

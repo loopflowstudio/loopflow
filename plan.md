@@ -189,6 +189,8 @@ What the next `concept-review` must verify (Pass 4b(ii)):
 
 ## Deferred findings
 
+- **Named Work tracker refresh (ship-review).** Desktop's typed refresh still reads Project inventory. The public `lf work sync` exchanges the repository plan, with issue delivery available through an issue selector. Check guidance that still points to scoped sync for an area.
+
 - **First Linear Team claim (ship-review).** The configured team path validates an existing repository claim. The retired Wave command was the public entry point for claiming an unmarked Team. The help now selects a Team already claimed for this repository. Evaluate setup for a new Team before release.
 
 - **Cross-repository Wave rename:** the pre-2c(i) branch CLI reported success moving `delivery/sync` from one private repository to another. The old Wave rows moved, but the Work rows stayed under the source repository ID and the destination list was empty. Keep repository location and Work placement together before publishing the unified command.
@@ -242,7 +244,7 @@ What the next `concept-review` must verify (Pass 4b(ii)):
 
 5d. **Move Wave compatibility checks onto Work and typed Desktop requests** — *DONE (6797a55c5b, 42fde0d291).* The nested CLI replay, focused Rust lifecycle and parity checks, revision 17 schema comparison, and 49 headless Swift checks passed. Malformed Project team evidence leaves saved Work readable. The indexed read of 200 rows among 10,000 took 2.58 ms median.
 
-5e. **Finish the remaining retired-command fixtures and Work settings inspection** — *NEXT.* Move remaining Wave creation, plan, graph and sync fixtures onto `lf work` or the typed operation with the same contract. Start with `rust/loopflow/tests/work/{local_planning,repository_team_matrix,subscribe}.rs` and `rust/loopflow/tests/{machine_commands,global_commands,graph_discovery_tests,settings_launch_tests}.rs`. Keep the tracker-side fixtures for offline sync, Project linking and Hub exchange. Restore the documented `lf --work <selector> config scope` inspection path in `rust/loopflow/src/{lf/mod,bin/lf}.rs` and `rust/loopflow-execution/src/engine/config/scope.rs`. Run the changed checks and the nested CLI demo.
+5e. **Finish the remaining retired-command fixtures and Work settings inspection** — *DONE (3b933b7d8e, b9785f464f).* The private nested CLI demo, focused Rust checks, three headless Swift checks, and repository checks passed. Work settings subscriptions follow inherited changes, and linked issue edits stay queued while delivery is disabled.
 
 
 ## Security

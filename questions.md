@@ -193,3 +193,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - The retired cross-repository Wave rename fixture moved the released address on its first call. Replay refused with `Work belongs to another repository`. Remove this CLI-only proof under the existing cross-repository rename deferral. Keep same-repository relocation, recovery, recursive removal, and tracker lifecycle coverage.
 - The file-change subscription now exercises `lf config scope` at repository scope because its fixture edits only repository and Machine files. The documented `lf --work frontend config scope` still refuses `--work`; keep it visible for the last CLI cleanup.
 - Selecting a Linear Team through shared settings uses the existing claim validator. The setup diagnostic now points at a Team already claimed for the repository. First-time claim creation with no already-claimed Team needs a supported entry point before the setup path can serve that case.
+
+## Pass 5e command contracts
+
+- `config scope` reads the selected Work lineage for effective settings. The editable destinations remain file slots. Checkout subscriptions follow planning changes as well as files, so an inherited setting updates an open reading.
+- The CLI uses `work update --parent` for tree placement. Desktop still sends its typed membership write to exercise tracker Project delivery and its retry semantics. The retired CLI membership preview had no Work counterpart. Its end-to-end fixture leaves with that command.
+- Use the typed refresh operation for immediate Project inventory. The shared `work sync` command exchanges the repository plan with no selector and drains the issue queue with an issue selector. The retired Wave inventory spelling is outside that contract.
+- Seed tracker fixtures with a Work Project link only when the Project is mapped. Clearing the released Project mirror no longer clears the live link or its ordering scope.

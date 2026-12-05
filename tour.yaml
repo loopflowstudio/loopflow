@@ -1,19 +1,19 @@
-at: 42fde0d291616a449fb10979fbd24be2c73f1d77
+at: b9785f464f016188103a5ab5e7d87c131d6ac788
 first:
+  - path: docs/config.md
+    why: Selecting Work when inspecting effective settings
   - path: docs/work.md
-    why: Work commands and tracker setup
-  - path: rust/loopflow/src/lf/commands/read.rs
-    why: Typed Desktop reads alongside CLI Work commands
-  - path: swift/Loopflow/Services/RegistryQuery.swift
-    why: Desktop requests use the Machine server
-  - path: rust/loopflow-storage/src/sqlite/children.rs
-    why: Malformed tracker evidence preserves saved Work
-  - path: rust/loopflow/tests/served_reads.rs
-    why: Wire requests, configuration and Work lifecycle parity
-  - path: rust/loopflow/tests/wave_lifecycle.rs
-    why: Desktop removal retries and nested legacy imports
-  - path: rust/loopflow/tests/task_create_tests.rs
-    why: Nested Work replay across filing and naming
-hide:
-  - path: tests/fixtures/dto/server_schema.json
-    why: Generated descriptions from unchanged wire shapes
+    why: Work addresses, saved placement, and tracker links
+  - path: rust/loopflow-execution/src/engine/config/scope.rs
+    why: Inherited settings and editable file declarations
+  - path: rust/loopflow/src/lf/commands/setting.rs
+    why: Checkout reads follow saved settings and file edits
+  - path: rust/loopflow-storage/src/sqlite/work_records.rs
+    why: Linked issue edits survive disabled tracker delivery
+  - path: rust/loopflow/tests/work/local_planning.rs
+    why: Nested CLI replay and typed tracker exchanges
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Named Work reaches the hub under its UUID
+  - path: rust/loopflow/tests/wave_setup_tests.rs
+    why: An open scope follows inherited settings
+hide: []

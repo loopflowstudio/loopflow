@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn compiled_loops_defer_to_their_skills_rules() {
         let repo = tempfile::tempdir().unwrap();
-        for (graph, decider) in [("build", "realign"), ("optimize", "optimize-plan")] {
+        for (graph, decider) in [("build", "concept-review"), ("optimize", "optimize-plan")] {
             let graph = load_graph(graph, repo.path()).unwrap();
             let steps = compile_graph(&graph, repo.path()).unwrap();
             let step = steps

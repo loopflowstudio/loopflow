@@ -21,6 +21,12 @@
 - On lost tracker replies, record uncertainty rather than matching by title; rate-limit cooldowns pause the Home's Linear queue cleanly.
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.
 
+Work owns its identity. Tracker links carry external IDs and optional ticket
+identifiers. Locally created Work gets its UUID before tracker placement and
+keeps it through tracker creation. A newly imported Linear issue uses its issue
+UUID on every Machine. Loopflow keeps the Work ID when Asana assigns a GID.
+Repeated imports and ticket changes preserve the Work ID.
+
 The planning writer saves the linked Project's summary, description, status, and
 rank on its Work. Its tracker name, slug, and URL belong to the WorkLink.
 A completed tracker Project leaves its Work addressable by name until the Work

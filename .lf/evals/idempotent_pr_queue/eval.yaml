@@ -1,0 +1,13 @@
+id: idempotent_pr_queue
+tier: small
+task: implement
+judge: eval-judge
+base_commit: 3c26e8745f3cfec5f56c5f218df1501f693add73
+reference_commit: 78492a19e6744df1f9700c00f0020a1ee80ed057
+prompt: prompt.md
+holdout_dir: holdout
+probe_cmd: "uv run python {holdout}/probe.py --repo {repo}"
+cache_paths:
+  - target
+symlink_paths:
+  - .venv

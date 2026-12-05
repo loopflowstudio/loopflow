@@ -1,0 +1,32 @@
+name: build-graph-ablation
+evals:
+  - ../session_hot_scan
+  - ../idempotent_pr_queue
+  - ../stacked_heal_and_halt
+replicates: 3
+judge_agent: codex
+base_config:
+  settings:
+    skills.implement.agent: claude:sonnet
+    skills.concept-review.agent: claude:sonnet
+    skills.compress.agent: claude:sonnet
+configs:
+  - name: baseline-build
+    task_override: graph:build
+  - name: lean-build
+    task_override: graph:build-lean
+    overlay_files:
+      .lf/graphs/build-lean.yaml: |
+        description: Build passes with sync, review concepts directly with loop decision, compress.
+        steps:
+        - loop:
+            - loop:
+                - cmd: sync
+                - implement
+            - concept-review
+        - compress
+win_rule:
+  baseline: baseline-build
+  min_median_delta: 0.0
+  max_eval_regression: 0.02
+  max_cost_ratio: 0.85

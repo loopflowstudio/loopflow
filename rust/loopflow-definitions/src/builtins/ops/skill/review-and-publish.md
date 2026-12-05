@@ -10,7 +10,8 @@ mean the behavior works. Fix clear gaps; if the change isn't ready, return the
 concrete blocker.
 
 Run `lf sync` and resolve conflicts in place: they are routine work, never a
-question, and a published PR merges cleanly with its base. Then run
+question, and a published PR merges cleanly with its base. Write
+`.lf/scratch/tour.yaml` (`lf help tour`) once for the final diff, then run
 `lf publish`. It pushes, creates or updates the PR, writes its copy, marks
 it ready and prints the URL. Pass a title or body only when one was supplied.
 Read the PR for claims the work doesn't back, and fix its copy with the same

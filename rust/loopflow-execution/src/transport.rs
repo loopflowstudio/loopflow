@@ -86,7 +86,7 @@ struct Settling {
 
 impl Settling {
     fn spawn(
-        record: Box<ExitSettlement>,
+        record: ExitSettlement,
         status: std::process::ExitStatus,
         waker: UnixStream,
         departure: Option<Settled>,

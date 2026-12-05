@@ -618,20 +618,27 @@ fn build_prompt_at(
 /// Build the same first turn used by an interactive CLI, in the Session's
 /// checkout and Work. A served launch never changes the server's cwd.
 pub(crate) fn prepare_held_first_turn(
+    store: &loopflow_execution::store::SharedStore,
     session: &loopflow_execution::session::LfSession,
-    work: Option<&loopflow_execution::ops::WorkBinding>,
-    message: &str,
-    agent: String,
 ) -> Result<(AgentConfig, String)> {
+    use loopflow_execution::ops::human_session;
+
+    let work = loopflow_execution::runtime::block_on(human_session::launch_work(store, session));
+    let config = loopflow_execution::agent::resolve_session_config(
+        session,
+        serde_yaml_ng::Value::Null,
+        None,
+    )?;
     let cli = Cli {
-        agent: Some(agent),
-        wave: work.and_then(|binding| binding.wave_name.clone()),
+        agent: Some(config.agent.to_string()),
+        wave: work.as_ref().and_then(|binding| binding.wave_name.clone()),
         // This Session's workspace was admitted before prompt preparation.
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
     };
+    let message = human_session::first_turn(session.request.as_deref());
     let skill = session.skill.as_deref();
-    let mut built = match work {
+    let mut built = match work.as_ref() {
         Some(binding) => {
             build_bound_prompt(Mode::Interactive, skill, Some(message), &cli, binding)?
         }

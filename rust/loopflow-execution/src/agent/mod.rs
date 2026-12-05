@@ -1203,8 +1203,7 @@ mod tests {
                 &launch,
                 &crate::harness::provider_launch::LaunchContext::current(
                     config.cwd.as_deref().unwrap_or(home.path()),
-                )
-                .unwrap(),
+                ),
             )
             .unwrap()
             .launch
@@ -1753,8 +1752,7 @@ mod tests {
                 &value,
                 &crate::harness::provider_launch::LaunchContext::current(
                     launch.cwd.as_deref().unwrap_or(home.path()),
-                )
-                .unwrap(),
+                ),
             )
             .unwrap();
         let claude = command

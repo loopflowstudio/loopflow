@@ -365,9 +365,7 @@ impl Scanner {
 mod tests {
     use std::collections::VecDeque;
 
-    use super::{
-        encode, event, frame, Decoder, Event, Incoming, Piece, Request, Scanner, Tag, MAX_PAYLOAD,
-    };
+    use super::{encode, event, frame, Decoder, Event, Piece, Scanner, Tag, MAX_PAYLOAD};
 
     #[test]
     fn mobile_observer_fixture_is_the_actual_owner_stream() {

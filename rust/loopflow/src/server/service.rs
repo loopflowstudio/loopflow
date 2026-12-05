@@ -1561,22 +1561,6 @@ async fn start_session(
     }
 }
 
-fn held_env() -> Result<(std::path::PathBuf, Vec<(String, String)>), Error> {
-    let context = loopflow_execution::os_process::execution_context().map_err(unavailable)?;
-    let mut env: Vec<(String, String)> = std::env::vars()
-        .filter(|(name, _)| !name.starts_with("LF_"))
-        .collect();
-    env.push((
-        "LF_HOME".into(),
-        context.lf_home.to_string_lossy().into_owned(),
-    ));
-    env.push((
-        "LF_BIN".into(),
-        context.lf_bin.to_string_lossy().into_owned(),
-    ));
-    Ok((context.lf_bin, env))
-}
-
 /// The Task a shell request names.
 fn shell_issue(shell: &mut ServerOperation) -> &mut String {
     match shell {
@@ -1668,9 +1652,8 @@ async fn task_shell(
                 command,
             } => {
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
-                let (_, env) = held_env()?;
                 Shell::Started(served::start(
-                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command, env,
+                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command,
                 )?)
             }
             ServerOperation::TaskShellAttach { shell_id, .. } => {

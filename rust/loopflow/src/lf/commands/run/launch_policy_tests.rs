@@ -177,7 +177,7 @@ impl Table {
                 &launch,
                 &loopflow_execution::harness::provider_launch::LaunchContext::current(
                     config.cwd.as_deref().unwrap_or(self.repo.path()),
-                )?,
+                ),
             )?
             .launch
             .argv

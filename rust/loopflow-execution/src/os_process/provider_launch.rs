@@ -8,6 +8,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub(crate) fn current_environment() -> impl Iterator<Item = (String, String)> {
+    std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+}
+
 /// A command ready to run, including its entire environment.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderLaunch {
@@ -39,6 +44,15 @@ impl ProviderLaunch {
         self.env
             .insert(name.into(), value.as_ref().to_string_lossy().into_owned());
         self
+    }
+
+    pub(crate) fn executable(&self) -> Option<PathBuf> {
+        let path = self
+            .env
+            .get("PATH")
+            .map(std::ffi::OsString::from)
+            .or_else(|| std::env::var_os("PATH"))?;
+        super::which_in(Path::new(self.argv.first()?), &path)
     }
 
     pub fn into_command(self) -> Result<Command> {

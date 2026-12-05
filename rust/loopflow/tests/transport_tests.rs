@@ -4024,7 +4024,11 @@ printf 'received: %s\n' "$answer"
     let service = ServerProof::start(&fixture, false);
     let session = service.prepare_held_session(None);
     let marker = "first-message-marker";
-    let message = format!("{marker}\n{}{marker}", "x".repeat(400_000));
+    // Short words exercise 400 KB of stdin without a single 400 KB tokenizer piece.
+    let message = format!(
+        "{marker}\n{}{marker}",
+        "large initial input\n".repeat(20_000)
+    );
     fixture
         .sql()
         .execute(

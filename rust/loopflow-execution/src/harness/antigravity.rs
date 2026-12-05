@@ -861,8 +861,7 @@ mod tests {
                 &launch,
                 &super::super::provider_launch::LaunchContext::current(
                     config.cwd.as_deref().unwrap(),
-                )
-                .unwrap(),
+                ),
             )
             .unwrap();
         client.launch.argv.iter().skip(1).cloned().collect()

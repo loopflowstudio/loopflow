@@ -1,10 +1,11 @@
 //! Start a Session in its Machine's holder. The launch lock covers workspace
 //! admission, attachment claim and transfer to the provider.
 
-use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use loopflow_execution::engine::Error;
 use loopflow_execution::harness::native_session;
 use loopflow_execution::harness::provider_launch::LaunchContext;
 use loopflow_execution::harness::LaunchKind;
@@ -13,7 +14,6 @@ use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
 use loopflow_model::id::{LfSessionId, TerminalId};
 use loopflow_storage::sqlite::SqliteStore;
-use std::path::Path;
 
 #[derive(Debug)]
 pub(super) struct Start {
@@ -81,21 +81,13 @@ pub(super) fn wake(
         )?;
         Ok::<_, anyhow::Error>(true)
     })();
-    if !matches!(result, Ok(true))
-        && result.as_ref().err().is_none_or(|error| {
-            error
-                .downcast_ref::<loopflow_execution::engine::Error>()
-                .is_none_or(|error| {
-                    error.code != loopflow_execution::engine::ErrorCode::OutcomeUnknown
-                })
-        })
-    {
-        store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
-    }
     match result {
         Ok(true) => store.record_start_failure(&adapter.session.as_str().into(), None)?,
-        Ok(false) => {}
+        Ok(false) => store.release_launch_steers(&adapter.session, &ids, claimed_at)?,
         Err(error) => {
+            if !Error::is_outcome_unknown(&error) {
+                store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
+            }
             store.record_wake_failure(adapter, &format!("{error:#}"))?;
             return Err(error);
         }
@@ -141,16 +133,8 @@ fn start_locked(
             }
         }
     }
-    let mut env: BTreeMap<_, _> = std::env::vars_os()
-        .filter_map(|(name, value)| {
-            let name = name.into_string().ok()?;
-            (!name.starts_with("LF_")).then_some((name, value.into_string().ok()?))
-        })
-        .collect();
     let machine = loopflow_execution::os_process::execution_context()?;
-    env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
-    env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());
-    loopflow_execution::transport::registry::held_environment(&mut env);
+    let env = loopflow_execution::transport::registry::machine_environment(&machine);
     let input = loopflow_execution::runtime::block_on(human_session::prepare_held_input(
         &store,
         snapshot,
@@ -170,27 +154,8 @@ fn start_locked(
             |terminal, directory| {
                 let (session, mut config, thread, capture) = match input {
                     HeldInput::Fresh(session) => {
-                        let work = human_session::work_selector(&session).and_then(|selector| {
-                            loopflow_execution::runtime::block_on(
-                                loopflow_execution::ops::resolve_work_binding(
-                                    &store,
-                                    &session.cwd,
-                                    &selector,
-                                ),
-                            )
-                            .ok()
-                        });
-                        let config = loopflow_execution::agent::resolve_session_config(
-                            &session,
-                            serde_yaml_ng::Value::Null,
-                            None,
-                        )?;
-                        let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
-                            &session,
-                            work.as_ref(),
-                            human_session::first_turn(session.request.as_deref()),
-                            config.agent.to_string(),
-                        )?;
+                        let (config, capture) =
+                            crate::lf::commands::run::prepare_held_first_turn(&store, &session)?;
                         (session, config, None, Some(capture))
                     }
                     HeldInput::Resume(session, thread) => {

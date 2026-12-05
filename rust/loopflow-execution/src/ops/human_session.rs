@@ -1128,12 +1128,7 @@ async fn fresh_launch(
     kind: crate::harness::LaunchKind,
 ) -> Result<ConversationLaunch> {
     let config = crate::agent::resolve_session_config(session, serde_yaml_ng::Value::Null, None)?;
-    let work = match work_selector(session) {
-        Some(selector) => crate::ops::resolve_work_binding(store, &session.cwd, &selector)
-            .await
-            .ok(),
-        None => None,
-    };
+    let work = launch_work(store, session).await;
     let input = session.input_key()?;
     Ok(ConversationLaunch {
         session_id: session.id.to_string(),
@@ -1167,7 +1162,18 @@ pub(crate) fn capture_subjects(
         .collect()
 }
 
-pub fn work_selector(session: &LfSession) -> Option<String> {
+/// A missing work binding leaves the Session's saved attribution intact.
+pub async fn launch_work(
+    store: &SharedStore,
+    session: &LfSession,
+) -> Option<crate::ops::WorkBinding> {
+    let selector = work_selector(session)?;
+    crate::ops::resolve_work_binding(store, &session.cwd, &selector)
+        .await
+        .ok()
+}
+
+fn work_selector(session: &LfSession) -> Option<String> {
     match (&session.task_id, &session.wave_id) {
         (Some(task), _) => Some(format!("task:{task}")),
         (None, Some(wave)) => Some(format!("wave:{wave}")),

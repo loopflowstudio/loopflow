@@ -411,8 +411,7 @@ fn pi_model_selection_native_resume_and_credentials_keep_their_owners() {
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
                 config.cwd.as_deref().unwrap(),
-            )
-            .unwrap(),
+            ),
         )
         .unwrap();
     assert_eq!(cmd.launch.argv[0], "pi");
@@ -566,8 +565,7 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
                 config.cwd.as_deref().unwrap(),
-            )
-            .unwrap(),
+            ),
         )
         .unwrap();
     assert!(start
@@ -596,8 +594,7 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
                 config.cwd.as_deref().unwrap(),
-            )
-            .unwrap(),
+            ),
         )
         .unwrap();
     assert!(fresh
@@ -627,8 +624,7 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
                 config.cwd.as_deref().unwrap(),
-            )
-            .unwrap(),
+            ),
         )
         .unwrap();
     assert!(resume

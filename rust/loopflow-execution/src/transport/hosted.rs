@@ -6,6 +6,7 @@
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -54,7 +55,6 @@ pub(super) struct Hosted {
     output: output::Output,
     exit: Option<(u8, Instant)>,
     client: Option<native::NativeClient>,
-    returning: Option<Event>,
     announced: bool,
     attached: bool,
     viewing: lifetime::Viewing,
@@ -65,14 +65,12 @@ pub(super) struct Hosted {
     waker: UnixStream,
     settling: Option<Settling>,
     observed_hold: Option<ViewerHold>,
-    exit_record: Option<Box<ExitSettlement>>,
+    exit_record: Option<ExitSettlement>,
     /// The exec'd native client's attachment, checked off the byte path.
     attachment: Arc<lifetime::Client>,
     /// Where that client's conversation moved, once the watcher saw it go.
     departure: Option<crate::harness::exit::Settled>,
-    /// Where a held terminal keeps what its launcher handed off, so a server
-    /// that takes it up later has it too.
-    kept: Option<std::path::PathBuf>,
+    directory: PathBuf,
     title: crate::terminal_title::OutputTitle,
     /// The Program Status viewers were last sent.
     reported_status: Option<loopflow_model::program_status::Records>,
@@ -104,7 +102,12 @@ impl Watchers {
 impl Hosted {
     /// Host the execution known as `id`. `waker` wakes the host's wait when
     /// a settlement or a moved client has something for it.
-    pub fn new(id: TerminalId, waker: UnixStream, watchers: &Watchers) -> Result<Self> {
+    pub fn new(
+        id: TerminalId,
+        directory: PathBuf,
+        waker: UnixStream,
+        watchers: &Watchers,
+    ) -> Result<Self> {
         let attachment = Arc::new(lifetime::Client::default());
         let viewing =
             watchers
@@ -115,7 +118,7 @@ impl Hosted {
             waker.try_clone()?,
             watchers.titles.clone(),
         );
-        Ok(Self {
+        let mut hosted = Self {
             viewers: Vec::new(),
             writer: None,
             sizing: Sizing::default(),
@@ -124,7 +127,6 @@ impl Hosted {
             output: output::Output::new(true)?,
             exit: None,
             client: None,
-            returning: None,
             announced: false,
             attached: false,
             viewing,
@@ -136,13 +138,15 @@ impl Hosted {
             exit_record: None,
             attachment,
             departure: None,
-            kept: None,
+            directory,
             title,
             reported_status: None,
             replayed_through: 0,
             draft: None,
             id,
-        })
+        };
+        hosted.read_provider();
+        Ok(hosted)
     }
 
     /// Take up a terminal already running at `rows` by `cols` whose output
@@ -155,27 +159,22 @@ impl Hosted {
         Ok(())
     }
 
-    /// Keep the launcher's exit record and native client in `directory`,
-    /// taking up what an earlier server kept there.
-    pub fn keep_in(&mut self, directory: std::path::PathBuf) {
-        if let Some(receipt) = ProviderReceipt::read(&directory.join(EXIT_RECORD)) {
-            self.output.directory(&receipt.exit.cwd);
-            self.attachment.set(Some(&receipt.exit));
-            self.exit_record = Some(Box::new(receipt.exit));
+    /// Reload the receipts when taking up a terminal or replacing its child.
+    fn read_provider(&mut self) {
+        self.exit_record =
+            ProviderReceipt::read(&self.directory.join(EXIT_RECORD)).map(|receipt| receipt.exit);
+        self.attachment.set(self.exit_record.as_ref());
+        if let Some(record) = &self.exit_record {
+            self.output.directory(&record.cwd);
         }
-        if let Some(started) = read_kept::<NativeStarted>(&directory.join(NATIVE_CLIENT)) {
-            self.returning = Some(Event::Return {
-                detach: started.detach.clone(),
-            });
+        if let Some(started) = read_kept::<NativeStarted>(&self.directory.join(NATIVE_CLIENT)) {
+            for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
+                viewer.ready = false;
+                viewer.event(Event::Return {
+                    detach: started.detach.clone(),
+                });
+            }
             self.client = Some(native::NativeClient::new(started.exit, started.detach));
-        }
-        self.kept = Some(directory);
-    }
-
-    /// Stop keeping `name`: a later server takes none up.
-    fn forget_kept(&self, name: &str) {
-        if let Some(directory) = &self.kept {
-            remove_kept(&directory.join(name));
         }
     }
 
@@ -442,12 +441,6 @@ impl Hosted {
                 }
             }
         }
-        if let Some(event) = self.returning.take() {
-            for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
-                viewer.ready = false;
-                viewer.event(event.clone());
-            }
-        }
         // The view that sizes the terminal answers the agent's queries. While
         // it catches up it throws its answers away; the retained screen
         // answers live queries meanwhile, and when no view is attached.
@@ -462,10 +455,7 @@ impl Hosted {
         child.forward(&mut self.pending_input);
         let chunks = child.read(16);
         if child.pid() != child_pid {
-            self.exit_record = None;
-            if let Some(directory) = self.kept.clone() {
-                self.keep_in(directory);
-            }
+            self.read_provider();
         }
         for chunk in chunks {
             let answering = answering && chunk.end > self.replayed_through;
@@ -508,13 +498,11 @@ impl Hosted {
                 unsafe { libc::kill(child_pid as libc::pid_t, libc::SIGTERM) };
             }
         }
-        if status.is_some() {
-            self.attachment.set(None);
-        }
         if let Some(status) = status {
+            self.attachment.set(None);
             if self.exit_record.is_some() {
                 if let Some(ended) = self.client.take() {
-                    self.forget_kept(NATIVE_CLIENT);
+                    remove_kept(&self.directory.join(NATIVE_CLIENT));
                     self.finish_client(ended, child, answering);
                 }
             }
@@ -522,11 +510,10 @@ impl Hosted {
                 terminal: self.id.clone(),
                 pid: child.pid(),
             });
-            let record = self.exit_record.take().filter(|_| {
-                self.kept
-                    .as_ref()
-                    .is_none_or(|directory| directory.join(EXIT_RECORD).exists())
-            });
+            let record = self
+                .exit_record
+                .take()
+                .filter(|_| self.directory.join(EXIT_RECORD).exists());
             if let Some(record) = record {
                 self.settling = Some(Settling::spawn(
                     record,
@@ -537,7 +524,7 @@ impl Hosted {
             } else {
                 // A launch that died before reporting its client's end.
                 if let Some(held) = self.client.take().map(native::NativeClient::release) {
-                    self.forget_kept(NATIVE_CLIENT);
+                    remove_kept(&self.directory.join(NATIVE_CLIENT));
                     self.deliver(1, &held, answering, Span::Aside { through: None });
                 }
                 self.exit = Some((provider_exit_code(status), Instant::now()));
@@ -552,7 +539,7 @@ impl Hosted {
                 self.close_reason = CloseReason::Replaced;
             }
             // Recorded, or past waiting for: a later server settles it no more.
-            self.forget_kept(EXIT_RECORD);
+            remove_kept(&self.directory.join(EXIT_RECORD));
             for line in &settled.lines {
                 self.deliver(
                     1,
@@ -788,12 +775,12 @@ impl Hosted {
     }
 }
 
-/// The launcher's handed-off exit record, beside its held terminal.
+/// Provider exit settlement saved beside the terminal.
 pub(super) const EXIT_RECORD: &str = "exit-record.json";
-/// The launcher's native client announcement, beside its held terminal.
+/// Return instructions saved beside the terminal.
 pub(super) const NATIVE_CLIENT: &str = "native-client.json";
 
-/// What a launcher's `native_started` announced.
+/// The lines viewers use to return after exit or detach.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct NativeStarted {
     pub(super) exit: String,

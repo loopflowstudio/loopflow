@@ -252,12 +252,13 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             client: false,
             cwd: "/".into(),
             capture_key: None,
-            diagnostics: (ledger.home().join("absent.log"), 0),
+            diagnostics: None,
         };
         let mut receipt = serde_json::to_value(record).unwrap();
         if let Some(key) = capture_key {
             // Older launchers stored the capture inside their exit receipt.
             receipt.as_object_mut().unwrap().remove("capture_key");
+            receipt["diagnostics"] = serde_json::json!([ledger.home().join("absent.log"), 0]);
             receipt["capture"] = serde_json::json!({
                 "key": key, "attempt": 1, "attempt_started": false, "event_seq": 0,
             });
@@ -686,8 +687,7 @@ fn kept_exit_record(place: &Place, terminal: &TerminalId) -> crate::process::Ses
         client: false,
         cwd: "/".into(),
         capture_key: None,
-
-        diagnostics: ("/absent.log".into(), 0),
+        diagnostics: None,
     };
     std::fs::write(
         super::exit_record_file(place, terminal),

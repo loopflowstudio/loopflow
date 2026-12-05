@@ -1,4 +1,3 @@
-use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -16,18 +15,14 @@ pub struct LaunchContext {
 }
 
 impl LaunchContext {
-    pub fn current(cwd: &Path) -> Result<Self> {
-        Ok(Self {
-            env: std::env::vars_os()
-                .filter_map(|(name, value)| {
-                    Some((name.into_string().ok()?, value.into_string().ok()?))
-                })
-                .collect(),
+    pub fn current(cwd: &Path) -> Self {
+        Self {
+            env: crate::os_process::current_environment().collect(),
             cwd: cwd.to_owned(),
             home: crate::store::lf_home_dir(),
             input_directory: None,
             steers: None,
-        })
+        }
     }
 
     pub(super) fn provider(&self, launch: &Launch<'_>) -> ProviderLaunch {

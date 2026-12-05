@@ -42,6 +42,25 @@ impl Prepared {
             title: None,
         })
     }
+
+    fn configure_context(&mut self, launch: &Launch<'_>, home: &Path) -> Result<()> {
+        // A remote client uses the context of its surviving provider.
+        if self.remote.is_none() {
+            let delivery = self
+                .launch
+                .env
+                .get(crate::context_block::CONTEXT_DELIVERY_ENV);
+            for (name, value) in super::agent_process::context_environment(
+                delivery.map(Path::new),
+                home,
+                launch.recording,
+                launch.kind,
+            )? {
+                self.launch.env(name, value);
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn launch_session(
@@ -68,7 +87,7 @@ pub fn launch_session(
         };
         let result = {
             let mut config = config.clone();
-            config.env = environment.clone();
+            config.env = environment;
             self::run(
                 &Launch {
                     config: &config,
@@ -293,7 +312,7 @@ pub fn prepare_held_provider(
         };
         let mut client = harness.open(&launch, context)?;
         remote = client.remote.is_some();
-        native_provider_attachment(&launch, client.remote.as_deref())?;
+        validate_provider_attachment(&owner, client.remote.as_deref())?;
         if let (Some(provider), Some(thread)) = (harness.provider(), client.thread.as_ref()) {
             let home =
                 crate::transcript::native_home_in(provider, &client.launch.env, &client.launch.cwd);
@@ -306,23 +325,8 @@ pub fn prepare_held_provider(
                 None,
             )?;
         }
-        if !remote {
-            let delivery = client
-                .launch
-                .env
-                .get(crate::context_block::CONTEXT_DELIVERY_ENV);
-            for (name, value) in super::agent_process::context_environment(
-                delivery.map(Path::new),
-                &context.home,
-                &owner,
-                LaunchKind::WorkSession,
-            )? {
-                client.launch.env(name, value);
-            }
-        }
-        let mut command = std::process::Command::new(&client.launch.argv[0]);
-        command.env_clear().envs(&client.launch.env);
-        if crate::os_process::which_command(&command).is_none() {
+        client.configure_context(&launch, &context.home)?;
+        if client.launch.executable().is_none() {
             bail!(missing_agent_message(harness.kind()));
         }
         let (leave, detach) = return_lines(session);
@@ -335,7 +339,7 @@ pub fn prepare_held_provider(
                 client: remote,
                 cwd: session.cwd.clone(),
                 capture_key: capture_key.map(str::to_owned),
-                diagnostics: (PathBuf::new(), 0),
+                diagnostics: None,
             },
             store: store.clone(),
             leave,
@@ -506,15 +510,14 @@ fn validate_launch(launch: &Launch<'_>) -> Result<()> {
     Ok(())
 }
 
-fn native_provider_attachment(
-    launch: &Launch<'_>,
-    remote: Option<&Path>,
-) -> Result<crate::harness::Recording> {
-    let Recording {
+fn validate_provider_attachment(
+    Recording {
         store,
         session,
         attachment,
-    } = launch.recording;
+    }: &Recording,
+    remote: Option<&Path>,
+) -> Result<()> {
     store.with_session_attachment(session, attachment, || {
         if let Some(remote) = remote {
             let endpoint = store
@@ -532,7 +535,7 @@ fn native_provider_attachment(
         }
         Ok(())
     })?;
-    Ok(launch.recording.clone())
+    Ok(())
 }
 
 /// Admit a native invocation before constructing its provider command.
@@ -657,7 +660,7 @@ pub(super) fn run(
         super::agent_process::require_server()?;
     }
     record_direct_placement(owner)?;
-    let context = LaunchContext::current(cwd)?;
+    let context = LaunchContext::current(cwd);
     let client = prepare_terminal_client(launch, &context)?;
     let result = run_client(
         launch,
@@ -729,7 +732,7 @@ fn run_client(
         };
         let client = match initial.take().map_or_else(
             || {
-                let mut context = LaunchContext::current(&context.cwd)?;
+                let mut context = LaunchContext::current(&context.cwd);
                 context.steers = opening.as_ref().map(|request| request.steers.clone());
                 prepare_terminal_client(&next, &context)
             },
@@ -817,7 +820,8 @@ fn run_provider(
     let cwd = client.launch.cwd.clone();
     let agent_session = client.thread.as_ref();
     let started = std::time::Instant::now();
-    let attachment = native_provider_attachment(launch, client.remote.as_deref())?;
+    let attachment = launch.recording;
+    validate_provider_attachment(attachment, client.remote.as_deref())?;
     let capture_dir = environment
         .get(crate::session_record::CAPTURE_KEY_ENV)
         .map(|key| crate::session_record::capture_dir(key))
@@ -828,7 +832,7 @@ fn run_provider(
     progress.stage(format!("Opening {program} terminal"));
     progress.finish();
     // Only an explicit remote connection is a client of a surviving AgentProcess.
-    let owned = client.remote.is_none().then_some(&attachment);
+    let owned = client.remote.is_none().then_some(attachment);
     if let (Some(capture_dir), Some(agent_session)) = (capture_dir.as_deref(), agent_session) {
         crate::session_record::write_provider_session(capture_dir, agent_session, None)?;
     }
@@ -836,21 +840,7 @@ fn run_provider(
         elapsed_ms = started.elapsed().as_millis(),
         "prepared native provider launch"
     );
-    if let Some(owner) = owned {
-        let delivery = client
-            .launch
-            .env
-            .get(crate::context_block::CONTEXT_DELIVERY_ENV);
-        let environment = super::agent_process::context_environment(
-            delivery.map(Path::new),
-            home,
-            owner,
-            launch.kind,
-        )?;
-        for (name, value) in environment {
-            client.launch.env(name, value);
-        }
-    }
+    client.configure_context(launch, home)?;
     let inherit_stderr = client.launch.stderr.is_none();
     let mut process = client.launch.into_command()?;
     drop(client.input);
@@ -872,7 +862,7 @@ fn run_provider(
                 store,
                 session,
                 attachment: expected,
-            } = &attachment;
+            } = attachment;
             store
                 .with_session_attachment(session, expected, move || Ok(process.spawn()))?
                 .map_err(Into::into)
@@ -896,7 +886,7 @@ fn run_provider(
     // The process record now owns the launch identity.
     drop(launch_lock);
     let pid = child.id();
-    let wake = wake.and_then(|wake| match wake.publish(&attachment) {
+    let wake = wake.and_then(|wake| match wake.publish(attachment) {
         Ok(adapter) => Some((wake, adapter)),
         Err(error) => {
             tracing::warn!(%error, "Antigravity chat wake socket unrecorded");
@@ -922,7 +912,7 @@ fn run_provider(
             title.refresh();
         }
         if let Some((wake, adapter)) = &wake {
-            if let Err(error) = wake.poll(&attachment, adapter, &cwd, pid, &mut replacement) {
+            if let Err(error) = wake.poll(attachment, adapter, &cwd, pid, &mut replacement) {
                 tracing::warn!(%error, "Antigravity chat wake could not start");
             }
         }
@@ -930,7 +920,7 @@ fn run_provider(
             return;
         };
         checked = std::time::Instant::now();
-        if attachment_lost(&attachment).unwrap_or(false) {
+        if attachment_lost(attachment).unwrap_or(false) {
             // SAFETY: kill reads no memory; `pid` is this process's unreaped child.
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
         }
@@ -947,7 +937,7 @@ fn run_provider(
     let wake_signal = replacement.as_ref().map(|_| libc::SIGTERM);
     let interrupted = (foreground.is_some() || wake_signal.is_some())
         && crate::os_process::foreground::interrupted(&status, wake_signal);
-    let outcome = observe_exit(Some(&attachment), owned.is_none(), status, interrupted);
+    let outcome = observe_exit(Some(attachment), owned.is_none(), status, interrupted);
     if let (Some(path), Some(capture_dir)) = (&reported_thread, capture_dir.as_deref()) {
         if let Err(error) = record_reported_thread(path, capture_dir) {
             tracing::warn!(%error, "{program} reported no conversation; it cannot be resumed");
@@ -1143,7 +1133,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(config.cwd.as_deref().unwrap())?;
+            let context = LaunchContext::current(config.cwd.as_deref().unwrap());
             let mut client = Prepared::new(&launch, &context)?;
             client.launch.argv = std::iter::once(program.into())
                 .chain(args.into_iter().map(Into::into))
@@ -1489,7 +1479,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(config.cwd.as_deref().unwrap())?;
+            let context = LaunchContext::current(config.cwd.as_deref().unwrap());
             let prepared = |endpoint| -> anyhow::Result<_> {
                 let mut client = Prepared::new(&launch, &context)?;
                 client.launch.argv = vec!["/usr/bin/true".into()];
@@ -1579,7 +1569,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(config.cwd.as_deref().unwrap())?;
+            let context = LaunchContext::current(config.cwd.as_deref().unwrap());
             let mut client = Prepared::new(&launch, &context)?;
             client.launch.argv = vec!["/bin/sleep".into(), "60".into()];
             let error = super::run_client(

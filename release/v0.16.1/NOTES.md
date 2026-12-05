@@ -39,16 +39,9 @@ Use `lf publish` to push and open a ready PR on the current base, `lf submit` to
 Development builds that shared plans through Git refs need a coordinated cutover. Each Machine is its own hub by default. To share work, point the other Machines at the same SSH hub. The hub's checkout selects Linear or Asana, and the tracker login belongs on that Machine. [#2076](https://github.com/loopflowstudio/loopflow/pull/2076)
 
 1. If you used Git refs for plan sync, let all Machines exchange on the old build before upgrading. Check that the Machine becoming the hub has the latest plan.
-2. For the laptop and mini cutover (LOO-1187), stop both Machine servers and their agents before starting the new build. From the new source checkout on each Machine, use that Machine's store and a new backup directory. The first command backs up the store and Session history, rewrites Linear Task IDs and references, and resets hub cursors. Confirm the second command reports zero IDs and zero cursors before restarting either Machine.
-
-   ```bash
-   uv run python scripts/rekey_linear_tasks.py ~/.lf/loopflow.db --apply --backup-dir /path/to/backup
-   uv run python scripts/rekey_linear_tasks.py ~/.lf/loopflow.db
-   ```
-
-3. Before pairing existing checkouts, compare their IDs with `lf config repo` on each Machine. If they differ, use the ID of the checkout that already holds Tasks. If both hold Tasks, reconcile the IDs before pairing. Rebinding a checkout keeps Tasks under their old ID and hides them from `lf task list` and the Desktop dashboard.
-4. Upgrade the Machines together and run `lf machine hub <machine>` on each spoke before editing shared records. The hub prepares new checkouts from their origins. For a repository without an origin, run `lf config repo --bind <id>` in the hub checkout if it has no ID. On the first exchange, the hub's copy of each existing record stands. New records on the spoke still travel to the hub.
-5. After checking the shared plan, list obsolete remote refs with `git ls-remote origin 'refs/loopflow/plan/*'` and delete each listed ref with `git push origin --delete <ref>`. In each clone, list the cached refs with `git for-each-ref refs/loopflow/plan-seen/` and delete each listed ref with `git update-ref -d <ref>`.
+2. Before pairing existing checkouts, compare their IDs with `lf config repo` on each Machine. If they differ, use the ID of the checkout that already holds Tasks. If both hold Tasks, reconcile the IDs before pairing. Rebinding a checkout keeps Tasks under their old ID and hides them from `lf task list` and the Desktop dashboard.
+3. Upgrade the Machines together and run `lf machine hub <machine>` on each spoke before editing shared records. The hub prepares new checkouts from their origins. For a repository without an origin, run `lf config repo --bind <id>` in the hub checkout if it has no ID. On the first exchange, the hub's copy of each existing record stands. New records on the spoke still travel to the hub.
+4. After checking the shared plan, list obsolete remote refs with `git ls-remote origin 'refs/loopflow/plan/*'` and delete each listed ref with `git push origin --delete <ref>`. In each clone, list the cached refs with `git for-each-ref refs/loopflow/plan-seen/` and delete each listed ref with `git update-ref -d <ref>`.
 
 Queued tracker edits go out after reconnect. If the tracker shows a different value after a send, the send retires and `lf repo tracker` and Desktop show a notice for one day. Upgrading retires previously open conflicts. [#2076](https://github.com/loopflowstudio/loopflow/pull/2076)
 

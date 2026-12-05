@@ -1,74 +1,49 @@
-# Instruction decisions
+# Evals & Experiments
+
+## Model (`lf eval`)
+
+Three composable pieces, built on Loopflow configs and skills:
+
+- **Eval (`.lf/evals/<id>/eval.yaml`)** — the problem and how to score it: unhinted `prompt.md`, `base_commit`, optional `reference_commit`, hidden `holdout/` + `probe_cmd`, `scale` (`unit` = `[0, 1]` default, `unbounded` = `[0, ∞)`), and optional `judge` skill (`eval-judge` default for `unit`, `none` default for `unbounded`). Never specifies how to solve it. Shared `cache_paths` / `symlink_paths` live once in `.lf/evals/defaults.yaml`.
+- **Config** — a Loopflow configuration (`settings` such as `graph`, `agent`, `skills.implement.agent`, `overlay_files` such as `.lf/SOUL.md` or `.lf/graphs/*.yaml`, optional `skill` for single-skill evals, optional `wave`/memory). Maps 1:1 to `lf eval apply`.
+- **Experiment (`.lf/evals/experiments/<name>.yaml`)** — named eval IDs + candidate Configs + optional held-constant `base_config` + `win_rule`. At run time, `effective = merge(eval.base_config, experiment.base_config, candidate)`.
+
+Mine new systems-design evals from any repo's session history, git/PR history, and open Tasks with `lf add-evals`.
+
+```bash
+# Browse evals and experiments (add --json for machine output)
+lf eval list
+lf eval show skill-agent-routing
+
+# Zero-LLM validation: prove holdouts fail at base_commit and pass at reference_commit
+lf eval validate
+lf eval validate session_hot_scan
+
+# Run one eval against your current repo config (honors -a / --setting / --graph / --skill)
+lf eval run session_hot_scan
+lf eval run session_hot_scan -a codex --skill implement
+
+# Compare your branch's .lf/ edits against main (no experiment YAML needed)
+lf eval run session_hot_scan --vs main
+
+# Run a named experiment (auto-grades unless --no-grade; stores runs in $LF_HOME/eval-runs/)
+lf eval run skill-agent-routing
+
+# Inspect, re-probe, re-grade, or install the winner from the latest run (or pass a run ID)
+lf eval report
+lf eval reprobe
+lf eval grade
+lf eval apply --commit
+```
+
+Unit tests: `cargo test -p loopflow --lib lf::commands::eval::`.
+
+## Instruction decisions (`instruction_levels.py`)
 
 ```bash
 cargo build -p loopflow --bin lf-prompt
 uv run python scripts/evals/instruction_levels.py render --output /tmp/lf-level-inputs
-# Send each input to the chosen evaluation agent; save each reply as <case-id>.json.
 uv run python scripts/evals/instruction_levels.py score --responses /tmp/lf-level-responses
 ```
 
-Each input contains production-rendered instructions, hypothetical conversation context,
-the request, and the same action catalog. Expected actions stay in the case file;
-do not send that file to the evaluated agent. Treat `instructions` as its system
-guidance and the other input fields as the evaluation request. Use a fresh
-conversation for each case.
-
-Replies are one JSON object:
-
-```json
-{"actions": ["implement", "verify", "reply"], "rationale": "Apply the requested fix and check it."}
-```
-
-Scoring exits 1 for missing replies, malformed replies, missing required actions,
-or any action outside that case's allowed set. Keep the original inputs, replies,
-score output, model/version and sampling settings together as evaluation evidence.
-Record repeated runs separately; do not retry failures until they disappear.
-
-These are proposed-action evaluations. Passing does not prove actual tool effects,
-and rendering the cases is not a model evaluation. Provider execution is supplied
-by the evaluation environment; this script makes no network calls and assumes no
-account. Deterministic prompt, CLI and lifecycle tests cover the underlying
-selection and filesystem mechanics independently.
-
-## Checks
-
-```bash
-cargo test -p loopflow --test session_cli_tests instruction_inspection
-uv run pytest python/tests/test_instruction_levels.py
-```
-
-The prompt and CLI checks verify recorded inclusion, exclusion and explanation.
-The Python tests verify evaluation scoring, not agent behavior. Render and run
-the decision cases above in a capable provider evaluation
-environment; retain model/version, inputs, replies and failures. These cases cover
-launcher work, taskless Graphs, custom Work clients, guided memory maintenance,
-explicit Task adoption, scratch ownership and instruction opt-out. They score
-proposed actions; lifecycle integration tests remain the proof of tool effects.
-
-Both macOS CI hosts run native process identity tests.
-
-## Factory & Setup Evals (`factory_eval.py`)
-
-Repo-agnostic benchmark runner for comparing context sets (`AGENTS.md`, skills, docs), Wave/repository work memory (`wave`, `memory_file`, `memory_entries`), skill-to-agent bindings (`--setting skills.<name>.agent=...`), and Graphs across any Git repository with hidden holdout probes, multi-checkpoint slop tracking, transcript leak audits, and blinded cross-provider judging.
-
-```bash
-# Inspect tasks, arms, and pre-registered prune rule (zero spend)
-uv run python scripts/evals/factory_eval.py list \
-  --suite scripts/evals/suites/loopflow/suite.yaml
-
-# Run isolated replicates (works on any repo via --repo ~/src/other)
-uv run python scripts/evals/factory_eval.py run \
-  --suite scripts/evals/suites/loopflow/suite.yaml \
-  --repo . --out /tmp/lf-eval-out \
-  --tasks wire_dto_unhinted --arms cond-c-minimal cond-b-domain lf-implement-codex
-
-# Re-run holdout probes on existing completed sandboxes without re-running agents
-uv run python scripts/evals/factory_eval.py reprobe \
-  --suite scripts/evals/suites/loopflow/suite.yaml --out /tmp/lf-eval-out
-
-# Grade anonymized diffs with a separate judge provider and emit scorecard
-uv run python scripts/evals/factory_eval.py grade \
-  --suite scripts/evals/suites/loopflow/suite.yaml --out /tmp/lf-eval-out
-```
-
-Unit tests: `uv run pytest python/tests/test_factory_eval.py`.
+Unit tests: `uv run pytest python/tests/test_instruction_levels.py`.

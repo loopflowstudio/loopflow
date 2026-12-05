@@ -509,6 +509,11 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: PageCommand,
     },
+    /// Validate, run, grade, and adopt Loopflow evals and experiments
+    Eval {
+        #[command(subcommand)]
+        cmd: EvalCommand,
+    },
     /// Run an inline prompt
     #[command(name = ":")]
     Inline {
@@ -1069,7 +1074,8 @@ impl Commands {
             | Self::Help { .. }
             | Self::Docs { .. }
             | Self::Context { .. }
-            | Self::Page { .. } => false,
+            | Self::Page { .. }
+            | Self::Eval { .. } => false,
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
                 true
             }
@@ -1282,6 +1288,115 @@ pub enum PageHost {
     Auto,
     Desktop,
     Browser,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EvalCommand {
+    /// List evals and experiments in this repository (zero LLM spend)
+    List {
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect one eval or experiment by name or path (zero LLM spend)
+    Show {
+        /// Eval ID, experiment name, or YAML path
+        target: String,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify holdout probes fail at base_commit and pass at reference_commit (zero LLM spend)
+    Validate {
+        /// Eval IDs, experiment names, or paths (default: all evals in .lf/evals/)
+        targets: Vec<String>,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run an eval, set of evals, or named experiment in isolated sandboxes
+    Run {
+        /// Experiment name, eval ID(s), "all", or path(s)
+        #[arg(required = true)]
+        targets: Vec<String>,
+        /// Compare <REF>'s .lf/ config against your current working tree's .lf/ config
+        #[arg(long, value_name = "REF")]
+        vs: Option<String>,
+        /// Run this graph (overrides repo default graph)
+        #[arg(long, value_name = "NAME", conflicts_with = "skill")]
+        graph: Option<String>,
+        /// Run this single skill directly instead of a graph
+        #[arg(long, value_name = "NAME", conflicts_with = "graph")]
+        skill: Option<String>,
+        /// Filter to specific config names (experiments only)
+        #[arg(long, num_args = 1..)]
+        configs: Vec<String>,
+        /// Override replicate count (default: 1 for evals, experiment setting for experiments)
+        #[arg(long)]
+        replicates: Option<usize>,
+        /// Maximum parallel sandboxes
+        #[arg(long, default_value_t = 3)]
+        workers: usize,
+        /// Override output directory (default: $LF_HOME/eval-runs/<repo>/<run-id>)
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+        /// Skip blinded Judge Skill grading after running replicates
+        #[arg(long)]
+        no_grade: bool,
+        /// Override the agent used for Judge Skill grading
+        #[arg(long, value_name = "AGENT")]
+        judge_agent: Option<String>,
+        /// Output final scorecard as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Re-run holdout probes and diff metrics on an existing run (default: latest)
+    Reprobe {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Filter to specific eval IDs
+        #[arg(long, num_args = 1..)]
+        evals: Vec<String>,
+        /// Maximum parallel workers
+        #[arg(long, default_value_t = 1)]
+        workers: usize,
+    },
+    /// Run blinded Judge Skills on an existing run and write scorecard.json (default: latest)
+    Grade {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Maximum parallel judge workers
+        #[arg(long, default_value_t = 3)]
+        workers: usize,
+        /// Override the agent used for Judge Skill grading
+        #[arg(long, value_name = "AGENT")]
+        judge_agent: Option<String>,
+        /// Output scorecard as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the Markdown (or --json) scorecard for a run (default: latest)
+    Report {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Output scorecard as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install the winning candidate config from a run into the repo (default: latest)
+    Apply {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Commit the installed config changes
+        #[arg(long)]
+        commit: bool,
+        /// Commit and publish a PR via `lf publish`
+        #[arg(long)]
+        publish: bool,
+        /// Output result as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

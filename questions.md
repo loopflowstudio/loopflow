@@ -262,3 +262,7 @@ Keep tracker Project membership independent of Work ancestry once the Wave has a
 ### CI repair for 1e53f738c5
 
 Keep the unified Work list order unchanged. The settings regression fixture creates both a named parent and an unnamed child with the same planning rank, so their generated IDs can put either row first. Check the configured child's Graph by its returned ID.
+
+### CI repair for 49514bc749
+
+Keep the historical-navigation coverage on the served `wave.plan` read. The CLI callback cannot see it after Wave command retirement. Make the test fail if the lookup completes without sending the request, and keep the reply in flight across newer navigation.

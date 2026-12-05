@@ -185,7 +185,9 @@ struct WorkModelTests {
     @Test("Refresh failure preserves last-good evidence and exposes the reason")
     func refreshFailurePreservesLastGoodEvidence() async throws {
         let fixture = try WorkTestFixture.load()
-        let failing = RegistryQuery { _, _ in
+        let failing = RegistryQuery(waveInventory: {
+            throw RegistryQueryError("Wave inventory unavailable")
+        }) { _, _ in
             throw RegistryQueryError("registry unavailable")
         }
         let model = WorkModel(query: failing)
@@ -201,7 +203,7 @@ struct WorkModelTests {
         #expect(model.roadmap.value == fixture.roadmap)
         #expect(model.roadmap.failure == "registry unavailable")
         #expect(model.waves.value == fixture.waves)
-        #expect(model.waves.failure == "registry unavailable")
+        #expect(model.waves.failure == "Wave inventory unavailable")
         #expect(model.workActivity.value == fixture.workActivity)
         #expect(model.workActivity.failure == "registry unavailable")
         #expect(model.visibleWaves.count == 2)

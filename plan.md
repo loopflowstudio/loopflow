@@ -40,8 +40,9 @@ Every interactive work session (`lf resume`, Desktop panes, Mobile `session.cont
 ```bash
 # 1. Focused unit & integration suite across all 5 harnesses, holder survival, replay, locking, and wire fixtures
 cargo test -p loopflow-storage --lib sqlite::processes::
-cargo test -p loopflow-execution --lib terminal_holder:: transport:: harness:: process:: session_record::
-cargo test -p loopflow --test transport_tests --test session_launch_contract --test session_steers --test machine_commands
+cargo test -p loopflow-execution --lib -- terminal_holder:: transport:: harness:: process:: session_record::
+cargo test -p loopflow --test transport_tests --test session_launch_contract
+cargo test -p loopflow --test integration -- session_steers:: machine_commands::
 
 # 2. End-to-end headless verification in an isolated LF_HOME (automated as an integration test):
 #    - Start lf server; launch a work session for each HarnessKind::ALL stub via SessionContinue
@@ -265,36 +266,11 @@ Lifecycle, OS inspection, spawning, lifelines, signal hooks, and attachment fenc
 
 **Split decided (2026-12-04):** LOO-1259 ships Pass 1 + Pass 4 below. Pass 2 (captures in SQLite only, 90-day retention for both prompts/replay and `--context`/`--instructions`) moved to **LOO-1264**, and Pass 3 (`process/` merge, `dispatch.rs`, `lifetime.rs`) moved to **LOO-1263**. Do not implement Pass 2 or Pass 3 in this Task.
 
-### Pass 1 — One door: direct provider spawn, one settlement, one launch lock (riskiest)
+### Pass 1 — Direct held Session startup and exit
 
-**Attachment slice `106ee103cb`.** The resume claim takes explicit launcher and caller data. The fenced holder write transfers the attachment to the terminal child and invalidates a stale reaper snapshot. The five-provider holder matrix and four attachment regressions passed.
+Implemented in `d0a41f0868`, `ce5c13e459`, `be10b0e095`, `106ee103cb`, `15760669e9`, `287986b0f1`, `19015f2857`, and `e78dccfec8`. CLI, Desktop, phone, recovery and Antigravity wake use the Machine's direct holder launch. The launch lock covers admission through provider identity. Local and held providers share exit observation and attachment settlement, and the holder owns the fresh capture's terminal receipt. LOO-1265 tracks removal of the legacy receipt reader after pre-upgrade holders drain.
 
-**Served-start slice `15760669e9`.** CLI, `session.continue`, recovery and stopped-session wakes now prepare providers in the Machine server. The holder records the child and adoption repairs an incomplete handoff. Six transport checks passed, including Claude and Codex restart, request replay, concurrent resumes, and startup failure. The five-provider matrix and two launch-mode tests passed. The built CLI matches the schema fixture and Swift parses the encoder. Swift protocol and owner-stream tests remain for Pass 4.
-
-**Next.** Finish Pass 1's startup progress frames in `server/service.rs`, `machine/{wire,client}.rs`, and the Swift consumers. Unify exit settlement and remove the old control requests, launch-lock handoff and raw `session.start` callers. Pass 4 follows. The Codex restart check passed in the preceding slice. This pass’s diagnostic rerun reached provider launch at 28.1 s and hit the viewer’s 20 s startup deadline before restart.
-
-**What the store already means.** `attached_lf_process_id IS NOT NULL` is the "attached" bit read by about ten queries and the fence (`require_attachment_in`, `require_owner`); keep it. `AttachmentHolder` (`attached_pid`, `attached_os_started_at`) has always held the provider client in the terminal, because the in-PTY launcher records its own pid and then `exec`s. `agent_pid`/`agent_os_started_at` is the process a stop or move signals: the same as the holder for Claude, OpenCode, Pi and Antigravity, the app-server for Codex (`codex.rs::start_inner` → `spawn_with_lifeline`, then `exec_client` into `codex --remote`). A held Codex session already has holder = `codex --remote`, agent = app-server.
-
-**Delivers:** every held launch goes through `session.continue` into one server `session_runtime`, the provider is the holder's child, and the person sees preparation progress and failure from the reply. **Teaches:** whether five harnesses run from a launch value under an empty process environment, whether Codex's lifeline survives a server restart when the holder opens it, and whether a wake as stop-then-start keeps the Antigravity pane.
-
-- **1. Launch as data — done in `d0a41f0868`.** Five harnesses build `ProviderLaunch` with explicit cwd and environment.
-- **2a. Holder rev 5 — done in `ce5c13e459`.** Prepared stdin, stderr and FIFO launches, controlling tty, child birth time, rev-4 wire compatibility; registry readopt keeps child and FIFO writer across a registry restart.
-- **2b. Server runtime, one `start(session, terminal)`.** In order:
-  1. **A minted ID claims the attachment** (concept review 4, finding 2; replaces review 3's "the request is the launcher"). The server mints one `LfProcessId` per start (`session.continue`, recovery, wake) and claims through the same `attach_in` chat uses, passing `AttachingLf { lf_process_id: start, holder: the server's own pid + birth, terminal: Some(terminal) }` as a value. The ID is launcher and "attached" marker exactly as `attach_in` writes them now, and is what the agent's own `lf` commands name as origin. No journal row is added (the table that would hold it is leaving, LOO-965). The claim functions in `process/attachment.rs` take `AttachingLf` from their caller; chat passes one built from its own process, so there is one claim path. For work sessions delete `validate_launch`, the `AGENT_CALLER_ENV` round-trip into a launcher, and `current_start` reading the process. The server stays the holder until `Started`, so a server killed mid-start is a dead holder the reaper already retires and the next `lf resume` passes `prepare_resume`; if the child did start, `holder.list()` readopt writes the holder columns from `Held.child`. *Passed over:* a claim with no holder pid until `Started` (a killed server leaves "already has an attached LfProcess; connect to it" with nothing to connect to); an optional launcher (changes `SessionAttachment`, the `AgentCaller` env format running providers hold, and the "attached" queries, to record less). *Collision, kept visible for `ship-review`:* this stretches `LfProcessId` to name a start, not an `lf` process; `journal/request.rs`'s "a request is not an owner" still holds because the owner is the terminal's child. Column renames belong with LOO-965.
-  2. **One launch type — done in `be10b0e095`.** Chat and the holder use the same `os_process::ProviderLaunch`. The holder wire keeps the environment's list-of-pairs encoding. Native Chat passes UTF-8 environment entries only, reversing questions.md item 7.
-  3. **Resolved cwd — done in `be10b0e095`.** Native preparation takes its directory explicitly. Codex startup parameters, OpenCode instructions and Antigravity launch folders use that directory without cloning the config to fill `AgentConfig.cwd`.
-  4. **Holder identity from `Started`** (concept review 4, finding 1; answers target 5). One fenced store write beside `record_agent_process_identity` sets `attached_pid`/`attached_os_started_at` from `Started` (promote the test-only `test_set_holder` body). The server calls it for all five harnesses, and calls `record_agent_process_identity` only when `Prepared.remote` is `None` (Codex keeps its app-server as agent). Reword `AttachmentHolder`'s doc: the OS process holding the attachment, an `lf` for chat and headless runs, the held terminal's child for a work session. Check `recorded_lfs`' one consumer (it lists `attached_pid` as "every lf an owner record says runs"; it has been a provider pid after every held `exec`) and correct its description. The five-harness holder test changes from asserting the `InvalidAuthority` conflict to asserting both pairs.
-  5. **Fresh starts** move from `server/service.rs` and `server/recovery.rs` into `server/session_runtime.rs`. `session.continue` gains nullable `env`/`placement`, `progress` frames and a typed `error`; the `ask_there` forward nulls `env`. Delete `session.start`. Carry the supplied provider home into Claude's status-line lookup and Codex transcript adoption; resolve the hook executable and socket from Machine context; remove the remaining env reads on the path (`PI_CODING_AGENT_DIR` `pi.rs:113`, terminal-host names `terminal_title.rs:108`, `PATH` lookups `claude.rs:611`, `antigravity.rs:737`, `native_session.rs:1193`, and Codex's `std::env::var(key)` fallback `codex.rs:656`), or show each is off the served path (in the server they answer with launchd's environment). Claude's first-message file goes in the terminal's `holders/<sha12>/<terminal>/` directory, not `$LF_HOME/tmp/` (unpruned; review note B).
-  6. **Wake is stop-then-start — implemented in `287986b0f1`.** The holder's End connection retains the PTY through settlement and direct Start. Its close releases an abandoned PTY. Steer claims lapse on process loss and are explicitly released when End skips. Older holders wait for the next turn. The isolated CLI wake, two holder tests, registry replacement test, draft-race test and recovery checkout test passed.
-- **3. Launch exclusion.** Server takes `lock_session_process` on a blocking thread per start; delete `ConversationLaunch.lock` / `Cli.launch_lock` / `AgentConfig.launch_lock` threading.
-- **4. Exit settlement.** One `ExitSettlement` / `settle_exit()` (also used by wake's `End`), `LegacyExitRecord` read fallback marked with its removal Task; `ExitSettlement` carries `capture_key`/`captured_event`, so `CaptureHandoff` goes here. Delete `harness/native_exit.rs`, `Handoff`, `transport::current()`, `LF_TRANSPORT_*`, `exec_native`, `exec_client`, `Request::{ExitRecord,NativeStarted,Directory}`.
-- **5. Transport tests.** Move raw held-terminal tests in `transport_tests.rs` onto `Registry` or `TaskShellStart`.
-
-**Managed preparation.** Codex reaches `harness/agent_process.rs::context_environment` before its app-server starts. That function probes the Machine socket and can run `lf install server`. The holder matrix starts an isolated Machine first. Carry the existing Machine context into the served preparation path and keep installation readiness with CLI callers.
-
-**Startup recovery.** For a direct provider, keep the agent reservation until the holder confirms birth or inventory recovers it. `prepare_resume` treats `spawn_requested` without a PID as unresolved, even after the launching server dies. Codex's app-server keeps its existing spawn handshake.
-
-**Docs commit `63a302d2a0`** describes Pass 2 behavior (`history.db` captures, 90-day retention, zero `$LF_HOME/runs/` writes, hourly pruning of `logs/`/`tmp/skills/`/`handoffs/`) that moved to **LOO-1264**. Revert/trim those Pass 2 paragraphs in this branch so docs on LOO-1259 describe only what LOO-1259 ships (server-side startup progress/errors, environment per door, direct provider-under-`lf holder run` in `ps`, and the rev-≤4 Antigravity wake sentence in `docs/sessions.md` with step 2b.6).
+The isolated integration checks proved one terminal and ordered progress for repeated continue, capture settlement on quit, Codex app-server survival and cleanup, Antigravity wake in place, attach while a holder is temporarily stopped, server restart, multi-viewer repaint, viewer compatibility across a server build, constant thread count, and abandoned Task retirement. The earlier Codex timeout was superseded by the passing restart test.
 
 ### Pass 2 — Moved to LOO-1264 (do not build here)
 
@@ -304,11 +280,9 @@ Filed as `LOO-1264` with the settled 90-day retention decision (prompts/replay a
 
 Filed as `LOO-1263` (`process/` consolidation, replacing `harness/dispatch.rs`'s manual Future poller, and replacing `transport/lifetime.rs`'s 2-second SQLite poll).
 
-### Pass 4 — Shared framing, slim `Hosted`, scoped docs (in scope for LOO-1259)
+### Pass 4 — Shared framing, smaller host, scoped docs
 
-- Share the 5-byte `tag | len` codec between `transport/wire.rs` and `terminal_holder/wire.rs` (bit-identical bytes).
-- Slim `Hosted`/`Registry` of leftover handoff fields; split `transport.rs`'s relay loop.
-- Trim `docs/telemetry.md`, `docs/security.md`, and `docs/troubleshooting.md` of Pass 2 (`LOO-1264`) claims; keep Pass 1 docs and update `docs/dev/reference*.md`, `transport/README.md`, `server/README.md`; run `lf security-review` and Swift `ServerProtocolTests` + `OwnerStreamTests`.
+Implemented in `e78dccfec8` and `815f5d53c9`. The holder and owner protocols keep their wire bytes through the shared frame codec. The relay lives in its own module, obsolete child controls are gone, and the docs describe only the direct launch work. The idle benchmark uses Task shells and completed a zero-duration smoke run through every phase. Architecture, repository rules, generated schema, and benchmark lint checks passed. The security review is in `.lf/scratch/security-review.md`. The two focused Swift suites passed 35 tests from the package's compiled objects under the Desktop sandbox. The Mobile target also rebuilt with the optional progress callback. The added Rust fixture cases and the moved-Task integration proof are deferred to CI.
 
 ---
 
@@ -340,13 +314,13 @@ For the review after the server cutover (Pass 1 steps 2b.1, 2b.4–2b.6, 3, 4). 
 - **Server dies between `holder.start` and the identity write while a second client resumes before readopt** (review 4, note E, speculative). The launch lock and `session_terminal` already send that client to the live terminal. No machinery.
 - **First-message file left if the server dies before `Started`** (note C). Owner-only, in the terminal directory settlement removes (step 2b.5); recovery restarts from the store, not the file.
 - **122,880-byte `validate_terminal_turn` cap** (note D, "cmux's per-argument transport limit") may no longer apply on the held path for OpenCode and Antigravity once no `lf` sits between host and provider. One look during Pass 1 step 2; not asked for.
-- **`LegacyExitRecord` removal.** Needed only until conversations started before the upgrade end; file its removal Task with Pass 1.
+- **`LegacyExitRecord` removal.** LOO-1265 removes the compatibility reader after terminals opened by pre-direct-launch builds drain.
 
 ---
 
 ## Open decisions
 
-**Loop status (unblocked 2026-12-04):** Decisions 2 and 3 are answered. Proceeding with the Pass 1 server cutover (steps 2b.1, 2b.4–2b.6, 3–5) and Pass 4 (shared framing, slim `Hosted`, scoped docs), judged against `## Review targets`.
+**Loop status:** Passes 1 and 4 are implemented. The review targets below describe the cutover that shipped in this branch.
 
 0. **Antigravity wake for terminals open across `lf install`** (review 3, question 1) — taken as (a): the steer waits for the next turn; reopening restores idle wake. Matches recorded direction that old-peer support is rejected; lasts only until each old conversation is reopened. (b) close and reopen in a new terminal (loses scrollback); (c) keep the in-PTY launcher for old terminals (defers the Task's main deletion). For `ship-review`; not undoable for a shipped release.
 1. **Environment per door** — taken as (a) keep both; (b) always the Machine's is the simpler model and a later deletion. For `ship-review`.

@@ -45,3 +45,10 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 15. **Start worker capacity.** Allow four concurrent served starts on the existing 12-thread blocking pool. Preparation may need another worker for checkout or a provider callback. The permit stays with the blocking start through cancellation.
 
 16. **Keep the PTY through wake on the `End` connection.** Closing that connection releases an ended PTY if no replacement started. The holder keeps the previous exit in its inventory during the gap, and the server records which holder request owns the new exit receipt. A server that dies between preparation and spawn can leave a receipt for a child that never started.
+
+
+17. **Progress delivery.** Keep a bounded queue per continue request and pass short, plain display text to all viewers. Desktop uses its existing status socket until the relay attaches. Remote Machine requests carry no terminal environment or placement even though SSH reaches the same Unix socket.
+
+18. **Local launch lock.** Keep the one owned flock through prompt and provider admission on bare resume. The CLI passes the file directly and drops it at spawn. CLI options and provider configuration carry no lock.
+
+19. **Legacy receipt cleanup.** LOO-1265 tracks removal of the compatibility reader after pre-direct-launch holders have drained.

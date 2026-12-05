@@ -1,19 +1,20 @@
-at: 287986b0f1dc73b5aad57039726bf56f42c5bc6e
+at: 94d29db40b46a275e7e74bae39451511bee31245
 first:
   - path: docs/sessions.md
-    why: Work Session opening and idle wake behavior
+    why: Startup progress, environment, wake, and restart behavior
   - path: rust/loopflow-execution/src/machine/wire.rs
-    why: Session continuation request and reply
-  - path: rust/loopflow-execution/src/os_process/provider_launch.rs
-    why: The launch shared by chats and holders
+    why: Session continue request and progress frames
   - path: rust/loopflow/src/server/session_runtime.rs
-    why: One launch lock covers starts and wakes
-  - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: The End connection retains the PTY through replacement
+    why: Shared launch lock, preparation, and provider startup
+  - path: rust/loopflow-execution/src/harness/native_session.rs
+    why: Provider preparation and the local wait path
   - path: rust/loopflow-execution/src/transport/registry.rs
-    why: Attachment transfer, exit receipts and restart adoption
+    why: Holder starts, replacement, and adoption
+  - path: rust/loopflow-execution/src/harness/exit.rs
+    why: Provider exits and Session settlement
+  - path: rust/loopflow-execution/src/terminal_frame.rs
+    why: Frame header shared by both transports
+  - path: rust/loopflow-execution/src/transport/relay.rs
+    why: Viewer readiness, replay, and reconnection
   - path: rust/loopflow/tests/transport_tests.rs
-    why: Real CLI, holder and viewer across a wake
-hide:
-  - path: tests/fixtures/dto/server_schema.json
-    why: Generated Machine server schema
+    why: Startup receipts, direct children, and restart proofs

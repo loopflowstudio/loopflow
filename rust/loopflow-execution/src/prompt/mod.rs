@@ -33,6 +33,7 @@ pub enum DocumentSource {
     Skill,
     Scratch,
     Wave,
+    WorkBrief,
     RepoMemory,
     WorkMemory,
     Docs,
@@ -303,6 +304,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
             DocumentSource::Docs
             | DocumentSource::Scratch
             | DocumentSource::Wave
+            | DocumentSource::WorkBrief
             | DocumentSource::RepoMemory
             | DocumentSource::WorkMemory => docs.push(doc),
             DocumentSource::Summary => summaries.push(doc),
@@ -544,7 +546,7 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
                 docs.push(Document {
                     path: format!("work/{}/description", brief.id),
                     content,
-                    source: DocumentSource::Wave,
+                    source: DocumentSource::WorkBrief,
                 });
             }
             stored
@@ -1391,7 +1393,9 @@ pub fn drop_duplicate_docs(
                 } else if !seen.insert((source_path, doc.content.clone())) {
                     let (kind, scope) = match doc.source {
                         DocumentSource::Scratch => (Kind::Scratch, ContextScope::Repo),
-                        DocumentSource::Wave => (Kind::Document, ContextScope::Wave),
+                        DocumentSource::Wave | DocumentSource::WorkBrief => {
+                            (Kind::Document, ContextScope::Wave)
+                        }
                         DocumentSource::Diff => (Kind::Diff, ContextScope::Repo),
                         _ => (Kind::Document, ContextScope::Repo),
                     };

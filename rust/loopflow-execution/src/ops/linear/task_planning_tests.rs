@@ -1169,6 +1169,21 @@ fn task_sync_still_adopts_a_newer_linear_state() {
 }
 
 #[test]
+fn named_work_sync_refreshes_project_inventory_without_publishing_an_issue() {
+    with_planning_task(|runtime, _, repo, task, state| {
+        let work = task.wave_id.as_ref().unwrap();
+        runtime.block_on(state.lock()).operations.clear();
+
+        crate::ops::task::task_sync(repo, work.as_str()).unwrap();
+
+        let provider = runtime.block_on(state.lock());
+        assert_eq!(provider.sent("TeamChanges"), 1);
+        assert_eq!(provider.sent("ListProjectIssues"), 1);
+        assert_eq!(provider.creation_writes, 0);
+    });
+}
+
+#[test]
 fn task_sync_publishes_saved_task_and_reuses_its_identity() {
     with_export_plan(|runtime, fixture, repo, task, state| {
         assert!(task.tracker_id.is_none());

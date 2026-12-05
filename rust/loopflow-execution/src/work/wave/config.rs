@@ -173,7 +173,7 @@ pub(super) fn legacy_wave(repo: &Path, name: &str) -> Result<Option<LegacyWave>,
     }
     crate::config::settings::filter_file_preferences(
         &mut document,
-        &path,
+        path,
         crate::config::ConfigSource::Repository,
         crate::config::settings::SettingScope::Work,
     );

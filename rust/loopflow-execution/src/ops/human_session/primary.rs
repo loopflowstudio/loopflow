@@ -39,10 +39,10 @@ fn work_repository(store: &SqliteStore, id: &WorkId) -> Result<PathBuf> {
     let task = store
         .task(&TaskId::from_raw(id.as_str()))?
         .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
-    Ok(store
+    store
         .repository_path(&task.repository_id)?
         .map(PathBuf::from)
-        .ok_or_else(|| anyhow!("Work {id} repository is unavailable"))?)
+        .ok_or_else(|| anyhow!("Work {id} repository is unavailable"))
 }
 
 /// Find or admit the ongoing conversation for named Work or the repository.

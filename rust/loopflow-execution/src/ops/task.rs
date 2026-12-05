@@ -3396,6 +3396,34 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
         let Some(tracker) = tracker else {
             return Ok(format!("{}: nothing unsent", task.identifier));
         };
+        // Named Work without an issue is a planning refresh, not an issue
+        // publication. A renamed issue keeps its existing issue sync.
+        if task.tracker_id.is_none() {
+            let id = loopflow_model::id::WorkId::parse(task.id.as_str()).map_err(task_error)?;
+            if let Some(work) = store
+                .sqlite
+                .work_by_id(&id)
+                .map_err(task_error)?
+                .filter(|work| work.short_name.is_some())
+            {
+                let wave = match loopflow_model::id::WaveId::parse(id.as_str()) {
+                    Ok(id) => store.get_wave(&id).await.map_err(task_error)?,
+                    Err(_) => None,
+                };
+                if let Some(wave) = wave {
+                    use super::planning_sync::{refresh_wave, WaveInventory};
+                    refresh_wave(&wave, WaveInventory::Force).await?;
+                } else {
+                    super::tracker_events::refresh_repository(
+                        &store,
+                        &repo,
+                        super::tracker::drain::Scope::All,
+                    )
+                    .await;
+                }
+                return Ok(format!("{}: refreshed planning", work.identifier));
+            }
+        }
         sync_tracked_task(&store, &repo, &task, tracker).await
     })
 }

@@ -143,21 +143,17 @@ pub fn attributed_context(
         } else {
             document.content.clone()
         };
+        let wave = matches!(
+            document.source,
+            DocumentSource::Wave | DocumentSource::WorkBrief
+        );
         push(
             &content,
             kind,
-            if document.source == DocumentSource::Wave {
-                Scope::Wave
-            } else {
-                Scope::Repo
-            },
+            if wave { Scope::Wave } else { Scope::Repo },
             document.path.clone(),
             Some(document.path.clone()),
-            if document.source == DocumentSource::Wave {
-                "wave"
-            } else {
-                "docs"
-            },
+            if wave { "wave" } else { "docs" },
         );
     }
     for document in &components.diff_files {

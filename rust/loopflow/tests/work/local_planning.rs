@@ -159,103 +159,104 @@ fn lf(repo: &Path, home: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
-fn nested_wave_cli_inherits_settings_and_memory_and_lists_descendant_tasks() {
+fn nested_work_inherits_settings_and_memory_and_lists_descendants() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| lf(repo.path(), home.path(), args);
-    let platform = run(&["wave", "create", "platform", "--json"]);
-    run(&["--wave", "platform", "set", "agent", "codex", "--json"]);
+    let platform = run(&["work", "create", "--name", "platform", "--json"]);
+    run(&["--work", "platform", "config", "set", "agent", "codex"]);
     let note = run(&[
         "memory",
         "add",
-        "--wave",
+        "--work",
         "platform",
         "Keep retries bounded.",
         "--json",
     ]);
-    run(&["wave", "create", "platform/sync", "--json"]);
+    run(&["work", "create", "--name", "sync", "--parent", "platform"]);
 
-    let explanation = run(&[
-        "--wave",
-        "platform/sync",
-        "config",
-        "explain",
-        "agent",
-        "--json",
-    ]);
-    assert_eq!(
-        run(&["--wave", "Sync", "config", "explain", "agent", "--json"]),
-        explanation
-    );
+    let explain = |address| run(&["--work", address, "config", "explain", "agent", "--json"]);
+    let explanation = explain("platform/sync");
+    assert_eq!(explain("Sync"), explanation);
     let agent = &explanation["inspections"][0]["settings"]["agent"];
     assert_eq!(agent["value"], "codex");
+    let locator = format!("work_settings/{}", platform["task"]["id"].as_str().unwrap());
     assert!(agent["candidates"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|candidate| {
-            candidate["reason"] == "selected"
-                && candidate["locator"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with(&format!("#waves.{}", platform["id"].as_str().unwrap()))
-        }));
-    let memory = run(&["memory", "list", "--wave", "platform/sync", "--json"]);
+        .any(|candidate| { candidate["reason"] == "selected" && candidate["locator"] == locator }));
+    let scope = run(&[
+        "--work",
+        "platform/sync",
+        "config",
+        "scope",
+        "--skill",
+        "design",
+        "--json",
+    ]);
+    assert_eq!(scope["settings"]["agent"]["value"], "codex");
+    let list_memory = |address| run(&["memory", "list", "--work", address, "--json"]);
+    let memory = list_memory("platform/sync");
     assert_eq!(memory["entries"][0]["id"], note["id"]);
-    assert_eq!(run(&["memory", "list", "--wave", "sync", "--json"]), memory);
+    assert_eq!(list_memory("sync"), memory);
 
-    let file = |wave| {
-        run(&[
-            "task",
-            "create",
-            "--wave",
-            wave,
-            "--title",
-            "Check sync",
-            "--json",
-        ])
-    };
-    let task = file("platform/sync");
-    assert_ne!(task["task"]["id"], Value::Null);
-    run(&["wave", "create", "other", "--json"]);
-    run(&["wave", "create", "other/sync", "--json"]);
-    let other = file("other/sync");
-    let child = file("other/sync");
-    // Trackers can report a child in a different Project than its parent.
-    rusqlite::Connection::open(home.path().join("loopflow.db"))
-        .unwrap()
-        .execute(
-            "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
-            [task["task"]["id"].as_str(), child["task"]["id"].as_str()],
-        )
-        .unwrap();
-    let listed = run(&["task", "list", "--wave", "platform", "--json"]);
-    let listed = listed.as_array().unwrap();
-    assert_eq!(listed.len(), 2);
+    let task = run(&[
+        "work",
+        "create",
+        "Check sync",
+        "--parent",
+        "platform/sync",
+        "--json",
+    ]);
+    let child = run(&[
+        "work",
+        "create",
+        "Check a retry",
+        "--parent",
+        task["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    run(&["work", "create", "--name", "other"]);
+    run(&["work", "create", "--name", "sync", "--parent", "other"]);
+    let other = run(&[
+        "work",
+        "create",
+        "Check other sync",
+        "--parent",
+        "other/sync",
+        "--json",
+    ]);
+    let list = |scope| run(&["work", "list", "--work", scope, "--json"]);
+    let platform = list("platform");
+    let platform = platform.as_array().unwrap();
+    assert_eq!(platform.len(), 4);
     for expected in [task, child] {
-        assert!(listed
+        assert!(platform
             .iter()
             .any(|row| row["task"]["id"] == expected["task"]["id"]));
     }
-    let listed = run(&["task", "list", "--wave", "other", "--json"]);
-    let listed = listed.as_array().unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0]["task"]["id"], other["task"]["id"]);
+    let other_rows = list("other");
+    let other_rows = other_rows.as_array().unwrap();
+    assert_eq!(other_rows.len(), 3);
+    assert!(other_rows
+        .iter()
+        .any(|row| row["task"]["id"] == other["task"]["id"]));
 
     let ambiguous = command(
         repo.path(),
         home.path(),
-        &["memory", "list", "--wave", "sync", "--json"],
+        &["memory", "list", "--work", "sync", "--json"],
     )
     .output()
     .unwrap();
     assert!(!ambiguous.status.success());
     let error = String::from_utf8_lossy(&ambiguous.stderr);
-    assert!(error.contains("sync' is ambiguous"), "{error}");
-    assert!(error.contains("other/sync, platform/sync"), "{error}");
-    let qualified = run(&["memory", "list", "--wave", "PLATFORM/SYNC", "--json"]);
-    assert_eq!(qualified["selected"], memory["selected"]);
-    assert_eq!(qualified["entries"], memory["entries"]);
+    assert!(
+        error.contains("other/sync") && error.contains("platform/sync"),
+        "{error}"
+    );
+    assert_eq!(list_memory("PLATFORM/SYNC")["entries"], memory["entries"]);
 }
 
 #[test]
@@ -265,7 +266,7 @@ fn concurrent_creations_are_distinct_and_failed_checkout_retains_its_task() {
     lf(
         repo.path(),
         home.path(),
-        &["wave", "add", "inbox", "--json"],
+        &["work", "create", "--name", "inbox", "--json"],
     );
     let args = [
         "task",
@@ -301,9 +302,9 @@ fn concurrent_creations_are_distinct_and_failed_checkout_retains_its_task() {
     let wave = lf(
         repo.path(),
         home.path(),
-        &["wave", "status", "inbox", "--json"],
+        &["work", "status", "inbox", "--json"],
     );
-    assert_eq!(wave["tasks"]["items"].as_array().unwrap().len(), 3);
+    assert_eq!(wave["children"].as_array().unwrap().len(), 3);
     let git = Command::new("/bin/sh")
         .args(["-c", "command -v git"])
         .output()
@@ -515,7 +516,7 @@ fn stored_fields_preserve_order_and_assignment() {
     let status = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     for field in ["name", "description", "rank", "assignee"] {
         assert_eq!(
-            status["task"][if field == "name" { "title" } else { field }],
+            status["row"]["task"][if field == "name" { "title" } else { field }],
             fields[field]
         );
     }
@@ -532,7 +533,7 @@ fn stored_fields_preserve_order_and_assignment() {
     let wave = lf(
         repo.path(),
         home.path(),
-        &["desktop", "wave", "inbox", "--json"],
+        &["desktop", "plan", "inbox", "--json"],
     );
     assert_eq!(wave["tasks"]["items"].as_array().unwrap().len(), 2);
     assert_eq!(wave["tasks"]["items"][0]["task"]["id"], id);
@@ -540,104 +541,56 @@ fn stored_fields_preserve_order_and_assignment() {
 }
 
 #[test]
-fn nested_waves_create_files_and_their_tasks_follow_renames_and_moves() {
+fn nested_work_keeps_its_identity_through_rename_and_reparenting() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    let created = lf(
-        repo.path(),
-        home.path(),
-        &[
-            "task",
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    run(&["work", "create", "--name", "tools"]);
+    let parser = run(&[
+        "work", "create", "--name", "parser", "--parent", "tools", "--json",
+    ]);
+    let create = |parent| {
+        run(&[
+            "work",
             "create",
-            "--wave",
-            "tools/parser",
-            "--title",
             "Nested work",
+            "--parent",
+            parent,
             "--json",
-        ],
-    )["task"]
-        .clone();
-    let status = lf(
-        repo.path(),
-        home.path(),
-        &["desktop", "task", created["id"].as_str().unwrap(), "--json"],
-    );
-    let again = lf(
-        repo.path(),
-        home.path(),
-        &[
-            "task",
-            "create",
-            "--wave",
-            "tools/parser",
-            "--title",
-            "Another task",
-            "--json",
-        ],
-    )["task"]
-        .clone();
-    let other = lf(
-        repo.path(),
-        home.path(),
-        &["desktop", "task", again["id"].as_str().unwrap(), "--json"],
-    );
-    assert_eq!(status["parent"]["short_name"], "parser");
-    assert_eq!(status["task"]["parent_id"], other["task"]["parent_id"]);
-    lf(
-        repo.path(),
-        home.path(),
-        &["wave", "rename", "tools", "instruments", "--json"],
-    );
-    let renamed = lf(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "instruments/parser", "--json"],
-    );
-    assert_eq!(renamed["tasks"]["items"][0]["task"]["id"], created["id"]);
-    lf(
-        repo.path(),
-        home.path(),
-        &["wave", "add", "instruments/lexer", "--json"],
-    );
-    lf(
-        repo.path(),
-        home.path(),
-        &[
-            "task",
-            "move",
-            created["id"].as_str().unwrap(),
-            "--wave",
-            "instruments/lexer",
-        ],
-    );
-    let lexer = lf(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "instruments/lexer", "--json"],
-    );
-    assert_eq!(lexer["tasks"]["items"][0]["task"]["id"], created["id"]);
-    let wave = lf(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "instruments/parser", "--json"],
-    );
-    assert_eq!(wave["tasks"]["items"].as_array().unwrap().len(), 1);
-    let wave_id = wave["wave"]["id"].as_str().unwrap();
-    let by_id = lf(
-        repo.path(),
-        home.path(),
-        &[
-            "task",
-            "create",
-            "--wave",
-            wave_id,
-            "--title",
-            "Stable scope",
-            "--json",
-        ],
-    )["task"]
-        .clone();
-    assert!(uuid::Uuid::parse_str(by_id["id"].as_str().unwrap()).is_ok());
+        ])
+    };
+    let first = create("tools/parser");
+    let second = create("tools/parser");
+    let id = first["task"]["id"].as_str().unwrap();
+    assert_eq!(first["task"]["parent_id"], parser["task"]["id"]);
+    assert_eq!(second["task"]["parent_id"], parser["task"]["id"]);
+
+    run(&["work", "update", "tools", "--name", "instruments"]);
+    let status = |name| run(&["work", "status", name, "--json"]);
+    let renamed = status("instruments/parser");
+    assert_eq!(renamed["task"]["id"], parser["task"]["id"]);
+    assert!(renamed["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|child| child["id"] == id));
+    let lexer = run(&[
+        "work",
+        "create",
+        "--name",
+        "lexer",
+        "--parent",
+        "instruments",
+        "--json",
+    ]);
+    run(&["work", "update", id, "--parent", "instruments/lexer"]);
+    assert_eq!(status("instruments/lexer")["children"][0]["id"], id);
+    assert_eq!(status(id)["task"]["parent_id"], lexer["task"]["id"]);
+    let parser_children = status("instruments/parser");
+    assert_eq!(parser_children["children"].as_array().unwrap().len(), 1);
+    assert_eq!(parser_children["children"][0]["id"], second["task"]["id"]);
+    let by_id = create(parser["task"]["id"].as_str().unwrap());
+    assert_eq!(by_id["task"]["parent_id"], parser["task"]["id"]);
     assert!(!repo.path().join(".lf/wave").exists());
     assert!(!repo.path().join(".lf/config.yaml").exists());
 }
@@ -651,7 +604,7 @@ fn public_task_prefixes_resolve_and_report_ambiguity() {
     lf(
         repo.path(),
         home.path(),
-        &["wave", "add", "inbox", "--json"],
+        &["work", "create", "--name", "inbox", "--json"],
     );
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
@@ -696,8 +649,7 @@ fn public_task_prefixes_resolve_and_report_ambiguity() {
     .unwrap();
     assert!(!failed.status.success());
     let error = String::from_utf8_lossy(&failed.stderr);
-    assert!(error.contains(first));
-    assert!(error.contains(second));
+    assert!(error.contains("is ambiguous; use its ID"), "{error}");
     lf(
         repo.path(),
         home.path(),
@@ -792,13 +744,20 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     let wave = lf(
         repo.path(),
         home.path(),
-        &["wave", "status", "inbox", "--json"],
+        &["work", "status", "inbox", "--json"],
     );
-    assert_eq!(wave["tasks"]["items"].as_array().unwrap().len(), 2);
-    assert_eq!(wave["project"]["value"]["name"], "inbox");
-    repo.create_file(
-        ".lf/wave/inbox/GOAL.md",
-        "## Objective\n\nKeep private parser work local.\n",
+    assert_eq!(wave["children"].as_array().unwrap().len(), 2);
+    assert_eq!(wave["links"], serde_json::json!([]));
+    lf(
+        repo.path(),
+        home.path(),
+        &[
+            "work",
+            "update",
+            "inbox",
+            "--description",
+            "Keep private parser work local.",
+        ],
     );
     let memory = lf(
         repo.path(),
@@ -827,7 +786,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     let edited_wave = lf(
         repo.path(),
         home.path(),
-        &["wave", "status", "inbox", "--json"],
+        &["work", "status", "inbox", "--json"],
     );
     assert!(edited_wave
         .to_string()
@@ -886,13 +845,13 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     let wave = lf(
         repo.path(),
         home.path(),
-        &["wave", "status", "inbox", "--json"],
+        &["work", "status", "inbox", "--json"],
     );
-    assert!(wave["tasks"]["items"]
+    assert!(wave["children"]
         .as_array()
         .unwrap()
         .iter()
-        .all(|entry| entry["task"]["id"] != other_id));
+        .all(|entry| entry["id"] != other_id));
     let retained = lf(
         repo.path(),
         home.path(),
@@ -912,7 +871,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     .output()
     .unwrap();
     assert!(!rejected.status.success());
-    assert!(repo.path().join(".lf/wave/inbox/GOAL.md").is_file());
+    assert!(!repo.path().join(".lf/wave").exists());
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let changed = Command::new("git")
         .current_dir(repo.path())
@@ -920,7 +879,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
         .output()
         .unwrap();
     assert!(changed.status.success());
-    assert_eq!(String::from_utf8_lossy(&changed.stdout), "?? .lf/\n");
+    assert!(changed.stdout.is_empty());
 }
 
 #[test]
@@ -1082,104 +1041,6 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
 }
 
 #[test]
-fn a_wave_is_made_with_one_project_and_every_task_joins_it() {
-    for connected in [false, true] {
-        let repo = TestRepo::new();
-        let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("loopflow.db");
-        let added = lf(
-            repo.path(),
-            home.path(),
-            &["wave", "add", "product", "--json"],
-        );
-        assert_eq!(added["created"], true);
-        // Linear arrives after the Wave, so its Project is not in Linear yet.
-        if connected {
-            repo.create_file(
-                ".lf/config.yaml",
-                "planning:\n  provider: linear\n  team: fixture-team\n",
-            );
-        }
-        let store = loopflow_execution::store::open_sqlite(&path).unwrap();
-        let wave = loopflow_model::id::WaveId::parse(added["id"].as_str().unwrap()).unwrap();
-        let project = store.project_of_wave(&wave).unwrap().unwrap();
-        assert_eq!(project.name, "product");
-        let plan = lf(
-            repo.path(),
-            home.path(),
-            &["wave", "plan", "product", "--json"],
-        );
-        assert_eq!(plan["project"]["value"]["name"], "product");
-
-        let create = |title: &str| {
-            let output = command(
-                repo.path(),
-                home.path(),
-                &["task", "create", "--wave", "product", "--title", title],
-            )
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            (
-                String::from_utf8(output.stdout).unwrap(),
-                String::from_utf8(output.stderr).unwrap(),
-            )
-        };
-        let (first, warning) = create("First");
-        assert!(!first.contains("in Project"), "{first}");
-        assert_eq!(
-            warning.contains("pending Linear sync"),
-            connected,
-            "{warning}"
-        );
-        let tasks = store.list_tasks(Some(&wave)).unwrap();
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].project_id.as_ref(), Some(&project.id));
-        assert_eq!(
-            unconfirmed(
-                &store,
-                loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(tasks[0].id.clone()),
-                loopflow_storage::sqlite::tracker_actions::ActionKind::Create,
-            )
-            .is_some(),
-            connected
-        );
-
-        // It ends in the tracker; it is still the Wave's, and the next Task joins it.
-        rusqlite::Connection::open(&path)
-            .unwrap()
-            .execute(
-                "UPDATE projects SET status='completed' WHERE id=?1",
-                [project.id.as_str()],
-            )
-            .unwrap();
-        create("Second");
-        for task in store.list_tasks(Some(&wave)).unwrap() {
-            assert_eq!(task.project_id.as_ref(), Some(&project.id));
-        }
-        assert_eq!(store.list_projects().unwrap().len(), 1);
-        let status = String::from_utf8(
-            command(repo.path(), home.path(), &["wave", "status", "product"])
-                .output()
-                .unwrap()
-                .stdout,
-        )
-        .unwrap();
-        assert!(status.contains("· completed"), "{status}");
-        assert_eq!(
-            status.contains("not in Linear yet; `lf wave create product` makes it"),
-            connected,
-            "{status}"
-        );
-    }
-}
-
-#[test]
 fn project_reads_keep_canonical_identity_after_edits() {
     for connected in [false, true] {
         let repo = TestRepo::new();
@@ -1264,7 +1125,7 @@ fn project_reads_keep_canonical_identity_after_edits() {
             let status = lf(
                 repo.path(),
                 home.path(),
-                &["desktop", "wave", "product", "--json"],
+                &["desktop", "plan", "product", "--json"],
             );
             {
                 let rows = &status["tasks"]["items"];
@@ -1274,7 +1135,7 @@ fn project_reads_keep_canonical_identity_after_edits() {
                 assert_eq!(task["id"], saved.id.as_str());
                 assert_eq!(task["tracker_id"], "linear-task");
                 assert_eq!(
-                    task["name"],
+                    task["title"],
                     if edited {
                         "Local title"
                     } else {
@@ -1296,7 +1157,7 @@ fn project_reads_keep_canonical_identity_after_edits() {
             assert_eq!(retained.base_commit, saved.base_commit);
             assert_eq!(retained.tracker_synced_at, saved.tracker_synced_at);
             {
-                let row = &status["project"]["value"];
+                let row = &status["waves"][0]["project"]["value"];
                 assert_eq!(row["id"], project.id.as_str());
                 assert_eq!(
                     row["tracker_id"],
@@ -1346,23 +1207,18 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             url: None,
             team_ids: vec!["fixture-team".into()],
         };
-        loopflow_execution::store::sqlite::linear_events::accept_linear_project_in(
-            &store,
-            wave.id(),
-            &project,
-            17,
-            loopflow_storage::planning_sync::TrackerKind::Linear,
-        )
-        .unwrap();
-        let project_id = store.project_of_wave(wave.id()).unwrap().unwrap().id;
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        if !mapped {
-            conn.execute(
-                "UPDATE projects SET external_project_id=NULL WHERE id=?1",
-                [project_id.as_str()],
+        if mapped {
+            loopflow_execution::store::sqlite::linear_events::accept_linear_project_in(
+                &store,
+                wave.id(),
+                &project,
+                17,
+                loopflow_storage::planning_sync::TrackerKind::Linear,
             )
             .unwrap();
         }
+        let project_id = store.seed_project(wave.id()).unwrap().id;
+        let conn = rusqlite::Connection::open(&path).unwrap();
         let create = || {
             let output = command(
                 repo.path(),
@@ -1432,12 +1288,12 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         }
         let selector = if mapped { "FIX-2" } else { second.as_str() };
         let edit = [
-            "task",
-            "edit",
+            "work",
+            "update",
             selector,
             "--title",
             "Saved offline",
-            "--notes",
+            "--description",
             "",
             "--rank",
             "0",
@@ -1450,14 +1306,14 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr).contains(" · queued"),
-            connected
-        );
         // Edits are queued once the Task has a tracker object or a queued
         // creation; otherwise its creation will carry them.
         let pending = store.pending_task_fields(&second).unwrap();
-        assert_eq!(pending.len(), if mapped || connected { 3 } else { 0 });
+        assert_eq!(
+            pending.len(),
+            if mapped || connected { 3 } else { 0 },
+            "connected={connected}, mapped={mapped}: {pending:?}"
+        );
         assert!(store.pending_task_fields(&first).unwrap().is_empty());
         assert_eq!(
             unconfirmed(
@@ -1533,13 +1389,6 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         .task_tracker_sync(&second)
         .unwrap();
         assert_eq!(status["sync"], serde_json::to_value(&sync).unwrap());
-        assert_eq!(
-            String::from_utf8(output.stderr).unwrap(),
-            sync.lines()
-                .into_iter()
-                .map(|line| format!("{line}\n"))
-                .collect::<String>()
-        );
         assert_eq!(sync.actions.is_empty(), !connected);
         if connected {
             assert_eq!(sync.actions.iter().any(|a| a.change == "order"), mapped);
@@ -1549,7 +1398,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         let desktop = lf(
             repo.path(),
             home.path(),
-            &["desktop", "wave", "product", "--json"],
+            &["desktop", "plan", "product", "--json"],
         );
         let task = desktop["tasks"]["items"]
             .as_array()
@@ -1560,8 +1409,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         assert_eq!(task["task"]["sync"], status["sync"]);
         assert!(task["reference"]["workspace"].is_null());
         if connected && !mapped {
-            // `lf wave plan connect` makes the Project and binds it: the
-            // reorder made meanwhile is sent then, behind the Tasks' creates.
+            // The observed Project confirms the binding and lets the queued
+            // reorder follow the Tasks' creates.
             loopflow_execution::store::sqlite::linear_events::accept_linear_project_in(
                 &store,
                 wave.id(),
@@ -1663,6 +1512,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
 
 #[test]
 fn moving_saves_membership_offline_and_retains_inbound_changes() {
+    use crate::lf::commands::write::Write;
     use loopflow_execution::durable::TaskId;
     use loopflow_execution::work::task::NewTask;
 
@@ -1682,7 +1532,6 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 canonical.to_string(),
             );
             loopflow_execution::work::wave::bootstrap::upsert_wave(&store, &wave).unwrap();
-            lf(repo.path(), home.path(), &["wave", "add", name, "--json"]);
             let mut project = store.seed_project(wave.id()).unwrap();
             if mapped {
                 project.tracker_id =
@@ -1744,7 +1593,16 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
                 .unwrap();
         }
         let task = store.task(&task.id).unwrap().unwrap();
-        let args = ["task", "move", task.id.as_str(), "--wave", "destination"];
+        let _home = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
+        let move_to = |wave: &str| {
+            Write::TaskMove {
+                directory: repo.path().into(),
+                issue: task.id.to_string(),
+                wave: Some(wave.into()),
+                machine: None,
+            }
+            .run()
+        };
         let revision = || {
             db.query_row(
                 "SELECT revision FROM store_revisions WHERE domain='planning'",
@@ -1755,11 +1613,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         };
         let before = revision();
         db.execute_batch("CREATE TRIGGER fail_refile BEFORE INSERT ON plan_changes BEGIN SELECT RAISE(ABORT,'injected receipt failure'); END;").unwrap();
-        assert!(!command(repo.path(), home.path(), &args)
-            .output()
-            .unwrap()
-            .status
-            .success());
+        assert!(move_to("destination").is_err());
         db.execute_batch("DROP TRIGGER fail_refile").unwrap();
         assert_eq!(
             store.task(&task.id).unwrap().unwrap().project_id,
@@ -1767,16 +1621,8 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         );
         assert!(store.pending_task_fields(&task.id).unwrap().is_empty());
         assert_eq!(revision(), before);
-        let output = command(repo.path(), home.path(), &args).output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr).contains(" · queued"),
-            connected
-        );
+        let reply = move_to("destination").unwrap();
+        assert_eq!(serde_json::to_value(reply).unwrap()["id"], task.id.as_str());
         let moved = store.task(&task.id).unwrap().unwrap();
         assert_eq!(moved.project_id, Some(projects[1].id.clone()));
         assert_eq!(moved.wave_id, Some(projects[1].wave_id.clone()));
@@ -1796,11 +1642,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         // A repeated command may refresh exchange status, but cannot edit the Task
         // or enqueue another membership effect.
         let before = store.task(&task.id).unwrap().unwrap();
-        assert!(command(repo.path(), home.path(), &args)
-            .output()
-            .unwrap()
-            .status
-            .success());
+        move_to("destination").unwrap();
         assert_eq!(store.task(&task.id).unwrap().unwrap(), before);
         assert_eq!(store.pending_task_fields(&task.id).unwrap(), changes);
         if mapped {
@@ -1864,18 +1706,7 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             [task.id.as_str()],
         )
         .unwrap();
-        let moved = command(
-            repo.path(),
-            home.path(),
-            &["task", "move", task.id.as_str(), "--wave", "source"],
-        )
-        .output()
-        .unwrap();
-        assert!(
-            moved.status.success(),
-            "{}",
-            String::from_utf8_lossy(&moved.stderr)
-        );
+        move_to("source").unwrap();
         assert_eq!(
             store.task(&task.id).unwrap().unwrap().project_id,
             Some(projects[0].id.clone())
@@ -1917,12 +1748,24 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         .unwrap();
         let graph = "- cmd: help\n";
         std::fs::write(repo.path().join(".lf/graphs/finish.yaml"), graph).unwrap();
-        let project = lf(
-            repo.path(),
-            home.path(),
-            &["wave", "add", "tools/parser", "--json"],
+        let store =
+            loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+        let imported = loopflow_execution::work::wave::bootstrap::import_wave(
+            &store,
+            repo.path().to_str().unwrap(),
+            "tools/parser",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            store
+                .work_by_id(&loopflow_model::id::WorkId::parse(imported.as_str()).unwrap())
+                .unwrap()
+                .unwrap()
+                .id
+                .as_str(),
+            imported.as_str()
         );
-        assert!(project["id"].is_string());
         if connected {
             std::fs::write(
                 repo.path().join(".lf/config.yaml"),
@@ -2030,15 +1873,18 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
         lf(
             repo.path(),
             home.path(),
-            &["wave", "rename", "tools", "instruments", "--json"],
+            &["work", "update", "tools", "--name", "instruments", "--json"],
         );
         let status = lf(
             repo.path(),
             home.path(),
-            &["wave", "status", "instruments/parser", "--json"],
+            &["work", "status", "instruments/parser", "--json"],
         );
-        assert_eq!(status["wave"]["goal"], "Preserve tokens.");
-        assert_eq!(status["tasks"]["items"][0]["task"]["id"], task_id);
+        assert_eq!(
+            status["task"]["description"],
+            "## Objective\n\nPreserve tokens.\n"
+        );
+        assert_eq!(status["children"][0]["id"], task_id);
         assert!(!repo.path().join(".lf/wave").exists());
         assert_eq!(
             std::fs::read_to_string(repo.path().join("authored-wave/tools/GOAL.md")).unwrap(),
@@ -2271,7 +2117,7 @@ fn ordinary_task_creation_returns_resolvable_identifier_without_a_public_retry_t
         String::from_utf8_lossy(&output.stderr)
     );
     let output = String::from_utf8(output.stdout).unwrap();
-    let identifier = output.split_whitespace().last().unwrap();
+    let identifier = output.split_whitespace().next().unwrap();
     let status = lf(
         repo.path(),
         home.path(),
@@ -2287,28 +2133,26 @@ fn ordinary_task_creation_returns_resolvable_identifier_without_a_public_retry_t
 }
 
 #[test]
-fn wave_sync_offline_leaves_the_project_unbound_and_queues_no_create() {
+fn desktop_refresh_offline_leaves_named_work_unlinked_and_queues_no_create() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     lf(
         repo.path(),
         home.path(),
-        &["wave", "add", "inbox", "--json"],
+        &["work", "create", "--name", "inbox", "--json"],
     );
     repo.create_file(
         ".lf/config.yaml",
         "planning:\n  provider: linear\n  team: fixture-team\n",
     );
-    let output = command(repo.path(), home.path(), &["wave", "sync", "inbox"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
-    // Sync never makes a Project, so no credential is asked for.
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let _home = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
+    // The Desktop refresh exchanges planning without requesting Project creation.
+    crate::lf::commands::write::Write::WaveSync {
+        directory: repo.path().into(),
+        wave: "inbox".into(),
+    }
+    .run()
+    .unwrap();
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let queued: i64 = db
         .query_row(
@@ -2318,26 +2162,18 @@ fn wave_sync_offline_leaves_the_project_unbound_and_queues_no_create() {
         )
         .unwrap();
     assert_eq!(queued, 0);
-    let status = lf(
+    let links = lf(
         repo.path(),
         home.path(),
-        &["wave", "status", "inbox", "--json"],
+        &["work", "links", "inbox", "--json"],
     );
-    assert!(
-        status["project"]["value"]["tracker_id"].is_null(),
-        "{status}"
-    );
-    assert_eq!(
-        status["project"]["value"]["unbound"],
-        "not in Linear yet; `lf wave create inbox` makes it"
-    );
+    assert_eq!(links, serde_json::json!([]));
 }
 
 #[test]
-fn cli_wave_sync_forces_inventory_after_a_fresh_desktop_tick() {
-    use crate::lf::commands::{mutation, write::Write};
-    use clap::Parser;
-    use loopflow_execution::command::CommandIo;
+fn forced_tracker_refresh_reads_inventory_after_a_fresh_desktop_tick() {
+    use crate::lf::commands::{ops::refresh_status, write::Write};
+    use loopflow_execution::ops::planning_sync::WaveInventory;
     use loopflow_execution::test_support::planning_tasks::with_planning_task;
 
     with_planning_task(|runtime, _, repo, _, state| {
@@ -2350,22 +2186,8 @@ fn cli_wave_sync_forces_inventory_after_a_fresh_desktop_tick() {
         .unwrap();
         assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 0);
 
-        let args = ["lf", "wave", "sync", "product", "--json"].map(str::to_owned);
-        let cli = crate::lf::Cli::try_parse_from(&args).unwrap();
-        let mut output = Vec::new();
-        mutation::run(
-            &cli,
-            &args,
-            repo,
-            &mut CommandIo {
-                input: &mut std::io::empty(),
-                output: &mut output,
-                error: &mut Vec::new(),
-            },
-        )
-        .unwrap();
-        let status: Value = serde_json::from_slice(&output).unwrap();
-        assert_eq!(status["project"]["value"]["tracker_id"], "project-1");
+        let refreshed = refresh_status(repo, Some("product"), WaveInventory::Force).unwrap();
+        assert_eq!(refreshed.as_deref(), Some("product"));
         assert_eq!(runtime.block_on(state.lock()).sent("ListProjectIssues"), 1);
     });
 }
@@ -2453,75 +2275,65 @@ fn wave_sync_makes_no_project_and_work_link_makes_only_its_own() {
 }
 
 #[test]
-fn wave_planning_distinguishes_missing_registry_from_unreadable_and_removes_old_roots() {
+fn work_reads_distinguish_missing_registry_from_unreadable() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    let shown = lf(repo.path(), home.path(), &["wave", "show", "--json"]);
-    assert_eq!(shown["waves"], serde_json::json!([]));
-    assert!(!home.path().join("loopflow.db").exists());
-    // Definitions are files: reading them needs no registry and creates none.
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    let db = home.path().join("loopflow.db");
+    assert!(!db.exists());
     for args in [
-        vec!["graph", "show", "code", "--json"],
-        vec!["graph", "list", "--json"],
+        &["graph", "show", "code", "--json"][..],
+        &["graph", "list", "--json"],
     ] {
-        lf(repo.path(), home.path(), &args);
-        assert!(!home.path().join("loopflow.db").exists());
+        run(args);
+        assert!(!db.exists());
     }
-    let graph_reads = [vec!["wave", "graph", "show", "missing", "--json"]];
-    for args in &graph_reads {
-        let output = command(repo.path(), home.path(), args).output().unwrap();
-        assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("registry is absent"));
-        assert!(!home.path().join("loopflow.db").exists());
-    }
-    std::fs::write(home.path().join("loopflow.db"), "not a database").unwrap();
-    for args in &graph_reads {
-        let output = command(repo.path(), home.path(), args).output().unwrap();
+    repo.create_file(".lf/wave/legacy/config.yaml", "agent: codex\n");
+    let legacy = run(&["--wave", "legacy", "config", "scope", "--json"]);
+    assert_eq!(legacy["settings"]["agent"]["value"], "codex");
+    assert!(!db.exists());
+    let read = |args: &[&str]| command(repo.path(), home.path(), args).output().unwrap();
+    let scoped = &["--work", "missing", "config", "scope", "--json"];
+    let absent = read(scoped);
+    assert!(!absent.status.success());
+    assert!(String::from_utf8_lossy(&absent.stderr).contains("is not registered"));
+    assert!(!db.exists());
+    std::fs::write(&db, "not a database").unwrap();
+    for args in [&scoped[..], &["work", "list", "--named", "--json"]] {
+        let output = read(args);
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
-        assert_eq!(
-            std::fs::read(home.path().join("loopflow.db")).unwrap(),
-            b"not a database"
-        );
+        assert_eq!(std::fs::read(&db).unwrap(), b"not a database");
     }
-    let output = command(repo.path(), home.path(), &["wave", "show", "--json"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
     for root in ["roadmap", "project"] {
-        let output = command(repo.path(), home.path(), &[root, "--help"])
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "retired command {root} survived");
+        assert!(!read(&[root, "--help"]).status.success());
     }
 }
 
 #[test]
-fn wave_create_from_a_worktree_saves_one_brief_for_both_checkouts() {
+fn work_create_from_a_linked_checkout_saves_one_brief_for_both_checkouts() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let checkout = repo.create_named_worktree("wave-documents");
     let before = repo.head_sha();
     let args = [
-        "wave",
-        "add",
+        "work",
+        "create",
+        "--name",
         "local",
-        "--objective",
+        "--description",
         "The shared objective.",
         "--json",
     ];
     let added = lf(&checkout, home.path(), &args);
-    assert_eq!(added["created"], true);
-    assert_eq!(added["files"]["state"], "unchanged");
     assert_eq!(repo.head_sha(), before);
     assert!(!repo.path().join(".lf/wave/local").exists());
     assert!(!checkout.join(".lf/wave/local").exists());
-    let again = lf(&checkout, home.path(), &args);
-    assert_eq!(again["created"], false);
-    assert_eq!(again["id"], added["id"]);
-    assert_eq!(again["files"]["state"], "unchanged");
-    let listing = lf(repo.path(), home.path(), &["wave", "list", "--json"]);
+    let listing = lf(
+        repo.path(),
+        home.path(),
+        &["work", "list", "--named", "--json"],
+    );
     assert_eq!(listing.as_array().unwrap().len(), 1);
 
     let goal = checkout.join(".lf/wave/local/GOAL.md");
@@ -2542,18 +2354,23 @@ fn wave_create_from_a_worktree_saves_one_brief_for_both_checkouts() {
     let status = lf(
         &checkout,
         home.path(),
-        &["wave", "status", "local", "--json"],
+        &["work", "status", "local", "--json"],
     );
-    assert_eq!(status["wave"]["goal"], "The shared objective.");
-    let listing = lf(&checkout, home.path(), &["wave", "list", "--json"]);
-    assert_eq!(listing[0]["goal"], "The shared objective.");
+    assert_eq!(status["task"]["description"], "The shared objective.");
+    let listing = lf(
+        &checkout,
+        home.path(),
+        &["work", "list", "--named", "--json"],
+    );
+    assert_eq!(listing[0]["task"]["description"], "The shared objective.");
+    assert_eq!(listing[0]["task"]["id"], added["task"]["id"]);
     let main = lf(
         repo.path(),
         home.path(),
-        &["wave", "status", "local", "--json"],
+        &["work", "status", "local", "--json"],
     );
     assert_eq!(
-        main["wave"]["goal"], "The shared objective.",
+        main["task"]["description"], "The shared objective.",
         "both checkouts read the saved brief"
     );
     let context = lf(
@@ -2686,7 +2503,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
         let wave = lf(
             repo.path(),
             home.path(),
-            &["desktop", "wave", "inbox", "--json"],
+            &["desktop", "plan", "inbox", "--json"],
         );
         let summary = &wave["tasks"]["items"][0]["task"];
         assert_eq!(
@@ -2890,27 +2707,34 @@ fn waveless_task_lifecycle() {
     let listed = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(listed[0]["task"]["id"], id);
     assert_eq!(listed[0]["graph_name"], "proof");
-    let inventory = lf(repo.path(), home.path(), &["wave", "show", "--json"]);
-    assert_eq!(inventory["tasks"]["items"][0]["task"]["id"], id);
     let placed = lf(repo.path(), home.path(), &["checkout", id, "--json"]);
     let before = run_until_waiting(repo.path(), home.path(), &["task", "run", id], id);
     assert_eq!(before["position"]["step"], "review");
     lf(
         repo.path(),
         home.path(),
-        &["wave", "add", "product", "--json"],
+        &["work", "create", "--name", "product", "--json"],
     );
     lf(
         repo.path(),
         home.path(),
-        &["task", "move", id, "--wave", "product"],
+        &["work", "update", id, "--parent", "product"],
     );
     let attached = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
     assert_eq!(attached["execution"]["worktree"], placed["worktree"]);
-    assert_eq!(attached["execution"]["wave"], "product");
+    let area = lf(
+        repo.path(),
+        home.path(),
+        &["work", "status", "product", "--json"],
+    );
+    assert_eq!(attached["task"]["parent_id"], area["task"]["id"]);
+    assert_eq!(attached["row"]["task"]["area_id"], area["task"]["id"]);
     assert_eq!(task_graph(repo.path(), home.path(), id), before);
-    lf(repo.path(), home.path(), &["task", "move", id, "--no-wave"]);
-    lf(repo.path(), home.path(), &["task", "move", id, "--no-wave"]);
+    lf(
+        repo.path(),
+        home.path(),
+        &["work", "update", id, "--parent", "none"],
+    );
     let detached = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(detached[0]["task"]["id"], id);
     assert!(detached[0]["task"]["area_id"].is_null());
@@ -2993,7 +2817,7 @@ fn graph_defaults_follow_task_wave_and_repository() {
     lf(
         repo.path(),
         home.path(),
-        &["wave", "add", "product", "--json"],
+        &["work", "create", "--name", "product", "--json"],
     );
     lf(
         repo.path(),
@@ -3023,7 +2847,11 @@ fn graph_defaults_follow_task_wave_and_repository() {
         home.path(),
         &["--wave", "product", "set", "graph", "explicit"],
     );
-    lf(repo.path(), home.path(), &["task", "move", id, "--no-wave"]);
+    lf(
+        repo.path(),
+        home.path(),
+        &["work", "update", id, "--parent", "none"],
+    );
     repo.create_file(".lf/config.yaml", "graph: ''\n");
     // The Task keeps the graph it took up.
     assert_eq!(task_graph(repo.path(), home.path(), id), captured);
@@ -3081,9 +2909,9 @@ fn task_creation_defaults_to_standalone_in_bound_contexts() {
     let wave = lf(
         repo.path(),
         home.path(),
-        &["wave", "add", "product", "--json"],
+        &["work", "create", "--name", "product", "--json"],
     );
-    let wave_id = wave["id"].as_str().unwrap();
+    let wave_id = wave["task"]["id"].as_str().unwrap();
     let parent = lf(
         repo.path(),
         home.path(),
@@ -3159,7 +2987,7 @@ fn memory_list_leaves_a_fresh_repository_unregistered() {
     .output()
     .unwrap();
     assert!(!missing.status.success());
-    assert!(String::from_utf8_lossy(&missing.stderr).contains("No Work is registered"));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("unknown Work \"billing\""));
 }
 
 #[test]
@@ -3189,11 +3017,15 @@ fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
         ".lf/wave/flow/parser/config.yaml",
         "id: 10000000-0000-4000-8000-000000000001\n",
     );
-    lf(
-        primary.path(),
-        primary_home.path(),
-        &["wave", "add", "flow/parser", "--json"],
-    );
+    let store =
+        loopflow_execution::store::open_sqlite(&primary_home.path().join("loopflow.db")).unwrap();
+    loopflow_execution::work::wave::bootstrap::import_wave(
+        &store,
+        primary.path().to_str().unwrap(),
+        "flow/parser",
+    )
+    .unwrap()
+    .unwrap();
     let wave_id = "f0000000-0000-4000-8000-000000000001";
     let head = git(primary.path(), &["rev-parse", "HEAD"]);
     std::fs::write(
@@ -3226,7 +3058,7 @@ fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
         &["memory", "list", "--wave", "flow", "--json"],
     );
     assert_eq!(notes["entries"][0]["id"], saved["id"]);
-    let owner = serde_json::json!({"kind": "wave", "id": wave_id});
+    let owner = serde_json::json!(wave_id);
     assert_eq!(notes["selected"], owner);
     assert_eq!(notes["entries"][0]["owner"], owner);
     assert_eq!(notes["entries"][0]["source"], "cli");

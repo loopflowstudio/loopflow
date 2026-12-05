@@ -1267,14 +1267,13 @@ fn work_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine() {
     let home = tempfile::tempdir().unwrap();
     repo.create_file(".lf/graphs/work-settings.yaml", "- cmd: graph show code\n");
     let run = |args: &[&str]| success(command(repo.path(), home.path(), args));
-    run(&["wave", "add", "platform"]);
+    run(&["work", "create", "--name", "platform"]);
     let task: serde_json::Value = serde_json::from_slice(
         &run(&[
-            "task",
+            "work",
             "create",
-            "--wave",
+            "--parent",
             "platform",
-            "--title",
             "Read inherited settings",
             "--json",
         ])

@@ -534,9 +534,7 @@ pub(super) fn save_work(
         Err(error) => return Err(error),
     };
     let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
-    if let Some(tracker) = tracker {
-        queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
-    }
+    queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
     Ok(())
 }
 
@@ -689,7 +687,7 @@ pub(super) fn apply_work(
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "tasks", id, &changed, origin, created)?;
         if let WriteOrigin::Spoke(Some(tracker)) = origin {
-            queue_work_changes(conn, id, fields, &before, created, tracker)?;
+            queue_work_changes(conn, id, fields, &before, created, Some(tracker))?;
         }
     }
     Ok(created)
@@ -743,7 +741,7 @@ fn queue_work_changes(
     fields: &[PlanField],
     before: &[PlanField],
     created: bool,
-    tracker: crate::planning_sync::TrackerKind,
+    tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
     if created {
         return Ok(());
@@ -807,7 +805,7 @@ fn queue_work_changes(
                         |field| matches!(field, PlanField::PullRequest(old) if old.url == pr.url),
                     ) =>
             {
-                super::tracker_actions::queue_pr_link(conn, id, pr, Some(tracker))?;
+                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
                 continue;
             }
             _ => continue,

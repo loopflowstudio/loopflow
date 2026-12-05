@@ -1474,11 +1474,11 @@ async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResul
 fn validate_preparation_status(task: &Task, status: WorkStatus) -> OpsResult<()> {
     match status {
         WorkStatus::Done => Err(task_error(format!(
-            "Task {} is done; `lf task reopen {}` reopens planning without moving its Graph",
+            "Work {} is done; `lf work reopen {}` reopens planning without moving its Graph",
             task.identifier, task.identifier
         ))),
         WorkStatus::Abandoned => Err(task_error(format!(
-            "Task {} is abandoned; `lf task reopen {}` reopens it without moving its Graph",
+            "Work {} is abandoned; `lf work reopen {}` reopens it without moving its Graph",
             task.identifier, task.identifier
         ))),
         WorkStatus::Ready => Ok(()),

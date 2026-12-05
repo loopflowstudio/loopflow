@@ -349,7 +349,7 @@ impl Subscription {
     }
 }
 
-const PLANNING: &[&str] = &["desktop", "plan", "--all"];
+const PLANNING: &[&str] = &["plan", "list", "--all"];
 
 #[test]
 fn a_frame_is_its_answer_and_body() {
@@ -537,9 +537,9 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
     home.linear_repository();
     home.plan(1);
     // An open window keeps the repository's planning exchanged; no Task is selected.
-    let _sync = home.subscribe(&["planning", "status"]);
-    let tasks = home.subscribe(&["task", "list"]);
-    let status = home.subscribe(&["desktop", "task", "FIX-1"]);
+    let _sync = home.subscribe(&["repo", "tracker"]);
+    let tasks = home.subscribe(&["work", "list"]);
+    let status = home.subscribe(&["work", "show", "FIX-1"]);
     let listed = |body: &serde_json::Value, listed: bool| {
         body.as_array().is_some_and(|rows| {
             rows.iter().any(|row| row["task"]["identifier"] == "FIX-1") == listed
@@ -559,7 +559,7 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
                 })
         });
     }
-    let reopened = home.subscribe(&["task", "list"]);
+    let reopened = home.subscribe(&["work", "list"]);
     reopened.body(Duration::from_secs(30), |body| listed(body, true));
     let task = home.store.task_by_issue("FIX-1").unwrap().unwrap();
     assert!(task.worktree.is_none());
@@ -600,7 +600,7 @@ fn changing_the_tracker_keeps_hub_status_in_an_open_watch() {
     let config = config_dir.join("config.yaml");
     let released_config = "planning: {provider: git, shared: team}\n";
     std::fs::write(&config, released_config).unwrap();
-    let subscription = home.subscribe(&["planning", "status"]);
+    let subscription = home.subscribe(&["repo", "tracker"]);
     let read = |accept: &dyn Fn(&serde_json::Value) -> bool| {
         subscription.body(Duration::from_secs(10), |body| accept(body))
     };
@@ -621,7 +621,7 @@ fn changing_the_tracker_keeps_hub_status_in_an_open_watch() {
     assert_eq!(released.get("hub"), here.get("hub"));
 }
 
-/// The `git` commands one `lf wave show --all --json` runs, recorded by a shim
+/// The `git` commands one `lf plan list --all --json` runs, recorded by a shim
 /// ahead of the real `git` on PATH.
 fn planning_git_commands(home: &Path) -> Vec<String> {
     let shim = tempfile::tempdir().unwrap();
@@ -644,7 +644,7 @@ fn planning_git_commands(home: &Path) -> Vec<String> {
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let mut search = vec![shim.path().to_path_buf()];
     search.extend(std::env::split_paths(&path));
-    let output = lf(home, &["desktop", "plan", "--all", "--json"])
+    let output = lf(home, &["plan", "list", "--all", "--json"])
         .env("PATH", std::env::join_paths(search).unwrap())
         .stderr(Stdio::piped())
         .output()
@@ -727,14 +727,18 @@ fn processes_revision(home: &Path) -> i64 {
 #[test]
 fn reads_record_no_process_and_wake_no_reader() {
     let home = Machine::new();
+    home.linear_repository();
     home.plan(1);
     let before = processes_revision(home.path());
     for args in [
         &["history", "--json"][..],
         &["work", "list", "--named", "--json"],
-        &["desktop", "plan", "--all", "--json"],
+        &["plan", "list", "--all", "--json"],
     ] {
-        let output = lf(home.path(), args).output().unwrap();
+        let output = lf(home.path(), args)
+            .current_dir(home.repo())
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{args:?} failed");
     }
     assert_eq!(processes_revision(home.path()), before);

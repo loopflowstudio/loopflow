@@ -1241,7 +1241,7 @@ fn addressed_commands_validate_identity_before_reads_writes_and_forwarding() {
     for args in [
         vec!["--help"],
         vec!["--version"],
-        vec!["wave", "show", "--json"],
+        vec!["work", "list", "--named", "--json"],
         vec!["--repo", "/unavailable", "--explain"],
         vec!["machine", "rename", "mini", "changed"],
         vec!["self", "doctor", "--json"],
@@ -2748,9 +2748,9 @@ fn the_owner_server_picks_up_a_steer_from_its_hub() {
 }
 
 #[test]
-fn a_wave_reaches_a_fresh_hub_without_setup_there() {
+fn named_work_reaches_a_fresh_hub_without_setup_there() {
     use loopflow_execution::machine::{client::Connection, socket_path, wire::ServerOperation};
-    use loopflow_execution::work::wave;
+    use loopflow_model::id::WorkId;
     use loopflow_test_support::{MachineServer, TestRepo};
     use std::time::{Duration, Instant};
 
@@ -2786,7 +2786,7 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         assert_eq!(tracker["machine_id"], id);
         assert_eq!(tracker["unsent"], 0);
         assert_eq!(
-            hub(&["memory", "list", "--wave", "local-first", "--json"]),
+            hub(&["memory", "list", "--work", "local-first", "--json"]),
             tracker
         );
         let listed = fixture.json(&["machine", "list", "--json"]);
@@ -2800,9 +2800,9 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         assert_eq!(marked, [id]);
     };
     // This Machine already holds its writes. Sync works with both servers off.
-    laptop(&["wave", "create", "local-first"]);
+    laptop(&["work", "create", "--name", "local-first"]);
     assert_hub(local_id.as_str(), "this Machine");
-    assert_eq!(laptop(&["task", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
     assert!(!flags.join("dialed").exists());
 
     let lf = env!("CARGO_BIN_EXE_lf");
@@ -2813,24 +2813,34 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
     assert_eq!(laptop(&["machine", "hub", "mini"]).trim(), "Hub mini.");
-    laptop(&["wave", "create", "billing"]);
+    let create = |name| {
+        let receipt: Value =
+            serde_json::from_str(&laptop(&["work", "create", "--name", name, "--json"])).unwrap();
+        WorkId::parse(receipt["task"]["id"].as_str().unwrap()).unwrap()
+    };
+    let billing = create("billing");
     let repository = local
         .repository_id(local_path.to_str().unwrap())
         .unwrap()
         .unwrap();
-    let wave = local
-        .get_wave_at(&wave::discover(&local_path, "billing").unwrap())
-        .unwrap()
-        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
-    while remote.get_wave(wave.id()).unwrap().is_none() {
+    while remote.work_by_id(&billing).unwrap().is_none() {
         assert!(
             Instant::now() < deadline,
-            "Wave is absent on mini: {}",
+            "Work is absent on mini: {}",
             laptop(&["repo", "tracker"])
         );
         std::thread::sleep(Duration::from_millis(50));
     }
+    assert_eq!(
+        remote
+            .work_by_id(&billing)
+            .unwrap()
+            .unwrap()
+            .short_name
+            .as_deref(),
+        Some("billing")
+    );
     let checkout = remote.repository_path(&repository).unwrap().unwrap();
     assert_eq!(
         git(Path::new(&checkout), &["rev-parse", "HEAD"]),
@@ -2842,7 +2852,7 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
     );
     assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
     assert!(flags.join("dialed").exists());
-    laptop(&["task", "sync"]);
+    laptop(&["work", "sync"]);
     assert_hub(mini_id.as_str(), "mini");
 
     assert_eq!(
@@ -2861,15 +2871,11 @@ fn a_wave_reaches_a_fresh_hub_without_setup_there() {
     // Let the worker finish any in-flight exchange and read the cleared setting.
     sync_server();
     fs::remove_file(flags.join("dialed")).unwrap();
-    laptop(&["wave", "create", "stays-here"]);
-    assert_eq!(laptop(&["task", "sync"]).trim(), "nothing unsent");
+    let local_only = create("stays-here");
+    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
     sync_server();
     assert!(!flags.join("dialed").exists());
-    let local_only = local
-        .get_wave_at(&wave::discover(&local_path, "stays-here").unwrap())
-        .unwrap()
-        .unwrap();
-    assert!(remote.get_wave(local_only.id()).unwrap().is_none());
+    assert!(remote.work_by_id(&local_only).unwrap().is_none());
 }
 
 #[test]
@@ -3166,7 +3172,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
             .output()
             .unwrap()
     };
-    assert_success(&laptop(&["wave", "create", "billing"]));
+    assert_success(&laptop(&["work", "create", "--name", "billing"]));
     let sync = || {
         let result = laptop(&["task", "sync"]);
         assert!(
@@ -3331,8 +3337,8 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let bare = repo.bare_path();
     let remote_path = plan.remote_path.to_str().unwrap();
 
-    ok(&["wave", "create", "billing"]);
-    mini(&["wave", "create", "billing"]);
+    ok(&["work", "create", "--name", "billing"]);
+    mini(&["work", "create", "--name", "billing"]);
     let local_path = plan.local_path.to_str().unwrap();
     let wave_id = |store: &loopflow_execution::store::sqlite::SqliteStore, path: &str| {
         let live = store.list_waves(Some(path)).unwrap();
@@ -3390,7 +3396,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
-    for sync in [["task", "sync"], ["wave", "sync"]] {
+    for sync in [["task", "sync"], ["work", "sync"]] {
         let stopped = laptop(&sync);
         assert!(!stopped.status.success());
         assert!(
@@ -3401,8 +3407,8 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         );
     }
     ok(&["memory", "list"]);
-    ok(&["wave", "list"]);
-    ok(&["wave", "create", "local-only-at-first"]);
+    ok(&["work", "list", "--named"]);
+    ok(&["work", "create", "--name", "local-only-at-first"]);
     let local_only: Value = serde_json::from_str(&ok(&[
         "task",
         "create",
@@ -3429,7 +3435,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         ),
     );
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["wave", "sync", "billing"]);
+    ok(&["work", "sync"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(
         plan.local

@@ -518,16 +518,23 @@ def _persistence_errors(tables: set[str], persistence: Counter[str]) -> list[str
     return errors
 
 
+def _unescape(literal: str) -> str:
+    """Read the Rust escapes that can separate SQL words."""
+    joined = re.sub(r"\\\n\s*", "", literal)
+    return re.sub(r"\\[nrt]", " ", joined).replace(r"\"", '"')
+
+
 def _leaving_errors(migrations: list[tuple[str, str]], sources: dict[Path, str]) -> list[str]:
     leaving = {member for member in replay_leaving_marks(migrations) if "." not in member}
-    candidates = _words(leaving, re.IGNORECASE)
+    # No word boundaries: an escape such as `\n` may touch the name in source.
+    candidates = re.compile("|".join(map(re.escape, leaving)), re.IGNORECASE)
     references = {
         (table.lower(), path.as_posix())
         for path, source in sources.items()
         if candidates.search(source)
         for token in RUST_NON_CODE.finditer(source)
         if token["string"]
-        for table in SQL_TABLE.findall(token["string"].replace(r"\"", '"'))
+        for table in SQL_TABLE.findall(_unescape(token["string"]))
         if table.lower() in leaving
     }
     return [

@@ -337,6 +337,17 @@ def test_new_production_sql_cannot_touch_a_leaving_table(repo: Path, sql: str) -
     assert f"production SQL references leaving table waves: {path}" in _errors(repo)
 
 
+@pytest.mark.parametrize(
+    "literal",
+    ['"SELECT id FROM \\\n         waves"', r'"SELECT id\nFROM waves"', r'"SELECT id FROM\twaves"'],
+)
+def test_rust_escapes_cannot_hide_a_leaving_table(repo: Path, literal: str) -> None:
+    _write(repo, f"{architecture.MIGRATIONS}/mark.sql", "-- leaving: waves LOO-42\n")
+    path = "rust/loopflow-storage/src/new_reader.rs"
+    _write(repo, path, f"fn query() -> &'static str {{ {literal} }}\n")
+    assert f"production SQL references leaving table waves: {path}" in _errors(repo)
+
+
 def test_sql_in_tests_comments_or_ordinary_identifiers_is_not_production(repo: Path) -> None:
     _write(repo, f"{architecture.MIGRATIONS}/mark.sql", "-- leaving: waves LOO-42\n")
     _write(

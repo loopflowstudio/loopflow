@@ -749,16 +749,24 @@ the nearest tracker link of each kind. A pin is saved on this Machine. Use
 
 ### Tracker links
 
-"Project" in Loopflow means only the external Linear Project or Asana project
-a Wave links to; Loopflow has no separate Project layer of its own.
+A Project is an external Linear or Asana object linked to Work. Create a
+Project explicitly with `lf work create --name platform --project` or link it
+after filing the Work:
 
-- **Explicit Project creation:** use `lf work create --name platform --project` to
-  create `platform` in the configured Linear or Asana tracker. For an existing
-  Linear Project, use `lf wave plan connect platform <project>`.
-- **Nested Waves** inherit the nearest Project link. In the example above,
-  `LOO-42` and `LOO-43` both land in `platform`'s Linear Project, with `LOO-43`
-  linked as a sub-issue of `LOO-42`. To give a nested Wave its own Project,
-  link it explicitly with `lf wave plan connect platform/sync [project]`.
+```bash
+lf work link platform linear:project
+lf work link platform/sync linear:project "Sync delivery"
+lf work link platform/sync asana:project 1200000000000099
+lf work links platform/sync
+lf work unlink platform/sync linear:project
+```
+
+Run link changes on the repository's plan hub using its configured tracker.
+Omit the Project selector to create one. If a create loses its reply, repeat
+`lf work link` for the same Work. Descendants inherit the nearest Project
+link, so a nested Work can link its own Project when needed. Unlinking removes
+the direct link in Loopflow and leaves the tracker Project intact.
+
 - **Round-trip sync:** `lf wave status` and `lf wave plan <wave> --json` show
   the linked tracker Project's name and status. Renaming or completing it in
   Linear updates on `lf wave sync`; an ended Project stays linked so new Tasks
@@ -770,6 +778,14 @@ a Wave links to; Loopflow has no separate Project layer of its own.
 - **Moving Tasks:** `lf task move` updates the Task's parent in the Work tree
   and moves its tracker issue to the destination's linked Project. A started
   Task keeps its worktree and PR wherever it moves.
+
+### End Work
+
+`lf work retire platform/sync --reason "Fold into platform"` ends the Work and
+moves its open children directly under `platform`. Closed children keep their
+place in its history. Use `lf work abandon platform/sync` to leave all children
+under the ended Work. Use `lf work complete platform/sync --children rehome`
+to complete the Work and keep its children open.
 
 ### Rename or remove a Wave
 

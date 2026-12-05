@@ -188,7 +188,7 @@ pub(super) fn create_task_in(
         return Err(StoreError::InvalidData("Task title cannot be empty".into()));
     }
     let (project_id, wave_id) = match (wave, &input.project_id) {
-        (Some(wave), _) => (Some(wave_project_in(conn, wave)?), Some(wave.clone())),
+        (Some(wave), _) => (held_wave_project_in(conn, wave)?, Some(wave.clone())),
         (None, Some(project)) => {
             let wave = conn
                 .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
@@ -204,6 +204,7 @@ pub(super) fn create_task_in(
         .map(TaskId::as_str)
         .or_else(|| wave_id.as_ref().map(WaveId::as_str))
         .unwrap_or(input.repository_id.as_str());
+    let parent_task_id = (parent != input.repository_id.as_str()).then(|| TaskId::from_raw(parent));
     let rank = super::planning_order::next_rank(conn, parent)?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
@@ -220,7 +221,7 @@ pub(super) fn create_task_in(
         wave_id,
         repository_id: input.repository_id.clone(),
         project_id,
-        parent_task_id: input.parent_task_id.clone(),
+        parent_task_id,
         worktree: None,
         workspace_slug: String::new(),
         branch: String::new(),
@@ -603,7 +604,6 @@ impl SqliteStore {
         validate_task(task)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        validate_task_project(&tx, task)?;
         let state = super::durable::task_state_in(&tx, &task.id)?;
         if state == TaskState::Done {
             return Ok(CompletionSettlement::Settled);
@@ -647,7 +647,6 @@ impl SqliteStore {
         validate_task(task)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        validate_task_project(&tx, task)?;
         match super::durable::task_state_in(&tx, &task.id)? {
             TaskState::Done => return Ok(ParentCompletion::default()),
             TaskState::Abandoned => {
@@ -681,6 +680,31 @@ impl SqliteStore {
         };
         tx.commit()?;
         Ok(settled)
+    }
+
+    /// End Work and lift its open children together with their own subtrees.
+    pub fn retire_work(&self, work: &loopflow_model::id::WorkId, reason: &str) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let task = TaskId::from_raw(work.as_str());
+        let (repo, parent): (String, Option<loopflow_model::id::WorkId>) = tx.prepare_cached(
+            "SELECT r.repo,w.parent_task_id FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+             WHERE w.id=?1 AND r.selected=1 AND w.planning_deleted_at IS NULL",
+        )?.query_row([work], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let parent = parent.ok_or_else(|| {
+            StoreError::InvalidAuthority("the repository root has no Work lifecycle".into())
+        })?;
+        if super::durable::abandon_task_in(&tx, &task, reason, now_unix())? {
+            clear_completion_request(&tx, &task)?;
+            for child in children_where(&tx, &task, &open_task_children_where())? {
+                place_work_child(&tx, &repo, child.id, &parent)?;
+            }
+            if let Ok(wave) = loopflow_model::id::WaveId::parse(work.as_str()) {
+                super::tracker_actions::retire_wave_in(&tx, &wave)?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn reopen_task(
@@ -2770,7 +2794,10 @@ pub(super) fn insert_task_event_in(
 }
 
 pub(super) fn open_task_children_where() -> String {
-    format!("{} AND {TASK_VISIBLE}", super::durable::task_open_sql("t"))
+    format!(
+        "{} AND t.planning_deleted_at IS NULL",
+        super::durable::task_open_sql("t")
+    )
 }
 
 pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
@@ -2891,16 +2918,18 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
         return Ok(ParentCompletion::default());
     }
     let destination = rehome_destination_in(conn, parent)?;
-    let edit = Edit::TaskParent(destination.as_ref().map(|task| task.id.to_string()));
+    let parent_id = destination
+        .as_ref()
+        .map(|task| task.id.as_str())
+        .unwrap_or_else(|| open[0].repository_id.as_str());
+    let parent_id = loopflow_model::id::WorkId::parse(parent_id)
+        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let repo: String = conn
+        .prepare_cached("SELECT repo FROM repository_plans WHERE id=?1")?
+        .query_row([open[0].repository_id.as_str()], |row| row.get(0))?;
     let mut children = Vec::with_capacity(open.len());
     for child in open {
-        planning_write::local(
-            conn,
-            &crate::work::edit::WorkEdit::for_target(
-                child.id.as_str(),
-                std::slice::from_ref(&edit),
-            ),
-        )?;
+        place_work_child(conn, &repo, child.id.clone(), &parent_id)?;
         children.push(ChildCompletion {
             pr: None,
             step: None,
@@ -2915,11 +2944,34 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
     })
 }
 
+fn place_work_child(
+    conn: &Connection,
+    repo: &str,
+    child: TaskId,
+    destination: &loopflow_model::id::WorkId,
+) -> StoreResult<()> {
+    let id = loopflow_model::id::WorkId::parse(child.as_str())
+        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let tracker = super::tracker_actions::owner_tracker(
+        conn,
+        &super::tracker_actions::ActionOwner::Task(child),
+    )?;
+    super::work_records::save_work(
+        conn,
+        repo,
+        &id,
+        &[loopflow_model::plan::PlanField::Parent(Some(
+            destination.clone(),
+        ))],
+        tracker,
+    )
+}
+
 /// Follow visible parents past closed Tasks, stopping where the tree ends.
 fn rehome_destination_in(conn: &Connection, parent: &TaskId) -> StoreResult<Option<Task>> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id, {} FROM tasks child JOIN tasks t ON t.id=child.parent_task_id
-         WHERE child.id=?1 AND {TASK_VISIBLE}",
+         WHERE child.id=?1 AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL",
         super::durable::task_open_sql("t")
     ))?;
     let mut current = parent.clone();

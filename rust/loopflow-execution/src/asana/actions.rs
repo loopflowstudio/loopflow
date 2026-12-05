@@ -10,19 +10,19 @@ use serde_json::{json, Value};
 
 use super::{completed, rich_text, AsanaClient, Task, IDENTITY_LABEL};
 use crate::ops::tracker::{
-    creation_id, ingest_project, ingest_task, issue_project, message, now, observed_task,
-    opening_state, remote_parent, remote_project, remote_task, repository_scope, target_state,
-    value, values, visible_text, MutationReply, Sent, TrackerError,
+    creation_id, ingest_task, issue_project, message, now, observed_task, opening_state,
+    remote_parent, remote_project, remote_task, target_state, value, values, visible_text,
+    MutationReply, Sent, TrackerError,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
 use loopflow_model::durable::{ProjectId, TaskId};
-use loopflow_model::plan::WorkValue;
+use loopflow_model::plan::{ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::TrackerProject;
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TaskLink, TrackerAction};
-use loopflow_storage::work::project::Project;
+use loopflow_storage::sqlite::work_tree::WorkRow;
 
 const PROJECT_EDITS: &str =
     "Asana mirrors a Project when it is created; later Project edits stay local";
@@ -133,58 +133,40 @@ impl AsanaClient {
         Ok(Sent::acknowledged(item.revision, Some(item.id)))
     }
 
-    /// Mirror `project` as a team project and bind it. Asana takes no caller
-    /// id, so a create whose reply was lost shows only as a team project whose
-    /// footer names the Project: one found is bound instead of made again.
+    /// Asana remembers the Work UUID in the notes when the create reply is lost.
     pub(crate) async fn create_project(
         &self,
-        store: &Store,
-        repo: &Path,
-        project: &Project,
-    ) -> OpsResult<()> {
-        let id = creation_id(project.id.as_str())?;
-        let revision = match self.project_revision(&id).await.map_err(message)? {
-            Some(revision) => revision,
+        id: &str,
+        team: &str,
+        work: &WorkRow,
+        status: ProjectStatus,
+    ) -> OpsResult<TrackerProject> {
+        let name = work.short_name.as_deref().unwrap_or(&work.title);
+        let created = match self.wave_project(id).await.map_err(message)? {
+            Some(project) => project,
             None => {
-                let footer = format!("{IDENTITY_LABEL} {id}");
-                let summary = project.summary.trim();
-                let notes = if summary.is_empty() {
-                    footer
-                } else {
-                    format!("{summary}\n\n{footer}")
-                };
-                let created: super::Project = self
-                    .send(
-                        Method::POST,
-                        &format!("/teams/{}/projects", self.team),
-                        Some(
-                            json!({"name": project.name, "html_notes": rich_text::to_html(&notes)}),
-                        ),
-                    )
-                    .await
-                    .map_err(|error| message(TrackerError::from(error)))?;
-                created.modified_at
+                let content = work.description.as_deref().unwrap_or(&work.title);
+                let notes = format!("{content}\n\n{IDENTITY_LABEL} {id}");
+                self.send(
+                    Method::POST,
+                    &format!("/teams/{}/projects", self.team),
+                    Some(json!({"name": name, "html_notes": rich_text::to_html(&notes)})),
+                )
+                .await
+                .map_err(|error| message(TrackerError::from(error)))?
             }
         };
-        let mirrored = TrackerProject {
-            id,
-            revision,
-            slug: loopflow_storage::planning::project_slug(&project.name),
-            name: project.name.clone(),
-            summary: project.summary.clone(),
-            description: Some(project.description.clone()),
-            status: project.status,
-            url: None,
-            team_ids: vec![repository_scope(repo)?],
-        };
-        ingest_project(
-            store,
-            project.wave_id.clone(),
-            mirrored,
-            now(),
-            loopflow_storage::planning_sync::TrackerKind::Asana,
-        )
-        .await
+        Ok(TrackerProject {
+            id: id.to_owned(),
+            revision: created.modified_at,
+            slug: loopflow_storage::planning::project_slug(&created.name),
+            name: created.name,
+            summary: work.title.clone(),
+            description: work.description.clone(),
+            status,
+            url: created.permalink_url,
+            team_ids: vec![team.to_owned()],
+        })
     }
 
     async fn task_field(
@@ -315,16 +297,14 @@ impl AsanaClient {
     }
 
     async fn mirrored_gid(&self, id: &str) -> OpsResult<String> {
+        if self.project_links.contains(id) && uuid::Uuid::parse_str(id).is_err() {
+            return Ok(id.to_owned());
+        }
         self.wave_project(id)
             .await
             .map_err(message)?
             .map(|project| project.gid)
-            .ok_or_else(|| {
-                message(format!(
-                    "Asana team {} has no project for Loopflow Project {id}",
-                    self.team
-                ))
-            })
+            .ok_or_else(|| message(format!("Asana team {} has no Project {id}", self.team)))
     }
 
     // ---- Looks ----

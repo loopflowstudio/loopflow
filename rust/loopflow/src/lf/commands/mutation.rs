@@ -23,6 +23,9 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Update { .. }
                 | TaskCommand::Pin { .. }
                 | TaskCommand::Unpin { .. }
+                | TaskCommand::Link { .. }
+                | TaskCommand::Unlink { .. }
+                | TaskCommand::Retire { .. }
                 | TaskCommand::Move { .. }
                 | TaskCommand::Auto {
                     cmd: crate::lf::AutoCommand::Off { .. }
@@ -293,6 +296,36 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 )?;
             }
             Ok(())
+        }
+        TaskCommand::Link {
+            issue,
+            target,
+            project,
+            json,
+        } => {
+            let work =
+                super::work::change_project_link(repo, issue, target, project.as_deref(), false)?;
+            super::work::print(&work, *json, io)
+        }
+        TaskCommand::Unlink {
+            issue,
+            target,
+            json,
+        } => {
+            let work = super::work::change_project_link(repo, issue, target, None, true)?;
+            super::work::print(&work, *json, io)
+        }
+        TaskCommand::Retire {
+            issue,
+            reason,
+            json,
+        } => {
+            let work = super::work::retire(
+                repo,
+                issue.as_deref().context("no Work selected")?,
+                reason.as_deref(),
+            )?;
+            super::work::print(&work, *json, io)
         }
         TaskCommand::Pin { issue } => super::work::pin(repo, issue, true),
         TaskCommand::Unpin { issue } => super::work::pin(repo, issue, false),

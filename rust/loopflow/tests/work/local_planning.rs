@@ -2370,8 +2370,10 @@ fn cli_wave_sync_forces_inventory_after_a_fresh_desktop_tick() {
 }
 
 #[test]
-fn wave_sync_makes_no_project_and_wave_create_makes_only_its_own() {
+fn wave_sync_makes_no_project_and_work_link_makes_only_its_own() {
     use crate::lf::commands::write::Write;
+    use clap::Parser;
+    use loopflow_execution::command::CommandIo;
     use loopflow_execution::test_support::planning_tasks::with_planning_task;
     use loopflow_execution::work::wave::Wave;
     use loopflow_model::id::WaveId;
@@ -2389,14 +2391,19 @@ fn wave_sync_makes_no_project_and_wave_create_makes_only_its_own() {
             .block_on(fixture.store.create_wave(&billing))
             .unwrap();
         runtime.block_on(state.lock()).export_mode = true;
-        // The command the unbound sentence names.
+        let args = ["lf", "work", "link", "billing", "linear:project"].map(str::to_owned);
+        let cli = crate::lf::Cli::try_parse_from(&args).unwrap();
         let create = || {
-            Write::WaveCreate {
-                directory: repo.into(),
-                wave: "billing".into(),
-                objective: None,
-            }
-            .run()
+            crate::lf::commands::mutation::run(
+                &cli,
+                &args,
+                repo,
+                &mut CommandIo {
+                    input: &mut std::io::empty(),
+                    output: &mut Vec::new(),
+                    error: &mut Vec::new(),
+                },
+            )
         };
         // Desktop's planning clock runs this; it reads, never makes a Project.
         let status = serde_json::to_value(
@@ -2414,30 +2421,24 @@ fn wave_sync_makes_no_project_and_wave_create_makes_only_its_own() {
         );
         assert_eq!(
             status["project"]["value"]["unbound"],
-            "not in Linear yet; `lf wave create billing` makes it"
+            "not in Linear yet; `lf work link billing linear:project` makes it"
         );
         assert!(runtime.block_on(state.lock()).extra_projects.is_empty());
 
         runtime.block_on(state.lock()).field_outage = true;
         assert!(create().is_err());
         runtime.block_on(state.lock()).field_outage = false;
-        let id = runtime
-            .block_on(fixture.store.project_of_wave(billing.id()))
-            .unwrap()
-            .unwrap()
-            .id;
-        let external = uuid::Uuid::parse_str(id.as_str().strip_prefix("proj_").unwrap())
-            .unwrap()
-            .to_string();
+        let id = loopflow_model::id::WorkId::parse(billing.id().as_str()).unwrap();
         for _ in 0..2 {
             create().unwrap();
-            let project = runtime
-                .block_on(fixture.store.project_of_wave(billing.id()))
-                .unwrap()
-                .unwrap();
             assert_eq!(
-                project.tracker_id.as_ref().map(|id| id.as_str()),
-                Some(external.as_str())
+                fixture
+                    .store
+                    .sqlite
+                    .work_project(&id, loopflow_storage::planning_sync::TrackerKind::Linear,)
+                    .unwrap()
+                    .as_deref(),
+                Some(id.as_str()),
             );
         }
         let linear = runtime.block_on(state.lock());

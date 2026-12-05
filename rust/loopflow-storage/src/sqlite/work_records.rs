@@ -696,16 +696,8 @@ pub(super) fn project_for_work(
     name: Option<&str>,
     placed: bool,
 ) -> StoreResult<()> {
-    if let (Some(name), Ok(wave)) = (name, WaveId::parse(id)) {
+    if name.is_some() && WaveId::parse(id).is_ok() {
         planning_write::save_released_wave(conn, id)?;
-        if super::children::held_wave_project_in(conn, &wave)?.is_none() {
-            let project = loopflow_model::durable::ProjectId::for_wave(&wave);
-            conn.prepare_cached(
-                "INSERT INTO projects(id,wave_id,project_name,project_slug,created_at,updated_at)
-                 VALUES(?1,?2,?3,?3,unixepoch(),unixepoch())",
-            )?
-            .execute(params![project.as_str(), wave, name])?;
-        }
         conn.prepare_cached(
             "UPDATE projects SET
                  description=COALESCE(w.issue_description,''),project_summary=COALESCE(w.issue_title,''),

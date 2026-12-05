@@ -8,8 +8,9 @@ use loopflow_execution::ops::{planning_sync, tracker};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::id::{WaveId, WorkId};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
+use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::work_tree::WorkRow;
 use serde_json::json;
 
@@ -50,16 +51,15 @@ pub(crate) fn create_named(
     let repo = discover(directory)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;
-        if project {
-            ensure!(
-                tracker::configured_tracker(repo.as_path())?.is_some(),
-                "configure a tracker before creating a Project"
-            );
-            ensure!(
-                tracker::local_tracker(&store.sqlite, repo.as_path()).is_some(),
-                "create the Project on the repository's plan hub"
-            );
-        }
+        let project_tracker = if project {
+            Some(
+                tracker::local_tracker(&store.sqlite, repo.as_path()).context(
+                    "configure the tracker and create the Project on the repository's plan hub",
+                )?,
+            )
+        } else {
+            None
+        };
         let root = location::ensure_repository(&store.sqlite, &repo.to_string())?;
         let parent = parent
             .filter(|parent| *parent != "none")
@@ -81,10 +81,19 @@ pub(crate) fn create_named(
         let work = store
             .sqlite
             .save_work(&repo.to_string(), &id, &fields, None)?;
-        if project {
-            let wave = WaveId::parse(id.as_str())?;
-            tracker::create_wave_project(&store, repo.as_path(), &wave).await?;
-        }
+        let work = if let Some(provider) = project_tracker {
+            tracker::link_work_project(&store, repo.as_path(), &work, provider, None)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Work {id} was saved. Retry with `{}`",
+                        tracker::make_project_command(id.as_str(), provider)
+                    )
+                })?;
+            require_work(&store, &repo.to_string(), id.as_str())?
+        } else {
+            work
+        };
         planning_sync::sync_after_save(&store, &repo.to_string(), None).await;
         Ok(work)
     })
@@ -187,6 +196,9 @@ pub fn describe(work: WorkRow, json: bool) -> Result<()> {
         if let Some(status) = work.status {
             println!("Planning: {status}");
         }
+        if let Some(reason) = work.end_reason {
+            println!("Ended: {reason}");
+        }
         if let Some(description) = work.description.filter(|text| !text.is_empty()) {
             println!("{description}");
         }
@@ -228,6 +240,51 @@ pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn change_project_link(
+    directory: &Path,
+    address: &str,
+    target: &str,
+    project: Option<&str>,
+    unlink: bool,
+) -> Result<WorkRow> {
+    let repo = discover(directory)?;
+    let (provider, _) = target
+        .split_once(':')
+        .context("expected provider:project")?;
+    let provider = TrackerKind::parse(provider)?;
+    block_on(async {
+        let store = planning_sync::planning_store().await?;
+        let work = require_work(&store, &repo.to_string(), address)?;
+        if unlink {
+            tracker::unlink_work_project(&store, repo.as_path(), &work.id, provider).await?;
+        } else {
+            tracker::link_work_project(&store, repo.as_path(), &work, provider, project).await?;
+        }
+        planning_sync::sync_after_save(&store, &repo.to_string(), None).await;
+        require_work(&store, &repo.to_string(), work.id.as_str())
+    })
+}
+
+pub(crate) fn retire(directory: &Path, address: &str, reason: Option<&str>) -> Result<WorkRow> {
+    let repo = discover(directory)?;
+    block_on(async {
+        let store = std::sync::Arc::new(planning_sync::planning_store().await?);
+        let work = require_work(&store, &repo.to_string(), address)?;
+        ensure!(
+            work.parent_id.is_some(),
+            "the repository root has no Work lifecycle"
+        );
+        loopflow_execution::ops::task::retire_work(
+            &store,
+            repo.as_path(),
+            &work.id,
+            reason.unwrap_or("explicit Work retirement"),
+        )
+        .await?;
+        require_work(&store, &repo.to_string(), work.id.as_str())
+    })
 }
 
 pub(crate) fn pin(directory: &Path, address: &str, pin: bool) -> Result<()> {

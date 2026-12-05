@@ -1142,6 +1142,8 @@ impl TaskCommand {
             | Self::Update { .. }
             | Self::Pin { .. }
             | Self::Unpin { .. }
+            | Self::Link { .. }
+            | Self::Unlink { .. }
             | Self::Move { .. }
             | Self::Auto { .. }
             | Self::Pause { .. }
@@ -2320,9 +2322,14 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Run one cleanup pass for a Task, or all pending Tasks on this Machine
-    #[command(hide = true)]
-    Retire { issue: Option<String> },
+    /// End Work and move its open children to its parent
+    Retire {
+        issue: Option<String>,
+        #[arg(long)]
+        reason: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Show durable Task facts and its recorded work
     Status {
         /// Task issue; defaults to the Task in this checkout
@@ -2493,6 +2500,23 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
+    /// Link a tracker Project. Omit the Project to create one.
+    Link {
+        issue: String,
+        #[arg(value_parser = ["linear:project", "asana:project"])]
+        target: String,
+        project: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove the Project link directly on this Work
+    Unlink {
+        issue: String,
+        #[arg(value_parser = ["linear:project", "asana:project"])]
+        target: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Change Task membership, or move the Task to another Machine, preserving its recorded work
     #[command(
         after_help = "`--machine` stops the Task's Graph, commits and pushes its worktree, and moves it with its Session, then continues the Graph on that Machine at the step that was running. The terminal showing the Session prints `lf resume --task <ID>` to open it there. A worktree mid-merge or mid-rebase refuses to move. A move that was sent but did not arrive shows in `lf task status`; the same command delivers it.\n  lf task move LOO-12 --machine mini"
@@ -2566,7 +2590,7 @@ impl TaskCommand {
     pub fn selector(&self) -> Option<&str> {
         match self {
             Self::List { .. } | Self::Create { .. } => None,
-            Self::Retire { issue }
+            Self::Retire { issue, .. }
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
@@ -2576,6 +2600,8 @@ impl TaskCommand {
             Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
+            | Self::Link { issue, .. }
+            | Self::Unlink { issue, .. }
             | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
@@ -2607,7 +2633,7 @@ impl TaskCommand {
     pub fn selector_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::List { .. } | Self::Create { .. } => None,
-            Self::Retire { issue }
+            Self::Retire { issue, .. }
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
             | Self::Run { issue, .. }
@@ -2617,6 +2643,8 @@ impl TaskCommand {
             Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
+            | Self::Link { issue, .. }
+            | Self::Unlink { issue, .. }
             | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }

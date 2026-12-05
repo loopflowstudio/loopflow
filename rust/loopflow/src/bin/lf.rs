@@ -951,7 +951,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Claim { .. } | TaskCommand::Unassign { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Retire { .. } | TaskCommand::Location { .. } => {
+        TaskCommand::Location { .. } => {
             unreachable!("workspace commands dispatch before repository binding")
         }
         TaskCommand::Checkout { .. } => unreachable!("checkout is dispatched before Work binding"),
@@ -1043,7 +1043,11 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Links { issue, json } => {
             loopflow::lf::commands::work::links(repo, issue, *json)
         }
-        TaskCommand::Pin { .. } | TaskCommand::Unpin { .. } => {
+        TaskCommand::Pin { .. }
+        | TaskCommand::Unpin { .. }
+        | TaskCommand::Link { .. }
+        | TaskCommand::Unlink { .. }
+        | TaskCommand::Retire { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Context { issue, json } => {
@@ -2037,8 +2041,8 @@ fn run() -> anyhow::Result<()> {
     }
     match &cli.command {
         Some(Commands::Task {
-            cmd: TaskCommand::Retire { issue },
-        }) => {
+            cmd: TaskCommand::Retire { issue, .. },
+        }) if first_target_index(&args).is_some_and(|index| args[index] == "task") => {
             journal::admit_process(&std::env::current_dir()?, &args);
             return loopflow_execution::ops::task::retirement::run(issue.as_deref())
                 .map_err(Into::into);

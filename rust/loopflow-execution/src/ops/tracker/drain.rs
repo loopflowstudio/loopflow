@@ -63,9 +63,9 @@ pub(crate) async fn drain_repository(
         .iter()
         .any(|action| action.kind == ActionKind::Create)
     {
-        Tracker::for_repository(Path::new(repo)).await
+        Tracker::for_repository(store, Path::new(repo)).await
     } else {
-        Tracker::for_items(Path::new(repo)).await
+        Tracker::for_items(store, Path::new(repo)).await
     };
     let tracker = match tracker {
         Ok(tracker) => tracker,

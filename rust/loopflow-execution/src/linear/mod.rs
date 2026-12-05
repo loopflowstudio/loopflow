@@ -1159,7 +1159,7 @@ impl LinearClient {
             .graphql(
                 r#"query FindProject($id: ID!) {
                 projects(filter: { id: { eq: $id } }, first: 2, includeArchived: true) {
-                    nodes { id name updatedAt archivedAt description content status { type }
+                    nodes { id name updatedAt archivedAt description content url status { type }
                         teams(first: 50) { nodes { id } }
                     }
                     pageInfo { hasNextPage endCursor }
@@ -1200,7 +1200,7 @@ impl LinearClient {
             .graphql(
                 r#"query NamedProject($slugId: String!, $name: String!) {
                 projects(filter: { or: [{ slugId: { eq: $slugId } }, { name: { eqIgnoreCase: $name } }] }, first: 3) {
-                    nodes { id name updatedAt archivedAt description content status { type }
+                    nodes { id name updatedAt archivedAt description content url status { type }
                         teams(first: 50) { nodes { id } }
                     }
                     pageInfo { hasNextPage endCursor }

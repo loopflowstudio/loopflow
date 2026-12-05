@@ -20,6 +20,7 @@ pub struct WorkRow {
     pub description: Option<String>,
     pub status: Option<String>,
     pub ended_at: Option<i64>,
+    pub end_reason: Option<String>,
     pub pinned: bool,
 }
 
@@ -50,7 +51,7 @@ pub struct WorkLink {
 const COLUMNS: &str = "w.id,w.parent_task_id,w.short_name,
     COALESCE(w.issue_identifier,w.id),COALESCE(w.issue_title,w.issue_identifier,w.id),
     w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
-    EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=w.id)";
+    EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=w.id),w.abandon_reason";
 
 fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
@@ -63,6 +64,7 @@ fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
         status: row.get(6)?,
         ended_at: row.get(7)?,
         pinned: row.get(8)?,
+        end_reason: row.get(9)?,
     })
 }
 
@@ -84,6 +86,20 @@ fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
     Ok(conn
         .prepare_cached(&format!("SELECT {COLUMNS} FROM tasks w WHERE w.id=?1"))?
         .query_row([id], row)
+        .optional()?)
+}
+
+pub(super) fn project_binding(
+    conn: &Connection,
+    work: &str,
+    tracker: &str,
+) -> StoreResult<Option<String>> {
+    let mut query = conn.prepare_cached(
+        "SELECT external_id FROM work_links WHERE work_id=?1 AND domain='tracker'
+         AND provider=?2 AND external_kind='project' AND unlinked_at IS NULL",
+    )?;
+    Ok(query
+        .query_row(params![work, tracker], |row| row.get(0))
         .optional()?)
 }
 
@@ -132,9 +148,9 @@ impl SqliteStore {
                     Ok((
                         WorkBranch {
                             work: row(record)?,
-                            depth: record.get(9)?,
+                            depth: record.get(10)?,
                         },
-                        record.get::<_, Option<WorkId>>(10)?,
+                        record.get::<_, Option<WorkId>>(11)?,
                     ))
                 },
             )?
@@ -203,6 +219,65 @@ impl SqliteStore {
                 .execute([id])?;
         }
         Ok(())
+    }
+
+    /// The live Work that owns a tracker Project in the selected repository.
+    pub fn work_for_project(
+        &self,
+        repo: &str,
+        tracker: TrackerKind,
+        external: &str,
+    ) -> StoreResult<Option<WorkId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT l.work_id FROM repository_plans r
+             JOIN work_links l ON l.repo_id=r.id
+             JOIN tasks w ON w.id=l.work_id
+             WHERE r.repo=?1 AND r.selected=1 AND l.external_id=?2 AND l.provider=?3
+               AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
+               AND w.abandoned_at IS NULL AND w.planning_deleted_at IS NULL",
+        )?;
+        Ok(query
+            .query_row(
+                params![
+                    repo,
+                    loopflow_model::id::canonical_uuid(external),
+                    tracker.as_str()
+                ],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn work_project(&self, id: &WorkId, tracker: TrackerKind) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        project_binding(&conn, id.as_str(), tracker.as_str())
+    }
+
+    pub fn tracker_project_name(
+        &self,
+        repo: &str,
+        tracker: TrackerKind,
+        id: &str,
+    ) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT name FROM tracker_projects WHERE (repo,tracker,id)=(?1,?2,?3)",
+        )?;
+        Ok(query
+            .query_row(params![repo, tracker.as_str(), id], |row| row.get(0))
+            .optional()?)
+    }
+
+    pub fn linked_projects(&self, repo: &str, tracker: TrackerKind) -> StoreResult<Vec<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT l.external_id FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+             WHERE r.repo=?1 AND r.selected=1 AND l.domain='tracker'
+               AND l.provider=?2 AND l.external_kind='project' AND l.unlinked_at IS NULL",
+        )?;
+        let projects = query.query_map(params![repo, tracker.as_str()], |row| row.get(0))?;
+        Ok(projects.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn work_links(&self, id: &WorkId) -> StoreResult<Vec<WorkLink>> {

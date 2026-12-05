@@ -1137,6 +1137,41 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(tree[0]["id"], platform["work"]["id"]);
     assert_eq!(tree[1]["short_name"], "sync");
     assert_eq!(tree[2]["short_name"], "work-tree");
+    let failed = fixture.run(&["work", "complete", "platform"]);
+    assert!(!failed.status.success());
+    let refusal = String::from_utf8_lossy(&failed.stderr);
+    assert!(refusal.contains("1 open child"), "{refusal}");
+    let retired = json(&[
+        "work",
+        "retire",
+        "platform/sync",
+        "--reason",
+        "Fold into platform",
+        "--json",
+    ]);
+    assert_eq!(retired["work"]["id"], sync["work"]["id"]);
+    assert_eq!(retired["work"]["status"], "canceled");
+    assert!(retired["work"]["ended_at"].is_number());
+    assert_eq!(retired["work"]["end_reason"], "Fold into platform");
+    let moved = json(&["work", "status", "platform/work-tree", "--json"]);
+    assert_eq!(moved["work"]["id"], parent_id);
+    assert_eq!(moved["work"]["parent_id"], platform["work"]["id"]);
+    assert_eq!(moved["children"][0]["id"], child_id);
+    run(&["work", "complete", "platform", "--children", "rehome"]);
+    let completed = json(&[
+        "work",
+        "status",
+        platform["work"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(completed["work"]["status"], "completed");
+    let moved = json(&["work", "status", "work-tree", "--json"]);
+    assert_eq!(moved["work"]["id"], parent_id);
+    assert_eq!(moved["work"]["parent_id"], platform["work"]["parent_id"]);
+    assert_eq!(moved["children"][0]["id"], child_id);
+    let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
+    assert!(!unconfigured.status.success());
+    assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));
     assert!(
         loopflow_execution::git::git_stdout(fixture.repo.path(), &["status", "--porcelain"])
             .unwrap()

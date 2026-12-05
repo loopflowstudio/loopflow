@@ -42,7 +42,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
     if team_current(store, &repository.to_string_lossy()).await {
         return Ok(());
     }
-    let client = super::tracker::Tracker::for_items(&repository).await?;
+    let client = super::tracker::Tracker::for_items(store, &repository).await?;
     // A coworker deleted the item: remove the Task from the plan, keeping its work.
     if client.removed(issue.as_str()).await.map_err(message)? {
         store
@@ -154,24 +154,33 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     };
     let mut live = Vec::new();
     let mut finished = Vec::new();
-    let waves: Vec<_> = store
-        .list_waves(None)
-        .await
-        .map_err(message)?
-        .into_iter()
-        .filter(|wave| same_scope(Path::new(wave.repo())))
-        .collect();
-    for path in store.sqlite.tracked_repositories().map_err(message)? {
-        if same_scope(Path::new(&path)) {
-            let (open, closed) = store.sqlite.tracked_issue_ids(&path).map_err(message)?;
+    let tracker = super::tracker::queued_tracker(repo)
+        .ok_or_else(|| message("tracker configuration changed during refresh"))?;
+    let mut project_repos = HashMap::new();
+    let repositories = store.sqlite.tracked_repositories().map_err(message)?;
+    for path in std::iter::once(repository).chain(
+        repositories
+            .iter()
+            .map(String::as_str)
+            .filter(|path| *path != repository),
+    ) {
+        if same_scope(Path::new(path)) {
+            let (open, closed) = store.sqlite.tracked_issue_ids(path).map_err(message)?;
             live.extend(open);
             finished.extend(closed);
+            for external in store
+                .sqlite
+                .linked_projects(path, tracker)
+                .map_err(message)?
+            {
+                project_repos.entry(external).or_insert(path);
+            }
         }
     }
     let through = now
         .format(&time::format_description::well_known::Rfc3339)
         .map_err(message)?;
-    let client = super::tracker::Tracker::for_items(repo).await?;
+    let client = super::tracker::Tracker::for_items(store, repo).await?;
     let (changes, watermark) = client
         .changes(&scope, since.as_deref(), &through, &live, &finished)
         .await
@@ -192,31 +201,17 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
             }
         }
         let owner = if let Some(task) = &existing {
-            Some(
-                super::task::repository_for_task(store, task)?
-                    .display()
-                    .to_string(),
-            )
+            super::task::repository_for_task(store, task)?
+                .display()
+                .to_string()
         } else {
-            // An issue in the Project a Wave links is that Wave's; any other
-            // issue is this repository's, and ingestion imports it only when
-            // it is in no Project at all.
-            let linked = match &project {
-                Some(project) => store
-                    .project_by_tracker_id(&project.id)
-                    .await
-                    .map_err(message)?,
-                None => None,
-            };
-            match linked {
-                Some(linked) => waves
-                    .iter()
-                    .find(|wave| wave.id() == &linked.wave_id)
-                    .map(|wave| wave.repo().to_owned()),
-                None => Some(repository.to_owned()),
-            }
+            issue
+                .project_id
+                .as_ref()
+                .and_then(|id| project_repos.get(id).copied())
+                .unwrap_or(repository)
+                .to_owned()
         };
-        let Some(owner) = owner else { continue };
         super::tracker::ingest_task(
             store,
             std::path::Path::new(&owner),

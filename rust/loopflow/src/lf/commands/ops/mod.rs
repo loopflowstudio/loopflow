@@ -330,7 +330,10 @@ pub fn connect_wave(
             (None, _) => format!(
                 "Linear Project `{}` is not made yet; `{}` makes it",
                 result.project_name,
-                loopflow_execution::ops::tracker::make_project_command(&result.wave)
+                loopflow_execution::ops::tracker::make_project_command(
+                    &result.wave,
+                    loopflow_storage::planning_sync::TrackerKind::Linear
+                )
             ),
         };
         let team_state = if result.team_created {

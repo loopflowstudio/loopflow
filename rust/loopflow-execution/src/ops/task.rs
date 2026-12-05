@@ -3043,6 +3043,36 @@ pub fn task_complete(
     })
 }
 
+/// Retire Work and settle its checkout using the ordinary abandonment cleanup.
+pub async fn retire_work(
+    store: &SharedStore,
+    repo: &Path,
+    id: &loopflow_model::id::WorkId,
+    reason: &str,
+) -> OpsResult<()> {
+    use crate::store::run_sqlite;
+    let reason = reason.to_owned();
+    let work = id.clone();
+    run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.retire_work(&work, &reason)
+    })
+    .await
+    .map_err(task_error)?;
+    let task = store
+        .get_task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+        .await
+        .map_err(task_error)?
+        .ok_or_else(|| task_error("retired Work is missing"))?;
+    if let Err(error) = lifecycle::finish_abandon(store, &task, false).await {
+        crate::journal::request::diagnostic(format_args!(
+            "{} is canceled; retained checkout/PR: {error}",
+            task.identifier
+        ));
+    }
+    super::planning_sync::sync_after_save(store, &repo.to_string_lossy(), None).await;
+    Ok(())
+}
+
 /// A completion refusal: nothing was written, so a served client may retry.
 fn refused(message: impl Into<String>) -> OpsError {
     OpsError::Refused(crate::engine::Error::conflict(message))

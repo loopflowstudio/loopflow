@@ -243,14 +243,15 @@ pub(crate) async fn issue_client(repo: &Path) -> OpsResult<LinearClient> {
     build_client(repo, None).await
 }
 
-/// The Linear Project `wave` links: its Project's tracker id, once it has one.
+/// The Linear Project the Work links directly.
 async fn linked_project(store: &Store, wave: &WaveId) -> OpsResult<Option<String>> {
-    Ok(store
-        .project_of_wave(wave)
-        .await
-        .map_err(|error| OpsError::Message(error.to_string()))?
-        .and_then(|project| project.tracker_id)
-        .map(|id| id.as_str().to_owned()))
+    store
+        .sqlite
+        .work_project(
+            &loopflow_model::id::WorkId::parse(wave.as_str()).map_err(super::tracker::message)?,
+            loopflow_storage::planning_sync::TrackerKind::Linear,
+        )
+        .map_err(super::tracker::message)
 }
 
 /// This repository's live Waves whose Project links a Linear Project.
@@ -680,18 +681,9 @@ async fn connect_async(
                 .id
         }
     };
-    let (own, linked) = match store
-        .project_of_wave(&wave_id)
-        .await
-        .map_err(super::tracker::message)?
-    {
-        Some(project) => (project.id, project.tracker_id),
-        None => (loopflow_model::durable::ProjectId::for_wave(&wave_id), None),
-    };
+    let linked = linked_project(&store, &wave_id).await?;
     let create = named.is_none() && linked.is_none();
-    if let Some(project) =
-        named.filter(|project| linked.as_ref().map(|id| id.as_str()) != Some(project.id.as_str()))
-    {
+    if let Some(project) = named.filter(|project| linked.as_deref() != Some(project.id.as_str())) {
         progress.status(&format!(
             "linking wave/{wave} to Linear Project `{}`",
             project.name
@@ -717,17 +709,24 @@ async fn connect_async(
         super::tracker::create_wave_project(&store, repo, &wave_id).await?;
     }
     refresh_inventory(repo, &wave, &ctx).await?;
-    let project = store
-        .get_project(&own)
-        .await
-        .map_err(|error| OpsError::Message(error.to_string()))?
-        .ok_or_else(|| OpsError::Message(format!("wave/{wave} has no Project")))?;
-    let project_id = project.tracker_id.map(|id| id.as_str().to_owned());
-    let created = project_id.as_deref().is_some_and(|id| own.made_as(id));
+    let project_id = linked_project(&store, &wave_id).await?;
+    let created = project_id.as_deref() == Some(wave_id.as_str());
+    let project_name = match project_id.as_deref() {
+        Some(id) => store
+            .sqlite
+            .tracker_project_name(
+                &repo.to_string_lossy(),
+                loopflow_storage::planning_sync::TrackerKind::Linear,
+                id,
+            )
+            .map_err(super::tracker::message)?
+            .unwrap_or_else(|| wave.clone()),
+        None => wave.clone(),
+    };
     Ok(LinearInitResult {
         wave,
         project_id,
-        project_name: project.name,
+        project_name,
         created,
         team_id: team.id,
         team_key: team.key,
@@ -792,12 +791,16 @@ pub(crate) async fn inspect_task_planning_async(
             .or_else(|| existing.project_id.clone());
         let mut locks = None;
         if let Some(discovered) = discovered {
-            if let Some(local) = store
-                .project_by_tracker_id(&discovered)
-                .await
+            if let Some(owner) = store
+                .sqlite
+                .work_for_project(
+                    &scope,
+                    loopflow_storage::planning_sync::TrackerKind::Linear,
+                    &discovered,
+                )
                 .map_err(super::tracker::message)?
             {
-                locks = Some(lock_wave_planning(&local.wave_id).await?);
+                locks = Some(super::planning_sync::lock_work_planning(owner.as_str()).await?);
                 observed_at = time::OffsetDateTime::now_utc().unix_timestamp();
                 observation = repository
                     .client
@@ -895,14 +898,19 @@ pub(crate) async fn fetch_task(
     let team = repository_team_id(repo)?;
     let store = planning_store().await?;
     if let Some(project) = &issue_state.project_id {
+        let root = crate::repository::discover(repo).map_err(super::tracker::message)?;
         if store
-            .project_by_tracker_id(project)
-            .await
+            .sqlite
+            .work_for_project(
+                &root.to_string(),
+                loopflow_storage::planning_sync::TrackerKind::Linear,
+                project,
+            )
             .map_err(super::tracker::message)?
             .is_none()
         {
             return Err(OpsError::Message(format!(
-                "Linear Project {project} is linked by no Wave; run `lf wave plan connect <wave> {project}`"
+                "Linear Project {project} is linked by no Work; run `lf work link <work> linear:project {project}`"
             )));
         }
         if issue_state.project_team_ids.as_slice() != [team.as_str()] {
@@ -1359,7 +1367,10 @@ async fn refresh_async(
         let Some(linked) = linked_project(&store, registered.id()).await? else {
             diagnostics.push(format!(
                 "wave/{wave} links no Linear Project; run `{}`",
-                super::tracker::make_project_command(wave)
+                super::tracker::make_project_command(
+                    wave,
+                    loopflow_storage::planning_sync::TrackerKind::Linear
+                )
             ));
             continue;
         };

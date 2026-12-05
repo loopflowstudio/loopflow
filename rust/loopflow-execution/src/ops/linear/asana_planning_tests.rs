@@ -867,6 +867,87 @@ fn asana_only_creates_work_projects_on_request() {
 }
 
 #[test]
+fn existing_asana_projects_take_nested_work_by_gid() {
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+    use loopflow_storage::planning_sync::TrackerKind::Asana;
+
+    with_asana(|runtime, fixture, repo, state| {
+        let path = repo.to_str().unwrap();
+        let id = WorkId::new();
+        let gid = "1200000000000099";
+        runtime.block_on(async {
+            state.lock().await.projects.push(json!({
+                "gid":gid,"name":"Existing","html_notes":"<body>Existing Project</body>",
+                "permalink_url":format!("https://app.asana.com/0/{gid}/list")
+            }));
+            let sqlite = &fixture.store.sqlite;
+            let root = sqlite.repository_id(path).unwrap().unwrap();
+            let work = sqlite
+                .save_work(
+                    path,
+                    &id,
+                    &[
+                        PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                        PlanField::ShortName(Some("existing".into())),
+                        PlanField::Title(Some("Retain existing Work".into())),
+                    ],
+                    None,
+                )
+                .unwrap();
+            assert!(crate::ops::tracker::link_work_project(
+                &fixture.store,
+                repo,
+                &work,
+                Asana,
+                Some(gid),
+            )
+            .await
+            .unwrap());
+            assert_eq!(
+                sqlite.work_project(&id, Asana).unwrap().as_deref(),
+                Some(gid)
+            );
+            assert!(fixture
+                .store
+                .project_of_wave(&id.as_str().parse().unwrap())
+                .await
+                .unwrap()
+                .is_none());
+        });
+        let saved = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Check existing membership".into()),
+            None,
+            crate::ops::task::TaskAdoptionOptions::default(),
+            Some(id.to_string()),
+            None,
+        )
+        .unwrap();
+        assert!(saved.project_id.is_none());
+        assert_eq!(
+            fixture
+                .store
+                .sqlite
+                .work_at(path, saved.id.as_str())
+                .unwrap()
+                .unwrap()
+                .parent_id,
+            Some(id),
+        );
+        let external = saved.tracker_id.unwrap();
+        let asana = runtime.block_on(state.lock());
+        let memberships = asana.tasks[external.as_str()]["memberships"]
+            .as_array()
+            .unwrap();
+        assert!(memberships
+            .iter()
+            .any(|entry| entry["project"]["gid"] == gid));
+    });
+}
+
+#[test]
 fn retrying_the_project_request_binds_the_asana_project_a_lost_reply_left() {
     with_asana(|runtime, fixture, repo, state| {
         let wave = fixture

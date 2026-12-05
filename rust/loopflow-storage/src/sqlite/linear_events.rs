@@ -1,6 +1,7 @@
 //! Accept supplied Linear facts and canonical Work in one SQL transaction.
 
 use super::tracker_actions::{self, ActionKind, TrackerAction};
+use super::work_tree::project_binding;
 use super::{self as sqlite, planning_write, SqliteStore};
 use crate::planning::{
     revision_nanos, ProjectInventory, StateHistory, TrackerItem, TrackerProject,
@@ -8,27 +9,17 @@ use crate::planning::{
 use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::ProjectId;
-use loopflow_model::id::WaveId;
-use loopflow_model::plan::{Disposition, WorkValue as Edit};
+use loopflow_model::id::{WaveId, WorkId};
+use loopflow_model::plan::{Disposition, LinkBinding, PlanField, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
 
-fn work_repo(conn: &Connection, work: &WaveId) -> StoreResult<String> {
+fn work_repo(conn: &Connection, work: &str) -> StoreResult<String> {
     Ok(conn
         .prepare_cached(
             "SELECT r.repo FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
              WHERE w.id=?1 AND r.selected=1",
         )?
         .query_row([work], |row| row.get(0))?)
-}
-
-fn project_binding(conn: &Connection, work: &str, tracker: &str) -> StoreResult<Option<String>> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT external_id FROM work_links WHERE work_id=?1 AND provider=?2
-             AND domain='tracker' AND external_kind='project' AND unlinked_at IS NULL",
-        )?
-        .query_row(params![work, tracker], |row| row.get(0))
-        .optional()?)
 }
 
 /// When the Wave's complete Linear Project inventory was last acquired.
@@ -40,8 +31,6 @@ pub fn linear_inventory_at(store: &SqliteStore, wave: &WaveId) -> StoreResult<Op
     Ok(query.query_row([wave], |row| row.get(0)).optional()?)
 }
 
-/// Accept a tracker Project as `wave`'s: the Wave's Project links it. A
-/// Project that was unbound sends the order its Tasks took meanwhile.
 pub fn accept_linear_project_in(
     store: &SqliteStore,
     wave: &WaveId,
@@ -49,19 +38,25 @@ pub fn accept_linear_project_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    let tracker = tracker.as_str();
-    let mut conn = store.conn.lock().expect("store mutex poisoned");
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo = work_repo(&tx, wave)?;
-    let unbound = project_binding(&tx, wave.as_str(), tracker)?.is_none();
-    accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
-    if unbound && tracker == TrackerKind::Linear.as_str() {
-        if let Some(own) = sqlite::children::held_wave_project_in(&tx, wave)? {
-            super::planning_order::send_local_order_in(&tx, &own)?;
-        }
-    }
-    tx.commit()?;
-    Ok(())
+    save_work_project(store, wave.as_str(), project, observed_at, tracker, false)
+}
+
+pub fn link_work_project(
+    store: &SqliteStore,
+    work: &WorkId,
+    project: &TrackerProject,
+    observed_at: i64,
+    tracker: TrackerKind,
+    existing: bool,
+) -> StoreResult<()> {
+    save_work_project(
+        store,
+        work.as_str(),
+        project,
+        observed_at,
+        tracker,
+        existing,
+    )
 }
 
 /// Refresh a Project through its current link. A delayed reply cannot bind Work.
@@ -74,7 +69,7 @@ pub fn accept_project_readback(
 ) -> StoreResult<()> {
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    accept_project(&tx, repo, project, observed_at, None, tracker.as_str())?;
+    accept_project(&tx, repo, project, observed_at, tracker.as_str())?;
     tx.commit()?;
     Ok(())
 }
@@ -127,7 +122,6 @@ fn check_project_link_in(
     Ok(())
 }
 
-/// Adopt an existing tracker Project and retire edits intended for the old link.
 pub fn link_wave_project_in(
     store: &SqliteStore,
     wave: &WaveId,
@@ -135,84 +129,167 @@ pub fn link_wave_project_in(
     observed_at: i64,
     tracker: TrackerKind,
 ) -> StoreResult<()> {
-    let tracker = tracker.as_str();
+    save_work_project(store, wave.as_str(), project, observed_at, tracker, true)
+}
+
+/// Bind a Project, keeping the old destination of any action already sent.
+fn save_work_project(
+    store: &SqliteStore,
+    work: &str,
+    project: &TrackerProject,
+    observed_at: i64,
+    tracker: TrackerKind,
+    existing: bool,
+) -> StoreResult<()> {
+    use planning_write::WriteOrigin;
+
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo = work_repo(&tx, wave)?;
-    let own = sqlite::children::wave_project_in(&tx, wave)?;
-    let linked = project_binding(&tx, wave.as_str(), tracker)?;
+    let repo = work_repo(&tx, work)?;
+    let provider = tracker.as_str();
+    let linked = project_binding(&tx, work, provider)?;
     if linked.as_deref() != Some(project.id.as_str()) {
-        check_project_link_in(&tx, &repo, tracker, &project.id)?;
-        let unresolved: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM tracker_actions WHERE project_id=?1
-             AND phase='sent')",
-            [own.as_str()],
-            |row| row.get(0),
-        )?;
-        if unresolved {
+        check_project_link_in(&tx, &repo, provider, &project.id)?;
+        let different_kind = tx
+            .prepare_cached(
+                "SELECT 1 FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+             WHERE r.repo=?1 AND r.selected=1 AND l.external_id=?2 AND l.provider=?3
+               AND l.domain='tracker' AND l.external_kind<>'project' AND l.unlinked_at IS NULL",
+            )?
+            .exists(params![repo, project.id, provider])?;
+        if different_kind {
             return Err(StoreError::InvalidData(format!(
-                "Wave {wave}'s Project has an unresolved tracker action; resolve it before linking"
+                "Tracker object {} is already linked as another kind",
+                project.id
             )));
         }
-        if let Some(linked) = linked {
-            let placement = crate::work::ancestry::placement_subtree("?1", "?2");
-            let tracked: i64 = tx.query_row(
-                &format!(
-                    "{placement}
-                    SELECT count(*) FROM placement m CROSS JOIN tasks t ON t.id=m.id
-                    WHERE t.external_issue_id IS NOT NULL"
-                ),
-                params![wave, tracker],
-                |row| row.get(0),
-            )?;
-            if tracked > 0 {
+        if !tx
+            .prepare_cached(
+                "SELECT 1 FROM tasks WHERE id=?1 AND planning_deleted_at IS NULL
+             AND abandoned_at IS NULL AND planning_completed_at IS NULL",
+            )?
+            .exists([work])?
+        {
+            return Err(StoreError::InvalidData(format!("Work {work} has ended")));
+        }
+        if existing {
+            let unresolved = tx
+                .prepare_cached(
+                    "SELECT 1 FROM tracker_actions WHERE work_id=?1 AND tracker=?2
+                 AND project_id IS NOT NULL AND phase='sent'",
+                )?
+                .exists(params![work, provider])?;
+            if unresolved {
                 return Err(StoreError::InvalidData(format!(
-                    "Wave {wave}'s Project links tracker Project {linked}, which holds {tracked} of its Tasks; move them to {} in the tracker first",
-                    project.id
+                    "Work {work}'s Project has an unresolved tracker action; sync it before linking"
                 )));
             }
+            if let Some(linked) = &linked {
+                let placement = crate::work::ancestry::placement_subtree("?1", "?2");
+                let tracked: i64 = tx.query_row(
+                    &format!(
+                        "{placement}
+                        SELECT count(*) FROM placement m CROSS JOIN tasks t ON t.id=m.id
+                        WHERE t.external_issue_id IS NOT NULL"
+                    ),
+                    params![work, provider],
+                    |row| row.get(0),
+                )?;
+                if tracked > 0 {
+                    return Err(StoreError::InvalidData(format!(
+                        "Work {work}'s Project links tracker Project {linked}, which holds {tracked} of its Tasks; move them to {} in the tracker first",
+                        project.id
+                    )));
+                }
+            }
             tx.execute(
-                "UPDATE projects SET external_project_id=NULL WHERE id=?1",
-                [own.as_str()],
+                "UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
+                 WHERE work_id=?1 AND tracker=?2 AND project_id IS NOT NULL AND phase='queued'",
+                params![work, provider],
             )?;
-            planning_write::unlink_project_work(
-                &tx,
-                wave.as_str(),
-                &linked,
-                planning_write::WriteOrigin::Tracker,
-            )?;
+        } else if linked.is_some() {
+            return Err(StoreError::InvalidData(format!(
+                "Work {work} already has a {provider} Project"
+            )));
         }
-        // The live-owner check above leaves only a retired owner to release;
-        // its Tasks that never reached the tracker now never will.
-        let released = tx
-            .prepare_cached(
-                "SELECT l.work_id FROM repository_plans r
-                 JOIN work_links l ON l.repo_id=r.id JOIN tasks w ON w.id=l.work_id
-                 WHERE r.repo=?1 AND r.selected=1 AND l.external_id=?2 AND l.provider=?3 AND l.domain='tracker'
-                   AND l.external_kind='project' AND l.unlinked_at IS NULL AND w.abandoned_at IS NOT NULL",
-            )?
-            .query_map(params![repo, project.id, tracker], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        for released in released {
-            tx.execute(
-                "UPDATE projects SET external_project_id=NULL WHERE external_project_id=?1 AND wave_id=?2",
-                params![project.id, released],
-            )?;
-            planning_write::unlink_project_work(
-                &tx,
-                &released,
-                &project.id,
-                planning_write::WriteOrigin::Tracker,
-            )?;
-            tracker_actions::retire_stranded_tasks_in(&tx, released.as_str())?;
+        let released: Option<String> = tx.prepare_cached(
+            "SELECT l.work_id FROM repository_plans r
+             JOIN work_links l ON l.repo_id=r.id JOIN tasks w ON w.id=l.work_id
+             WHERE r.repo=?1 AND r.selected=1 AND l.external_id=?2 AND l.provider=?3 AND l.domain='tracker'
+               AND l.external_kind='project' AND l.unlinked_at IS NULL
+               AND w.abandoned_at IS NOT NULL",
+        )?.query_row(params![repo, project.id, provider], |row| row.get(0)).optional()?;
+        let binding = PlanField::Binding(LinkBinding {
+            domain: "tracker".into(),
+            provider: provider.into(),
+            external_kind: "project".into(),
+            external_id: project.id.clone(),
+        });
+        let url = PlanField::ExternalUrl(project.url.clone());
+        super::work_records::validate(&binding)?;
+        super::work_records::validate(&url)?;
+        super::work_records::apply_link(
+            &tx,
+            &repo,
+            &format!("link_{}", uuid::Uuid::new_v4()),
+            &[
+                PlanField::LinkOwner(
+                    WorkId::parse(work)
+                        .map_err(|error| StoreError::InvalidData(error.to_string()))?,
+                ),
+                binding,
+                url,
+            ],
+            WriteOrigin::Tracker,
+        )?;
+        if let Some(released) = released {
+            tracker_actions::retire_stranded_tasks_in(&tx, &released)?;
         }
+    }
+    accept_project(&tx, &repo, project, observed_at, provider)?;
+    if !existing && linked.is_none() && tracker == TrackerKind::Linear {
+        let handle = super::work_records::project_handle("?1");
+        let own: Option<String> = tx
+            .prepare_cached(&format!("SELECT {handle}"))?
+            .query_row([work], |row| row.get(0))?;
+        if let Some(own) = own {
+            super::planning_order::send_local_order_in(&tx, &ProjectId::from_raw(own))?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn unlink_work_project(
+    store: &SqliteStore,
+    work: &WorkId,
+    tracker: TrackerKind,
+) -> StoreResult<()> {
+    let mut conn = store.conn.lock().expect("store mutex poisoned");
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let repo = work_repo(&tx, work.as_str())?;
+    let provider = tracker.as_str();
+    let link: Option<String> = tx
+        .prepare_cached(
+            "SELECT id FROM work_links WHERE work_id=?1 AND domain='tracker'
+         AND provider=?2 AND external_kind='project' AND unlinked_at IS NULL",
+        )?
+        .query_row(params![work, provider], |row| row.get(0))
+        .optional()?;
+    if let Some(link) = link {
+        super::work_records::apply_link(
+            &tx,
+            &repo,
+            &link,
+            &[PlanField::UnlinkedAt(Some(crate::rows::now_unix()))],
+            planning_write::WriteOrigin::Local,
+        )?;
         tx.execute(
-            "UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
-             WHERE project_id=?1 AND phase='queued'",
-            [own.as_str()],
+            "UPDATE tracker_actions SET phase='retired',error='the tracker Project was unlinked'
+             WHERE work_id=?1 AND tracker=?2 AND project_id IS NOT NULL AND phase='queued'",
+            params![work, provider],
         )?;
     }
-    accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
     tx.commit()?;
     Ok(())
 }
@@ -227,7 +304,7 @@ pub fn reconcile_linear_project_teams_in(
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo = work_repo(&tx, wave)?;
+    let repo = work_repo(&tx, wave.as_str())?;
     // Reteam orders Team relationships only. Retain independently newer entity facts.
     tx.execute(
         "UPDATE tracker_projects SET team_ids=?4 WHERE repo=?1 AND tracker=?2 AND id=?3",
@@ -238,7 +315,7 @@ pub fn reconcile_linear_project_teams_in(
             serde_json::to_string(&project.team_ids)?
         ],
     )?;
-    accept_project(&tx, &repo, project, observed_at, None, tracker)?;
+    accept_project(&tx, &repo, project, observed_at, tracker)?;
     tx.commit()?;
     Ok(())
 }
@@ -277,7 +354,7 @@ pub fn accept_issue_readback(
     }
     // Project revisions are independent of the issue revision and request age.
     if let Some(project) = project {
-        accept_project(&tx, repo, project, observed_at, None, tracker)?;
+        accept_project(&tx, repo, project, observed_at, tracker)?;
     }
     let accepted = put_item(&tx, repo, observed_at, &item, tracker)?;
     if accepted {
@@ -309,7 +386,7 @@ pub fn accept_linear_inventory_in(
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo = work_repo(&tx, wave)?;
+    let repo = work_repo(&tx, wave.as_str())?;
     let ProjectInventory { project, items } = inventory;
     if project_binding(&tx, wave.as_str(), tracker)?.is_some_and(|held| held != project.id) {
         return Err(StoreError::InvalidData(format!(
@@ -326,7 +403,7 @@ pub fn accept_linear_inventory_in(
          synced_at=MAX(tracker_wave_sync.synced_at,excluded.synced_at)",
         params![wave, tracker, observed_at],
     )?;
-    accept_project(&tx, &repo, project, observed_at, None, tracker)?;
+    accept_project(&tx, &repo, project, observed_at, tracker)?;
     apply_items(&tx, &repo, items, tracker, None)?;
     // A list can include an issue that just moved. Only members set this Project's order.
     let members = items
@@ -574,7 +651,6 @@ fn accept_project(
     repo: &str,
     project: &TrackerProject,
     observed_at: i64,
-    linking: Option<&WaveId>,
     tracker: &str,
 ) -> StoreResult<()> {
     let external = &project.id;
@@ -591,23 +667,17 @@ fn accept_project(
             "SELECT w.id,p.observed_at,p.revision,p.slug,p.name,p.summary,json_quote(p.status),
                     p.team_ids,CASE WHEN p.description_revision IS p.revision THEN p.description END,
                     l.id,p.url,
-                    ?4 IS NULL AND NULLIF(w.issue_description,'') IS NOT NULL
-                    AND w.issue_description IS NOT ?5 AND EXISTS(
+                    NULLIF(w.issue_description,'') IS NOT NULL
+                    AND w.issue_description IS NOT ?4 AND EXISTS(
                         SELECT 1 FROM legacy_wave_imports imports WHERE imports.work_id=w.id)
              FROM repository_plans r
              JOIN tracker_projects p ON (p.repo,p.tracker,p.id)=(r.repo,?2,?3)
-             LEFT JOIN work_links l ON l.repo_id=r.id AND l.external_id=p.id AND l.provider=p.tracker
+             JOIN work_links l ON l.repo_id=r.id AND l.external_id=p.id AND l.provider=p.tracker
                 AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
-             JOIN tasks w ON w.id=COALESCE(l.work_id,?4) AND w.repository_id=r.id
+             JOIN tasks w ON w.id=l.work_id AND w.repository_id=r.id
              WHERE r.repo=?1 AND r.selected=1 AND p.archived=0 AND w.abandoned_at IS NULL",
         )?;
-        let mut rows = query.query(params![
-            repo,
-            tracker,
-            external,
-            linking,
-            previous_description
-        ])?;
+        let mut rows = query.query(params![repo, tracker, external, previous_description])?;
         let Some(row) = rows.next()? else {
             return Ok(());
         };
@@ -628,45 +698,23 @@ fn accept_project(
             work,
             row.get::<_, i64>(1)?,
             row.get::<_, Option<String>>(2)?,
-            row.get::<_, Option<String>>(9)?,
+            row.get::<_, String>(9)?,
             row.get::<_, Option<String>>(10)?,
             row.get::<_, bool>(11)?,
             edits,
         )
     };
-    if linking.is_some_and(|owner| owner.as_str() != work) {
-        return Err(StoreError::InvalidData(format!(
-            "Project {external} is already linked to Work {work}"
-        )));
-    }
-    if project_binding(tx, &work, tracker)?.is_some_and(|held| held != *external) {
-        return Ok(());
-    }
     let handle = super::work_records::project_handle("?1");
-    let id = tx
+    let id: Option<String> = tx
         .prepare_cached(&format!("SELECT {handle}"))?
-        .query_row([&work], |row| row.get::<_, Option<String>>(0))?;
-    let id = match id {
-        Some(id) => ProjectId::from_raw(id),
-        None => match linking {
-            Some(wave) => ProjectId::for_wave(wave),
-            None => {
-                let Some(link) = link else { return Ok(()) };
-                if keep_brief {
-                    edits.retain(|edit| !matches!(edit, Edit::ProjectDescription(_)));
-                }
-                return super::work_records::read_project(
-                    tx,
-                    repo,
-                    &work,
-                    &link,
-                    observed_at,
-                    url,
-                    &edits,
-                );
-            }
-        },
+        .query_row([&work], |row| row.get(0))?;
+    let Some(id) = id else {
+        if keep_brief {
+            edits.retain(|edit| !matches!(edit, Edit::ProjectDescription(_)));
+        }
+        return super::work_records::read_project(tx, repo, &work, &link, observed_at, url, &edits);
     };
+    let id = ProjectId::from_raw(id);
     let retired = tracker_actions::reconcile_in(
         tx,
         &tracker_actions::ActionOwner::Project(id.clone()),

@@ -46,7 +46,14 @@ struct Idle {
 
 impl PeerPool {
     pub fn query(&self, machine: &Machine, sender: Sender, read: &Read) -> Result<Response> {
-        self.request(machine, Some(sender), read, None, ErrorCode::Unavailable)
+        self.request(
+            machine,
+            Some(sender),
+            read,
+            None,
+            ErrorCode::Unavailable,
+            &mut |_, _| {},
+        )
     }
 
     /// Attach reads a ticket. Starting or closing a terminal may have taken
@@ -57,6 +64,7 @@ impl PeerPool {
         sender: Option<Sender>,
         operation: &ServerOperation,
         request_id: Option<String>,
+        progress: &mut dyn FnMut(String, u64),
     ) -> Result<Response> {
         let disconnected = match operation {
             ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
@@ -64,7 +72,14 @@ impl PeerPool {
             }
             _ => ErrorCode::OutcomeUnknown,
         };
-        self.request(machine, sender, operation, request_id, disconnected)
+        self.request(
+            machine,
+            sender,
+            operation,
+            request_id,
+            disconnected,
+            progress,
+        )
     }
 
     pub fn save(
@@ -80,6 +95,7 @@ impl PeerPool {
             change,
             request_id,
             ErrorCode::OutcomeUnknown,
+            &mut |_, _| {},
         )
     }
 
@@ -90,6 +106,7 @@ impl PeerPool {
         operation: &impl serde::Serialize,
         request_id: Option<String>,
         disconnected: ErrorCode,
+        progress: &mut dyn FnMut(String, u64),
     ) -> Result<Response> {
         let until = (disconnected == ErrorCode::Unavailable).then(|| Instant::now() + READ_TIME);
         let mut peers = lock(&self.peers);
@@ -115,13 +132,14 @@ impl PeerPool {
         drop(connections);
         drop(expired);
 
-        let send = |connection: &mut Connection| {
-            connection.request_as(
+        let mut send = |connection: &mut Connection| {
+            connection.request_reporting(
                 operation,
                 sender.clone(),
                 request_id.clone(),
                 disconnected,
                 until,
+                progress,
             )
         };
         let reused = warm.is_some();

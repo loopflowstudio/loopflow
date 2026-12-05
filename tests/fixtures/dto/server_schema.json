@@ -9290,6 +9290,34 @@
         },
         {
           "additionalProperties": false,
+          "description": "A startup update before the final response or error for this request.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "seconds": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "step": {
+              "type": "string"
+            },
+            "type": {
+              "const": "progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "step",
+            "seconds"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The answer to `attach`: the connection now speaks the viewer protocol\nwith this held terminal, and nothing more arrives from the server.",
           "properties": {
             "terminal_id": {

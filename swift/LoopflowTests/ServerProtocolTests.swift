@@ -231,6 +231,15 @@ struct ServerProtocolTests {
         guard case .admitted = try message("admitted") else { Issue.record("Missing admitted"); return }
     }
 
+    @Test func sessionStartupProgressUsesTheSharedFixture() throws {
+        guard case .progress(let id, let step, let seconds) = try message("session_progress") else {
+            Issue.record("Missing startup progress"); return
+        }
+        #expect(id == "continue-1")
+        #expect(step == "Preparing claude")
+        #expect(seconds == 3)
+    }
+
     @Test func mobileOperationsUseTheSharedFixtures() throws {
         let task = ServedWrite.taskCreate(directory: "/repo", requestID: "00000000-0000-4000-8000-000000000001", title: nil, request: "Fix the retry test", wave: nil, parent: nil, graph: nil, session: nil, run: true)
         #expect(try encoded(.request(id: "create-1", operation: .command(task), select: nil, requestID: nil)) == value("task_create"))

@@ -159,7 +159,13 @@ pub(crate) async fn hold_task_conversation(
         agent.map(str::to_owned),
     );
     crate::journal::request::spawn_blocking(move || {
-        crate::transport::continue_session(&session, Some(&request), agent.as_deref(), false)
+        crate::transport::continue_session(
+            &session,
+            Some(&request),
+            agent.as_deref(),
+            false,
+            &mut |_, _| {},
+        )
     })
     .await??;
     Ok(true)

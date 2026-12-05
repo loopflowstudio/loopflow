@@ -446,7 +446,14 @@ impl Connection {
         &mut self,
         operation: ServerOperation,
     ) -> Result<T> {
-        let answer = match self.request_on(operation, None, None, ErrorCode::OutcomeUnknown, None) {
+        let answer = match self.request_on(
+            operation,
+            None,
+            None,
+            ErrorCode::OutcomeUnknown,
+            None,
+            &mut |_, _| {},
+        ) {
             Ok(answer) => answer,
             Err(RequestError::Refused(error)) => return Err(error.into()),
             Err(error) => return Err(Error::outcome_unknown(&error.into_error()).into()),
@@ -483,12 +490,32 @@ impl Connection {
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<Response, RequestError> {
+        self.request_reporting(
+            operation,
+            sender,
+            request_id,
+            disconnected,
+            until,
+            &mut |_, _| {},
+        )
+    }
+
+    /// Deliver updates for this request as they arrive, before its final answer.
+    pub fn request_reporting(
+        &mut self,
+        operation: impl serde::Serialize,
+        sender: Option<Sender>,
+        request_id: Option<String>,
+        disconnected: ErrorCode,
+        until: Option<Instant>,
+        progress: &mut dyn FnMut(String, u64),
+    ) -> Result<Response, RequestError> {
         let answer_deadline = Instant::now() + ANSWER;
         let until = match self.carrier {
             Carrier::Ssh(_) => Some(until.unwrap_or(answer_deadline).min(answer_deadline)),
             Carrier::Socket(_) => until,
         };
-        self.request_on(operation, sender, request_id, disconnected, until)
+        self.request_on(operation, sender, request_id, disconnected, until, progress)
     }
 
     fn request_on(
@@ -498,14 +525,23 @@ impl Connection {
         request_id: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
+        progress: &mut dyn FnMut(String, u64),
     ) -> Result<Response, RequestError> {
         let within = left(until);
         let sent = self.send_as(operation, sender, request_id, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
             self.set_read_timeout(until.map(|until| left(Some(until))))?;
         }
-        let exchange =
-            sent.and_then(|id| self.wait(disconnected, until, |message| answers(message, &id)));
+        let exchange = sent.and_then(|id| loop {
+            let reply = self.wait(disconnected, until, |message| {
+                answers(message, &id)
+                    || matches!(message, ServerMessage::Progress { id: of, .. } if of == &id)
+            })?;
+            match reply {
+                ServerMessage::Progress { step, seconds, .. } => progress(step, seconds),
+                answer => break Ok(answer),
+            }
+        });
         let answer = match &self.carrier {
             Carrier::Socket(_) => exchange?,
             Carrier::Ssh(machine) => {

@@ -38,6 +38,8 @@ public actor ServerLink {
     private nonisolated let endpoint: ServerEndpoint
     private let carrier: any ServerCarrier
     private var order = ServerMessageOrder()
+    private typealias Progress = @Sendable (String, UInt64) -> Void
+    private var progressByRequest: [String: Progress] = [:]
     private var pending: [String: CheckedContinuation<ServerAnswer, any Error>] = [:]
     private var subscriptions: [String: ServerSubscription] = [:]
     private var failure: (any Error)?
@@ -138,6 +140,11 @@ public actor ServerLink {
     /// request waits, because its outcome would otherwise become unknown.
     public func request(_ operation: ServerOperation, deadline: Duration? = nil) async throws -> RawJSON {
         try await request(operation, requestID: nil, deadline: deadline).result
+    }
+
+    /// Startup updates arrive under the same request ID as the final answer.
+    public func request(_ operation: ServerOperation, progress: @escaping @Sendable (String, UInt64) -> Void) async throws -> RawJSON {
+        try await admitted { try await self.requestOnce(operation, requestID: nil, progress: progress) }.result
     }
 
     /// A write under `requestID`, answered with the revisions it advanced. A
@@ -261,9 +268,11 @@ public actor ServerLink {
         return line
     }
 
-    private func requestOnce(_ operation: ServerOperation, requestID: String?) async throws -> ServerAnswer {
+    private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {
         let id = UUID().uuidString
         let message = try Self.line(.request(id: id, operation: operation, select: nil, requestID: requestID))
+        progressByRequest[id] = progress
+        defer { progressByRequest.removeValue(forKey: id) }
         return try await sendRequest(id: id, message: message)
     }
 
@@ -384,6 +393,8 @@ public actor ServerLink {
             pending.removeValue(forKey: id)?.resume(returning: ServerAnswer(result: result, revisions: revisions))
             // A null result confirms a registered subscription; anything else is
             // a late answer to a forgotten request.
+        case .progress(let id, let step, let seconds):
+            progressByRequest[id]?(step, seconds)
         case .reading(let id, let checkpoint, let frame):
             subscriptions[id]?.receive(frame, checkpoint: checkpoint)
         case .bulk(let id, let ticket, _):

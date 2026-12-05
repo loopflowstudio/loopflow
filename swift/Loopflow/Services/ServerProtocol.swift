@@ -401,6 +401,7 @@ public enum ServerMessage: Sendable {
     /// `session.attach`; null once a subscription is confirmed. `revisions` is
     /// what a write advanced; nil for reads and server operations.
     case response(id: String, traceID: String, result: RawJSON, revisions: Revisions?)
+    case progress(id: String, step: String, seconds: UInt64)
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal.
     case bridged(terminalID: String)
@@ -438,6 +439,8 @@ public enum ServerMessage: Sendable {
         case "response":
             self = .response(id: try text("id"), traceID: try text("trace_id"), result: try field("result"),
                              revisions: try field("revisions").decode(Revisions?.self))
+        case "progress":
+            self = .progress(id: try text("id"), step: try text("step"), seconds: try field("seconds").decode(UInt64.self))
         case "bridged": self = .bridged(terminalID: try text("terminal_id"))
         case "reading": self = .reading(id: try text("id"), checkpoint: try text("checkpoint"), frame: try field("frame"))
         case "bulk": self = .bulk(id: try text("id"), ticket: try text("ticket"), bytes: try field("bytes").decode(Int.self))

@@ -28,7 +28,8 @@ struct ServerConnectionReading: Decodable, Equatable {
 
     var title: String? {
         switch state {
-        case .connecting, .connected: return nil
+        case .connecting: return message
+        case .connected: return nil
         case .reconnecting: return "Reconnecting… Input paused; last screen may be stale."
         case .unavailable: return message ?? "Session unavailable. Input paused; last screen may be stale."
         case .ended: return message ?? "Session ended."

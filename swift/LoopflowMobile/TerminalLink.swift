@@ -51,6 +51,7 @@ public final class TerminalLink {
     let task: MobileTask
     public let target: TerminalTarget
     public private(set) var state: State = .opening
+    public private(set) var startupStep: String?
     /// Draws terminal bytes; `true` clears the screen first.
     @ObservationIgnored public var render: ((Data, Bool) -> Void)?
     @ObservationIgnored public var prepareFrame: (() -> Void)?
@@ -150,13 +151,21 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: task.id, size: size)
+            try await client.start(target, task: task.id, size: size) { [weak self] step, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == opening, self.state == .opening else { return }
+                    self.startupStep = step
+                }
+            }
             guard opening == generation else { return }
             startsShell = false
             await open()
         } catch let refusal as ServerError where refusal.notStarted {
             guard opening == generation else { return }
             state = .notStarted
+        } catch let refusal as ServerError where !refusal.mayHaveHappened {
+            guard opening == generation else { return }
+            fail(refusal.message)
         } catch {
             guard opening == generation else { return }
             switch target {
@@ -203,6 +212,7 @@ public final class TerminalLink {
     }
 
     public func close() {
+        startupStep = nil
         generation += 1
         events?.cancel()
         events = nil

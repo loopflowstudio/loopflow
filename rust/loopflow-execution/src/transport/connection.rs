@@ -185,6 +185,10 @@ impl Status {
         }
     }
 
+    pub fn preparing(&mut self, message: &str) {
+        self.publish("connecting", Some(message));
+    }
+
     pub fn connected(&mut self) {
         self.connected_once = true;
         self.attempts = 0;

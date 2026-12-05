@@ -3929,29 +3929,45 @@ fn continuing_a_session_starts_one_held_terminal() {
     );
     let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
     let session = prepared["id"].as_str().unwrap();
-    let continuing = |session: &str| {
+    let continuing = |session: &str, progress: &mut Vec<String>| {
         service
             .connect()
-            .request(loopflow::server::wire::Operation::Server(
-                loopflow::server::wire::ServerOperation::SessionContinue {
-                    session: session.into(),
-                    request: "phone-continue".into(),
-                    rows: 40,
-                    cols: 60,
-                    task: None,
-                    machine: None,
-                    agent: None,
-                    env: None,
-                    placement: None,
-                },
-            ))
+            .request_reporting(
+                loopflow::server::wire::Operation::Server(
+                    loopflow::server::wire::ServerOperation::SessionContinue {
+                        session: session.into(),
+                        request: "phone-continue".into(),
+                        rows: 40,
+                        cols: 60,
+                        task: None,
+                        machine: None,
+                        agent: None,
+                        env: None,
+                        placement: None,
+                    },
+                ),
+                None,
+                None,
+                loopflow_execution::engine::ErrorCode::OutcomeUnknown,
+                None,
+                &mut |step, _| progress.push(step),
+            )
+            .map_err(loopflow_execution::machine::client::RequestError::into_error)
     };
-    let started = continuing(session).unwrap();
+    let mut progress = Vec::new();
+    let started = continuing(session, &mut progress).unwrap();
+    assert!(
+        progress.iter().any(|step| step == "Preparing claude"),
+        "{progress:?}"
+    );
+    progress.clear();
     let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
     // A repeat after a lost answer starts nothing.
-    let repeated = continuing(session).unwrap();
+    let repeated = continuing(session, &mut progress).unwrap();
     assert_eq!(repeated.result["terminal_id"], terminal.as_str());
-    let missing = continuing("session_00000000000040008000000000000099").unwrap_err();
+    assert!(progress.is_empty(), "{progress:?}");
+    let missing =
+        continuing("session_00000000000040008000000000000099", &mut progress).unwrap_err();
     assert!(
         format!("{missing:#}").contains("Session is unavailable"),
         "{missing:#}"

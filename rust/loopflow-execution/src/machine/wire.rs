@@ -647,6 +647,12 @@ pub enum ServerMessage {
         #[serde(deserialize_with = "Option::deserialize")]
         revisions: Option<Revisions>,
     },
+    /// A startup update before the final response or error for this request.
+    Progress {
+        id: String,
+        step: String,
+        seconds: u64,
+    },
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal, and nothing more arrives from the server.
     Bridged {

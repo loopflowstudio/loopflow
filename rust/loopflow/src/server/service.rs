@@ -1173,7 +1173,10 @@ pub(super) async fn session<C: Carrier>(
                     else {
                         return;
                     };
-                    let message = match terminal_machine(peers.is_some(), &session, task, machine)
+                    let id = request_id.clone();
+                    let (updates, mut progress) = tokio::sync::mpsc::channel(16);
+                    let start = async {
+                    match terminal_machine(peers.is_some(), &session, task, machine)
                         .await
                     {
                         Err(refusal) => ServerMessage::error(Some(request_id), refusal),
@@ -1193,7 +1196,9 @@ pub(super) async fn session<C: Carrier>(
                             // Repeating `request` starts nothing, so a lost pipe retries once.
                             answered(
                                 request_id,
-                                ask_there(peers, machine, None, operation, Some(request)).await,
+                                ask_there_reporting(peers, machine, None, operation, Some(request),
+                                    move |step, seconds| { let _ = updates.try_send((step, seconds)); },
+                                ).await,
                             )
                         }
                         Ok(None) => {
@@ -1207,9 +1212,33 @@ pub(super) async fn session<C: Carrier>(
                                 env: local.then_some(env).flatten(),
                                 placement: local.then_some(placement).flatten(),
                             };
-                            start_session(request_id, terminals, session_starts, start).await
+                            let started = std::time::Instant::now();
+                            start_session(request_id, terminals, session_starts, start, move |step| {
+                                let _ = updates.try_send((step, started.elapsed().as_secs()));
+                            }).await
+                        }
+                    }
+                    };
+                    tokio::pin!(start);
+                    reservation.batch();
+                    let message = loop {
+                        tokio::select! {
+                            update = progress.recv() => {
+                                let Some((step, seconds)) = update else { break start.await };
+                                let message = ServerMessage::Progress { id: id.clone(), step, seconds };
+                                if outgoing.deliver(message, reservation.clone()).await.is_err() {
+                                    return;
+                                }
+                            }
+                            answer = &mut start => break answer,
                         }
                     };
+                    while let Ok((step, seconds)) = progress.try_recv() {
+                        let message = ServerMessage::Progress { id: id.clone(), step, seconds };
+                        if outgoing.deliver(message, reservation.clone()).await.is_err() {
+                            return;
+                        }
+                    }
                     let _ = outgoing.deliver(message, reservation).await;
                 });
                 Inflight {
@@ -1569,6 +1598,7 @@ async fn start_session(
     terminals: Option<Arc<Registry>>,
     session_starts: Arc<Semaphore>,
     start: super::session_runtime::Start,
+    progress: impl Fn(String) + Send + Sync + 'static,
 ) -> ServerMessage {
     let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
@@ -1579,7 +1609,7 @@ async fn start_session(
         .expect("start admission stays open");
     let result = loopflow_execution::journal::request::spawn_blocking(move || {
         let _permit = permit;
-        super::session_runtime::start(&terminals, start, &|_| {})
+        super::session_runtime::start(&terminals, start, &progress)
     })
     .await;
     match result {
@@ -1781,11 +1811,24 @@ async fn ask_there(
     operation: ServerOperation,
     request_id: Option<String>,
 ) -> Result<serde_json::Value, Error> {
-    tokio::task::spawn_blocking(move || peers.terminal(&machine, sender, &operation, request_id))
-        .await
-        .map_err(unavailable)?
-        .map(|answer| answer.result)
-        .map_err(unavailable)
+    ask_there_reporting(peers, machine, sender, operation, request_id, |_, _| {}).await
+}
+
+async fn ask_there_reporting(
+    peers: Arc<PeerPool>,
+    machine: loopflow_model::durable::Machine,
+    sender: Option<Sender>,
+    operation: ServerOperation,
+    request_id: Option<String>,
+    mut progress: impl FnMut(String, u64) + Send + 'static,
+) -> Result<serde_json::Value, Error> {
+    tokio::task::spawn_blocking(move || {
+        peers.terminal(&machine, sender, &operation, request_id, &mut progress)
+    })
+    .await
+    .map_err(unavailable)?
+    .map(|answer| answer.result)
+    .map_err(unavailable)
 }
 
 /// The other Machine that runs `session`'s terminal, for a local client: the

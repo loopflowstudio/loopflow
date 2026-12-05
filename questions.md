@@ -200,3 +200,9 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - The CLI uses `work update --parent` for tree placement. Desktop still sends its typed membership write to exercise tracker Project delivery and its retry semantics. The retired CLI membership preview had no Work counterpart. Its end-to-end fixture leaves with that command.
 - Use the typed refresh operation for immediate Project inventory. The shared `work sync` command exchanges the repository plan with no selector and drains the issue queue with an issue selector. The retired Wave inventory spelling is outside that contract.
 - Seed tracker fixtures with a Work Project link only when the Project is mapped. Clearing the released Project mirror no longer clears the live link or its ordering scope.
+
+## Concept review #5 at b9785f464f (headless realign choices, for ship-review)
+
+- **Q1 naming a filed Work:** chose (a) — it becomes an area; `--name none` makes it a Task again. One rule (`short_name IS NOT NULL`) for section, `--named`, tracker and Session skill; the `waves` row is only a released mirror. Alternatives: (b) separate stored area fact (reverses no-`is_wave`); (c) as built until 0af6af.
+- **Q2 ending verbs (third time asked):** fence kept (Locked Decision 6). Review recommends two verbs `complete`/`abandon`, both asking about open children, no `retire`.
+- **`lf wave` aliases:** kept with one-line help each (LD8); review again recommends deleting them.

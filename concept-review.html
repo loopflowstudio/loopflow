@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1199 concept review: one row in the store, two records on the way out</title>
+<title>LOO-1199 concept review: one Work everywhere, except &quot;area&quot; still means two things</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,55 +847,57 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1199 concept review: one row in the store, two records on the way out</h1>
+<h1>LOO-1199 concept review: one Work everywhere, except "area" still means two things</h1>
 
-<p><strong>Area taken:</strong> the Work tree as a person and an agent meet it at <code>a12a94e755</code>, with every
+<p><strong>Area taken:</strong> the Work tree as a person and an agent meet it at <code>b9785f464f</code>, with every
 planned pass committed: <code>lf work</code> from an empty repository through create, name, nest, configure, check
-out, list, read status, end and reopen, plus what <code>--json</code> and Desktop receive.
+out, list, read status, end and reopen, plus what <code>--json</code> carries and what the hidden
+<code>lf wave</code> spellings do.
 <strong>Use it serves:</strong> one person, a laptop and an always-on Machine, about 72 named areas (none nested in
 the live store) over about two thousand Tasks, agents running most of the day and reading <code>--json</code>.
-<strong>Why this area:</strong> the last page (at <code>03a5dcf5c5</code>) found the commands forked on the name.
-That is fixed. This page looks at the whole branch as it would ship.</p>
+<strong>Why this area:</strong> the last page (at <code>a12a94e755</code>) found one row in the store and two records
+on the way out. That is fixed. This page looks at the whole branch as it would ship.</p>
 
 <p><strong>How it was checked:</strong> the branch build in a private home and an empty repository under
 <code>/tmp</code>, no tracker, no network, no Graph started. Every transcript is from that run; the private home is
-deleted. Desktop was read as code, not run.</p>
+deleted. Desktop and Hub arrival were read as code, not run.</p>
 
-<p><strong>Short version.</strong> The store, the list, the status reading, settings, memory, telemetry and Hub v2
-now treat a Work as one thing, and a name changes only its address. What still splits it: the JSON a Work leaves
-through (two records under the key <code>task</code>, where <code>state</code> means two different things), the
-Desktop grouping (which still needs a Wave entry the person cannot see), five endings, and a hidden
-<code>lf wave</code> family that is a second reader, not an alias.</p>
+<p><strong>Short version.</strong> Five of the six targets are met and the sixth is small wording. A Work now leaves
+the CLI as one record, names resolve after ending, <code>--tree</code> is gone and <code>lf wave</code> is a real
+alias. What is left is one concept: the docs say an area is Work with a name, and the code says an area is Work that
+was <em>created</em> with a name. The difference lives in the released <code>waves</code> table, which a person never
+sees, and it produced the one raw database error in this run.</p>
 
-<h2>Review targets (from the plan, Pass 4b(ii))</h2>
+<h2>Review targets (from the plan, Pass 5c)</h2>
 
 <table>
   <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What I saw</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>A name changes the address and nothing else</td><td>yes</td>
-      <td>Checked-out <code>c867c6</code> named <code>work-tree</code>: still listed
-      <code>platform/sync/work-tree · x · Active</code>; status prints the same worktree, branch and Graph lines as
-      before; <code>--name none</code> puts <code>c867c6</code> back.</td></tr>
-    <tr><td>2</td><td>One list, one row shape; flags only filter</td><td>mostly</td>
-      <td>One list; areas are parent rows (<code>section: area</code>); <code>--named</code>, <code>--pinned</code>,
-      <code>--state</code>, <code>--closed</code>, <code>--work</code> each filter. <code>--tree</code> no longer
-      indents (the plain list already does); it only adds a heading for an ended parent (finding 6). The JSON row
-      changed on purpose at revision 16 (<code>wave_id</code>, <code>project_id</code> out; <code>area_id</code>,
-      <code>parent_id</code> in), so "bytes unchanged" no longer applies.</td></tr>
-    <tr><td>3</td><td>One status/show reader; <code>--json</code> parent is the tree parent</td><td>yes</td>
-      <td>An area with no checkout and a checked-out Task print the same sections. A child under an ended parent
-      reports <code>parent: scratch-a, status canceled</code>.</td></tr>
-    <tr><td>4</td><td>Open children of an ended Work are drawn where they are</td><td>yes</td>
-      <td><code>scratch-a (ended)</code> heads its open child in <code>--tree</code>. <code>retire</code> on an
-      unnamed Work prints <code>retired; no open children moved</code>.</td></tr>
-    <tr><td>5</td><td>One label in refusals and receipts; refusals teach <code>lf work</code></td><td>mostly</td>
-      <td>Refusals use the path and <code>lf work …</code>. The case twin says
-      <code>Work platform already uses this name</code>. A new area is <code>unstarted</code>. Left over: the action
-      hint in status, checkout and list JSON still says <code>lf task run</code>; <code>lf work status</code> with
-      no Work says <code>this checkout has no Task</code> (finding 5).</td></tr>
-    <tr><td>6</td><td>Tracker items land or are recorded with their counterexample</td><td>recorded</td>
-      <td>Project actions and membership delivery are deferred in the plan with the released one-owner
-      <code>CHECK</code> that refused them. Not re-run (no tracker here).</td></tr>
+    <tr><td>1</td><td>One Work record in <code>--json</code></td><td>yes</td>
+      <td><code>create</code> and <code>status</code> carry the same ten fields under <code>task</code>
+      (<code>id, identifier, title, short_name, parent_id, description, status, ended_at, end_reason, pinned</code>).
+      The list row embeds them and adds list facts (<code>rank, links, area_id, rank_area_id</code>, tracker and
+      repository fields). No <code>task.state</code> anywhere; <code>lifecycle</code>, <code>runtime</code>,
+      <code>pr</code>, <code>next</code> sit beside it.</td></tr>
+    <tr><td>2</td><td>Naming leaves Desktop placement alone</td><td>yes, at a cost</td>
+      <td>Naming <code>b1d724</code> under <code>platform/sync</code> kept <code>area_id</code> = sync and
+      <code>section: backlog</code>; <code>lf wave list</code> and <code>lf work list --named</code> print the same
+      four rows. It is met by making the section follow the hidden Wave row (the biggest mismatch, below).</td></tr>
+    <tr><td>3</td><td>Every printed label resolves</td><td>yes</td>
+      <td><code>lf work abandon scratch-a</code>, then <code>lf work reopen scratch-a</code>:
+      <code>scratch-a: reopened; its Graph unchanged</code>.</td></tr>
+    <tr><td>4</td><td><code>lf wave</code> is a thin alias</td><td>yes</td>
+      <td>Four subcommands left (<code>list, status, show, sync</code>), each printing what the <code>lf work</code>
+      handler prints; status word is <code>unstarted</code>. <code>lf wave create</code> is an unrecognized
+      subcommand. Its <code>--help</code> lists the wrong sentence for three of them (finding 4).</td></tr>
+    <tr><td>5</td><td>The words teach <code>lf work</code></td><td>mostly</td>
+      <td>Met: <code>lf --help</code> names <code>--work</code>; arguments read <code>[WORK]</code> and
+      <code>--stack-on &lt;PARENT&gt;</code>; actions say <code>lf work run</code>; no Work says
+      <code>this checkout has no Work</code>; owner and scope say <code>work</code>; no <code>Tracker state</code>
+      line; one receipt shape; <code>skills/loopflow/SKILL.md</code> says <code>lf work</code> 13 times and
+      <code>lf task</code> never. Left over in finding 3.</td></tr>
+    <tr><td>6</td><td>No <code>--tree</code> flag</td><td>yes</td>
+      <td>The flag is refused; the plain list prints <code>scratch-a (ended)</code> over its open child.</td></tr>
   </tbody>
 </table>
 
@@ -907,33 +909,31 @@ Desktop grouping (which still needs a Wave entry the person cannot see), five en
     <tr><td>Work at any size, nested</td><td>one row in <code>tasks</code>, one parent column, one lineage walk</td>
       <td>yes</td><td>SQL names wait for LOO-1261, as planned.</td></tr>
     <tr><td>A name I can type</td><td><code>short_name</code>; bare or <code>a/b</code>; one label function</td>
-      <td>yes</td><td>An ended Work's name is printed but no longer resolves (finding 3).</td></tr>
-    <tr><td>What is open and where it stands</td><td>one list query, one row</td><td>yes</td><td></td></tr>
-    <tr><td>The state of one Work</td><td>one status reader</td><td>yes</td><td></td></tr>
-    <tr><td>One Work in <code>--json</code></td>
-      <td><code>TaskRow</code> (create, status, children, parent) and <code>TaskSummary</code> (list, subscribe,
-      Desktop), both under the key <code>task</code></td><td>no</td>
-      <td>One idea, two records; <code>state</code> is one name for two ideas. The biggest mismatch, below.</td></tr>
-    <tr><td>Where a Work sits in the Desktop sidebar</td>
-      <td><code>area_id</code> matched against the Wave inventory, which lists only Work that has a
-      <code>waves</code> row</td><td>no</td>
-      <td>A concept the person never sees. Work named after it was filed has no such row (finding 2).</td></tr>
+      <td>mostly</td><td>A name taken off a Work cannot be given to a new one (finding 1).</td></tr>
+    <tr><td>An area: Work I gave a name</td>
+      <td>the name (address, <code>--named</code>, what a tracker gets) <em>and</em> a <code>waves</code> row minted
+      only at creation (<code>section: area</code>, the list row's shape, Desktop grouping, name reuse)</td>
+      <td>no</td><td>One name for two ideas, and a record the person never sees. The biggest mismatch.</td></tr>
+    <tr><td>One Work in <code>--json</code></td><td>one planning record, embedded by the list row</td><td>yes</td>
+      <td></td></tr>
+    <tr><td>Tell me about this Work</td><td><code>status</code>, <code>show</code>, <code>detail</code></td>
+      <td>no</td><td>One idea, three commands; <code>show</code> prints exactly what <code>status</code> prints
+      (finding 2).</td></tr>
+    <tr><td>What is open and where it stands</td><td>one list query</td><td>yes</td>
+      <td>Six state words per row predate the branch (note).</td></tr>
     <tr><td>I am finished with this / I gave up on this</td>
-      <td><code>complete</code>, <code>abandon</code>, <code>retire</code>, <code>delete</code>, hidden
-      <code>lf wave remove</code></td><td>no</td>
-      <td>Five endings, three answers for open children. Question 1, open since the second review.</td></tr>
-    <tr><td>The commands for Work</td><td><code>lf work</code>, with <code>lf task</code> the same handlers;
-      <code>lf wave</code> eight subcommands with their own readers</td><td>no</td>
-      <td><code>lf wave list</code> and <code>lf work list --named</code> disagree (finding 4).</td></tr>
-    <tr><td>Which Work this command is about</td><td><code>--work</code> through one selector on every command;
-      <code>--task</code>, <code>--wave</code> are that flag</td><td>yes</td>
-      <td><code>lf --help</code> still advertises only the two old flags (finding 5).</td></tr>
+      <td><code>complete</code>, <code>abandon</code>, <code>retire</code>, <code>delete</code></td><td>no</td>
+      <td>Four endings, three answers for open children. Question 2, carried.</td></tr>
+    <tr><td>The commands for Work</td><td><code>lf work</code>; <code>lf task</code> and four <code>lf wave</code>
+      spellings route to the same handlers</td><td>yes</td><td></td></tr>
+    <tr><td>Which Work this command is about</td><td><code>--work</code> through one selector</td><td>yes</td>
+      <td></td></tr>
     <tr><td>My defaults follow the tree and my Machines</td><td><code>work_settings</code>, Hub v2</td><td>yes</td>
-      <td><code>lf config set agent claude</code> at the root answers <code>work_settings/repo_…: agent saved</code>;
-      Git stays clean; <code>sync</code> reads <code>codex</code> from <code>platform</code> over it.</td></tr>
-    <tr><td>Notes follow the tree</td><td><code>work_memories.owner_id</code></td><td>yes</td><td></td></tr>
-    <tr><td>Usage and spend for an area</td><td><code>--work</code> over the subtree</td><td>yes</td>
-      <td>Empty here (nothing ran).</td></tr>
+      <td><code>work_settings/…: agent saved</code>; Git stays clean; <code>sync</code> reads <code>codex</code> from
+      <code>platform</code>.</td></tr>
+    <tr><td>Notes follow the tree; usage and spend for an area</td>
+      <td><code>work_memories.owner_id</code>; <code>--work</code> over the subtree</td><td>yes</td>
+      <td>Usage empty here (nothing ran).</td></tr>
     <tr><td>The Linear Project for this area</td><td><code>work_links</code>, nearest linked ancestor</td><td>yes</td>
       <td>Not exercised (no tracker).</td></tr>
     <tr><td>Keep this in my sidebar</td><td><code>work_pins</code></td><td>yes</td>
@@ -941,157 +941,147 @@ Desktop grouping (which still needs a Wave entry the person cannot see), five en
   </tbody>
 </table>
 
-<h2>The biggest mismatch: a Work leaves the CLI as two records, both called <code>task</code></h2>
+<h2>The biggest mismatch: an area is "Work with a name" in the docs and "Work born with a name" in the code</h2>
 
-<p>The same checked-out Work, read two ways in the private repository:</p>
+<p>The glossary on this branch: <em>"Area: Work with a flat <code>short_name</code>"</em>. The plan: <em>"area =
+short_name IS NOT NULL (synced; the only cross-Machine role)"</em>. The run, with two Work side by side under
+<code>platform/sync</code>, one created with <code>--name</code> and one named a minute after filing:</p>
 
-<pre>$ lf work status 6107e0 --json | jq .task
-  title: "Second"   status: "unstarted"   state: "idle"        ended_at: null   parent_id: (platform/sync)
+<pre>$ lf work list
+platform · platform                                   # created with --name
+  platform/sync · Sync stability                      # created with --name
+    platform/sync/work-tree · — · Unify Work tree     # named after filing: owner column, a Backlog row
+    platform/sync/loose · — · Loose thing
 
-$ lf work list --json | jq '.[] | select(.task.identifier=="6107e0") | .task'
-  name:  "Second"                         state: "unstarted"   completed_at: null
-  parent_id: (platform/sync)   area_id: (platform/sync)</pre>
+$ lf work list --json | jq '[.task.identifier, .section]'
+["platform/sync","area"]   ["platform/sync/work-tree","backlog"]   ["platform/sync/loose","backlog"]</pre>
 
-<p><code>task.state</code> is the execution state in one reply and the planning word in the other.
-The title is <code>title</code> here and <code>name</code> there; the ending time is <code>ended_at</code> (a number)
-here and <code>completed_at</code> (a string) there. Hub v2 already says <code>title</code>, <code>parent_id</code>,
-<code>ended_at</code>. The plan's own demo reads <code>.task.id</code> from <code>lf work create</code>.</p>
+<p>Both are in <code>lf work list --named</code>. Only one is an area to the list, to an operating skill reading
+<code>section</code>, and to Desktop. The rule that decides is whether the Work has a row in the released
+<code>waves</code> table under its own ID:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/task_row.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/task_row.rs:20-44</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>/// Saved Work with execution evidence when the read includes it.</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>pub struct TaskRow {</td></tr>
-<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    pub id: WorkId,</td></tr>
-<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    pub identifier: String,</td></tr>
-<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    pub title: String,</td></tr>
-<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>    /// The flat name segment, when this Work has one.</td></tr>
-<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    pub short_name: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    /// The direct tree parent. Only the repository root has no parent.</td></tr>
-<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>    pub parent_id: Option&lt;WorkId&gt;,</td></tr>
-<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    pub description: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    /// The saved planning status, independent of execution state.</td></tr>
-<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    pub status: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    pub ended_at: Option&lt;i64&gt;,</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>    pub end_reason: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    /// Sidebar preference on the answering Machine.</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    pub pinned: bool,</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    /// `null` when this reading only has saved planning facts.</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs:139-167</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>pub struct TaskSummary {</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    #[serde(rename = &quot;repo_id&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>    pub repository_id: String,</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>    pub repo: String,</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    /// The closest named Work on this row&#39;s lineage, including itself.</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    pub area_id: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>    pub pinned: bool,</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>    pub links: Vec&lt;WorkLink&gt;,</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>    pub tracker_state: loopflow_execution::store::TrackerState,</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    pub sync: loopflow_storage::planning_sync::TrackerSync,</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    pub id: String,</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    pub tracker_id: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    /// The direct Work parent.</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    pub parent_id: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    pub identifier: String,</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>    pub short_name: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    pub name: String,</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>    pub description: String,</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>    pub rank: u32,</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>    pub state: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>    pub completed_at: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>    pub due_date: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    pub assignee: Option&lt;String&gt;,</td></tr>
-<tr class="lf-code-row" data-line="167"><td class="lf-ln lf-ln-single">167</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs:2532-2541</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="2532"><td class="lf-ln lf-ln-single">2532</td><td>    let mut section = TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some());</td></tr>
+<tr class="lf-code-row" data-line="2533"><td class="lf-ln lf-ln-single">2533</td><td>    if section == TaskSection::Backlog</td></tr>
+<tr class="lf-code-row" data-line="2534"><td class="lf-ln lf-ln-single">2534</td><td>        &amp;&amp; work.short_name.is_some()</td></tr>
+<tr class="lf-code-row" data-line="2535"><td class="lf-ln lf-ln-single">2535</td><td>        &amp;&amp; task</td></tr>
+<tr class="lf-code-row" data-line="2536"><td class="lf-ln lf-ln-single">2536</td><td>            .wave_id</td></tr>
+<tr class="lf-code-row" data-line="2537"><td class="lf-ln lf-ln-single">2537</td><td>            .as_ref()</td></tr>
+<tr class="lf-code-row" data-line="2538"><td class="lf-ln lf-ln-single">2538</td><td>            .is_some_and(|wave| wave.as_str() == task.id.as_str())</td></tr>
+<tr class="lf-code-row" data-line="2539"><td class="lf-ln lf-ln-single">2539</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="2540"><td class="lf-ln lf-ln-single">2540</td><td>        section = TaskSection::Area;</td></tr>
+<tr class="lf-code-row" data-line="2541"><td class="lf-ln lf-ln-single">2541</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<p>Both structs were edited on this branch and Desktop's minimum is already raised to revision 16, so this is the
-cheapest moment these names will ever have. Agents are the main readers of this JSON and they read both replies in
-one pass.</p>
+<p>and that row is written when a Work is created with a name, kept on rename, and never touched when the name is
+removed:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_records.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_records.rs:703-713</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="703"><td class="lf-ln lf-ln-single">703</td><td>    placed: bool,</td></tr>
+<tr class="lf-code-row" data-line="704"><td class="lf-ln lf-ln-single">704</td><td>) -&gt; StoreResult&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-line="705"><td class="lf-ln lf-ln-single">705</td><td>    // Renaming existing Work keeps the released mirrors it already had.</td></tr>
+<tr class="lf-code-row" data-line="706"><td class="lf-ln lf-ln-single">706</td><td>    if name.is_some()</td></tr>
+<tr class="lf-code-row" data-line="707"><td class="lf-ln lf-ln-single">707</td><td>        &amp;&amp; WaveId::parse(id).is_ok()</td></tr>
+<tr class="lf-code-row" data-line="708"><td class="lf-ln lf-ln-single">708</td><td>        &amp;&amp; (created</td></tr>
+<tr class="lf-code-row" data-line="709"><td class="lf-ln lf-ln-single">709</td><td>            || conn</td></tr>
+<tr class="lf-code-row" data-line="710"><td class="lf-ln lf-ln-single">710</td><td>                .prepare_cached(&quot;SELECT 1 FROM waves WHERE id=?1&quot;)?</td></tr>
+<tr class="lf-code-row" data-line="711"><td class="lf-ln lf-ln-single">711</td><td>                .exists([id])?)</td></tr>
+<tr class="lf-code-row" data-line="712"><td class="lf-ln lf-ln-single">712</td><td>    {</td></tr>
+<tr class="lf-code-row" data-line="713"><td class="lf-ln lf-ln-single">713</td><td>        planning_write::save_released_wave(conn, id)?;</td></tr>
+</tbody></table></div></div>
+
+<p><strong>The failure it produced</strong> (likely enough: make an area, change your mind, make it again):</p>
+
+<pre>$ lf work create --name scratch-a
+$ lf work update scratch-a --name none
+66edbc · scratch-a
+$ lf work create --name scratch-a
+Error: sqlite error: UNIQUE constraint failed: index 'idx_waves_active_locator'</pre>
+
+<p>The Work gave its name back; the hidden row kept it. Un-naming also turned <code>scratch-a</code> from an area row
+into a Backlog row while its <code>waves</code> row stayed live, so the two records now disagree about the same
+Work.</p>
+
+<p><strong>Why it is this work and not the Desktop Task:</strong> the <code>waves</code> table leaves in LOO-1261.
+Whatever <code>section: area</code> means has to survive that drop, and "has a <code>waves</code> row" cannot. The
+only fact that can is the one the settled direction already names: the name. Pass 5c tied the section to the Wave row
+so the released Desktop grouping would not lose a Task named after filing (its notes say the row "was changed to Area
+and then removed from the planning inventory"). That is a Desktop reader's limit, and it now sets the CLI's row
+shape and JSON.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
     <h3>Built</h3>
-    <pre>create / status / children / parent
-  task: { id, identifier, title, short_name,
-          parent_id, description,
-          status,            # planning word
-          state,             # execution
-          ended_at, end_reason, pinned,
-          reason, graph, pr, next, runs_on }
+    <pre>area (docs, --named, tracker, address)
+  = short_name IS NOT NULL
 
-list / subscribe / Desktop
-  task: { id, identifier, name, short_name,
-          parent_id, area_id, description,
-          state,             # planning word
-          completed_at, rank, links, … }
-  lifecycle, section, working_group,
-  runtime.status, execution.state …</pre>
+area (list row, section, Desktop)
+  = short_name IS NOT NULL
+    AND a waves row with this ID
+    AND nothing running
+
+waves row: minted at create --name,
+  renamed with the Work,
+  left behind on --name none
+  -> holds the name; raw UNIQUE error</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
     <h3>Proposed</h3>
-    <pre>every reply that carries a Work
-  { id, identifier, title, short_name,
-    parent_id, description,
-    status,                  # planning word, always
-    ended_at, end_reason, pinned, … }
+    <pre>area = short_name IS NOT NULL
+  one rule: section, row shape, --named,
+  tracker, Session skill
 
-execution facts sit beside it, as the list
-already does (lifecycle, runtime, pr, next)
+waves row = a mirror of that rule while
+  released readers need it:
+  minted on naming? no (keeps Session FK)
+  retired on --name none, so the name
+  is free again
 
-the list row embeds that record and adds
-what only a list needs (rank, links, area_id
-while Desktop still groups by it)
-
-the key: `work` when LOO-1261 renames the
-table, or now (question 2)</pre>
+Desktop (until 0af6af): a named row with
+  no Wave entry stays in the standalone
+  list instead of being dropped</pre>
   
   </div>
 </div>
 
 
-<p><strong>Normal path:</strong> an agent runs <code>lf work create --json</code>, then polls
-<code>lf work list --json</code>; today it must know that <code>state</code> changed meaning between the two.
-<strong>Likely failure:</strong> a skill filters the list on <code>.task.state == "idle"</code> because status
-printed <code>idle</code>, and matches nothing. The text list has the same seam: the row prints
-<code>Active</code>, <code>--state active</code> returns nothing, <code>--state idle</code> returns it (the group
-word and the filter values predate this branch; see notes).
-<strong>What must survive:</strong> every fact both records carry; the Swift mirrors and DTO fixtures move with
-them. <strong>What changes on purpose:</strong> three field names on the list row.
-<strong>Counterexample kept:</strong> the released Desktop sends <code>task.create</code> and reads the saved
-recovery receipt; those envelopes keep their shape, as the plan already says.
-<strong>Passed over:</strong> a third "WorkRecord" beside the two (adds a shape instead of removing one).</p>
+<p><strong>Normal path:</strong> the 72 live areas were all created as areas, so nothing changes for them.
+<strong>Likely failure:</strong> the transcript above; and the plan's own demo step
+(<code>lf work update "$PARENT" --name work-tree</code>), after which the Work is in <code>--named</code> and still
+offered in Backlog. <strong>What must survive:</strong> the Task named under <code>platform/sync</code> keeps its
+Desktop placement (target 2) and its Session keeps its foreign key. <strong>What changes on purpose:</strong> a Work
+named after filing prints as an area row when nothing is running on it, and the Desktop filter moves from the server
+row into the Swift projection, where the Wave inventory already is
+(<code>swift/LoopflowMac/WorkProjection.swift:64</code>). <strong>Counterexample kept:</strong> a Work that is named
+<em>and</em> checked out stays in Working with its owner, as built.
+<strong>Read from code, not run:</strong> Hub arrival creates the mirror when a named Work is new to that Machine, so
+a Work named after filing can be a Task on the Machine that named it and an area on a Machine that first hears of it
+already named. One rule removes that too.</p>
+
+<p><strong>Passed over:</strong> a stored "this is an area" fact separate from the name. It would let a filed Task
+carry a handy address without changing role, but it reverses the settled "no <code>is_wave</code> column; the name is
+the signal" direction. Question 1 asks whether that direction still reads right now that it can be felt.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">One record for a Work in every reply; state means execution, status means planning</span>
+    <span class="lf-decision-title">One rule for area: the name. The waves row only mirrors it and lets go of the name on un-naming</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. <code>TaskSummary</code> takes <code>title</code>, <code>status</code> and <code>ended_at</code> so it
-  agrees with <code>TaskRow</code> and Hub v2; better, the list row embeds <code>TaskRow</code>'s plan half and the
-  second struct goes. Whether the key becomes <code>work</code> now is question 2. Not reversible cheaply once
-  revision 16 ships and Desktop's cached rows carry it.</p>
+  <p>This work. Two parts. The un-naming half needs no answer: removing a name must free it (retire the mirror row in
+  the same transaction, as ending and reopening already do). The role half follows question 1; under the settled
+  direction it is deleting the <code>wave_id</code> clause above and teaching the Desktop projection to keep a named
+  row whose ID is not in its Wave inventory. Hard to change once revision 17 ships, since <code>section</code> rides
+  the list JSON agents read.</p>
 </div>
-  <div data-choice="f1" data-label="One record for a Work in every reply; state means execution, status means planning">
+  <div data-choice="f1" data-label="One rule for area: the name. The waves row only mirrors it and lets go of the name on un-naming">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1101,34 +1091,16 @@ recovery receipt; those envelopes keep their shape, as the plan already says.
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Desktop files a Work by a Wave entry the person cannot see</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">status, show and detail: three commands for &#39;tell me about this Work&#39;</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work; read from code, not run. <code>area_id</code> is the closest named Work, itself included. Desktop
-  shows a row under a Wave only when that ID is in the Wave inventory, and the inventory lists only Work with a
-  <code>waves</code> row. Work named after it was filed has none:</p>
-  <pre>$ lf work update 1d8271 --name loose
-$ lf work list --named
-loose · Loose thing
-platform · platform
-  platform/sync · Sync stability
-$ lf wave list
-platform         …  ready  1
-platform/sync    …  ready  1          # no `loose`</pre>
-  <div class="lf-codeblock" data-path="swift/LoopflowMac/WorkProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-path">swift/LoopflowMac/WorkProjection.swift:64-66</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>        let visibleAreas = Set(roadmaps.map(\.wave.id))</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        standaloneTasks = inventory.filter { task in</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>            task.task.areaId.map { !visibleAreas.contains($0) } ?? true</td></tr>
-</tbody></table></div></div>
-  <p>So the demo's own step, naming a running Task under <code>platform/sync</code>, would move it and its children
-  out of that Wave in the sidebar into the standalone list. That is the last review's mismatch, fixed in the CLI
-  and alive in Desktop until task <code>0af6af</code>. Smallest fix: the server sends <code>area_id</code> as the
-  closest named Work <em>that the same reply lists as a Wave</em>, so nothing leaves where it was. Passed over:
-  minting a <code>waves</code> row on naming (the plan removed that because it switched the Session's foreign
-  key).</p>
+  <p>Separate outcome, small. <code>lf work show X</code> prints byte for byte what <code>lf work status X</code>
+  prints; <code>show --json</code> is the Desktop pane row and <code>detail</code> is a third JSON reading. The
+  branch moved all three onto Work without merging them. It would take: one text reader (<code>status</code>), one
+  JSON reading under it, and Desktop's <code>["task","show",…,"--json"]</code> call moved with it.</p>
 </div>
-  <div data-choice="f2" data-label="Desktop files a Work by a Wave entry the person cannot see">
+  <div data-choice="f2" data-label="status, show and detail: three commands for &#39;tell me about this Work&#39;">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1138,28 +1110,25 @@ platform/sync    …  ready  1          # no `loose`</pre>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Endings: five verbs, and an ended Work cannot be reopened by the name it is listed under</span>
+    <span class="lf-decision-title">Last words that still say Task or Wave</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. Two parts.</p>
-  <p><strong>The verbs</strong> wait for question 1. <code>complete</code> refuses and asks about open children,
-  <code>retire</code> moves them up without asking, <code>abandon</code> leaves them, <code>delete</code>, and
-  <code>lf wave remove</code>. The drawing is now right, so this is no longer hiding work; it is still three
-  answers to one question.</p>
-  <p><strong>The name</strong> does not need an answer:</p>
-  <pre>$ lf work abandon scratch-a
-scratch-a: canceled; PRs and branches removed
-$ lf work list --closed
-scratch-a · - · scratch-a
-$ lf work reopen scratch-a
-Error: Task scratch-a is unavailable
-$ lf work reopen 902fc1            # a prefix no list printed
-scratch-a: reopened; its Graph unchanged</pre>
-  <p>The plan says bare names resolve to open Work first. They should then resolve to an ended Work when no open
-  one has the name, so the label a list prints is always something you can type.</p>
+  <p>This work; all strings.</p>
+  <ul>
+    <li><code>lf --work "" config set …</code>: <code>invalid Wave name</code>.
+    <code>lf work create X --parent nope</code>: <code>--parent names an unknown Task</code>.
+    <code>lf work status ""</code>: <code>this Task is not registered in Loopflow</code>.</li>
+    <li>Status and checkout print <code>task: &lt;uuid&gt;</code> and
+    <code>latest Graph: No Task Graph has run</code>; the same sentence is <code>runtime.reason</code> in JSON.</li>
+    <li><code>lf work create --name</code> help: "Save a name for this area". Fine if question 1 is (a).</li>
+    <li>A Work filed with no notes stores its title as its description
+    (<code>"title":"Unify Work tree","description":"Unify Work tree"</code>); an area created by name stores
+    <code>null</code>. The text status no longer repeats it; the record still does, and it is what Hub v2 and a
+    linked tracker receive.</li>
+  </ul>
 </div>
-  <div data-choice="f3" data-label="Endings: five verbs, and an ended Work cannot be reopened by the name it is listed under">
+  <div data-choice="f3" data-label="Last words that still say Task or Wave">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1169,77 +1138,21 @@ scratch-a: reopened; its Graph unchanged</pre>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">lf wave is a second command family, not a hidden alias</span>
+    <span class="lf-decision-title">lf wave --help prints the --select sentence as three subcommands&#39; descriptions</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, and a collision with Locked Decision 8, which keeps "thin hidden aliases routing to the exact same
-  handlers". <code>lf task</code> is that. <code>lf wave</code> is not: eight subcommands (<code>show, graph, remove,
-  plan, sync, list, status, rename</code>) with their own readers, their own help ("Read a Wave's Project and
-  Tasks"), their own status word (<code>ready</code>) and a different membership from
-  <code>lf work list --named</code> (above). No builtin skill or doc on the branch calls it. Delete the family
-  here; <code>remove</code> goes with whatever question 1 decides. Question 4 asks, because it reverses a locked
-  line.</p>
+  <pre>$ lf wave --help
+  list    `--select` on a read that takes `--subscribe`: the dotted paths its JSON answer and frames keep. …
+  status  `--select` on a read that takes `--subscribe`: …
+  show    `--select` on a read that takes `--subscribe`: …
+  sync</pre>
+  <p>This work. The family is hidden and now thin, so the cheap fix is a one-line description each. The last
+  review's recommendation still stands and is cheaper: no skill, doc or script calls <code>lf wave</code>, so the
+  four spellings can go and the error can name <code>lf work list --named</code>. Chosen with nobody there: keep
+  them (Locked Decision 8).</p>
 </div>
-  <div data-choice="f4" data-label="lf wave is a second command family, not a hidden alias">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The front door still says Task, Wave and Issue</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>This work; all small.</p>
-  <ul>
-    <li><code>lf --help</code> lists <code>work</code> first but its selector line teaches only the old flags:</li>
-  </ul>
-  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/navigation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/navigation.rs:580</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>        output.push_str(&quot;\nSelect: --repo &lt;name-or-path&gt;, --machine &lt;label-or-id&gt;, --task &lt;task&gt;, --wt &lt;name&gt;, --wave &lt;wave&gt;, --cwd &lt;path&gt;\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent &lt;harness[:model]&gt; selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n&quot;);</td></tr>
-</tbody></table></div></div>
-  <ul>
-    <li><code>lf work checkout</code>: "Ensure tracked Work Work and its worktree". Every subcommand's argument is
-    <code>[ISSUE]</code>; <code>--stack-on &lt;PARENT_TASK&gt;</code>.</li>
-    <li>Status and checkout print <code>task: &lt;uuid&gt;</code> and
-    <code>action: run (run the next work with `lf task run` …)</code>; the same sentence rides
-    <code>actions.reason</code> in list JSON. <code>next_move.owner</code> is <code>"wave"</code>; config explain
-    says <code>"scope": "wave"</code>.</li>
-    <li>Status opens with <code>Tracker state: available</code> in a repository with no tracker, and ends by
-    repeating the title as the brief.</li>
-    <li>Two creation receipts: <code>platform/sync · Sync stability</code> (label first) and
-    <code>Nearest linked ancestor · 74fcc5</code> plus a <code>parent:</code> line (title first). One receipt.</li>
-    <li><code>skills/loopflow/SKILL.md</code>, the skill other agents install, says <code>lf task</code> 13 times
-    and <code>lf work</code> never. The builtin skills and docs are migrated.</li>
-  </ul>
-</div>
-  <div data-choice="f5" data-label="The front door still says Task, Wave and Issue">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Drop --tree: always head an open child with its ended parent</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>This work, a deletion. The plain list indents already. <code>--tree</code> now changes one thing: without it,
-  an open child of an ended Work prints at the left margin as if it had no parent.</p>
-  <pre>$ lf work list                      $ lf work list --tree
-290f0e · — · under a               scratch-a (ended)
-platform · platform                  290f0e · — · under a
-  …                                platform · platform</pre>
-  <p>Print the heading always and remove the flag.</p>
-</div>
-  <div data-choice="f6" data-label="Drop --tree: always head an open child with its ended parent">
+  <div data-choice="f4" data-label="lf wave --help prints the --select sentence as three subcommands&#39; descriptions">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1249,64 +1162,52 @@ platform · platform                  290f0e · — · under a
 
 <h3>Notes, not findings</h3>
 <ul>
-  <li><strong>State words, a separate outcome.</strong> One list row carries <code>task.state</code>,
+  <li><strong>An unknown selector exits 0.</strong> <code>lf work status nope</code> prints <code>No Work saved for
+  this selector. No execution allocated.</code> and exits 0; the released <code>lf task status</code> does the same.
+  Agents read exit codes. Its own small Task.</li>
+  <li><strong>State words, a separate outcome (unchanged).</strong> One list row carries <code>task.status</code>,
   <code>lifecycle</code>, <code>runtime.status</code>, <code>execution.state</code>, <code>condition.state</code>,
-  <code>section</code>, <code>working_group</code> and <code>selection_states</code>; the text row prints the group
-  (<code>Active</code>) while <code>--state</code> filters on lifecycle (<code>idle</code>). These predate the
-  branch. Finding 1 removes the one this branch can; the rest is its own Task: pick the word the row prints and
-  make <code>--state</code> take it.</li>
-  <li><strong><code>WorkRef</code></strong> is down from 221 uses to 96 in 30 files; the <code>waves</code> joins
-  that remain serve released foreign keys. LOO-1261, as planned.</li>
-  <li><strong>Reopen by ID kept the children and name</strong>: <code>scratch-a</code> came back with its open
-  child. Good.</li>
-  <li><strong>Case-only twin names and nested areas:</strong> the live store has neither. The refusal now reads
-  well, so the earlier question is dropped; the fence in the plan stands.</li>
+  <code>section</code> and <code>working_group</code>; the text row prints <code>Active</code> while
+  <code>--state</code> offers <code>unstarted, idle, active, moving, paused, done, abandoned</code>, none of which is
+  the planning vocabulary.</li>
+  <li><strong><code>lf config explain agent --json</code></strong> answers with every setting, not the one asked
+  for. Not compared against the release.</li>
+  <li><strong>Quiet commands:</strong> <code>lf work pin</code> and <code>lf work links</code> on an unlinked Work
+  print nothing.</li>
   <li><strong>Speculative:</strong> a peer joining from old <code>.lf/wave/</code> files after an unset; an unheld
-  Project's Tasks moving in Linear; a frozen v1 upload at upgrade.</li>
-  <li><strong>Still chosen with nobody there, for ship-review:</strong> extend <code>tasks</code> in place and
-  rename in 30 days; one root per repository ID; naming a Work that has an issue leaves the issue linked; bare
-  names resolve in the current scope first; "Work everywhere" as the vocabulary; the migration checker rule edited
-  with the migration; new filings mint marked bare UUIDs (upgrade both Machines together).</li>
+  Project's Tasks moving in Linear; a frozen v1 upload at upgrade; case-only twin names (the live store has
+  none).</li>
+  <li><strong>Still chosen with nobody there, for ship-review:</strong> extend <code>tasks</code> in place and rename
+  in 30 days; one root per repository ID; naming a Work that has an issue leaves the issue linked; bare names resolve
+  in the current scope first; the JSON key stays <code>task</code> until LOO-1261; Desktop placement unchanged by
+  naming; <code>lf wave</code> kept as four aliases; the migration checker rule edited with the migration; new
+  filings mint marked bare UUIDs (upgrade both Machines together); first-time Linear Team claim has no public entry
+  point after <code>lf wave plan</code> left.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Ending something that has open work under it">
-  <p>1. You are done with the <code>payments</code> area, or with a parent Work, and three things under it are still
-  open. What should the command do? (Asked in the last two reviews; nothing built depends on the answer yet.)</p>
-  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No <code>retire</code>; "remove this area" is <code>abandon</code> plus "move them up". (recommended)</button>
-  <button data-value="b">b. As built: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended thing, <code>complete</code> asks.</button>
-  <button data-value="c">c. Two verbs, and open work always moves up without asking.</button>
+<div data-choice="q1" data-label="1. Giving a name to a Task you already filed">
+  <p>1. You filed "Unify Work tree" as an ordinary Task under <code>platform/sync</code>. Later you name it
+  <code>work-tree</code> so you can type <code>platform/sync/work-tree</code>. What did you just do?</p>
+  <button data-value="a">a. Made it an area. With nothing running on it, it lists like <code>platform</code> does, leaves the Backlog that agents pick from, and new named Work like it gets no Linear issue. Take the name off and it is a Task again. (recommended: it is what the docs and the settled "the name is the signal" direction say)</button>
+  <button data-value="b">b. Gave it a nickname only. It stays a Task in every list; only Work created with <code>--name</code> is an area. This needs a saved "is an area" fact apart from the name, which reverses the earlier decision against one.</button>
+  <button data-value="c">c. As built until the Desktop redesign: (b) in lists and Desktop, (a) for <code>--named</code> and trackers. Decide again before the old Wave table is dropped.</button>
 </div>
 
-<div data-choice="q2" data-label="2. What --json calls the thing lf work made">
-  <p>2. An agent runs <code>lf work create --json</code> and reads the new ID. Today that is <code>.task.id</code>,
-  and the list uses different field names for the same Work. Which do you want it to read after this ships?</p>
-  <button data-value="a">a. <code>.task.id</code> for now, but one set of field names everywhere (<code>title</code>, <code>status</code>, <code>ended_at</code>). The key becomes <code>work</code> when the table is renamed in LOO-1261. (recommended: small now, one more break later)</button>
-  <button data-value="b">b. <code>.work.id</code> now, with one set of field names. A larger Swift change in this PR, and no second break.</button>
-  <button data-value="c">c. As built: two records under <code>task</code>, aligned in the Desktop Task.</button>
+<div data-choice="q2" data-label="2. Ending something that has open work under it">
+  <p>2. You are done with the <code>payments</code> area, or with a parent Work, and three things under it are still
+  open. What should the command do? (Third time asked; an earlier answer set "retire lifts, abandon keeps", and the
+  run still shows four verbs with three behaviors. Nothing else waits on it.)</p>
+  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No <code>retire</code>. (recommended)</button>
+  <button data-value="b">b. As built: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended thing, <code>complete</code> asks. Stop asking.</button>
 </div>
 
-<div data-choice="q3" data-label="3. Naming a Task that sits under a Wave, seen in Desktop">
-  <p>3. A Task shows under <code>platform</code> in the Desktop sidebar. In a terminal you give it a name. Until
-  the Desktop redesign ships, where should Desktop show it and its children?</p>
-  <button data-value="a">a. Where they were, under <code>platform</code>. (recommended)</button>
-  <button data-value="b">b. As built: they leave <code>platform</code> and appear in the standalone list. Say so in the release note.</button>
-</div>
-
-<div data-choice="q4" data-label="4. Typing lf wave after the upgrade">
-  <p>4. After upgrading you type <code>lf wave list</code> out of habit. What happens? (An earlier decision kept
-  hidden old spellings for scripts; no script or skill in the repository uses this one.)</p>
-  <button data-value="a">a. The command is gone; the error names <code>lf work list --named</code>. (recommended)</button>
-  <button data-value="b">b. It works and prints exactly what <code>lf work list --named</code> prints.</button>
-  <button data-value="c">c. As built: it works with its own table and lists only areas that were created as areas.</button>
-</div>
-
-<div data-question="q5" data-label="5. Anything this reads wrongly about how you use Work">
+<div data-question="q3" data-label="3. Anything this reads wrongly about how you use Work">
   <textarea></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1199"},"directory":"/Users/jack/src/loopflow.loo-1199-unify-waves-projects","base":"076c3189bf82943f18db7764c472e889a7424f60","head":"a12a94e755","path":".lf/scratch/concept-review.html","build_id":"ebb68ed0897bd7bf","protocol":{"revision":15,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1199"},"directory":"/Users/jack/src/loopflow.loo-1199-unify-waves-projects","base":"7f8af01eb92fd197645f3552f2d1b4d9b0d18c33","head":"b9785f464f","path":".lf/scratch/concept-review.html","build_id":"f271bf3b9117ed43","protocol":{"revision":15,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

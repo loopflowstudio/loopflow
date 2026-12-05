@@ -1,4 +1,6 @@
 //! Work selection and tree reads shared by the command surfaces.
+use std::collections::HashMap;
+
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
@@ -11,10 +13,9 @@ use crate::planning_sync::TrackerKind;
 use crate::work::ancestry::{lineage, select_in};
 use crate::{StoreError, StoreResult};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkRow {
     pub id: WorkId,
-    #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<WorkId>,
     pub short_name: Option<String>,
     pub identifier: String,
@@ -157,6 +158,34 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         at(&snapshot, id)
+    }
+
+    /// Read the saved rows for an already selected family. The caller holds
+    /// each unnamed row's short identifier from the same task projection.
+    pub fn work_rows(
+        &self,
+        tasks: &[&crate::work::task::Task],
+    ) -> StoreResult<HashMap<WorkId, WorkRow>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let identifiers: HashMap<_, _> = tasks
+            .iter()
+            .map(|task| (task.id.as_str(), task.identifier.as_str()))
+            .collect();
+        let ids = super::children::ids_json(identifiers.keys().copied());
+        let path = crate::work::ancestry::work_path("w.id");
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {COLUMNS}, CASE WHEN w.parent_task_id IS NULL THEN 'repository'
+                 WHEN w.short_name IS NOT NULL THEN {path} END
+             FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value"
+        ))?;
+        let rows = statement.query_map([ids], |record| {
+            let mut work = row(record)?;
+            work.identifier = record
+                .get::<_, Option<String>>(10)?
+                .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
+            Ok((work.id.clone(), work))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn work_cost(&self, id: &WorkId) -> StoreResult<Option<f64>> {

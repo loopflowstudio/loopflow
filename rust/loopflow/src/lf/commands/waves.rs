@@ -23,9 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::work_route::TaskPeer;
 use crate::lf::commands::session::SessionFacts;
 use crate::lf::commands::session_history::format_tokens;
-use crate::lf::commands::task_row::{
-    TaskDetail, TaskGraphRow, TaskNames, TaskReading, TaskRow, TaskThread,
-};
+use crate::lf::commands::task_row::{TaskDetail, TaskGraphRow, TaskReading, TaskRow, TaskThread};
 use loopflow_execution::durable::{TaskSection, TaskState};
 use loopflow_execution::ops::task_execution::{TaskExecutionSnapshot, TaskExecutionState};
 use loopflow_execution::output::Colors;
@@ -148,11 +146,11 @@ pub struct TaskSummary {
     pub id: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub tracker_id: Option<String>,
-    /// The stable ID of the Task this one was filed from.
+    /// The direct Work parent.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<String>,
     pub identifier: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub short_name: Option<String>,
     pub name: String,
     pub description: String,
@@ -637,12 +635,16 @@ pub fn desktop_closed_tasks(
     let repo = loopflow_execution::repo::working_directory_in(directory)?;
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
-        Ok(read_work_list(
+        read_work_list(
             store.as_ref(),
             &repo,
             &TaskListArgs {
                 work: Some(wave.into()),
-                ..Default::default()
+                query: None,
+                project: None,
+                state: None,
+                named: None,
+                pinned: None,
             },
             Some(ClosedWorkArgs {
                 since: None,
@@ -650,8 +652,7 @@ pub fn desktop_closed_tasks(
                 limit: CLOSED_TASK_PAGE,
             }),
         )
-        .await?
-        .page)
+        .await
     })
 }
 
@@ -885,7 +886,7 @@ async fn show_roadmap(
 }
 
 /// Filters shared by one-shot and subscribed Work lists.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskListArgs {
     pub query: Option<String>,
@@ -893,10 +894,8 @@ pub struct TaskListArgs {
     pub work: Option<String>,
     pub project: Option<String>,
     pub state: Option<String>,
-    #[serde(default)]
-    pub named: bool,
-    #[serde(default)]
-    pub pinned: bool,
+    pub named: Option<bool>,
+    pub pinned: Option<bool>,
 }
 
 pub fn list_work(
@@ -909,9 +908,11 @@ pub fn list_work(
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
         let reading = read_work_list(store.as_ref(), repo, &args, page).await?;
-        let roots = &reading.page.tasks;
+        let roots = &reading.tasks;
         let visible: HashSet<&str> = roots.iter().map(|row| row.task.id.as_str()).collect();
-        let parent = |row: &RoadmapTask| reading.parents.get(&row.task.id).map(String::as_str);
+        fn parent(row: &RoadmapTask) -> Option<&str> {
+            row.task.parent_id.as_deref()
+        }
         let ordered = if tree {
             task_hierarchy_by(roots, |row| parent(row).filter(|id| visible.contains(id)))
         } else if !json && page.is_none() {
@@ -924,11 +925,11 @@ pub fn list_work(
                 if tree {
                     let ordered_page = ClosedTaskPageSnapshot {
                         tasks: ordered.iter().map(|(row, _, _)| (*row).clone()).collect(),
-                        next: reading.page.next.clone(),
+                        next: reading.next.clone(),
                     };
                     println!("{}", serde_json::to_string(&ordered_page)?);
                 } else {
-                    println!("{}", serde_json::to_string(&reading.page)?);
+                    println!("{}", serde_json::to_string(&reading)?);
                 }
             } else {
                 let tasks: Vec<_> = ordered.iter().map(|(row, _, _)| row).collect();
@@ -1003,7 +1004,7 @@ pub fn list_work(
                 });
             println!("{indent}{} · {owner} · {}{pr}", task.identifier, task.name);
         }
-        if let Some(next) = reading.page.next {
+        if let Some(next) = reading.next {
             println!("more: lf work list --closed --after {next} (keep the same filters)");
         }
         Ok(())
@@ -1019,7 +1020,6 @@ pub fn subscribe_tasks(repo: &Path, args: TaskListArgs) -> Result<()> {
             async move {
                 Ok(read_work_list(store.as_ref(), &repo, &args, None)
                     .await?
-                    .page
                     .tasks)
             }
         },
@@ -1162,7 +1162,7 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
     if let Some(branch) = &detail.branch {
         println!("  branch: {branch}");
     }
-    detail.plan.print();
+    detail.plan.print(task);
     if let Some(graph) = &task.graph {
         match &graph.step {
             Some(step) => println!("Graph: {} · {step}", graph.name),
@@ -1318,13 +1318,9 @@ where
 }
 
 /// Saved plan facts shared by the terminal reading and Desktop pane.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkPlan {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub work: Option<loopflow_storage::sqlite::work_tree::WorkRow>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<loopflow_storage::sqlite::work_tree::WorkLink>,
-    #[serde(default)]
     pub spend_usd: Option<f64>,
 }
 
@@ -1332,29 +1328,20 @@ impl WorkPlan {
     fn read(store: &loopflow_storage::sqlite::SqliteStore, task: &Task) -> Result<Self> {
         let id = loopflow_model::id::WorkId::parse(task.id.as_str())?;
         Ok(Self {
-            work: store.work_by_id(&id)?,
             links: store.work_links(&id)?,
             spend_usd: store.work_cost(&id)?,
         })
     }
 
-    fn label(&self, task: &Task) -> String {
-        self.work
-            .as_ref()
-            .map_or_else(|| task.identifier.clone(), |work| work.label().to_owned())
-    }
-
-    pub fn print(&self) {
+    pub fn print(&self, task: &TaskRow) {
         if let Some(spend) = self.spend_usd {
             println!("Recorded spend: ${spend:.2}");
         }
-        if let Some(work) = &self.work {
-            if let Some(reason) = &work.end_reason {
-                println!("Ended: {reason}");
-            }
-            if let Some(description) = work.description.as_ref().filter(|text| !text.is_empty()) {
-                println!("{description}");
-            }
+        if let Some(reason) = &task.end_reason {
+            println!("Ended: {reason}");
+        }
+        if let Some(description) = task.description.as_ref().filter(|text| !text.is_empty()) {
+            println!("{description}");
         }
         for link in &self.links {
             println!(
@@ -1389,10 +1376,23 @@ pub(crate) async fn task_pane(
 ) -> Result<DesktopTaskPane> {
     let (row, parent, children, plan) = match &status.task {
         Some(task) => {
-            let (row, parent, children, plan) = task_with_family(store, task).await?;
-            (Some(row), parent, children, plan)
+            let family = task_with_family(store, task).await?;
+            (
+                Some(family.roadmap),
+                family.parent,
+                family.children,
+                WorkPlan::read(&store.sqlite, task)?,
+            )
         }
-        None => (None, None, Vec::new(), WorkPlan::default()),
+        None => (
+            None,
+            None,
+            Vec::new(),
+            WorkPlan {
+                links: Vec::new(),
+                spend_usd: None,
+            },
+        ),
     };
     Ok(DesktopTaskPane {
         status,
@@ -1415,24 +1415,42 @@ async fn roadmap_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<Road
 
 /// The rows of `tasks`, as `lf task list --json` prints them.
 async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<TaskRow>> {
-    let rows = roadmap_rows(store, tasks).await?;
-    if rows.is_empty() {
-        return Ok(Vec::new());
-    }
-    let names = TaskNames::read(Some(store)).await?;
-    Ok(rows.into_iter().map(|row| names.row(row)).collect())
+    let mut saved = store.sqlite.work_rows(&tasks)?;
+    roadmap_rows(store, tasks)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let id = loopflow_model::id::WorkId::parse(&row.task.id)?;
+            let work = saved
+                .remove(&id)
+                .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
+            Ok(TaskRow::from(work).with_execution(row))
+        })
+        .collect()
 }
 
-/// `task`'s own row, the row of the Task it was filed from and the rows of
-/// the Tasks filed from it, in one reading. The parent is `None` for
-/// top-level work and for a parent this Machine does not hold.
-pub(crate) async fn task_with_family(
-    store: &SharedStore,
-    task: &Task,
-) -> Result<(RoadmapTask, Option<TaskRow>, Vec<TaskRow>, WorkPlan)> {
-    let plan = WorkPlan::read(&store.sqlite, task)?;
-    let parent_id = plan.work.as_ref().and_then(|work| work.parent_id.as_ref());
-    let parent = match parent_id {
+pub(crate) fn saved_row(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    id: &str,
+) -> Result<TaskRow> {
+    store
+        .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?
+        .map(TaskRow::from)
+        .ok_or_else(|| anyhow!("Work {id} is unavailable"))
+}
+
+#[derive(Debug)]
+pub(crate) struct TaskFamily {
+    pub roadmap: RoadmapTask,
+    pub saved: TaskRow,
+    pub parent: Option<TaskRow>,
+    pub children: Vec<TaskRow>,
+}
+
+/// Read the Work, its direct parent, and its children with their execution evidence.
+pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result<TaskFamily> {
+    let saved = saved_row(&store.sqlite, task.id.as_str())?;
+    let parent = match &saved.parent_id {
         Some(parent) => {
             store
                 .get_task(&loopflow_model::durable::TaskId::from_raw(parent.as_str()))
@@ -1441,22 +1459,29 @@ pub(crate) async fn task_with_family(
         None => None,
     };
     let children = store.sqlite.task_children(&task.id)?;
-    let tasks = std::iter::once(task).chain(&parent).chain(&children);
+    let relatives: Vec<_> = parent.iter().chain(&children).collect();
+    let mut saved_relatives = store.sqlite.work_rows(&relatives)?;
+    let tasks = std::iter::once(task).chain(relatives);
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
     let mut row = rows.next().expect("one Work reads one row");
-    row.task.identifier = plan.label(task);
-    row.task.parent_id = parent_id.map(ToString::to_string);
-    row.task.short_name = plan.work.as_ref().and_then(|work| work.short_name.clone());
-    let names = TaskNames::read(Some(store)).await?;
+    row.task.identifier.clone_from(&saved.identifier);
+    row.task.parent_id = saved.parent_id.as_ref().map(ToString::to_string);
+    row.task.short_name.clone_from(&saved.short_name);
     let mut family = rows.map(|row| {
-        let mut row = names.row(row);
-        row.identifier = store
-            .sqlite
-            .work_label(&loopflow_model::durable::TaskId::from_raw(&row.id))?;
-        Ok::<_, anyhow::Error>(row)
+        let id = loopflow_model::id::WorkId::parse(&row.task.id)?;
+        let work = saved_relatives
+            .remove(&id)
+            .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
+        Ok::<_, anyhow::Error>(TaskRow::from(work).with_execution(row))
     });
     let parent = parent.as_ref().and_then(|_| family.next()).transpose()?;
-    Ok((row, parent, family.collect::<Result<_>>()?, plan))
+    let children = family.collect::<Result<_>>()?;
+    Ok(TaskFamily {
+        roadmap: row,
+        saved,
+        parent,
+        children,
+    })
 }
 
 /// The tree parent of Work just filed, when it is below a named area or another child.
@@ -1543,7 +1568,7 @@ pub(crate) fn task_completed(
                 tasks.extend(store.get_task(id).await?);
             }
             for row in task_rows(&store, tasks.iter().collect()).await? {
-                rows.insert(row.id.clone(), row);
+                rows.insert(row.id.to_string(), row);
             }
             anyhow::Ok(())
         })?;
@@ -1559,12 +1584,12 @@ pub fn print_work_plan(task: &Task) -> Result<()> {
         let store = loopflow_execution::store::read_existing_registry()?
             .map(Arc::new)
             .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-        let (_, parent, children, plan) = task_with_family(&store, task).await?;
-        if let Some(parent) = parent {
+        let family = task_with_family(&store, task).await?;
+        if let Some(parent) = family.parent {
             println!("  parent: {}", parent.identifier);
         }
-        print_task_children(&children);
-        plan.print();
+        print_task_children(&family.children);
+        WorkPlan::read(&store.sqlite, task)?.print(&family.saved);
         Ok(())
     })
 }
@@ -1649,7 +1674,7 @@ async fn task_detail(
     let task = status
         .task
         .ok_or_else(|| anyhow!("this Task is not registered in Loopflow"))?;
-    let (row, parent, children, plan) = task_with_family(store, &task).await?;
+    let family = task_with_family(store, &task).await?;
     let (overview_sessions, graph) = status
         .overview
         .map(|overview| (overview.sessions, overview.graph))
@@ -1671,7 +1696,7 @@ async fn task_detail(
     }
     let summary = store.sqlite.task_summary(&task.id)?;
     let mut detail = TaskDetail {
-        plan,
+        plan: WorkPlan::read(&store.sqlite, &task)?,
         worktree: task.worktree.clone(),
         branch: status
             .execution
@@ -1679,8 +1704,8 @@ async fn task_detail(
             .and_then(|execution| execution.branch.clone()),
         reading: TaskReading::Here,
         summary,
-        parent,
-        children,
+        parent: family.parent,
+        children: family.children,
         conversation: conversation_id,
         auto: status
             .execution
@@ -1689,7 +1714,7 @@ async fn task_detail(
         stack_parent: status
             .execution
             .and_then(|execution| execution.stack_parent),
-        task: TaskNames::read(Some(store)).await?.row(row),
+        task: family.saved.with_execution(family.roadmap),
         sessions,
         graph,
         graph_processes: status
@@ -1771,24 +1796,15 @@ pub struct ClosedWorkArgs<'a> {
     pub limit: usize,
 }
 
-#[derive(Debug)]
-struct WorkListReading {
-    page: ClosedTaskPageSnapshot,
-    parents: HashMap<String, String>,
-}
-
 async fn read_work_list(
     store: Option<&SharedStore>,
     repo: &Path,
     args: &TaskListArgs,
     page: Option<ClosedWorkArgs<'_>>,
-) -> Result<WorkListReading> {
-    let mut reading = WorkListReading {
-        page: ClosedTaskPageSnapshot {
-            tasks: Vec::new(),
-            next: None,
-        },
-        parents: HashMap::new(),
+) -> Result<ClosedTaskPageSnapshot> {
+    let mut reading = ClosedTaskPageSnapshot {
+        tasks: Vec::new(),
+        next: None,
     };
     let Some(store) = store else {
         return Ok(reading);
@@ -1811,8 +1827,8 @@ async fn read_work_list(
             text: args.query.as_deref(),
             project: args.project.as_deref(),
             state: args.state.as_deref(),
-            named: args.named,
-            pinned: args.pinned,
+            named: args.named.unwrap_or(false),
+            pinned: args.pinned.unwrap_or(false),
             closed: page.is_some(),
             since: since.as_deref(),
             after: page.and_then(|page| page.after),
@@ -1821,19 +1837,16 @@ async fn read_work_list(
     )?;
     if let Some(page) = page.filter(|page| entries.len() > page.limit) {
         entries.truncate(page.limit);
-        reading.page.next = entries.last().map(|entry| entry.task.id.to_string());
+        reading.next = entries.last().map(|entry| entry.task.id.to_string());
     }
-    let mut names = HashMap::new();
+    let mut placements = HashMap::new();
     let tasks: Vec<_> = entries
         .into_iter()
         .map(|entry| {
-            let id = entry.task.id.to_string();
-            if let Some(parent) = entry.parent_id {
-                reading.parents.insert(id.clone(), parent);
-            }
-            if let Some(name) = entry.short_name.zip(entry.named_path) {
-                names.insert(id, name);
-            }
+            placements.insert(
+                entry.task.id.to_string(),
+                (entry.parent_id, entry.short_name.zip(entry.named_path)),
+            );
             entry.task
         })
         .collect();
@@ -1856,17 +1869,20 @@ async fn read_work_list(
         {
             continue;
         }
-        if let Some((name, path)) = names.remove(&row.task.id) {
+        let (parent_id, name) = placements
+            .remove(&row.task.id)
+            .expect("each Work has a placement");
+        row.task.parent_id = parent_id;
+        if let Some((name, path)) = name {
             row.task.identifier = path;
             row.task.short_name = Some(name);
-            row.task.parent_id = reading.parents.get(&row.task.id).cloned();
             if row.section == TaskSection::Backlog && row.working_group.is_none() {
                 row.section = TaskSection::Area;
                 row.selection_states
                     .remove(&loopflow_storage::work::selection::SelectionState::Backlog);
             }
         }
-        reading.page.tasks.push(row);
+        reading.tasks.push(row);
     }
     Ok(reading)
 }

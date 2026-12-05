@@ -582,7 +582,10 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     ));
     let parent_id = parent["task"]["id"].as_str().unwrap().to_owned();
     let parent_name = parent["task"]["identifier"].as_str().unwrap().to_owned();
-    assert!(parent["task"]["parent_task_id"].is_null());
+    assert!(parent["task"]["parent_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("repo_"));
 
     // Even inside the parent Task's conversation, plain `lf task create` stays top-level.
     let (session, _, _) = prepare_conversation(home.path(), repo.path(), "claude", "Parent");
@@ -609,8 +612,8 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
         &["task", "create", "--title", "Unrelated", "--json"],
         Some(&caller),
     ));
-    assert!(apart["task"]["parent_task_id"].is_null());
-    assert_eq!(apart["parent"]["id"], apart["work"]["parent_id"]);
+    assert_eq!(apart["task"]["parent_id"], parent["task"]["parent_id"]);
+    assert_eq!(apart["parent"]["id"], apart["task"]["parent_id"]);
     let apart_name = apart["task"]["identifier"].as_str().unwrap().to_owned();
 
     // Explicit `--parent` links the new Task under the parent.
@@ -626,11 +629,11 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
         ],
         Some(&caller),
     ));
-    assert_eq!(child["task"]["parent_task_id"], parent_id);
+    assert_eq!(child["task"]["parent_id"], parent_id);
     // The receipt names the parent Task as a list would show it.
     assert_eq!(child["parent"]["identifier"], parent_name);
     assert_eq!(child["parent"]["state"], "unstarted");
-    assert_eq!(parent["parent"]["id"], parent["work"]["parent_id"]);
+    assert_eq!(parent["parent"]["id"], parent["task"]["parent_id"]);
     let child_name = child["task"]["identifier"].as_str().unwrap().to_owned();
 
     // Without `--json` the receipt says where the child went.
@@ -670,18 +673,18 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
 
     lf(&["task", "update", &apart_name, "--parent", "none"], None);
     let cleared = json(lf(&["task", "status", &apart_name, "--json"], None));
-    assert_eq!(cleared["parent"]["id"], cleared["work"]["parent_id"]);
+    assert_eq!(cleared["parent"]["id"], cleared["task"]["parent_id"]);
 
     // `lf task show` carries the same two keys as `lf task status`.
     let shown = json(lf(&["task", "show", &parent_name, "--json"], None));
-    assert_eq!(shown["parent"]["id"], shown["work"]["parent_id"]);
+    assert_eq!(shown["parent"]["id"], shown["row"]["task"]["parent_id"]);
     assert_eq!(shown["children"][0]["identifier"], child_name);
     let shown = json(lf(&["task", "show", &child_name, "--json"], None));
     assert_eq!(shown["parent"]["identifier"], parent_name);
     assert_eq!(shown["children"], serde_json::json!([]));
 
     let status = json(lf(&["task", "status", &parent_name, "--json"], None));
-    assert_eq!(status["parent"]["id"], status["work"]["parent_id"]);
+    assert_eq!(status["parent"]["id"], status["task"]["parent_id"]);
     let children = status["children"].as_array().unwrap();
     assert_eq!(children.len(), 2, "{children:?}");
     assert_eq!(children[0]["identifier"], child_name);
@@ -1070,7 +1073,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     assert_eq!(completed["children"][0]["outcome"], "rehomed");
     assert!(completed["children"][0]["task"]["parent_id"].is_null());
     let freed = json(lf(&["task", "status", &freed, "--json"]));
-    assert_eq!(freed["parent"]["id"], freed["work"]["parent_id"]);
+    assert_eq!(freed["parent"]["id"], freed["task"]["parent_id"]);
 }
 
 #[cfg(unix)]

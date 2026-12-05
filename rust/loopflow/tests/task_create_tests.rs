@@ -175,13 +175,16 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        receipt(serde_json::from_slice(&output.stdout).unwrap()),
-        replay
-    );
+    let output: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    for field in ["graph", "session_id", "milestone"] {
+        assert_eq!(output[field], replay[field]);
+    }
+    assert_eq!(output["task"]["id"], replay["task"]["id"]);
+    assert!(output.get("work").is_none());
+    assert!(output.get("row").is_none());
     let counts: (i64, i64, i64) = db
         .query_row(
-            "SELECT (SELECT count(*) FROM tasks),
+            "SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id),
         (SELECT count(*) FROM graph_processes),(SELECT count(*) FROM agent_sessions)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -807,15 +810,13 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
     task.wait_for_graph_start();
     task.wait_for_graphs();
     let counts = || -> (i64, i64, i64) {
-        db.query_row("SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+        db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id), (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
     };
     let after = counts();
     let retry = task.run(&args);
     assert!(retry.status.success());
-    assert_eq!(
-        self::receipt(serde_json::from_slice(&retry.stdout).unwrap()),
-        self::receipt(receipt.clone())
-    );
+    let repeated: serde_json::Value = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_same_creation(&receipt, &repeated);
     assert_eq!(counts(), after);
     let mut changed = args;
     changed[2] = "A different request";
@@ -889,10 +890,8 @@ fn task_create_request_preserves_a_filed_task_after_start_failure() {
         .all(|(outcome, _)| outcome.as_deref() == Some("failed")));
     let retry = task.run(&args);
     assert!(!retry.status.success());
-    assert_eq!(
-        receipt(serde_json::from_slice(&retry.stdout).unwrap()),
-        receipt(outcome)
-    );
+    let repeated = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_same_creation(&outcome, &repeated);
     assert_eq!(support::recorded_graphs(task.home.path()), before);
 }
 
@@ -960,10 +959,9 @@ exec {} "$@"
         "{}",
         String::from_utf8_lossy(&retry.stderr)
     );
-    assert_eq!(
-        receipt(serde_json::from_slice(&retry.stdout).unwrap()),
-        receipt(serde_json::from_slice(&output.stdout).unwrap())
-    );
+    let first = serde_json::from_slice(&output.stdout).unwrap();
+    let repeated = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_same_creation(&first, &repeated);
     assert_eq!(support::recorded_graphs(task.home.path()), before);
 }
 
@@ -984,7 +982,11 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
     assert!(!refused.status.success());
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let count: i64 = db
-        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(count, 0);
 
@@ -1002,21 +1004,18 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
         "{}",
         String::from_utf8_lossy(&created.stderr)
     );
-    let answer: loopflow::lf::commands::task_create::TaskCreated =
+    let answer: loopflow::lf::commands::task_create::WorkCreated =
         serde_json::from_slice(&created.stdout).unwrap();
-    let row = &answer.row;
-    assert_eq!(answer.receipt.graph.as_deref(), Some("feature"));
-    // The answer's row is the plan's: started, never "Not started".
-    assert_eq!(row.task.id, answer.receipt.task.id.as_str());
-    assert_eq!(
-        row.section,
-        loopflow_execution::durable::TaskSection::Working
+    assert_eq!(answer.graph.as_deref(), Some("feature"));
+    assert_ne!(
+        answer.task.state,
+        Some(loopflow_execution::durable::TaskState::Unstarted)
     );
+    assert_eq!(answer.session.map(|session| session.id), answer.session_id);
     assert_eq!(
-        answer.session.map(|session| session.id),
-        answer.receipt.session_id
+        answer.task.graph.as_ref().map(|graph| graph.name.as_str()),
+        Some("feature")
     );
-    assert_eq!(row.graph_name.as_deref(), Some("feature"));
     task.wait_for_graphs();
 
     let failed = task.run(&[
@@ -1030,10 +1029,17 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
         "--json",
     ]);
     assert!(!failed.status.success());
-    let receipt: loopflow_execution::engine::creation::TaskCreateReceipt =
+    let receipt: loopflow::lf::commands::task_create::WorkCreated =
         serde_json::from_slice(&failed.stdout).unwrap();
     assert_eq!(receipt.task.title, "Ordinary failure");
     assert_eq!(receipt.graph.as_deref(), Some("gate"));
+}
+
+fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value) {
+    for field in ["graph", "session_id", "milestone"] {
+        assert_eq!(first[field], repeated[field], "{field}");
+    }
+    assert_eq!(first["task"]["id"], repeated["task"]["id"]);
 }
 
 /// An answer's stored receipt: a repeat reads the conversation record and the
@@ -1061,9 +1067,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     };
     let json = |args: &[&str]| -> serde_json::Value { serde_json::from_slice(&run(args)).unwrap() };
     let platform = json(&["work", "create", "--name", "platform", "--json"]);
-    assert_eq!(platform["work"]["status"], "unstarted");
+    assert_eq!(platform["task"]["status"], "unstarted");
     let area = json(&["work", "status", "platform", "--json"]);
-    assert_eq!(area["parent"]["id"], platform["work"]["parent_id"]);
+    assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
     let root = json(&[
         "work",
         "status",
@@ -1096,7 +1102,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "sync",
         "--json",
     ]);
-    assert_eq!(sync["work"]["title"], "Sync stability");
+    assert_eq!(sync["task"]["title"], "Sync stability");
     let parent = json(&[
         "work",
         "create",
@@ -1105,7 +1111,15 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "platform/sync",
         "--json",
     ]);
-    let parent_id = parent["work"]["id"].as_str().unwrap();
+    let parent_id = parent["task"]["id"].as_str().unwrap();
+    let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
+    let filed = inventory
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == parent_id)
+        .unwrap();
+    assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
     run(&["--work", parent_id, "config", "set", "graph", "code"]);
     let child = json(&[
         "task",
@@ -1115,8 +1129,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         parent_id,
         "--json",
     ]);
-    let child_id = child["work"]["id"].as_str().unwrap();
-    assert_eq!(child["work"]["parent_id"], parent_id);
+    let child_id = child["task"]["id"].as_str().unwrap();
+    assert_eq!(child["task"]["parent_id"], parent_id);
+    assert_eq!(child["parent"]["id"], parent_id);
+    assert!(child.get("work").is_none());
     let explain = json(&["--work", child_id, "config", "explain", "graph", "--json"]);
     assert_eq!(
         explain["inspections"][0]["settings"]["graph"]["value"],
@@ -1147,7 +1163,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert!(before["branch"].is_string());
     assert!(before["graph"].is_object());
     assert_eq!(before["task"]["pr"]["number"], 42);
-    assert_eq!(before["parent"]["id"], sync["work"]["id"]);
+    assert_eq!(before["parent"]["id"], sync["task"]["id"]);
     assert_eq!(before["task"]["state"], "idle");
     run(&["work", "create", "--name", "sync"]);
     let relative = fixture
@@ -1162,7 +1178,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         String::from_utf8_lossy(&relative.stderr)
     );
     let relative: serde_json::Value = serde_json::from_slice(&relative.stdout).unwrap();
-    assert_eq!(relative["work"]["id"], sync["work"]["id"]);
+    assert_eq!(relative["task"]["id"], sync["task"]["id"]);
     run(&["work", "update", parent_id, "--name", "work-tree"]);
     run(&[
         "work",
@@ -1172,11 +1188,11 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "A saved brief",
     ]);
     assert_eq!(
-        json(&["work", "show", "work-tree", "--json"])["work"]["description"],
+        json(&["work", "show", "work-tree", "--json"])["task"]["description"],
         "A saved brief"
     );
     let current = json(&["work", "status", "work-tree", "--json"]);
-    assert_eq!(current["work"]["id"], parent_id);
+    assert_eq!(current["task"]["id"], parent_id);
     assert_eq!(current["children"][0]["id"], child_id);
     for fact in ["worktree", "branch", "graph", "parent"] {
         assert_eq!(current[fact], before[fact], "{fact}");
@@ -1201,7 +1217,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
 
     run(&["work", "update", "work-tree", "--name", "none"]);
     let cleared = json(&["work", "status", parent_id, "--json"]);
-    assert!(cleared["work"]["short_name"].is_null());
+    assert!(cleared["task"]["short_name"].is_null());
     assert_eq!(cleared["worktree"], checkout);
     assert!(!fixture
         .run(&["work", "status", "work-tree", "--json"])
@@ -1259,7 +1275,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     run(&["work", "update", child_id, "--parent", "platform"]);
     assert_eq!(
         json(&["work", "status", child_id, "--json"])["parent"]["id"],
-        platform["work"]["id"]
+        platform["task"]["id"]
     );
     run(&["work", "update", child_id, "--parent", parent_id]);
     assert_eq!(
@@ -1291,8 +1307,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
             .position(|row| row["task"]["id"] == *id)
             .unwrap()
     };
-    assert!(position(&parent["work"]["id"]) > position(&sync["work"]["id"]));
-    assert!(position(&sync["work"]["id"]) > position(&platform["work"]["id"]));
+    assert!(position(&parent["task"]["id"]) > position(&sync["task"]["id"]));
+    assert!(position(&sync["task"]["id"]) > position(&platform["task"]["id"]));
     let failed = fixture.run(&["work", "complete", "platform"]);
     assert!(!failed.status.success());
     let refusal = String::from_utf8_lossy(&failed.stderr);
@@ -1309,31 +1325,31 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "Fold into platform",
         "--json",
     ]);
-    assert_eq!(retired["work"]["id"], sync["work"]["id"]);
-    assert_eq!(retired["work"]["status"], "canceled");
-    assert!(retired["work"]["ended_at"].is_number());
-    assert_eq!(retired["work"]["end_reason"], "Fold into platform");
+    assert_eq!(retired["task"]["id"], sync["task"]["id"]);
+    assert_eq!(retired["task"]["status"], "canceled");
+    assert!(retired["task"]["ended_at"].is_number());
+    assert_eq!(retired["task"]["end_reason"], "Fold into platform");
     let moved = json(&["work", "status", "platform/work-tree", "--json"]);
-    assert_eq!(moved["work"]["id"], parent_id);
-    assert_eq!(moved["work"]["parent_id"], platform["work"]["id"]);
+    assert_eq!(moved["task"]["id"], parent_id);
+    assert_eq!(moved["task"]["parent_id"], platform["task"]["id"]);
     assert_eq!(moved["children"][0]["id"], child_id);
     run(&["work", "complete", "platform", "--children", "rehome"]);
     let completed = json(&[
         "work",
         "status",
-        platform["work"]["id"].as_str().unwrap(),
+        platform["task"]["id"].as_str().unwrap(),
         "--json",
     ]);
-    assert_eq!(completed["work"]["status"], "completed");
+    assert_eq!(completed["task"]["status"], "completed");
     let moved = json(&["work", "status", "work-tree", "--json"]);
-    assert_eq!(moved["work"]["id"], parent_id);
-    assert_eq!(moved["work"]["parent_id"], platform["work"]["parent_id"]);
+    assert_eq!(moved["task"]["id"], parent_id);
+    assert_eq!(moved["task"]["parent_id"], platform["task"]["parent_id"]);
     assert_eq!(moved["children"][0]["id"], child_id);
     let closed = json(&[
         "work", "list", "--closed", "--named", "--state", "done", "--json",
     ]);
     assert_eq!(closed["tasks"].as_array().unwrap().len(), 1);
-    assert_eq!(closed["tasks"][0]["task"]["id"], platform["work"]["id"]);
+    assert_eq!(closed["tasks"][0]["task"]["id"], platform["task"]["id"]);
     let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
     let remaining = json(&[
         "work",
@@ -1344,9 +1360,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--json",
     ]);
     run(&["work", "abandon", "scratch-a"]);
-    let id = remaining["work"]["id"].as_str().unwrap();
+    let id = remaining["task"]["id"].as_str().unwrap();
     let retained = json(&["work", "status", id, "--json"]);
-    assert_eq!(retained["parent"]["id"], ended["work"]["id"]);
+    assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
     let tree = String::from_utf8(run(&["work", "list", "--tree"])).unwrap();
     assert!(
         tree.lines()
@@ -1357,7 +1373,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "{tree}"
     );
     let unnamed = json(&["work", "create", "To retire", "--json"]);
-    let unnamed = unnamed["work"]["id"].as_str().unwrap();
+    let unnamed = unnamed["task"]["id"].as_str().unwrap();
     let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);
     let receipt = String::from_utf8(run(&["work", "retire", unnamed])).unwrap();
     assert!(
@@ -1367,10 +1383,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let lifted = json(&[
         "work",
         "status",
-        lifted["work"]["id"].as_str().unwrap(),
+        lifted["task"]["id"].as_str().unwrap(),
         "--json",
     ]);
-    assert_eq!(lifted["work"]["parent_id"], platform["work"]["parent_id"]);
+    assert_eq!(lifted["task"]["parent_id"], platform["task"]["parent_id"]);
     let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
     assert!(!unconfigured.status.success());
     assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));

@@ -11,11 +11,11 @@ For presentation modes, sibling tabs, and workspace layouts, see
 
 ```bash
 lf open loopflow://loopflow/task/LOO-12       # attach LOO-12's conversation here
-lf open --task LOO-12 --tab                   # attach in a sibling tab
-lf open --task LOO-12 --focus                 # reveal its existing view
-lf open --wave product                        # open the Wave's conversation
-lf open --wave product --workspace            # open the Wave's Task overview
-lf open --task LOO-12 --host desktop          # open in Loopflow Desktop
+lf open --work LOO-12 --tab                   # attach in a sibling tab
+lf open --work LOO-12 --focus                 # reveal its existing view
+lf open --work product                        # open the Wave's conversation
+lf open --work product --workspace            # open the Wave's Task overview
+lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
 ```
 
 - Direct CLI calls attach in the current terminal (including inside Rex). Agent
@@ -28,7 +28,7 @@ lf open --task LOO-12 --host desktop          # open in Loopflow Desktop
   failure never silently falls back to another host.
 - `loopflow://<repo>/task/<ID>` links carry no local path or hostname, so they
   work on any machine that has the repo. Generate a Markdown link with
-  `lf --task LOO-12 open --link --format markdown` (paste into PRs, Slack, or
+  `lf --work LOO-12 open --link --format markdown` (paste into PRs, Slack, or
   notes; installing `lf` registers the `loopflow:` URL handler).
 
 The Desktop presentation command opens a source file or selects lines for review
@@ -133,7 +133,7 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
   turn on Auto to land or choose a step from **Start from**.
   The chip beside ▶ shows **Pausing…** or **Unpausing…** while the Machine answers.
-  `lf task unpause` without `--run` lifts the hold and starts nothing.
+  `lf work unpause` without `--run` lifts the hold and starts nothing.
   The Auto switch can be turned off during a hold.
 - **Task workspace:** three resizable panes: `session` (conversation), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
@@ -203,7 +203,7 @@ strip hidden or while a disconnected terminal shows its last screen.
 | Link | Opens in |
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
-| A `loopflow://` Work address from `lf open --task LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
+| A `loopflow://` Work address from `lf open --work LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
 | A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
 | Local folder or local document outside the pane’s active Task checkout | Revealed in Finder on this Mac |
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
@@ -269,7 +269,7 @@ In the default order, open the second Working Task and send a prompt. Its row
 stays second as the conversation turns Busy and then Available again.
 
 Drag a row in the repository sidebar or the Working Tasks grid to save its
-position on this Machine. Wave views, `lf task list`, `lf wave show`, and the
+position on this Machine. Wave views, `lf work list`, and the
 phone feed follow the same relative order. Working Tasks start newest first,
 with canonical Task ID breaking ties. New arrivals appear above rows you’ve
 arranged. Sidebar and phone rows show the current Graph step beside the status
@@ -340,7 +340,7 @@ Project, status, and sync, as on the Portfolio page.
   Abandon…. Abandon lists the Tasks it will remove and names the ones with a
   PR before it writes. The narrowest window drops the position and ↑↓ first.
 - **Order.** Drag rows, press ⌘↑↓, or use Move ▾ › To top. The order is the
-  Task's rank in its Wave, the same one `lf task list --wave product` prints and
+  Task's rank in its area, the same one `lf work list --work product` prints and
   Linear shows. Over a whole repository, order belongs to each Wave, so
   reordering is off there.
 - **Claim without starting.** Claim makes a Task yours so nobody else takes it;
@@ -387,7 +387,7 @@ workflow with no such step reads "Runs on its own." Change the menu and both
 lines change with it.
 
 - **Start** (⌘↩) files the Task and runs it.
-- **File** runs `lf task create` without `--run`: the Task lands in that
+- **File** runs `lf work create` without `--run`: the Task lands in that
   Wave's backlog, selected, and nothing starts.
 - **Cancel** (Esc) closes the sheet.
 
@@ -442,7 +442,7 @@ Several Tasks whose workflows differ show the split,
 workflow"; clicking Start runs each on its own. Pick a workflow below it to run
 all of them on that one. Workflows under "Run without stopping" never wait for
 you; one that lands the PR before any stop, like `quick`, reads **merges without
-asking** (`lf task auto off` still holds before `land`). **More ›** holds the pieces other
+asking** (`lf work auto off` still holds before `land`). **More ›** holds the pieces other
 Graphs include, such as `build` and `deliver`, and Graphs with no
 `description:` ([describe a Graph](orchestration.md#describe-a-graph)). A
 Graph that runs for a Wave is not offered for a Task. The
@@ -594,9 +594,8 @@ same `--subscribe --json` streams (NDJSON, one line on every change until stdin
 closes):
 
 ```bash
-lf wave show --all --subscribe --json
-lf task list --subscribe --json
-lf task status LOO-12 --subscribe --json
+lf work list --subscribe --json
+lf work status LOO-12 --subscribe --json
 lf memory list --subscribe --json
 lf session list --subscribe --json
 lf session history --since 7d --subscribe --json
@@ -608,10 +607,10 @@ Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where
 `body` matches `--json` alone (send `{"id": 1, "args": {…}}` on stdin to update
 filters; see [Work](work.md#see-where-everything-stands)).
 
-**Task record shape** (shared by `lf task list`, `lf wave show`, `lf wave status`, `lf plan list`):
+**Work list row** from `lf work list --json`.
 
 ```json
-{"task": {"id": "task_…", "identifier": "LOO-12", "name": "Search transcripts", "wave_id": "…"},
+{"task": {"id": "task_…", "identifier": "LOO-12", "name": "Search transcripts", "parent_id": "…"},
  "runtime": {"status": "active", "reason": "…"},
  "next_move": {"owner": "task", "reason": "…"},
  "condition": {"state": "clear", "reason": "…"},
@@ -638,7 +637,7 @@ One-shot helpers for custom hosts (these work without macOS or Desktop):
 
 ```bash
 lf desktop view show 'wave:product'       # resolve a Dashboard query for your own host
-lf --task LOO-12 open --link --json       # target, fallback command, and route
+lf --work LOO-12 open --link --json       # target, fallback command, and route
 lf desktop events --json                  # stream Desktop window and pane changes
 lf help desktop --all --json              # full schema of every Desktop command
 ```

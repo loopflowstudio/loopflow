@@ -299,7 +299,9 @@ pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Resul
         writeln!(
             io.output,
             "{}",
-            serde_json::to_string_pretty(&json!({ "work": work }))?
+            serde_json::to_string_pretty(
+                &json!({ "task": super::task_row::TaskRow::from(work.clone()) })
+            )?
         )?;
     } else {
         writeln!(io.output, "{} · {}", work.label(), work.title)?;

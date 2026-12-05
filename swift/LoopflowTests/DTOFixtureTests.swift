@@ -923,6 +923,33 @@ struct DTOFixtureTests {
         #expect(decoded == statuses)
     }
 
+    @Test("CLI creation carries one Work with its name and tree parent")
+    func workCreationReceipt() throws {
+        let data = try loadFixtureData("work_create_receipt.json")
+        let answer = try JSONDecoder().decode(TaskCreated.self, from: data)
+        #expect(answer.receipt.task.identifier == "platform/sync")
+        #expect(answer.receipt.task.shortName == "sync")
+        #expect(answer.receipt.task.parentId == "00000000-0000-4000-8000-000000000001")
+        #expect(answer.row == nil)
+        let encoded = try JSONEncoder().encode(answer.receipt)
+        #expect(try JSONDecoder().decode(TaskCreateReceipt.self, from: encoded) == answer.receipt)
+    }
+
+    @Test("Naming Work preserves its tree parent")
+    func namedWorkPlanningRow() throws {
+        let root = try loadFixture("local_task.json")
+        let detail = try #require(root["task"] as? [String: Any])
+        var task = try #require(detail["task"] as? [String: Any])
+        let parent = "repo_44444444444444444444444444444444"
+        task["parent_id"] = parent
+        task["short_name"] = "billing"
+        let decoded = try JSONDecoder().decode(TaskPlanningSnapshot.self,
+            from: JSONSerialization.data(withJSONObject: task))
+        #expect(decoded.shortName == "billing")
+        #expect(decoded.parentId == parent)
+        #expect(decoded.id == task["id"] as? String)
+    }
+
     @Test("Task tracker state is required independently of delivery")
     func taskTrackerState() throws {
         let root = try loadFixture("local_task.json")

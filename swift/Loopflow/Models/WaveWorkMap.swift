@@ -80,8 +80,10 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
     public let projectId: String?
     public internal(set) var waveId: String?
     public let trackerId: String?
-    /// The Task this one was filed from.
+    /// The direct Work parent.
     public let parentId: String?
+    /// The flat name segment when this Work is a named area.
+    public let shortName: String?
     public let identifier: String
     public let name: String
     public let description: String
@@ -98,6 +100,7 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
         case trackerState = "tracker_state"
         case trackerId = "tracker_id"
         case parentId = "parent_id"
+        case shortName = "short_name"
         case completedAt = "completed_at"
         case dueDate = "due_date"
     }
@@ -113,6 +116,7 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
         waveId = try values.decode(String?.self, forKey: .waveId)
         trackerId = try values.decode(String?.self, forKey: .trackerId)
         parentId = try values.decode(String?.self, forKey: .parentId)
+        shortName = try values.decodeIfPresent(String.self, forKey: .shortName)
         identifier = try values.decode(String.self, forKey: .identifier)
         name = try values.decode(String.self, forKey: .name)
         description = try values.decode(String.self, forKey: .description)

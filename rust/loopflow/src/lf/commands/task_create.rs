@@ -5,9 +5,11 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::task_row::TaskRow;
 use crate::lf::TaskCommand;
 use loopflow_execution::command::CommandIo;
 use loopflow_execution::engine::creation::{self, TaskCreation};
+use loopflow_model::durable::TaskId;
 use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -40,15 +42,66 @@ pub(crate) fn answer(
             let store = loopflow_execution::store::read_existing_registry()?
                 .map(std::sync::Arc::new)
                 .context("no Loopflow store exists on this Machine")?;
-            let (row, parent, _, _) = super::waves::task_with_family(&store, &receipt.task).await?;
+            let family = super::waves::task_with_family(&store, &receipt.task).await?;
             Ok(TaskCreated {
                 receipt,
                 session,
-                row,
-                parent,
+                row: family.roadmap,
+                parent: family.parent,
             })
         })
     })
+}
+
+/// A CLI receipt has one Work row. The served creation envelope keeps the
+/// durable request receipt and the row needed by Desktop's planning pane.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkCreated {
+    pub task: TaskRow,
+    pub graph: Option<String>,
+    pub session_id: Option<loopflow_model::id::LfSessionId>,
+    pub milestone: String,
+    pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    pub parent: Option<TaskRow>,
+    pub worktree: Option<std::path::PathBuf>,
+    pub branch: Option<String>,
+}
+
+impl WorkCreated {
+    fn read(
+        id: &TaskId,
+        receipt: Option<&creation::TaskCreateReceipt>,
+        session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    ) -> Result<Self> {
+        loopflow_execution::runtime::block_on(async {
+            let store = loopflow_execution::store::read_existing_registry()?
+                .map(std::sync::Arc::new)
+                .context("no Loopflow store exists on this Machine")?;
+            let task = store
+                .get_task(id)
+                .await?
+                .context("created Work is unavailable")?;
+            let family = super::waves::task_with_family(&store, &task).await?;
+            let (graph, session_id, milestone) = match receipt {
+                Some(receipt) => (
+                    receipt.graph.clone(),
+                    receipt.session_id.clone(),
+                    receipt.milestone.clone(),
+                ),
+                None => (None, None, "filed".into()),
+            };
+            Ok(Self {
+                task: family.saved.with_execution(family.roadmap),
+                graph,
+                session_id,
+                milestone,
+                session,
+                parent: family.parent,
+                worktree: task.worktree,
+                branch: (!task.branch.is_empty()).then_some(task.branch),
+            })
+        })
+    }
 }
 
 pub fn create(
@@ -97,7 +150,13 @@ pub fn create(
             parent.as_deref(),
             *project,
         )?;
-        return super::work::print(&work, *json, io);
+        if *json {
+            let id = TaskId::from_raw(work.id.as_str());
+            let answer = WorkCreated::read(&id, None, None)?;
+            writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
+            return Ok(());
+        }
+        return super::work::print(&work, false, io);
     }
     let id = request_id
         .clone()
@@ -140,17 +199,13 @@ pub fn create(
     {
         writeln!(
             io.error,
-            "Saved locally; pending {provider} sync. Retry with `lf task sync {}`.",
+            "Saved locally; pending {provider} sync. Retry with `lf work sync {}`.",
             receipt.task.identifier
         )?;
     }
     if *json {
-        let answer = self::answer(&id, receipt.clone(), session)?;
-        let mut json = serde_json::to_value(&answer)?;
-        if let Some(work) = super::work::lookup(repo, receipt.task.id.as_str())? {
-            json["work"] = serde_json::to_value(work)?;
-        }
-        writeln!(io.output, "{}", serde_json::to_string_pretty(&json)?)?;
+        let answer = WorkCreated::read(&receipt.task.id, Some(&receipt), session)?;
+        writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
     } else {
         writeln!(
             io.output,

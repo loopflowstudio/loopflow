@@ -3288,7 +3288,7 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
             &[
                 "work", "create", "--name", name, "--parent", parent, "--json",
             ],
-        )["work"]["id"]
+        )["task"]["id"]
             .as_str()
             .unwrap()
             .to_string()

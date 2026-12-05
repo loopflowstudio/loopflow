@@ -1145,8 +1145,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 work: work.clone(),
                 project: project.clone(),
                 state: state.clone(),
-                named: *named,
-                pinned: *pinned,
+                named: named.then_some(true),
+                pinned: pinned.then_some(true),
             };
             if *subscribe {
                 subscribe_tasks(repo, args)

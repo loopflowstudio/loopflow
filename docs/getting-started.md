@@ -84,26 +84,26 @@ A Task gets its own Git worktree, branch, persistent conversation, workflow,
 and pull request. Start one and keep working on something else:
 
 ```bash
-lf task create --title "add a divide-by-zero error"       # prints the Task ID
-lf task run <ID> code                                     # creates worktree, builds, publishes PR, then pauses for review
+lf work create --title "add a divide-by-zero error"       # prints the Task ID
+lf work run <ID> code                                     # creates worktree, builds, publishes PR, then pauses for review
 lf steer <ID> "raise ValueError, not ZeroDivisionError"   # redirects the run before its next step
 ```
 
 `code` is a built-in Graph: it plans, implements in reviewable commits, runs
 `qa`, publishes the PR, pauses for your review, then delivers and merges the
-PR. A Task remembers its Graph, so later `lf task run <ID>` calls continue from
+PR. A Task remembers its Graph, so later `lf work run <ID>` calls continue from
 where it stopped.
 
 - Set `graph: code` in `.lf/config.yaml` to make it the repo default.
-- Run `lf -b task run <ID>` to run straight through interactive stops headless.
-- Put `auto: on` beside `graph:` in `.lf/wave/<wave>/config.yaml` to take that
-  Wave's Tasks from request to merged PR autonomously; `lf task auto off <ID>`
+- Run `lf -b work run <ID>` to run straight through interactive stops headless.
+- Set `lf --work <area> config set auto on` to take Work in that area from
+  request to merged PR autonomously; `lf work auto off <ID>`
   takes one back.
 
 Check progress anytime:
 
 ```bash
-lf task status <ID>              # current step, PR status, and what it needs
+lf work status <ID>              # current step, PR status, and what it needs
 lf session list                  # live conversations, OS-confirmed
 ```
 
@@ -116,7 +116,7 @@ trade-offs going forward, and findings to fix here, file as a Task, or drop.
 
 ```bash
 lf page open .lf/scratch/ship-review.html   # open in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
-lf resume --task <ID>                   # open the conversation from any terminal, on whichever harness it ran
+lf resume --work <ID>                   # open the conversation from any terminal, on whichever harness it ran
 ```
 
 Highlight text on the page to leave notes, pick choices on findings, and press
@@ -127,15 +127,15 @@ and come back next week: the conversation persists across window closes,
 ## 5. Land it
 
 ```bash
-lf task auto on <ID>             # runs remaining steps, then merges; repairs failing CI until it lands
-lf task auto off <ID>            # wait at the next interactive step and disarm auto-merge
+lf work auto on <ID>             # runs remaining steps, then merges; repairs failing CI until it lands
+lf work auto off <ID>            # wait at the next interactive step and disarm auto-merge
 ```
 
-`lf task auto on` turns auto on and runs the Task: an agent stands in at each
+`lf work auto on` turns auto on and runs the Task: an agent stands in at each
 remaining interactive step, then `deliver` runs `reflect` (folds your feedback
 into skill improvements) and `lf land` (syncs, arms exact-head auto-merge, and
 repairs failing CI until the PR merges). It returns once the run starts, like
-`lf task run` (`-b` waits until merge). The Task completes when its PR merges,
+`lf work run` (`-b` waits until merge). The Task completes when its PR merges,
 and `lf wt prune` cleans up finished worktrees later.
 
 The same delivery verbs work on any branch outside a Task:

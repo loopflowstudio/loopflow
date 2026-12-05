@@ -1541,7 +1541,7 @@ fn a_task_takes_up_its_waves_graph_and_keeps_the_one_it_named() {
         status["task"]["graph"],
         serde_json::json!({"name": "feature", "step": "review"})
     );
-    assert_eq!(status["task"]["next"], "lf task run INF-123");
+    assert_eq!(status["task"]["next"], "lf work run INF-123");
     drop(task);
 
     // A Task that named its own keeps it when later runs name nothing.
@@ -4562,7 +4562,7 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     assert_eq!(execution["state"], "blocked");
     assert_eq!(execution["died"]["at_step"], "demo");
     assert_eq!(execution["outlook"]["reason"], "started 5 times");
-    assert_eq!(execution["outlook"]["command"], "lf task run INF-123");
+    assert_eq!(execution["outlook"]["command"], "lf work run INF-123");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),

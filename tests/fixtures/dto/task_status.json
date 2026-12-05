@@ -127,11 +127,9 @@
     "id": "task_44444444444444444444444444444444",
     "identifier": "LOO-1",
     "title": "Parse incoming mail",
-    "wave": null,
-    "project": "Mail",
     "parent_id": null,
     "state": "idle",
-    "reason": "Merged · 2 children open",
+    "reason": "Merged \u00b7 2 children open",
     "graph": {
       "name": "code",
       "step": "end"
@@ -142,15 +140,19 @@
       "phase": "merged"
     },
     "next": null,
-    "runs_on": null
+    "runs_on": null,
+    "short_name": null,
+    "description": null,
+    "status": "unstarted",
+    "ended_at": null,
+    "end_reason": null,
+    "pinned": false
   },
   "children": [
     {
       "id": "task_33333333333333333333333333333333",
       "identifier": "LOO-3",
       "title": "Retry the bounced mail",
-      "wave": null,
-      "project": "Mail",
       "parent_id": "task_11111111111111111111111111111111",
       "state": "idle",
       "reason": "Waiting at ship-review",
@@ -159,8 +161,15 @@
         "step": "ship-review"
       },
       "pr": null,
-      "next": "lf task run LOO-3",
-      "runs_on": null
+      "next": "lf work run LOO-3",
+      "runs_on": null,
+      "short_name": null,
+      "description": null,
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null,
+      "pinned": false
     }
-  ]
+  ],
+  "links": []
 }

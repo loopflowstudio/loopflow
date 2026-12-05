@@ -73,7 +73,7 @@ to a different repo).
   while stopping the previous provider. Use **Inspect** to check its receipt;
   recovery never repeats the stop.
 
-CLI scripts get the same guarantee with `lf task create --request-id <id>` and
+CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 `lf server receipt <id> --json`.
 
 ## Updates and disabled background access

@@ -150,7 +150,7 @@ lf config settings --graph release --step write-code --json
 lf config explain --work platform/sync agent --json # trace one key up the Work tree
 lf config catalog --json                       # every supported key, type, and scope
 lf config scope --json                         # checkout settings and editable declarations
-lf --wave frontend config scope --skill design --json
+lf --work frontend config scope --skill design --json
 lf context --json                              # context budgets and current usage
 ```
 
@@ -175,7 +175,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 
 | Destination | Applies to | Delivery |
 |---|---|---|
-| Work settings | The repository root or selected Work and its descendants | Syncs across your Machines |
+| Work settings (`work_settings`) | The repository root or selected Work and its descendants | Syncs across your Machines |
 | `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | Machine file |
 | `.lf/config.local.yaml` | Your repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults | Git |
@@ -284,7 +284,7 @@ brew install --cask antigravity-cli     # installs the `agy` command
 agy                                     # sign in
 lf -a agy implement
 lf -b -a agy:gemini-3.8-flash-high implement
-lf task run LOO-12 -a agy               # every step of the Task
+lf work run LOO-12 -a agy               # every step of the Task
 ```
 
 Loopflow's skills and Graphs appear in `agy`'s `/skills` after `lf install`
@@ -299,7 +299,7 @@ context and hears `lf steer` after its next tool. A spent quota, a signed-out
 `agy` or an unserved model moves a Graph step to the next `agents` entry:
 
 ```bash
-lf task status LOO-12
+lf work status LOO-12
 #   implement went on under claude after: agy_error: invalid model selection (--model "gemini-9" --effort ""): model gemini-9 is not recognized as a known model or custom model in settings
 ```
 
@@ -345,8 +345,8 @@ lf --yolo implement                       # no prompts for one launch, over a co
 ```
 
 `yolo: false` brings back each vendor's own config and prompts in a
-conversation you attend: `lf`, `lf <skill>`, `lf task open`, `lf resume`.
-Unattended runs (`lf -b`, Task steps, `lf task auto on`, commit and PR text)
+conversation you attend: `lf`, `lf <skill>`, `lf work open`, `lf resume`.
+Unattended runs (`lf -b`, Task steps, `lf work auto on`, commit and PR text)
 never ask, whatever `yolo` says, because nobody is there to answer. A
 `yolo: false` on a skill or Graph step applies when someone opens that step.
 
@@ -406,8 +406,8 @@ What enters a launch:
   uncommitted changes and lists untracked files for the agent to read directly.
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
-  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
-  `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf work files`, `lf work find`,
+  `lf work grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
@@ -557,9 +557,9 @@ clones of the same repo keep independent private preferences. A
 `lf.config.local.yaml` left in the checkout root by an earlier release moves
 there the first time LF looks for it.
 
-**What happens when a Wave is renamed?**
-Private Wave preferences are keyed by the Wave's UUID, so renaming or moving a
-Wave keeps its preferences intact, and reusing a retired Wave name starts clean.
+**What happens when Work is renamed?**
+Saved settings follow the immutable Work ID through a rename or move. Reusing
+a retired name starts a new Work with its own settings.
 
 **What stays in files vs. the database?**
 YAML files hold declared preferences (agents, context, machines, pools,

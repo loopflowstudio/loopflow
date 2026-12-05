@@ -300,6 +300,11 @@ fn task_detail_says_each_fact_once() {
     let detail: TaskDetail = serde_json::from_str(json).unwrap();
     assert_eq!(detail.plan.spend_usd, Some(1.25));
     assert_eq!(
+        detail.task.parent_id.as_ref(),
+        detail.parent.as_ref().map(|row| &row.id)
+    );
+    assert!(detail.parent.as_ref().unwrap().parent_id.is_none());
+    assert_eq!(
         detail.task.state,
         Some(loopflow_execution::durable::TaskState::Active)
     );
@@ -350,6 +355,12 @@ fn task_detail_requires_where_it_runs_and_whose_reading_it_is() {
     let mut missing = wire.clone();
     missing["task"].as_object_mut().unwrap().remove("state");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
+    let mut missing = wire.clone();
+    missing["task"]
+        .as_object_mut()
+        .unwrap()
+        .remove("short_name");
+    assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
 
     let mut elsewhere = wire;
     elsewhere["task"]["state"] = serde_json::Value::Null;
@@ -396,7 +407,7 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
     // A follow-up names the Task it was filed from and lists its own.
     assert_eq!(pane.parent.as_ref().unwrap().identifier, "LOO-1");
     assert_eq!(
-        pane.children[0].parent_id.as_deref(),
+        pane.children[0].parent_id.as_ref().map(|id| id.as_str()),
         Some("task_11111111111111111111111111111111")
     );
     assert_eq!(pane.children[0].identifier, "LOO-3");
@@ -1384,6 +1395,22 @@ fn task_create_answers_with_the_conversation_record_and_row() {
     }
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
+        serde_json::from_str::<serde_json::Value>(json).unwrap()
+    );
+}
+
+#[test]
+fn work_creation_receipt_carries_one_work_row() {
+    use loopflow::lf::commands::task_create::WorkCreated;
+    let json = include_str!("../../../tests/fixtures/dto/work_create_receipt.json");
+    let created: WorkCreated = serde_json::from_str(json).unwrap();
+    assert_eq!(created.task.short_name.as_deref(), Some("sync"));
+    assert_eq!(
+        created.task.parent_id.as_ref(),
+        created.parent.as_ref().map(|row| &row.id)
+    );
+    assert_eq!(
+        serde_json::to_value(&created).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
 }

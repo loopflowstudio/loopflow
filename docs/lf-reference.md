@@ -31,14 +31,14 @@ walkthrough examples.
 ## Graph runs
 
 ```bash
-lf task run EXP-12 pursue
+lf work run EXP-12 pursue
 lf graph show RUN_ID --json
-lf task interrupt EXP-12
-lf task pause EXP-12
-lf task unpause EXP-12 --run
+lf work interrupt EXP-12
+lf work pause EXP-12
+lf work unpause EXP-12 --run
 ```
 
 Each launch starts a new Graph run recording its own PID, steps, exit codes,
 and errors (`--state current|completed|stopped`). A stopped run is history and
-never resumes: inspect it, fix the cause, and run `lf task run` to continue
+never resumes: inspect it, fix the cause, and run `lf work run` to continue
 from the step it stopped on.

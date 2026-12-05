@@ -2625,8 +2625,8 @@ fn promotion_explicit_sources_with_run_keep_the_selected_work() {
                 .unwrap();
             assert!(output.status.success(), "{output:?}");
             let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(receipt["task"]["worktree"], root.to_str().unwrap());
-            assert_eq!(receipt["task"]["branch"], "prototype");
+            assert_eq!(receipt["worktree"], root.to_str().unwrap());
+            assert_eq!(receipt["branch"], "prototype");
             // --run opens the Task's conversation through ordinary admission;
             // the adopted checkout now associates this conversation with it.
             assert_eq!(receipt["session_id"], id);
@@ -2895,7 +2895,7 @@ fn promotion_background_run_does_not_claim_primary() {
     assert!(output.status.success(), "{output:?}");
     let returned = serde_json::from_slice::<Value>(&output.stdout).unwrap();
     assert_ne!(returned["task"]["id"], task);
-    assert!(returned["task"]["worktree"].is_null());
+    assert!(returned["worktree"].is_null());
     let primary: Option<String> = fixture
         .db()
         .query_row(
@@ -2915,6 +2915,14 @@ fn promotion_background_run_does_not_claim_primary() {
         )
         .unwrap();
     assert_eq!(bound, None);
-    assert_eq!(fixture.count("tasks"), 2);
+    let work: i64 = fixture
+        .db()
+        .query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(work, 2);
     assert!(fixture.launches().is_empty());
 }

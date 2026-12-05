@@ -1121,6 +1121,14 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
         public let id: String
         public let identifier: String
         public let title: String
+        public let shortName: String?
+        public let parentId: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, identifier, title
+            case shortName = "short_name"
+            case parentId = "parent_id"
+        }
     }
     public let task: CreatedTask
     public let graph: String?
@@ -1133,15 +1141,14 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
     }
 }
 
-/// `task.create`'s answer: the receipt, plus the primary conversation's record
-/// and the Task's planning row read when answering. A repeat reads them again;
-/// the stored receipt that `creation.lookup` returns holds neither.
+/// The creation receipt and the primary conversation's record. The server
+/// also returns the planning row for immediate presentation in Desktop.
 public struct TaskCreated: Decodable, Sendable {
     public let receipt: TaskCreateReceipt
     public let session: SessionRecord?
     /// The Task's row in the Work projection's shape, so a window selects the
     /// Task before its planning subscription lists it.
-    public let row: RoadmapTask
+    public let row: RoadmapTask?
 
     enum CodingKeys: String, CodingKey {
         case session, row
@@ -1151,7 +1158,7 @@ public struct TaskCreated: Decodable, Sendable {
         receipt = try TaskCreateReceipt(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         session = try values.decode(SessionRecord?.self, forKey: .session)
-        row = try values.decode(RoadmapTask.self, forKey: .row)
+        row = try values.decodeIfPresent(RoadmapTask.self, forKey: .row)
     }
 }
 

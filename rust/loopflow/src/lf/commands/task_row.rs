@@ -3,9 +3,6 @@
 //! `lf wave status`) prints `RoadmapTask` records, the same record the server
 //! sends.
 
-use std::collections::HashMap;
-
-use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -13,26 +10,37 @@ use super::session::SessionFacts;
 use super::waves::RoadmapTask;
 use loopflow_execution::durable::{GraphProcessDetail, TaskState};
 use loopflow_execution::session::GraphProcessSummaryState;
-use loopflow_execution::store::SharedStore;
 use loopflow_model::comment::{TaskComment, TaskComments};
 use loopflow_model::durable::TaskRunsOn;
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::rows::unix_to_datetime;
+use loopflow_storage::sqlite::work_tree::WorkRow;
 
-/// One Task. Wire type; no defaults.
+/// Saved Work with execution evidence when the read includes it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRow {
-    pub id: String,
+    pub id: WorkId,
     pub identifier: String,
     pub title: String,
-    /// Its Wave's name; `null` outside any Wave.
-    pub wave: Option<String>,
-    /// Its Project's name; `null` outside any Project.
-    pub project: Option<String>,
-    /// The `id` of the Task this one was filed from; `null` for top-level work.
+    /// The flat name segment, when this Work has one.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub parent_id: Option<String>,
-    /// `null` when live execution is on another Machine and was not read.
+    pub short_name: Option<String>,
+    /// The direct tree parent. Only the repository root has no parent.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub parent_id: Option<WorkId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub description: Option<String>,
+    /// The saved planning status, independent of execution state.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub status: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ended_at: Option<i64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub end_reason: Option<String>,
+    /// Sidebar preference on the answering Machine.
+    pub pinned: bool,
+    /// `null` when this reading only has saved planning facts.
     #[serde(deserialize_with = "Option::deserialize")]
     pub state: Option<TaskState>,
     /// Why it is in that state, or what it waits on.
@@ -62,9 +70,9 @@ pub struct TaskRowGraph {
 pub struct TaskDetail {
     #[serde(flatten)]
     pub plan: super::waves::WorkPlan,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree: Option<std::path::PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     pub task: TaskRow,
     /// Whose store answered for the Task's Graph, Sessions and Graph processes.
@@ -202,79 +210,56 @@ impl From<TaskComments> for TaskThread {
     }
 }
 
-/// Wave and Project names, read once per reading.
-#[derive(Debug, Default)]
-pub(crate) struct TaskNames {
-    waves: HashMap<String, String>,
-    projects: HashMap<String, String>,
-}
-
-impl TaskNames {
-    /// Without a store there are no Tasks to name.
-    pub(crate) async fn read(store: Option<&SharedStore>) -> Result<Self> {
-        let Some(store) = store else {
-            return Ok(Self::default());
-        };
-        let waves = store
-            .list_waves(None)
-            .await
-            .map_err(|err| anyhow!("failed to read wave registry: {err}"))?;
-        let projects = store.list_projects().await?;
-        Ok(Self {
-            waves: waves
-                .iter()
-                .map(|wave| (wave.id().to_string(), wave.name().to_owned()))
-                .collect(),
-            projects: projects
-                .into_iter()
-                .map(|project| (project.id.to_string(), project.name))
-                .collect(),
-        })
-    }
-
-    pub(crate) fn row(&self, task: RoadmapTask) -> TaskRow {
-        let state = task.lifecycle.observed_here(task.runs_on.is_some());
-        let next = next_command(&task);
-        let summary = task.task;
-        TaskRow {
-            wave: summary
-                .wave_id
-                .as_ref()
-                .and_then(|id| self.waves.get(id).cloned()),
-            project: summary
-                .project_id
-                .as_ref()
-                .and_then(|id| self.projects.get(id).cloned()),
-            id: summary.id,
-            identifier: summary.identifier,
-            title: summary.name,
-            parent_id: summary.parent_id,
-            state,
-            reason: task.conducting.unwrap_or(task.next_move.reason),
-            graph: task
-                .graph_name
-                .filter(|_| state.is_some())
-                .map(|name| TaskRowGraph {
-                    name,
-                    step: task.step,
-                }),
-            pr: task.reference.pull_request,
-            next,
-            runs_on: task.runs_on,
+impl From<WorkRow> for TaskRow {
+    fn from(work: WorkRow) -> Self {
+        Self {
+            id: work.id,
+            identifier: work.identifier,
+            title: work.title,
+            short_name: work.short_name,
+            parent_id: work.parent_id,
+            description: work.description,
+            status: work.status,
+            ended_at: work.ended_at,
+            end_reason: work.end_reason,
+            pinned: work.pinned,
+            state: None,
+            reason: String::new(),
+            graph: None,
+            pr: None,
+            next: None,
+            runs_on: None,
         }
     }
 }
 
-fn next_command(task: &RoadmapTask) -> Option<String> {
-    let id = &task.task.identifier;
+impl TaskRow {
+    pub(crate) fn with_execution(mut self, task: RoadmapTask) -> Self {
+        self.state = task.lifecycle.observed_here(task.runs_on.is_some());
+        self.next = next_command(&self.identifier, &task);
+        self.reason = task.conducting.unwrap_or(task.next_move.reason);
+        self.graph = task
+            .graph_name
+            .filter(|_| self.state.is_some())
+            .map(|name| TaskRowGraph {
+                name,
+                step: task.step,
+            });
+        self.pr = task.reference.pull_request;
+        self.runs_on = task.runs_on;
+        self
+    }
+}
+
+fn next_command(id: &str, task: &RoadmapTask) -> Option<String> {
     match task.lifecycle {
         TaskState::Done | TaskState::Abandoned | TaskState::Paused | TaskState::Moving => None,
         _ if task.runs_on.is_some() => None,
         _ if task.finished.is_some() => task
             .conducting
             .is_none()
-            .then(|| format!("lf task complete {id}")),
-        _ if task.run_control.unavailable.is_none() => Some(format!("lf task run {id}")),
+            .then(|| format!("lf work complete {id}")),
+        _ if task.run_control.unavailable.is_none() => Some(format!("lf work run {id}")),
         _ => None,
     }
 }

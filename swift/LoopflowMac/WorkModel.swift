@@ -2695,7 +2695,11 @@ final class WorkModel {
     /// for a new Task, so its layout starts empty instead of being read. An
     /// opening failure is its workspace's `conversationError`.
     private func openCreatedTask(_ created: TaskCreated) async {
-        let row = created.row
+        guard let row = created.row else {
+            let task = created.receipt.task
+            await openTaskLink(TaskLink(issue: task.identifier, repo: repoPath, conversation: true), expectedTaskID: task.id)
+            return
+        }
         let found = task(id: row.id) ?? (row.task.waveId.flatMap { taskIndex.waves[$0] }, row)
         guard let record = created.session, let registry = workspaceRegistry, let repository = workspaceRepository else {
             openTaskDestination(wave: found.wave, task: found.task)

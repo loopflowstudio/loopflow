@@ -13,8 +13,8 @@ lf resume                          # this checkout's ongoing conversation (Task,
 lf resume LOO-12                   # a Task's conversation, from anywhere
 lf resume <session>                # an exact Session or provider conversation ID
 lf resume LOO-12 --unfocused       # attach without assuming this terminal has focus
-lf open --task LOO-12 --tab        # attach a second view in a sibling tab
-lf open --task LOO-12 --focus      # reveal an existing view without opening a new one
+lf open --work LOO-12 --tab        # attach a second view in a sibling tab
+lf open --work LOO-12 --focus      # reveal an existing view without opening a new one
 ```
 
 A conversation can be open in multiple terminals (and Desktop) at once, and
@@ -57,7 +57,7 @@ managed by the local server vs. bare:
 | Kind | Started by | Terminal & lifetime | Server involvement |
 |---|---|---|---|
 | **Work session** | `lf resume --work`, interactive Graph steps, Wave/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
-| **Worker** | Headless steps of `lf task run` / `lf task auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
+| **Worker** | Headless steps of `lf work run` / `lf work auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
 | **Chat** | `lf`, `lf <skill>`, `lf -i`, interactive `lf graph` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Optional: reports turns and wakes on direct steers while running; works without it and reads transcript at exit |
 | **Batch** | `lf -b <skill>` | Headless child of its caller; prints output and exits | None; reads transcript at exit |
 
@@ -111,7 +111,7 @@ run `lf resume`.
 ## Auto-recovery after a kill, crash, or reboot
 
 ```bash
-lf task status LOO-12
+lf work status LOO-12
 # Conversation: died 12:01 (exit 137) · starting again
 # Conversation: running (started again 12:01, attempt 1)
 ```
@@ -120,14 +120,14 @@ lf task status LOO-12
   logout, reboot) are restarted automatically by the server from their saved
   thread on the same provider and login. Cut-off turns are never replayed;
   pending steers arrive at the first boundary.
-- **Task runs** (`lf task run`, `lf task auto on`, and their workers) are carried
-  again as `lf task run` from the step they reached. Interactive stops stay
+- **Task runs** (`lf work run`, `lf work auto on`, and their workers) are carried
+  again as `lf work run` from the step they reached. Interactive stops stay
   stops, and recovery never turns auto on.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
   quit until you resume them or steer the Session or its Task.
-- **Paused Tasks** (`lf task pause`) keep their primary conversation open.
+- **Paused Tasks** (`lf work pause`) keep their primary conversation open.
   Conversation recovery and steers work as usual. Graph runs and worker
-  retries wait for [`lf task unpause`](work.md#pause-a-task).
+  retries wait for [`lf work unpause`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
@@ -291,7 +291,7 @@ pending until delivery is recorded.
   start, once each. A recorded run end limits those lines to conversations
   that were open during the run. Claude shows the newest line in its status bar,
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf task status` only. The run settling is still
+  show steps in Desktop and `lf work status` only. The run settling is still
   the one update that wakes the conversation.
 - **Stopped interactive Sessions** start in a held terminal when steered by
   name. A Task steer starts its stopped primary conversation and

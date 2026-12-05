@@ -139,7 +139,7 @@ tab, splits follow that shell's current `cd` directory. After detaching with
 - **Choosing a harness.** If multiple harnesses are installed with no default,
   pass `-a claude` or save `lf set --global default_agent claude`. Without `-a`,
   a pane continues on the harness the conversation last ran on;
-  `lf -a codex open --task ENG-123` moves it
+  `lf -a codex open --work ENG-123` moves it
   ([switching agents](sessions.md#switch-agents-mid-conversation)).
 - **Finding the harness.** A pane looks for the harness after the host's own
   `PATH` in `~/.local/bin`, `~/.opencode/bin`, `/opt/homebrew/bin`,

@@ -28,17 +28,30 @@ chunks rather than the stripped screen.
   `claude exited with N.`; removing `claude` gives the install hint.
   The server's recovery pass later restarts such a Session once its provider
   exists.
-- Wire: send the `hello.json` fixture, then a `session.open` request with the
-  full envelope; `progress` lines precede the `response`. For Desktop's
+- Wire: `lf server status` prints the socket; `python3 -I
+  .lf/qa/session-open-wire.py <socket> '<request>'` sends the Desktop hello and
+  one `session.open` with the full envelope; `progress` lines precede the
+  `response`. `"settings": "yolo: false\n"` drops
+  `--dangerously-skip-permissions` from the started provider; a non-mapping is
+  `invalid`, an unknown key `unavailable`. Joining a running terminal sends no
+  `progress`. For Desktop's
   encoding, `swift build --target Loopflow` (~2 min), then compile a probe
   with `swiftc -I swift/.build/debug/Modules probe.swift
   swift/.build/debug/Loopflow.build/*.o` that prints
   `ServerClientMessage.request(... .sessionOpen ...)` lines and feeds replies
   to `ServerMessage(line:)`.
 - Environment: start the disposable server with `SHELL` pointing at a stub
-  login shell that exports `QA_SNAPSHOT=at-boot` before running its `-c` command.
+  login shell that exports `QA_SNAPSHOT=at-boot`, then `exec /bin/sh -c` its
+  last argument (the server passes `-ilc` as one flag, so a stub matching `-c`
+  alone never prints the environment and every launch falls back).
   Check `!printenv QA_SNAPSHOT` inside the stand-in. Change the stub and restart
-  the server to see the new value in the next launch.
+  the server to see the new value in the next launch. A stub that sleeps 25 s
+  shows the fallback: opens wait on "Preparing conversation" until the 15 s
+  deadline, `lf.log` warns "Using inherited environment", and `PATH` is the
+  repaired one.
+- Wave context: `lf task create '<words>' --wave <name>` (the global `--wave`
+  before `task create` is ignored); the GOAL arrives in the SessionStart hook
+  context.
 
 Antigravity (`agy`) idle wake needs a signed-in provider that reports idle;
 an unauthenticated one cannot reach it.

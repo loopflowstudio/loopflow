@@ -155,3 +155,9 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - The existing Session area record uses `primary_scope='wave'`. `agent_sessions.wave_id` and `session_events.wave_id` still reference `waves`. A renamed `task_…` Work has no matching Wave row. Use the existing scope mark and Work owner column for that case, including membership and wake checks.
 
 - Named Work without a checkout uses the existing area-primary mark. Legacy Sessions keep their Wave foreign key. Work with no matching Wave records its owner on the existing Work owner column, which leaves Task membership empty. Session JSON emits a Work ID string. Desktop can also read its cached tagged Session records. The served revision and remaining planning projections land together in Pass 5b(iii).
+
+## Desktop Work planning
+
+- Server revision 16 is the minimum on this branch. Revision 15 decodes Session, memory, and activity Work as tagged objects. An earlier client gets the negotiated incompatibility response before it reads any Work.
+- The existing Desktop Wave view uses the closest named Work when it has a matching Wave entry. A row whose area has no entry stays reachable in the standalone inventory until Vision D. The server supplies the direct parent, pin, and effective links in the same saved planning read.
+- The released Wave lookup is still needed where execution writes a foreign key to `waves` or runs a released Wave mutation. The Desktop planning projection and named Work placement no longer depend on those rows.

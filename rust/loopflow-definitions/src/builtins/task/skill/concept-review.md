@@ -19,7 +19,7 @@ Write `.lf/scratch/concept-review.page.html` (`lf help page`) built around wheth
 - **Domain vs code concepts:** where the code matches the domain model and the exact mismatch where it doesn't.
 - **Review targets:** met or unmet (when present in `plan.md`).
 - **Biggest mismatch & recommendation:** illustrated with `<lf-component name="before-after">` and real `<lf-diff>` / `<lf-file>` excerpts.
-- **Findings & open questions:** each marked *this work* or *separate outcome* (with cost), flagging irreversible choices or challenged constraints; speculative items marked as notes.
+- **Findings & open questions:** each marked *this work* or *separate outcome* (with cost), flagging irreversible choices or challenged constraints and what tips the call each way; speculative items marked as notes.
 
 Compile with `lf page build ".lf/scratch/concept-review.page.html"` and present with `lf page open ".lf/scratch/concept-review.html"`. Do not edit production code or user docs directly.
 

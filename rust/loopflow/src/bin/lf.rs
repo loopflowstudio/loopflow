@@ -2708,7 +2708,8 @@ fn dispatch_here(
             .as_deref()
             .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
             .transpose()?;
-        return loopflow::lf::commands::eval::run(&cli, cmd);
+        let repo = configuration_directory(&cli)?;
+        return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
     }
 
     let _worktree_cwd = cli

@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
+use serde_yaml_ng::Value as YamlValue;
 
 use super::model::{
     apply_config_to_repo, encode_setting_value, load_memory_bodies, merge_configs, Config, Eval,
@@ -55,9 +56,8 @@ pub struct CheckpointRecord {
 pub struct ReplicateResult {
     pub experiment: String,
     pub eval: String,
-    pub tier: String,
-    pub task: String,
-    pub judge: String,
+    pub target: String,
+    pub judge: Option<String>,
     pub config: String,
     pub wave: Option<String>,
     pub memory_entries_seeded: usize,
@@ -143,6 +143,8 @@ pub fn git(cwd: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Clone `repo` at `git_ref` onto an isolated `eval/run` branch and prune every other ref
+/// so future commits (including `reference_commit`) cannot leak via `main`, tags, or `cmd: sync`.
 pub fn clone_at_ref(repo: &Path, checkout: &Path, git_ref: &str) -> Result<()> {
     let status = Command::new("git")
         .args([
@@ -160,22 +162,23 @@ pub fn clone_at_ref(repo: &Path, checkout: &Path, git_ref: &str) -> Result<()> {
         bail!("git clone --local failed for {}", repo.display());
     }
 
-    let origin_main = Command::new("git")
-        .args(["rev-parse", "--verify", "refs/remotes/origin/main"])
-        .current_dir(checkout)
-        .stdin(Stdio::null())
-        .output()
-        .ok();
     git(checkout, &["remote", "remove", "origin"])?;
-    if let Some(out) = origin_main {
-        if out.status.success() {
-            let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !sha.is_empty() {
-                git(checkout, &["update-ref", "refs/remotes/origin/main", &sha])?;
-            }
+    git(
+        checkout,
+        &["checkout", "--quiet", "-B", "eval/run", git_ref],
+    )?;
+
+    let refs = git(checkout, &["for-each-ref", "--format=%(refname)"])?;
+    for refname in refs.lines() {
+        let r = refname.trim();
+        if r.is_empty() || r == "refs/heads/eval/run" {
+            continue;
         }
+        let _ = git(checkout, &["update-ref", "-d", r]);
     }
-    git(checkout, &["checkout", "--quiet", "--detach", git_ref])?;
+
+    let head = git(checkout, &["rev-parse", "HEAD"])?.trim().to_string();
+    git(checkout, &["update-ref", "refs/remotes/origin/main", &head])?;
     Ok(())
 }
 
@@ -207,12 +210,16 @@ pub fn attach_caches(repo: &Path, checkout: &Path, ev: &Eval) -> Result<()> {
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent)?;
             }
-            // Prefer APFS copy-on-write clone via sh when available; fall back to Rust copy.
-            let script = format!(
-                "cp -cR {} {}",
-                shlex::try_quote(&src.to_string_lossy()).unwrap_or_default(),
-                shlex::try_quote(&dst.to_string_lossy()).unwrap_or_default(),
-            );
+            let src_s = src.to_string_lossy();
+            let dst_s = dst.to_string_lossy();
+            let src_q = shlex::try_quote(&src_s).unwrap_or_default();
+            let dst_q = shlex::try_quote(&dst_s).unwrap_or_default();
+            // Prefer copy-on-write clones: APFS `cp -cR` on macOS, `--reflink=auto` on Linux.
+            let script = if cfg!(target_os = "macos") {
+                format!("cp -cR {src_q} {dst_q}")
+            } else {
+                format!("cp --reflink=auto -a {src_q} {dst_q}")
+            };
             let cow = Command::new("sh")
                 .args(["-c", &script])
                 .stdin(Stdio::null())
@@ -283,6 +290,12 @@ pub fn stage_sandbox(
     }
 
     let start_sha = git(&checkout, &["rev-parse", "HEAD"])?.trim().to_string();
+    // Advance origin/main to start_sha so `cmd: sync` stays a clean no-op and
+    // `git diff origin/main` isolates only the agent's changes.
+    git(
+        &checkout,
+        &["update-ref", "refs/remotes/origin/main", &start_sha],
+    )?;
     attach_caches(repo, &checkout, ev)?;
 
     if let Some(home) = dirs::home_dir() {
@@ -362,6 +375,10 @@ fn seed_lf_memory(
     Ok((bodies.len(), total_bytes))
 }
 
+fn is_compiled_scratch_page(rel: &str) -> bool {
+    rel.starts_with(".lf/scratch/") && rel.ends_with(".html") && !rel.ends_with(".page.html")
+}
+
 pub fn capture_clean_diff(
     checkout: &Path,
     start_sha: &str,
@@ -377,6 +394,7 @@ pub fn capture_clean_diff(
         .lines()
         .filter(|p| {
             !p.is_empty()
+                && !is_compiled_scratch_page(p)
                 && !ignored
                     .iter()
                     .any(|ig| *p == *ig || p.starts_with(&format!("{ig}/")))
@@ -392,7 +410,23 @@ pub fn capture_clean_diff(
         git(checkout, &args)?;
     }
 
-    let exclude_specs: Vec<String> = ignored.iter().map(|ig| format!(":(exclude){ig}")).collect();
+    // Also exclude any tracked compiled `.lf/scratch/*.html` (keep `.page.html`).
+    let mut exclude_specs: Vec<String> =
+        ignored.iter().map(|ig| format!(":(exclude){ig}")).collect();
+    let scratch_dir = checkout.join(".lf/scratch");
+    if scratch_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&scratch_dir) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    let rel = format!(".lf/scratch/{name}");
+                    if is_compiled_scratch_page(&rel) {
+                        exclude_specs.push(format!(":(exclude){rel}"));
+                    }
+                }
+            }
+        }
+    }
+
     let mut args: Vec<&str> = vec!["diff", "--no-color", start_sha, "--", "."];
     args.extend(exclude_specs.iter().map(String::as_str));
     git(checkout, &args)
@@ -639,6 +673,28 @@ pub(super) fn run_with_timeout(
     }
 }
 
+fn resolve_default_graph(checkout: &Path, config: &Config) -> String {
+    if let Some(g) = config.settings.get("graph").and_then(|v| v.as_str()) {
+        if !g.trim().is_empty() {
+            return g.trim().to_string();
+        }
+    }
+    let cfg_path = checkout.join(".lf/config.yaml");
+    if let Ok(text) = fs::read_to_string(&cfg_path) {
+        if let Ok(YamlValue::Mapping(map)) = serde_yaml_ng::from_str::<YamlValue>(&text) {
+            if let Some(g) = map
+                .get(YamlValue::String("graph".to_string()))
+                .and_then(|v| v.as_str())
+            {
+                if !g.trim().is_empty() {
+                    return g.trim().to_string();
+                }
+            }
+        }
+    }
+    "code".to_string()
+}
+
 pub fn run_replicate(
     experiment: &Experiment,
     repo: &Path,
@@ -664,11 +720,14 @@ pub fn run_replicate(
 
     let lf_bin = resolve_lf_bin(effective.lf_bin.as_deref());
     let home_str = lf_home.to_string_lossy().into_owned();
-    let task_spec = effective
-        .task_override
-        .as_deref()
-        .unwrap_or(&ev.task)
-        .to_string();
+    let timeout_secs = effective
+        .timeout_seconds
+        .or(ev.timeout_seconds)
+        .unwrap_or(600);
+    let target_label = match effective.skill.as_deref() {
+        Some(skill) => format!("skill:{skill}"),
+        None => format!("graph:{}", resolve_default_graph(&checkout, &effective)),
+    };
 
     let mut checkpoints = Vec::new();
     let mut total_wall = 0.0f64;
@@ -685,24 +744,21 @@ pub fn run_replicate(
         if let Some(ref wave) = effective.wave {
             cmd.args(["--wave", wave]);
         }
-        if let Some(ref agent) = effective.agent {
-            cmd.args(["-a", agent]);
-        }
         for (k, v) in &effective.settings {
             let encoded = encode_setting_value(v)?;
             cmd.args(["--setting", &format!("{k}={encoded}")]);
         }
-        if let Some(graph_name) = task_spec.strip_prefix("graph:") {
-            cmd.args(["graph", graph_name, &prompt_text]);
-        } else {
-            cmd.args(["skill", &task_spec, &prompt_text]);
+        if let Some(skill) = target_label.strip_prefix("skill:") {
+            cmd.args(["skill", skill, &prompt_text]);
+        } else if let Some(graph) = target_label.strip_prefix("graph:") {
+            cmd.args(["graph", graph, &prompt_text]);
         }
         clean_command(&mut cmd, &[("LF_HOME", &home_str)]);
 
         let started = Instant::now();
         let exit_code = run_with_timeout(
             &mut cmd,
-            Duration::from_secs(effective.timeout_seconds),
+            Duration::from_secs(timeout_secs),
             &transcript,
             &stderr_log,
         )?;
@@ -757,8 +813,7 @@ pub fn run_replicate(
     let result = ReplicateResult {
         experiment: experiment.name.clone(),
         eval: ev.id.clone(),
-        tier: ev.tier.clone(),
-        task: task_spec,
+        target: target_label,
         judge: ev.judge.clone(),
         config: config.name.clone(),
         wave: effective.wave.clone(),

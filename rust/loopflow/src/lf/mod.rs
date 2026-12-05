@@ -1331,56 +1331,68 @@ pub enum PageHost {
 
 #[derive(Debug, Subcommand)]
 pub enum EvalCommand {
-    /// Inspect evals, configs, and win rule for an experiment (zero LLM spend)
+    /// List evals and experiments in this repository (zero LLM spend)
     List {
-        /// Path to an experiment YAML file
-        #[arg(long, value_name = "PATH")]
-        experiment: PathBuf,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect one eval or experiment by name or path (zero LLM spend)
+    Show {
+        /// Eval ID, experiment name, or YAML path
+        target: String,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Verify holdout probes fail at base_commit and pass at reference_commit (zero LLM spend)
     Validate {
-        /// Eval file(s) or directories to validate (default: .lf/evals)
-        #[arg(long, num_args = 1..)]
-        evals: Vec<PathBuf>,
-        /// Validate every eval referenced by an experiment YAML file
-        #[arg(long, value_name = "PATH")]
-        experiment: Option<PathBuf>,
-        /// Repository path (default: current directory)
-        #[arg(long, value_name = "PATH")]
-        repo: Option<PathBuf>,
+        /// Eval IDs, experiment names, or paths (default: all evals in .lf/evals/)
+        targets: Vec<String>,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
     },
-    /// Run isolated replicates across evals and candidate configs
+    /// Run an eval, set of evals, or named experiment in isolated sandboxes
     Run {
-        /// Path to an experiment YAML file
-        #[arg(long, value_name = "PATH")]
-        experiment: PathBuf,
-        /// Directory for replicate sandboxes, diffs, and results
-        #[arg(long, value_name = "PATH")]
-        out: PathBuf,
-        /// Repository path (default: current directory)
-        #[arg(long, value_name = "PATH")]
-        repo: Option<PathBuf>,
-        /// Filter to specific eval IDs
-        #[arg(long, num_args = 1..)]
-        evals: Vec<String>,
-        /// Filter to specific config names
+        /// Experiment name, eval ID(s), "all", or path(s)
+        #[arg(required = true)]
+        targets: Vec<String>,
+        /// Compare <REF>'s .lf/ config against your current working tree's .lf/ config
+        #[arg(long, value_name = "REF")]
+        vs: Option<String>,
+        /// Run this graph (overrides repo default graph)
+        #[arg(long, value_name = "NAME", conflicts_with = "skill")]
+        graph: Option<String>,
+        /// Run this single skill directly instead of a graph
+        #[arg(long, value_name = "NAME", conflicts_with = "graph")]
+        skill: Option<String>,
+        /// Filter to specific config names (experiments only)
         #[arg(long, num_args = 1..)]
         configs: Vec<String>,
-        /// Override replicate count
+        /// Override replicate count (default: 1 for evals, experiment setting for experiments)
         #[arg(long)]
         replicates: Option<usize>,
         /// Maximum parallel sandboxes
         #[arg(long, default_value_t = 3)]
         workers: usize,
+        /// Override output directory (default: $LF_HOME/eval-runs/<repo>/<run-id>)
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+        /// Skip blinded Judge Skill grading after running replicates
+        #[arg(long)]
+        no_grade: bool,
+        /// Override the agent used for Judge Skill grading
+        #[arg(long, value_name = "AGENT")]
+        judge_agent: Option<String>,
+        /// Output final scorecard as JSON
+        #[arg(long)]
+        json: bool,
     },
-    /// Re-run holdout probes and diff metrics on completed sandboxes
+    /// Re-run holdout probes and diff metrics on an existing run (default: latest)
     Reprobe {
-        /// Path to an experiment YAML file
-        #[arg(long, value_name = "PATH")]
-        experiment: PathBuf,
-        /// Directory containing completed replicate sandboxes
-        #[arg(long, value_name = "PATH")]
-        out: PathBuf,
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
         /// Filter to specific eval IDs
         #[arg(long, num_args = 1..)]
         evals: Vec<String>,
@@ -1388,44 +1400,41 @@ pub enum EvalCommand {
         #[arg(long, default_value_t = 1)]
         workers: usize,
     },
-    /// Run each eval's blinded Judge Skill over completed replicates and write scorecard.json
+    /// Run blinded Judge Skills on an existing run and write scorecard.json (default: latest)
     Grade {
-        /// Path to an experiment YAML file
-        #[arg(long, value_name = "PATH")]
-        experiment: PathBuf,
-        /// Directory containing completed replicate sandboxes
-        #[arg(long, value_name = "PATH")]
-        out: PathBuf,
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
         /// Maximum parallel judge workers
         #[arg(long, default_value_t = 3)]
         workers: usize,
+        /// Override the agent used for Judge Skill grading
+        #[arg(long, value_name = "AGENT")]
+        judge_agent: Option<String>,
+        /// Output scorecard as JSON
+        #[arg(long)]
+        json: bool,
     },
-    /// Render a Markdown scorecard from scorecard.json
+    /// Show the Markdown (or --json) scorecard for a run (default: latest)
     Report {
-        /// Directory containing scorecard.json
-        #[arg(long, value_name = "PATH")]
-        out: PathBuf,
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Output scorecard as JSON
+        #[arg(long)]
+        json: bool,
     },
-    /// Install the winning candidate config into the repo and optionally commit/publish
+    /// Install the winning candidate config from a run into the repo (default: latest)
     Apply {
-        /// Path to an experiment YAML file
-        #[arg(long, value_name = "PATH")]
-        experiment: PathBuf,
-        /// Directory containing scorecard.json
-        #[arg(long, value_name = "PATH")]
-        out: PathBuf,
-        /// Repository path (default: current directory)
-        #[arg(long, value_name = "PATH")]
-        repo: Option<PathBuf>,
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
         /// Commit the installed config changes
         #[arg(long)]
         commit: bool,
         /// Commit and publish a PR via `lf publish`
         #[arg(long)]
         publish: bool,
-        /// Override the `lf` binary used for `publish`
-        #[arg(long = "lf", value_name = "PATH")]
-        lf_bin: Option<String>,
+        /// Output result as JSON
+        #[arg(long)]
+        json: bool,
     },
 }
 

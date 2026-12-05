@@ -82,40 +82,7 @@ pub(crate) async fn drain_repository(
             return Ok(Pass::default());
         }
     };
-    create_named_projects(store, Path::new(repo), &tracker, &actions).await;
     drain(store, repo, &tracker, actions, scope).await
-}
-
-/// A live Wave's Project the tracker does not hold yet (the upgrade made it
-/// locally) is created here, before the Tasks that name it are sent. A failure
-/// leaves those Tasks to say why.
-async fn create_named_projects(
-    store: &Store,
-    repo: &Path,
-    tracker: &Tracker,
-    actions: &[TrackerAction],
-) {
-    let named: HashSet<_> = actions
-        .iter()
-        .flat_map(parents_named)
-        .filter_map(|parent| match parent {
-            ActionOwner::Project(project) => Some(project),
-            _ => None,
-        })
-        .collect();
-    for id in named {
-        let Ok(Some(project)) = store.sqlite.project(&id) else {
-            continue;
-        };
-        let live =
-            matches!(store.sqlite.get_wave(&project.wave_id), Ok(Some(wave)) if !wave.is_retired());
-        if project.tracker_id.is_some() || !live {
-            continue;
-        }
-        if let Err(error) = tracker.create_project(store, repo, &project).await {
-            tracing::warn!(project = %id, %error, "Wave Project not created in the tracker");
-        }
-    }
 }
 
 /// The repository's unconfirmed actions for `tracker`, after queueing a
@@ -233,7 +200,7 @@ fn grouped(
     owners
 }
 
-/// The Project and the parent Task a Task creation or edit names.
+/// The parent issue a Task creation or edit names.
 fn parents_named(action: &TrackerAction) -> Vec<ActionOwner> {
     let values = match action.kind {
         ActionKind::Create => values(action).unwrap_or_default(),
@@ -243,9 +210,6 @@ fn parents_named(action: &TrackerAction) -> Vec<ActionOwner> {
     values
         .into_iter()
         .filter_map(|value| match value {
-            WorkValue::TaskProject(Some(project)) => Some(ActionOwner::Project(
-                loopflow_model::durable::ProjectId::from_raw(project),
-            )),
             WorkValue::TaskParent(Some(parent)) => Some(ActionOwner::Task(
                 loopflow_model::durable::TaskId::from_raw(parent),
             )),
@@ -398,7 +362,11 @@ impl Drain<'_> {
         Ok(())
     }
 
-    async fn action(&self, action: TrackerAction) -> OpsResult<Step> {
+    async fn action(&self, mut action: TrackerAction) -> OpsResult<Step> {
+        self.store
+            .sqlite
+            .refresh_project_move(&mut action)
+            .map_err(message)?;
         // An owner bound some other way (adopted, linked by hand) already has its
         // tracker object; sending the creation would make a second one.
         if action.kind == ActionKind::Create {

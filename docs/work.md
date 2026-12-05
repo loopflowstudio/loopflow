@@ -580,11 +580,10 @@ tracker:
 | Start work on the Task | Issue moves to In Progress |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
-In Linear, a top-level Wave links to one Linear Project and its Tasks sync as
-that Project's issues. In Asana, it links to a team project. A nested Wave
-(such as `platform/sync`) creates no second Project by default: its Tasks
-project into its nearest linked ancestor's Project, and child Tasks become
-Linear sub-issues (or Asana subtasks) under their parent Task's issue.
+When a Wave links to a Linear Project or an Asana team project, its Tasks
+sync there. A Wave without its own link uses its nearest linked ancestor's
+Project. Child Tasks become Linear sub-issues or Asana subtasks under their
+parent Task's tracker item.
 Searching by tracker Project and reordering its Tasks use that same membership.
 When a nested Wave has its own link, its Tasks have a separate Project order.
 
@@ -648,14 +647,10 @@ Tracker: linear. 3 open · 1 recently retired.
   lf task create            DeliverTaskCreation                  1         0         30
   ```
 
-In a connected repository, a new top-level Wave creates and links its Linear
-Project with it; nested Waves project through their nearest linked ancestor
-unless you link them with `lf wave plan connect`. If creating a Wave's Linear
-Project fails, `lf wave status` notes that the Wave has no tracker link yet,
-and its Tasks wait in the queue until `lf wave plan connect <wave>` (or
-re-running `lf wave create <wave>`) makes it. Linking another Linear Project
-replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
-A Task in no Wave goes to Linear right away, as a team issue.
+Use `lf wave create <wave> --project` to create a Project in the repository's
+tracker. If creation fails, the Wave is saved and you can retry the command.
+Without a Project on the Wave or its ancestors, new Tasks go to Linear as
+team issues or to Asana in the repository's team project.
 
 `lf repo tracker` also shows any unsent plan entries or exchange errors for
 the [hub](#through-a-hub-machine).
@@ -775,12 +770,10 @@ LOO-43 · — · Project via nearest linked ancestor
 "Project" in Loopflow means only the external Linear Project or Asana project
 a Wave links to; Loopflow has no separate Project layer of its own.
 
-- **Top-level Waves** link a tracker Project when created in a connected
-  repository (`lf wave create platform` creates `platform` in Linear or Asana
-  before returning). If the tracker is unreachable, the command fails and says
-  to run it again; `lf wave sync` and Desktop's refresh never create a tracker
-  Project on their own.
-- **Nested Waves** create no second Project by default. In the example above,
+- **Explicit Project creation:** use `lf wave create platform --project` to
+  create `platform` in the configured Linear or Asana tracker. For an existing
+  Linear Project, use `lf wave plan connect platform <project>`.
+- **Nested Waves** inherit the nearest Project link. In the example above,
   `LOO-42` and `LOO-43` both land in `platform`'s Linear Project, with `LOO-43`
   linked as a sub-issue of `LOO-42`. To give a nested Wave its own Project,
   link it explicitly with `lf wave plan connect platform/sync [project]`.

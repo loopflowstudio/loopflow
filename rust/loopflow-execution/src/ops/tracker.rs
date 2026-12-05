@@ -43,7 +43,7 @@ pub(crate) enum Sent {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MutationReply {
     Task(Box<TrackerItem>, Option<Box<TrackerProject>>),
-    Project(WaveId, Box<TrackerProject>),
+    Project(Box<TrackerProject>),
 }
 
 impl Sent {
@@ -150,10 +150,9 @@ pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
     Ok(())
 }
 
-/// The command that makes `wave`'s Project in either tracker: adding the
-/// Wave again.
+/// The command that explicitly makes `wave`'s Project in either tracker.
 pub fn make_project_command(wave: &str) -> String {
-    format!("lf wave create {wave}")
+    format!("lf wave create {wave} --project")
 }
 
 /// What a live Wave's Project the tracker does not hold yet says, and the
@@ -168,18 +167,21 @@ pub fn unbound_project(repo: &Path, wave: &str) -> Option<String> {
 }
 
 /// Give `wave`'s Project its tracker id, creating it in the repository's
-/// tracker on this Machine when it has none: the command that makes or
-/// connects a Wave does this before it returns, and so does a drain sending a
-/// Task into it. True when it created one; a tracker error fails the caller
+/// tracker on this Machine when it has none. True when it created one; a tracker error fails the caller
 /// and leaves the Project unbound.
 pub async fn create_wave_project(store: &Store, repo: &Path, wave: &WaveId) -> OpsResult<bool> {
-    if local_tracker(&store.sqlite, repo).is_none() {
+    let Some(tracker) = local_tracker(&store.sqlite, repo) else {
         return Ok(false);
-    }
+    };
     let Some(project) = store.project_of_wave(wave).await.map_err(message)? else {
         return Ok(false);
     };
-    if project.tracker_id.is_some() {
+    if store
+        .sqlite
+        .project_destination(&project.id, tracker)
+        .map_err(message)?
+        .is_some()
+    {
         return Ok(false);
     }
     Tracker::for_repository(repo)
@@ -511,13 +513,34 @@ pub(crate) async fn remote_project(
     .ok_or_else(|| message("Project has no tracker link"))
 }
 
+/// Resolve current placement at send time, including queued issues from before
+/// a Project was explicitly linked or unlinked.
+pub(crate) async fn issue_project(
+    store: &Store,
+    task: &loopflow_model::durable::TaskId,
+    tracker: TrackerKind,
+) -> OpsResult<Option<String>> {
+    let task = task.clone();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.issue_project(&task, tracker)
+    })
+    .await
+    .map_err(message)
+}
+
 /// What the tracker holds for a Task, as the values a Task action compares.
-pub(crate) async fn observed_task(store: &Store, item: &TrackerItem) -> OpsResult<Observed> {
+pub(crate) async fn observed_task(
+    store: &Store,
+    repo: &Path,
+    tracker: TrackerKind,
+    item: &TrackerItem,
+) -> OpsResult<Observed> {
     let project = match &item.project_id {
         Some(external) => {
             let external = external.clone();
+            let repo = repo.to_string_lossy().into_owned();
             let id = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-                sqlite.observed_project_id(&external)
+                sqlite.observed_project_id(&repo, tracker, &external)
             })
             .await
             .map_err(message)?;
@@ -582,8 +605,8 @@ async fn ingest_reply(
         MutationReply::Task(item, project) => {
             ingest_task(store, repo, &item, project.as_deref(), observed_at).await
         }
-        MutationReply::Project(wave, project) => {
-            ingest_project(store, wave, *project, observed_at, tracker).await
+        MutationReply::Project(project) => {
+            ingest_project_readback(store, repo, *project, observed_at, tracker).await
         }
     }
 }
@@ -647,6 +670,27 @@ pub(crate) async fn ingest_project(
         loopflow_storage::sqlite::linear_events::accept_linear_project_in(
             &sqlite,
             &wave,
+            &project,
+            observed_at,
+            tracker,
+        )
+    })
+    .await
+    .map_err(message)
+}
+
+pub(crate) async fn ingest_project_readback(
+    store: &Store,
+    repo: &Path,
+    project: TrackerProject,
+    observed_at: i64,
+    tracker: TrackerKind,
+) -> OpsResult<()> {
+    let repo = repo.to_string_lossy().into_owned();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::accept_project_readback(
+            &sqlite,
+            &repo,
             &project,
             observed_at,
             tracker,

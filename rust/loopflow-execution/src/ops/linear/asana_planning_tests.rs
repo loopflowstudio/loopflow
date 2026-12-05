@@ -756,10 +756,34 @@ fn asana_tasks_coworkers_delete_leave_the_plan() {
 }
 
 #[test]
-fn asana_wave_projects_become_team_projects_holding_their_tasks() {
+fn asana_only_creates_work_projects_on_request() {
     with_asana(|runtime, fixture, repo, state| {
         runtime
-            .block_on(crate::ops::wave_lifecycle::add(repo, "product", None))
+            .block_on(crate::ops::wave_lifecycle::add(repo, "unlinked", None))
+            .unwrap();
+        let unlinked = crate::ops::task::task_create(
+            repo,
+            Some("unlinked"),
+            Some("Repository work".into()),
+            None,
+            crate::ops::task::TaskAdoptionOptions::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        {
+            let asana = runtime.block_on(state.lock());
+            assert_eq!(asana.projects.len(), 1);
+            let issue = &asana.tasks[unlinked.tracker_id.as_ref().unwrap().as_str()];
+            assert_eq!(
+                issue["memberships"][0]["project"]["gid"],
+                asana.projects[0]["gid"]
+            );
+        }
+        runtime
+            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
+                repo, "product", None, true,
+            ))
             .unwrap();
         let saved = crate::ops::task::task_create(
             repo,
@@ -843,7 +867,7 @@ fn asana_wave_projects_become_team_projects_holding_their_tasks() {
 }
 
 #[test]
-fn adding_the_wave_again_binds_the_asana_project_a_lost_create_reply_left() {
+fn retrying_the_project_request_binds_the_asana_project_a_lost_reply_left() {
     with_asana(|runtime, fixture, repo, state| {
         let wave = fixture
             .store
@@ -863,7 +887,9 @@ fn adding_the_wave_again_binds_the_asana_project_a_lost_create_reply_left() {
             "modified_at": "2026-10-19T11:00:00.000Z",
         }));
         runtime
-            .block_on(crate::ops::wave_lifecycle::add(repo, "product", None))
+            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
+                repo, "product", None, true,
+            ))
             .unwrap();
         let saved = crate::ops::task::task_create(
             repo,

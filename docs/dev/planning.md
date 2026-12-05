@@ -17,12 +17,12 @@
 ## Invariants
 
 - Planning mutations (delete, complete, refile, tracker sync) never terminate local execution, delete checkouts, or move a Task's Graph position; started Tasks keep their identity, worktree, and PR across replanning.
-- A Wave's Project is created synchronously on Wave bootstrap (never queued); `lf wave sync` never implicitly creates Projects.
+- An explicit Project request creates the tracker Project synchronously. Wave bootstrap, refresh, and issue delivery use existing links.
 - On lost tracker replies, record uncertainty rather than matching by title; rate-limit cooldowns pause the Home's Linear queue cleanly.
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.
 
-The planning writer saves the held Project's summary, description, status, and
-rank on the Wave's Work. Its tracker name, slug, and URL belong to the WorkLink.
+The planning writer saves the linked Project's summary, description, status, and
+rank on its Work. Its tracker name, slug, and URL belong to the WorkLink.
 A completed tracker Project leaves its Work addressable by name until the Work
 records its ending. For Linear, the summary maps to `description` and the full
 description maps to `content`. `parse_project_document` preserves earlier
@@ -57,6 +57,9 @@ A drain pass starts up to 20 sends or readbacks across four owners at a time.
 The drain confirms an acknowledged field edit before ingesting the returned Task
 or Project, so tracker formatting is accepted as the current value. Follow-up
 edits to a newly created item use the accepted tracker values as their baselines.
+Issue creation takes its Project from the closest ancestor with a link to that
+tracker. A delta that confirms this Project preserves local nesting. A known
+remote parent issue takes precedence over Project placement.
 
 Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
 saves. A linked Wave scans its full Project inventory on first refresh and when

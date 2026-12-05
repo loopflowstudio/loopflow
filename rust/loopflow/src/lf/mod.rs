@@ -1877,6 +1877,9 @@ pub enum WaveCommand {
         /// Brief for the new area
         #[arg(long)]
         objective: Option<String>,
+        /// Create and link a Project in the repository's tracker
+        #[arg(long)]
+        project: bool,
         #[arg(long)]
         json: bool,
     },

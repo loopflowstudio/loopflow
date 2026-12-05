@@ -326,7 +326,7 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
         runtime.block_on(async {
             fixture.store.delete_provider_token("linear").await.unwrap();
             // Offline, the Wave is added without its Linear Project.
-            wave_lifecycle::add(repo, "sales", None).await.unwrap_err();
+            wave_lifecycle::add(repo, "sales", None).await.unwrap();
             wave_lifecycle::rename(repo, "sales", Some("payments"), None)
                 .await
                 .unwrap();
@@ -385,9 +385,14 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
                 (None, None),
             ] {
                 item.project_id = external.map(str::to_owned);
-                let observed = crate::ops::tracker::observed_task(&fixture.store, &item)
-                    .await
-                    .unwrap();
+                let observed = crate::ops::tracker::observed_task(
+                    &fixture.store,
+                    repo,
+                    loopflow_storage::planning_sync::TrackerKind::Linear,
+                    &item,
+                )
+                .await
+                .unwrap();
                 assert!(observed.values.contains(&WorkValue::TaskProject(expected)));
             }
         });
@@ -395,12 +400,21 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
 }
 
 #[test]
-fn adding_a_wave_makes_its_linear_project_before_it_returns() {
+fn wave_creation_requires_an_explicit_linear_project_request() {
     with_planning_task(|runtime, fixture, repo, _, state| {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
             let added = wave_lifecycle::add(repo, "billing", None).await.unwrap();
+            assert!(!state
+                .lock()
+                .await
+                .operations
+                .contains_key("DeliverProjectCreation"));
+            let explicit = wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+                .await
+                .unwrap();
+            assert_eq!(added.id, explicit.id);
             let project = fixture
                 .store
                 .project_of_wave(&added.id)
@@ -438,20 +452,15 @@ fn adding_a_wave_makes_its_linear_project_before_it_returns() {
 }
 
 #[test]
-fn adding_a_wave_offline_fails_and_a_second_add_makes_its_project() {
+fn an_offline_project_request_can_be_retried_after_creating_the_wave() {
     with_planning_task(|runtime, fixture, repo, _, state| {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
             fixture.store.delete_provider_token("linear").await.unwrap();
-            let error = wave_lifecycle::add(repo, "billing", None)
+            wave_lifecycle::add_with_tracker(repo, "billing", None, true)
                 .await
-                .unwrap_err()
-                .to_string();
-            assert!(
-                error.contains("Run `lf wave create billing` to make it"),
-                "{error}"
-            );
+                .unwrap_err();
             let wave = fixture
                 .store
                 .sqlite
@@ -479,7 +488,9 @@ fn adding_a_wave_offline_fails_and_a_second_add_makes_its_project() {
                 .is_empty());
 
             fixture.seed(now() + 3600).await;
-            wave_lifecycle::add(repo, "billing", None).await.unwrap();
+            wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+                .await
+                .unwrap();
             let project = fixture
                 .store
                 .project_of_wave(wave.id())

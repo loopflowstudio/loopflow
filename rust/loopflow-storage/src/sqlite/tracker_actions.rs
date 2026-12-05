@@ -5,7 +5,10 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::Value;
 
-use super::{work_records::PROJECT_DESTINATION, SqliteStore};
+use super::{
+    work_records::{project_handle, PROJECT_DESTINATION},
+    SqliteStore,
+};
 use crate::planning::rules::{decide, Decision, Observed};
 use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
@@ -462,7 +465,7 @@ pub(crate) fn enqueue_change(
         }
         _ => return Ok(()),
     };
-    if kind == ActionKind::Delete && withdraw_unsent(conn, &owner)? {
+    if kind == ActionKind::Delete && withdraw_unsent(conn, &owner, "deleted before it was sent")? {
         return Ok(());
     }
     let subject = match kind {
@@ -471,6 +474,13 @@ pub(crate) fn enqueue_change(
     };
     let Some(tracker) = owner_tracker(conn, &owner)? else {
         return Ok(());
+    };
+    let destination;
+    let value = if matches!(value, WorkValue::TaskProject(_)) {
+        destination = project_move(conn, id, tracker)?;
+        &destination
+    } else {
+        value
     };
     let base = action_baseline(conn, &owner, kind, value, tracker.as_str())?
         .map(serde_json::to_value)
@@ -490,7 +500,7 @@ pub(crate) fn enqueue_change(
 /// Deleting an owner whose creation never left: the tracker has nothing to
 /// trash, so its unsent actions retire instead of creating it to delete it.
 /// A creation already sent may exist there, so its deletion still goes.
-fn withdraw_unsent(conn: &Connection, owner: &ActionOwner) -> StoreResult<bool> {
+fn withdraw_unsent(conn: &Connection, owner: &ActionOwner, reason: &str) -> StoreResult<bool> {
     let unbound = match owner {
         ActionOwner::Task(_) => {
             "NOT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND external_issue_id IS NOT NULL)"
@@ -513,42 +523,30 @@ fn withdraw_unsent(conn: &Connection, owner: &ActionOwner) -> StoreResult<bool> 
     if unsent {
         conn.execute(
             &format!(
-                "UPDATE tracker_actions SET phase='retired',error='deleted before it was sent'
+                "UPDATE tracker_actions SET phase='retired',error=?2
                  WHERE {column}=?1 AND phase='queued'"
             ),
-            [owner.id()],
+            params![owner.id(), reason],
         )?;
     }
     Ok(unsent)
 }
 
-/// Removing `wave`: its Project's unsent actions retire, and an unsent Task
-/// creation naming that Project names the Project its Task has now, which the
-/// tracker will have. Removal moves a Wave's Tasks out before it retires.
+/// Naming Work can withdraw an issue creation that has never left the outbox.
+pub(super) fn withdraw_unstarted_issue(conn: &Connection, work: &str) -> StoreResult<()> {
+    withdraw_unsent(
+        conn,
+        &ActionOwner::Task(TaskId::from_raw(work)),
+        "the Work was named before creating an issue",
+    )?;
+    Ok(())
+}
+
+/// Retire unsent actions for a removed Wave's Project and stranded Tasks.
 pub(crate) fn retire_wave_in(conn: &Connection, wave: &WaveId) -> StoreResult<()> {
     conn.execute(
         "UPDATE tracker_actions SET phase='retired', error='its Wave was removed'
          WHERE phase='queued' AND work_id=?1 AND project_id IS NOT NULL",
-        [wave],
-    )?;
-    // Edit only the membership in the saved payload. Another build may have
-    // queued fields this build does not know. The phase pair selects the
-    // unconfirmed index before narrowing to unsent creates.
-    let project = task_project("t.id", "e.tracker");
-    conn.execute(
-        &format!(
-            "WITH moved AS (
-             SELECT e.seq, field.fullkey || '.value' AS path, {project} AS project_id
-             FROM tracker_actions e JOIN tasks t ON t.id=e.task_id
-             JOIN json_each(e.value_json) field
-             JOIN projects p ON p.wave_id=?1
-             WHERE e.phase IN ('queued','sent') AND e.phase='queued' AND e.kind='create'
-               AND json_extract(field.value,'$.field')='task_project'
-               AND json_extract(field.value,'$.value')=p.id
-         )
-         UPDATE tracker_actions SET value_json=json_set(value_json,moved.path,moved.project_id)
-         FROM moved WHERE tracker_actions.seq=moved.seq"
-        ),
         [wave],
     )?;
     retire_stranded_tasks_in(conn, wave.as_str())
@@ -665,15 +663,28 @@ fn field_baseline(
     let Some(source) = observation_source(owner) else {
         return Ok(None);
     };
+    let project = project_handle("l.work_id");
+    let project = format!(
+        "COALESCE((
+        SELECT {project} FROM work_links l
+        WHERE l.repo_id=w.id AND l.external_id=o.claimed_project_id
+            AND l.domain='tracker' AND l.provider=o.tracker AND l.external_kind='project'
+            AND l.unlinked_at IS NULL),o.claimed_project_id)"
+    );
     let (column, presence) = match edit {
         WorkValue::TaskTitle(_) | WorkValue::ProjectName(_) => ("o.name", "o.name IS NOT NULL"),
         WorkValue::TaskDescription(_) => ("o.description", "o.description IS NOT NULL"),
-        WorkValue::ProjectDescription(_) => ("o.description", "o.description_observed_at IS NOT NULL"),
+        WorkValue::ProjectDescription(_) => {
+            ("o.description", "o.description_observed_at IS NOT NULL")
+        }
         WorkValue::ProjectSummary(_) => ("o.summary", "o.summary IS NOT NULL"),
         WorkValue::ProjectStatus(_) => ("o.status", "o.status IS NOT NULL"),
         WorkValue::TaskAssignee(_) => ("o.assignee", "o.assignee_observed"),
-        WorkValue::TaskProject(_) => ("COALESCE((SELECT id FROM projects WHERE id=o.claimed_project_id OR external_project_id=o.claimed_project_id),o.claimed_project_id)", "o.project_id_observed"),
-        WorkValue::TaskParent(_) => ("(SELECT id FROM tasks WHERE external_issue_id=o.parent_id)", "o.parent_id_observed"),
+        WorkValue::TaskProject(_) => (project.as_str(), "o.project_id_observed"),
+        WorkValue::TaskParent(_) => (
+            "(SELECT id FROM tasks WHERE external_issue_id=o.parent_id)",
+            "o.parent_id_observed",
+        ),
         _ => return Ok(None),
     };
     let revision = if matches!(edit, WorkValue::ProjectDescription(_)) {
@@ -770,34 +781,29 @@ fn insert(
     Ok(id)
 }
 
-// The released action payload names the Project handle. Until project
-// creation becomes explicit, the nearest unlinked area can still acquire one.
+// The released action payload names the handle for an existing Project link.
 fn task_project(work: &str, provider: &str) -> String {
-    let area = crate::work::ancestry::nearest_area(work);
     let link = crate::work::ancestry::nearest_project_link(work, provider);
-    format!(
-        "(SELECT p.id FROM projects p WHERE p.wave_id=COALESCE(
-            (SELECT l.work_id FROM work_links l WHERE l.id={link}),{area})
-          ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1)"
-    )
+    project_handle(&format!(
+        "(SELECT l.work_id FROM work_links l WHERE l.id={link})"
+    ))
 }
 
-fn creation_baseline(
-    conn: &Connection,
-    id: &TaskId,
-    tracker: TrackerKind,
-) -> StoreResult<Vec<WorkValue>> {
-    let task = super::children::task_on(conn, id)?.ok_or(StoreError::NotFound)?;
+fn project_move(conn: &Connection, task: &str, tracker: TrackerKind) -> StoreResult<WorkValue> {
     let project = task_project("?1", "?2");
-    let project = conn
-        .prepare_cached(&format!("SELECT {project}"))?
-        .query_row(params![id.as_str(), tracker.as_str()], |row| row.get(0))?;
+    let mut query = conn.prepare_cached(&format!("SELECT {project}"))?;
+    Ok(WorkValue::TaskProject(
+        query.query_row(params![task, tracker.as_str()], |row| row.get(0))?,
+    ))
+}
+
+fn creation_baseline(conn: &Connection, id: &TaskId) -> StoreResult<Vec<WorkValue>> {
+    let task = super::children::task_on(conn, id)?.ok_or(StoreError::NotFound)?;
     Ok(vec![
         WorkValue::TaskTitle(Some(task.title)),
         WorkValue::TaskDescription(Some(task.description)),
         WorkValue::TaskAssignee(task.assignee),
         WorkValue::TaskDueDate(task.due_date),
-        WorkValue::TaskProject(project),
         WorkValue::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
     ])
 }
@@ -1012,8 +1018,7 @@ pub(crate) fn attach_in(
     Ok(())
 }
 
-/// Tasks made on this Machine with no live `create`. A Wave's
-/// Project is never queued: the command that makes the Wave creates it.
+/// Unnamed Work made on this Machine with no live tracker creation.
 fn uncreated(
     conn: &Connection,
     column: &str,
@@ -1026,7 +1031,7 @@ fn uncreated(
          WHERE {column}=?1 AND t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
          AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')
          AND EXISTS(SELECT 1 FROM task_creation_intents c WHERE c.task_id=t.id)
-         AND t.short_name IS NULL AND NOT ({stranded})
+         AND t.short_name IS NULL AND t.parent_task_id IS NOT NULL AND NOT ({stranded})
          AND NOT EXISTS(SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.kind='create' AND e.phase!='retired')",
     ))?;
     let rows = query.query_map(params![value, tracker.as_str()], |row| {
@@ -1091,7 +1096,7 @@ pub(super) fn enqueue_spoke_creation(
 
 fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -> StoreResult<()> {
     let owner = &ActionOwner::Task(task.clone());
-    let baseline = serde_json::to_value(creation_baseline(conn, task, tracker)?)?;
+    let baseline = serde_json::to_value(creation_baseline(conn, task)?)?;
     insert(
         conn,
         owner,
@@ -1153,6 +1158,28 @@ fn enqueue_creation_in(conn: &Connection, task: &TaskId, tracker: TrackerKind) -
 }
 
 impl SqliteStore {
+    /// Read the current Project for a move that has yet to be sent.
+    pub fn refresh_project_move(&self, action: &mut TrackerAction) -> StoreResult<()> {
+        let (ActionOwner::Task(task), ActionKind::Field, ActionPhase::Queued, Some("task_project")) = (
+            &action.owner,
+            action.kind,
+            action.phase,
+            action.subject.as_deref(),
+        ) else {
+            return Ok(());
+        };
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let value = serde_json::to_value(project_move(&conn, task.as_str(), action.tracker)?)?;
+        if value != action.value {
+            conn.prepare_cached(
+                "UPDATE tracker_actions SET value_json=?2 WHERE id=?1 AND phase='queued'",
+            )?
+            .execute(params![action.id, value.to_string()])?;
+            action.value = value;
+        }
+        Ok(())
+    }
+
     /// Give every unbound local Task in `repo` a `create` for `tracker`,
     /// including those made before the tracker was connected, then queue
     /// their state and comments behind it. Sends nothing.
@@ -1484,7 +1511,7 @@ mod tests {
         };
         let (gone, kept) = (wave("gone"), wave("kept"));
         let gone_project = store.seed_project(gone.id()).unwrap().id;
-        let kept_project = store.seed_project(kept.id()).unwrap().id;
+        let mut kept_project = store.seed_project(kept.id()).unwrap();
         let moved = task(&store, false);
         store.move_task(&moved, None, Some(gone.id())).unwrap();
         store
@@ -1509,22 +1536,26 @@ mod tests {
             .retire_waves(std::slice::from_ref(gone.id()), "removed")
             .unwrap();
         let creation = store
-            .tracker_actions_for(&ActionOwner::Task(moved))
+            .tracker_actions_for(&ActionOwner::Task(moved.clone()))
             .unwrap()
             .into_iter()
             .find(|action| action.kind == ActionKind::Create)
             .unwrap();
         assert_eq!(creation.phase, ActionPhase::Queued);
-        let project = creation
-            .value
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|value| value["field"] == "task_project")
-            .unwrap()["value"]
-            .clone();
-        assert_eq!(project, json!(kept_project.as_str()));
         assert!(creation.value.as_array().unwrap().contains(&future_field));
+        assert_eq!(
+            store.issue_project(&moved, TrackerKind::Linear).unwrap(),
+            None
+        );
+        kept_project.tracker_id = Some(crate::planning::LinearProjectId::from_raw("kept-remote"));
+        store.insert_project(&kept_project).unwrap();
+        assert_eq!(
+            store
+                .issue_project(&moved, TrackerKind::Linear)
+                .unwrap()
+                .as_deref(),
+            Some("kept-remote")
+        );
     }
 
     #[test]

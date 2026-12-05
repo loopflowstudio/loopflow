@@ -12,6 +12,25 @@ use loopflow_model::id::WaveId;
 use loopflow_model::plan::{Disposition, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
 
+fn work_repo(conn: &Connection, work: &WaveId) -> StoreResult<String> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT r.repo FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+             WHERE w.id=?1 AND r.selected=1",
+        )?
+        .query_row([work], |row| row.get(0))?)
+}
+
+fn project_binding(conn: &Connection, work: &str, tracker: &str) -> StoreResult<Option<String>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT external_id FROM work_links WHERE work_id=?1 AND provider=?2
+             AND domain='tracker' AND external_kind='project' AND unlinked_at IS NULL",
+        )?
+        .query_row(params![work, tracker], |row| row.get(0))
+        .optional()?)
+}
+
 /// When the Wave's complete Linear Project inventory was last acquired.
 pub fn linear_inventory_at(store: &SqliteStore, wave: &WaveId) -> StoreResult<Option<i64>> {
     let conn = store.conn.lock().expect("store mutex poisoned");
@@ -33,51 +52,76 @@ pub fn accept_linear_project_in(
     let tracker = tracker.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo: String = tx.query_row("SELECT repo FROM waves WHERE id=?1", [wave], |row| {
-        row.get(0)
-    })?;
-    let unbound = match sqlite::children::held_wave_project_in(&tx, wave)? {
-        Some(own)
-            if sqlite::children::project_in(&tx, &own)?
-                .tracker_id
-                .is_none() =>
-        {
-            Some(own)
-        }
-        _ => None,
-    };
+    let repo = work_repo(&tx, wave)?;
+    let unbound = project_binding(&tx, wave.as_str(), tracker)?.is_none();
     accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
-    if let Some(own) = unbound {
-        super::planning_order::send_local_order_in(&tx, &own)?;
+    if unbound && tracker == TrackerKind::Linear.as_str() {
+        if let Some(own) = sqlite::children::held_wave_project_in(&tx, wave)? {
+            super::planning_order::send_local_order_in(&tx, &own)?;
+        }
     }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Refresh a Project through its current link. A delayed reply cannot bind Work.
+pub fn accept_project_readback(
+    store: &SqliteStore,
+    repo: &str,
+    project: &TrackerProject,
+    observed_at: i64,
+    tracker: TrackerKind,
+) -> StoreResult<()> {
+    let mut conn = store.conn.lock().expect("store mutex poisoned");
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    accept_project(&tx, repo, project, observed_at, None, tracker.as_str())?;
     tx.commit()?;
     Ok(())
 }
 
 /// Check the named Project before registering a Wave. Linking repeats this check
 /// inside the transaction that claims the Project.
-pub fn check_project_link(store: &SqliteStore, project: &str) -> StoreResult<()> {
+pub fn check_project_link(store: &SqliteStore, repo: &str, project: &str) -> StoreResult<()> {
     let conn = store.conn.lock().expect("store mutex poisoned");
-    check_project_link_in(&conn, project)
+    check_project_link_in(&conn, repo, TrackerKind::Linear.as_str(), project)
 }
 
-fn check_project_link_in(conn: &Connection, project: &str) -> StoreResult<()> {
+fn check_project_link_in(
+    conn: &Connection,
+    repo: &str,
+    tracker: &str,
+    project: &str,
+) -> StoreResult<()> {
     let owner: Option<String> = conn
         .query_row(
-            "WITH RECURSIVE owner(slug,parent) AS (
-                 SELECT w.name,w.parent_wave_id FROM projects p JOIN waves w ON w.id=p.wave_id
-                 WHERE p.external_project_id=?1 AND w.retired_at IS NULL
-                 UNION ALL
-                 SELECT w.name || '/' || owner.slug,w.parent_wave_id
-                 FROM owner JOIN waves w ON w.id=owner.parent
-             ) SELECT slug FROM owner WHERE parent IS NULL",
-            [project],
+            "SELECT w.id
+             FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+             JOIN tasks w ON w.id=l.work_id
+             WHERE r.repo=?1 AND r.selected=1 AND l.external_id=?2 AND l.provider=?3
+               AND l.domain='tracker' AND l.external_kind='project'
+               AND l.unlinked_at IS NULL AND w.abandoned_at IS NULL",
+            params![repo, project, tracker],
             |row| row.get(0),
         )
         .optional()?;
     if let Some(owner) = owner {
+        let label = if let Ok(wave) = WaveId::parse(&owner) {
+            let path = crate::work::ancestry::wave_lineage(conn, &wave)?
+                .into_iter()
+                .rev()
+                .map(|ancestor| ancestor.name)
+                .collect::<Vec<_>>()
+                .join("/");
+            if path.is_empty() {
+                owner
+            } else {
+                format!("wave/{path}")
+            }
+        } else {
+            owner
+        };
         return Err(StoreError::InvalidData(format!(
-            "Tracker Project {project} is already linked to wave/{owner}"
+            "Tracker Project {project} is already linked to {label}"
         )));
     }
     Ok(())
@@ -94,19 +138,11 @@ pub fn link_wave_project_in(
     let tracker = tracker.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo: String = tx.query_row(
-        "SELECT repo FROM waves WHERE id=?1 AND retired_at IS NULL",
-        [wave],
-        |row| row.get(0),
-    )?;
+    let repo = work_repo(&tx, wave)?;
     let own = sqlite::children::wave_project_in(&tx, wave)?;
-    let linked: Option<String> = tx.query_row(
-        "SELECT external_project_id FROM projects WHERE id=?1",
-        [own.as_str()],
-        |row| row.get(0),
-    )?;
+    let linked = project_binding(&tx, wave.as_str(), tracker)?;
     if linked.as_deref() != Some(project.id.as_str()) {
-        check_project_link_in(&tx, &project.id)?;
+        check_project_link_in(&tx, &repo, tracker, &project.id)?;
         let unresolved: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM tracker_actions WHERE project_id=?1
              AND phase='sent')",
@@ -119,9 +155,14 @@ pub fn link_wave_project_in(
             )));
         }
         if let Some(linked) = linked {
+            let placement = crate::work::ancestry::placement_subtree("?1", "?2");
             let tracked: i64 = tx.query_row(
-                "SELECT count(*) FROM tasks WHERE project_id=?1 AND external_issue_id IS NOT NULL",
-                [own.as_str()],
+                &format!(
+                    "{placement}
+                    SELECT count(*) FROM placement m CROSS JOIN tasks t ON t.id=m.id
+                    WHERE t.external_issue_id IS NOT NULL"
+                ),
+                params![wave, tracker],
                 |row| row.get(0),
             )?;
             if tracked > 0 {
@@ -136,7 +177,7 @@ pub fn link_wave_project_in(
             )?;
             planning_write::unlink_project_work(
                 &tx,
-                wave,
+                wave.as_str(),
                 &linked,
                 planning_write::WriteOrigin::Tracker,
             )?;
@@ -145,12 +186,18 @@ pub fn link_wave_project_in(
         // its Tasks that never reached the tracker now never will.
         let released = tx
             .prepare_cached(
-                "UPDATE projects SET external_project_id=NULL WHERE external_project_id=?1
-                 RETURNING wave_id",
+                "SELECT l.work_id FROM repository_plans r
+                 JOIN work_links l ON l.repo_id=r.id JOIN tasks w ON w.id=l.work_id
+                 WHERE r.repo=?1 AND r.selected=1 AND l.external_id=?2 AND l.provider=?3 AND l.domain='tracker'
+                   AND l.external_kind='project' AND l.unlinked_at IS NULL AND w.abandoned_at IS NOT NULL",
             )?
-            .query_map([&project.id], |row| row.get::<_, WaveId>(0))?
+            .query_map(params![repo, project.id, tracker], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         for released in released {
+            tx.execute(
+                "UPDATE projects SET external_project_id=NULL WHERE external_project_id=?1 AND wave_id=?2",
+                params![project.id, released],
+            )?;
             planning_write::unlink_project_work(
                 &tx,
                 &released,
@@ -180,9 +227,7 @@ pub fn reconcile_linear_project_teams_in(
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo: String = tx.query_row("SELECT repo FROM waves WHERE id=?1", [wave], |row| {
-        row.get(0)
-    })?;
+    let repo = work_repo(&tx, wave)?;
     // Reteam orders Team relationships only. Retain independently newer entity facts.
     tx.execute(
         "UPDATE tracker_projects SET team_ids=?4 WHERE repo=?1 AND tracker=?2 AND id=?3",
@@ -193,7 +238,7 @@ pub fn reconcile_linear_project_teams_in(
             serde_json::to_string(&project.team_ids)?
         ],
     )?;
-    accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
+    accept_project(&tx, &repo, project, observed_at, None, tracker)?;
     tx.commit()?;
     Ok(())
 }
@@ -245,7 +290,6 @@ pub fn accept_issue_readback(
         &tx,
         repo,
         std::slice::from_ref(issue),
-        None,
         tracker,
         state_history.filter(|_| accepted),
     )?;
@@ -265,10 +309,14 @@ pub fn accept_linear_inventory_in(
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo: String = tx.query_row("SELECT repo FROM waves WHERE id=?1", [wave], |row| {
-        row.get(0)
-    })?;
+    let repo = work_repo(&tx, wave)?;
     let ProjectInventory { project, items } = inventory;
+    if project_binding(&tx, wave.as_str(), tracker)?.is_some_and(|held| held != project.id) {
+        return Err(StoreError::InvalidData(format!(
+            "Project {} is no longer linked to Work {wave}",
+            project.id
+        )));
+    }
     for item in items {
         put_item(&tx, &repo, observed_at, item, tracker)?;
     }
@@ -278,8 +326,8 @@ pub fn accept_linear_inventory_in(
          synced_at=MAX(tracker_wave_sync.synced_at,excluded.synced_at)",
         params![wave, tracker, observed_at],
     )?;
-    accept_project(&tx, &repo, project, observed_at, Some(wave), tracker)?;
-    apply_items(&tx, &repo, items, Some(wave), tracker, None)?;
+    accept_project(&tx, &repo, project, observed_at, None, tracker)?;
+    apply_items(&tx, &repo, items, tracker, None)?;
     // A list can include an issue that just moved. Only members set this Project's order.
     let members = items
         .iter()
@@ -304,7 +352,7 @@ pub fn accept_linear_project_order_in(
     for item in items {
         put_item(&tx, repo, now, item, tracker)?;
     }
-    apply_items(&tx, repo, items, None, tracker, None)?;
+    apply_items(&tx, repo, items, tracker, None)?;
     let accepted = observe_order(&tx, repo, project, items.iter(), tracker)?;
     tx.commit()?;
     Ok(accepted)
@@ -467,7 +515,7 @@ fn observe_order<'a>(
     items: impl Iterator<Item = &'a TrackerItem>,
     tracker: &str,
 ) -> StoreResult<Option<Vec<String>>> {
-    let work: Option<WaveId> = conn
+    let work: Option<String> = conn
         .query_row(
             "SELECT l.work_id FROM repository_plans r
              JOIN work_links l ON l.repo_id=r.id
@@ -479,7 +527,7 @@ fn observe_order<'a>(
             |row| row.get(0),
         )
         .optional()?;
-    let Some(work) = work else {
+    let Some(work) = work.and_then(|id| WaveId::parse(&id).ok()) else {
         return Ok(None);
     };
     let Some(project) = sqlite::children::held_wave_project_in(conn, &work)? else {
@@ -520,15 +568,6 @@ fn observe_order<'a>(
     Ok(accepted.then_some(observed))
 }
 
-// A detail read follows the stored link. A Wave refresh supplies its Wave ID in ?4.
-const ACCEPTED_WAVE_PROJECTS: &str = "
-    SELECT p.id, p.observed_at, p.revision, p.slug, p.name, p.summary, p.status,
-        p.team_ids, p.description_revision, p.description, w.id AS wave_id
-    FROM tracker_projects p
-    LEFT JOIN projects l ON l.external_project_id=p.id
-    JOIN waves w ON w.id=COALESCE(?4,l.wave_id) AND w.repo=p.repo AND w.retired_at IS NULL
-    WHERE p.repo=?1 AND p.tracker=?2 AND p.archived=0";
-
 /// Apply the retained revision, which can be newer than this observation.
 fn accept_project(
     tx: &Transaction<'_>,
@@ -538,22 +577,43 @@ fn accept_project(
     linking: Option<&WaveId>,
     tracker: &str,
 ) -> StoreResult<()> {
-    put_project(tx, repo, observed_at, project, tracker)?;
     let external = &project.id;
-    let (wave_id, observed_at, revision, mut edits) = {
-        let mut query = tx.prepare(&format!(
-            "WITH accepted AS ({ACCEPTED_WAVE_PROJECTS})
-             SELECT wave_id, observed_at, revision, slug, name, summary, json_quote(status),
-                    team_ids, CASE WHEN description_revision IS revision THEN description END
-             FROM accepted WHERE id=?3"
-        ))?;
-        let mut rows = query.query(params![repo, tracker, external, linking])?;
+    let previous_description: Option<String> = tx
+        .prepare_cached(
+            "SELECT description FROM tracker_projects WHERE (repo,tracker,id)=(?1,?2,?3)",
+        )?
+        .query_row(params![repo, tracker, external], |row| row.get(0))
+        .optional()?
+        .flatten();
+    put_project(tx, repo, observed_at, project, tracker)?;
+    let (work, observed_at, revision, link, url, keep_brief, mut edits) = {
+        let mut query = tx.prepare_cached(
+            "SELECT w.id,p.observed_at,p.revision,p.slug,p.name,p.summary,json_quote(p.status),
+                    p.team_ids,CASE WHEN p.description_revision IS p.revision THEN p.description END,
+                    l.id,p.url,
+                    ?4 IS NULL AND NULLIF(w.issue_description,'') IS NOT NULL
+                    AND w.issue_description IS NOT ?5 AND EXISTS(
+                        SELECT 1 FROM legacy_wave_imports imports WHERE imports.work_id=w.id)
+             FROM repository_plans r
+             JOIN tracker_projects p ON (p.repo,p.tracker,p.id)=(r.repo,?2,?3)
+             LEFT JOIN work_links l ON l.repo_id=r.id AND l.external_id=p.id AND l.provider=p.tracker
+                AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
+             JOIN tasks w ON w.id=COALESCE(l.work_id,?4) AND w.repository_id=r.id
+             WHERE r.repo=?1 AND r.selected=1 AND p.archived=0 AND w.abandoned_at IS NULL",
+        )?;
+        let mut rows = query.query(params![
+            repo,
+            tracker,
+            external,
+            linking,
+            previous_description
+        ])?;
         let Some(row) = rows.next()? else {
             return Ok(());
         };
-        let wave: WaveId = row.get(0)?;
+        let work: String = row.get(0)?;
         let mut edits = vec![
-            Edit::ProjectWave(wave.to_string()),
+            Edit::ProjectWave(work.clone()),
             Edit::ProjectLinearId(Some(external.clone())),
             Edit::ProjectSlug(Some(row.get(3)?)),
             Edit::ProjectName(Some(row.get(4)?)),
@@ -565,51 +625,64 @@ fn accept_project(
             edits.push(Edit::ProjectDescription(Some(description)));
         }
         (
-            wave,
+            work,
             row.get::<_, i64>(1)?,
             row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(9)?,
+            row.get::<_, Option<String>>(10)?,
+            row.get::<_, bool>(11)?,
             edits,
         )
     };
-    let existing: Option<(String, WaveId)> = tx
-        .query_row(
-            "SELECT id,wave_id FROM projects WHERE external_project_id=?1",
-            [external],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let id = match existing {
-        Some((_, owner)) if owner != wave_id => {
-            return Err(StoreError::InvalidData(format!(
-                "Project {external} changed Wave ownership"
-            )));
-        }
-        Some((id, _)) => {
-            ProjectId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))?
-        }
-        // A Wave is exactly one Project. A tracker Project no Wave links
-        // becomes the Wave's when its Project links none yet.
-        None => {
-            let own = sqlite::children::held_wave_project_in(tx, &wave_id)?
-                .unwrap_or_else(|| ProjectId::for_wave(&wave_id));
-            let linked: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND external_project_id IS NOT NULL)",
-                [own.as_str()],
-                |row| row.get(0),
-            )?;
-            if linked {
-                return Ok(());
+    if linking.is_some_and(|owner| owner.as_str() != work) {
+        return Err(StoreError::InvalidData(format!(
+            "Project {external} is already linked to Work {work}"
+        )));
+    }
+    if project_binding(tx, &work, tracker)?.is_some_and(|held| held != *external) {
+        return Ok(());
+    }
+    let handle = super::work_records::project_handle("?1");
+    let id = tx
+        .prepare_cached(&format!("SELECT {handle}"))?
+        .query_row([&work], |row| row.get::<_, Option<String>>(0))?;
+    let id = match id {
+        Some(id) => ProjectId::from_raw(id),
+        None => match linking {
+            Some(wave) => ProjectId::for_wave(wave),
+            None => {
+                let Some(link) = link else { return Ok(()) };
+                if keep_brief {
+                    edits.retain(|edit| !matches!(edit, Edit::ProjectDescription(_)));
+                }
+                return super::work_records::read_project(
+                    tx,
+                    repo,
+                    &work,
+                    &link,
+                    observed_at,
+                    url,
+                    &edits,
+                );
             }
-            own
-        }
+        },
     };
-    tracker_actions::reconcile_in(
+    let retired = tracker_actions::reconcile_in(
         tx,
         &tracker_actions::ActionOwner::Project(id.clone()),
         revision.as_deref(),
         &mut edits,
         None,
     )?;
+    // The checkout's charter stays local until publishing it is a deliberate edit.
+    // Once the tracker holds the brief, its next edit can replace that shared value.
+    if keep_brief
+        && !retired
+            .iter()
+            .any(|edit| edit.subject.as_deref() == Some("project_description"))
+    {
+        edits.retain(|edit| !matches!(edit, Edit::ProjectDescription(_)));
+    }
     planning_write::create(
         tx,
         repo,
@@ -627,7 +700,6 @@ fn apply_items(
     tx: &Transaction<'_>,
     repo: &str,
     items: &[TrackerItem],
-    linking: Option<&WaveId>,
     tracker: &str,
     state_history: Option<(&str, StateHistory)>,
 ) -> StoreResult<()> {
@@ -637,28 +709,34 @@ fn apply_items(
     let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
     // Admission and refresh share one accepted observation. A Linear issue
     // determines its Task ID. An Asana item can be attached to a Task created here.
-    let mut query = tx.prepare(&format!(
-        "WITH accepted AS ({ACCEPTED_WAVE_PROJECTS})
-         SELECT target.id,i.observed_at,p.id,i.id,
+    let handle = super::work_records::project_handle("binding.work_id");
+    let mut query = tx.prepare_cached(&format!(
+        "WITH arriving AS (SELECT DISTINCT value FROM json_each(?3))
+         SELECT target.id,i.observed_at,{handle},i.id,
              i.revision,i.identifier,
              i.name,i.description,
              i.rank,i.url,
              i.branch_name,i.team_id,
              i.assignee,i.due_date,
              i.state,i.completed,
-             i.completed_at FROM tracker_items i
-         LEFT JOIN projects p ON p.external_project_id=i.project_id
+             i.completed_at FROM arriving a
+         CROSS JOIN tracker_items i ON (i.repo,i.tracker,i.id)=(?1,?2,a.value)
+         JOIN repository_plans r ON r.repo=i.repo AND r.selected=1
+         LEFT JOIN work_links binding ON binding.repo_id=r.id AND binding.external_id=i.project_id
+            AND binding.domain='tracker' AND binding.provider=i.tracker
+            AND binding.external_kind='project' AND binding.unlinked_at IS NULL
+         LEFT JOIN tasks area ON area.id=binding.work_id
+         LEFT JOIN tracker_projects p ON (p.repo,p.tracker,p.id)=(i.repo,i.tracker,i.project_id)
          LEFT JOIN tasks target ON target.external_issue_id=i.id
-         WHERE i.repo=?1 AND i.tracker=?2 AND i.needs_refresh=0
-         AND i.id IN (SELECT value FROM json_each(?3))
-         AND (EXISTS(SELECT 1 FROM accepted a WHERE a.id=i.project_id AND a.wave_id=p.wave_id)
+         WHERE i.needs_refresh=0
+         AND ((area.id IS NOT NULL AND area.abandoned_at IS NULL AND COALESCE(p.archived,0)=0)
               OR (i.project_id_observed=1 AND i.claimed_project_id IS NULL))
-         AND (target.id IS NULL OR target.repository_id=(SELECT id FROM repository_plans WHERE repo=?1 AND selected=1))
+         AND (target.id IS NULL OR target.repository_id=r.id)
          AND NOT EXISTS(SELECT 1 FROM tracker_events c WHERE c.issue_id=i.id
-             AND c.removed=1)"
+             AND c.removed=1)",
     ))?;
     let observations = query
-        .query_map(params![repo, tracker, item_ids, linking], |row| {
+        .query_map(params![repo, tracker, item_ids], |row| {
             Ok((
                 row.get::<_, Option<String>>(0)?,
                 row.get::<_, i64>(1)?,
@@ -687,12 +765,10 @@ fn apply_items(
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
     for (existing, observed_at, external, revision, mut edits, disposition) in observations {
-        let id = match existing.as_ref() {
-            Some(local) if tracker == TrackerKind::Asana.as_str() => {
-                loopflow_model::durable::TaskId::from_raw(local)
-            }
-            _ => loopflow_model::durable::TaskId::from_issue(&external),
-        };
+        let id = existing.as_ref().map_or_else(
+            || loopflow_model::durable::TaskId::from_issue(&external),
+            |local| loopflow_model::durable::TaskId::from_raw(local),
+        );
         edits.push(Edit::Disposition(disposition.clone()));
         if existing.is_some() {
             let retired = tracker_actions::reconcile_in(
@@ -716,56 +792,100 @@ fn apply_items(
             params![id.as_str(), observed_at],
         )?;
     }
-    observe_parents(tx, repo, tracker, &item_ids)
+    observe_placement(tx, repo, tracker, &item_ids)
 }
 
-/// Apply observed parent links after both Tasks have arrived, in either order.
-/// A tracker can clear a link only after the parent has a tracker item.
-fn observe_parents(
+/// Place Work after the items have arrived, so a parent can arrive after its
+/// child or in a different Project. A matching Project confirms local nesting.
+fn observe_placement(
     tx: &Transaction<'_>,
     repo: &str,
     tracker: &str,
     item_ids: &str,
 ) -> StoreResult<()> {
-    let mut query = tx.prepare_cached(
-        "WITH arriving AS (SELECT value FROM json_each(?3))
-         SELECT t.id, parent.id, i.revision FROM tracker_items i
-         JOIN tasks t ON t.external_issue_id=i.id
-         LEFT JOIN tasks parent ON parent.external_issue_id=i.parent_id
-         LEFT JOIN tasks held ON held.id=t.parent_task_id
-         WHERE i.repo=?1 AND i.tracker=?2 AND i.needs_refresh=0 AND i.parent_id_observed=1
-         AND i.id IN (
+    let inherited = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let mut query = tx.prepare_cached(&format!(
+        "WITH arriving AS (SELECT value FROM json_each(?3)), affected AS (
              SELECT value FROM arriving UNION
-             SELECT id FROM tracker_items WHERE repo=?1 AND tracker=?2 AND parent_id IN arriving
+             SELECT child.id FROM arriving a CROSS JOIN tracker_items child
+               ON (child.repo,child.tracker,child.parent_id)=(?1,?2,a.value)
          )
-         AND t.repository_id=(SELECT id FROM repository_plans WHERE repo=?1 AND selected=1)
-         AND t.parent_task_id IS NOT parent.id
-         AND (parent.id IS NOT NULL
-              OR (i.parent_id IS NULL AND held.external_issue_id IS NOT NULL))",
-    )?;
-    let moved = query
+         SELECT t.id,t.parent_task_id,parent.id,i.revision,
+                i.parent_id_observed AND (parent.id IS NOT NULL OR
+                    (i.parent_id IS NULL AND held.external_issue_id IS NOT NULL)),
+                CASE WHEN i.project_id_observed AND NOT EXISTS(
+                    SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.tracker=i.tracker
+                    AND e.subject='task_project' AND e.kind='field' AND e.phase IN ('queued','sent'))
+                THEN CASE WHEN area.id IS NOT NULL AND area.abandoned_at IS NULL
+                               AND COALESCE(p.archived,0)=0 THEN area.id
+                          WHEN i.claimed_project_id IS NULL THEN t.repository_id END END,
+                {inherited} IS binding.id OR (held.external_issue_id IS NOT NULL
+                   AND (NOT i.parent_id_observed OR i.parent_id IS NOT NULL))
+         FROM affected a CROSS JOIN tracker_items i ON (i.repo,i.tracker,i.id)=(?1,?2,a.value)
+         JOIN repository_plans r ON r.repo=i.repo AND r.selected=1
+         JOIN tasks t ON t.external_issue_id=i.id AND t.repository_id=r.id
+         LEFT JOIN tasks parent ON parent.external_issue_id=i.parent_id AND parent.repository_id=r.id
+         LEFT JOIN tasks held ON held.id=t.parent_task_id
+         LEFT JOIN work_links binding ON binding.repo_id=r.id AND binding.external_id=i.project_id
+            AND binding.domain='tracker' AND binding.provider=i.tracker
+            AND binding.external_kind='project' AND binding.unlinked_at IS NULL
+         LEFT JOIN tasks area ON area.id=binding.work_id
+         LEFT JOIN tracker_projects p ON (p.repo,p.tracker,p.id)=(i.repo,i.tracker,i.project_id)
+         WHERE i.needs_refresh=0 AND NOT EXISTS(
+            SELECT 1 FROM tracker_events e WHERE e.issue_id=i.id AND e.removed=1)"
+    ))?;
+    struct Placement {
+        work: loopflow_model::durable::TaskId,
+        held_parent: Option<String>,
+        observed_parent: Option<Option<String>>,
+        revision: Option<String>,
+        project_parent: Option<String>,
+        keep_parent: bool,
+    }
+    let placements = query
         .query_map(params![repo, tracker, item_ids], |row| {
-            Ok((
-                loopflow_model::durable::TaskId::from_raw(row.get::<_, String>(0)?),
-                Edit::TaskParent(row.get(1)?),
-                row.get::<_, Option<String>>(2)?,
-            ))
+            Ok(Placement {
+                work: loopflow_model::durable::TaskId::from_raw(row.get::<_, String>(0)?),
+                held_parent: row.get(1)?,
+                observed_parent: row.get::<_, bool>(4)?.then(|| row.get(2)).transpose()?,
+                revision: row.get(3)?,
+                project_parent: row.get(5)?,
+                keep_parent: row.get(6)?,
+            })
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
-    for (id, parent, revision) in moved {
-        let mut edits = [parent];
-        let retired = tracker_actions::reconcile_in(
-            tx,
-            &tracker_actions::ActionOwner::Task(id.clone()),
-            revision.as_deref(),
-            &mut edits,
-            None,
-        )?;
-        record_retirements(tx, &id, &retired, None)?;
+    for placement in placements {
+        let id = placement.work;
+        let parent = if let Some(observed) = placement.observed_parent {
+            let mut edits = [Edit::TaskParent(observed)];
+            let retired = tracker_actions::reconcile_in(
+                tx,
+                &tracker_actions::ActionOwner::Task(id.clone()),
+                placement.revision.as_deref(),
+                &mut edits,
+                None,
+            )?;
+            record_retirements(tx, &id, &retired, None)?;
+            let [Edit::TaskParent(parent)] = edits else {
+                unreachable!("parent reconciliation preserves the field")
+            };
+            parent.or(placement.project_parent)
+        } else if placement.keep_parent {
+            None
+        } else {
+            placement.project_parent
+        };
+        let Some(parent) = parent.filter(|parent| Some(parent) != placement.held_parent.as_ref())
+        else {
+            continue;
+        };
         planning_write::tracker(
             tx,
-            &crate::work::edit::WorkEdit::for_target(id.as_str(), &edits),
+            &crate::work::edit::WorkEdit::for_target(
+                id.as_str(),
+                &[Edit::TaskParent(Some(parent))],
+            ),
         )?;
     }
     Ok(())
@@ -910,6 +1030,8 @@ mod tests {
         issue.project_id = Some(inventory.project.id.clone());
         issue.revision = Some("2026-11-01T00:00:01Z".into());
         let task = TaskId::from_issue(&issue.id);
+        super::accept_linear_project_in(&laptop, &project.wave_id, &inventory.project, 1, Linear)
+            .unwrap();
         super::accept_linear_inventory_in(&laptop, &project.wave_id, &inventory, 1).unwrap();
 
         let mut records = laptop
@@ -1255,18 +1377,10 @@ mod tests {
         );
 
         store.enqueue_tracker_creations(repo, Linear).unwrap();
-        let actions = store
-            .tracker_actions_for(&ActionOwner::Task(child.id))
-            .unwrap();
-        assert_eq!(actions[0].kind, ActionKind::Create);
-        assert!(actions[0]
-            .value
-            .as_array()
-            .unwrap()
-            .contains(&serde_json::json!({
-                "field": "task_project",
-                "value": platform.id.as_str(),
-            })));
+        assert_eq!(
+            store.issue_project(&child.id, Linear).unwrap().as_deref(),
+            Some(remote.id.as_str())
+        );
 
         let create = store
             .tracker_actions_for(&ActionOwner::Task(parent.id.clone()))
@@ -1290,6 +1404,228 @@ mod tests {
             store.task(&parent.id).unwrap().unwrap().wave_id,
             parent.wave_id
         );
+    }
+
+    #[test]
+    fn tracker_deltas_place_issues_by_work_link_and_parent() {
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+        use crate::test_fixture;
+        use crate::work::{task::NewTask, wave::Wave};
+        use loopflow_model::{durable::TaskId, id::WaveId};
+
+        for tracker in [Linear, Asana] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = test_fixture::open(&dir.path().join("db")).unwrap();
+            let repo = "/repo";
+            let root = test_fixture::repository(&store, repo);
+            let platform = test_fixture::project(&store, repo, "platform");
+            let release = test_fixture::project(&store, repo, "release");
+            let nested = Wave::new(WaveId::new(), "sync".into(), repo.into())
+                .with_parent(platform.wave_id.clone());
+            test_fixture::wave(&store, &nested);
+            let platform_remote = inventory().project;
+            let release_remote = TrackerProject {
+                id: "releases".into(),
+                ..platform_remote.clone()
+            };
+            for (local, remote) in [(&platform, &platform_remote), (&release, &release_remote)] {
+                super::accept_linear_project_in(&store, &local.wave_id, remote, 1, tracker)
+                    .unwrap();
+            }
+            // A different compatibility value cannot hide the Work link from delta ingestion.
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute("UPDATE projects SET external_project_id=NULL", [])
+                .unwrap();
+
+            let task = store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id: root,
+                    project_id: Some(store.wave_project(nested.id()).unwrap()),
+                    parent_task_id: None,
+                    title: "Sync transport".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap();
+            assert_eq!(
+                store.issue_project(&task.id, tracker).unwrap().as_deref(),
+                Some(platform_remote.id.as_str())
+            );
+            store.enqueue_tracker_creations(repo, tracker).unwrap();
+            let creation = store
+                .tracker_actions_for(&super::tracker_actions::ActionOwner::Task(task.id.clone()))
+                .unwrap()
+                .remove(0);
+            assert!(store.attempt_tracker_action(&creation).unwrap());
+            let mut issue = inventory().items.remove(0);
+            issue.id = task.id.as_str().strip_prefix("task_").unwrap().into();
+            issue.id = uuid::Uuid::parse_str(&issue.id).unwrap().to_string();
+            issue.project_id = Some(platform_remote.id.clone());
+            issue.parent_observed = true;
+            let observe = |issue: &TrackerItem, at| {
+                super::accept_linear_issue_in(&store, repo, issue, None, at, tracker).unwrap()
+            };
+            observe(&issue, 2);
+            let saved = || store.task(&task.id).unwrap().unwrap();
+            assert_eq!(saved().wave_id.as_ref(), Some(nested.id()), "{tracker:?}");
+
+            issue.project_id = Some(release_remote.id.clone());
+            issue.parent_id = Some("parent".into());
+            observe(&issue, 3);
+            assert_eq!(
+                saved().wave_id.as_ref(),
+                Some(&release.wave_id),
+                "{tracker:?}"
+            );
+            let parent = TrackerItem {
+                id: "parent".into(),
+                identifier: "FIX-parent".into(),
+                project_id: Some(platform_remote.id.clone()),
+                parent_id: None,
+                ..issue.clone()
+            };
+            observe(&parent, 4);
+            assert_eq!(saved().parent_task_id, Some(TaskId::from_issue(&parent.id)));
+            assert_eq!(saved().wave_id.as_ref(), Some(&platform.wave_id));
+
+            issue.parent_id = None;
+            observe(&issue, 5);
+            assert_eq!(saved().parent_task_id, None);
+            assert_eq!(saved().wave_id.as_ref(), Some(&release.wave_id));
+            issue.project_id = None;
+            observe(&issue, 6);
+            assert_eq!(saved().wave_id, None);
+            assert!(saved().tracker_id.is_some());
+        }
+    }
+
+    #[test]
+    fn an_imported_brief_survives_linked_project_readback() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::work_records::LegacyWaveImport;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let platform = crate::test_fixture::project(&store, repo, "platform");
+        let mut snapshot = inventory();
+        snapshot.project.description = Some("Previous tracker description".into());
+        super::accept_linear_project_in(&store, &platform.wave_id, &snapshot.project, 1, Linear)
+            .unwrap();
+        let brief = "Keep provider state opaque";
+        let inputs = store
+            .wave_bootstrap_inputs(repo, std::slice::from_ref(&platform.wave_id))
+            .unwrap();
+        assert!(store
+            .commit_wave_bootstrap(
+                repo,
+                &inputs,
+                None,
+                &[],
+                &[LegacyWaveImport {
+                    path: "platform".into(),
+                    id: platform.wave_id.clone(),
+                    description: Some(brief.into()),
+                    settings: Default::default(),
+                    initiative: None,
+                }],
+                None,
+            )
+            .unwrap());
+        super::accept_linear_inventory_in(&store, &platform.wave_id, &snapshot, 2).unwrap();
+        let brief_in_store = || {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT issue_description FROM tasks WHERE id=?1",
+                    [&platform.wave_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(brief_in_store(), brief);
+        assert!(store
+            .tracker_actions_for(&super::tracker_actions::ActionOwner::Project(
+                platform.id.clone()
+            ))
+            .unwrap()
+            .is_empty());
+        // Deliberately publishing a description returns it to ordinary two-way sync.
+        let shared = "Publish the brief in Linear";
+        store
+            .edit_project_fields(
+                &platform.id,
+                &[super::Edit::ProjectDescription(Some(shared.into()))],
+            )
+            .unwrap();
+        let edits = store
+            .tracker_actions_for(&super::tracker_actions::ActionOwner::Project(platform.id))
+            .unwrap();
+        let edit = edits
+            .iter()
+            .find(|edit| edit.kind == super::ActionKind::Field)
+            .unwrap();
+        assert_eq!(edit.value["value"], shared);
+        assert!(store.attempt_tracker_action(edit).unwrap());
+        snapshot.project.description = Some(shared.into());
+        super::accept_project_readback(&store, repo, &snapshot.project, 3, Linear).unwrap();
+        assert_eq!(brief_in_store(), shared);
+        assert_eq!(
+            store.tracker_action(&edit.id).unwrap().unwrap().phase,
+            crate::sqlite::tracker_actions::ActionPhase::Confirmed
+        );
+        snapshot.project.description = Some("Later tracker edit".into());
+        super::accept_project_readback(&store, repo, &snapshot.project, 4, Linear).unwrap();
+        assert_eq!(brief_in_store(), "Later tracker edit");
+    }
+
+    #[test]
+    fn project_readback_can_address_work_with_no_released_project() {
+        use crate::planning_sync::TrackerKind::Linear;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let root = crate::test_fixture::repository(&store, repo);
+        let mut project = inventory().project;
+        project.description = Some("Repository plan".into());
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                    config_json,created_at,updated_at)
+                 VALUES('link_root',?1,?1,'tracker','linear','project',?2,'{\"keep\":true}',1,1)",
+                params![root.as_str(), project.id],
+            )
+            .unwrap();
+        }
+        super::accept_project_readback(&store, repo, &project, 2, Linear).unwrap();
+        let conn = store.conn.lock().unwrap();
+        let (description, name, keep): (String, String, bool) = conn
+            .query_row(
+                "SELECT t.issue_description,json_extract(l.config_json,'$.name'),
+                        json_extract(l.config_json,'$.keep')
+                 FROM tasks t JOIN work_links l ON l.work_id=t.id
+                 WHERE t.id=?1 AND l.id='link_root'",
+                [root.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(description, "Repository plan");
+        assert_eq!(name, project.name);
+        assert!(keep);
+        assert!(conn
+            .query_row("SELECT NOT EXISTS(SELECT 1 FROM projects)", [], |row| row
+                .get::<_, bool>(
+                0
+            ))
+            .unwrap());
     }
 
     #[test]
@@ -1617,7 +1953,7 @@ mod tests {
             ),
         );
         assert!(
-            matches!(&refused, Err(crate::StoreError::InvalidAuthority(why)) if why.contains("own ancestor")),
+            matches!(&refused, Err(crate::StoreError::InvalidAuthority(why)) if why.contains("cycle")),
             "{refused:?}"
         );
     }

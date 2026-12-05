@@ -665,8 +665,11 @@ async fn connect_async(
         None => {
             if let Some(project) = &named {
                 let id = project.id.clone();
+                let directory = repo.to_string_lossy().into_owned();
                 crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-                    loopflow_storage::sqlite::linear_events::check_project_link(&sqlite, &id)
+                    loopflow_storage::sqlite::linear_events::check_project_link(
+                        &sqlite, &directory, &id,
+                    )
                 })
                 .await
                 .map_err(super::tracker::message)?;

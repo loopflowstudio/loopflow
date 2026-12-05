@@ -344,10 +344,16 @@ fn wave(repo: &Path, command: &WaveCommand, io: &mut CommandIo<'_>) -> Result<()
         WaveCommand::Create {
             wave,
             objective,
+            project,
             json,
         } => {
             let added = loopflow_execution::runtime::block_on(
-                loopflow_execution::ops::wave_lifecycle::add(repo, wave, objective.as_deref()),
+                loopflow_execution::ops::wave_lifecycle::add_with_tracker(
+                    repo,
+                    wave,
+                    objective.as_deref(),
+                    *project,
+                ),
             )?;
             if *json {
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&added)?)?;

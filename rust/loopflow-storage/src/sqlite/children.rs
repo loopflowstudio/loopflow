@@ -1475,10 +1475,15 @@ impl SqliteStore {
 
     pub fn project_by_tracker_id(&self, external: &str) -> StoreResult<Option<Project>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        let handle = super::work_records::project_handle("l.work_id");
         let project = conn
             .prepare_cached(&format!(
-                "{PROJECT_COLUMNS} JOIN waves w ON w.id=p.wave_id
-                 WHERE p.external_project_id=?1 AND w.retired_at IS NULL"
+                "{PROJECT_COLUMNS} WHERE p.id=(
+                     SELECT {handle} FROM repository_plans r
+                     CROSS JOIN work_links l ON l.repo_id=r.id JOIN tasks w ON w.id=l.work_id
+                     WHERE l.external_id=?1 AND l.domain='tracker' AND l.external_kind='project'
+                       AND l.unlinked_at IS NULL AND w.abandoned_at IS NULL AND r.selected=1
+                 )"
             ))?
             .query_row(
                 [loopflow_model::id::canonical_uuid(external)],
@@ -1490,11 +1495,28 @@ impl SqliteStore {
 
     /// Tracker actions compare membership by local Project ID (even after retirement)
     /// or, for a Project never linked here, by the observed ID.
-    pub fn observed_project_id(&self, external: &str) -> StoreResult<String> {
+    pub fn observed_project_id(
+        &self,
+        repo: &str,
+        tracker: crate::planning_sync::TrackerKind,
+        external: &str,
+    ) -> StoreResult<String> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT COALESCE((SELECT id FROM projects WHERE external_project_id=?1), ?2)",
-            params![loopflow_model::id::canonical_uuid(external), external],
+        let handle = super::work_records::project_handle("l.work_id");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT COALESCE((
+                 SELECT {handle} FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+                 WHERE r.repo=?1 AND r.selected=1 AND l.provider=?2 AND l.external_id=?3
+                   AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
+             ),?4)"
+        ))?;
+        Ok(query.query_row(
+            params![
+                repo,
+                tracker.as_str(),
+                loopflow_model::id::canonical_uuid(external),
+                external
+            ],
             |row| row.get(0),
         )?)
     }
@@ -1636,6 +1658,7 @@ pub(super) fn tracker_states_in(
         .map(|task| &task.id)
         .collect();
     let link = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let local_area = crate::work::ancestry::nearest_area("t.id");
     let mut statement = conn.prepare_cached(&format!(
             "SELECT t.id,i.observed_at,
          COALESCE(i.needs_refresh,0) OR COALESCE(observed.archived,0)
@@ -1662,7 +1685,7 @@ pub(super) fn tracker_states_in(
          FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
          LEFT JOIN tracker_items i ON i.repo=w.repo AND i.tracker IN ('linear','asana') AND i.id=t.external_issue_id
          LEFT JOIN work_links binding ON binding.id={link}
-         LEFT JOIN tasks area ON area.id=binding.work_id
+         LEFT JOIN tasks area ON area.id=COALESCE(binding.work_id,{local_area})
          LEFT JOIN tracker_projects parent ON (parent.repo,parent.tracker,parent.id)=(w.repo,binding.provider,binding.external_id)
          LEFT JOIN tracker_projects observed ON observed.repo=i.repo AND observed.tracker=i.tracker
                                        AND observed.id=i.project_id

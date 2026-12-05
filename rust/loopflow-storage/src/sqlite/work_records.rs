@@ -641,6 +641,9 @@ pub(super) fn apply_work(
     if created || !changed.is_empty() {
         project_for_work(conn, id, name, created || changed.contains(&"parent_id"))?;
     }
+    if name.is_some() && changed.contains(&"short_name") {
+        super::tracker_actions::withdraw_unstarted_issue(conn, id)?;
+    }
     if let Some(previous) = replaced {
         super::wave_definitions::supersede_work_in(conn, repo, &previous, id)?;
         super::plan_carriers::discard(conn, repo, "tasks", &previous)?;
@@ -709,10 +712,11 @@ fn queue_work_changes(
         if created {
             return Ok(());
         }
-        let Ok(wave) = WaveId::parse(id) else {
-            return Ok(());
-        };
-        if let Some(project) = super::children::held_wave_project_in(conn, &wave)? {
+        let project = project_handle("?1");
+        let project: Option<String> = conn
+            .prepare_cached(&format!("SELECT {project}"))?
+            .query_row([id], |row| row.get(0))?;
+        if let Some(project) = project {
             for field in fields.iter().filter(|field| !before.contains(field)) {
                 let value = match field {
                     PlanField::Title(Some(title)) => WorkValue::ProjectSummary(title.clone()),
@@ -725,10 +729,18 @@ fn queue_work_changes(
                     }
                     _ => continue,
                 };
-                super::tracker_actions::enqueue_change(conn, "projects", project.as_str(), &value)?;
+                super::tracker_actions::enqueue_change(conn, "projects", &project, &value)?;
             }
         }
-        return Ok(());
+        if !conn
+            .prepare_cached(
+                "SELECT 1 FROM work_links WHERE work_id=?1 AND domain='tracker'
+                 AND provider=?2 AND external_kind IN ('issue','task') AND unlinked_at IS NULL",
+            )?
+            .exists(params![id, tracker.as_str()])?
+        {
+            return Ok(());
+        }
     }
     for field in fields.iter().filter(|field| !before.contains(field)) {
         let value = match field {
@@ -738,11 +750,19 @@ fn queue_work_changes(
             PlanField::DueDate(value) => WorkValue::TaskDueDate(value.clone()),
             PlanField::DeletedAt(value) => WorkValue::TaskDeletedAt(*value),
             PlanField::Parent(parent) => {
-                let parent = parent.as_ref().map(|parent| {
-                    conn.prepare_cached(
-                        "SELECT CASE WHEN short_name IS NULL AND id<>repository_id THEN id END FROM tasks WHERE id=?1",
-                    )?.query_row([parent], |row| row.get::<_, Option<String>>(0)).map_err(StoreError::from)
-                }).transpose()?.flatten();
+                let parent = parent
+                    .as_ref()
+                    .map(|parent| {
+                        conn.prepare_cached(
+                            "SELECT CASE WHEN id<>repository_id AND
+                            (short_name IS NULL OR external_issue_id IS NOT NULL) THEN id END
+                         FROM tasks WHERE id=?1",
+                        )?
+                        .query_row([parent], |row| row.get::<_, Option<String>>(0))
+                        .map_err(StoreError::from)
+                    })
+                    .transpose()?
+                    .flatten();
                 WorkValue::TaskParent(parent)
             }
             PlanField::Status(state) => {
@@ -782,7 +802,8 @@ pub(super) fn queue_creation(
             "INSERT INTO task_creation_intents(task_id,project_id,title,description,due_date,repository_id,parent_task_id)
              SELECT w.id,w.project_id,COALESCE(w.issue_title,w.issue_identifier),COALESCE(w.issue_description,''),
                     w.planning_due_date,w.repository_id,
-                    CASE WHEN parent.short_name IS NULL AND parent.id<>parent.repository_id THEN parent.id END
+                    CASE WHEN parent.id<>parent.repository_id AND
+                        (parent.short_name IS NULL OR parent.external_issue_id IS NOT NULL) THEN parent.id END
              FROM tasks w LEFT JOIN tasks parent ON parent.id=w.parent_task_id
              WHERE w.id=?1 AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL"
         )?.execute([id])?;
@@ -929,6 +950,61 @@ pub(super) const PROJECT_DESTINATION: &str = "FROM projects p
     WHERE p.id=?1 AND (?2 IS NULL OR l.provider=?2)
     ORDER BY l.provider LIMIT 1";
 
+/// Project readback for a link with no released Project handle.
+pub(super) fn read_project(
+    conn: &Connection,
+    repo: &str,
+    work: &str,
+    link: &str,
+    observed_at: i64,
+    url: Option<String>,
+    edits: &[WorkValue],
+) -> StoreResult<()> {
+    use PlanField::*;
+    let previous = read(conn, "work_links", link)?;
+    let mut config = field!(previous, LinkConfig)
+        .cloned()
+        .flatten()
+        .unwrap_or_default();
+    let mut work_fields = Vec::new();
+    let mut link_fields = Vec::new();
+    if url.is_some() {
+        link_fields.push(ExternalUrl(url));
+    }
+    for edit in edits {
+        match edit {
+            WorkValue::ProjectSlug(slug) => link_fields.push(ExternalIdentifier(slug.clone())),
+            WorkValue::ProjectName(Some(name)) => {
+                config.insert("name".into(), Value::String(name.clone()));
+            }
+            WorkValue::ProjectSummary(summary) if !summary.is_empty() => {
+                work_fields.push(Title(Some(summary.clone())));
+            }
+            WorkValue::ProjectDescription(description) => {
+                work_fields.push(Description(description.clone()));
+            }
+            WorkValue::ProjectStatus(status) => {
+                work_fields.push(Status(Some(status.as_str().into())));
+            }
+            _ => {}
+        }
+    }
+    link_fields.push(LinkConfig(Some(config)));
+    apply_work(conn, repo, work, &work_fields, WriteOrigin::Tracker)?;
+    apply_link(conn, repo, link, &link_fields, WriteOrigin::Tracker)?;
+    conn.prepare_cached("UPDATE work_links SET synced_at=?2 WHERE id=?1 AND synced_at IS NOT ?2")?
+        .execute(params![link, observed_at])?;
+    Ok(())
+}
+
+/// The released Project handle attached to a Work, used in tracker action payloads.
+pub(super) fn project_handle(work: &str) -> String {
+    format!(
+        "(SELECT p.id FROM projects p WHERE p.wave_id={work}
+          ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1)"
+    )
+}
+
 impl SqliteStore {
     pub fn project_destination(
         &self,
@@ -943,6 +1019,22 @@ impl SqliteStore {
             })
             .optional()?;
         Ok(external)
+    }
+
+    /// The tracker Project an issue creation inherits from its Work.
+    pub fn issue_project(
+        &self,
+        task: &TaskId,
+        tracker: crate::planning_sync::TrackerKind,
+    ) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let link = crate::work::ancestry::nearest_project_link("?1", "?2");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT external_id FROM work_links WHERE id={link}"
+        ))?;
+        Ok(query
+            .query_row(params![task.as_str(), tracker.as_str()], |row| row.get(0))
+            .optional()?)
     }
 }
 

@@ -9,14 +9,13 @@ use serde_json::{json, Value};
 
 use super::{parse_project_document, LinearClient, LinearError, LinearResult, OrderedIssue};
 use crate::ops::tracker::{
-    creation_id, ingest_project, ingest_task, message, now, observed_project, observed_task,
-    opening_state, remote_parent, remote_project, remote_task, repository_scope, target_state,
-    value, values, MutationReply, Sent,
+    creation_id, ingest_project, ingest_project_readback, ingest_task, issue_project, message, now,
+    observed_project, observed_task, opening_state, remote_parent, remote_project, remote_task,
+    repository_scope, target_state, value, values, MutationReply, Sent,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
 use loopflow_model::durable::{ProjectId, TaskId};
-use loopflow_model::id::WaveId;
 use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::StateHistory;
@@ -82,7 +81,9 @@ impl LinearClient {
             (ActionOwner::Project(project), ActionKind::Order) => {
                 self.look_order(store, repo, project, action).await
             }
-            (ActionOwner::Project(project), _) => self.look_project(store, project, action).await,
+            (ActionOwner::Project(project), _) => {
+                self.look_project(store, repo, project, action).await
+            }
             (ActionOwner::Wave(_), _) => Err(message("Linear carries no Wave actions")),
         };
         observed.map_err(|error| error.to_string())
@@ -100,6 +101,7 @@ impl LinearClient {
         let team = repository_scope(repo)?;
         let id = creation_id(task.as_str())?;
         let mut input = json!({"id": id, "teamId": team});
+        input["projectId"] = json!(issue_project(store, task, TrackerKind::Linear).await?);
         for value in values(action)? {
             match value {
                 WorkValue::TaskTitle(title) => input["title"] = json!(title),
@@ -108,9 +110,6 @@ impl LinearClient {
                 }
                 WorkValue::TaskAssignee(assignee) => input["assigneeId"] = json!(assignee),
                 WorkValue::TaskDueDate(due) => input["dueDate"] = json!(due),
-                WorkValue::TaskProject(project) => {
-                    input["projectId"] = json!(project_id(store, project.as_deref()).await?)
-                }
                 WorkValue::TaskParent(parent) => {
                     if let Some(parent) = remote_parent(store, parent.as_deref()).await? {
                         input["parentId"] = json!(parent);
@@ -217,7 +216,6 @@ impl LinearClient {
             .project_update_input(&external, value(action)?)
             .await
             .map_err(message)?;
-        let wave = project_wave(store, project).await?;
         let observed = match self.project_update(&external, input).await {
             Ok(project) => project,
             Err(error) => return Ok(Sent::failed(error)),
@@ -225,7 +223,7 @@ impl LinearClient {
         Ok(Sent::Acknowledged {
             revision: observed.revision.clone(),
             remote_id: Some(external),
-            reply: Some(MutationReply::Project(wave, Box::new(observed))),
+            reply: Some(MutationReply::Project(Box::new(observed))),
         })
     }
 
@@ -509,7 +507,9 @@ impl LinearClient {
             return Ok(None);
         };
         ingest_task(store, repo, &item, project.as_ref(), now()).await?;
-        Ok(Some(observed_task(store, &item).await?))
+        Ok(Some(
+            observed_task(store, repo, TrackerKind::Linear, &item).await?,
+        ))
     }
 
     async fn look_task(
@@ -538,7 +538,7 @@ impl LinearClient {
             history.map(|history| (action.id.clone(), history)),
         )
         .await?;
-        let mut observed = observed_task(store, &item).await?;
+        let mut observed = observed_task(store, repo, TrackerKind::Linear, &item).await?;
         observed.state_history = history;
         Ok(Some(observed))
     }
@@ -607,22 +607,14 @@ impl LinearClient {
     async fn look_project(
         &self,
         store: &Store,
+        repo: &Path,
         project: &ProjectId,
         action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
         let external = action_project(store, project, action).await?;
         let observed = self.project_ownership(&external).await.map_err(message)?;
         let values = observed_project(&observed);
-        if store
-            .sqlite
-            .project_destination(project, action.tracker)
-            .map_err(message)?
-            .as_deref()
-            == Some(external.as_str())
-        {
-            let wave = project_wave(store, project).await?;
-            ingest_project(store, wave, observed, now(), TrackerKind::Linear).await?;
-        }
+        ingest_project_readback(store, repo, observed, now(), TrackerKind::Linear).await?;
         Ok(Some(values))
     }
 
@@ -710,16 +702,6 @@ async fn action_project(
         Some(external) => Ok(external.to_owned()),
         None => remote_project(store, project, action.tracker).await,
     }
-}
-
-/// The Wave a Project belongs to.
-async fn project_wave(store: &Store, project: &ProjectId) -> OpsResult<WaveId> {
-    Ok(store
-        .get_project(project)
-        .await
-        .map_err(message)?
-        .ok_or_else(|| message("Project is missing"))?
-        .wave_id)
 }
 
 fn between(left: Option<f64>, right: Option<f64>) -> Option<f64> {

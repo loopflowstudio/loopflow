@@ -29,7 +29,8 @@ pub(crate) const WORK_TABLES: [&str; 5] = [
 
 // Released tracker adapters project the area separately from Task parentage.
 const TASK_PARENT: &str = "CASE WHEN t.parent_task_id<>t.repository_id AND NOT EXISTS(
-    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id AND parent.short_name IS NOT NULL)
+    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id
+        AND parent.short_name IS NOT NULL AND parent.external_issue_id IS NULL)
     THEN t.parent_task_id END";
 
 // SQL ownership is private to the writer. Callers address fields by their
@@ -323,6 +324,7 @@ fn write_record(
             params![id, serde_json::to_string(&columns)?],
         )?;
         if table == "tasks"
+            && origin != WriteOrigin::Tracker
             && (columns
                 .get("parent_task_id")
                 .is_some_and(serde_json::Value::is_null)
@@ -330,18 +332,14 @@ fn write_record(
                     && !columns.contains_key("parent_task_id")
                     && before.contains(&WorkValue::TaskParent(None))))
         {
-            // A readback of the inherited Project only confirms the tracker
-            // destination. The Work stays under the parent that supplied it.
-            let inherited = crate::work::ancestry::nearest_project_link("t.id", "binding.provider");
-            conn.prepare_cached(&format!(
+            // Released local edits still address places by Project handle.
+            conn.prepare_cached(
                 "UPDATE tasks AS t SET parent_task_id=COALESCE(
                      (SELECT COALESCE(w.superseded_by_id,w.id) FROM projects p JOIN tasks w ON w.id=p.wave_id
                       WHERE p.id=t.project_id AND w.repository_id=t.repository_id),
                      t.repository_id)
-                 WHERE id=?1 AND NOT (?2 AND EXISTS(
-                     SELECT 1 FROM projects p CROSS JOIN work_links binding ON binding.work_id=p.wave_id
-                     WHERE p.id=t.project_id AND binding.id={inherited}))",
-            ))?.execute(params![id, origin == WriteOrigin::Tracker && !columns.contains_key("parent_task_id")])?;
+                 WHERE id=?1",
+            )?.execute([id])?;
         }
     }
     if table == "waves" && changed {
@@ -429,7 +427,8 @@ fn record_change(
         .iter()
         .flat_map(|value| match value {
             WaveName(_) => &["short_name", "title"][..],
-            WaveParent(_) | TaskParent(_) | TaskProject(_) => &["parent_id"],
+            WaveParent(_) | TaskParent(_) => &["parent_id"],
+            TaskProject(_) if origin != WriteOrigin::Tracker => &["parent_id"],
             WaveRetired(_) => &["ended_at", "status", "end_reason", "superseded_by_id"],
             TaskTitle(_) | ProjectSummary(_) => &["title"],
             TaskDescription(_) | ProjectDescription(_) => &["description"],
@@ -529,7 +528,7 @@ fn save_project_work(
     });
     if columns.contains_key("external_project_id") {
         if let Some(previous) = previous {
-            unlink_project_work(conn, &wave, previous, origin)?;
+            unlink_project_work(conn, wave.as_str(), previous, origin)?;
         }
     }
     save_project_link(conn, id, &wave, origin)
@@ -537,7 +536,7 @@ fn save_project_work(
 
 pub(super) fn unlink_project_work(
     conn: &Connection,
-    wave: &loopflow_model::id::WaveId,
+    work: &str,
     external: &str,
     origin: WriteOrigin,
 ) -> StoreResult<()> {
@@ -547,7 +546,7 @@ pub(super) fn unlink_project_work(
            AND external_id=?2 AND unlinked_at IS NULL RETURNING id",
     )?;
     let links = unlink
-        .query_map(params![wave, external], |row| row.get::<_, String>(0))?
+        .query_map(params![work, external], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for id in links {
         super::plan_carriers::record_change(

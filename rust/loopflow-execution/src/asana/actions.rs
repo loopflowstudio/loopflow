@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 
 use super::{completed, rich_text, AsanaClient, Task, IDENTITY_LABEL};
 use crate::ops::tracker::{
-    creation_id, ingest_project, ingest_task, message, now, observed_task, opening_state,
-    remote_parent, remote_project, remote_task, repository_scope, target_state, value, values,
-    visible_text, MutationReply, Sent, TrackerError,
+    creation_id, ingest_project, ingest_task, issue_project, message, now, observed_task,
+    opening_state, remote_parent, remote_project, remote_task, repository_scope, target_state,
+    value, values, visible_text, MutationReply, Sent, TrackerError,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
@@ -20,6 +20,7 @@ use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::plan::WorkValue;
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::TrackerProject;
+use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, TaskLink, TrackerAction};
 use loopflow_storage::work::project::Project;
 
@@ -99,11 +100,11 @@ impl AsanaClient {
         let id = creation_id(task.as_str())?;
         let mut data = json!({"external": {"gid": id}});
         let mut projects = vec![self.project().await.map_err(message)?.to_string()];
+        if let Some(project) = issue_project(store, task, TrackerKind::Asana).await? {
+            projects.push(self.mirrored_gid(&project).await?);
+        }
         for value in values(action)? {
             match value {
-                WorkValue::TaskProject(Some(project)) => {
-                    projects.push(self.mirrored(store, &project).await?)
-                }
                 WorkValue::TaskParent(parent) => {
                     if let Some(parent) = remote_parent(store, parent.as_deref()).await? {
                         // Asana takes a parent by its own id, not Loopflow's.
@@ -310,7 +311,11 @@ impl AsanaClient {
             loopflow_storage::planning_sync::TrackerKind::Asana,
         )
         .await?;
-        self.wave_project(&id)
+        self.mirrored_gid(&id).await
+    }
+
+    async fn mirrored_gid(&self, id: &str) -> OpsResult<String> {
+        self.wave_project(id)
             .await
             .map_err(message)?
             .map(|project| project.gid)
@@ -334,7 +339,9 @@ impl AsanaClient {
             return Ok(None);
         };
         ingest_task(store, repo, &item, None, now()).await?;
-        Ok(Some(observed_task(store, &item).await?))
+        Ok(Some(
+            observed_task(store, repo, TrackerKind::Asana, &item).await?,
+        ))
     }
 
     async fn look_comments(

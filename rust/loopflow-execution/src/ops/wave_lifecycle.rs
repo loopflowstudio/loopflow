@@ -42,8 +42,17 @@ pub struct WaveAdded {
     pub summary: Vec<String>,
 }
 
-/// Register a Wave and provision its tracker Project through the legacy command.
+/// Register a Wave and save its brief.
 pub async fn add(repo: &Path, name: &str, objective: Option<&str>) -> OpsResult<WaveAdded> {
+    add_with_tracker(repo, name, objective, false).await
+}
+
+pub async fn add_with_tracker(
+    repo: &Path,
+    name: &str,
+    objective: Option<&str>,
+    project: bool,
+) -> OpsResult<WaveAdded> {
     let store = super::planning_sync::planning_store().await?;
     let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
     let added = {
@@ -51,16 +60,9 @@ pub async fn add(repo: &Path, name: &str, objective: Option<&str>) -> OpsResult<
         add_local(&store, main.as_path(), name, objective).await?
     };
     sync_wave_project(&store, &main.to_string(), &added.id).await?;
-    super::tracker::create_wave_project(&store, &added.main_checkout, &added.id)
-        .await
-        .map_err(|error| {
-            let retry = super::tracker::make_project_command(&added.name);
-            lifecycle_error(format!(
-                "wave/{} has no tracker Project yet: {}. Run `{retry}` to make it.",
-                added.name,
-                error.to_string().trim_end_matches('.'),
-            ))
-        })?;
+    if project {
+        super::tracker::create_wave_project(&store, &added.main_checkout, &added.id).await?;
+    }
     Ok(added)
 }
 

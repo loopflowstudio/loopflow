@@ -613,7 +613,7 @@ struct DTOFixtureTests {
         let page = try JSONDecoder().decode(ClosedTaskPage.self, from: loadFixtureData("closed_task_page.json"))
         let task = try #require(page.tasks.first)
         #expect(task.task.isSuccessful)
-        #expect(task.task.endedAt == "2026-07-14T18:30:00Z")
+        #expect(task.task.endedAt == 1_784_053_800)
         #expect(page.next == task.id)
     }
 

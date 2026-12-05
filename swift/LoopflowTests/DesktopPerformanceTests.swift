@@ -133,7 +133,7 @@ struct DesktopPerformanceTests {
         model.select(.task(id: listed.task.id))
         let run = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let shows = { (text: String) in window.outlineText.contains { $0.contains(text) } }
-        let restore = "UPDATE tasks SET issue_title='\(template.name.sqlQuoted)' WHERE id='\(template.id.sqlQuoted)';"
+        let restore = "UPDATE tasks SET issue_title='\(template.title.sqlQuoted)' WHERE id='\(template.id.sqlQuoted)';"
 
         do {
             for attempt in 0..<samples {

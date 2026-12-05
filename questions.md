@@ -177,3 +177,11 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 ## Sync with main at 7f8af01eb9
 
 - Kept the imported research agent’s `personal` source after removing the Machine-local override. Main’s dedicated test covers legacy `release` warnings and rejected writes. The legacy area-file fallback keeps its released-row fixture and uses `land` to test a repository-only setting.
+
+## Pass 5c Work readings
+
+- Naming an unstarted filing exposed two sidebar dependencies. Its section was changed to Area and then removed from the planning inventory, and its nearest named ancestor lacked a Wave entry. The released Desktop grouping and Area section now follow the existing Wave projection. The board retains the actual nearest named ranking scope separately when there is no tracker Project.
+- The shared CLI Work fields are under `task`. List rows also carry tracker and ordering facts there. Status and CLI creation put lifecycle, next action, PR, and other execution evidence alongside it. The served creation receipt and saved recovery record keep their compatibility fields. Revision 17 negotiates the changed reads, and Swift decodes cached revision 16 plans.
+- The aliases retained are `wave list`, `wave status`, `wave show`, and `wave sync`. Creation, cross-repository rename, recursive removal, Project setup, and graph-default reads had different released contracts. Their old CLI handlers are gone. Native Desktop still uses its typed Wave operations until the separate navigator Task. Some older tests and mock argv paths still address the retired commands.
+- The ordinary name search keeps the open-only expression index. A miss checks ended names in the requested repository. In a 10,000-row SQLite fixture the indexed open lookup took 0.028 ms and the ended lookup took 1.877 ms. The released Wave mirror follows ending and reopening in the same transaction so its active-name constraint cannot keep an ended Work's name occupied.
+- Alias checks compare text and saved JSON fields. Independently observed timestamps and evidence ages can differ between commands. Private CLI replay verified nested placement, reuse, both IDs in an ambiguity, the ended heading, and reopen with clean Git and zero foreign-key violations. A separate text replay verified receipts, help, and Work-scoped configuration.

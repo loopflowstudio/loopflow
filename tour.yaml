@@ -1,27 +1,21 @@
-at: a12a94e75591ef2d5b841598ebb4897629c18dfe
+at: df44a62d8db652d72754c0c0b3e5fce3b8498759
 first:
   - path: docs/work.md
-    why: Work addresses, placement and the CLI reading
-  - path: docs/dev/planning.md
-    why: Work identity across Machines and trackers
-  - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Extend the live Work table and retain released writers
-  - path: rust/loopflow-model/src/durable.rs
-    why: Stable filing IDs and released tracker identity
-  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
-    why: Tracker replay and admission preserve Work identity
-  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
-    why: Indexed Work ancestry and effective links
+    why: Default tree, Work addresses, and JSON fields
+  - path: rust/loopflow/src/lf/commands/task_row.rs
+    why: Shared planning record and neighboring execution evidence
   - path: rust/loopflow/src/lf/commands/waves.rs
-    why: Direct Work placement in the Desktop planning reading
-  - path: rust/loopflow/src/lf/commands/task_create.rs
-    why: CLI and served creation share the Work row
+    why: Inventory placement, rank scope, and tree printing
   - path: swift/Loopflow/Models/WaveWorkMap.swift
-    why: Desktop planning and inherited reorder scope
-  - path: swift/Loopflow/Models/SessionRecord.swift
-    why: Stable Work ownership and cached Session conversion
+    why: Current planning fields and cached Desktop rows
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: Indexed open names and ended name fallback
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Released mirror follows the Work lifecycle
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Normalize the remaining Wave aliases
   - path: rust/loopflow/tests/task_create_tests.rs
-    why: Nested CLI workflow and saved request replay
+    why: Nested Work replay across filing, naming, and reopening
 hide:
   - path: tests/fixtures/dto/server_schema.json
-    why: Generated from the served contract
+    why: Generated from the Rust wire declarations

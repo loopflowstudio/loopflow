@@ -246,3 +246,7 @@ Treat the landing's named library shard as this repair's acceptance target. The 
 Assert placement through the canonical Work row in Hub v2 tests. The legacy Task projection omits named parents by design. Resolve a running Graph's area from the Work tree even if the Hub never sent a retired Project row. Session ancestry still cannot cross repositories.
 
 The release-upgrade proof compares the prior tagged Work ID with the candidate's bare Work ID. The local Mac has no Docker daemon, and the macOS v0.14.3 binary does not implement the Linux fixture's `session ensure` entry point. Keep the promotion check in CI. Always set explicit `LF_HOME` for local release probes on macOS. A first probe set only `HOME` and created disposable Work against the default Machine, under `/private/tmp/lf-2101-upgrade.as3B28/home/retained`. No install or promotion was run.
+
+### CI repair for 8fafe35f44
+
+Use the Work CLI's title-only filing, status evidence, and synced settings contracts in tests. Keep the released served creation envelope intact. A peer resume still has to normalize its selector before deciding whether the Work moves. Keep the planning performance limits unchanged and batch settings ancestry for saved Work. Desktop's legacy Wave scope can read authored files but does not offer a shared Wave edit.

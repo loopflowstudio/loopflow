@@ -1,18 +1,16 @@
-at: 8841c21bd5cbcb3cacd1af9c78a58ee646ace381
+at: 10c0de87f7d5c4cc37a902665629eac28aa1474f
 first:
   - path: docs/work.md
-    why: Explicit Projects and inherited placement from the CLI
-  - path: rust/loopflow-storage/src/work/ancestry.rs
-    why: Shared Work ancestry and nearest Project lookup
-  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
-    why: Tracker observations resolve links and preserve local nesting
-  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Canonical Work parent writes and released Project handles
+    why: Create nested Work and use its inherited settings
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Primary commands and released aliases
+  - path: rust/loopflow/src/lf/commands/work.rs
+    why: Work reads and writes from the terminal
+  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
+    why: Indexed Work tree, children, links and pins
   - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Imported briefs and tracker links without released handles
-  - path: rust/loopflow-execution/src/ops/wave_lifecycle.rs
-    why: Explicit Project creation at the current command boundary
-  - path: rust/loopflow-execution/src/ops/tracker/drain.rs
-    why: Queued delivery uses existing links
-  - path: rust/loopflow-execution/src/ops/linear/asana_planning_tests.rs
-    why: Asana standalone and explicitly linked delivery
+    why: Work changes and the shared planning write
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: Resolve a Work before handing it to execution
+  - path: rust/loopflow/tests/task_create_tests.rs
+    why: CLI proof of nesting, inheritance and identity

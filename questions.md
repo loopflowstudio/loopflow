@@ -93,3 +93,9 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Before the unified CLI lands, `lf wave create --project` carries the explicit Linear or Asana creation request. Pass 4 moves that choice to `lf work create --project` and drops the public Wave command.
 - A matching Project confirms the current Work parent. A different linked Project supplies the parent when the tracker has no usable parent issue. A tracker that omits a parent observation keeps an existing parent issue until a parent change is observed. The Asana adapter continues to omit that observation.
 - Released Project handles still carry tracker move and order receipts. A Work link can accept Project content and supply issue placement without a handle. Port direct Task lookup and Project actions for these links with the unified Work commands.
+
+## Work CLI cutover
+
+- Put the Work subcommands on the existing execution path with `task` as its hidden alias. Keep the released Wave command hidden until the remaining lifecycle handlers can share the Work commands.
+- Naming a released `task_` row exposed a Wave UUID decode in Task hydration. Released Task DTOs now derive their Wave from the nearest Work with a released Wave row. Work addressing, memory inheritance and pins keep using the unchanged Work ID.
+- The new `--project` spelling reaches the existing named Project creator on the hub. Handle-free creation and retries still need a Work-link command. No live tracker was used in the CLI rehearsal.

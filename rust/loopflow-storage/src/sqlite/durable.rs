@@ -467,19 +467,20 @@ pub(crate) fn work_for_child_in(conn: &Connection, target: &ChildRef) -> StoreRe
 #[cfg(test)]
 mod durable_store_tests {
     use crate::test_fixture::{
-        conversation, store_with_task, unpublished_conversation, unregistered_task,
+        conversation, store_with_task, unpublished_conversation, unregistered_task, wave,
     };
 
     use std::sync::{Arc, Barrier};
     use std::thread;
 
-    use super::super::sessions::reserve_session_in;
+    use super::super::sessions::{reserve_session_in, session_in};
     use loopflow_model::durable::TaskId;
 
     use crate::session::WorkSource;
     use loopflow_model::id::WaveId;
 
     use crate::work::task::TaskEventKind;
+    use crate::work::wave::Wave;
 
     #[test]
     fn task_events_reject_missing_tasks_without_returning_a_previous_event() {
@@ -594,22 +595,21 @@ mod durable_store_tests {
     }
 
     #[test]
-    fn session_reservation_serializes_with_project_ancestry_changes() {
+    fn session_reservation_serializes_with_work_reparenting() {
         let (dir, store, task_id) = store_with_task();
         let task = store.task(&task_id).unwrap().unwrap();
         let other_wave = WaveId::new();
+        wave(
+            &store,
+            &Wave::new(other_wave.clone(), "other".into(), "/repo".into()),
+        );
         let mut conn = store.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO waves(id,name,repo,created_at) VALUES(?1,'other','/repo',1)",
-            [other_wave.as_str()],
-        )
-        .unwrap();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .unwrap();
         let barrier = Arc::new(Barrier::new(2));
         let writer_barrier = barrier.clone();
-        let project_id = task.project_id.unwrap();
+        let work = task_id.clone();
         let destination = other_wave.clone();
         let db = dir.path().join("loopflow.db");
         let writer = thread::spawn(move || {
@@ -619,8 +619,8 @@ mod durable_store_tests {
             conn.execute_batch("PRAGMA foreign_keys=ON").unwrap();
             writer_barrier.wait();
             conn.execute(
-                "UPDATE projects SET wave_id=?1 WHERE id=?2",
-                rusqlite::params![destination.as_str(), project_id.as_str()],
+                "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
+                rusqlite::params![destination.as_str(), work.as_str()],
             )
         });
         barrier.wait();
@@ -629,17 +629,15 @@ mod durable_store_tests {
         let saved = reserve_session_in(&tx, input, None).unwrap();
         tx.commit().unwrap();
         assert_eq!(writer.join().unwrap().unwrap(), 1);
-        let (run_wave, project_wave): (String, String) = conn
-            .query_row(
-                "SELECT r.wave_id,p.wave_id FROM agent_sessions r JOIN tasks t ON t.id=r.task_id
-             JOIN projects p ON p.id=t.project_id WHERE r.id=?1",
-                [saved.id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
         assert_eq!(saved.wave_id, task.wave_id);
-        assert_eq!(run_wave, other_wave.as_str());
-        assert_eq!(run_wave, project_wave);
+        let moved = session_in(&conn, &saved.id).unwrap().unwrap();
+        assert_eq!(
+            moved,
+            crate::session::LfSession {
+                wave_id: Some(other_wave),
+                ..saved
+            }
+        );
     }
 
     #[test]

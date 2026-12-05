@@ -1,26 +1,28 @@
-at: 1e2e992b20bbe8cc98ea5d7ff5b1da695bfaa4e5
+at: 825a4db49e75f03f0eda629722a3372c107c0a8b
 first:
   - path: docs/sessions.md
-    why: Startup progress, Machine environment, wake, and restart
+    why: Work Session startup, environment, wake and recovery
   - path: rust/loopflow-execution/src/machine/wire.rs
     why: Session open request and progress frames
   - path: swift/Loopflow/Services/ServerProtocol.swift
-    why: Swift encoding and progress decoding
+    why: Client encoding and progress decoding
+  - path: rust/loopflow-execution/src/os_process/provider_launch.rs
+    why: The command handed to the holder
   - path: rust/loopflow/src/server/session_runtime.rs
-    why: Machine environment, shared launch lock, and startup
-  - path: rust/loopflow/src/server/service.rs
-    why: Local and forwarded opens share progress delivery
+    why: Admission, launch locking and idle wake
   - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Provider preparation and the local wait path
+    why: Provider preparation and attachment ownership
   - path: rust/loopflow-execution/src/transport/registry.rs
-    why: Holder starts, replacement, and adoption
+    why: Fresh starts, replacement and receipt recovery
+  - path: rust/loopflow-execution/src/terminal_holder.rs
+    why: PTY lifetime across provider replacement
+  - path: rust/loopflow-execution/src/transport/hosted.rs
+    why: Viewers follow the provider across wake and exit
   - path: rust/loopflow-execution/src/harness/exit.rs
-    why: Provider exits and Session settlement
+    why: Provider exit and capture settlement
   - path: rust/loopflow-execution/src/terminal_frame.rs
-    why: Frame header shared by both transports
-  - path: rust/loopflow-execution/src/transport/relay.rs
-    why: Viewer readiness, replay, and reconnection
+    why: Shared holder and viewer frame header
   - path: rust/loopflow/tests/transport_tests.rs
-    why: Large first input, failed open, and restart proofs
+    why: Startup failure, repeated open, wake and restart
   - path: tests/fixtures/dto/server_schema.json
-    why: Generated operation and progress definitions
+    why: Generated public protocol

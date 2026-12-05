@@ -1,19 +1,18 @@
-at: c6437d69b992ec9315fd76bbe4dcca8b0d3d92bd
+at: 8841c21bd5cbcb3cacd1af9c78a58ee646ace381
 first:
   - path: docs/work.md
-    why: Named Work briefs, settings, and the import experience
+    why: Explicit Projects and inherited placement from the CLI
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: Shared Work ancestry and nearest Project lookup
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Tracker observations resolve links and preserve local nesting
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Canonical Work parent writes and released Project handles
   - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Atomic import, initiative links, and indexed inheritance
-  - path: rust/loopflow-execution/src/work/wave/bootstrap.rs
-    why: Authored identities, nested paths, and stale checkout handling
+    why: Imported briefs and tracker links without released handles
   - path: rust/loopflow-execution/src/ops/wave_lifecycle.rs
-    why: Store-only creation, rename, and retirement
-  - path: rust/loopflow-execution/src/config.rs
-    why: Saved settings with a checkout fallback before import
-  - path: rust/loopflow-execution/src/store/placement.rs
-    why: Machine defaults use the same saved settings
-  - path: rust/loopflow-execution/src/prompt/mod.rs
-    why: Saved briefs enter agent context through Work ancestry
-  - path: rust/loopflow/tests/wave_lifecycle.rs
-    why: CLI proof of nested import and clean Git
-hide: []
+    why: Explicit Project creation at the current command boundary
+  - path: rust/loopflow-execution/src/ops/tracker/drain.rs
+    why: Queued delivery uses existing links
+  - path: rust/loopflow-execution/src/ops/linear/asana_planning_tests.rs
+    why: Asana standalone and explicitly linked delivery

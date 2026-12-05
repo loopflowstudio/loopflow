@@ -85,4 +85,11 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - On first import, the checkout goal becomes the brief in place of the released Project description. Stored settings outrank matching file keys. An existing or retired initiative link takes precedence over the file.
 - A Machine that encounters an older checkout before its own first import can still propose values for absent settings. A local receipt protects unsets on repeat scans. A peer joining from older files after an unset has no cross-Machine import receipt. Surface that case at ship-review.
 - An interrupted legacy lifecycle operation can leave partial file changes in a checkout. The new retry finishes its planning operation while preserving the checkout contents.
-- Pass 3c needs a linked Wave fixture where legacy GOAL.md differs from the last observed tracker description. Project readback currently writes the observation over the Work description, and the local import records a Hub edit. Check that tracker delivery or reconciliation preserves the imported brief.
+- Import on the tracker-carrying Machine keeps the checkout charter in Work and leaves the tracker outbox empty. While the saved brief differs from the last observed tracker description, a Project refresh keeps it. Publishing the brief deliberately lets later tracker edits replace the shared value.
+- Spoke imports still use ordinary Hub v2 Work edits. A hub that never imported the original checkout can treat a spoke's imported description as an authored edit and queue it for the tracker. Review this with the existing cross-Machine import receipt limitation.
+
+## Tracker delta placement
+
+- Before the unified CLI lands, `lf wave create --project` carries the explicit Linear or Asana creation request. Pass 4 moves that choice to `lf work create --project` and drops the public Wave command.
+- A matching Project confirms the current Work parent. A different linked Project supplies the parent when the tracker has no usable parent issue. A tracker that omits a parent observation keeps an existing parent issue until a parent change is observed. The Asana adapter continues to omit that observation.
+- Released Project handles still carry tracker move and order receipts. A Work link can accept Project content and supply issue placement without a handle. Port direct Task lookup and Project actions for these links with the unified Work commands.

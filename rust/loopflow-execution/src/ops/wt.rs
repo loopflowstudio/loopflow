@@ -238,7 +238,6 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
             &path,
             force,
             lease.as_ref().expect("worktree has a deletion lease"),
-            &|_| {},
         )?;
     }
     // A branch absent when observed and created since is new work.

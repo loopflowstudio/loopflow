@@ -277,15 +277,6 @@ impl Cli {
                 WtCommand::Publish { .. } | WtCommand::Submit(_) | WtCommand::Land { .. } => true,
                 _ => false,
             },
-            Some(Commands::Repo {
-                cmd: Some(RepoCommand::Release { cmd }),
-                ..
-            }) => matches!(
-                cmd,
-                ReleaseCommand::Run { .. }
-                    | ReleaseCommand::Bump { .. }
-                    | ReleaseCommand::Notes { .. }
-            ),
             Some(_) => false,
         }
     }
@@ -572,7 +563,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: MachineCommand,
     },
-    /// This repository: its identity and checkout, its tracker, releases, CI and size
+    /// This repository: its identity and checkout, its tracker, CI and size
     #[command(args_conflicts_with_subcommands = true)]
     Repo {
         /// Print the identity as JSON
@@ -648,7 +639,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
-/// One repository’s planning exchange, releases, CI, and checkout.
+/// One repository’s planning exchange, CI, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
@@ -663,11 +654,6 @@ pub enum RepoCommand {
     },
     /// Print the selected repository's checkout on this Machine
     Path,
-    /// Release operations (run, check, notes, bump, tag, status, issues, regress, promote)
-    Release {
-        #[command(subcommand)]
-        cmd: ReleaseCommand,
-    },
     /// Show how failed CI is detected, repaired, and landed across this Machine
     Ci {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
@@ -1080,9 +1066,8 @@ impl Commands {
             Self::Plan { cmd } => cmd.changes_work(),
             Self::Wt { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
-            Self::Server { .. } | Self::Holder { .. } => false,
+            Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
             Self::Steer { .. } => true,
-            Self::Repo { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
             Self::Config { cmd } => cmd.changes_work(),
             Self::Self_ { cmd } => cmd.changes_work(),
             Self::List { .. }
@@ -1249,30 +1234,6 @@ impl DesktopCommand {
             | Self::Run { .. }
             | Self::Close { .. }
             | Self::Reopen { .. } => true,
-        }
-    }
-}
-
-impl RepoCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Release { cmd } => cmd.changes_work(),
-            Self::Tracker { .. } | Self::Path | Self::Ci { .. } => false,
-        }
-    }
-}
-
-impl ReleaseCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Check { .. } | Self::Status { .. } | Self::Issues { .. } => false,
-            Self::Promote { dry_run, .. } => !dry_run,
-            Self::Run { .. }
-            | Self::Notes { .. }
-            | Self::Bump { .. }
-            | Self::Tag { .. }
-            | Self::Publish { .. }
-            | Self::Regress { .. } => true,
         }
     }
 }
@@ -3183,94 +3144,6 @@ pub enum MachineCredentialCommand {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ReleaseCommand {
-    /// Run the full release workflow end-to-end
-    Run {
-        /// Version to release: patch|minor|major|X.Y.Z (default: patch)
-        version: Option<String>,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-        /// Print the outcome
-        #[arg(long)]
-        json: bool,
-    },
-    /// Check if PRs have merged since the last tag
-    Check {
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Generate release notes for a version
-    Notes {
-        /// Version (e.g. 0.9.6)
-        version: String,
-        #[arg(long = "prev-tag")]
-        prev_tag: Option<String>,
-        /// Print notes without updating manifests or release archives
-        #[arg(long)]
-        preview: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Bump version in manifest files
-    Bump {
-        /// Version to bump to (e.g. 0.9.6)
-        version: String,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Create a git tag and push it
-    Tag {
-        /// Version to tag (e.g. 0.9.6)
-        version: String,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Stage or publish a GitHub Release
-    Publish {
-        /// Release tag (for example v0.12.4)
-        tag: String,
-        /// Release notes used while creating or updating the draft
-        #[arg(long)]
-        notes: Option<PathBuf>,
-        /// Asset to upload; repeat for multiple files
-        #[arg(long = "asset")]
-        assets: Vec<PathBuf>,
-        /// Publish the existing draft and mark it latest
-        #[arg(long)]
-        finalize: bool,
-    },
-    /// Check release workflow status
-    Status {
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// List the regressions reported against a release, and what they hold
-    Issues {
-        /// Release (e.g. v0.15.3); every open regression without one
-        version: Option<String>,
-        #[arg(long)]
-        json: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// File a regression against a release
-    Regress {
-        /// Release it regressed in (e.g. v0.15.3)
-        version: String,
-        /// Issue title
-        title: String,
-    },
-    /// Move stable to the newest soaked release no regression covers
-    Promote {
-        /// Say what would move or what holds it, changing nothing
-        #[arg(long)]
-        dry_run: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-}
-
-#[derive(Subcommand, Debug)]
 pub enum WtCommand {
     /// Commit changes and push unless on the default branch
     Commit {
@@ -3365,8 +3238,7 @@ pub enum WtCommand {
         /// Reclaim old generated output from completed Tasks; retain checkouts
         #[arg(long)]
         builds: bool,
-        /// Delete origin and local branches tied to merged PRs, finished
-        /// Tasks, or published release candidates
+        /// Delete origin and local branches tied to merged PRs or finished Tasks
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
         /// Emit every checkout's verdict, or build cleanup receipts

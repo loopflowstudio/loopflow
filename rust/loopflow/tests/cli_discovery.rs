@@ -803,6 +803,21 @@ fn sign_in_has_one_owner_without_predecessor_aliases() {
 }
 
 #[test]
+fn release_skills_remain_available_after_retiring_the_command() {
+    let repo = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    for args in [&["release", "check"][..], &["repo", "release", "check"][..]] {
+        let output = run(repo.path(), home.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("release"));
+    }
+    for skill in ["release-run", "release-notes"] {
+        let help = success(run(repo.path(), home.path(), &["help", skill]));
+        assert!(String::from_utf8_lossy(&help).contains("skill (builtin)"));
+    }
+}
+
+#[test]
 fn moved_commands_have_one_owner_and_keep_their_short_names() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
@@ -814,7 +829,6 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         (vec!["submit"], vec!["wt", "submit"]),
         (vec!["land"], vec!["wt", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
-        (vec!["release", "run"], vec!["repo", "release", "run"]),
         (vec!["ci"], vec!["repo", "ci"]),
         (vec!["reteam"], vec!["wave", "plan", "reteam"]),
     ] {

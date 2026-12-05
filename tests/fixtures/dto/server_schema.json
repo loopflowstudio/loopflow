@@ -3707,7 +3707,7 @@
           "type": "string"
         },
         "operation": {
-          "description": "The operation that `lf` carries: `checkout.sync`, `pr.land`,\n`repo.release`, `graph.run`, `skill.run`.",
+          "description": "The operation that `lf` carries: `checkout.sync`, `pr.land`,\n`graph.run`, `skill.run`.",
           "type": "string"
         },
         "run": {
@@ -19969,55 +19969,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf repo release run [<version>] [-t <target>] --json`, started\ndetached: the Process carrying the release.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "repo.release",
-              "target": null,
-              "version": "minor"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.release",
-              "type": "string"
-            },
-            "target": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "version": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "version",
-            "target"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Launched"
-          },
-          "x-result-example": {
-            "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
-            "log": "/Users/maya/.lf/logs/graph-repository-release-85c31c1e-850c-4821-878d-55527b6dba46.log",
-            "operation": "repo.release",
-            "run": "release minor (the default target)"
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.",
           "examples": [
             {
@@ -20258,6 +20209,12 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/Launched"
+          },
+          "x-result-example": {
+            "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
+            "log": "/Users/maya/.lf/logs/graph-code-85c31c1e-850c-4821-878d-55527b6dba46.log",
+            "operation": "graph.run",
+            "run": "graph code"
           }
         },
         {

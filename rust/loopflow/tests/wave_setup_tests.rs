@@ -392,9 +392,40 @@ fn your_own_value_wins_for_you_until_you_unset_it() {
     ok(&["--wave", "research", "unset", "agent"]);
     assert_eq!(agent()["value"], "codex:o3");
     assert_eq!(agent()["source"], "repository");
-    assert!(!lf(repo.path(), home.path(), &["set", "release", "x"])
-        .status
-        .success());
+}
+
+#[test]
+fn a_legacy_release_block_loads_but_cannot_be_set() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.create_file(
+        ".lf/config.yaml",
+        "agent: codex\nrelease:\n  targets:\n    cli:\n      workflow: .github/workflows/release.yml\n",
+    );
+    repo.create_file(".lf/skills/probe.md", "Probe.");
+    let output = lf(
+        repo.path(),
+        home.path(),
+        &["config", "settings", "--skill", "probe", "--json"],
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("skipping release: unknown setting"),
+        "{output:?}"
+    );
+    let settings = json(output);
+    assert_eq!(settings[0]["settings"]["agent"]["value"], "codex");
+
+    for args in [
+        &["set", "release", "{}"][..],
+        &["--setting", "release={}", "config", "show", "--json"][..],
+    ] {
+        let output = lf(repo.path(), home.path(), args);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("unknown setting release"),
+            "{output:?}"
+        );
+    }
 }
 
 #[test]
@@ -403,10 +434,7 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
     let home = tempfile::tempdir().unwrap();
     repo.create_file(".lf/skills/probe.md", "Probe.");
     repo.create_file(".lf/wave/infra/GOAL.md", "Keep it boring.\n");
-    repo.create_file(
-        ".lf/wave/infra/config.yaml",
-        "agent: codex\nrelease:\n  targets: {}\n",
-    );
+    repo.create_file(".lf/wave/infra/config.yaml", "agent: codex\nland: local\n");
     repo.stage_all();
     repo.commit("Misplace a repository setting");
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
@@ -431,7 +459,7 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
     );
     assert!(
         String::from_utf8_lossy(&output.stderr)
-            .contains("config.yaml:2: skipping release: setting does not apply here"),
+            .contains("config.yaml:2: skipping land: setting does not apply here"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );

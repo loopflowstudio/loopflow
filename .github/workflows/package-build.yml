@@ -40,8 +40,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Exercise revoked-token recovery
         run: >-
-          cargo test -p loopflow --test agent_tests
-          release_acceptance_recovers_from_a_revoked_selected_account -- --exact
+          cargo test -p loopflow-execution --lib
+          agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in -- --exact
 
   native-packages:
     strategy:

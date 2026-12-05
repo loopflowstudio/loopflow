@@ -43,3 +43,5 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 14. **Served start routing.** Route even a live CLI work Session through `session.continue`. SQLite binds a terminal while the provider is preparing, so a terminal ID alone cannot tell a second opener that the registry can serve its view. The server checks both under the launch lock.
 
 15. **Start worker capacity.** Allow four concurrent served starts on the existing 12-thread blocking pool. Preparation may need another worker for checkout or a provider callback. The permit stays with the blocking start through cancellation.
+
+16. **Keep the PTY through wake on the `End` connection.** Closing that connection releases an ended PTY if no replacement started. The holder keeps the previous exit in its inventory during the gap, and the server records which holder request owns the new exit receipt. A server that dies between preparation and spawn can leave a receipt for a child that never started.

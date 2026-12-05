@@ -1,25 +1,19 @@
-at: 15760669e9d9b352018e2a7d6f113e45c6ca0f10
+at: 287986b0f1dc73b5aad57039726bf56f42c5bc6e
 first:
   - path: docs/sessions.md
-    why: Startup, placement, and recovery behavior
+    why: Work Session opening and idle wake behavior
   - path: rust/loopflow-execution/src/machine/wire.rs
-    why: Held Session continuation request
-  - path: rust/loopflow/src/server/session_runtime.rs
-    why: Resolve, prepare, and start under one lock
-  - path: rust/loopflow-execution/src/ops/human_session.rs
-    why: Choose fresh or recorded provider input
-  - path: rust/loopflow-execution/src/harness/native_session.rs
-    why: Claim the attachment and prepare the provider
+    why: Session continuation request and reply
   - path: rust/loopflow-execution/src/os_process/provider_launch.rs
-    why: Shared command and descriptor setup
-  - path: rust/loopflow-execution/src/transport/registry.rs
-    why: Persist receipts and recover the holder's child
-  - path: rust/loopflow-storage/src/sqlite/processes.rs
-    why: Write holder and provider identities under one fence
+    why: The launch shared by chats and holders
+  - path: rust/loopflow/src/server/session_runtime.rs
+    why: One launch lock covers starts and wakes
   - path: rust/loopflow-execution/src/terminal_holder.rs
-    why: Spawn the provider in its controlling terminal
+    why: The End connection retains the PTY through replacement
+  - path: rust/loopflow-execution/src/transport/registry.rs
+    why: Attachment transfer, exit receipts and restart adoption
   - path: rust/loopflow/tests/transport_tests.rs
-    why: CLI starts, concurrent opens, and Machine restart
-  - path: rust/loopflow-execution/src/harness/launch_matrix.rs
-    why: Attachment and agent identities across five harnesses
-hide: []
+    why: Real CLI, holder and viewer across a wake
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated Machine server schema

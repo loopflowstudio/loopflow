@@ -17,10 +17,13 @@ Skip routine CRUD and toy tasks. Focus on the real mistakes and systems-design f
 
 Read across all three sources (whatever exists in this repo):
 - **Session history:** `lf session list --json` and recent transcripts/steers — look for Sessions where a person had to redirect repeatedly, undo a bad abstraction, or rescue a stuck run.
-- **Git & PR history:** `git log` for multi-commit fix chains, reverts, performance/contention fixes, and large deletions; closed-unmerged PRs and human review feedback (`gh pr list --state closed`).
+- **Git & PR history:** `git log` for multi-commit fix chains, reverts, performance/contention fixes, post-`concept-review` consolidations, big net-negative `compress` commits, and closed-unmerged PRs (`gh pr list --state closed`).
 - **Open Tasks & Waves:** `lf wave list --json`, `lf wave status <wave> --json`, `GOAL.md`, and `lf memory list` — anchor on the problems and architectures this repo actually cares about right now.
 
-Pick candidates where the real property is **mechanically testable** (scale fixture, query plan, fault injection, race interleaving, crash state, or structural deletion) — or a concrete rejected-design / security trap for review skills (`concept-review`, `security-review`).
+Cover the skills that drive real quality, not only single-shot `implement`:
+- **`implement` / `graph:build` evals:** real bugs and systems-design fixes with deterministic scale, query-plan, fault-injection, or crash-recovery holdouts.
+- **`concept-review` evals:** pre-review diffs or rejected PRs where a conceptual or trust-boundary flaw existed (plus clean negative controls that should return `advance`).
+- **`compress` evals:** real pre-simplification states where unifying duplicated abstractions cut significant net LOC while keeping behavior green.
 
 ## 2. Author `.lf/evals/<id>/`
 

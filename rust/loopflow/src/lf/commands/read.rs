@@ -1060,6 +1060,7 @@ impl Read {
                     wave: wave.as_deref(),
                     project: project.as_deref(),
                     task: task.as_deref(),
+                    ..Default::default()
                 },
                 None,
             )?),
@@ -1068,6 +1069,7 @@ impl Read {
                     wave: None,
                     project: None,
                     task: Some(task),
+                    ..Default::default()
                 };
                 value(&usage::context_report(&usage::sessions(0, filter, None)?)?)
             }

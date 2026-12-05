@@ -159,6 +159,28 @@ impl SqliteStore {
         at(&snapshot, id)
     }
 
+    pub fn work_cost(&self, id: &WorkId) -> StoreResult<Option<f64>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let subtree = crate::work::ancestry::subtree("?1");
+        // Strip the CTE column's affinity so SQLite can seek the expression index.
+        Ok(conn.query_row(
+            &format!(
+                "{subtree}, owners(id) AS (
+                     SELECT id FROM subtree
+                     UNION ALL
+                     SELECT r.repo FROM subtree b
+                     CROSS JOIN repository_plans r ON r.id=b.repository AND r.selected=1
+                     WHERE b.depth=0 AND b.parent IS NULL
+                 )
+                 SELECT SUM(cost_usd) FROM history.turns
+                 WHERE cost_usd IS NOT NULL
+                   AND COALESCE(task_id,wave_id,repository) IN (SELECT +id FROM owners)"
+            ),
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn work_label(&self, id: &TaskId) -> StoreResult<String> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -294,7 +316,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare_cached(&format!(
             "{}, links AS (
-                 SELECT l.*, row_number() OVER (
+                 SELECT l.work_id,l.domain,l.provider,l.external_kind,l.external_id,
+                        l.external_identifier,l.external_url,row_number() OVER (
                      PARTITION BY l.domain,l.provider,l.external_kind ORDER BY a.depth
                  ) AS nearest
                  FROM lineage a CROSS JOIN work_links l ON l.work_id=a.id

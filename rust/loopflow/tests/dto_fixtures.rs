@@ -298,6 +298,7 @@ fn task_detail_says_each_fact_once() {
     use loopflow::lf::commands::task_row::TaskDetail;
     let json = include_str!("../../../tests/fixtures/dto/task_detail.json");
     let detail: TaskDetail = serde_json::from_str(json).unwrap();
+    assert_eq!(detail.plan.spend_usd, Some(1.25));
     assert_eq!(
         detail.task.state,
         Some(loopflow_execution::durable::TaskState::Active)
@@ -391,6 +392,7 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
         );
     }
     let pane: DesktopTaskPane = serde_json::from_value(wire).unwrap();
+    assert_eq!(pane.plan.spend_usd, None);
     // A follow-up names the Task it was filed from and lists its own.
     assert_eq!(pane.parent.as_ref().unwrap().identifier, "LOO-1");
     assert_eq!(

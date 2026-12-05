@@ -66,6 +66,9 @@ pub fn resolve_child(
     }
     let mut matches = Vec::new();
     if prefix.is_empty() {
+        if name == "activity" {
+            return Ok(Some(vec!["session".into(), "history".into()]));
+        }
         let owner = match name {
             "resume" => Some("session"),
             // `lf release` stays the release command.
@@ -120,6 +123,9 @@ fn flag<'a>(command: &'a Command, value: &str) -> Option<&'a clap::Arg> {
     command.get_arguments().find(|arg| {
         if let Some(long) = value.strip_prefix("--") {
             arg.get_long() == Some(long)
+                || arg
+                    .get_all_aliases()
+                    .is_some_and(|aliases| aliases.contains(&long))
         } else if let Some(short) = value.strip_prefix('-').and_then(|v| v.chars().next()) {
             arg.get_short() == Some(short)
         } else {

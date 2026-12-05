@@ -647,7 +647,7 @@ fn history_owns_recorded_reads_and_replay() {
     else {
         panic!("expected the default history feed");
     };
-    assert_eq!(feed.task.as_deref(), Some("LOO-123"));
+    assert_eq!(feed.work.as_deref(), Some("LOO-123"));
     assert_eq!(feed.since, "24h");
     assert!(feed.json);
 
@@ -686,8 +686,14 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
             success(run(repo.path(), home.path(), &["help", "history", verb]))
         );
     }
-    let retired = run(repo.path(), home.path(), &["help", "activity"]);
-    assert_eq!(retired.status.code(), Some(2));
+    assert_eq!(
+        success(run(repo.path(), home.path(), &["help", "activity"])),
+        success(run(
+            repo.path(),
+            home.path(),
+            &["help", "session", "history"]
+        )),
+    );
     assert!(!home.path().join(".lf").exists());
 
     for (command, args, expected) in [

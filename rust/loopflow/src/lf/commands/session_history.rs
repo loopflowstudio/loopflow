@@ -41,8 +41,65 @@ pub(crate) fn collect_history(
         &database,
         loopflow_execution::store::token_key::encryption_key,
     )?;
+    history(&store, filter, parent, since)
+}
+
+pub(crate) fn work_scope(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    filter: WorkFilter,
+) -> Result<Option<loopflow_storage::sqlite::sessions::WorkHistoryScope>> {
+    if filter.work.is_none()
+        && (!filter.current_repository
+            || filter.project.is_some()
+            || filter.wave.is_some()
+            || filter.task.is_some())
+    {
+        return Ok(None);
+    }
+    if filter.current_repository {
+        if let Some(repo) = loopflow_execution::repository::current()? {
+            return Ok(Some(
+                store.work_history_scope(&repo.to_string(), filter.work)?,
+            ));
+        }
+    }
+    let Some(address) = filter.work else {
+        return Ok(None);
+    };
+    let mut matches = Vec::new();
+    for path in store.repository_paths()? {
+        let repo = path.to_string_lossy();
+        if let Some(work) = store.work_at(&repo, address)? {
+            matches.push((repo.into_owned(), work.id));
+        }
+    }
+    match matches.as_slice() {
+        [(repo, id)] => Ok(Some(store.work_history_scope(repo, Some(id.as_str()))?)),
+        [] => Err(anyhow!("unknown Work {address:?}")),
+        _ => Err(anyhow!(
+            "Work {address:?} matches several repositories: {}",
+            matches
+                .iter()
+                .map(|(repo, _)| repo.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
+pub(crate) fn history(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    filter: WorkFilter,
+    parent: Option<&str>,
+    since: i64,
+) -> Result<Vec<SessionHistory>> {
+    if let Some(work) = work_scope(store, filter)? {
+        return Ok(
+            loopflow_execution::store::sessions::work_conversation_history(store, &work, since)?,
+        );
+    }
     Ok(loopflow_execution::store::sessions::conversation_history(
-        &store,
+        store,
         filter.wave,
         filter.project,
         filter.task,

@@ -75,7 +75,11 @@ fn command_arg_tables(command: &clap::Command, inherited: &HashSet<clap::Id>) ->
         if let Some(short) = arg.get_short() {
             direct.insert(format!("-{short}"), takes);
         }
-        if let Some(long) = arg.get_long() {
+        for long in arg
+            .get_long()
+            .into_iter()
+            .chain(arg.get_all_aliases().into_iter().flatten())
+        {
             direct.insert(format!("--{long}"), takes);
         }
     }
@@ -1197,7 +1201,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             unreachable!("shared mutation dispatch precedes this command")
         }
         TaskCommand::Context { issue, json } => {
-            loopflow::lf::commands::usage::run(true, *json, 0, None, None, Some(issue), None)
+            loopflow::lf::commands::usage::task_context(issue, *json)
         }
         TaskCommand::Runs { issue, after, json } => loopflow::lf::commands::graph_inventory::list(
             &loopflow::lf::commands::graph_inventory::GraphProcessInventoryArgs {

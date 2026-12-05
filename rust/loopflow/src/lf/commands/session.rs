@@ -54,7 +54,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             super::screens::print(super::read::Read::SessionCard { id: id.clone() })
         }
         SessionCommand::List(args) => list_sessions(args),
-        SessionCommand::Usage(args) => super::history::usage(args),
+        SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref()),
         SessionCommand::Retention { json } => super::history_transcript::retention(*json),
         SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd),
         SessionCommand::History {
@@ -62,7 +62,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             feed,
             cmd: None,
             ..
-        } => super::activity::run(feed),
+        } => super::activity::run(feed, cli.work.as_deref()),
         _ => loopflow_execution::runtime::block_on(run_async(command, cli)),
     }
 }

@@ -89,7 +89,7 @@ pub(crate) fn select_in_scope(
                    OR (n.parent IS NULL AND (instr(?3,'/')=0 OR lower(n.path)=lower(?3)))
                 GROUP BY n.id
              ), ranked AS (
-                SELECT *, dense_rank() OVER (ORDER BY distance) AS preference FROM matches
+                SELECT id,dense_rank() OVER (ORDER BY distance) AS preference FROM matches
              ) SELECT n.id,{path} AS path FROM ranked n WHERE preference=1 ORDER BY path,n.id",
         ))?;
         let matches = names

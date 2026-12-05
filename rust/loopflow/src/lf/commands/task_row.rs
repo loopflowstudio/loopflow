@@ -58,7 +58,7 @@ pub struct TaskRowGraph {
 
 /// `lf task status`: one Task with its Sessions, Graph processes and comments.
 /// The enclosing Task names each one's Task and Wave. Wire type; no defaults.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskDetail {
     #[serde(flatten)]
     pub plan: super::waves::WorkPlan,

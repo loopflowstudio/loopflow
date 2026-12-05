@@ -1455,10 +1455,9 @@
       ]
     },
     "ClosedTaskPageSnapshot": {
-      "description": "`lf task list --closed --json`: one page of closed Tasks.",
+      "description": "A page of closed Work in closing order.",
       "properties": {
         "next": {
-          "description": "Pass as `--after` for the next page; absent on the last page.",
           "type": [
             "string",
             "null"
@@ -2059,6 +2058,12 @@
           },
           "type": "array"
         },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WorkLink"
+          },
+          "type": "array"
+        },
         "overview": {
           "anyOf": [
             {
@@ -2089,7 +2094,7 @@
               "type": "null"
             }
           ],
-          "description": "The Task this one was filed from; `null` for top-level work."
+          "description": "The tree parent; `null` for the repository root."
         },
         "plan_error": {
           "type": [
@@ -2120,6 +2125,14 @@
             }
           ]
         },
+        "spend_usd": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "sync": {
           "anyOf": [
             {
@@ -2142,6 +2155,16 @@
         },
         "tracker_state": {
           "$ref": "#/$defs/TrackerState"
+        },
+        "work": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkRow"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2156,6 +2179,7 @@
         "overview",
         "graph_processes",
         "comments",
+        "spend_usd",
         "row",
         "parent",
         "children"
@@ -8158,7 +8182,7 @@
           "type": "object",
           "x-result": {
             "items": {
-              "$ref": "#/$defs/WorkLink"
+              "$ref": "#/$defs/WorkLink2"
             },
             "type": "array"
           }
@@ -14203,7 +14227,7 @@
               "type": "null"
             }
           ],
-          "description": "The Task this one was filed from; `null` for top-level work."
+          "description": "The Work's tree parent."
         },
         "row": {
           "$ref": "#/$defs/RoadmapTask"
@@ -16288,6 +16312,11 @@
           "type": "string"
         },
         {
+          "const": "area",
+          "description": "Named Work shown as a parent on the Work list.",
+          "type": "string"
+        },
+        {
           "const": "backlog",
           "description": "Waiting for someone to pick it up: unstarted, or started and unassigned.",
           "type": "string"
@@ -16658,6 +16687,12 @@
         },
         "repo_id": {
           "type": "string"
+        },
+        "short_name": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "state": {
           "type": [
@@ -17503,7 +17538,7 @@
           "type": "array"
         },
         "uncommitted": {
-          "description": "Files under `.lf/wave/<name>` with edits nobody committed on the main\ncheckout; removal deletes them with the directory, and Git keeps no copy.",
+          "description": "Retained for clients that decoded the released removal preview.",
           "items": {
             "type": "string"
           },
@@ -17973,6 +18008,47 @@
       "type": "string"
     },
     "WorkLink": {
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "domain",
+        "provider",
+        "kind",
+        "external_id",
+        "identifier",
+        "url"
+      ],
+      "type": "object"
+    },
+    "WorkLink2": {
       "description": "A readable, activatable Work link. Printing one opens nothing.",
       "properties": {
         "conversation": {
@@ -18150,6 +18226,76 @@
           "type": "object"
         }
       ]
+    },
+    "WorkRow": {
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "short_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "short_name",
+        "identifier",
+        "title",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned"
+      ],
+      "type": "object"
     },
     "WorkSource": {
       "description": "How this attempt received its work attribution; absent for unrecorded history.",

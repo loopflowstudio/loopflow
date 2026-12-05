@@ -695,6 +695,7 @@ pub(crate) async fn wave_detail(store: &SharedStore, wave: &Wave) -> Result<Wave
                     wave: Some(wave.slug()),
                     project: None,
                     task: None,
+                    ..Default::default()
                 },
             ),
         ),
@@ -1317,12 +1318,14 @@ where
 }
 
 /// Saved plan facts shared by the terminal reading and Desktop pane.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkPlan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<loopflow_storage::sqlite::work_tree::WorkRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<loopflow_storage::sqlite::work_tree::WorkLink>,
+    #[serde(default)]
+    pub spend_usd: Option<f64>,
 }
 
 impl WorkPlan {
@@ -1331,6 +1334,7 @@ impl WorkPlan {
         Ok(Self {
             work: store.work_by_id(&id)?,
             links: store.work_links(&id)?,
+            spend_usd: store.work_cost(&id)?,
         })
     }
 
@@ -1341,6 +1345,9 @@ impl WorkPlan {
     }
 
     pub fn print(&self) {
+        if let Some(spend) = self.spend_usd {
+            println!("Recorded spend: ${spend:.2}");
+        }
         if let Some(work) = &self.work {
             if let Some(reason) = &work.end_reason {
                 println!("Ended: {reason}");

@@ -98,26 +98,52 @@ pub(crate) fn subscribe(
     window: HistoryWindow,
     transport: loopflow_execution::read_stream::Transport,
 ) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    subscribe_window(window, transport, None, false)
+}
+
+fn subscribe_window(
+    window: HistoryWindow,
+    transport: loopflow_execution::read_stream::Transport,
+    work: Option<String>,
+    current_repository: bool,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
     loopflow_execution::read_stream::start(
         loopflow_execution::read_stream::Watch::History,
         window,
-        |store, window| async move { read(store.as_ref().map(|store| &store.sqlite), &window) },
+        move |store, window| {
+            let work = work.clone();
+            async move {
+                read(
+                    store.as_ref().map(|store| &store.sqlite),
+                    &window,
+                    work.as_deref(),
+                    current_repository,
+                )
+            }
+        },
         transport,
     )
 }
 
-pub fn run(options: &super::history::HistoryFeed) -> Result<()> {
+pub fn run(options: &super::history::HistoryFeed, work: Option<&str>) -> Result<()> {
+    let work = options.work.as_deref().or(work);
     let window = HistoryWindow {
         since: options.since.clone(),
         limit: options.limit,
-        wave: options.wave.clone(),
+        wave: None,
         project: options.project.clone(),
-        task: options.task.clone(),
+        task: None,
     };
     if options.subscribe {
-        return subscribe(window, loopflow_execution::read_stream::Transport::Stdio).map(drop);
+        return subscribe_window(
+            window,
+            loopflow_execution::read_stream::Transport::Stdio,
+            work.map(str::to_owned),
+            true,
+        )
+        .map(drop);
     }
-    let snapshot = snapshot(&window)?;
+    let snapshot = read_snapshot(&window, work, true)?;
     if options.json {
         println!(
             "{}",
@@ -133,15 +159,28 @@ pub fn run(options: &super::history::HistoryFeed) -> Result<()> {
 
 /// What `lf history --json` prints for `window`.
 pub(crate) fn snapshot(window: &HistoryWindow) -> Result<WorkActivitySnapshot> {
+    read_snapshot(window, None, false)
+}
+
+fn read_snapshot(
+    window: &HistoryWindow,
+    work: Option<&str>,
+    current_repository: bool,
+) -> Result<WorkActivitySnapshot> {
     let path = loopflow_execution::store::database_path_from_env()?;
     let store = path
         .exists()
         .then(|| loopflow_execution::store::open_sqlite(&path))
         .transpose()?;
-    read(store.as_ref(), window)
+    read(store.as_ref(), window, work, current_repository)
 }
 
-fn read(store: Option<&SqliteStore>, window: &HistoryWindow) -> Result<WorkActivitySnapshot> {
+fn read(
+    store: Option<&SqliteStore>,
+    window: &HistoryWindow,
+    work: Option<&str>,
+    current_repository: bool,
+) -> Result<WorkActivitySnapshot> {
     let limit = window.limit;
     let since = parse_since(&window.since, loopflow_execution::observe::now())?.unix_timestamp();
     if limit == 0 || limit > MAX_LIMIT {
@@ -154,6 +193,9 @@ fn read(store: Option<&SqliteStore>, window: &HistoryWindow) -> Result<WorkActiv
         wave: window.wave.as_deref(),
         project: window.project.as_deref(),
         task: window.task.as_deref(),
+        work: work
+            .filter(|_| window.wave.is_none() && window.project.is_none() && window.task.is_none()),
+        current_repository,
     };
     match store {
         Some(store) => build_snapshot(store, since, limit, filter),
@@ -173,14 +215,62 @@ pub(crate) fn build_snapshot(
     limit: usize,
     filter: WorkFilter<'_>,
 ) -> Result<WorkActivitySnapshot> {
-    let catalog = WorkCatalog::new(store.work_identities()?)?;
-    let mut pending = store.pending_conversation_history(
+    use loopflow_storage::sqlite::sessions::HistorySelection;
+    let scope = super::session_history::work_scope(store, filter)?;
+    let mut catalog = if scope.is_none() {
+        WorkCatalog::new(store.work_identities()?)?
+    } else {
+        WorkCatalog::default()
+    };
+    let mut pending = store.pending_inputs(
         filter.wave,
         filter.project,
         filter.task,
-        since,
-        true,
+        None,
+        (since, true, None),
+        scope
+            .as_ref()
+            .map_or(HistorySelection::All, HistorySelection::Work),
     )?;
+    let mut owner = |task: Option<&loopflow_model::durable::TaskId>,
+                     wave: Option<&loopflow_model::id::WaveId>,
+                     repo: Option<&str>|
+     -> Result<Option<WorkOwner>> {
+        if let Some(scope) = &scope {
+            if !scope.contains(task.map(|id| id.as_str()), wave.map(|id| id.as_str()), repo) {
+                return Ok(None);
+            }
+        }
+        let work = if let Some(task) = task {
+            WorkRef::Task(task.clone())
+        } else if let Some(wave) = wave {
+            WorkRef::Wave(wave.clone())
+        } else if let (Some(_), Some(repo)) = (&scope, repo) {
+            let Some(repository) = store.repository_id(repo)? else {
+                return Ok(None);
+            };
+            WorkRef::Repository(repository)
+        } else {
+            return Ok(None);
+        };
+        if let Some(owner) = catalog.owners.get(&work) {
+            return Ok(owner.matches(filter).then(|| owner.clone()));
+        }
+        if scope.is_none() {
+            return Ok(None);
+        }
+        let id = loopflow_model::id::WorkId::parse(work.id())?;
+        let Some(row) = store.work_by_id(&id)? else {
+            return Ok(None);
+        };
+        let owner = WorkOwner {
+            work: work.clone(),
+            subject: row.identifier,
+            selectors: Vec::new(),
+        };
+        catalog.owners.insert(work, owner.clone());
+        Ok(Some(owner))
+    };
     pending
         .inputs
         .sort_by_key(|input| std::cmp::Reverse(input.latest));
@@ -193,21 +283,25 @@ pub(crate) fn build_snapshot(
         let snapshot =
             loopflow_execution::store::sessions::project_history_input(store, &pending, input)?;
         let mut found = Vec::new();
-        let work = snapshot
-            .task_id
-            .clone()
-            .map(WorkRef::Task)
-            .or_else(|| snapshot.wave_id.clone().map(WorkRef::Wave));
-        if let Some(work) = work.and_then(|work| catalog.owners.get(&work)) {
-            found.extend(input_entries(&snapshot, work, since));
+        let local_repo = snapshot
+            .origin
+            .is_none()
+            .then_some(snapshot.repo.as_deref())
+            .flatten();
+        if let Some(work) = owner(
+            snapshot.task_id.as_ref(),
+            snapshot.wave_id.as_ref(),
+            local_repo,
+        )? {
+            found.extend(input_entries(&snapshot, &work, since));
         }
         for provider in &snapshot.providers {
-            let work = provider
-                .task_id
-                .clone()
-                .map(WorkRef::Task)
-                .or_else(|| provider.wave_id.clone().map(WorkRef::Wave));
-            let Some(owner) = work.and_then(|work| catalog.owners.get(&work)) else {
+            let Some(owner) = owner(
+                provider.task_id.as_ref(),
+                provider.wave_id.as_ref(),
+                local_repo,
+            )?
+            else {
                 continue;
             };
             for (phase, at) in [
@@ -225,7 +319,7 @@ pub(crate) fn build_snapshot(
                     ),
                     at,
                     format!("{} provider {phase}", snapshot.label()),
-                    owner,
+                    &owner,
                     WorkActivityFact::ProviderHistoryRecorded {
                         session_id: snapshot.session_id.clone(),
                         captured: snapshot.captured,
@@ -240,15 +334,10 @@ pub(crate) fn build_snapshot(
                 ));
             }
         }
-        entries.extend(found.into_iter().filter(|entry| {
-            catalog
-                .owners
-                .get(&entry.work)
-                .is_some_and(|owner| owner.matches(filter))
-        }));
+        entries.extend(found);
     }
 
-    Ok(finalize_snapshot(entries, limit, &catalog, filter))
+    Ok(finalize_snapshot(entries, limit))
 }
 
 /// Whether `limit + 1` entries are newer than `bound`, the latest time any
@@ -318,18 +407,7 @@ fn input_entries(input: &SessionHistory, work: &WorkOwner, since: i64) -> Vec<Wo
     entries
 }
 
-fn finalize_snapshot(
-    mut entries: Vec<WorkActivityEntry>,
-    limit: usize,
-    catalog: &WorkCatalog,
-    filter: WorkFilter<'_>,
-) -> WorkActivitySnapshot {
-    entries.retain(|entry| {
-        catalog
-            .owners
-            .get(&entry.work)
-            .is_some_and(|owner| owner.matches(filter))
-    });
+fn finalize_snapshot(mut entries: Vec<WorkActivityEntry>, limit: usize) -> WorkActivitySnapshot {
     entries.sort_by(|left, right| {
         right
             .recorded_at
@@ -416,15 +494,6 @@ mod tests {
         }
     }
 
-    fn catalog(owners: &[WorkOwner]) -> WorkCatalog {
-        WorkCatalog {
-            owners: owners
-                .iter()
-                .map(|owner| (owner.work.clone(), owner.clone()))
-                .collect(),
-        }
-    }
-
     fn entry(id: &str, recorded_at: i64, owner: &WorkOwner) -> WorkActivityEntry {
         activity_entry(
             id.to_string(),
@@ -439,40 +508,9 @@ mod tests {
     }
 
     #[test]
-    fn filters_apply_before_ordering_and_cap() {
-        let other = task_owner("W2-2", "other", "live");
-        let target = task_owner("W2-1", "control", "live");
-        let catalog = catalog(&[other.clone(), target.clone()]);
-        let entries = vec![
-            entry("other-new", 30, &other),
-            entry("target-old", 10, &target),
-            entry("target-new", 20, &target),
-        ];
-        let snapshot = finalize_snapshot(
-            entries,
-            1,
-            &catalog,
-            WorkFilter {
-                wave: Some("live"),
-                project: Some("control"),
-                task: Some("W2-1"),
-            },
-        );
-
-        assert!(snapshot.truncated);
-        assert_eq!(snapshot.items[0].id, "target-new");
-    }
-
-    #[test]
     fn ordering_has_a_stable_tie_breaker() {
         let owner = task_owner("W2-1", "control", "live");
-        let catalog = catalog(std::slice::from_ref(&owner));
-        let snapshot = finalize_snapshot(
-            vec![entry("a", 10, &owner), entry("b", 10, &owner)],
-            50,
-            &catalog,
-            WorkFilter::default(),
-        );
+        let snapshot = finalize_snapshot(vec![entry("a", 10, &owner), entry("b", 10, &owner)], 50);
         assert_eq!(
             snapshot
                 .items
@@ -550,24 +588,6 @@ mod tests {
             !settled(&entries, 1, 20),
             "an unread entry could tie and win"
         );
-    }
-
-    #[test]
-    fn conflicting_filters_return_no_activity() {
-        let owner = task_owner("W2-1", "control", "live");
-        let catalog = catalog(std::slice::from_ref(&owner));
-        let snapshot = finalize_snapshot(
-            vec![entry("target", 10, &owner)],
-            50,
-            &catalog,
-            WorkFilter {
-                wave: Some("another-wave"),
-                project: Some("control"),
-                task: Some("W2-1"),
-            },
-        );
-        assert!(snapshot.items.is_empty());
-        assert!(!snapshot.truncated);
     }
 
     #[test]

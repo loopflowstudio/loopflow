@@ -44,9 +44,11 @@ pub(crate) mod work_catalog;
 pub mod work_route;
 pub mod write;
 
-/// One drill over the Wave → Project → Task Work hierarchy.
+/// A Work subtree, or a released read that still supplies its old filters.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct WorkFilter<'a> {
+    pub work: Option<&'a str>,
+    pub current_repository: bool,
     pub wave: Option<&'a str>,
     pub project: Option<&'a str>,
     pub task: Option<&'a str>,

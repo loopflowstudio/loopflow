@@ -22,7 +22,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `work_pins`: work_id, pinned_at
 - `work_settings`: work_id, key, value_json, updated_at
 
-## Wave Project
+## Tracker Project
 
 - `project_changes`: order_effects_json, seq, id, project_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
 - `projects`: id, wave_id, external_project_id, created_at, project_slug, project_name, project_summary, planning_rank, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), ~~planning_initiatives~~ (leaving → LOO-995, remove_chapters), planning_teams, description, pm_snapshot_synced_at, updated_at, work_state, work_terminal_at, ~~iteration~~ (leaving → LOO-995, remove_chapters), status, ~~legacy_current~~ (leaving → LOO-995, remove_chapters), ~~krs~~ (leaving → LOO-995, remove_chapters), ~~metric_targets~~ (leaving → LOO-995, remove_chapters)

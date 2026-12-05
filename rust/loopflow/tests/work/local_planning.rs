@@ -3274,3 +3274,92 @@ fn a_sibling_worktree_reads_wave_memory_without_tracker_rows() {
         .unwrap()
         .contains("source cli"));
 }
+
+#[test]
+fn work_telemetry_follows_the_subtree_before_limiting_activity() {
+    let repo = TestRepo::new();
+    let outside = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    let create = |directory: &Path, name: &str, parent: &str| {
+        lf(
+            directory,
+            home.path(),
+            &[
+                "work", "create", "--name", name, "--parent", parent, "--json",
+            ],
+        )["work"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let area = create(repo.path(), "platform", "none");
+    let child = create(repo.path(), "sync", "platform");
+    let leaf = create(repo.path(), "delivery", "platform/sync");
+    let sibling = create(repo.path(), "ops", "none");
+    let other = create(outside.path(), "platform", "none");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
+    let now = time::OffsetDateTime::now_utc().unix_timestamp() - 60;
+    for (offset, (name, task, wave, cost)) in [
+        ("area", None, Some(&area), Some(1.0)),
+        ("nested", Some(&child), None, Some(2.0)),
+        ("leaf", Some(&leaf), Some(&sibling), Some(4.0)),
+        ("sibling", Some(&sibling), None, None),
+        ("other", Some(&other), None, Some(16.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let session = store.test_session(
+            name,
+            &loopflow_execution::session_record::new_artifact_key(),
+        );
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET task_id=?2 WHERE id=?1",
+                rusqlite::params![session.id.as_str(), task.or(wave)],
+            )
+            .unwrap();
+        history
+            .execute(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,wave_id,
+                 started_at,ended_at,usage_at,total_input_tokens,usage_final,usage_partial,cost_usd)
+             VALUES(?1,?1,?1,?2,?3,?4,?4,?4,10,1,0,?5)",
+                rusqlite::params![session.id.as_str(), task, wave, now + offset as i64, cost],
+            )
+            .unwrap();
+    }
+    let usage = |args: &[&str]| {
+        let mut command = vec!["session", "usage", "--json"];
+        command.extend(args);
+        run(&command)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["session_id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(usage(&["--work", "platform"]), ["leaf", "nested", "area"]);
+    assert_eq!(usage(&["--task", "sync"]), ["leaf", "nested"]);
+    assert_eq!(usage(&["--wave", "platform/sync"]), ["leaf", "nested"]);
+    assert_eq!(usage(&[]), ["sibling", "leaf", "nested", "area"]);
+    let activity = run(&["activity", "--work", "platform", "--limit", "1", "--json"]);
+    assert_eq!(activity["truncated"], true);
+    assert_eq!(activity["items"][0]["subject"], "platform/sync/delivery");
+    let limited = run(&[
+        "session", "history", "--work", "platform", "--limit", "1", "--json",
+    ]);
+    assert_eq!(limited, activity);
+    assert_eq!(
+        run(&["work", "status", "platform", "--json"])["spend_usd"],
+        7.0
+    );
+    assert_eq!(
+        run(&["work", "status", "ops", "--json"])["spend_usd"],
+        Value::Null
+    );
+}

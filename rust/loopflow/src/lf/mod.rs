@@ -307,7 +307,37 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
+        let history_scope = match &self.command {
+            Some(Commands::Session {
+                cmd: SessionCommand::Usage(args),
+            }) if args.session.is_none() && !args.binds && args.parent.is_none() => {
+                Some(args.work.is_some() || args.project.is_some())
+            }
+            Some(Commands::Session {
+                cmd:
+                    SessionCommand::History {
+                        id: None,
+                        feed,
+                        cmd: None,
+                        ..
+                    },
+            }) => Some(feed.work.is_some() || feed.project.is_some()),
+            _ => None,
+        };
+        if let Some(has_scope) = history_scope {
+            if (self.task.is_some() && self.wave.is_some())
+                || (has_scope
+                    && (self.work.is_some() || self.task.is_some() || self.wave.is_some()))
+            {
+                return Err(clap::Error::raw(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "select a history scope only once",
+                ));
+            }
+            self.work = self.work.take().or(self.task.take()).or(self.wave.take());
+        }
         if self.work.is_some()
+            && history_scope.is_none()
             && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration() || matches!(cmd, ConfigCommand::Settings { .. }))
             && !matches!(
                 &self.command,
@@ -318,7 +348,7 @@ impl Cli {
         {
             return Err(clap::Error::raw(
                 clap::error::ErrorKind::ArgumentConflict,
-                "--work selects Work for configuration, list, or status",
+                "--work is unavailable for this command",
             ));
         }
         if let Some(Commands::Open(open)) = &mut self.command {

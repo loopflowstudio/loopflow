@@ -21,6 +21,12 @@
 - On lost tracker replies, record uncertainty rather than matching by title; rate-limit cooldowns pause the Home's Linear queue cleanly.
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.
 
+Task and Project rows own identity across trackers. A local Task gets its UUID
+before placement and keeps it when created in the tracker. A Linear Task uses
+the issue UUID on every Machine. An Asana Task keeps its Task ID when Asana
+assigns a GID. Ticket aliases are optional. Task IDs survive repeated imports
+and ticket changes.
+
 ## Shared plan through a hub
 
 Each Machine is its own hub by default (`loopflow-model::plan`). Spokes exchange pages via `plan.apply`/`plan.changes`/`plan.watch` with increasing sender sequences; hubs assign canonical plan order and deduplicate replays transactionally.

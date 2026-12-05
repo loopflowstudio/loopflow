@@ -1695,7 +1695,9 @@ pub(super) fn tracker_states_in(
                  AND e.kind='field' AND e.phase IN ('queued','sent')))
               AND ((area.abandoned_at IS NULL AND i.project_id IS NOT binding.external_id)
                    OR CASE WHEN parent.id IS NOT NULL AND i.team_id IS NOT NULL THEN
-                          NOT EXISTS(SELECT 1 FROM json_each(parent.team_ids) WHERE value=i.team_id)
+                          NOT EXISTS(SELECT 1 FROM json_each(
+                              CASE WHEN json_valid(parent.team_ids) THEN parent.team_ids END
+                          ) WHERE value=i.team_id)
                       ELSE 0 END))
              OR NOT i.project_id_observed OR i.claimed_project_id IS NOT i.project_id
              OR CASE WHEN observed.id IS NULL THEN 0

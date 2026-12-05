@@ -2790,7 +2790,10 @@ pub fn task_status(
         let store = task_store().await?;
         super::tracker_events::sync_repository(&store, &repo.to_string_lossy()).await;
         let mut task = match issue {
-            Some(issue) => super::planning_sync::find_task(&store, &repo.to_string_lossy(), issue)?,
+            Some(issue) => match repository_root_work(&store.sqlite, repo, issue)? {
+                Some(root) => Some(root),
+                None => super::planning_sync::find_task(&store, &repo.to_string_lossy(), issue)?,
+            },
             None => Some(
                 checkout_owner(&store, repo)
                     .await?
@@ -2878,11 +2881,34 @@ pub async fn read_task_status(
 }
 
 pub fn registered_task(store: &SqliteStore, repo: &Path, selector: &str) -> OpsResult<Task> {
+    if let Some(root) = repository_root_work(store, repo, selector)? {
+        return Ok(root);
+    }
     crate::store::children::resolve_task_id(store, selector, Some(&repo.to_string_lossy()))
         .and_then(|id| id.map(|id| store.task(&id)).transpose())
         .map_err(task_error)?
         .flatten()
         .ok_or_else(|| task_error(format!("Task {selector} is not registered")))
+}
+
+pub fn repository_root_work(
+    store: &SqliteStore,
+    repo: &Path,
+    selector: &str,
+) -> OpsResult<Option<Task>> {
+    if !selector.starts_with("repo_") {
+        return Ok(None);
+    }
+    let canonical = crate::repository::discover(repo).map_err(task_error)?;
+    let root = store
+        .repository_id(&canonical.to_string())
+        .map_err(task_error)?;
+    if root.as_ref().is_some_and(|root| root.as_str() == selector) {
+        return store
+            .task(&loopflow_model::durable::TaskId::from_raw(selector))
+            .map_err(task_error);
+    }
+    Ok(None)
 }
 
 pub async fn registered_task_status(
@@ -2962,6 +2988,7 @@ pub fn task_complete(
 
     block_on_task(async {
         let (store, mut task) = resolve_saved_task(repo, None, issue).await?;
+        let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
         let done = |task| TaskCompletion {
             task,
             children: Vec::new(),
@@ -2971,8 +2998,7 @@ pub fn task_complete(
             WorkStatus::Done => return Ok(done(task)),
             WorkStatus::Abandoned => {
                 return Err(refused(format!(
-                    "{} is abandoned; `lf task reopen {}` before completing it",
-                    task.identifier, task.identifier
+                    "{label} is abandoned; `lf work reopen {label}` before completing it"
                 )))
             }
             WorkStatus::Ready => {}
@@ -3001,8 +3027,7 @@ pub fn task_complete(
                 refusal = Some(reason.clone());
             }
         }
-        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &task.identifier))
-        {
+        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
             if open > 0 || children.is_some() {
                 return Err(refused(refusal));
             }
@@ -3049,11 +3074,11 @@ pub async fn retire_work(
     repo: &Path,
     id: &loopflow_model::id::WorkId,
     reason: &str,
-) -> OpsResult<()> {
+) -> OpsResult<loopflow_storage::sqlite::children::WorkRetirement> {
     use crate::store::run_sqlite;
     let reason = reason.to_owned();
     let work = id.clone();
-    run_sqlite(&store.sqlite, move |sqlite| {
+    let retired = run_sqlite(&store.sqlite, move |sqlite| {
         sqlite.retire_work(&work, &reason)
     })
     .await
@@ -3066,11 +3091,11 @@ pub async fn retire_work(
     if let Err(error) = lifecycle::finish_abandon(store, &task, false).await {
         crate::journal::request::diagnostic(format_args!(
             "{} is canceled; retained checkout/PR: {error}",
-            task.identifier
+            store.sqlite.work_label(&task.id).map_err(task_error)?
         ));
     }
     super::planning_sync::sync_after_save(store, &repo.to_string_lossy(), None).await;
-    Ok(())
+    Ok(retired)
 }
 
 /// A completion refusal: nothing was written, so a served client may retry.
@@ -3091,7 +3116,12 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
     use loopflow_storage::sqlite::children::OpenDescendant;
 
     /// One row per descendant: indented identifier, title, standing.
-    fn rows(descendants: &[OpenDescendant], depth: usize, into: &mut Vec<[String; 3]>) {
+    fn rows(
+        store: &SqliteStore,
+        descendants: &[OpenDescendant],
+        depth: usize,
+        into: &mut Vec<[String; 3]>,
+    ) -> OpsResult<()> {
         for descendant in descendants {
             let pr = descendant.pr.as_ref().and_then(|pr| {
                 pr.github()
@@ -3107,7 +3137,11 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
                 .collect::<Vec<_>>()
                 .join(", ");
             into.push([
-                format!("{}{}", "  ".repeat(depth), descendant.task.identifier),
+                format!(
+                    "{}{}",
+                    "  ".repeat(depth),
+                    store.work_label(&descendant.task.id).map_err(task_error)?
+                ),
                 descendant.task.title.clone(),
                 if standing.is_empty() {
                     descendant.state.label().to_string()
@@ -3115,8 +3149,9 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
                     standing
                 },
             ]);
-            rows(&descendant.children, depth + 1, into);
+            rows(store, &descendant.children, depth + 1, into)?;
         }
+        Ok(())
     }
     let descendants = store
         .sqlite
@@ -3126,15 +3161,16 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
         .sqlite
         .rehome_destination(&task.id)
         .map_err(task_error)?;
+    let id = store.sqlite.work_label(&task.id).map_err(task_error)?;
     let open = descendants.len();
     let mut text = vec![format!(
         "{} has {open} open {}; say what happens to {}:",
-        task.identifier,
+        id,
         if open == 1 { "child" } else { "children" },
         if open == 1 { "it" } else { "them" },
     )];
     let mut tree = Vec::new();
-    rows(&descendants, 1, &mut tree);
+    rows(&store.sqlite, &descendants, 1, &mut tree)?;
     let width = |column: usize| {
         tree.iter()
             .map(|row| row[column].chars().count())
@@ -3146,19 +3182,21 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
         tree.iter()
             .map(|[id, name, standing]| format!("{id:<lead$}  {name:<title$}  {standing}")),
     );
-    let id = &task.identifier;
     let rehome = match destination {
         Some(destination) => format!(
             "direct children move up to {} and stay open",
-            destination.identifier
+            store
+                .sqlite
+                .work_label(&destination.id)
+                .map_err(task_error)?
         ),
-        None => "direct children become top-level Tasks".to_string(),
+        None => "direct children move to the repository root".to_string(),
     };
     text.push(format!(
-        "  lf task complete {id} --children rehome    # {rehome}"
+        "  lf work complete {id} --children rehome    # {rehome}"
     ));
     text.push(format!(
-        "  lf task complete {id} --children abandon   # merged descendants done, the rest abandoned"
+        "  lf work complete {id} --children abandon   # merged descendants done, the rest abandoned"
     ));
     Ok(text.join("\n"))
 }
@@ -3194,7 +3232,13 @@ fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<St
                         None => false,
                     };
                     if !idle {
-                        into.push((descendant.task.identifier.clone(), work.label()));
+                        into.push((
+                            store
+                                .sqlite
+                                .work_label(&descendant.task.id)
+                                .map_err(task_error)?,
+                            work.label(),
+                        ));
                     }
                 }
             }
@@ -3216,7 +3260,7 @@ fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<St
     running.dedup();
     let interrupt = running
         .iter()
-        .map(|id| format!("`lf task interrupt {id}`"))
+        .map(|id| format!("`lf work interrupt {id}`"))
         .collect::<Vec<_>>()
         .join(", ");
     let lines = blocked

@@ -60,6 +60,12 @@ pub struct TaskRowGraph {
 /// The enclosing Task names each one's Task and Wave. Wire type; no defaults.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskDetail {
+    #[serde(flatten)]
+    pub plan: super::waves::WorkPlan,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<std::path::PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     pub task: TaskRow,
     /// Whose store answered for the Task's Graph, Sessions and Graph processes.
     pub reading: TaskReading,
@@ -86,7 +92,7 @@ pub struct TaskDetail {
     /// The Task this one is stacked on; `null` when it builds on the default branch.
     #[serde(deserialize_with = "Option::deserialize")]
     pub stack_parent: Option<loopflow_execution::ops::task::TaskStackParent>,
-    /// The Task this one was filed from; `null` for top-level work.
+    /// The tree parent; `null` for the repository root.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<TaskRow>,
     /// The Tasks filed from this one, in filing order.

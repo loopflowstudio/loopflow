@@ -661,7 +661,7 @@ pub(super) fn parent_refusal(
     Ok(match found {
         None => Some("parent Task is not known to this Machine"),
         Some((false, _)) => Some("parent Task belongs to another repository"),
-        Some((true, true)) => Some("parent would create a cycle"),
+        Some((true, true)) => Some("Work cannot be its own ancestor"),
         Some((true, false)) => None,
     })
 }

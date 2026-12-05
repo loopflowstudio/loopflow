@@ -92,7 +92,7 @@ pub fn task_abandon(repo: &Path, selector: Option<&str>, force: bool) -> OpsResu
     let repo = task_repository(repo, Some(&selector))?;
     block_on_task(abandon(&repo, &selector, force)).map_err(|error| {
         task_error(format!(
-            "{error}. Abandonment is incomplete; retry `lf task abandon {selector}`."
+            "{error}. Abandonment is incomplete; retry `lf work abandon {selector}`."
         ))
     })
 }
@@ -111,15 +111,15 @@ async fn abandon(repo: &Path, selector: &str, force: bool) -> OpsResult<String> 
         .abandon(&WorkRef::Task(task.id.clone()), "explicit Task abandonment")
         .await
         .map_err(task_error)?;
+    let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
     // Failed cleanup cannot undo the decision or grant control over live work.
     let cleanup = finish_abandon(&store, &task, force).await;
     if let Err(error) = cleanup {
         crate::journal::request::diagnostic(format_args!(
-            "{} is canceled; retained checkout/PR: {error}",
-            task.identifier
+            "{label} is canceled; retained checkout/PR: {error}"
         ));
     }
-    Ok(task.identifier)
+    Ok(label)
 }
 
 pub(super) async fn cleanup_abandoned(

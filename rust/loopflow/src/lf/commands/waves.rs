@@ -152,6 +152,8 @@ pub struct TaskSummary {
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<String>,
     pub identifier: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_name: Option<String>,
     pub name: String,
     pub description: String,
     pub rank: u32,
@@ -635,15 +637,21 @@ pub fn desktop_closed_tasks(
     let repo = loopflow_execution::repo::working_directory_in(directory)?;
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
-        closed_task_page(
+        Ok(read_work_list(
             store.as_ref(),
             &repo,
-            Some(wave),
-            None,
-            after,
-            CLOSED_TASK_PAGE,
+            &TaskListArgs {
+                work: Some(wave.into()),
+                ..Default::default()
+            },
+            Some(ClosedWorkArgs {
+                since: None,
+                after,
+                limit: CLOSED_TASK_PAGE,
+            }),
         )
-        .await
+        .await?
+        .page)
     })
 }
 
@@ -875,69 +883,132 @@ async fn show_roadmap(
     .await
 }
 
-/// What `lf task list` narrows the repository's open Tasks to; the flags of
-/// the same name, which a `--subscribe` request can replace.
-#[derive(Debug, Clone, Deserialize)]
+/// Filters shared by one-shot and subscribed Work lists.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskListArgs {
-    /// Contained in the title or identifier, ignoring case; absent matches every Task.
     pub query: Option<String>,
-    pub wave: Option<String>,
-    /// Project ID, provider ID, slug or name.
+    #[serde(alias = "wave")]
+    pub work: Option<String>,
     pub project: Option<String>,
-    /// Filter by an open `TaskState`.
     pub state: Option<String>,
+    #[serde(default)]
+    pub named: bool,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
-/// `lf task list`: the repository's open Tasks matching `query`, as the plan
-/// gives them.
-pub fn list_tasks(repo: &Path, query: &TaskListArgs, json: bool) -> Result<()> {
+pub fn list_work(
+    repo: &Path,
+    args: TaskListArgs,
+    tree: bool,
+    json: bool,
+    page: Option<ClosedWorkArgs<'_>>,
+) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
-        let tasks = match &store {
-            Some(store) => open_tasks(store, repo, query).await?,
-            None => Vec::new(),
+        let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
+        let reading = read_work_list(store.as_ref(), repo, &args, page).await?;
+        let roots = &reading.page.tasks;
+        let visible: HashSet<&str> = roots.iter().map(|row| row.task.id.as_str()).collect();
+        let parent = |row: &RoadmapTask| reading.parents.get(&row.task.id).map(String::as_str);
+        let ordered = if tree {
+            task_hierarchy_by(roots, |row| parent(row).filter(|id| visible.contains(id)))
+        } else if !json && page.is_none() {
+            task_hierarchy(roots)
+        } else {
+            roots.iter().map(|row| (row, 0, row.section)).collect()
         };
         if json {
-            println!("{}", serde_json::to_string(&tasks)?);
-        } else if let Some(store) = &store {
-            // Without a store there are no Tasks to print.
-            for (task, depth, _) in task_hierarchy(&tasks) {
-                let id = loopflow_model::durable::TaskId::from_raw(task.task.id.clone());
-                let mut owner = owner_text(task.runtime.as_ref()).to_string();
-                // A move that has not arrived reads as that, as in `lf task status`.
-                let place = loopflow_execution::ops::task_ownership::move_line(&store.sqlite, &id)?
-                    .or_else(|| {
-                        task.runs_on
-                            .as_ref()
-                            .map(loopflow_execution::ops::task_ownership::runs_elsewhere)
-                    });
-                if let Some(place) = place {
-                    owner = format!("{owner} · {place}");
+            if page.is_some() {
+                if tree {
+                    let ordered_page = ClosedTaskPageSnapshot {
+                        tasks: ordered.iter().map(|(row, _, _)| (*row).clone()).collect(),
+                        next: reading.page.next.clone(),
+                    };
+                    println!("{}", serde_json::to_string(&ordered_page)?);
+                } else {
+                    println!("{}", serde_json::to_string(&reading.page)?);
                 }
-                if let Some(group) = task.working_group {
-                    owner.push_str(" · ");
-                    owner.push_str(group.label());
-                }
-                let indent = "  ".repeat(depth);
-                let pr = task
-                    .reference
-                    .pull_request
-                    .as_ref()
-                    .map_or_else(String::new, |pr| {
-                        format!(" · #{} {}", pr.number, pr.phase.as_str())
-                    });
-                println!(
-                    "{indent}{} · {owner} · {}{pr}",
-                    task.task.identifier, task.task.name
-                );
+            } else {
+                let tasks: Vec<_> = ordered.iter().map(|(row, _, _)| row).collect();
+                println!("{}", serde_json::to_string(&tasks)?);
             }
+            return Ok(());
+        }
+        let Some(store) = store else {
+            return Ok(());
+        };
+        let mut previous_parent = None;
+        let mut context = false;
+        for (row, mut depth, _) in ordered {
+            if tree && depth == 0 {
+                let hidden =
+                    parent(row).filter(|id| !id.starts_with("repo_") && !visible.contains(id));
+                context = hidden.is_some();
+                if let Some(id) = hidden.filter(|_| hidden != previous_parent) {
+                    let parent = store
+                        .sqlite
+                        .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?;
+                    if let Some(parent) = parent {
+                        let status = if parent.ended_at.is_some() {
+                            " (ended)"
+                        } else {
+                            ""
+                        };
+                        println!("{}{}", parent.label(), status);
+                    } else {
+                        context = false;
+                    }
+                }
+                previous_parent = hidden;
+            }
+            depth += usize::from(context);
+            let indent = "  ".repeat(depth);
+            let task = &row.task;
+            if page.is_some() {
+                println!(
+                    "{indent}{} · {} · {}",
+                    task.identifier,
+                    task.completed_at.as_deref().unwrap_or("-"),
+                    task.name
+                );
+                continue;
+            }
+            if row.section == TaskSection::Area {
+                println!("{indent}{} · {}", task.identifier, task.name);
+                continue;
+            }
+            let id = loopflow_model::durable::TaskId::from_raw(task.id.clone());
+            let mut owner = owner_text(row.runtime.as_ref()).to_string();
+            let place = loopflow_execution::ops::task_ownership::move_line(&store.sqlite, &id)?
+                .or_else(|| {
+                    row.runs_on
+                        .as_ref()
+                        .map(loopflow_execution::ops::task_ownership::runs_elsewhere)
+                });
+            if let Some(place) = place {
+                owner = format!("{owner} · {place}");
+            }
+            if let Some(group) = row.working_group {
+                owner.push_str(" · ");
+                owner.push_str(group.label());
+            }
+            let pr = row
+                .reference
+                .pull_request
+                .as_ref()
+                .map_or_else(String::new, |pr| {
+                    format!(" · #{} {}", pr.number, pr.phase.as_str())
+                });
+            println!("{indent}{} · {owner} · {}{pr}", task.identifier, task.name);
+        }
+        if let Some(next) = reading.page.next {
+            println!("more: lf work list --closed --after {next} (keep the same filters)");
         }
         Ok(())
     })
 }
 
-/// `lf task list --subscribe`: `lf task list --json` now and each time it changes.
 pub fn subscribe_tasks(repo: &Path, args: TaskListArgs) -> Result<()> {
     loopflow_execution::read_stream::run(
         loopflow_execution::read_stream::Watch::State,
@@ -945,10 +1016,10 @@ pub fn subscribe_tasks(repo: &Path, args: TaskListArgs) -> Result<()> {
         |store, args| {
             let repo = repo.to_owned();
             async move {
-                let Some(store) = store else {
-                    return Ok(Vec::new());
-                };
-                open_tasks(&store, &repo, &args).await
+                Ok(read_work_list(store.as_ref(), &repo, &args, None)
+                    .await?
+                    .page
+                    .tasks)
             }
         },
     )
@@ -1084,6 +1155,13 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
     } else {
         println!("{}", task.reason);
     }
+    if let Some(worktree) = &detail.worktree {
+        println!("  worktree: {}", worktree.display());
+    }
+    if let Some(branch) = &detail.branch {
+        println!("  branch: {branch}");
+    }
+    detail.plan.print();
     if let Some(graph) = &task.graph {
         match &graph.step {
             Some(step) => println!("Graph: {} · {step}", graph.name),
@@ -1238,14 +1316,60 @@ where
     )
 }
 
+/// Saved plan facts shared by the terminal reading and Desktop pane.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WorkPlan {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<loopflow_storage::sqlite::work_tree::WorkRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<loopflow_storage::sqlite::work_tree::WorkLink>,
+}
+
+impl WorkPlan {
+    fn read(store: &loopflow_storage::sqlite::SqliteStore, task: &Task) -> Result<Self> {
+        let id = loopflow_model::id::WorkId::parse(task.id.as_str())?;
+        Ok(Self {
+            work: store.work_by_id(&id)?,
+            links: store.work_links(&id)?,
+        })
+    }
+
+    fn label(&self, task: &Task) -> String {
+        self.work
+            .as_ref()
+            .map_or_else(|| task.identifier.clone(), |work| work.label().to_owned())
+    }
+
+    pub fn print(&self) {
+        if let Some(work) = &self.work {
+            if let Some(reason) = &work.end_reason {
+                println!("Ended: {reason}");
+            }
+            if let Some(description) = work.description.as_ref().filter(|text| !text.is_empty()) {
+                println!("{description}");
+            }
+        }
+        for link in &self.links {
+            println!(
+                "{}:{} {}",
+                link.provider,
+                link.kind,
+                link.url.as_deref().unwrap_or(&link.external_id)
+            );
+        }
+    }
+}
+
 /// The full Task reading used by Desktop and terminal Task views, plus the
 /// Desktop row that keeps the pane current after the Task leaves the plan.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DesktopTaskPane {
     #[serde(flatten)]
     pub status: loopflow_execution::ops::task::TaskStatus,
+    #[serde(flatten)]
+    pub plan: WorkPlan,
     pub row: Option<RoadmapTask>,
-    /// The Task this one was filed from; `null` for top-level work.
+    /// The tree parent; `null` for the repository root.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<TaskRow>,
     /// The Tasks filed from this one, in filing order.
@@ -1256,15 +1380,16 @@ pub(crate) async fn task_pane(
     store: &SharedStore,
     status: loopflow_execution::ops::task::TaskStatus,
 ) -> Result<DesktopTaskPane> {
-    let (row, parent, children) = match &status.task {
+    let (row, parent, children, plan) = match &status.task {
         Some(task) => {
-            let (row, parent, children) = task_with_family(store, task).await?;
-            (Some(row), parent, children)
+            let (row, parent, children, plan) = task_with_family(store, task).await?;
+            (Some(row), parent, children, plan)
         }
-        None => (None, None, Vec::new()),
+        None => (None, None, Vec::new(), WorkPlan::default()),
     };
     Ok(DesktopTaskPane {
         status,
+        plan,
         row,
         parent,
         children,
@@ -1297,30 +1422,51 @@ async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<TaskRow
 pub(crate) async fn task_with_family(
     store: &SharedStore,
     task: &Task,
-) -> Result<(RoadmapTask, Option<TaskRow>, Vec<TaskRow>)> {
-    let parent = match &task.parent_task_id {
-        Some(parent) => store.get_task(parent).await?,
+) -> Result<(RoadmapTask, Option<TaskRow>, Vec<TaskRow>, WorkPlan)> {
+    let plan = WorkPlan::read(&store.sqlite, task)?;
+    let parent_id = plan.work.as_ref().and_then(|work| work.parent_id.as_ref());
+    let parent = match parent_id {
+        Some(parent) => {
+            store
+                .get_task(&loopflow_model::durable::TaskId::from_raw(parent.as_str()))
+                .await?
+        }
         None => None,
     };
     let children = store.sqlite.task_children(&task.id)?;
     let tasks = std::iter::once(task).chain(&parent).chain(&children);
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
-    let row = rows.next().expect("one Task reads one row");
+    let mut row = rows.next().expect("one Work reads one row");
+    row.task.identifier = plan.label(task);
+    row.task.parent_id = parent_id.map(ToString::to_string);
+    row.task.short_name = plan.work.as_ref().and_then(|work| work.short_name.clone());
     let names = TaskNames::read(Some(store)).await?;
-    let mut family = rows.map(|row| names.row(row));
-    let parent = parent.and_then(|_| family.next());
-    Ok((row, parent, family.collect()))
+    let mut family = rows.map(|row| {
+        let mut row = names.row(row);
+        row.identifier = store
+            .sqlite
+            .work_label(&loopflow_model::durable::TaskId::from_raw(&row.id))?;
+        Ok::<_, anyhow::Error>(row)
+    });
+    let parent = parent.as_ref().and_then(|_| family.next()).transpose()?;
+    Ok((row, parent, family.collect::<Result<_>>()?, plan))
 }
 
-/// The identifier of the Task `task` was filed from, when this Machine holds it.
+/// The tree parent of Work just filed, when it is below a named area or another child.
 pub(crate) fn parent_identifier(
     store: &loopflow_storage::sqlite::SqliteStore,
     task: &Task,
 ) -> Result<Option<String>> {
-    Ok(match &task.parent_task_id {
-        Some(parent) => store.task(parent)?.map(|parent| parent.identifier),
-        None => None,
-    })
+    let id = loopflow_model::id::WorkId::parse(task.id.as_str())?;
+    let parent = store.work_by_id(&id)?.and_then(|work| work.parent_id);
+    Ok(
+        match parent.filter(|id| id.as_str() != task.repository_id.as_str()) {
+            Some(parent) => Some(
+                store.work_label(&loopflow_model::durable::TaskId::from_raw(parent.as_str()))?,
+            ),
+            None => None,
+        },
+    )
 }
 
 /// `lf task complete --json`: the completed Task and what its completion did
@@ -1401,18 +1547,17 @@ pub(crate) fn task_completed(
     })
 }
 
-/// `lf task status`: the Task it was filed from and one line per child.
-pub fn print_task_family(task: &Task) -> Result<()> {
+pub fn print_work_plan(task: &Task) -> Result<()> {
     loopflow_execution::runtime::block_on(async {
         let store = loopflow_execution::store::read_existing_registry()?
-            .map(std::sync::Arc::new)
+            .map(Arc::new)
             .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-        if let Some(parent) = parent_identifier(&store.sqlite, task)? {
-            println!("  parent: {parent}");
+        let (_, parent, children, plan) = task_with_family(&store, task).await?;
+        if let Some(parent) = parent {
+            println!("  parent: {}", parent.identifier);
         }
-        let children = store.sqlite.task_children(&task.id)?;
-        let children = task_rows(&store, children.iter().collect()).await?;
         print_task_children(&children);
+        plan.print();
         Ok(())
     })
 }
@@ -1497,7 +1642,7 @@ async fn task_detail(
     let task = status
         .task
         .ok_or_else(|| anyhow!("this Task is not registered in Loopflow"))?;
-    let (row, parent, children) = task_with_family(store, &task).await?;
+    let (row, parent, children, plan) = task_with_family(store, &task).await?;
     let (overview_sessions, graph) = status
         .overview
         .map(|overview| (overview.sessions, overview.graph))
@@ -1519,6 +1664,12 @@ async fn task_detail(
     }
     let summary = store.sqlite.task_summary(&task.id)?;
     let mut detail = TaskDetail {
+        plan,
+        worktree: task.worktree.clone(),
+        branch: status
+            .execution
+            .as_ref()
+            .and_then(|execution| execution.branch.clone()),
         reading: TaskReading::Here,
         summary,
         parent,
@@ -1557,6 +1708,8 @@ async fn task_detail(
             detail.task.reason = super::task_row::unobserved_reason(runs_on, &reason);
             detail.task.state = None;
             detail.task.graph = None;
+            detail.worktree = None;
+            detail.branch = None;
             detail.graph = None;
             detail.graph_processes.clear();
             detail.sessions.clear();
@@ -1597,129 +1750,44 @@ pub fn task_conversation_line(task: &loopflow_model::durable::TaskId) -> Result<
     Ok(task_conversation(&std::sync::Arc::new(store), task)?.and_then(|facts| facts.status_line))
 }
 
-/// The open Tasks `query` selects, read from the store's filter rather than
-/// from a whole plan, in plan order.
-async fn open_tasks(
-    store: &SharedStore,
-    repo: &Path,
-    query: &TaskListArgs,
-) -> Result<Vec<RoadmapTask>> {
-    let Some(scope) = repository_scope(store, repo, query.wave.as_deref()).await? else {
-        return Ok(Vec::new());
-    };
-    let tasks = store.sqlite.open_tasks_matching(
-        &scope.id,
-        query.query.as_deref().unwrap_or_default(),
-        scope.wave.as_ref().map(Wave::id),
-        query.project.as_deref(),
-    )?;
-    let shared = SharedTaskReads::read(store).await?;
-    let details = snapshot_tasks(store, tasks, false, &shared)?;
-    Ok(details
-        .into_iter()
-        .filter(|task| {
-            query.state.as_deref().is_none_or(|state| {
-                task.lifecycle
-                    .observed_here(task.runs_on.is_some())
-                    .is_some_and(|observed| observed.label() == state)
-            })
-        })
-        .collect())
-}
-
-/// The repository `lf task list` reads, and the Wave it narrows to.
-struct RepositoryScope {
-    repo: String,
-    id: loopflow_model::durable::RepositoryId,
-    wave: Option<Wave>,
-}
-
-/// `None` when the store has never seen the repository.
-async fn repository_scope(
-    store: &SharedStore,
-    repo: &Path,
-    wave: Option<&str>,
-) -> Result<Option<RepositoryScope>> {
-    let canonical = loopflow_execution::repository::discover(repo)?.to_string();
-    let Some(id) = store.sqlite.repository_id(&canonical)? else {
-        return Ok(None);
-    };
-    let wave = match wave {
-        Some(name) => Some(
-            loopflow_execution::work::wave::context::resolve_managed_wave(
-                Some(store),
-                Some(repo),
-                Some(name),
-                None,
-            )
-            .await?,
-        ),
-        None => None,
-    };
-    Ok(Some(RepositoryScope {
-        repo: canonical,
-        id,
-        wave,
-    }))
-}
-
-/// `lf task list --closed --json`: one page of closed Tasks.
+/// A page of closed Work in closing order.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ClosedTaskPageSnapshot {
     pub tasks: Vec<RoadmapTask>,
-    /// Pass as `--after` for the next page; absent on the last page.
     pub next: Option<String>,
 }
 
-/// `lf task list --closed`: closed Tasks of the repository (or one Wave), most
-/// recently closed first, with the details the plan gives open Tasks.
-pub fn list_closed_tasks(
-    repo: &Path,
-    wave: Option<&str>,
-    since: Option<&str>,
-    after: Option<&str>,
-    limit: usize,
-    json: bool,
-) -> Result<()> {
-    loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
-        let page = closed_task_page(store.as_ref(), repo, wave, since, after, limit).await?;
-        if json {
-            println!("{}", serde_json::to_string(&page)?);
-        } else {
-            for task in &page.tasks {
-                println!(
-                    "{} · {} · {}",
-                    task.task.identifier,
-                    task.task.completed_at.as_deref().unwrap_or("-"),
-                    task.task.name
-                );
-            }
-            if let Some(next) = &page.next {
-                println!("more: lf task list --closed --after {next} (keep the same filters)");
-            }
-        }
-        Ok(())
-    })
+#[derive(Debug, Clone, Copy)]
+pub struct ClosedWorkArgs<'a> {
+    pub since: Option<&'a str>,
+    pub after: Option<&'a str>,
+    pub limit: usize,
 }
 
-/// One page of closed Tasks in `repo`; none without a registry.
-async fn closed_task_page(
+#[derive(Debug)]
+struct WorkListReading {
+    page: ClosedTaskPageSnapshot,
+    parents: HashMap<String, String>,
+}
+
+async fn read_work_list(
     store: Option<&SharedStore>,
     repo: &Path,
-    wave: Option<&str>,
-    since: Option<&str>,
-    after: Option<&str>,
-    limit: usize,
-) -> Result<ClosedTaskPageSnapshot> {
-    let empty = || ClosedTaskPageSnapshot {
-        tasks: Vec::new(),
-        next: None,
+    args: &TaskListArgs,
+    page: Option<ClosedWorkArgs<'_>>,
+) -> Result<WorkListReading> {
+    let mut reading = WorkListReading {
+        page: ClosedTaskPageSnapshot {
+            tasks: Vec::new(),
+            next: None,
+        },
+        parents: HashMap::new(),
     };
     let Some(store) = store else {
-        return Ok(empty());
+        return Ok(reading);
     };
-    let since = since
+    let since = page
+        .and_then(|page| page.since)
         .map(|since| -> Result<String> {
             let since = loopflow_execution::output::parse_since(since, now())?
                 .to_offset(time::UtcOffset::UTC)
@@ -1728,33 +1796,72 @@ async fn closed_task_page(
             Ok(format_time(since).expect("a UTC timestamp formats as RFC 3339"))
         })
         .transpose()?;
-    let Some(scope) = repository_scope(store, repo, wave).await? else {
-        return Ok(empty());
-    };
-    let after = after
-        .map(|selector| {
-            loopflow_execution::store::children::resolve_task_id(
-                &store.sqlite,
-                selector,
-                Some(&scope.repo),
-            )?
-            .ok_or_else(|| anyhow!("no Task {selector} to continue after"))
-        })
-        .transpose()?;
-    let page = store.sqlite.closed_tasks_page(
-        &scope.id,
-        scope.wave.as_ref().map(Wave::id),
-        since.as_deref(),
-        after.as_ref(),
-        limit,
+    let repo = loopflow_execution::repository::discover(repo)?.to_string();
+    let mut entries = store.sqlite.work_list(
+        &repo,
+        &loopflow_storage::sqlite::children::WorkListQuery {
+            scope: args.work.as_deref(),
+            text: args.query.as_deref(),
+            project: args.project.as_deref(),
+            state: args.state.as_deref(),
+            named: args.named,
+            pinned: args.pinned,
+            closed: page.is_some(),
+            since: since.as_deref(),
+            after: page.and_then(|page| page.after),
+            limit: page.map_or(0, |page| page.limit),
+        },
     )?;
+    if let Some(page) = page.filter(|page| entries.len() > page.limit) {
+        entries.truncate(page.limit);
+        reading.page.next = entries.last().map(|entry| entry.task.id.to_string());
+    }
+    let mut names = HashMap::new();
+    let tasks: Vec<_> = entries
+        .into_iter()
+        .map(|entry| {
+            let id = entry.task.id.to_string();
+            if let Some(parent) = entry.parent_id {
+                reading.parents.insert(id.clone(), parent);
+            }
+            if let Some(name) = entry.short_name.zip(entry.named_path) {
+                names.insert(id, name);
+            }
+            entry.task
+        })
+        .collect();
+    if tasks.is_empty() {
+        return Ok(reading);
+    }
     let shared = SharedTaskReads::read(store).await?;
-    // Details keep the page's closing order; the plan's rank order does not apply.
-    let details = snapshot_task_details(store, page.tasks.iter().collect(), false, &shared)?;
-    Ok(ClosedTaskPageSnapshot {
-        tasks: details,
-        next: page.next.map(|id| id.to_string()),
-    })
+    let details = if page.is_some() {
+        snapshot_task_details(store, tasks.iter().collect(), false, &shared)?
+    } else {
+        snapshot_tasks(store, tasks, false, &shared)?
+    };
+    for mut row in details {
+        if page.is_none()
+            && args.state.as_deref().is_some_and(|state| {
+                row.lifecycle
+                    .observed_here(row.runs_on.is_some())
+                    .is_none_or(|observed| observed.label() != state)
+            })
+        {
+            continue;
+        }
+        if let Some((name, path)) = names.remove(&row.task.id) {
+            row.task.identifier = path;
+            row.task.short_name = Some(name);
+            row.task.parent_id = reading.parents.get(&row.task.id).cloned();
+            if row.section == TaskSection::Backlog && row.working_group.is_none() {
+                row.section = TaskSection::Area;
+                row.selection_states
+                    .remove(&loopflow_storage::work::selection::SelectionState::Backlog);
+            }
+        }
+        reading.page.tasks.push(row);
+    }
+    Ok(reading)
 }
 
 async fn roadmap_snapshot(
@@ -2831,6 +2938,7 @@ fn task_summary(
         tracker_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
         identifier: task.identifier.clone(),
         parent_id: task.parent_task_id.as_ref().map(ToString::to_string),
+        short_name: None,
         name: task.title.clone(),
         description: task.description.clone(),
         rank: task.rank,
@@ -3167,6 +3275,7 @@ fn task_identifier_label(
 
 fn section_label(section: TaskSection) -> &'static str {
     match section {
+        TaskSection::Area => "AREAS",
         TaskSection::Backlog => "BACKLOG",
         TaskSection::Working => "WORKING",
         TaskSection::Done => "DONE",
@@ -3183,15 +3292,22 @@ fn task_hierarchy<'a>(
         .filter(|task| !task.lifecycle.is_terminal())
         .map(|task| task.task.id.as_str())
         .collect();
-    let mut children = HashMap::<_, Vec<_>>::new();
-    let mut roots = Vec::new();
-    for task in tasks {
-        if let Some(parent) = task
-            .task
+    task_hierarchy_by(tasks, |task| {
+        task.task
             .parent_id
             .as_deref()
             .filter(|id| open.contains(id))
-        {
+    })
+}
+
+fn task_hierarchy_by<'a>(
+    tasks: impl IntoIterator<Item = &'a RoadmapTask>,
+    parent: impl Fn(&'a RoadmapTask) -> Option<&'a str>,
+) -> Vec<(&'a RoadmapTask, usize, TaskSection)> {
+    let mut children = HashMap::<_, Vec<_>>::new();
+    let mut roots = Vec::new();
+    for task in tasks {
+        if let Some(parent) = parent(task) {
             children.entry(parent).or_default().push(task);
         } else {
             roots.push((task, 0, task.section));

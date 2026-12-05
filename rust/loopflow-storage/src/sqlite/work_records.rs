@@ -535,10 +535,7 @@ pub(super) fn save_work(
     };
     let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
     if let Some(tracker) = tracker {
-        let named = field!(fields, ShortName)
-            .or_else(|| field!(before, ShortName))
-            .is_some_and(Option::is_some);
-        queue_work_changes(conn, id.as_str(), fields, &before, created, named, tracker)?;
+        queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
     }
     Ok(())
 }
@@ -581,6 +578,19 @@ pub(super) fn apply_work(
         .or_else(|| field!(before, EndedAt))
         .copied()
         .flatten();
+    if origin == WriteOrigin::Local && ended.is_none() {
+        if let (Some(parent), Some(name)) = (parent, name) {
+            let existing: Option<WorkId> = conn.prepare_cached(
+                "SELECT id FROM tasks WHERE parent_task_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_completed_at IS NULL
+                 AND id<>?3",
+            )?.query_row(params![parent, name, id], |row| row.get(0)).optional()?;
+            if let Some(existing) = existing {
+                let label = super::work_tree::label(conn, &existing)?;
+                return Err(invalid(format!("Work {label} already uses this name")));
+            }
+        }
+    }
     let replaced = if origin == WriteOrigin::Hub && ended.is_none() {
         match (parent, name) {
             (Some(parent), Some(name)) => {
@@ -672,9 +682,6 @@ pub(super) fn apply_work(
     if created || !changed.is_empty() {
         project_for_work(conn, id, name, created || changed.contains(&"parent_id"))?;
     }
-    if name.is_some() && changed.contains(&"short_name") {
-        super::tracker_actions::withdraw_unstarted_issue(conn, id)?;
-    }
     if let Some(previous) = replaced {
         super::wave_definitions::supersede_work_in(conn, repo, &previous, id)?;
         super::plan_carriers::discard(conn, repo, "tasks", &previous)?;
@@ -682,7 +689,7 @@ pub(super) fn apply_work(
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "tasks", id, &changed, origin, created)?;
         if let WriteOrigin::Spoke(Some(tracker)) = origin {
-            queue_work_changes(conn, id, fields, &before, created, name.is_some(), tracker)?;
+            queue_work_changes(conn, id, fields, &before, created, tracker)?;
         }
     }
     Ok(created)
@@ -728,41 +735,29 @@ fn queue_work_changes(
     fields: &[PlanField],
     before: &[PlanField],
     created: bool,
-    named: bool,
     tracker: crate::planning_sync::TrackerKind,
 ) -> StoreResult<()> {
-    if named {
-        if created {
-            return Ok(());
-        }
-        let project = project_handle("?1");
-        let project: Option<String> = conn
-            .prepare_cached(&format!("SELECT {project}"))?
-            .query_row([id], |row| row.get(0))?;
-        if let Some(project) = project {
-            for field in fields.iter().filter(|field| !before.contains(field)) {
-                let value = match field {
-                    PlanField::Title(Some(title)) => WorkValue::ProjectSummary(title.clone()),
-                    PlanField::Description(text) => WorkValue::ProjectDescription(text.clone()),
-                    PlanField::Status(Some(status)) => {
-                        match serde_json::from_value(status.clone().into()) {
-                            Ok(status) => WorkValue::ProjectStatus(status),
-                            Err(_) => continue,
-                        }
+    if created {
+        return Ok(());
+    }
+    let project = project_handle("?1");
+    let project: Option<String> = conn
+        .prepare_cached(&format!("SELECT {project}"))?
+        .query_row([id], |row| row.get(0))?;
+    if let Some(project) = project {
+        for field in fields.iter().filter(|field| !before.contains(field)) {
+            let value = match field {
+                PlanField::Title(Some(title)) => WorkValue::ProjectSummary(title.clone()),
+                PlanField::Description(text) => WorkValue::ProjectDescription(text.clone()),
+                PlanField::Status(Some(status)) => {
+                    match serde_json::from_value(status.clone().into()) {
+                        Ok(status) => WorkValue::ProjectStatus(status),
+                        Err(_) => continue,
                     }
-                    _ => continue,
-                };
-                super::tracker_actions::enqueue_change(conn, "projects", &project, &value)?;
-            }
-        }
-        if !conn
-            .prepare_cached(
-                "SELECT 1 FROM work_links WHERE work_id=?1 AND domain='tracker'
-                 AND provider=?2 AND external_kind IN ('issue','task') AND unlinked_at IS NULL",
-            )?
-            .exists(params![id, tracker.as_str()])?
-        {
-            return Ok(());
+                }
+                _ => continue,
+            };
+            super::tracker_actions::enqueue_change(conn, "projects", &project, &value)?;
         }
     }
     for field in fields.iter().filter(|field| !before.contains(field)) {
@@ -809,9 +804,7 @@ fn queue_work_changes(
             }
             _ => continue,
         };
-        if !created {
-            super::tracker_actions::enqueue_change(conn, "tasks", id, &value)?;
-        }
+        super::tracker_actions::enqueue_change(conn, "tasks", id, &value)?;
     }
     Ok(())
 }

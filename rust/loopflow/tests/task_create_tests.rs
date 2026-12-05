@@ -1049,6 +1049,7 @@ fn receipt(mut answer: serde_json::Value) -> serde_json::Value {
 #[test]
 fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let fixture = CreationFixture::new();
+    fixture.repo.push();
     let run = |args: &[&str]| {
         let output = fixture.run(args);
         assert!(
@@ -1060,6 +1061,23 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     };
     let json = |args: &[&str]| -> serde_json::Value { serde_json::from_slice(&run(args)).unwrap() };
     let platform = json(&["work", "create", "--name", "platform", "--json"]);
+    assert_eq!(platform["work"]["status"], "unstarted");
+    let area = json(&["work", "status", "platform", "--json"]);
+    assert_eq!(area["parent"]["id"], platform["work"]["parent_id"]);
+    let root = json(&[
+        "work",
+        "status",
+        area["parent"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert!(root["parent"].is_null());
+    let twin = fixture.run(&["work", "create", "--name", "Platform"]);
+    assert!(!twin.status.success());
+    let error = String::from_utf8_lossy(&twin.stderr);
+    assert!(
+        error.contains("Work platform already uses this name"),
+        "{error}"
+    );
     run(&["--work", "platform", "config", "set", "agent", "codex"]);
     run(&[
         "memory",
@@ -1109,6 +1127,42 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         notes["entries"][0]["body"],
         "Transport stays independent of SSH"
     );
+    run(&["work", "checkout", parent_id]);
+    let db = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
+        rusqlite::params![parent_id, r#"{"name":"feature","steps":[]}"#],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
+        rusqlite::params![
+            parent_id,
+            r#"{"number":42,"url":"https://example.test/pull/42","phase":"open"}"#
+        ],
+    )
+    .unwrap();
+    let before = json(&["work", "status", parent_id, "--json"]);
+    let checkout = before["worktree"].as_str().unwrap();
+    assert!(before["branch"].is_string());
+    assert!(before["graph"].is_object());
+    assert_eq!(before["task"]["pr"]["number"], 42);
+    assert_eq!(before["parent"]["id"], sync["work"]["id"]);
+    assert_eq!(before["task"]["state"], "idle");
+    run(&["work", "create", "--name", "sync"]);
+    let relative = fixture
+        .command()
+        .current_dir(checkout)
+        .args(["work", "status", "sync", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        relative.status.success(),
+        "{}",
+        String::from_utf8_lossy(&relative.stderr)
+    );
+    let relative: serde_json::Value = serde_json::from_slice(&relative.stdout).unwrap();
+    assert_eq!(relative["work"]["id"], sync["work"]["id"]);
     run(&["work", "update", parent_id, "--name", "work-tree"]);
     run(&[
         "work",
@@ -1124,23 +1178,71 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let current = json(&["work", "status", "work-tree", "--json"]);
     assert_eq!(current["work"]["id"], parent_id);
     assert_eq!(current["children"][0]["id"], child_id);
+    for fact in ["worktree", "branch", "graph", "parent"] {
+        assert_eq!(current[fact], before[fact], "{fact}");
+    }
+    let rendered = String::from_utf8(run(&["work", "show", "work-tree"])).unwrap();
+    assert!(rendered.contains(checkout), "{rendered}");
+    assert!(rendered.contains("A saved brief"), "{rendered}");
+    assert_eq!(current["task"]["pr"], before["task"]["pr"]);
+    let scoped = json(&[
+        "work",
+        "list",
+        "--work",
+        "platform/sync",
+        "--state",
+        "idle",
+        "--json",
+    ]);
+    let rows = scoped.as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{scoped}");
+    assert_eq!(rows[0]["task"]["id"], parent_id);
+    assert_eq!(rows[0]["section"], "working");
+
+    run(&["work", "update", "work-tree", "--name", "none"]);
+    let cleared = json(&["work", "status", parent_id, "--json"]);
+    assert!(cleared["work"]["short_name"].is_null());
+    assert_eq!(cleared["worktree"], checkout);
+    assert!(!fixture
+        .run(&["work", "status", "work-tree", "--json"])
+        .status
+        .success());
+    run(&["work", "update", parent_id, "--name", "work-tree"]);
     run(&["work", "pin", "platform/sync"]);
-    let pinned = json(&["work", "list", "--pinned", "--json"]);
-    assert_eq!(pinned[0]["short_name"], "sync");
+    let pinned = json(&[
+        "work",
+        "list",
+        "--named",
+        "--pinned",
+        "--state",
+        "unstarted",
+        "--json",
+    ]);
+    assert_eq!(pinned[0]["task"]["short_name"], "sync");
+    assert_eq!(pinned[0]["section"], "area");
     assert_eq!(pinned.as_array().unwrap().len(), 1);
-    run(&["work", "unpin", "sync"]);
+    run(&["work", "unpin", "platform/sync"]);
     assert_eq!(
         json(&["work", "list", "--pinned", "--json"]),
         serde_json::json!([])
     );
     let tree = json(&["work", "list", "--named", "--tree", "--json"]);
-    assert_eq!(tree[0]["id"], platform["work"]["id"]);
-    assert_eq!(tree[1]["short_name"], "sync");
-    assert_eq!(tree[2]["short_name"], "work-tree");
+    let tree = tree.as_array().unwrap();
+    let position = |id: &serde_json::Value| {
+        tree.iter()
+            .position(|row| row["task"]["id"] == *id)
+            .unwrap()
+    };
+    assert!(position(&parent["work"]["id"]) > position(&sync["work"]["id"]));
+    assert!(position(&sync["work"]["id"]) > position(&platform["work"]["id"]));
     let failed = fixture.run(&["work", "complete", "platform"]);
     assert!(!failed.status.success());
     let refusal = String::from_utf8_lossy(&failed.stderr);
-    assert!(refusal.contains("1 open child"), "{refusal}");
+    assert!(refusal.contains("platform has 1 open child"), "{refusal}");
+    assert!(
+        refusal.contains("lf work complete platform --children rehome"),
+        "{refusal}"
+    );
     let retired = json(&[
         "work",
         "retire",
@@ -1169,6 +1271,48 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(moved["work"]["id"], parent_id);
     assert_eq!(moved["work"]["parent_id"], platform["work"]["parent_id"]);
     assert_eq!(moved["children"][0]["id"], child_id);
+    let closed = json(&[
+        "work", "list", "--closed", "--named", "--state", "done", "--json",
+    ]);
+    assert_eq!(closed["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(closed["tasks"][0]["task"]["id"], platform["work"]["id"]);
+    let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
+    let remaining = json(&[
+        "work",
+        "create",
+        "Under A",
+        "--parent",
+        "scratch-a",
+        "--json",
+    ]);
+    run(&["work", "abandon", "scratch-a"]);
+    let id = remaining["work"]["id"].as_str().unwrap();
+    let retained = json(&["work", "status", id, "--json"]);
+    assert_eq!(retained["parent"]["id"], ended["work"]["id"]);
+    let tree = String::from_utf8(run(&["work", "list", "--tree"])).unwrap();
+    assert!(
+        tree.lines()
+            .zip(tree.lines().skip(1))
+            .any(|(a, b)| a == "scratch-a (ended)"
+                && b.starts_with("  ")
+                && b.ends_with("Under A")),
+        "{tree}"
+    );
+    let unnamed = json(&["work", "create", "To retire", "--json"]);
+    let unnamed = unnamed["work"]["id"].as_str().unwrap();
+    let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);
+    let receipt = String::from_utf8(run(&["work", "retire", unnamed])).unwrap();
+    assert!(
+        receipt.contains("moved 1 open child to repository"),
+        "{receipt}"
+    );
+    let lifted = json(&[
+        "work",
+        "status",
+        lifted["work"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(lifted["work"]["parent_id"], platform["work"]["parent_id"]);
     let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
     assert!(!unconfigured.status.success());
     assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));
@@ -1177,7 +1321,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
             .unwrap()
             .is_empty()
     );
-    let db = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
     let violations: i64 = db
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)

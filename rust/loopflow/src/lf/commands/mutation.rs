@@ -229,7 +229,11 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             if *json {
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&task)?)?;
             } else {
-                writeln!(io.output, "{issue}: reopened; its Graph unchanged")?;
+                writeln!(
+                    io.output,
+                    "{}: reopened; its Graph unchanged",
+                    super::work::label(&task)?
+                )?;
             }
             Ok(())
         }
@@ -249,12 +253,18 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 let completed = super::waves::task_completed(completion)?;
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&completed)?)?;
             } else {
-                writeln!(io.output, "{} done", completion.task.identifier)?;
+                writeln!(io.output, "{} done", super::work::label(&completion.task)?)?;
                 let destination = completion
                     .rehomed_to
                     .as_ref()
-                    .map(|task| task.identifier.as_str());
-                write_child_completions(io.output, &completion.children, destination, 1)?;
+                    .map(super::work::label)
+                    .transpose()?;
+                write_child_completions(
+                    io.output,
+                    &completion.children,
+                    destination.as_deref(),
+                    1,
+                )?;
             }
             Ok(())
         }
@@ -319,14 +329,13 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             issue,
             reason,
             json,
-        } => {
-            let work = super::work::retire(
-                repo,
-                issue.as_deref().context("no Work selected")?,
-                reason.as_deref(),
-            )?;
-            super::work::print(&work, *json, io)
-        }
+        } => super::work::retire(
+            repo,
+            issue.as_deref().context("no Work selected")?,
+            reason.as_deref(),
+            *json,
+            io,
+        ),
         TaskCommand::Pin { issue } => super::work::pin(repo, issue, true),
         TaskCommand::Unpin { issue } => super::work::pin(repo, issue, false),
         TaskCommand::Update {
@@ -358,37 +367,35 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                     .map(|text| super::work::description(text, io.input))
                     .transpose()?
             };
-            if let Some(current) = selected.filter(|work| {
-                (name.is_some()
-                    || work.short_name.is_some()
-                    || work.parent_id.is_none()
-                    || parent.is_some())
-                    && rank.is_none()
-                    && assignee.is_none()
-                    && wave.is_none()
-            }) {
-                let mut fields = Vec::new();
-                if let Some(name) = name {
-                    fields.push(PlanField::ShortName(Some(name.clone())));
+            let id = match selected {
+                Some(work) if wave.is_none() => work.id,
+                _ => {
+                    let (_, task) = loopflow_execution::runtime::block_on(
+                        loopflow_execution::ops::task::resolve_saved_task(
+                            repo,
+                            wave.as_deref(),
+                            issue,
+                        ),
+                    )?;
+                    loopflow_model::id::WorkId::parse(task.id.as_str())?
                 }
-                if let Some(title) = title {
-                    anyhow::ensure!(!title.trim().is_empty(), "Work title cannot be empty");
-                    fields.push(PlanField::Title(Some(title.clone())));
-                }
-                if let Some(notes) = notes {
-                    fields.push(PlanField::Description(Some(notes)));
-                }
-                let work = super::work::update(repo, &current.id, fields, parent.as_deref())?;
-                return super::work::print(&work, *json, io);
+            };
+            let mut fields = Vec::new();
+            if let Some(name) = name {
+                fields.push(PlanField::ShortName((name != "none").then(|| name.clone())));
             }
-            let result = loopflow_execution::ops::task::task_edit(
-                repo,
-                issue,
-                wave.as_deref(),
-                task_edit_update(title, &notes, *rank, assignee),
-                parent.as_deref(),
-            )?;
-            print_edit(&result, *json, "updated", io)
+            if let Some(title) = title {
+                anyhow::ensure!(!title.trim().is_empty(), "Work title cannot be empty");
+                fields.push(PlanField::Title(Some(title.clone())));
+            }
+            if let Some(notes) = notes {
+                fields.push(PlanField::Description(Some(notes)));
+            }
+            if let Some(assignee) = assignee {
+                fields.push(PlanField::Assignee(Some(assignee.clone())));
+            }
+            let work = super::work::update(repo, &id, fields, parent.as_deref(), *rank)?;
+            super::work::print(&work, *json, io)
         }
         TaskCommand::Move {
             issue,
@@ -520,7 +527,7 @@ fn write_child_completions(
             output,
             "{}{}",
             "  ".repeat(depth),
-            child_completion_line(child, destination)
+            child_completion_line(child, destination)?
         )?;
         write_child_completions(output, &child.children, destination, depth + 1)?;
     }
@@ -530,15 +537,15 @@ fn write_child_completions(
 fn child_completion_line(
     child: &loopflow_storage::sqlite::children::ChildCompletion,
     destination: Option<&str>,
-) -> String {
+) -> Result<String> {
     use loopflow_storage::sqlite::children::ChildOutcome;
 
-    let id = &child.task.identifier;
+    let id = super::work::label(&child.task)?;
     let pr = child.pr.as_ref().and_then(|pr| {
         pr.github()
             .map(|github| format!("#{} {}", github.number, pr.phase().as_str()))
     });
-    match child.outcome {
+    Ok(match child.outcome {
         ChildOutcome::Done => {
             format!("{id} done: {}", pr.as_deref().unwrap_or("PR merged"))
         }
@@ -555,5 +562,5 @@ fn child_completion_line(
                 format!("{id} abandoned: {}", reasons.join(", "))
             }
         }
-    }
+    })
 }

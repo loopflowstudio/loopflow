@@ -100,21 +100,9 @@ fn check_project_link_in(
         )
         .optional()?;
     if let Some(owner) = owner {
-        let label = if let Ok(wave) = WaveId::parse(&owner) {
-            let path = crate::work::ancestry::wave_lineage(conn, &wave)?
-                .into_iter()
-                .rev()
-                .map(|ancestor| ancestor.name)
-                .collect::<Vec<_>>()
-                .join("/");
-            if path.is_empty() {
-                owner
-            } else {
-                format!("wave/{path}")
-            }
-        } else {
-            owner
-        };
+        let id =
+            WorkId::parse(&owner).map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        let label = super::work_tree::label(conn, &id)?;
         return Err(StoreError::InvalidData(format!(
             "Tracker Project {project} is already linked to {label}"
         )));
@@ -146,6 +134,8 @@ fn save_work_project(
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let repo = work_repo(&tx, work)?;
+    let id = WorkId::parse(work).map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let label = super::work_tree::label(&tx, &id)?;
     let provider = tracker.as_str();
     let linked = project_binding(&tx, work, provider)?;
     if linked.as_deref() != Some(project.id.as_str()) {
@@ -170,7 +160,7 @@ fn save_work_project(
             )?
             .exists([work])?
         {
-            return Err(StoreError::InvalidData(format!("Work {work} has ended")));
+            return Err(StoreError::InvalidData(format!("Work {label} has ended")));
         }
         if existing {
             let unresolved = tx
@@ -181,7 +171,7 @@ fn save_work_project(
                 .exists(params![work, provider])?;
             if unresolved {
                 return Err(StoreError::InvalidData(format!(
-                    "Work {work}'s Project has an unresolved tracker action; sync it before linking"
+                    "Work {label}'s Project has an unresolved tracker action; sync it before linking"
                 )));
             }
             if let Some(linked) = &linked {
@@ -197,7 +187,7 @@ fn save_work_project(
                 )?;
                 if tracked > 0 {
                     return Err(StoreError::InvalidData(format!(
-                        "Work {work}'s Project links tracker Project {linked}, which holds {tracked} of its Tasks; move them to {} in the tracker first",
+                        "Work {label}'s Project links tracker Project {linked}, which holds {tracked} of its Tasks; move them to {} in the tracker first",
                         project.id
                     )));
                 }
@@ -1208,7 +1198,7 @@ mod tests {
 
         link(&old.wave_id).unwrap();
         let error = link(&next.wave_id).unwrap_err();
-        assert!(error.to_string().contains("wave/billing"));
+        assert!(error.to_string().contains("already linked to billing"));
         observe(&done);
         let task = store.task_by_issue(&done.id).unwrap().unwrap().id;
         // Done here before its issue was sent: the reclaim leaves it nowhere to go.
@@ -1394,12 +1384,19 @@ mod tests {
         let child = file("Follow-up", release.clone(), Some(parent.id.clone()));
         let separate = file("Release", release, None);
         let listed = store
-            .open_tasks_matching(&root, "", None, Some(&remote.id))
+            .work_list(
+                repo,
+                &super::super::children::WorkListQuery {
+                    project: Some(&remote.id),
+                    ..Default::default()
+                },
+            )
             .unwrap();
         assert_eq!(
             listed
                 .into_iter()
-                .map(|task| task.id)
+                .filter(|entry| entry.short_name.is_none())
+                .map(|entry| entry.task.id)
                 .collect::<std::collections::HashSet<_>>(),
             [parent.id.clone(), child.id.clone()].into_iter().collect()
         );

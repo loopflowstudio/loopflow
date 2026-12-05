@@ -536,7 +536,13 @@ mod tests {
             store.open_task_count(wave).unwrap();
             store.task_ids_in_wave(wave).unwrap();
             store
-                .open_tasks_matching(&task.repository_id, "", Some(wave), None)
+                .work_list(
+                    &store.repository_path(&task.repository_id).unwrap().unwrap(),
+                    &crate::sqlite::children::WorkListQuery {
+                        scope: Some(wave.as_str()),
+                        ..Default::default()
+                    },
+                )
                 .unwrap();
             store
                 .projected_sessions(

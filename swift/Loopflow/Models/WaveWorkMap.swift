@@ -237,8 +237,8 @@ public struct TaskWorktreeSnapshot: Decodable, Sendable, Hashable {
 
 /// Where a Task sits on the Wave board, derived once in Rust: the board, the
 /// sidebar's Working Tasks and every count read it.
-public enum TaskSection: String, Decodable, Sendable, Hashable {
-    case backlog, working, done, abandoned
+public enum TaskSection: String, Codable, Sendable, Hashable {
+    case area, backlog, working, done, abandoned
 }
 
 public enum WorkingGroup: String, Codable, CaseIterable, Sendable {

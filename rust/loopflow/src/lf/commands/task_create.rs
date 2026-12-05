@@ -22,7 +22,7 @@ pub struct TaskCreated {
     #[serde(deserialize_with = "Option::deserialize")]
     pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
     pub row: super::waves::RoadmapTask,
-    /// The Task this one was filed from; `null` for top-level work.
+    /// The Work's tree parent.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<super::task_row::TaskRow>,
 }
@@ -40,7 +40,7 @@ pub(crate) fn answer(
             let store = loopflow_execution::store::read_existing_registry()?
                 .map(std::sync::Arc::new)
                 .context("no Loopflow store exists on this Machine")?;
-            let (row, parent, _) = super::waves::task_with_family(&store, &receipt.task).await?;
+            let (row, parent, _, _) = super::waves::task_with_family(&store, &receipt.task).await?;
             Ok(TaskCreated {
                 receipt,
                 session,

@@ -49,6 +49,15 @@ pub(crate) fn select_in(
     repository: &RepositoryId,
     selector: &WorkSelector<'_>,
 ) -> StoreResult<Option<WorkId>> {
+    select_in_scope(conn, repository, selector, None)
+}
+
+pub(crate) fn select_in_scope(
+    conn: &Connection,
+    repository: &RepositoryId,
+    selector: &WorkSelector<'_>,
+    scope: Option<&str>,
+) -> StoreResult<Option<WorkId>> {
     let repository = repository.as_str();
     let exact = conn
         .prepare_cached("SELECT id FROM tasks WHERE id=?1 AND repository_id=?2")?
@@ -62,22 +71,31 @@ pub(crate) fn select_in(
             .rsplit('/')
             .next()
             .expect("a Work name has a segment");
-        let mut names = conn.prepare_cached(
-            "WITH RECURSIVE names(id,parent,path) AS (
-                SELECT id,parent_task_id,short_name FROM tasks
+        let scope_lineage = lineage("?4");
+        let path = work_path("n.id");
+        let mut names = conn.prepare_cached(&format!(
+            "{scope_lineage}, names(id,parent,path) AS (
+                SELECT id,parent_task_id,short_name
+                FROM tasks
                 WHERE repository_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
-                  AND abandoned_at IS NULL AND planning_completed_at IS NULL
+                  AND abandoned_at IS NULL AND planning_completed_at IS NULL AND planning_deleted_at IS NULL
                 UNION ALL
                 SELECT n.id,t.parent_task_id,coalesce(t.short_name || '/', '') || n.path
                 FROM names n CROSS JOIN tasks t ON t.id=n.parent
-             ) SELECT id,path FROM names WHERE parent IS NULL
-               AND (?3 IS NULL OR lower(path)=lower(?3)) ORDER BY path,id",
-        )?;
+             ), matches AS (
+                SELECT n.id,min(COALESCE(s.depth,2147483647)) AS distance
+                FROM names n LEFT JOIN lineage s ON s.id=n.parent AND s.repository=?1
+                WHERE (s.id IS NOT NULL AND lower(n.path)=lower(?3))
+                   OR (n.parent IS NULL AND (instr(?3,'/')=0 OR lower(n.path)=lower(?3)))
+                GROUP BY n.id
+             ), ranked AS (
+                SELECT *, dense_rank() OVER (ORDER BY distance) AS preference FROM matches
+             ) SELECT n.id,{path} AS path FROM ranked n WHERE preference=1 ORDER BY path,n.id",
+        ))?;
         let matches = names
-            .query_map(
-                params![repository, leaf, address.contains('/').then_some(address)],
-                |row| Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?)),
-            )?
+            .query_map(params![repository, leaf, address, scope], |row| {
+                Ok((row.get::<_, WorkId>(0)?, row.get::<_, String>(1)?))
+            })?
             .collect::<Result<Vec<_>, _>>()?;
         match matches.as_slice() {
             [(id, _)] => return Ok(Some(id.clone())),
@@ -162,6 +180,16 @@ pub(crate) fn select_in(
             selector.id()
         ))),
     }
+}
+
+/// Path through the named ancestors, including any ended ancestor.
+pub(crate) fn work_path(id: &str) -> String {
+    format!(
+        "({} SELECT group_concat(short_name, '/') FROM (
+             SELECT w.short_name FROM lineage l CROSS JOIN tasks w ON w.id=l.id
+             WHERE w.short_name IS NOT NULL ORDER BY l.depth DESC))",
+        lineage(id),
+    )
 }
 
 pub(crate) fn nearest_area(start: &str) -> String {

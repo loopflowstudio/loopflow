@@ -598,6 +598,14 @@ struct DTOFixtureTests {
 
     }
 
+    @Test func workListAreaSectionRoundTrips() throws {
+        let fixture = try loadFixtureData("work_list_area_section.json")
+        let section = try JSONDecoder().decode(TaskSection.self, from: fixture)
+        #expect(section == .area)
+        let encoded = try JSONEncoder().encode(section)
+        #expect(String(decoding: encoded, as: UTF8.self) == String(decoding: fixture, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     @Test("closed Task page carries Wave status rows and their continuation")
     func closedTaskPageCarriesRowsAndContinuation() throws {
         let page = try JSONDecoder().decode(ClosedTaskPage.self, from: loadFixtureData("closed_task_page.json"))

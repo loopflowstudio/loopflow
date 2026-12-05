@@ -305,10 +305,11 @@ pub fn task_selection_states(
         TaskState::Paused => SelectionState::Paused,
         TaskState::Done | TaskState::Abandoned => SelectionState::Done,
     }));
-    states.insert(match section {
-        TaskSection::Backlog => SelectionState::Backlog,
-        TaskSection::Working => SelectionState::Working,
-        TaskSection::Done | TaskSection::Abandoned => SelectionState::Done,
+    states.extend(match section {
+        TaskSection::Area => None,
+        TaskSection::Backlog => Some(SelectionState::Backlog),
+        TaskSection::Working => Some(SelectionState::Working),
+        TaskSection::Done | TaskSection::Abandoned => Some(SelectionState::Done),
     });
     states
 }

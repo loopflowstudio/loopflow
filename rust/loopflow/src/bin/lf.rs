@@ -946,6 +946,160 @@ fn read_task_draft() -> anyhow::Result<String> {
     loopflow::lf::commands::mutation::read_task_draft(&mut std::io::stdin().lock())
 }
 
+fn run_work_status(
+    repo: &Path,
+    issue: Option<&str>,
+    json: bool,
+    subscribe: bool,
+) -> anyhow::Result<()> {
+    let status = loopflow_execution::ops::task::task_status(
+        repo,
+        issue,
+        loopflow::lf::navigation::command_merges,
+    )?;
+    // A Task another Machine runs is read where it runs.
+    let mut remote_line = None;
+    if let Some(task) = &status.task {
+        use loopflow::lf::commands::waves::RemoteStatus;
+        match loopflow::lf::commands::waves::print_remote_task_status(repo, task, json, subscribe)?
+        {
+            RemoteStatus::Printed => return Ok(()),
+            RemoteStatus::Here => {}
+            RemoteStatus::Unobserved { runs_on, reason } => {
+                if json {
+                    return loopflow::lf::commands::waves::print_task_detail(status, Some(reason));
+                }
+                remote_line = match status
+                    .execution
+                    .as_ref()
+                    .map(|execution| execution.status.lifecycle(task.state.as_deref()))
+                {
+                    Some(state) if state.is_terminal() => Some(state.to_string()),
+                    _ => Some(loopflow::lf::commands::task_row::unobserved_reason(
+                        &runs_on, &reason,
+                    )),
+                };
+            }
+        }
+    }
+    if subscribe {
+        let task = status
+            .task
+            .context("only a registered Task can be subscribed")?;
+        return loopflow::lf::commands::waves::subscribe_task_status(
+            repo,
+            task.identifier,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    if json {
+        loopflow::lf::commands::waves::print_task_detail(status, None)?;
+    } else {
+        println!(
+            "Tracker state: {}",
+            serde_json::to_value(status.tracker_state.state)?
+                .as_str()
+                .expect("planning state is a string")
+        );
+        if let Some(task) = &status.task {
+            let label = loopflow::lf::commands::work::label(task)?;
+            println!("{} · {label}", task.title);
+            println!(
+                "Planning: {} · {}",
+                task.state.as_deref().unwrap_or("unknown"),
+                if status.planning_stale {
+                    "stale"
+                } else {
+                    "current"
+                }
+            );
+            if let Some(due) = &task.due_date {
+                println!("Due: {due}");
+            }
+            if let Some(ownership) = &status.ownership {
+                println!(
+                    "{}",
+                    loopflow_execution::ops::task_ownership::render(ownership)
+                );
+            }
+            if let Some(line) = loopflow::lf::commands::waves::task_conversation_line(&task.id)? {
+                println!("Conversation: {line}");
+            }
+            for session in loopflow_execution::ops::task::task_copied_sessions(&task.id)? {
+                println!(
+                    "Session {} from {}: {}",
+                    session.id,
+                    session.origin_name(),
+                    session.title
+                );
+            }
+        } else {
+            println!("No saved Task; retained tracker events are not Work.");
+        }
+        if let Some(at) = status.tracker_state.synced_at {
+            println!("Synced at: {at}");
+        }
+        if let Some(sync) = &status.sync {
+            for line in sync.lines() {
+                println!("{line}");
+            }
+        }
+        if let Some(error) = &status.planning_error {
+            println!("Planning: {error}");
+        }
+        // A move in flight reads as that, with its retry; a Task another
+        // Machine runs is read from its ownership. This Machine's records
+        // are what it left behind.
+        let elsewhere = match &status.task {
+            Some(task) => {
+                loopflow_execution::ops::task_ownership::moving_here(&task.id, &task.identifier)?
+                    .or(remote_line)
+                    .map(|line| format!("{}  {line}", task.identifier))
+            }
+            _ => None,
+        };
+        if let Some(line) = &elsewhere {
+            println!("{line}");
+        }
+        if let Some(task) = &status.task {
+            if let Some(check) =
+                loopflow_execution::ops::task_ownership::checked_here(&task.id, &task.identifier)?
+            {
+                println!("{}  {check}", task.identifier);
+            }
+        }
+        match status.task.as_ref().filter(|task| task.worktree.is_none()) {
+            // Under the line naming where it runs, indented; alone, by name.
+            // A Task holds its auto setting before it has a checkout.
+            Some(task) => println!(
+                "{}  {}{}",
+                if elsewhere.is_some() {
+                    ""
+                } else {
+                    task.identifier.as_str()
+                },
+                loopflow_execution::ops::task_ownership::not_checked_out_here(),
+                status
+                    .execution
+                    .as_ref()
+                    .and_then(|execution| execution.auto.as_ref())
+                    .map(loopflow::lf::commands::task_row::auto_phrase)
+                    .unwrap_or_default()
+            ),
+            None if elsewhere.is_none() => match &status.execution {
+                Some(execution) => print_task_snapshot(execution, false)?,
+                None => println!("No execution allocated."),
+            },
+            None => {}
+        }
+        if let Some(task) = &status.task {
+            loopflow::lf::commands::waves::print_work_plan(task)?;
+        }
+    }
+    Ok(())
+}
+
 fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Result<()> {
     match command {
         TaskCommand::Claim { .. } | TaskCommand::Unassign { .. } => {
@@ -980,39 +1134,34 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             subscribe,
             ..
         } => {
-            if *named || *pinned || *tree || work.is_some() || cli.work.is_some() {
-                return loopflow::lf::commands::work::list(
-                    repo,
-                    work.as_deref().or(cli.work.as_deref()).or(wave.as_deref()),
-                    *named,
-                    *pinned,
-                    *tree,
-                    query.as_deref(),
-                    *json,
-                );
-            }
             use loopflow::lf::commands::waves::{
-                list_closed_tasks, list_tasks, subscribe_tasks, TaskListArgs,
+                list_work, subscribe_tasks, ClosedWorkArgs, TaskListArgs,
             };
             let args = TaskListArgs {
                 query: query.clone(),
-                wave: wave.clone(),
+                work: work
+                    .clone()
+                    .or_else(|| cli.work.clone())
+                    .or_else(|| wave.clone()),
                 project: project.clone(),
                 state: state.clone(),
+                named: *named,
+                pinned: *pinned,
             };
             if *subscribe {
                 subscribe_tasks(repo, args)
-            } else if *closed {
-                list_closed_tasks(
-                    repo,
-                    wave.as_deref(),
-                    since.as_deref(),
-                    after.as_deref(),
-                    *limit,
-                    *json,
-                )
             } else {
-                list_tasks(repo, &args, *json)
+                list_work(
+                    repo,
+                    args,
+                    *tree,
+                    *json,
+                    closed.then_some(ClosedWorkArgs {
+                        since: since.as_deref(),
+                        after: after.as_deref(),
+                        limit: *limit,
+                    }),
+                )
             }
         }
         TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),
@@ -1031,14 +1180,11 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             json,
             ..
         } => {
-            if !*subscribe {
-                if let Some(work) = loopflow::lf::commands::work::lookup(repo, issue)?
-                    .filter(|work| work.short_name.is_some() || work.parent_id.is_none())
-                {
-                    return loopflow::lf::commands::work::describe(work, *json);
-                }
+            if *json || *subscribe {
+                loopflow::lf::commands::desktop::task_pane(issue, *subscribe)
+            } else {
+                run_work_status(repo, Some(issue), false, false)
             }
-            loopflow::lf::commands::desktop::task_pane(issue, *subscribe)
         }
         TaskCommand::Links { issue, json } => {
             loopflow::lf::commands::work::links(repo, issue, *json)
@@ -1090,170 +1236,12 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             json,
             subscribe,
             ..
-        } => {
-            if let Some(issue) = issue.as_deref().or(cli.work.as_deref()) {
-                if !*subscribe {
-                    if let Some(work) = loopflow::lf::commands::work::lookup(repo, issue)?
-                        .filter(|work| work.short_name.is_some() || work.parent_id.is_none())
-                    {
-                        return loopflow::lf::commands::work::describe(work, *json);
-                    }
-                }
-            }
-            let status = loopflow_execution::ops::task::task_status(
-                repo,
-                issue.as_deref(),
-                loopflow::lf::navigation::command_merges,
-            )?;
-            // A Task another Machine runs is read where it runs.
-            let mut remote_line = None;
-            if let Some(task) = &status.task {
-                use loopflow::lf::commands::waves::RemoteStatus;
-                match loopflow::lf::commands::waves::print_remote_task_status(
-                    repo, task, *json, *subscribe,
-                )? {
-                    RemoteStatus::Printed => return Ok(()),
-                    RemoteStatus::Here => {}
-                    RemoteStatus::Unobserved { runs_on, reason } => {
-                        if *json {
-                            return loopflow::lf::commands::waves::print_task_detail(
-                                status,
-                                Some(reason),
-                            );
-                        }
-                        remote_line = match status
-                            .execution
-                            .as_ref()
-                            .map(|execution| execution.status.lifecycle(task.state.as_deref()))
-                        {
-                            Some(state) if state.is_terminal() => Some(state.to_string()),
-                            _ => Some(loopflow::lf::commands::task_row::unobserved_reason(
-                                &runs_on, &reason,
-                            )),
-                        };
-                    }
-                }
-            }
-            if *subscribe {
-                let task = status
-                    .task
-                    .context("only a registered Task can be subscribed")?;
-                return loopflow::lf::commands::waves::subscribe_task_status(
-                    repo,
-                    task.identifier,
-                    loopflow_execution::read_stream::Transport::Stdio,
-                )
-                .map(drop);
-            }
-            if *json {
-                loopflow::lf::commands::waves::print_task_detail(status, None)?;
-            } else {
-                println!(
-                    "Tracker state: {}",
-                    serde_json::to_value(status.tracker_state.state)?
-                        .as_str()
-                        .expect("planning state is a string")
-                );
-                if let Some(task) = &status.task {
-                    println!("{} · {}", task.title, task.identifier);
-                    println!(
-                        "Planning: {} · {}",
-                        task.state.as_deref().unwrap_or("unknown"),
-                        if status.planning_stale {
-                            "stale"
-                        } else {
-                            "current"
-                        }
-                    );
-                    if let Some(due) = &task.due_date {
-                        println!("Due: {due}");
-                    }
-                    if let Some(ownership) = &status.ownership {
-                        println!(
-                            "{}",
-                            loopflow_execution::ops::task_ownership::render(ownership)
-                        );
-                    }
-                    if let Some(line) =
-                        loopflow::lf::commands::waves::task_conversation_line(&task.id)?
-                    {
-                        println!("Conversation: {line}");
-                    }
-                    for session in loopflow_execution::ops::task::task_copied_sessions(&task.id)? {
-                        println!(
-                            "Session {} from {}: {}",
-                            session.id,
-                            session.origin_name(),
-                            session.title
-                        );
-                    }
-                } else {
-                    println!("No saved Task; retained tracker events are not Work.");
-                }
-                if let Some(at) = status.tracker_state.synced_at {
-                    println!("Synced at: {at}");
-                }
-                if let Some(sync) = &status.sync {
-                    for line in sync.lines() {
-                        println!("{line}");
-                    }
-                }
-                if let Some(error) = &status.planning_error {
-                    println!("Planning: {error}");
-                }
-                // A move in flight reads as that, with its retry; a Task another
-                // Machine runs is read from its ownership. This Machine's records
-                // are what it left behind.
-                let elsewhere = match &status.task {
-                    Some(task) => loopflow_execution::ops::task_ownership::moving_here(
-                        &task.id,
-                        &task.identifier,
-                    )?
-                    .or(remote_line)
-                    .map(|line| format!("{}  {line}", task.identifier)),
-                    _ => None,
-                };
-                if let Some(line) = &elsewhere {
-                    println!("{line}");
-                }
-                if let Some(task) = &status.task {
-                    if let Some(check) = loopflow_execution::ops::task_ownership::checked_here(
-                        &task.id,
-                        &task.identifier,
-                    )? {
-                        println!("{}  {check}", task.identifier);
-                    }
-                }
-                match status.task.as_ref().filter(|task| task.worktree.is_none()) {
-                    // Under the line naming where it runs, indented; alone, by name.
-                    // A Task holds its auto setting before it has a checkout.
-                    Some(task) => println!(
-                        "{}  {}{}",
-                        if elsewhere.is_some() {
-                            ""
-                        } else {
-                            task.identifier.as_str()
-                        },
-                        loopflow_execution::ops::task_ownership::not_checked_out_here(),
-                        status
-                            .execution
-                            .as_ref()
-                            .and_then(|execution| execution.auto.as_ref())
-                            .map(loopflow::lf::commands::task_row::auto_phrase)
-                            .unwrap_or_default()
-                    ),
-                    None if elsewhere.is_none() => match &status.execution {
-                        Some(execution) => print_task_snapshot(execution, false)?,
-                        None => println!("No execution allocated."),
-                    },
-                    None => {}
-                }
-                if let Some(task) = &status.task {
-                    loopflow::lf::commands::waves::print_task_family(task)?;
-                }
-            }
-            Ok(())
-        }
+        } => run_work_status(
+            repo,
+            issue.as_deref().or(cli.work.as_deref()),
+            *json,
+            *subscribe,
+        ),
         TaskCommand::Changes {
             issue,
             base,

@@ -176,6 +176,11 @@ pub(crate) fn registered_task(
 ) -> Result<(loopflow_execution::store::SharedStore, Task)> {
     let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
     if let Some(store) = &store {
+        if let Some(root) =
+            loopflow_execution::ops::task::repository_root_work(&store.sqlite, repo, issue)?
+        {
+            return Ok((Arc::clone(store), root));
+        }
         let id = match loopflow_execution::store::children::resolve_task_id(
             &store.sqlite,
             issue,

@@ -742,6 +742,17 @@ area's brief with `lf work update platform --description -` for piped Markdown
 or `lf work update platform --edit` to use your Git editor. The update keeps
 the Work's ID and children.
 
+Check out Work with `lf work checkout <address>`. Give existing Work an address
+with `lf work update <address> --name work-tree`, or clear its name with
+`--name none`. Both edits keep the checkout, Graph, PR, and tracker links on
+the same Work. Use `lf work status <address>` or `lf work show <address>` to read
+the brief, placement, links, and any execution details.
+
+`lf work list` includes named areas, with checked-out Work still shown with its
+execution state. Add `--tree` to see children under their parent, including
+open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
+`--work` to narrow the list. Use `--closed` to page ended Work.
+
 Use `lf work list --named` for areas, and `lf work links platform/sync` to see
 the nearest tracker link of each kind. A pin is saved on this Machine. Use
 `lf work pin platform/sync`, `lf work list --pinned`, and
@@ -923,10 +934,9 @@ has one parent in the tree. Plain `lf task create` files top-level work, and
 error naming it, and so is a parent that would be its own descendant. `lf task create --json`,
 `lf task status --json` and `lf task show --json` carry `parent`, the
 parent's row as `lf task list --json` prints it, or `null`, so
-`.parent.identifier` reads the same from all three. The last two also carry
-`children`, the same rows, `[]` when there are none. Each row carries
-`parent_id`, the parent's `id` or `null`, so a list can nest. A child's own
-`lf task status` prints `parent: LOO-12`.
+`.parent.identifier` reads the same from all three. Top-level Work has the
+repository as its parent. Status and show also carry `children`, with `[]`
+when there are none. A child's own `lf task status` prints `parent: LOO-12`.
 
 **Graph selection.** A Task keeps the graph it took up. Before its first run:
 the one named on `lf task run LOO-12 GRAPH`, then its Wave's default, then

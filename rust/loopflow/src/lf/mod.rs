@@ -309,10 +309,16 @@ impl Cli {
     pub fn checked(mut self) -> Result<Self, clap::Error> {
         if self.work.is_some()
             && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration() || matches!(cmd, ConfigCommand::Settings { .. }))
+            && !matches!(
+                &self.command,
+                Some(Commands::Task {
+                    cmd: TaskCommand::List { .. } | TaskCommand::Status { .. }
+                })
+            )
         {
             return Err(clap::Error::raw(
                 clap::error::ErrorKind::ArgumentConflict,
-                "--work selects Work for config get, set, unset, explain, or settings",
+                "--work selects Work for configuration, list, or status",
             ));
         }
         if let Some(Commands::Open(open)) = &mut self.command {
@@ -2105,16 +2111,15 @@ pub enum TaskCommand {
     /// List open Work in the selected repository
     List {
         /// Only Tasks whose title or identifier contains this text
-        #[arg(conflicts_with = "closed")]
         query: Option<String>,
         /// List named areas
-        #[arg(long, conflicts_with_all = ["project", "state", "closed", "subscribe"])]
+        #[arg(long)]
         named: bool,
         /// List Work pinned on this Machine
-        #[arg(long, conflicts_with_all = ["project", "state", "closed", "subscribe"])]
+        #[arg(long)]
         pinned: bool,
         /// Show placement in the Work tree
-        #[arg(long, conflicts_with_all = ["project", "state", "closed", "subscribe"])]
+        #[arg(long, conflicts_with = "subscribe")]
         tree: bool,
         /// Limit to a Work subtree
         #[arg(long)]
@@ -2122,10 +2127,10 @@ pub enum TaskCommand {
         #[arg(long, hide = true, conflicts_with = "work")]
         wave: Option<String>,
         /// Project ID, provider ID, slug or name
-        #[arg(long, conflicts_with = "closed")]
+        #[arg(long)]
         project: Option<String>,
         /// Only Tasks in this state
-        #[arg(long, conflicts_with = "closed", value_parser = ["unstarted", "idle", "active", "moving", "paused"])]
+        #[arg(long, value_parser = ["unstarted", "idle", "active", "moving", "paused", "done", "abandoned"])]
         state: Option<String>,
         #[arg(long)]
         json: bool,
@@ -2147,7 +2152,7 @@ pub enum TaskCommand {
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Print one Task as Desktop's Task pane shows it, as JSON
+    /// Show the Work brief, placement, and execution details
     Show {
         issue: String,
         #[arg(long)]
@@ -2466,8 +2471,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         issue: String,
         #[arg(long)]
         title: Option<String>,
-        /// Save a name for this area
-        #[arg(long, conflicts_with_all = ["rank", "assignee", "wave"])]
+        /// Set the Work name, or use `none` to clear it
+        #[arg(long)]
         name: Option<String>,
         /// Markdown description. Use `-` to read stdin.
         #[arg(long = "description", alias = "notes", conflicts_with = "edit")]
@@ -2486,7 +2491,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         parent: Option<String>,
         #[arg(short = 'w', long)]
         wave: Option<String>,
-        /// Print the edited Task's ID and planning sync
+        /// Print the updated Work as JSON
         #[arg(long)]
         json: bool,
     },

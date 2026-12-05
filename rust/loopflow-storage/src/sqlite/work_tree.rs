@@ -1,18 +1,20 @@
 //! Work selection and tree reads shared by the command surfaces.
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::repositories::repository_id_in;
 use super::{work_records, SqliteStore};
 use crate::planning_sync::TrackerKind;
-use crate::work::ancestry::{lineage, select_in, subtree};
+use crate::work::ancestry::{lineage, select_in};
 use crate::{StoreError, StoreResult};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkRow {
     pub id: WorkId,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<WorkId>,
     pub short_name: Option<String>,
     pub identifier: String,
@@ -26,18 +28,11 @@ pub struct WorkRow {
 
 impl WorkRow {
     pub fn label(&self) -> &str {
-        self.short_name.as_deref().unwrap_or(&self.identifier)
+        &self.identifier
     }
 }
 
-#[derive(Debug, Serialize)]
-pub struct WorkBranch {
-    #[serde(flatten)]
-    pub work: WorkRow,
-    pub depth: u32,
-}
-
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkLink {
     pub work_id: WorkId,
     pub domain: String,
@@ -68,7 +63,11 @@ fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
     })
 }
 
-fn selected(conn: &Connection, repo: &str, address: Option<&str>) -> StoreResult<Option<WorkId>> {
+pub(super) fn selected(
+    conn: &Connection,
+    repo: &str,
+    address: Option<&str>,
+) -> StoreResult<Option<WorkId>> {
     let Some(root) = repository_id_in(conn, repo)? else {
         return Ok(None);
     };
@@ -82,11 +81,34 @@ fn selected(conn: &Connection, repo: &str, address: Option<&str>) -> StoreResult
     }
 }
 
+pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
+    let path = crate::work::ancestry::work_path("?1");
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT CASE WHEN parent_task_id IS NULL THEN 'repository'
+                     WHEN short_name IS NOT NULL THEN {path} END
+         FROM tasks WHERE id=?1",
+    ))?;
+    let named = query
+        .query_row([id], |row| row.get::<_, Option<String>>(0))
+        .optional()?;
+    if let Some(Some(path)) = named {
+        return Ok(path);
+    }
+    Ok(
+        super::children::short_task_id(conn, &TaskId::from_raw(id.as_str()))?
+            .unwrap_or_else(|| id.to_string()),
+    )
+}
+
 fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
-    Ok(conn
+    let mut work = conn
         .prepare_cached(&format!("SELECT {COLUMNS} FROM tasks w WHERE w.id=?1"))?
         .query_row([id], row)
-        .optional()?)
+        .optional()?;
+    if let Some(work) = &mut work {
+        work.identifier = label(conn, id)?;
+    }
+    Ok(work)
 }
 
 pub(super) fn project_binding(
@@ -105,88 +127,46 @@ pub(super) fn project_binding(
 
 impl SqliteStore {
     pub fn work_at(&self, repo: &str, address: &str) -> StoreResult<Option<WorkRow>> {
+        self.work_at_from(repo, address, None)
+    }
+
+    pub fn work_at_from(
+        &self,
+        repo: &str,
+        address: &str,
+        scope: Option<&TaskId>,
+    ) -> StoreResult<Option<WorkRow>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let Some(root) = repository_id_in(&snapshot, repo)? else {
             return Ok(None);
         };
-        let Some(id) = select_in(&snapshot, &root, &WorkSelector::parse(address))? else {
+        let Some(id) = crate::work::ancestry::select_in_scope(
+            &snapshot,
+            &root,
+            &WorkSelector::parse(address),
+            scope.map(TaskId::as_str),
+        )?
+        else {
             return Ok(None);
         };
         at(&snapshot, &id)
     }
 
-    pub fn work_tree(
-        &self,
-        repo: &str,
-        address: Option<&str>,
-        named: bool,
-        pinned: bool,
-        query: Option<&str>,
-    ) -> StoreResult<Vec<WorkBranch>> {
+    pub fn work_by_id(&self, id: &WorkId) -> StoreResult<Option<WorkRow>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let Some(root) = selected(&snapshot, repo, address)? else {
-            return Ok(Vec::new());
-        };
-        let mut statement = snapshot.prepare_cached(&format!(
-            "{} SELECT {COLUMNS},b.depth,b.parent
-             FROM subtree b CROSS JOIN tasks w ON w.id=b.id
-             WHERE (b.depth>0 OR ?2) AND w.planning_deleted_at IS NULL
-               AND (b.depth=0 OR (w.abandoned_at IS NULL AND w.planning_completed_at IS NULL))
-               AND (NOT ?3 OR w.short_name IS NOT NULL)
-               AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=w.id))
-               AND (?5 IS NULL OR instr(lower(COALESCE(w.issue_title,'')),lower(?5))>0
-                             OR instr(lower(COALESCE(w.short_name,w.issue_identifier,'')),lower(?5))>0)
-             ORDER BY b.depth,w.created_at,w.id",
-            subtree("?1"),
-        ))?;
-        let rows = statement
-            .query_map(
-                params![root, address.is_some(), named, pinned, query],
-                |record| {
-                    Ok((
-                        WorkBranch {
-                            work: row(record)?,
-                            depth: record.get(10)?,
-                        },
-                        record.get::<_, Option<WorkId>>(11)?,
-                    ))
-                },
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut children = std::collections::HashMap::<_, Vec<_>>::new();
-        let mut roots = Vec::new();
-        let visible: std::collections::HashSet<_> = rows
-            .iter()
-            .map(|(entry, _)| entry.work.id.clone())
-            .collect();
-        for (entry, parent) in rows {
-            if let Some(parent) = parent.filter(|parent| visible.contains(parent)) {
-                children.entry(parent).or_default().push(entry);
-            } else {
-                roots.push(entry);
-            }
-        }
-        let mut ordered = Vec::new();
-        let mut pending: Vec<_> = roots.into_iter().rev().collect();
-        while let Some(branch) = pending.pop() {
-            if let Some(descendants) = children.remove(&branch.work.id) {
-                pending.extend(descendants.into_iter().rev());
-            }
-            ordered.push(branch);
-        }
-        Ok(ordered)
+        at(&snapshot, id)
     }
 
-    pub fn work_children(&self, parent: &WorkId) -> StoreResult<Vec<WorkRow>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "SELECT {COLUMNS} FROM tasks w WHERE w.parent_task_id=?1
-             AND w.planning_deleted_at IS NULL ORDER BY w.created_at,w.id",
-        ))?;
-        let children = query.query_map([parent], row)?;
-        Ok(children.collect::<rusqlite::Result<_>>()?)
+    pub fn work_label(&self, id: &TaskId) -> StoreResult<String> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        label(
+            &snapshot,
+            &WorkId::parse(id.as_str())
+                .map_err(|error| StoreError::InvalidData(error.to_string()))?,
+        )
     }
 
     pub fn save_work(
@@ -200,8 +180,38 @@ impl SqliteStore {
             work_records::validate(field)?;
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let transaction = conn.transaction()?;
+        let transaction =
+            conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
+        transaction.commit()?;
+        Ok(work)
+    }
+
+    /// Save fields and any requested repositioning on the board together.
+    pub fn update_work(
+        &self,
+        repo: &str,
+        id: &WorkId,
+        fields: &[PlanField],
+        tracker: Option<TrackerKind>,
+        rank: Option<u32>,
+    ) -> StoreResult<WorkRow> {
+        for field in fields {
+            work_records::validate(field)?;
+        }
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let transaction =
+            conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let task = TaskId::from_raw(id.as_str());
+        let before = super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+        super::children::require_task_not_deleted(&transaction, &before)?;
+        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        if let Some(rank) = rank {
+            let current =
+                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+            super::planning_order::reorder_in(&transaction, &current, rank)?;
+        }
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         transaction.commit()?;
         Ok(work)

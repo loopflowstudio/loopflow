@@ -172,7 +172,7 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
             cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. },
         })
     );
-    let (command_task, parent_task) = match &mut cli.command {
+    let (command_task, parent_task, listed_work) = match &mut cli.command {
         Some(Commands::Task {
             cmd:
                 TaskCommand::Run {
@@ -181,28 +181,49 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
                 | TaskCommand::Checkout {
                     issue, stack_on, ..
                 },
-        }) => (issue.as_mut(), stack_on.as_mut()),
-        Some(Commands::Task { cmd }) => (cmd.selector_mut(), None),
-        Some(Commands::Context { task, .. }) => (task.as_mut(), None),
-        _ => (None, None),
+        }) => (issue.as_mut(), stack_on.as_mut(), None),
+        Some(Commands::Task {
+            cmd: TaskCommand::Create { parent, .. },
+        }) => (None, parent.as_mut(), None),
+        Some(Commands::Task {
+            cmd: TaskCommand::Update { issue, parent, .. },
+        }) => (Some(issue), parent.as_mut(), None),
+        Some(Commands::Task {
+            cmd: TaskCommand::List { work, wave, .. },
+        }) => (None, None, work.as_mut().or(wave.as_mut())),
+        Some(Commands::Task { cmd }) => (cmd.selector_mut(), None, None),
+        Some(Commands::Context { task, .. }) => (task.as_mut(), None, None),
+        _ => (None, None, None),
     };
-    if cli.task.is_none() && command_task.is_none() {
+    if cli.task.is_none()
+        && command_task.is_none()
+        && parent_task.is_none()
+        && listed_work.is_none()
+        && cli.work.is_none()
+    {
         return Ok(());
     }
     let Some(store) = read_registry()? else {
         return Ok(());
     };
     let repository = loopflow_execution::repository::current()?.map(|repo| repo.to_string());
+    let scope = if repository.is_some() {
+        store.task_checkout_owner(&loopflow_execution::repo::working_directory()?)?
+    } else {
+        None
+    };
     let compare = cli.task.is_some() && command_task.is_some();
     for selector in cli
         .task
         .as_mut()
         .into_iter()
         .chain(command_task)
-        .chain(parent_task)
+        .chain(parent_task.filter(|parent| parent.as_str() != "none"))
+        .chain(listed_work)
+        .chain(cli.work.as_mut())
     {
         if let Some(repo) = &repository {
-            if let Some(work) = store.work_at(repo, selector)? {
+            if let Some(work) = store.work_at_from(repo, selector, scope.as_ref())? {
                 anyhow::ensure!(
                     !takes_checkout || work.parent_id.is_some(),
                     "the repository root has no Work checkout; select a child to run"

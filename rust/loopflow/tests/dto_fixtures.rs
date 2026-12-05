@@ -285,6 +285,15 @@ fn session_input_history_retains_distinct_native_results_and_unknown_process() {
 }
 
 #[test]
+fn work_list_area_section_round_trips() {
+    use loopflow_storage::execution::TaskSection;
+    let fixture = include_str!("../../../tests/fixtures/dto/work_list_area_section.json");
+    let section: TaskSection = serde_json::from_str(fixture).unwrap();
+    assert_eq!(section, TaskSection::Area);
+    assert_eq!(serde_json::to_string(&section).unwrap(), fixture.trim());
+}
+
+#[test]
 fn task_detail_says_each_fact_once() {
     use loopflow::lf::commands::task_row::TaskDetail;
     let json = include_str!("../../../tests/fixtures/dto/task_detail.json");

@@ -532,16 +532,6 @@ fn withdraw_unsent(conn: &Connection, owner: &ActionOwner, reason: &str) -> Stor
     Ok(unsent)
 }
 
-/// Naming Work can withdraw an issue creation that has never left the outbox.
-pub(super) fn withdraw_unstarted_issue(conn: &Connection, work: &str) -> StoreResult<()> {
-    withdraw_unsent(
-        conn,
-        &ActionOwner::Task(TaskId::from_raw(work)),
-        "the Work was named before creating an issue",
-    )?;
-    Ok(())
-}
-
 /// Retire unsent actions for a removed Wave's Project and stranded Tasks.
 pub(crate) fn retire_wave_in(conn: &Connection, wave: &WaveId) -> StoreResult<()> {
     conn.execute(

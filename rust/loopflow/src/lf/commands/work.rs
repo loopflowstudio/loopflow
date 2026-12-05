@@ -24,6 +24,11 @@ pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     Ok(store.sqlite.work_at(&repo.to_string(), address)?)
 }
 
+pub fn label(task: &loopflow_storage::work::task::Task) -> Result<String> {
+    let store = read_existing_registry()?.context("no saved Work")?;
+    Ok(store.sqlite.work_label(&task.id)?)
+}
+
 fn require_work(store: &Store, repo: &str, address: &str) -> Result<WorkRow> {
     store
         .sqlite
@@ -72,7 +77,7 @@ pub(crate) fn create_named(
             PlanField::Parent(Some(parent)),
             PlanField::ShortName(Some(name.to_owned())),
             PlanField::Title(Some(title.to_owned())),
-            PlanField::Status(Some("planned".into())),
+            PlanField::Status(Some("unstarted".into())),
         ];
         if let Some(description) = description {
             fields.push(PlanField::Description(Some(description)));
@@ -86,8 +91,9 @@ pub(crate) fn create_named(
                 .await
                 .with_context(|| {
                     format!(
-                        "Work {id} was saved. Retry with `{}`",
-                        tracker::make_project_command(id.as_str(), provider)
+                        "Work {} was saved. Retry with `{}`",
+                        work.label(),
+                        tracker::make_project_command(work.label(), provider)
                     )
                 })?;
             require_work(&store, &repo.to_string(), id.as_str())?
@@ -120,6 +126,7 @@ pub(crate) fn update(
     id: &WorkId,
     mut fields: Vec<PlanField>,
     parent: Option<&str>,
+    rank: Option<u32>,
 ) -> Result<WorkRow> {
     let repo = discover(directory)?;
     block_on(async {
@@ -137,84 +144,19 @@ pub(crate) fn update(
             fields.push(PlanField::Parent(Some(parent)));
         }
         ensure!(
-            !fields.is_empty(),
-            "work update requires --name, --title, --description, --edit or --parent"
+            !fields.is_empty() || rank.is_some(),
+            "work update requires --name, --title, --description, --edit, --rank, --assignee or --parent"
         );
         let tracker = tracker::local_tracker(&store.sqlite, repo.as_path());
         let work = store
             .sqlite
-            .save_work(&repo.to_string(), id, &fields, tracker)?;
-        planning_sync::sync_after_save(&store, &repo.to_string(), None).await;
+            .update_work(&repo.to_string(), id, &fields, tracker, rank)?;
+        let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(
+            loopflow_model::durable::TaskId::from_raw(id.as_str()),
+        );
+        planning_sync::sync_after_save(&store, &repo.to_string(), Some(&owner)).await;
         Ok(work)
     })
-}
-
-pub fn list(
-    directory: &Path,
-    address: Option<&str>,
-    named: bool,
-    pinned: bool,
-    tree: bool,
-    query: Option<&str>,
-    json: bool,
-) -> Result<()> {
-    let repo = discover(directory)?;
-    let branches = read_existing_registry()?
-        .map(|store| {
-            store
-                .sqlite
-                .work_tree(&repo.to_string(), address, named, pinned, query)
-        })
-        .transpose()?
-        .unwrap_or_default();
-    if json {
-        println!("{}", serde_json::to_string_pretty(&branches)?);
-    } else {
-        for branch in branches {
-            let indent = "  ".repeat(if tree { branch.depth as usize } else { 0 });
-            println!("{indent}{} · {}", branch.work.label(), branch.work.title);
-        }
-    }
-    Ok(())
-}
-
-pub fn describe(work: WorkRow, json: bool) -> Result<()> {
-    let store = read_existing_registry()?.context("no saved Work")?;
-    let children = store.sqlite.work_children(&work.id)?;
-    let links = store.sqlite.work_links(&work.id)?;
-    if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&json!({
-                "work": work,
-                "children": children,
-                "links": links,
-            }))?
-        );
-    } else {
-        println!("{} · {}", work.label(), work.title);
-        if let Some(status) = work.status {
-            println!("Planning: {status}");
-        }
-        if let Some(reason) = work.end_reason {
-            println!("Ended: {reason}");
-        }
-        if let Some(description) = work.description.filter(|text| !text.is_empty()) {
-            println!("{description}");
-        }
-        for child in children {
-            println!("  {} · {}", child.label(), child.title);
-        }
-        for link in links {
-            println!(
-                "{}:{} {}",
-                link.provider,
-                link.kind,
-                link.url.unwrap_or(link.external_id)
-            );
-        }
-    }
-    Ok(())
 }
 
 pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
@@ -267,7 +209,13 @@ pub(crate) fn change_project_link(
     })
 }
 
-pub(crate) fn retire(directory: &Path, address: &str, reason: Option<&str>) -> Result<WorkRow> {
+pub(crate) fn retire(
+    directory: &Path,
+    address: &str,
+    reason: Option<&str>,
+    json: bool,
+    io: &mut CommandIo<'_>,
+) -> Result<()> {
     let repo = discover(directory)?;
     block_on(async {
         let store = std::sync::Arc::new(planning_sync::planning_store().await?);
@@ -276,14 +224,38 @@ pub(crate) fn retire(directory: &Path, address: &str, reason: Option<&str>) -> R
             work.parent_id.is_some(),
             "the repository root has no Work lifecycle"
         );
-        loopflow_execution::ops::task::retire_work(
+        let retired = loopflow_execution::ops::task::retire_work(
             &store,
             repo.as_path(),
             &work.id,
             reason.unwrap_or("explicit Work retirement"),
         )
         .await?;
-        require_work(&store, &repo.to_string(), work.id.as_str())
+        let work = require_work(&store, &repo.to_string(), work.id.as_str())?;
+        if json {
+            return print(&work, true, io);
+        }
+        let count = retired.children.len();
+        if count == 0 {
+            writeln!(
+                io.output,
+                "{}: retired; no open children moved",
+                work.label()
+            )?;
+        } else {
+            let parent = store
+                .sqlite
+                .work_label(&loopflow_model::durable::TaskId::from_raw(
+                    retired.parent.as_str(),
+                ))?;
+            let unit = if count == 1 { "child" } else { "children" };
+            writeln!(
+                io.output,
+                "{}: retired; moved {count} open {unit} to {parent}",
+                work.label()
+            )?;
+        }
+        Ok(())
     })
 }
 

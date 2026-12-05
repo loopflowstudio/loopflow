@@ -238,59 +238,6 @@ fn run_step_commit(repo: &Path, step: &str, agent_override: Option<&str>) -> Res
     Ok(())
 }
 
-pub fn connect_wave(
-    repo_root: &std::path::Path,
-    wave: Option<&str>,
-    project: Option<&str>,
-    all: bool,
-    team_key: Option<&str>,
-    team_name: Option<&str>,
-    json: bool,
-) -> Result<()> {
-    let results = loopflow_execution::engine::wave::planning_connect(
-        repo_root,
-        wave,
-        project,
-        all,
-        team_key,
-        team_name,
-        &CliProgress,
-    )?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&results)?);
-        return Ok(());
-    }
-    for result in &results {
-        let project = match (&result.project_id, result.created) {
-            (Some(id), false) => format!("Linear Project `{}` ({id}) linked", result.project_name),
-            (Some(id), true) => format!("Linear Project `{}` ({id}) made", result.project_name),
-            (None, _) => format!(
-                "Linear Project `{}` is not made yet; `{}` makes it",
-                result.project_name,
-                loopflow_execution::ops::tracker::make_project_command(&result.wave)
-            ),
-        };
-        let team_state = if result.team_created {
-            format!(
-                ", repository Team {} created ({}-*)",
-                result.team_id, result.team_key
-            )
-        } else {
-            format!(
-                ", repository Team {} adopted ({}-*)",
-                result.team_id, result.team_key
-            )
-        };
-        println!("{}: {project}{team_state}", result.wave);
-        if let loopflow_execution::ops::wave_lifecycle::AuthoredFiles::Uncommitted { reason } =
-            &result.files
-        {
-            println!(".lf/config.yaml is not committed on the main checkout: {reason}");
-        }
-    }
-    Ok(())
-}
-
 pub fn sync_planning(
     repo: &std::path::Path,
     wave: Option<&str>,
@@ -339,69 +286,6 @@ pub fn refresh_status(
         &wave, inventory,
     ))?;
     Ok(Some(wave.slug().to_owned()))
-}
-
-pub fn reteam(repo: &std::path::Path, apply: bool, json: bool) -> Result<()> {
-    let result = loopflow_execution::engine::wave::planning_reteam(repo, apply, &CliProgress)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&result)?);
-    } else {
-        print_pm_reteam_result(&result);
-    }
-    Ok(())
-}
-
-fn print_pm_reteam_result(result: &loopflow_execution::ops::linear::LinearReteamResult) {
-    let verb = if result.applied { "moved" } else { "will move" };
-    println!(
-        "repository {} (waves: {}) → team {} ({}-*){}",
-        result.repository,
-        result.waves.join(", "),
-        result.team_id,
-        result.team_key,
-        if result.applied {
-            ""
-        } else {
-            "  [dry run — pass --apply to execute]"
-        }
-    );
-
-    if !result.project_moves.is_empty() {
-        println!("  {verb} Project(s) ({}):", result.project_moves.len());
-        for pm in &result.project_moves {
-            let from = if pm.from_teams.is_empty() {
-                "no team".to_string()
-            } else {
-                format!("team(s) [{}]", pm.from_teams.join(", "))
-            };
-            println!("    wave/{}: {}  (from {from})", pm.wave, pm.name);
-        }
-    }
-
-    if result.moves.is_empty() {
-        println!("  {verb}: none");
-    } else {
-        println!("  {verb} ({}):", result.moves.len());
-        for mv in &result.moves {
-            match &mv.new_identifier {
-                Some(new_id) => println!(
-                    "    wave/{}: {} → {new_id}  {}",
-                    mv.wave, mv.old_identifier, mv.title
-                ),
-                None => println!(
-                    "    wave/{}: {}  {}  (Linear assigns the new number at move time)",
-                    mv.wave, mv.old_identifier, mv.title
-                ),
-            }
-        }
-    }
-
-    if result.task_updates > 0 {
-        println!("  reconciled Task identifiers: {}", result.task_updates);
-    }
-    if result.already > 0 {
-        println!("  already in repository Team: {} (skipped)", result.already);
-    }
 }
 
 fn print_pm_sync_result(result: &loopflow_execution::ops::linear::LinearSyncResult) {

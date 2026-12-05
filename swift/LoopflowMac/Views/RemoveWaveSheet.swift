@@ -1,4 +1,4 @@
-// Remove Wave: renders `lf wave remove --preview --json` verbatim, then removes.
+// Show the saved removal preview before applying the removal.
 // A failure keeps the sheet open with the error and Retry; removal is idempotent,
 // so Retry finishes whatever the interrupted run left. A receipt with leftovers
 // (uncommitted files) stays open with the same lines the CLI prints.
@@ -90,7 +90,7 @@ struct RemoveWaveSheetContent: View {
 /// Owns the preview and removal commands for one Wave.
 struct RemoveWaveSheet: View {
     let model: WorkModel
-    /// What `lf wave remove` resolves: the Wave's id or address.
+    /// The Wave ID or address in the removal request.
     let name: String
     let displayName: String
     let repo: String

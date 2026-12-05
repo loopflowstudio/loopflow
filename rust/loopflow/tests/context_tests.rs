@@ -662,7 +662,7 @@ async fn worktree_reads_its_checkout_wave_memory() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(prompt.matches("checkout-local decisions").count(), 1);
-    assert_eq!(prompt.matches("Checkout goal.").count(), 1);
+    assert_eq!(prompt.matches("Origin goal.").count(), 1);
     assert!(!prompt.contains("previous committed memory"));
-    assert!(!prompt.contains("Origin goal."));
+    assert!(!prompt.contains("Checkout goal."));
 }

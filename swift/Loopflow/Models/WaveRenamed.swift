@@ -1,8 +1,6 @@
 import Foundation
 
-/// `lf wave rename --json`: the Wave keeps its id; `summary` holds what the rename
-/// left to finish, rendered verbatim so the CLI and Desktop say the same thing.
-/// Optional fields must be present as `null`.
+/// The Desktop rename receipt, including the retained Wave ID.
 public struct WaveRenamed: Decodable, Sendable, Hashable {
     public let id: String
     public let from: String

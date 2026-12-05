@@ -186,6 +186,41 @@ async fn read_context(
     } else {
         None
     };
+    let named = match &session_record {
+        Some(record) => match store.sqlite.primary_scope(&record.id)? {
+            Some(crate::session::PrimaryScope::Named(work)) => Some(work.to_string()),
+            _ => None,
+        },
+        None => None,
+    };
+    if let Some(selector) = work
+        .wave
+        .or(named.as_deref())
+        .filter(|_| work.task.is_none() && session_task.is_none())
+    {
+        let selected = super::human_session::primary::named_work(store, &directory, selector)?;
+        let task = store
+            .sqlite
+            .task(&TaskId::from_raw(selected.id.as_str()))?
+            .ok_or_else(|| anyhow::anyhow!("Work {} is unavailable", selected.id))?;
+        let repo = super::task::repository_for_task(store, &task)?;
+        report.wave = ContextFact::bound(
+            &selected.id,
+            if named.is_some() {
+                "session_membership"
+            } else {
+                "explicit"
+            },
+        );
+        report.repository = ContextFact::bound(&task.repository_id, "selected_plan");
+        report.repository_path = ContextFact::bound(repo.display(), "local_locator");
+        report.checkout = match crate::git::worktree_root(&directory) {
+            Ok(root) => ContextFact::bound(root.display(), source),
+            Err(error) => ContextFact::unavailable(error),
+        };
+        report.execution_machine = ContextFact::bound(local, "local_checkout");
+        return Ok(());
+    }
     let session_wave = session_record
         .as_ref()
         .and_then(|s| s.wave_id.as_ref())

@@ -39,10 +39,8 @@ struct WorkProjection {
             for taskId in visibleMemberships {
                 taskSessions[taskId, default: []].append(session)
             }
-            if visibleMemberships.isEmpty {
-                let waveId = session.work?.kind == .wave ? session.work?.id
-                    : (session.work?.kind == .project ? session.waveId : nil)
-                if let waveId { waveSessions[waveId, default: []].append(session) }
+            if visibleMemberships.isEmpty, let work = session.work, work.kind == .wave {
+                waveSessions[work.id, default: []].append(session)
             }
         }
         waves = roadmaps.map { wave in
@@ -63,7 +61,10 @@ struct WorkProjection {
                 }
             )
         }
-        standaloneTasks = inventory.filter { $0.task.waveId == nil }.map { task in
+        let groupedWork = Set(waves.flatMap { $0.tasks.map(\.task.id) })
+        standaloneTasks = inventory.filter { task in
+            !groupedWork.contains(task.id)
+        }.map { task in
             let records = taskSessions[task.id] ?? []
             matched.formUnion(records.map(\.id))
             return TaskProjection(id: WorkNodeKey(repo: task.task.repo, work: .task(id: task.id)), task: task, sessions: records)
@@ -91,7 +92,7 @@ struct WorkProjection {
                 }
             }
             if let session = unmatchedSessions.first(where: { $0.id == sessionId }) {
-                let waveId = session.waveId ?? (session.work?.kind == .wave ? session.work?.id : nil)
+                let waveId = session.namedWorkId?.rawValue
                 let wave = waves.first { $0.roadmap.wave.id == waveId }
                 let siblings = session.work.map { work in
                     unmatchedSessions.filter { $0.work == work }
@@ -128,7 +129,7 @@ struct WorkProjection {
         }
         guard let session = unmatchedSessions.first(where: { $0.id == sessionId }) else { return nil }
         if session.primaryScope == "repository" { return nil }
-        if session.primaryScope == "wave" { return session.waveId.map { .wave(id: $0) } }
+        if session.primaryScope == "wave" { return session.namedWorkId.map { .wave(id: $0.rawValue) } }
         return session.taskIds.first.map { .task(id: $0) } ?? session.work
     }
 }
@@ -141,7 +142,7 @@ struct WorkBreadcrumb {
     let siblings: [SessionRecord]
 
     var waveWork: WorkReference? {
-        if let id = session?.waveId { return .wave(id: id) }
+        if let id = session?.namedWorkId { return .wave(id: id.rawValue) }
         if let work = session?.work, work.kind == .wave { return work }
         return wave?.id.work
     }

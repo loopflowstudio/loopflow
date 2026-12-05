@@ -2,10 +2,11 @@
 use crate::process::attachment;
 
 use crate::session::WorkSource;
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::WaveId;
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::test_fixture::{unpublished_conversation, unregistered_task};
+use loopflow_storage::test_fixture::{unpublished_conversation, unregistered_task, wave};
+use loopflow_storage::work::{task::TaskUpdate, wave::Wave};
 use std::sync::{Arc, Barrier};
 use std::thread;
 fn store_with_task() -> (tempfile::TempDir, SqliteStore, TaskId) {
@@ -175,7 +176,7 @@ fn checkout_exclusion_preserves_registration_and_retry() {
 }
 
 #[test]
-fn checkout_session_membership_survives_project_transfer_without_binding() {
+fn checkout_session_membership_follows_work_reparenting_without_binding() {
     let (_dir, store, task_id) = store_with_task();
     let task = store.task(&task_id).unwrap().unwrap();
     let mut conversation = unpublished_conversation(None, None, 1);
@@ -190,25 +191,23 @@ fn checkout_session_membership_survives_project_transfer_without_binding() {
     assert_eq!(session.work_source, Some(WorkSource::Checkout));
     assert!(store.task_begun(&task_id).unwrap());
 
-    // The Task moves to another Wave's Project.
-    let (other, successor) = (WaveId::new(), ProjectId::new());
-    store.conn.lock().unwrap().execute_batch(&format!(
-            "INSERT INTO waves(id,name,repo,created_at) SELECT '{other}','successor',repo,2 FROM waves WHERE id='{}';
-             INSERT INTO projects(id,wave_id,external_project_id,created_at) VALUES('{successor}','{other}','successor',2);",
-            task.wave_id.as_ref().unwrap(),
-        )).unwrap();
-    store
-        .conn
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE tasks SET project_id=?2 WHERE id=?1",
-            rusqlite::params![task_id.as_str(), successor.as_str()],
+    // Move the Work without changing its tracker Project.
+    let other = WaveId::new();
+    wave(
+        &store,
+        &Wave::new(other.clone(), "successor".into(), "/repo".into()),
+    );
+    let retained = store
+        .edit_task(
+            &task_id,
+            task.revision,
+            &TaskUpdate {
+                parent: Some(Some(TaskId::parse(other.as_str()).unwrap())),
+                ..TaskUpdate::default()
+            },
         )
         .unwrap();
-
-    let retained = store.task(&task_id).unwrap().unwrap();
-    assert_eq!(retained.project_id, Some(successor));
+    assert_eq!(retained.project_id, task.project_id);
     assert_eq!(retained.worktree, task.worktree);
     let after = crate::store::task_work::task_work(&store, &task_id, |_| false).unwrap();
     assert_eq!(after.sessions, before.sessions);

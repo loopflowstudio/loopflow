@@ -806,9 +806,12 @@ mod tests {
     }
 
     #[test]
-    fn task_ids_are_prefixed_and_round_trip() {
-        let task = TaskId::new();
-        assert_eq!(TaskId::parse(task.as_str()).unwrap(), task);
+    fn new_and_released_task_ids_round_trip() {
+        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
+            assert_eq!(TaskId::parse(task.as_str()).unwrap(), task);
+            let wire = serde_json::to_string(&task).unwrap();
+            assert_eq!(serde_json::from_str::<TaskId>(&wire).unwrap(), task);
+        }
         let pr = TaskPrId::new();
         assert_eq!(TaskPrId::parse(pr.as_str()).unwrap(), pr);
     }

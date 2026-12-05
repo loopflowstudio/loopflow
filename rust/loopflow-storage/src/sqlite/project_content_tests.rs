@@ -4,6 +4,111 @@ use loopflow_model::id::WaveId;
 use loopflow_model::plan::WorkValue::{ProjectDescription, ProjectName, ProjectSummary};
 
 #[test]
+fn the_held_project_saves_work_content_and_keeps_its_tracker_name_separate() {
+    use crate::planning_sync::TrackerKind;
+    use loopflow_model::plan::{ProjectStatus, WorkValue};
+
+    let home = tempfile::tempdir().unwrap();
+    let database = home.path().join("store.db");
+    let store = crate::test_fixture::open(&database).unwrap();
+    let wave = Wave::new(WaveId::new(), "product".into(), "/repo".into());
+    crate::test_fixture::wave(&store, &wave);
+    let observed = crate::planning::TrackerProject {
+        id: "1234567801234567".into(),
+        revision: None,
+        slug: "tracker-product".into(),
+        name: "Tracker Product".into(),
+        summary: "Initial outcome".into(),
+        description: Some("Initial brief".into()),
+        status: ProjectStatus::Started,
+        url: Some("https://app.asana.com/0/1234567801234567".into()),
+        team_ids: vec![],
+    };
+    crate::sqlite::linear_events::accept_linear_project_in(
+        &store,
+        wave.id(),
+        &observed,
+        17,
+        TrackerKind::Asana,
+    )
+    .unwrap();
+    let project = store.project_of_wave(wave.id()).unwrap().unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute("DELETE FROM tracker_projects WHERE id=?1", [&observed.id])
+        .unwrap();
+    store
+        .edit_project_fields(
+            &project.id,
+            &[
+                ProjectSummary("Updated outcome".into()),
+                ProjectDescription(Some("Updated brief".into())),
+                WorkValue::ProjectRank(7),
+                WorkValue::ProjectStatus(ProjectStatus::Completed),
+                ProjectName(Some("Renamed tracker Project".into())),
+            ],
+        )
+        .unwrap();
+    let pending = store.pending_project_fields(&project.id).unwrap();
+    assert!(pending.iter().any(|action| {
+        action.tracker == TrackerKind::Asana && action.subject.as_deref() == Some("project_name")
+    }));
+    drop(store);
+
+    let store = crate::test_fixture::open(&database).unwrap();
+    assert_eq!(store.list_waves(Some("/repo")).unwrap()[0].id(), wave.id());
+    let conn = store.conn.lock().unwrap();
+    let content: (String, String, String, String, u32) = conn
+        .query_row(
+            "SELECT short_name,issue_title,issue_description,planning_state,planning_rank
+             FROM tasks WHERE id=?1",
+            [wave.id()],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        content,
+        (
+            "product".into(),
+            "Updated outcome".into(),
+            "Updated brief".into(),
+            "completed".into(),
+            7,
+        )
+    );
+    let link: (String, String, String, String, i64) = conn
+        .query_row(
+            "SELECT provider,external_id,external_identifier,json_extract(config_json,'$.name'),synced_at
+             FROM work_links WHERE work_id=?1 AND external_kind='project' AND unlinked_at IS NULL",
+            [wave.id()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        link,
+        (
+            "asana".into(),
+            observed.id,
+            observed.slug,
+            "Renamed tracker Project".into(),
+            17,
+        )
+    );
+    drop(conn);
+    assert_eq!(store.project_url(&project.id).unwrap(), observed.url);
+}
+
+#[test]
 fn a_project_rename_keeps_the_observation_it_was_based_on() {
     let home = tempfile::tempdir().unwrap();
     let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();

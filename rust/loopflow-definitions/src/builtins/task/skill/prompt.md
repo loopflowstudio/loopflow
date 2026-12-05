@@ -1,7 +1,7 @@
 ---
 description: Write or audit a Loopflow skill, Wave goal, or inline prompt.
 requires: a prompt idea or existing prompt
-produces: .lf/skills/*.md | .lf/wave/<name>/GOAL.md | reviewed prompt text
+produces: .lf/skills/*.md | a Work brief | reviewed prompt text
 action_style: exploratory
 ---
 Turn intent into a tight prompt that changes agent behavior and knows when it is done.
@@ -16,7 +16,7 @@ Every line is paid on every run, and future runs will be at least as capable as 
 | `SOUL.md` | Cross-repo principles and voice (human-curated) | Repo commands or task rules |
 | Skill (`.lf/skills/*.md`) | One repeatable job (replaces builtin unless `extends: builtin`) | Repo conventions, Wave policy |
 | Graph | Step order and `interactive:` gates | How to do a step |
-| Wave `GOAL.md` | Identity by contrast, readable signals, moves, honest check, stop rule | Task lists, checklists |
+| Work brief | Identity by contrast, readable signals, moves, honest check, stop rule | Task lists, checklists |
 | Wave memory (`lf memory`) | Fixed-budget decisions and traps that change future work | Plans, shipped history, logs |
 | `AGENTS.md` | Repo-wide invariants checks can't catch | One feature's design |
 | Inline prompt | One concrete request | Reusable workflows |

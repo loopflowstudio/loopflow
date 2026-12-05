@@ -19,8 +19,7 @@ use crate::provider_auth::{
 };
 use crate::repository::RepoId;
 use crate::store::{
-    open_existing_store, LinearIssueState, PlanningState, ProviderToken, ProviderTokenReplacement,
-    StorageConfig, Store,
+    LinearIssueState, PlanningState, ProviderToken, ProviderTokenReplacement, StorageConfig, Store,
 };
 use crate::work::wave::Wave;
 use loopflow_model::id::WaveId;
@@ -174,7 +173,7 @@ pub(crate) fn repository_team_id(repo: &Path) -> OpsResult<String> {
     selected_linear_team(repo)?.ok_or_else(|| {
         OpsError::Message(
             ".lf/config.yaml has no `repo.tracker.linear.team`. \
-             Run `lf wave plan connect <wave> --team-key <KEY>` before creating or mutating work."
+             Run `lf config set --shared repo.tracker.linear.team <TEAM-ID>` before creating or mutating work."
                 .to_string(),
         )
     })
@@ -195,13 +194,13 @@ fn repository_id(repo: &Path) -> OpsResult<RepoId> {
     RepoId::discover(repo).map_err(|error| {
         OpsError::Message(format!(
             "cannot establish repository Linear identity from Git origin: {error}. \
-             Configure an origin before running `lf wave plan connect`."
+             Configure the repository's Git origin before connecting Linear."
         ))
     })
 }
 
 /// Team claims this process has validated, by (Team, checkout). A claim changes
-/// only through `lf reteam`, so one `ListTeams` per process suffices; a
+/// infrequently, so one `ListTeams` per process suffices; a
 /// long-lived process learns a rebinding on restart.
 static VALIDATED_TEAM_CLAIMS: std::sync::Mutex<BTreeSet<(String, std::path::PathBuf)>> =
     std::sync::Mutex::new(BTreeSet::new());
@@ -244,14 +243,15 @@ pub(crate) async fn issue_client(repo: &Path) -> OpsResult<LinearClient> {
     build_client(repo, None).await
 }
 
-/// The Linear Project `wave` links: its Project's tracker id, once it has one.
+/// The Linear Project the Work links directly.
 async fn linked_project(store: &Store, wave: &WaveId) -> OpsResult<Option<String>> {
-    Ok(store
-        .project_of_wave(wave)
-        .await
-        .map_err(|error| OpsError::Message(error.to_string()))?
-        .and_then(|project| project.tracker_id)
-        .map(|id| id.as_str().to_owned()))
+    store
+        .sqlite
+        .work_project(
+            &loopflow_model::id::WorkId::parse(wave.as_str()).map_err(super::tracker::message)?,
+            loopflow_storage::planning_sync::TrackerKind::Linear,
+        )
+        .map_err(super::tracker::message)
 }
 
 /// This repository's live Waves whose Project links a Linear Project.
@@ -546,7 +546,7 @@ async fn inventory_wave(store: &Store, repo: &Path, wave: &str) -> OpsResult<Wav
         .map_err(|error| OpsError::Message(error.to_string()))?
         .ok_or_else(|| {
             OpsError::Message(format!(
-                "no Wave {wave} here; run `lf wave add {wave}` first"
+                "no Wave {wave} here; create the area with `lf work create --name <NAME>` and use `--parent` to nest it"
             ))
         })
 }
@@ -631,7 +631,7 @@ async fn connect_async(
         super::wave_lifecycle::commit_authored(
             repo,
             &[".lf/config.yaml".to_string()],
-            &format!("lf wave plan connect: {wave} to Linear"),
+            &format!("Connect {wave} to Linear"),
         )
     } else {
         super::wave_lifecycle::AuthoredFiles::Unchanged
@@ -666,8 +666,11 @@ async fn connect_async(
         None => {
             if let Some(project) = &named {
                 let id = project.id.clone();
+                let directory = repo.to_string_lossy().into_owned();
                 crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-                    loopflow_storage::sqlite::linear_events::check_project_link(&sqlite, &id)
+                    loopflow_storage::sqlite::linear_events::check_project_link(
+                        &sqlite, &directory, &id,
+                    )
                 })
                 .await
                 .map_err(super::tracker::message)?;
@@ -678,18 +681,9 @@ async fn connect_async(
                 .id
         }
     };
-    let (own, linked) = match store
-        .project_of_wave(&wave_id)
-        .await
-        .map_err(super::tracker::message)?
-    {
-        Some(project) => (project.id, project.tracker_id),
-        None => (loopflow_model::durable::ProjectId::for_wave(&wave_id), None),
-    };
+    let linked = linked_project(&store, &wave_id).await?;
     let create = named.is_none() && linked.is_none();
-    if let Some(project) =
-        named.filter(|project| linked.as_ref().map(|id| id.as_str()) != Some(project.id.as_str()))
-    {
+    if let Some(project) = named.filter(|project| linked.as_deref() != Some(project.id.as_str())) {
         progress.status(&format!(
             "linking wave/{wave} to Linear Project `{}`",
             project.name
@@ -715,17 +709,24 @@ async fn connect_async(
         super::tracker::create_wave_project(&store, repo, &wave_id).await?;
     }
     refresh_inventory(repo, &wave, &ctx).await?;
-    let project = store
-        .get_project(&own)
-        .await
-        .map_err(|error| OpsError::Message(error.to_string()))?
-        .ok_or_else(|| OpsError::Message(format!("wave/{wave} has no Project")))?;
-    let project_id = project.tracker_id.map(|id| id.as_str().to_owned());
-    let created = project_id.as_deref().is_some_and(|id| own.made_as(id));
+    let project_id = linked_project(&store, &wave_id).await?;
+    let created = project_id.as_deref() == Some(wave_id.as_str());
+    let project_name = match project_id.as_deref() {
+        Some(id) => store
+            .sqlite
+            .tracker_project_name(
+                &repo.to_string_lossy(),
+                loopflow_storage::planning_sync::TrackerKind::Linear,
+                id,
+            )
+            .map_err(super::tracker::message)?
+            .unwrap_or_else(|| wave.clone()),
+        None => wave.clone(),
+    };
     Ok(LinearInitResult {
         wave,
         project_id,
-        project_name: project.name,
+        project_name,
         created,
         team_id: team.id,
         team_key: team.key,
@@ -790,12 +791,16 @@ pub(crate) async fn inspect_task_planning_async(
             .or_else(|| existing.project_id.clone());
         let mut locks = None;
         if let Some(discovered) = discovered {
-            if let Some(local) = store
-                .project_by_tracker_id(&discovered)
-                .await
+            if let Some(owner) = store
+                .sqlite
+                .work_for_project(
+                    &scope,
+                    loopflow_storage::planning_sync::TrackerKind::Linear,
+                    &discovered,
+                )
                 .map_err(super::tracker::message)?
             {
-                locks = Some(lock_wave_planning(&local.wave_id).await?);
+                locks = Some(super::planning_sync::lock_work_planning(owner.as_str()).await?);
                 observed_at = time::OffsetDateTime::now_utc().unix_timestamp();
                 observation = repository
                     .client
@@ -893,14 +898,19 @@ pub(crate) async fn fetch_task(
     let team = repository_team_id(repo)?;
     let store = planning_store().await?;
     if let Some(project) = &issue_state.project_id {
+        let root = crate::repository::discover(repo).map_err(super::tracker::message)?;
         if store
-            .project_by_tracker_id(project)
-            .await
+            .sqlite
+            .work_for_project(
+                &root.to_string(),
+                loopflow_storage::planning_sync::TrackerKind::Linear,
+                project,
+            )
             .map_err(super::tracker::message)?
             .is_none()
         {
             return Err(OpsError::Message(format!(
-                "Linear Project {project} is linked by no Wave; run `lf wave plan connect <wave> {project}`"
+                "Linear Project {project} is linked by no Work; run `lf work link <work> linear:project {project}`"
             )));
         }
         if issue_state.project_team_ids.as_slice() != [team.as_str()] {
@@ -962,7 +972,7 @@ async fn resolve_reteam_context(repo: &Path) -> OpsResult<ResolvedReteamContext>
     let team_id = selected_linear_team(repo)?.ok_or_else(|| {
         OpsError::Message(
             ".lf/config.yaml has no `repo.tracker.linear.team`. \
-             Run `lf wave plan connect <wave> --team-key <KEY>` to establish the migration target."
+             Run `lf config set --shared repo.tracker.linear.team <TEAM-ID>` to establish the migration target."
                 .to_string(),
         )
     })?;
@@ -1329,36 +1339,8 @@ async fn refresh_async(
     let mut diagnostics = Vec::new();
     let team_id = selected_linear_team(repo)?;
 
-    if let Some(store) = open_existing_store()
-        .await
-        .map_err(|error| OpsError::Message(format!("failed to open Wave registry: {error}")))?
-    {
-        let origin = crate::work::wave::context::wave_origin(repo);
-        for wave in store
-            .list_waves(Some(&origin.display().to_string()))
-            .await
-            .map_err(|error| {
-                OpsError::Message(format!("failed to inspect Wave registry: {error}"))
-            })?
-        {
-            if wave.parent_wave_id().is_some()
-                && wave.promoted_at().is_none()
-                && !origin
-                    .join(".lf/wave")
-                    .join(wave.slug())
-                    .join("GOAL.md")
-                    .is_file()
-            {
-                diagnostics.push(format!(
-                    "prepared child .lf/wave/{} has no GOAL.md; resume or abandon its promotion",
-                    wave.slug()
-                ));
-            }
-        }
-    }
-
     if team_id.is_none() {
-        let message = ".lf/config.yaml has no `repo.tracker.linear.team`; run `lf wave plan connect <wave> --team-key <KEY>`".to_string();
+        let message = ".lf/config.yaml has no `repo.tracker.linear.team`; run `lf config set --shared repo.tracker.linear.team <TEAM-ID>`".to_string();
         diagnostics.push(message);
     }
 
@@ -1385,7 +1367,10 @@ async fn refresh_async(
         let Some(linked) = linked_project(&store, registered.id()).await? else {
             diagnostics.push(format!(
                 "wave/{wave} links no Linear Project; run `{}`",
-                super::tracker::make_project_command(wave)
+                super::tracker::make_project_command(
+                    wave,
+                    loopflow_storage::planning_sync::TrackerKind::Linear
+                )
             ));
             continue;
         };
@@ -1397,7 +1382,7 @@ async fn refresh_async(
         if let Some(team_id) = &team_id {
             if project.team_ids.as_slice() != [team_id.as_str()] {
                 diagnostics.push(format!(
-                    "Linear Project `{name}` ({}) in wave/{wave} belongs to Teams [{}]; expected exactly repository Team {team_id}. Run `lf reteam`.",
+                    "Linear Project `{name}` ({}) in wave/{wave} belongs to Teams [{}]; expected exactly repository Team {team_id}. Correct the team assignment in Linear and run `lf work sync`.",
                     project.id,
                     project.team_ids.join(", ")
                 ));
@@ -1420,7 +1405,7 @@ async fn refresh_async(
             if let Some(team_id) = &team_id {
                 if item.team_id.as_deref() != Some(team_id.as_str()) {
                     diagnostics.push(format!(
-                        "Linear task {} belongs to Team {}, expected repository Team {team_id}. Run `lf reteam`.",
+                        "Linear task {} belongs to Team {}, expected repository Team {team_id}. Correct the team assignment in Linear and run `lf work sync`.",
                         item.identifier,
                         item.team_id.as_deref().unwrap_or("unmapped")
                     ));
@@ -1567,7 +1552,7 @@ fn validate_project_ownership(
         ),
     };
     Err(OpsError::Message(format!(
-        "Linear Project `{}` ({}) in wave/{wave} belongs to {expected}. Repair the associations and run `lf wave status {wave} --sync`.",
+        "Linear Project `{}` ({}) in wave/{wave} belongs to {expected}. Repair the associations and run `lf work sync {wave}`.",
         project.name, project.id
     )))
 }
@@ -1945,12 +1930,9 @@ mod tests {
                             "{:?}",
                             result.files
                         );
-                        // The Wave lives on the main checkout, committed, never on the Task branch.
                         assert!(!worktree.join(".lf/wave/ops").exists());
-                        assert!(git(&["ls-files", ".lf/wave/ops"], &main).contains("GOAL.md"));
+                        assert!(!main.join(".lf/wave/ops").exists());
                         assert_eq!(git(&["status", "--porcelain"], &main), "");
-                        let log = git(&["log", "--format=%s", "-3"], &main);
-                        assert!(log.contains("lf wave add: ops"), "{log}");
                     })
                     .await;
                 server.abort();

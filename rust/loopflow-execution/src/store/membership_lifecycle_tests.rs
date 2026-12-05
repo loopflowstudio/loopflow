@@ -23,13 +23,34 @@ fn membership_moves_preserve_work_and_capture_owners() {
         .create_task(&NewTask {
             parent_task_id: None,
             id: TaskId::new(),
-            repository_id: repository,
+            repository_id: repository.clone(),
             project_id: None,
             title: "One Task".into(),
             description: String::new(),
             due_date: None,
         })
         .unwrap();
+    let child = store
+        .create_task(&NewTask {
+            id: TaskId::new(),
+            repository_id: repository,
+            parent_task_id: Some(task.id.clone()),
+            project_id: Some(other.id.clone()),
+            title: "Child with separate tracker membership".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+    let child_session = store.test_session("child", &new_artifact_key());
+    crate::store::sessions::bind_session(
+        &store,
+        &child_session.id,
+        child_session.captured,
+        &child.id,
+    )
+    .unwrap();
+    let child_wave = || store.session(&child_session.id).unwrap().unwrap().wave_id;
+    assert!(child_wave().is_none());
     let session = store.test_session("conversation", &new_artifact_key());
     let bound =
         crate::store::sessions::bind_session(&store, &session.id, session.captured, &task.id)
@@ -60,6 +81,7 @@ fn membership_moves_preserve_work_and_capture_owners() {
         store.session(&session.id).unwrap().unwrap().wave_id,
         Some(product.wave_id.clone())
     );
+    assert_eq!(child_wave(), Some(product.wave_id.clone()));
     // A stale attachment's inherited Wave hint cannot rewrite current membership.
     let next = crate::store::sessions::replace_session_input(
         &store,
@@ -93,6 +115,7 @@ fn membership_moves_preserve_work_and_capture_owners() {
     )
     .unwrap();
     assert!(final_input.wave_id.is_none());
+    assert!(child_wave().is_none());
     let conn = store.conn.lock().unwrap();
     let owners = conn.prepare("SELECT wave_id FROM session_events WHERE session_id='conversation' AND kind='captured' ORDER BY seq").unwrap()
         .query_map([], |row| row.get::<_, Option<String>>(0)).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
@@ -104,8 +127,9 @@ fn membership_moves_preserve_work_and_capture_owners() {
     let retained = store.task(&task.id).unwrap().unwrap();
     assert_eq!(retained.repository_id, task.repository_id);
     assert!(retained.project_id.is_none());
-    assert_eq!(
-        store.bound_sessions().unwrap()[0].session_id,
-        session.id.as_str()
-    );
+    assert!(store
+        .bound_sessions()
+        .unwrap()
+        .iter()
+        .any(|bound| bound.session_id == session.id.as_str()));
 }

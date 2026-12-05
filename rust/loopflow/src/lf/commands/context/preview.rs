@@ -42,25 +42,32 @@ pub fn assemble(
                 )
                 .await?,
             )
-        } else {
+        } else if cli.work.is_none() {
             loopflow_execution::ops::resolve_execution_binding(&store, repo).await?
+        } else {
+            None
         };
-        if let Some(wave) = cli.wave.as_deref().filter(|_| cli.task.is_none()) {
+        let binding = if let Some(wave) = cli.wave.as_deref().filter(|_| cli.task.is_none()) {
             let selected = loopflow_execution::ops::resolve_work_selection(
                 &store,
                 repo,
                 loopflow_execution::ops::WorkSelection {
-                    task: cli.task.as_deref(),
+                    task: None,
                     wave: Some(wave),
                 },
             )
             .await?;
-            if let Some(binding) = &binding {
+            if let Some(binding) = binding {
                 anyhow::ensure!(
                     binding.wave_id == selected.wave_id,
-                    "selected Wave conflicts with checkout Work"
+                    "selected Work conflicts with checkout Work"
                 );
+                Some(binding)
+            } else {
+                Some(selected)
             }
+        } else {
+            binding
         };
 
         if let Some(WorkBinding {

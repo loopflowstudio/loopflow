@@ -2,7 +2,7 @@
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{DefaultScope, MachineId, ProjectId, RepositoryId, TaskId};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
 use rusqlite::{Connection, OptionalExtension};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +17,48 @@ pub struct PlacementScope {
     pub local_machine: MachineId,
     pub person_id: Option<String>,
     pub chain: Vec<ScopeAddress>,
+    pub work_machines: Vec<WorkMachine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkMachine {
+    pub id: WorkId,
+    pub depth: usize,
+    pub value: Option<serde_json::Value>,
+}
+
+fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<WorkMachine>> {
+    let Some(id) = id else {
+        return Ok(Vec::new());
+    };
+    let mut query = conn.prepare_cached(&format!(
+        "{}, placements AS (
+            SELECT l.id, row_number() OVER (ORDER BY l.depth DESC) AS depth,
+                   t.short_name, t.repository_id
+            FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+         )
+         SELECT p.id,p.depth,s.value_json FROM placements p
+         LEFT JOIN work_settings s ON s.work_id=p.id AND s.key='machine'
+         WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository_id=p.id
+         ORDER BY p.depth",
+        crate::work::ancestry::lineage("?1"),
+    ))?;
+    let rows = query.query_map([id], |row| {
+        Ok((
+            row.get(0)?,
+            row.get::<_, u32>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (id, depth, value) = row?;
+        Ok(WorkMachine {
+            id,
+            depth: depth as usize,
+            value: value.as_deref().map(serde_json::from_str).transpose()?,
+        })
+    })
+    .collect()
 }
 
 pub(crate) fn address_in(conn: &Connection, scope: &DefaultScope) -> StoreResult<ScopeAddress> {
@@ -39,10 +81,11 @@ pub(crate) fn address_in(conn: &Connection, scope: &DefaultScope) -> StoreResult
     })
 }
 
-pub(crate) fn scope_in(
+fn scope_in(
     conn: &Connection,
-    mut wave: Option<String>,
+    wave: Option<String>,
     repository: Option<String>,
+    settings_work: Option<&str>,
 ) -> StoreResult<PlacementScope> {
     let (local, person_id): (String, Option<String>) = conn.query_row(
         "SELECT id,person_id FROM machines WHERE is_local=1",
@@ -50,15 +93,21 @@ pub(crate) fn scope_in(
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let mut chain = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    while let Some(id) = wave.filter(|id| visited.insert(id.clone())) {
+    let work_machines = work_machines_in(
+        conn,
+        settings_work.or(wave.as_deref()).or(repository.as_deref()),
+    )?;
+    if let Some(id) = wave {
         let id = WaveId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))?;
-        chain.push(address_in(conn, &DefaultScope::Wave(id.clone()))?);
-        wave = conn.query_row(
-            "SELECT parent_wave_id FROM waves WHERE id=?1",
-            [id.as_str()],
-            |row| row.get(0),
-        )?;
+        let waves = crate::work::ancestry::wave_lineage(conn, &id)?;
+        if waves.is_empty() {
+            return Err(StoreError::NotFound);
+        }
+        chain.extend(waves.into_iter().map(|wave| ScopeAddress {
+            scope: DefaultScope::Wave(wave.id),
+            name: wave.name,
+            repo: wave.repo,
+        }));
     }
     if let Some(repository) = repository {
         chain.push(address_in(
@@ -70,6 +119,7 @@ pub(crate) fn scope_in(
         local_machine: MachineId::from_raw(local),
         person_id,
         chain,
+        work_machines,
     })
 }
 
@@ -80,10 +130,11 @@ pub struct TaskScope {
     pub placement: PlacementScope,
 }
 
-pub(crate) fn new_task_scope_in(
+fn new_task_scope_in(
     conn: &Connection,
     repository: &RepositoryId,
     project: Option<&ProjectId>,
+    settings_work: Option<&str>,
 ) -> StoreResult<TaskScope> {
     let wave = project
         .map(|project| {
@@ -94,7 +145,7 @@ pub(crate) fn new_task_scope_in(
             )
         })
         .transpose()?;
-    filing_scope_in(conn, repository, project, wave)
+    filing_scope_in(conn, repository, project, wave, settings_work)
 }
 
 fn filing_scope_in(
@@ -102,11 +153,12 @@ fn filing_scope_in(
     repository: &RepositoryId,
     project: Option<&ProjectId>,
     wave: Option<String>,
+    settings_work: Option<&str>,
 ) -> StoreResult<TaskScope> {
     Ok(TaskScope {
         repository: repository.clone(),
         project: project.cloned(),
-        placement: scope_in(conn, wave, Some(repository.to_string()))?,
+        placement: scope_in(conn, wave, Some(repository.to_string()), settings_work)?,
     })
 }
 
@@ -115,9 +167,16 @@ pub(super) fn promotion_scope_in(
     task: &crate::work::task::NewTask,
     wave: Option<&WaveId>,
 ) -> StoreResult<TaskScope> {
+    let parent = task.parent_task_id.as_ref().map(TaskId::as_str);
     match wave {
-        Some(wave) => filing_scope_in(conn, &task.repository_id, None, Some(wave.to_string())),
-        None => new_task_scope_in(conn, &task.repository_id, task.project_id.as_ref()),
+        Some(wave) => filing_scope_in(
+            conn,
+            &task.repository_id,
+            None,
+            Some(wave.to_string()),
+            parent,
+        ),
+        None => new_task_scope_in(conn, &task.repository_id, task.project_id.as_ref(), parent),
     }
 }
 
@@ -134,6 +193,7 @@ pub(crate) fn task_scope_in(conn: &Connection, task: &TaskId) -> StoreResult<Tas
         conn,
         &RepositoryId::from_raw(repository),
         project.as_deref().map(ProjectId::from_raw).as_ref(),
+        Some(task.as_str()),
     )
 }
 
@@ -151,7 +211,7 @@ impl SqliteStore {
     ) -> StoreResult<TaskScope> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        new_task_scope_in(&snapshot, repository, project)
+        new_task_scope_in(&snapshot, repository, project, None)
     }
 
     pub fn promotion_scope(
@@ -179,7 +239,19 @@ impl SqliteStore {
             ).optional()?,
             _ => None,
         };
-        scope_in(&snapshot, wave.map(ToString::to_string), repository)
+        scope_in(&snapshot, wave.map(ToString::to_string), repository, None)
+    }
+
+    pub fn work_placement_scope(&self, work: &WorkId) -> StoreResult<PlacementScope> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let (repository, wave) = snapshot
+            .prepare_cached(&format!(
+                "SELECT repository_id, {} FROM tasks WHERE id=?1",
+                crate::work::ancestry::nearest_released_wave("?1"),
+            ))?
+            .query_row([work], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        scope_in(&snapshot, wave, Some(repository), Some(work.as_str()))
     }
 
     pub fn scope_address(&self, scope: &DefaultScope) -> StoreResult<ScopeAddress> {

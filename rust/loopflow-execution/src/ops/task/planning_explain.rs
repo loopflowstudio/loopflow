@@ -18,9 +18,6 @@ pub enum TaskPlanningRequest<'a> {
         update: TaskUpdate,
         parent: Option<&'a str>,
     },
-    Move {
-        wave: Option<&'a str>,
-    },
     Save {
         path: &'a str,
         revision: &'a str,
@@ -202,38 +199,6 @@ async fn read_planning(
                 fields,
             });
             report.effects.push("Save changed fields and pending planning mutations locally; attempt configured synchronization. Workflow, checkout and Processes stay unchanged".into());
-        }
-        TaskPlanningRequest::Move { wave } => {
-            let task = read_saved_task(store, cwd, selection.wave, &report.resolution).await?;
-            let destination = match wave {
-                Some(wave) => Some(
-                    crate::work::wave::context::resolve_managed_wave(
-                        Some(store),
-                        Some(cwd),
-                        Some(wave),
-                        None,
-                    )
-                    .await?,
-                ),
-                None => None,
-            };
-            let project = destination
-                .as_ref()
-                .map(|wave| store.sqlite.wave_project(wave.id()))
-                .transpose()?;
-            report.action = Some(TaskPlanningAction::Move {
-                wave: destination.as_ref().map(|w| w.id().to_string()),
-                project: project.as_ref().map(ToString::to_string),
-                previous_project: task.project_id.as_ref().map(ToString::to_string),
-            });
-            if let Err(error) = store.sqlite.validate_task_move(
-                &task.id,
-                task.project_id.as_ref(),
-                project.as_ref(),
-            ) {
-                report.impediments.push(error.to_string());
-            }
-            report.effects.push("Save membership and its planning mutation locally; preserve checkout, Workflow, Sessions and Processes".into());
         }
         TaskPlanningRequest::Save {
             path,

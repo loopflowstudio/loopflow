@@ -1159,7 +1159,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     assert!(
         settings.lines().any(|line| line.contains("scratch.backup")
             && line.contains("true")
-            && line.contains("Personal project")),
+            && line.contains("Synced Work")),
         "{settings}"
     );
     // Notes can contain mixed line endings even when Git normalizes source files.

@@ -498,7 +498,7 @@ writes! {
         wave: String,
         preview: bool,
     } => loopflow_execution::ops::wave_lifecycle::WaveRemoval;
-    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview, false)?,
+    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview)?,
 
     #[serde(rename = "wave.machine")]
     WaveMachine {
@@ -529,8 +529,7 @@ writes! {
         on, agent, ..
     } => super::session::moved(on.as_deref(), agent)?,
 
-    /// `lf wave create <wave> [--objective <objective>] --json`: the Wave and
-    /// its authored files; an existing Wave is unchanged.
+    /// Register a Wave and save its objective. An existing Wave keeps its identity.
     #[serde(rename = "wave.create")]
     WaveCreate {
         directory: PathBuf,
@@ -549,7 +548,7 @@ writes! {
         ))?
     },
 
-    /// `lf wave sync <wave> --json`: the planning refresh.
+    /// Refresh the selected Wave's planning for Desktop.
     #[serde(rename = "wave.sync")]
     WaveSync { directory: PathBuf, wave: String } => Option<crate::lf::commands::waves::WaveDetailSnapshot>;
     { wave, .. } => {
@@ -559,8 +558,7 @@ writes! {
         super::waves::desktop_status(directory, refreshed.as_deref().unwrap_or(wave))?
     },
 
-    /// `lf wave plan connect [<wave> [<project>]|--all] [--team-key <key>]
-    /// [--team-name <name>] --json`: one receipt per Wave connected.
+    /// Connect Waves to the repository's Linear Team. Returns one receipt per Wave.
     #[serde(rename = "wave.plan.connect")]
     WavePlanConnect {
         directory: PathBuf,
@@ -587,8 +585,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf wave plan reteam [--apply] --json`: the moves onto the
-    /// repository's Team; a plan without `apply`.
+    /// Plan or apply the tracker moves onto the repository's Linear Team.
     #[serde(rename = "wave.plan.reteam")]
     WavePlanReteam { directory: PathBuf, apply: bool } => loopflow_execution::ops::linear::LinearReteamResult;
     { apply, .. } => {
@@ -1240,8 +1237,9 @@ impl Write {
             _ => anyhow::bail!("not a Session preparation"),
         };
         args.extend(words.into_iter().map(str::to_owned));
-        let cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
+        let mut cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
             .and_then(crate::lf::Cli::checked)?;
+        super::work_route::resolve_navigation(&mut cli, self.directory())?;
         Ok((cli, args))
     }
 

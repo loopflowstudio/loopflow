@@ -1,7 +1,7 @@
 use crate::test_linear_input::{IssueFixture, SeedLinear};
 use std::process::Command;
 
-use loopflow_execution::ops::task::TaskStatus;
+use loopflow::lf::commands::waves::DesktopTaskPane;
 use loopflow_execution::store::{open_ephemeral_store, PlanningState, StorageConfig};
 use loopflow_test_support::TestRepo;
 use serde_json::json;
@@ -98,9 +98,9 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let status: TaskStatus = serde_json::from_slice(&output.stdout).unwrap();
+        let status: DesktopTaskPane = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(status.task.is_some(), expected.is_some(), "{selector}");
-        assert!(status.project.is_none());
+        assert!(status.plan.links.iter().all(|link| link.kind == "issue"));
         assert_eq!(
             status.tracker_state.synced_at,
             expected.map(|record| record.observed_at)
@@ -112,9 +112,9 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
             assert!(execution.work.sessions.is_empty());
             assert!(execution.work.graph_processes.is_empty());
         }
-        assert!(status.planning_error.is_none(), "{selector}");
+        assert!(status.plan_error.is_none(), "{selector}");
         assert_eq!(
-            status.planning_stale,
+            status.plan_stale,
             state != PlanningState::Available || selector == "FIX-2",
             "{selector}"
         );
@@ -132,7 +132,7 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
             text.contains(&format!("Tracker state: {evidence}")),
             "{text}"
         );
-        assert!(text.contains("No saved Task"), "{text}");
+        assert!(text.contains("No Work saved for this selector"), "{text}");
         assert!(text.contains("No execution allocated."), "{text}");
         assert_eq!(text.contains("\nPlanning: "), error, "{text}");
     }

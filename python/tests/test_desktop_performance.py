@@ -843,7 +843,7 @@ def test_native_write_fixture_uses_normalized_tasks_and_keeps_repository_identit
     rename = re.search(r"UPDATE tasks SET issue_title=.*?;", source).group()
     create = re.search(r"INSERT INTO tasks\(id,repository_id.*?;", source, re.S).group()
     replacements = {
-        r"\(template.name.sqlQuoted)": "O''Brien",
+        r"\(template.title.sqlQuoted)": "O''Brien",
         r"\(template.id.sqlQuoted)": "source",
         r"\(task)": "probe",
         r"\(attempt)": "1",

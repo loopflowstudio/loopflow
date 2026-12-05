@@ -9,22 +9,21 @@ use serde_json::{json, Value};
 
 use super::{parse_project_document, LinearClient, LinearError, LinearResult, OrderedIssue};
 use crate::ops::tracker::{
-    creation_id, ingest_project, ingest_task, message, now, observed_project, observed_task,
-    opening_state, remote_parent, remote_project, remote_task, repository_scope, target_state,
-    value, values, MutationReply, Sent,
+    creation_id, ingest_project_readback, ingest_task, issue_project, message, now,
+    observed_project, observed_task, opening_state, remote_parent, remote_project, remote_task,
+    repository_scope, target_state, value, values, MutationReply, Sent,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
 use loopflow_model::durable::{ProjectId, TaskId};
-use loopflow_model::id::WaveId;
-use loopflow_model::plan::WorkValue;
+use loopflow_model::plan::{ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
-use loopflow_storage::planning::StateHistory;
+use loopflow_storage::planning::{StateHistory, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TaskLink, TrackerAction,
 };
-use loopflow_storage::work::project::Project;
+use loopflow_storage::sqlite::work_tree::WorkRow;
 
 impl LinearClient {
     pub(crate) async fn send_action(
@@ -80,9 +79,11 @@ impl LinearClient {
             (ActionOwner::Task(task), ActionKind::Comment) => self.look_comments(store, task).await,
             (ActionOwner::Task(task), _) => self.look_task(store, repo, task, action).await,
             (ActionOwner::Project(project), ActionKind::Order) => {
-                self.look_order(store, repo, project).await
+                self.look_order(store, repo, project, action).await
             }
-            (ActionOwner::Project(project), _) => self.look_project(store, project).await,
+            (ActionOwner::Project(project), _) => {
+                self.look_project(store, repo, project, action).await
+            }
             (ActionOwner::Wave(_), _) => Err(message("Linear carries no Wave actions")),
         };
         observed.map_err(|error| error.to_string())
@@ -100,6 +101,7 @@ impl LinearClient {
         let team = repository_scope(repo)?;
         let id = creation_id(task.as_str())?;
         let mut input = json!({"id": id, "teamId": team});
+        input["projectId"] = json!(issue_project(store, task, TrackerKind::Linear).await?);
         for value in values(action)? {
             match value {
                 WorkValue::TaskTitle(title) => input["title"] = json!(title),
@@ -108,9 +110,6 @@ impl LinearClient {
                 }
                 WorkValue::TaskAssignee(assignee) => input["assigneeId"] = json!(assignee),
                 WorkValue::TaskDueDate(due) => input["dueDate"] = json!(due),
-                WorkValue::TaskProject(project) => {
-                    input["projectId"] = json!(project_id(store, project.as_deref()).await?)
-                }
                 WorkValue::TaskParent(parent) => {
                     if let Some(parent) = remote_parent(store, parent.as_deref()).await? {
                         input["parentId"] = json!(parent);
@@ -129,44 +128,32 @@ impl LinearClient {
         Ok(Sent::acknowledged(item.revision, Some(item.id)))
     }
 
-    /// Make `project` in Linear under its own UUID and bind it. A create whose
-    /// reply was lost is refused the second time (Linear never reuses an id),
-    /// so a refusal first looks for the Project holding that id.
+    /// A lost reply can be recovered by the Work UUID Linear received.
     pub(crate) async fn create_project(
         &self,
-        store: &Store,
-        repo: &Path,
-        project: &Project,
-    ) -> OpsResult<()> {
-        let id = creation_id(project.id.as_str())?;
+        id: &str,
+        team: &str,
+        work: &WorkRow,
+        status: ProjectStatus,
+    ) -> OpsResult<TrackerProject> {
         let input = json!({
             "id": id,
-            "teamIds": [repository_scope(repo)?],
+            "teamIds": [team],
             "useDefaultTemplate": false,
-            "name": project.name,
-            "description": project.summary,
-            "content": project.description,
-            "statusId": self.project_status_id(project.status).await.map_err(message)?,
+            "name": work.short_name.as_deref().unwrap_or(&work.title),
+            "description": work.title,
+            "content": work.description.as_deref().unwrap_or_default(),
+            "statusId": self.project_status_id(status).await.map_err(message)?,
         });
-        let created = match crate::linear::urgent(self.project_create(&id, input)).await {
-            Ok(project) => project,
-            Err(error) => match self.find_project(&id).await {
-                Ok(Some(found)) => found,
-                _ => {
-                    return Err(message(format!(
-                        "Linear did not create the Project: {error}"
-                    )))
-                }
+        match crate::linear::urgent(self.project_create(id, input)).await {
+            Ok(project) => Ok(project),
+            Err(error) => match self.find_project(id).await {
+                Ok(Some(found)) => Ok(found),
+                _ => Err(message(format!(
+                    "Linear did not create the Project: {error}"
+                ))),
             },
-        };
-        ingest_project(
-            store,
-            project.wave_id.clone(),
-            created,
-            now(),
-            TrackerKind::Linear,
-        )
-        .await
+        }
     }
 
     async fn task_field(
@@ -212,12 +199,11 @@ impl LinearClient {
         project: &ProjectId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let input = self
             .project_update_input(&external, value(action)?)
             .await
             .map_err(message)?;
-        let wave = project_wave(store, project).await?;
         let observed = match self.project_update(&external, input).await {
             Ok(project) => project,
             Err(error) => return Ok(Sent::failed(error)),
@@ -225,7 +211,7 @@ impl LinearClient {
         Ok(Sent::Acknowledged {
             revision: observed.revision.clone(),
             remote_id: Some(external),
-            reply: Some(MutationReply::Project(wave, Box::new(observed))),
+            reply: Some(MutationReply::Project(Box::new(observed))),
         })
     }
 
@@ -304,7 +290,7 @@ impl LinearClient {
         project: &ProjectId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let desired: Vec<String> = serde_json::from_value(action.value.clone()).map_err(message)?;
         let mut issues = self.ordered_items(&external).await.map_err(message)?;
         loop {
@@ -509,7 +495,9 @@ impl LinearClient {
             return Ok(None);
         };
         ingest_task(store, repo, &item, project.as_ref(), now()).await?;
-        Ok(Some(observed_task(store, &item).await?))
+        Ok(Some(
+            observed_task(store, repo, TrackerKind::Linear, &item).await?,
+        ))
     }
 
     async fn look_task(
@@ -538,7 +526,7 @@ impl LinearClient {
             history.map(|history| (action.id.clone(), history)),
         )
         .await?;
-        let mut observed = observed_task(store, &item).await?;
+        let mut observed = observed_task(store, repo, TrackerKind::Linear, &item).await?;
         observed.state_history = history;
         Ok(Some(observed))
     }
@@ -607,13 +595,14 @@ impl LinearClient {
     async fn look_project(
         &self,
         store: &Store,
+        repo: &Path,
         project: &ProjectId,
+        action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let observed = self.project_ownership(&external).await.map_err(message)?;
         let values = observed_project(&observed);
-        let wave = project_wave(store, project).await?;
-        ingest_project(store, wave, observed, now(), TrackerKind::Linear).await?;
+        ingest_project_readback(store, repo, observed, now(), TrackerKind::Linear).await?;
         Ok(Some(values))
     }
 
@@ -624,9 +613,30 @@ impl LinearClient {
         store: &Store,
         repo: &Path,
         project: &ProjectId,
+        action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
-        let external = remote_project(store, project).await?;
+        let external = action_project(store, project, action).await?;
         let items = self.list_items(&external).await.map_err(message)?;
+        if store
+            .sqlite
+            .project_destination(project, action.tracker)
+            .map_err(message)?
+            .as_deref()
+            != Some(external.as_str())
+        {
+            let mut order = Vec::new();
+            for item in items {
+                let Some(task) = store.get_task_by_issue(&item.id).await.map_err(message)? else {
+                    return Ok(None);
+                };
+                order.push(task.id.to_string());
+            }
+            return Ok(Some(Observed {
+                remote_id: Some(external),
+                order: Some(order),
+                ..Observed::default()
+            }));
+        }
         let repo = repo.to_string_lossy().into_owned();
         let project_id = external.clone();
         let order = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
@@ -666,17 +676,20 @@ async fn project_id(store: &Store, project: Option<&str>) -> OpsResult<Option<St
         return Ok(None);
     };
     let project = ProjectId::parse(project).map_err(message)?;
-    Ok(Some(remote_project(store, &project).await?))
+    Ok(Some(
+        remote_project(store, &project, TrackerKind::Linear).await?,
+    ))
 }
 
-/// The Wave a Project belongs to.
-async fn project_wave(store: &Store, project: &ProjectId) -> OpsResult<WaveId> {
-    Ok(store
-        .get_project(project)
-        .await
-        .map_err(message)?
-        .ok_or_else(|| message("Project is missing"))?
-        .wave_id)
+async fn action_project(
+    store: &Store,
+    project: &ProjectId,
+    action: &TrackerAction,
+) -> OpsResult<String> {
+    match action.project_destination() {
+        Some(external) => Ok(external.to_owned()),
+        None => remote_project(store, project, action.tracker).await,
+    }
 }
 
 fn between(left: Option<f64>, right: Option<f64>) -> Option<f64> {

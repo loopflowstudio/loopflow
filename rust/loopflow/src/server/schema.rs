@@ -456,15 +456,17 @@ mod tests {
 
     #[test]
     fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
-        use loopflow_model::durable::WorkRef;
         use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
         let fixtures = fixtures();
         let entries = &fixtures["memory_reading"]["result"]["entries"];
         let read: Vec<MemoryEntry> = serde_json::from_value(entries.clone()).unwrap();
-        assert!(matches!(&read[0].owner, WorkRef::Task(_)));
+        assert_eq!(
+            read[0].owner.as_str(),
+            "task_11111111111111111111111111111111"
+        );
         assert_eq!(read[0].owner_name, "LOO-1");
-        assert!(matches!(&read[1].owner, WorkRef::Repository(_)));
+        assert!(read[1].owner.is_repository());
         assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
         let mut incomplete = entries[0].clone();
         incomplete.as_object_mut().unwrap().remove("retired_at");

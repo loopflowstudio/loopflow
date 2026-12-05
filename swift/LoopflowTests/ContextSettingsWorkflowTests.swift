@@ -337,19 +337,9 @@ struct ContextSettingsWorkflowTests {
             }
             #expect(try await cliValue("default_agent", ["--shared"]) == .null)
 
-            let sharedWave = try await declaration("chrome", in: .sharedWave, ["--wave", waveID])
-            #expect(await model.apply(.set("true"), to: sharedWave, notices: notices, manager: nil))
-            let renamed = wave.deletingLastPathComponent().appending(path: "renamed")
-            try fm.moveItem(at: wave, to: renamed)
-            try fm.createDirectory(at: wave, withIntermediateDirectories: true)
-            try Data("id: 7ae21a68-8940-4553-a3ab-135133925e35\n".utf8).write(to: wave.appending(path: "config.yaml"))
             let selected = try await scope(["--wave", waveID])
             #expect(selected.settings["agent"]?.value == .string("codex"))
-            let selectedPath = try #require(selected.files.first { $0.owner == .sharedWave }?.path)
-            let expectedURL = renamed.appending(path: "config.yaml")
-            let selectedID = try #require(fm.attributesOfItem(atPath: selectedPath)[.systemFileNumber] as? NSNumber)
-            let expectedID = try #require(fm.attributesOfItem(atPath: expectedURL.path)[.systemFileNumber] as? NSNumber)
-            #expect(selectedID == expectedID)
+            #expect(!selected.files.contains { $0.owner == .sharedWave })
         } catch {
             await server.stop()
             throw error

@@ -108,7 +108,7 @@ fn new_task_reacquires_placement_after_wave_ancestry_changes() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE waves SET parent_wave_id=?2 WHERE id=?1",
+            "UPDATE tasks SET parent_task_id=?2 WHERE id=?1",
             params![project.wave_id.as_str(), old_parent.as_str()],
         )
         .unwrap();
@@ -126,7 +126,7 @@ fn new_task_reacquires_placement_after_wave_ancestry_changes() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE waves SET parent_wave_id=?2 WHERE id=?1",
+            "UPDATE tasks SET parent_task_id=?2 WHERE id=?1",
             params![project.wave_id.as_str(), new_parent.as_str()],
         )
         .unwrap();

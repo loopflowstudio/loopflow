@@ -67,6 +67,16 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
     id
 }
 
+/// Bind a fixture checkout to the same repository identity as its peer.
+pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
+    let conn = store.conn.lock().unwrap();
+    conn.execute(
+        "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,?2,1) ON CONFLICT(id) DO NOTHING",
+        rusqlite::params![id.as_str(), path],
+    )
+    .unwrap();
+}
+
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
     use crate::sqlite::plan_carriers::NotTaken;
@@ -128,25 +138,6 @@ pub fn upload(
         &Default::default(),
         None,
     )
-}
-
-/// Apply a spoke’s edits on the hub.
-pub fn arrive(
-    store: &SqliteStore,
-    repo: &str,
-    edits: &[crate::work::edit::WorkEdit],
-) -> StoreResult<()> {
-    use crate::sqlite::{plan_carriers, planning_write};
-    use loopflow_model::plan::PlanRecord;
-    let records: Vec<_> = planning_write::grouped(edits)
-        .into_iter()
-        .map(|((table, id), edits)| PlanRecord {
-            kind: plan_carriers::kind(table),
-            id: id.to_owned(),
-            fields: edits.into_iter().cloned().collect(),
-        })
-        .collect();
-    upload(store, repo, records).map(drop)
 }
 
 /// Register saved Wave facts without authored configuration or discovery.
@@ -379,14 +370,10 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
     let project_id = ProjectId::new();
     let task_id = TaskId::new();
     let now = time::OffsetDateTime::now_utc();
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute(
-        "INSERT INTO waves (id, name, repo, created_at, parent_wave_id)
-             VALUES (?1, 'probe', '/repo', 1700000000, NULL)",
-        [wave_id.as_str()],
-    )
-    .unwrap();
-    drop(conn);
+    wave(
+        &store,
+        &crate::work::wave::Wave::new(wave_id.clone(), "probe".into(), "/repo".into()),
+    );
     let project = Project {
         id: project_id.clone(),
 
@@ -606,13 +593,13 @@ pub fn retirement() -> (
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,
-                 workspace_slug,created_at,updated_at,planning_state,planning_completed_at)
-             VALUES(?1,?2,'PLAN-1','Plan','','plan',1,1,'completed','done')",
+                 created_at,updated_at,planning_state,planning_completed_at)
+             VALUES(?1,?2,'PLAN-1','Plan','',1,1,'completed','done')",
             rusqlite::params![task.as_str(), repo.as_str()],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.task','task')",
+            "INSERT INTO task_checkouts(task_id,worktree,branch,workspace_slug) VALUES(?1,'/repo.task','task','plan')",
             [task.as_str()],
         )
         .unwrap();

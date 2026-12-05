@@ -269,7 +269,6 @@
       "body": {
         "sync": null,
         "task": null,
-        "project": null,
         "plan_error": null,
         "plan_stale": false,
         "execution": null,
@@ -293,7 +292,9 @@
         "tracker_state": {
           "state": "available",
           "synced_at": null
-        }
+        },
+        "links": [],
+        "spend_usd": null
       },
       "work": null,
       "read_at": {

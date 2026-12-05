@@ -42,9 +42,9 @@ impl From<RoadmapTask> for PlanBoardTask {
     fn from(row: RoadmapTask) -> Self {
         Self {
             state: row.lifecycle,
-            id: row.task.id,
-            identifier: row.task.identifier,
-            title: row.task.name,
+            id: row.task.work.id,
+            identifier: row.task.work.identifier,
+            title: row.task.work.title,
             section: row.section,
             pr: row.reference.pull_request.map(|pr| BoardPr { url: pr.url }),
             waiting_on: matches!(
@@ -151,7 +151,7 @@ pub fn board(
             items.retain(|row| {
                 plan.waves
                     .iter()
-                    .any(|wave| row.task.wave_id.as_deref() == Some(wave.wave.id.as_str()))
+                    .any(|wave| row.task.area_id.as_deref() == Some(wave.wave.id.as_str()))
             });
         }
     }
@@ -176,6 +176,11 @@ pub(crate) fn registered_task(
 ) -> Result<(loopflow_execution::store::SharedStore, Task)> {
     let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
     if let Some(store) = &store {
+        if let Some(root) =
+            loopflow_execution::ops::task::repository_root_work(&store.sqlite, repo, issue)?
+        {
+            return Ok((Arc::clone(store), root));
+        }
         let id = match loopflow_execution::store::children::resolve_task_id(
             &store.sqlite,
             issue,
@@ -238,7 +243,6 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
         .transpose()?
         .flatten();
     let checks = pane
-        .status
         .execution
         .and_then(|execution| execution.pr)
         .and_then(|pr| pr.ci_observation)
@@ -259,8 +263,8 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
         task: row.task,
         pr: row.pr,
         checks,
-        graph_processes: pane.status.graph_processes,
-        comments: pane.status.comments,
+        graph_processes: pane.graph_processes,
+        comments: pane.comments,
         current_session,
     })
 }

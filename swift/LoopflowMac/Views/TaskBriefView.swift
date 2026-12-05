@@ -94,7 +94,7 @@ struct TaskBriefView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.md) {
-                    Text(task.task.name).serif(.title).foregroundStyle(palette.text)
+                    Text(task.task.title).serif(.title).foregroundStyle(palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("brief-title")

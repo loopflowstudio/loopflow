@@ -663,7 +663,7 @@ impl SqliteStore {
         orphan: (Option<&AgentSessionId>, Option<&str>),
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
-        let task = scope.2.map(loopflow_model::id::TaskSelector::parse);
+        let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM history.turns t
@@ -692,9 +692,9 @@ impl SqliteStore {
                     .1
                     .map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 scope.1.map(loopflow_model::id::canonical_uuid),
-                task.as_ref().map(|task| &task.id),
-                task.as_ref().map(|task| &task.label),
-                task.as_ref().map(|task| &task.external),
+                task.as_ref().map(|task| task.id()),
+                task.as_ref().map(|task| &task.external_identifier),
+                task.as_ref().map(|task| &task.external_id),
             ],
             super::turns::read_turn,
         )?;
@@ -710,7 +710,7 @@ impl SqliteStore {
         scope: (Option<&str>, Option<&str>, Option<&str>),
         origin: Option<&loopflow_model::durable::MachineId>,
     ) -> StoreResult<Vec<SessionEvent>> {
-        let task = scope.2.map(loopflow_model::id::TaskSelector::parse);
+        let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
         let conn = self.conn.lock().expect("store mutex poisoned");
         // A copy keeps its origin's rows in the shape `history.session_history` has.
         let source = match origin {
@@ -756,9 +756,9 @@ impl SqliteStore {
                     .1
                     .map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 scope.1.map(loopflow_model::id::canonical_uuid),
-                task.as_ref().map(|task| &task.id),
-                task.as_ref().map(|task| &task.label),
-                task.as_ref().map(|task| &task.external),
+                task.as_ref().map(|task| task.id()),
+                task.as_ref().map(|task| &task.external_identifier),
+                task.as_ref().map(|task| &task.external_id),
                 origin.map(|origin| origin.as_str()),
             ],
             |row| {

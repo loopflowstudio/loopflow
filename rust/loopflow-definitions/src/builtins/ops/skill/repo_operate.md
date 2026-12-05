@@ -1,5 +1,5 @@
 ---
-description: Clear your obsolete work state, report activity, and keep your started Tasks moving across the repository's Waves.
+description: Clear your obsolete work state, report activity, and keep your started Tasks moving across the repository.
 ---
 Clear your obsolete work state, keep your started Tasks moving, and report repository activity.
 
@@ -7,21 +7,21 @@ A Task is yours when its owner matches `lf config user` or names no person; leav
 
 ## Clear obsolete state
 
-Read `lf wave show --json`, `lf session list --json`, and `lf wt list --json`; leave paused Tasks and their branches/checkouts untouched. Check:
+Read `lf work list --json`, `lf session list --json`, and `lf wt list --json`; leave paused Tasks and their branches/checkouts untouched. Check:
 - Your open PRs (`gh pr list --author @me --state open --json number,title,headRefName,url,isDraft,mergeStateStatus,updatedAt`)
 - Worktrees (`lf wt prune --dry-run` — inactive is not abandoned; check dirty files, unpushed commits, linked Tasks, and live Sessions)
 - Merged branches with post-merge commits, or stale remote-only branches (>60 days, no worktree/PR)
 
 Clean only what is unambiguously yours (when unsure, leave it):
 - **Ship:** run delivery in the Task checkout.
-- **Abandon:** `lf task abandon <issue>` (or `gh pr close <branch>` + `lf wt delete <branch>` for taskless branches).
+- **Abandon:** `lf work abandon <issue>` (or `gh pr close <branch>` + `lf wt delete <branch>` for taskless branches).
 - **Prune:** `lf wt delete <branch>` or `lf wt prune` after checking dry-run.
 
 Never discard dirty files, unpushed commits, or live work; never use raw `git branch -D`, manual worktree removal, or SQLite edits. Reread state afterwards and report actual changes.
 
 ## Keep work moving & report
 
-Operate each Wave with started work (`lf help wave-operate` or `lf --wave <wave> wave-operate '<direction>'`) and standalone Tasks with `lf task-operate <issue>`, following the Graph and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf task interrupt <issue>`.
+Operate named areas with started work. Read their addresses with `lf work list --named --json` and use `lf --work <area> wave-operate '<direction>'`. Operate standalone work with `lf task-operate <issue>`, following the Graph and `auto` rules in `LOOPFLOW.md`. Interrupt misdirected Tasks with `lf work interrupt <issue>`.
 
 Lead with what needs a person's eye, then what's moving, stuck, owned by others, finished, and backlog — linking every Task and PR plainly.
 
@@ -29,4 +29,4 @@ Lead with what needs a person's eye, then what's moving, stuck, owned by others,
 
 - **Sessions:** `lf session list --available --json`; open via `lf resume <session-id> --prepare --json` (`open_argv`).
 - **Execution:** verify stuck work with `lf session list --json` and `lf graph list --runs --state current --json`; inspect strays with `lf machine doctor` (never kill an unaccounted PID).
-- **Machines & logins:** choose default Machine per Wave/repo with `lf --wave <wave> set machine <machine>` or `lf --repo <repo> set machine <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id>`; verify auth via `lf machine logins [<machine>] --json` before proposing `lf machine login <provider> [<machine>]` (never print credentials).
+- **Machines & logins:** choose the default Tasks Machine with `lf --work <area> config set machine.tasks <machine>` or `lf --repo <repo> config set machine.tasks <machine>` (never committed); operate remote Tasks with `lf --machine <machine-id>`; verify auth via `lf machine logins [<machine>] --json` before proposing `lf machine login <provider> [<machine>]` (never print credentials).

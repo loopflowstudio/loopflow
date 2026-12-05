@@ -106,6 +106,21 @@ async fn pm_read_linear_oauth_recovers() {
         updated_at: timestamp,
     };
     fixture.store.create_project(&project).await.unwrap();
+    let previous = serde_json::from_value(json!({
+        "id": "project-1", "slug": "reliability", "name": "Reliability",
+        "summary": "", "status": "started", "team_ids": ["team-1"],
+        "description": project.description,
+        "revision": "2026-01-01T00:00:00Z"
+    }))
+    .unwrap();
+    loopflow_storage::sqlite::linear_events::accept_linear_project_in(
+        &fixture.store.sqlite,
+        wave.id(),
+        &previous,
+        1,
+        loopflow_storage::planning_sync::TrackerKind::Linear,
+    )
+    .unwrap();
     fixture.seed_snapshot(&wave);
     fixture.seed(now() - 1).await;
     let (oauth, exchanges) = test_server::spawn(vec![
@@ -118,7 +133,7 @@ async fn pm_read_linear_oauth_recovers() {
             "id":"team-1", "name":"Fixture", "key":"FIX",
             "description":"<!-- loopflow-repository: loopflowstudio/fixture -->"
         }]}}})),
-        json_response(StatusCode::OK, json!({"data":{"project":{"id":"project-1", "name":"Product — Reliability", "description":"", "status":{"type":"started"},
+        json_response(StatusCode::OK, json!({"data":{"project":{"id":"project-1", "updatedAt":"2026-02-01T00:00:00Z", "name":"Product — Reliability", "description":"", "status":{"type":"started"},
             "content":"workflow: feature\n\n## Definition\n\nFresh definition.\n\n## KRs\n\n- [ ] Fresh proof",
             "teams":{"nodes":[{"id":"team-1"}]}}}})),
         json_response(StatusCode::OK, json!({"data":{"project":{"issues":{

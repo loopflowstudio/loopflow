@@ -51,7 +51,7 @@ def main() -> int:
     environment.update(LF_HOME=str(root / "machine"), LF_BIN=str(binary))
     memory_marker = secrets.token_hex(12)
     for args_for_lf in (
-        ["wave", "create", "context-probe"],
+        ["work", "create", "--name", "context-probe"],
         ["memory", "add", "--wave", "context-probe", f"Wave memory marker: {memory_marker}"],
     ):
         subprocess.run(

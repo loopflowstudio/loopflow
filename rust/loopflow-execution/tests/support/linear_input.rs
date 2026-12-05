@@ -4,6 +4,7 @@ use loopflow::id::WaveId;
 use loopflow::store::sqlite::SqliteStore;
 use loopflow::store::{PlanningLocks, Store, StoreResult};
 use loopflow_storage::planning::ProjectInventory;
+use loopflow_storage::planning_sync::TrackerKind;
 use std::sync::Arc;
 
 pub fn task_history_inventory() -> ProjectInventory {
@@ -50,6 +51,26 @@ impl SeedLinear for Store {
         input: InventoryFixture,
         locks: Option<Arc<PlanningLocks>>,
     ) -> StoreResult<()> {
+        if self
+            .project_of_wave(&input.wave_id)
+            .await?
+            .and_then(|project| project.tracker_id)
+            .is_none()
+        {
+            let wave = input.wave_id.clone();
+            let project = input.snapshot.project.clone();
+            let at = input.synced_at;
+            loopflow::store::run_sqlite(&self.sqlite, move |store| {
+                loopflow_storage::sqlite::linear_events::accept_linear_project_in(
+                    &store,
+                    &wave,
+                    &project,
+                    at,
+                    TrackerKind::Linear,
+                )
+            })
+            .await?;
+        }
         loopflow::linear::events::accept_linear_inventory(
             self,
             input.wave_id,
@@ -84,6 +105,19 @@ pub trait SeedLinearSqlite {
 }
 impl SeedLinearSqlite for SqliteStore {
     fn seed_inventory(&self, input: &InventoryFixture) -> StoreResult<()> {
+        if self
+            .project_of_wave(&input.wave_id)?
+            .and_then(|project| project.tracker_id)
+            .is_none()
+        {
+            loopflow_storage::sqlite::linear_events::accept_linear_project_in(
+                self,
+                &input.wave_id,
+                &input.snapshot.project,
+                input.synced_at,
+                TrackerKind::Linear,
+            )?;
+        }
         loopflow::store::sqlite::linear_events::accept_linear_inventory_in(
             self,
             &input.wave_id,

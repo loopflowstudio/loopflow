@@ -133,6 +133,8 @@ impl TaskState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskSection {
+    /// Named Work shown as a parent on the Work list.
+    Area,
     /// Waiting for someone to pick it up: unstarted, or started and unassigned.
     Backlog,
     /// Someone's idle, active, moving or paused Task, or a Task owned on another Machine.

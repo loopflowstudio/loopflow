@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::id::WaveId;
 use loopflow_storage::sqlite::wave_definitions::WaveBootstrapRow;
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::sqlite::{LegacyWaveImport, SqliteStore};
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
     StoreError::InvalidData(error.to_string())
@@ -28,222 +28,190 @@ pub fn upsert_wave(store: &SqliteStore, wave: &crate::work::wave::Wave) -> Store
 }
 
 pub fn ensure_wave(store: &SqliteStore, repo: &str, name: &str) -> StoreResult<WaveId> {
-    ensure_wave_inner(store, repo, name, false)?.ok_or(StoreError::NotFound)
+    ensure_named_wave(store, repo, name, None).map(|(id, _)| id)
+}
+
+pub(crate) fn ensure_named_wave(
+    store: &SqliteStore,
+    repo: &str,
+    name: &str,
+    objective: Option<&str>,
+) -> StoreResult<(WaveId, bool)> {
+    ensure_wave_inner(store, repo, name, false, objective)?.ok_or(StoreError::NotFound)
+}
+
+/// Import a legacy path on an explicit mutation, without creating an absent area.
+pub fn import_wave(store: &SqliteStore, repo: &str, name: &str) -> StoreResult<Option<WaveId>> {
+    let checkout = Path::new(repo);
+    if !super::config::has_legacy_files(checkout, name) {
+        return Ok(None);
+    }
+    Ok(ensure_wave_inner(store, repo, name, true, None)?.map(|(id, _)| id))
 }
 
 fn ensure_wave_inner(
     store: &SqliteStore,
     repo: &str,
     name: &str,
-    register_only: bool,
-) -> StoreResult<Option<WaveId>> {
-    if name.split('/').any(|part| {
-        part.trim().is_empty() || part.contains([':', '\\']) || matches!(part, "." | "..")
-    }) {
-        return Err(invalid("invalid Wave name"));
-    }
+    import_only: bool,
+    objective: Option<&str>,
+) -> StoreResult<Option<(WaveId, bool)>> {
+    let paths = loopflow_storage::work::wave::wave_path_prefixes(name)
+        .filter(|_| !name.contains(':'))
+        .ok_or_else(|| invalid("invalid Wave name"))?
+        .collect::<Vec<_>>();
     let checkout = Path::new(repo);
     let repo = crate::repository::discover(checkout)
         .map_err(invalid)?
         .to_string();
-    'acquire: loop {
-        let mut authored = Vec::new();
-        let mut prefix = String::new();
-        for part in name.split('/') {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
-            let id =
-                crate::work::wave::config::authored_wave_id(checkout, &prefix).map_err(invalid)?;
-            authored.push((prefix.clone(), part.to_owned(), id));
-        }
+    loop {
+        // Use the first snapshot to avoid reading files whose import already committed.
+        let known = store.wave_bootstrap_inputs(&repo, &[])?;
+        let authored = paths
+            .iter()
+            .map(|&path| {
+                if known.imported.contains_key(&path.to_ascii_lowercase()) {
+                    Ok(None)
+                } else {
+                    super::config::legacy_wave(checkout, path).map_err(invalid)
+                }
+            })
+            .collect::<StoreResult<Vec<_>>>()?;
         let ids: Vec<_> = authored
             .iter()
-            .filter_map(|(_, _, id)| id.clone())
+            .flatten()
+            .filter_map(|wave| wave.id.clone())
             .collect();
-        let inputs = store.wave_bootstrap_inputs(&repo, &ids)?;
-        let registration = inputs
-            .repository
-            .selected
-            .is_none()
-            .then(|| crate::repository::location::prepare_registration(store, &repo, None, false))
-            .transpose()?;
-        let mut parent = None;
-        let mut additions = Vec::new();
-        for (prefix, part, authored_id) in authored {
-            let retained = authored_id
-                .as_ref()
-                .and_then(|id| {
-                    inputs
-                        .waves
-                        .iter()
-                        .chain(additions.iter())
-                        .find(|wave| &wave.id == id)
-                })
-                .cloned();
-            let existing = inputs.waves.iter().chain(additions.iter()).find(|wave| {
-                wave.repo == repo
-                    && wave.name == part
-                    && wave.parent == parent
-                    && wave.retired_at.is_none()
-            });
-            if register_only
-                && retained.as_ref().is_some_and(|wave| {
-                    wave.repo != repo
-                        || wave.parent != parent
-                        || wave.name != part
-                        || (wave.retired_at.is_some()
-                            && (wave.superseded_by.is_none() || existing.is_none()))
-                })
-            {
-                return Ok(None);
+        let inputs = if ids.is_empty() {
+            known
+        } else {
+            let inputs = store.wave_bootstrap_inputs(&repo, &ids)?;
+            if known.imported != inputs.imported || known.repository != inputs.repository {
+                continue;
             }
+            inputs
+        };
+        let mut parent = None;
+        let mut created = false;
+        let mut additions = Vec::new();
+        let mut imports = Vec::new();
+        for (&path, legacy) in paths.iter().zip(authored) {
+            let name = path.rsplit_once('/').map_or(path, |(_, part)| part);
+            let rows = || inputs.waves.iter().chain(additions.iter());
+            let retained = legacy
+                .as_ref()
+                .and_then(|legacy| legacy.id.as_ref())
+                .and_then(|id| rows().find(|wave| &wave.id == id))
+                .cloned();
+            let matches = |wave: &&WaveBootstrapRow| {
+                wave.repo == repo && wave.name.eq_ignore_ascii_case(name) && wave.parent == parent
+            };
+            let existing = rows()
+                .filter(matches)
+                .find(|wave| wave.retired_at.is_none());
+            if import_only {
+                let stale = if let Some(id) = inputs.imported.get(&path.to_ascii_lowercase()) {
+                    existing.is_none_or(|wave| &wave.id != id)
+                } else if let Some(wave) = &retained {
+                    !matches(&wave) || wave.retired_at.is_some()
+                } else {
+                    existing.is_none() && store.retired_work_name(&repo, parent.as_ref(), name)?
+                };
+                if stale {
+                    return Ok(None);
+                }
+            }
+            let authored_id = legacy.as_ref().and_then(|legacy| legacy.id.clone());
             let live = retained.as_ref().filter(|wave| wave.retired_at.is_none());
-            let wave = if let Some(live) = live {
-                // An older checkout must not undo a move or retirement in saved Work.
-                live.id.clone()
-            } else if let Some(existing) =
-                existing.filter(|_| retained.is_some() || authored_id.is_none())
-            {
-                existing.id.clone()
+            let replacement = existing.filter(|_| retained.is_some() || authored_id.is_none());
+            let id = if let Some(wave) = live.or(replacement) {
+                if wave.repo != repo {
+                    return Err(invalid("authored Wave ID belongs to another repository"));
+                }
+                wave.id.clone()
             } else {
                 let id = if retained.is_some() {
                     WaveId::new()
                 } else {
-                    authored_id.clone().unwrap_or_default()
+                    authored_id.unwrap_or_default()
                 };
                 additions.push(WaveBootstrapRow {
                     id: id.clone(),
                     repo: repo.clone(),
-                    name: part,
+                    name: name.into(),
                     parent: parent.clone(),
                     retired_at: None,
                     superseded_by: None,
                 });
                 id
             };
-            if register_only {
-                parent = Some(wave);
-                continue;
-            }
-            let directory = checkout.join(".lf/wave").join(&prefix);
-            seed_wave_files(&directory, &wave, &prefix)?;
-            let current = crate::work::wave::config::try_read_wave_config(checkout, &prefix)
-                .map_err(invalid)?
-                .and_then(|config| config.id);
-            if current.is_none()
-                || (retained
+            if let Some(legacy) = legacy.filter(|_| live.is_none_or(|wave| matches(&wave))) {
+                // A retired authored ID may leave files at a name used for new Work.
+                if retained
                     .as_ref()
-                    .is_some_and(|row| row.retired_at.is_some())
-                    && current == authored_id)
-            {
-                crate::work::wave::config::update_wave_config(checkout, &prefix, |values| {
-                    let latest = values
-                        .get("id")
-                        .cloned()
-                        .map(serde_yaml_ng::from_value::<WaveId>)
-                        .transpose()
-                        .map_err(|error| error.to_string())?;
-                    if latest == current {
-                        values.insert("id".into(), wave.to_string().into());
-                    }
-                    Ok(())
-                })
-                .map_err(invalid)?;
+                    .is_none_or(|wave| wave.retired_at.is_none())
+                {
+                    imports.push(LegacyWaveImport {
+                        path: path.into(),
+                        id: id.clone(),
+                        description: legacy.description,
+                        settings: legacy.settings,
+                        initiative: legacy.initiative,
+                    });
+                }
             }
-            if crate::work::wave::config::try_read_wave_config(checkout, &prefix)
-                .map_err(invalid)?
-                .and_then(|config| config.id)
-                .as_ref()
-                != Some(&wave)
-            {
-                continue 'acquire;
-            }
-            parent = Some(wave);
+            created = additions.last().is_some_and(|wave| wave.id == id);
+            parent = Some(id);
         }
-        if register_only && additions.is_empty() && registration.is_none() {
-            return Ok(parent);
+        let id = parent.expect("a valid Wave path has a leaf");
+        if additions.is_empty() && imports.is_empty() {
+            return Ok(Some((id, false)));
         }
+        let registration = inputs
+            .repository
+            .selected
+            .is_none()
+            .then(|| crate::repository::location::prepare_registration(store, &repo, None, false))
+            .transpose()?;
+        let objective = objective
+            .filter(|_| {
+                created
+                    && !imports
+                        .iter()
+                        .any(|item| item.id == id && item.description.is_some())
+            })
+            .map(|objective| (&id, objective));
         if store.commit_wave_bootstrap(
             &repo,
-            &ids,
             &inputs,
             registration.as_ref().map(|r| (&r.inputs, &r.id)),
             &additions,
+            &imports,
+            objective,
         )? {
-            return Ok(parent);
+            return Ok(Some((id, created)));
         }
     }
 }
 
-/// Adopt a named directory without authoring files or reviving a retired identity.
-pub(crate) fn find_or_register(
-    store: &SqliteStore,
-    repo: &str,
-    locator: &crate::work::wave::WaveLocator,
-) -> StoreResult<Option<crate::work::wave::Wave>> {
-    let name = locator.slug();
-    let directory = Path::new(repo).join(".lf/wave").join(name);
-    if !directory.join("GOAL.md").is_file() && !directory.join("config.yaml").is_file() {
-        return store.get_wave_at(locator);
-    }
-    // A moved or retired Wave's leftover directory names no Wave here.
-    match ensure_wave_inner(store, repo, name, true)? {
-        Some(id) => store.get_wave(&id),
-        None => Ok(None),
-    }
-}
-
-/// Whether `.lf/wave/<slug>` and each of its ancestors already carry their
-/// authored id, so adopting the Wave needs no file written on the checkout.
-pub(crate) fn names_its_wave(repo: &Path, slug: &str) -> bool {
-    let mut prefix = String::new();
-    slug.split('/').all(|part| {
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(part);
-        crate::work::wave::config::authored_wave_id(repo, &prefix).is_ok_and(|id| id.is_some())
-    })
-}
-
-/// Register every authored Wave directory under `<checkout>/.lf/wave/`, matching
-/// by `config.yaml` id first. A directory whose id names a removed Wave is left
-/// alone with its subtree, so a clone or a checkout behind the planning store
-/// never brings a removed Wave back. A directory that cannot be read or
-/// registered is logged and skipped with its subtree; the rest still register.
+/// Import each authored path. A stale or unreadable parent skips its subtree.
 pub fn register_authored_waves(store: &SqliteStore, repo: &str) -> StoreResult<()> {
     let checkout = Path::new(repo);
+    if [checkout.join(".lf"), checkout.join(".lf/wave")]
+        .iter()
+        .any(|path| crate::observe::is_symlink(path))
+    {
+        return Ok(());
+    }
     let root = checkout.join(".lf/wave");
-    let known: std::collections::HashMap<_, _> = store
-        .list_waves(Some(repo))?
-        .into_iter()
-        .map(|wave| (wave.slug().to_owned(), wave.id().clone()))
-        .collect();
     let mut pending = child_directories(&root, "");
     while let Some(slug) = pending.pop() {
-        let directory = root.join(&slug);
-        if directory.join("GOAL.md").is_file() || directory.join("config.yaml").is_file() {
-            let registered = known.get(&slug).is_some_and(|id| {
-                crate::work::wave::config::authored_wave_id(checkout, &slug)
-                    .is_ok_and(|authored| authored.as_ref().is_none_or(|authored| authored == id))
-            });
-            if registered {
-                pending.extend(child_directories(&root, &slug));
-                continue;
-            }
-            match ensure_wave_inner(store, repo, &slug, true) {
+        if super::config::has_legacy_files(checkout, &slug) {
+            match import_wave(store, repo, &slug) {
                 Ok(Some(_)) => {}
-                Ok(None) => {
-                    tracing::info!(
-                        slug,
-                        "skipping authored directory whose Wave moved or retired"
-                    );
-                    continue;
-                }
+                Ok(None) => continue,
                 Err(error) => {
-                    tracing::warn!(slug, %error, "authored Wave directory was not registered");
+                    tracing::warn!(slug, %error, "authored Wave directory was not imported");
                     continue;
                 }
             }
@@ -281,73 +249,11 @@ fn child_directories(root: &Path, prefix: &str) -> Vec<String> {
     slugs
 }
 
-fn seed_wave_files(directory: &Path, id: &WaveId, name: &str) -> StoreResult<()> {
-    use std::io::Write;
-    std::fs::create_dir_all(directory)
-        .map_err(|error| StoreError::InvalidData(format!("{}: {error}", directory.display())))?;
-    // A Wave authored before config.yaml keeps its id in GOAL.md frontmatter.
-    let config =
-        (!directory.join("GOAL.md").exists()).then(|| ("config.yaml", format!("id: {id}\n")));
-    for (file, content) in config
-        .into_iter()
-        .chain([("GOAL.md", format!("## Objective\n\n{name}\n"))])
-    {
-        let path = directory.join(file);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(mut file) => file.write_all(content.as_bytes()),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && path.is_file() => {
-                continue
-            }
-            Err(error) => Err(error),
-        }
-        .map_err(|error| StoreError::InvalidData(format!("{}: {error}", path.display())))?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
 
     use crate::work::wave::{Wave, WaveLocator};
     use loopflow_model::id::WaveId;
-
-    #[test]
-    fn wave_files_are_created_without_overwriting_authored_content() {
-        let repo = loopflow_test_support::TestRepo::new();
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let directory = repo.path().join(".lf/wave/tools/parser");
-        std::fs::create_dir_all(&directory).unwrap();
-        let id = WaveId::new();
-        let goal = format!("---\nid: {id}\n---\nKeep tokens λ.\n");
-        std::fs::write(directory.join("GOAL.md"), &goal).unwrap();
-        assert_eq!(
-            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
-            id
-        );
-        let parent = crate::work::wave::config::read_wave_config(repo.path(), "tools").unwrap();
-        assert!(parent.id.is_some());
-        assert!(repo.path().join(".lf/wave/tools/GOAL.md").is_file());
-        assert!(!directory.join("config.yaml").exists());
-        assert!(!directory.join("MEMORY.md").exists());
-        std::fs::write(directory.join("NOTES.md"), "Edited directly.\n").unwrap();
-        assert_eq!(
-            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
-            id
-        );
-        assert_eq!(
-            std::fs::read_to_string(directory.join("GOAL.md")).unwrap(),
-            goal
-        );
-        assert_eq!(
-            std::fs::read_to_string(directory.join("NOTES.md")).unwrap(),
-            "Edited directly.\n"
-        );
-    }
 
     #[test]
     fn stale_checkouts_match_by_id_and_never_resurrect_a_removed_wave() {
@@ -357,6 +263,12 @@ mod tests {
         let root = repo.path().to_str().unwrap();
         let renamed = crate::work::wave::bootstrap::ensure_wave(&store, root, "product").unwrap();
         let removed = crate::work::wave::bootstrap::ensure_wave(&store, root, "archive").unwrap();
+        for (slug, id) in [("product", &renamed), ("archive", &removed)] {
+            repo.create_file(
+                &format!(".lf/wave/{slug}/config.yaml"),
+                &format!("id: {id}\n"),
+            );
+        }
         // The store renames `product` and retires `archive`; this checkout still
         // has both old directories.
         let saved = store.get_wave(&renamed).unwrap().unwrap();
@@ -502,11 +414,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        std::fs::write(
-            repo.path().join(".lf/wave/tools/parser/NOTES.md"),
-            "Retained",
-        )
-        .unwrap();
+        repo.create_file(".lf/wave/tools/parser/NOTES.md", "Retained");
         let collision = Wave::new(WaveId::new(), "occupied".into(), canonical.to_string());
         store.create_wave(&collision).await.unwrap();
         store.sqlite.seed_project(collision.id()).unwrap();
@@ -537,88 +445,6 @@ mod tests {
             "Retained"
         );
     }
-    #[test]
-    fn file_failure_registers_neither_repository_nor_part_of_the_hierarchy() {
-        let repo = loopflow_test_support::TestRepo::new();
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let child_dir = repo.path().join(".lf/wave/tools/parser");
-        let blocked = child_dir.join("GOAL.md");
-        std::fs::create_dir_all(&blocked).unwrap();
-        // Read the child's identity from config.yaml so the failure happens during seeding.
-        let child = WaveId::new();
-        std::fs::write(child_dir.join("config.yaml"), format!("id: {child}\n")).unwrap();
-        assert!(super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").is_err());
-        let canonical = crate::repository::discover(repo.path())
-            .unwrap()
-            .to_string();
-        assert!(store.repository_id(&canonical).unwrap().is_none());
-        assert!(store.list_waves(Some(&canonical)).unwrap().is_empty());
-        let parent = crate::work::wave::config::read_wave_config(repo.path(), "tools")
-            .unwrap()
-            .id
-            .unwrap();
-        std::fs::remove_dir(blocked).unwrap();
-        assert_eq!(
-            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
-            child
-        );
-        assert_eq!(
-            store.get_wave(&child).unwrap().unwrap().parent_wave_id(),
-            Some(&parent)
-        );
-    }
-
-    #[test]
-    fn sql_rollback_retries_with_the_prepared_ids_and_later_authored_bytes() {
-        let repo = loopflow_test_support::TestRepo::new();
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute_batch(
-                "CREATE TEMP TRIGGER fail_child BEFORE INSERT ON waves WHEN NEW.name='parser'
-             BEGIN SELECT RAISE(ABORT,'child registration failed'); END;",
-            )
-            .unwrap();
-        assert!(super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").is_err());
-        let canonical = crate::repository::discover(repo.path())
-            .unwrap()
-            .to_string();
-        assert!(store.repository_id(&canonical).unwrap().is_none());
-        assert!(store.list_waves(Some(&canonical)).unwrap().is_empty());
-        let parent = crate::work::wave::config::read_wave_config(repo.path(), "tools")
-            .unwrap()
-            .id
-            .unwrap();
-        let child = crate::work::wave::config::read_wave_config(repo.path(), "tools/parser")
-            .unwrap()
-            .id
-            .unwrap();
-        let goal = repo.path().join(".lf/wave/tools/parser/GOAL.md");
-        std::fs::write(&goal, "Later authored λ.\n").unwrap();
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute_batch("DROP TRIGGER fail_child")
-            .unwrap();
-        assert_eq!(
-            super::ensure_wave(&store, repo.path().to_str().unwrap(), "tools/parser").unwrap(),
-            child
-        );
-        assert_eq!(
-            store.get_wave(&child).unwrap().unwrap().parent_wave_id(),
-            Some(&parent)
-        );
-        assert_eq!(
-            std::fs::read_to_string(goal).unwrap(),
-            "Later authored λ.\n"
-        );
-    }
-
     #[test]
     fn prepared_hierarchy_cannot_undo_a_rename_retirement_parent_or_repository_change() {
         for change in [
@@ -660,44 +486,17 @@ mod tests {
                 !store
                     .commit_wave_bootstrap(
                         &canonical,
-                        &ids,
                         &inputs,
                         None,
-                        std::slice::from_ref(&addition)
+                        std::slice::from_ref(&addition),
+                        &[],
+                        None,
                     )
                     .unwrap(),
                 "{change}"
             );
             assert!(store.get_wave(&addition.id).unwrap().is_none());
         }
-    }
-
-    #[test]
-    fn linked_checkout_bootstrap_authors_there_and_saves_the_main_address() {
-        let repo = loopflow_test_support::TestRepo::new();
-        let home = tempfile::tempdir().unwrap();
-        let checkout = home.path().join("linked");
-        let output = std::process::Command::new("git")
-            .current_dir(repo.path())
-            .args(["worktree", "add", "-b", "linked"])
-            .arg(&checkout)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let id = super::ensure_wave(&store, checkout.to_str().unwrap(), "tools/parser").unwrap();
-        assert!(checkout.join(".lf/wave/tools/parser/GOAL.md").is_file());
-        assert!(!repo.path().join(".lf/wave/tools").exists());
-        assert_eq!(
-            store.get_wave(&id).unwrap().unwrap().repo(),
-            crate::repository::discover(repo.path())
-                .unwrap()
-                .to_string()
-        );
     }
 
     #[test]

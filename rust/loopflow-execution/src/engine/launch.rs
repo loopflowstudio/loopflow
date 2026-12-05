@@ -263,13 +263,13 @@ mod tests {
         .into_iter();
         let error = wait::<String>(
             &path,
-            &["task".into(), "run".into(), "LOO-804".into()],
+            &["work".into(), "run".into(), "LOO-804".into()],
             || ProcessIdentityEvidence::Unknown,
             || times.next().expect("unknown liveness must stop waiting"),
         )
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error.message.contains("lf task run LOO-804"));
+        assert!(error.message.contains("lf work run LOO-804"));
         assert!(error.message.contains("liveness could not be determined"));
         assert!(error
             .message

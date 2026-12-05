@@ -40,30 +40,31 @@ def _report_wave_status(lf_binary: Path, wave: str) -> None:
     """Informational only: print what live state we know, then capture anyway."""
     try:
         result = subprocess.run(
-            [str(lf_binary), "wave", "status", wave, "--json"],
+            [str(lf_binary), "work", "status", wave, "--json"],
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             timeout=STATUS_TIMEOUT,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"capture: lf wave status unavailable ({exc}); capturing anyway")
+        print(f"capture: lf work status unavailable ({exc}); capturing anyway")
         return
     if result.returncode != 0:
         detail = result.stderr.strip() or "no detail"
-        print(f"capture: lf wave status failed ({detail}); capturing anyway")
+        print(f"capture: lf work status failed ({detail}); capturing anyway")
         return
     try:
         payload = json.loads(result.stdout)
     except json.JSONDecodeError:
-        print("capture: lf wave status returned invalid JSON; capturing anyway")
+        print("capture: lf work status returned invalid JSON; capturing anyway")
         return
-    # `lf wave status` prints `null` for a wave with no registry state.
-    if not isinstance(payload, dict):
+    record = payload.get("task") if isinstance(payload, dict) else None
+    if not isinstance(record, dict):
         print(f"capture: {wave} has no registry state; capturing anyway")
         return
-    served = bool((payload.get("wave") or {}).get("live"))
-    print(f"capture: {wave} is {'served' if served else 'not served'}")
+    state = payload.get("lifecycle") or record.get("status") or "unknown"
+    print(f"capture: {wave} · {state}")
+
 
 
 def main() -> int:
@@ -80,7 +81,7 @@ def main() -> int:
         "--lf-binary",
         type=Path,
         default=Path("lf"),
-        help="lf used only to report wave liveness (default: lf on PATH)",
+        help="lf used only to report Work status (default: lf on PATH)",
     )
     args = parser.parse_args()
 

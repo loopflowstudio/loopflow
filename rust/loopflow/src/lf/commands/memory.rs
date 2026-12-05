@@ -7,26 +7,41 @@ use clap::{Args, Subcommand};
 use loopflow_execution::ops::{memory, planning_sync};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
-use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
+use loopflow_model::durable::{MemoryId, RepositoryId};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
 pub struct TargetArgs {
-    /// Select a Task by ID or issue identifier.
-    #[arg(long, conflicts_with_all = ["wave", "repository"])]
-    task: Option<String>,
-    /// Select a Wave in this repository.
-    #[arg(long, conflicts_with = "repository")]
-    wave: Option<String>,
+    /// Select Work by ID, name, path, or tracker identifier.
+    #[arg(long, aliases = ["task", "wave"], conflicts_with = "repository")]
+    work: Option<String>,
     /// Select the repository itself.
     #[arg(long)]
     repository: bool,
 }
 
 impl TargetArgs {
-    fn target(&self) -> Target {
-        Target::from_flags(self.task.as_deref(), self.wave.as_deref(), self.repository)
+    fn target(&self, directory: &Path, global_work: Option<&str>) -> Result<Target> {
+        anyhow::ensure!(
+            global_work.is_none() || (self.work.is_none() && !self.repository),
+            "select one Work scope"
+        );
+        if let Some(address) = self.work.as_deref().or(global_work) {
+            let work = super::work::lookup(directory, address)?
+                .with_context(|| format!("unknown Work {address:?}"))?;
+            return Ok(if work.parent_id.is_some() {
+                Target::Task(work.id.to_string())
+            } else {
+                Target::Repository
+            });
+        }
+        Ok(if self.repository {
+            Target::Repository
+        } else {
+            Target::Ambient
+        })
     }
 }
 
@@ -46,24 +61,11 @@ pub enum Target {
 }
 
 impl Target {
-    fn from_flags(task: Option<&str>, wave: Option<&str>, repository: bool) -> Self {
-        if let Some(task) = task {
-            Self::Task(task.into())
-        } else if let Some(wave) = wave {
-            Self::Wave(wave.into())
-        } else if repository {
-            Self::Repository
-        } else {
-            Self::Ambient
-        }
-    }
-
     pub fn flags(&self) -> Vec<String> {
         match self {
             Self::Ambient => vec![],
             Self::Repository => vec!["--repository".into()],
-            Self::Wave(wave) => vec!["--wave".into(), wave.clone()],
-            Self::Task(task) => vec!["--task".into(), task.clone()],
+            Self::Wave(work) | Self::Task(work) => vec!["--work".into(), work.clone()],
         }
     }
 
@@ -73,10 +75,10 @@ impl Target {
         directory: &Path,
         repo: &str,
         repository: RepositoryId,
-    ) -> Result<WorkRef> {
+    ) -> Result<WorkId> {
         let (task, wave) = match self {
             Self::Ambient => (None, None),
-            Self::Repository => return Ok(WorkRef::Repository(repository)),
+            Self::Repository => return Ok(WorkId::parse(repository.as_str())?),
             Self::Wave(wave) => (None, Some(wave.as_str())),
             Self::Task(task) => (Some(task.as_str()), None),
         };
@@ -100,7 +102,7 @@ pub struct ListArgs {
 pub(crate) struct MemoryReading {
     /// The selected Work, or null when listing across the repository.
     /// Its own notes come first, followed by notes from its ancestors.
-    selected: Option<WorkRef>,
+    selected: Option<WorkId>,
     /// Notes whose owning Work has not reached this Machine stay out until it does.
     pub(crate) entries: Vec<MemoryEntry>,
     /// The repository's hub delivery status, or `null` if unregistered or unreadable.
@@ -141,8 +143,7 @@ async fn list(
         .resolve(&store, directory, repo, repository)
         .await?;
     let (selected, entries) =
-        if args.target == Target::Ambient && !args.local && matches!(owner, WorkRef::Repository(_))
-        {
+        if args.target == Target::Ambient && !args.local && owner.is_repository() {
             (
                 None,
                 store.sqlite.repository_memory(repo, None, args.retired)?,
@@ -376,14 +377,14 @@ impl MemoryCommand {
     }
 }
 
-pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
+pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<()> {
     let source;
     let selected;
     let text;
     let (change, json) = match cmd {
         MemoryCommand::Add { target, note, json } => {
             source = memory::source();
-            selected = target.target();
+            selected = target.target(directory, work)?;
             text = note.read(directory)?;
             (
                 Change::Add {
@@ -400,7 +401,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
         }
         MemoryCommand::Retire { id, json } => (Change::Retire { id }, json),
         MemoryCommand::Promote { id, target, json } => {
-            selected = target.target();
+            selected = target.target(directory, work)?;
             (
                 Change::Promote {
                     id,
@@ -417,7 +418,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             subscribe,
         } => {
             let args = ListArgs {
-                target: target.target(),
+                target: target.target(directory, work)?,
                 local: *local,
                 retired: *retired,
             };
@@ -438,7 +439,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             retired,
             json,
         } => {
-            let target = target.target();
+            let target = target.target(directory, work)?;
             return loopflow_execution::runtime::block_on(async {
                 let repo = loopflow_execution::repository::discover(directory)?.to_string();
                 let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);
@@ -491,7 +492,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
 
 /// One line per note; `lf memory show` prints the whole body. A scoped
 /// list marks each note local to the selected Work or inherited.
-fn print_list(entries: &[MemoryEntry], selected: Option<&WorkRef>) {
+fn print_list(entries: &[MemoryEntry], selected: Option<&WorkId>) {
     for entry in entries {
         let relation = match selected {
             Some(selected) if *selected == entry.owner => "  local",

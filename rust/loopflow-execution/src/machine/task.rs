@@ -148,7 +148,7 @@ fn remote_task_in(
 ) -> Result<Option<TaskExecutionRoute>> {
     // Short IDs and tracker labels can name different Tasks in different
     // repositories. A client outside a repository can still address a Task.
-    let scoped = match directory.filter(|_| TaskId::parse(selector).is_err()) {
+    let scoped = match directory {
         Some(path) => {
             crate::store::children::resolve_task_id(store, selector, Some(&path.to_string_lossy()))?
         }

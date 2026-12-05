@@ -1,4 +1,4 @@
-//! A Task's auto setting. `lf task auto on` is an `lf task run` whose request asks
+//! A Task's auto setting. `lf task auto on` is an `lf work run` whose request asks
 //! for auto, and `auto: on` in configuration turns it on as a Task takes up
 //! its Graph. Auto is a setting on the Task, one `task_auto` row, held before
 //! and after it takes up a Graph. The run reads it at each interactive step,
@@ -78,13 +78,14 @@ pub(super) fn turn_on(store: &SharedStore, task: &Task) -> OpsResult<()> {
 /// A Task that just took up a Graph turns auto on when its configuration says
 /// `auto: on` and nobody has set it.
 pub(super) fn configured(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    let (repo, wave) = super::task_scope(store, task)?;
-    let resolved = crate::config::resolved(Some(&repo), wave.as_deref()).map_err(task_error)?;
+    let repo = super::repository_for_task(store, task)?;
+    let resolved =
+        crate::config::resolved(Some(&repo), Some(task.id.as_str())).map_err(task_error)?;
     if resolved.config.auto != Some(crate::config::AutoDefault::On) {
         return Ok(());
     }
     let layer = match resolved.settings["auto"].selected() {
-        Some(chosen) if chosen.scope == crate::config::settings::SettingScope::Wave => {
+        Some(chosen) if chosen.scope == crate::config::settings::SettingScope::Work => {
             ConfigLayer::Wave
         }
         Some(chosen) if chosen.source == crate::config::ConfigSource::Repository => {
@@ -139,9 +140,9 @@ pub(super) async fn running_graph(
 /// `lf task auto off`: turn auto off and take back any merge request
 /// Loopflow armed on GitHub. Nothing is killed: the run carries on to its next
 /// interactive step or merging step and waits there, until auto is on again.
-/// `reason` is saved as a comment on the Task. Returns whether auto was on, or
-/// `None` when no Task has that issue.
-pub fn off(issue: &str, reason: Option<&str>) -> OpsResult<Option<bool>> {
+/// `reason` is saved as a comment on the Task. Returns its display identifier
+/// and whether auto was on, or `None` when there is no matching Work.
+pub fn off(issue: &str, reason: Option<&str>) -> OpsResult<Option<(String, bool)>> {
     let turned = block_on_task(async {
         let store = task_store().await?;
         let Some(task) = store.get_task_by_issue(issue).await.map_err(task_error)? else {
@@ -161,7 +162,7 @@ pub fn off(issue: &str, reason: Option<&str>) -> OpsResult<Option<bool>> {
     if let Ok(worktree) = task.worktree() {
         super::clear_task_pr_merge_before_head_mutation(worktree, true)?;
     }
-    Ok(Some(was_on))
+    Ok(Some((task.identifier, was_on)))
 }
 
 /// Create a Task for the checkout's branch so auto can run it: it takes the

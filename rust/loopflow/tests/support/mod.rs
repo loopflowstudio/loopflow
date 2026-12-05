@@ -179,3 +179,17 @@ pub fn record_native(home: &std::path::Path, id: &str, input: &str, native: &str
     )
     .unwrap();
 }
+
+/// Send a typed request to a running fixture server without changing the process environment.
+#[allow(dead_code)]
+pub fn request_on_machine(
+    home: &std::path::Path,
+    operation: loopflow::server::wire::Operation,
+) -> anyhow::Result<serde_json::Value> {
+    let endpoint = loopflow_execution::transport::directory(home)?.join("machine.sock");
+    Ok(
+        loopflow_execution::machine::client::Connection::open_at(&endpoint)?
+            .request(operation)?
+            .result,
+    )
+}

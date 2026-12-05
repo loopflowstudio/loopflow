@@ -43,22 +43,26 @@ pub fn ensure() -> Result<crate::machine::client::Status> {
     }
     let executable = crate::os_process::resolve_lf_binary()?;
     register(&home, &executable, before.listening)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // The server does not listen until its login-shell probe finishes.
+    let startup = crate::os_process::SHELL_DEADLINE + Duration::from_secs(10);
+    let deadline = Instant::now() + startup;
     loop {
         let status = crate::machine::client::status()?;
         if installed(&status) {
             return Ok(status);
         }
         if Instant::now() >= deadline {
+            let message = format!(
+                "Loopflow server did not start within {}s",
+                startup.as_secs()
+            );
             if status.ready {
-                anyhow::bail!(
-                    "Loopflow server did not start within 10s: another executable still answers"
-                );
+                anyhow::bail!("{message}: another executable still answers");
             }
             // A socket that never listened has no reason beyond the wait.
             match status.error.filter(|_| status.listening) {
-                Some(error) => anyhow::bail!("Loopflow server did not start within 10s: {error}"),
-                None => anyhow::bail!("Loopflow server did not start within 10s"),
+                Some(error) => anyhow::bail!("{message}: {error}"),
+                None => anyhow::bail!("{message}"),
             }
         }
         std::thread::sleep(Duration::from_millis(100));

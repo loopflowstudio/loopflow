@@ -34,13 +34,14 @@ pub(super) async fn finish(
     (task, graph): (TaskId, String),
     request_id: Option<&str>,
     agent: Option<&str>,
+    progress: &(dyn Fn(String) + Sync),
 ) -> Result<LfSession> {
     if let Some(request) = session
         .request
         .as_deref()
         .and_then(|text| text.lines().next())
     {
-        println!("{request}");
+        progress(request.to_owned());
     }
     let started = Instant::now();
     let (session, task) = match step(request_id, "checkout", checkout(store, session, &task)).await
@@ -52,16 +53,19 @@ pub(super) async fn finish(
             return Err(error.context("Checkout failed"));
         }
     };
-    println!("Checkout ready  {:.1} s", started.elapsed().as_secs_f64());
+    progress(format!(
+        "Checkout ready  {:.1} s",
+        started.elapsed().as_secs_f64()
+    ));
     // The agent starts once the checkout exists, whatever happens to the Graph.
     match step(request_id, "graph", async {
         start_graph(&session, &task, agent)
     })
     .await
     {
-        Ok(()) => println!("Graph {graph} started"),
+        Ok(()) => progress(format!("Graph {graph} started")),
         Err(error) => {
-            println!("Graph did not start: {error:#}");
+            progress(format!("Graph did not start: {error:#}"));
             stopped(store, &task.id, "graph", &error).await;
         }
     }

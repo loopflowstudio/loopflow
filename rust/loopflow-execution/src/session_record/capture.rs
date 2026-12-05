@@ -1,9 +1,8 @@
-//! Capture publication and recording handoff. No process control lives here.
+//! Publish prepared capture inputs and their receipts.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -17,16 +16,6 @@ use super::{
 };
 use crate::naming::generated_session_title;
 use crate::store::StoreResult;
-
-/// Recording position and last provider observation for the native-exit owner.
-/// This carries no attachment authority or live runtime resources.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CaptureHandoff {
-    pub key: String,
-    attempt: u32,
-    attempt_started: bool,
-    event_seq: u64,
-}
 
 impl SessionRecorder {
     /// Publish identity before a human boundary becomes visible. No provider or
@@ -321,17 +310,16 @@ impl SessionRecorder {
         self.dir.clone()
     }
 
-    pub fn hand_off(&self) -> CaptureHandoff {
-        CaptureHandoff {
-            key: self.artifact_key(),
-            attempt: self.attempt,
-            attempt_started: self.attempt_started,
-            event_seq: self.event_seq,
+    pub fn record_skill_version(&self, version: &str) {
+        let recorded = row_store(&self.dir)
+            .and_then(|store| store.record_skill_version(&self.manifest.artifact_key, version));
+        if let Err(error) = recorded {
+            tracing::warn!(%error, "could not record the skill version");
         }
     }
 
-    pub fn adopt(handoff: CaptureHandoff) -> StoreResult<Self> {
-        let dir = record_dir(&crate::store::lf_home_dir(), &handoff.key).ok_or_else(|| {
+    pub(crate) fn finish_kept(key: &str, outcome: &str) -> StoreResult<()> {
+        let dir = record_dir(&crate::store::lf_home_dir(), key).ok_or_else(|| {
             record_error(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
                 "Invalid capture key",
@@ -339,11 +327,9 @@ impl SessionRecorder {
         })?;
         let manifest = read_manifest(&dir).map_err(record_error)?;
         validate_manifest_path(&dir, &manifest).map_err(record_error)?;
-        let mut recorder = Self::from_manifest(manifest, dir);
-        recorder.attempt = handoff.attempt;
-        recorder.attempt_started = handoff.attempt_started;
-        recorder.event_seq = handoff.event_seq;
-        Ok(recorder)
+        Self::from_manifest(manifest, dir)
+            .finish(outcome)
+            .map_err(record_error)
     }
 }
 

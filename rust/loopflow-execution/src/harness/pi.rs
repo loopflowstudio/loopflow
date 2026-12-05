@@ -70,7 +70,10 @@ pub struct Driver {
 /// Pi accepts missing paths as new sessions. Validate retained files before
 /// launch, and return the file to pass as `--session`.
 pub(crate) fn validate_resume(token: &AgentSessionId) -> Result<PathBuf> {
-    let path = conversation_file(token);
+    validate_resume_file(token, conversation_file(token))
+}
+
+fn validate_resume_file(token: &AgentSessionId, path: PathBuf) -> Result<PathBuf> {
     anyhow::ensure!(
         path.is_absolute() && path.is_file(),
         "Pi conversation file is missing: {token}; restore it before resuming"
@@ -92,14 +95,14 @@ pub(crate) fn validate_resume(token: &AgentSessionId) -> Result<PathBuf> {
 /// Pi arguments that reopen a recorded thread. A bare launch's id with no file
 /// yet never got a reply, so Pi starts it fresh under that id, as it would
 /// alone. A managed launch's recorded file must still exist.
-pub(crate) fn resume_args(token: &AgentSessionId) -> Result<[String; 2]> {
+fn resume_file_args(token: &AgentSessionId, path: PathBuf) -> Result<[String; 2]> {
     // An unfound bare id stays the relative token.
-    if conversation_file(token).is_relative() {
+    if path.is_relative() {
         return Ok(["--session-id".into(), token.to_string()]);
     }
     Ok([
         "--session".into(),
-        validate_resume(token)?.display().to_string(),
+        validate_resume_file(token, path)?.display().to_string(),
     ])
 }
 
@@ -107,13 +110,17 @@ pub(crate) fn resume_args(token: &AgentSessionId) -> Result<[String; 2]> {
 /// reports; a bare launch records the `--session-id` lf gave it, which Pi
 /// keeps as `<agent dir>/sessions/<cwd>/<time>_<id>.jsonl`.
 pub(crate) fn conversation_file(token: &AgentSessionId) -> PathBuf {
+    let agent_dir = std::env::var_os("PI_CODING_AGENT_DIR")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|home| home.join(".pi/agent")));
+    find_conversation_file(token, agent_dir)
+}
+
+fn find_conversation_file(token: &AgentSessionId, agent_dir: Option<PathBuf>) -> PathBuf {
     let path = Path::new(token.as_str());
     if path.is_absolute() {
         return path.to_owned();
     }
-    let agent_dir = std::env::var_os("PI_CODING_AGENT_DIR")
-        .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".pi").join("agent")));
     let suffix = format!("_{token}.jsonl");
     agent_dir
         .and_then(|dir| std::fs::read_dir(dir.join("sessions")).ok())
@@ -238,7 +245,10 @@ impl Driver {
         )?);
         super::configure_agent_env(&mut command, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
-            context.configure_hooks(command.as_std_mut())?;
+            command.env(
+                crate::context_block::CONTEXT_DELIVERY_ENV,
+                context.save_for_launch()?,
+            );
         }
         super::configure_vendor_std_env(command.as_std_mut())?;
         command
@@ -683,12 +693,36 @@ impl super::Launcher for loopflow_harness::Pi {
         Box::new(Driver::new(launch, events))
     }
 
-    fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
-        let mut client = super::native_session::NativeClient::new(launch)?;
+    fn open(
+        &self,
+        launch: &super::Launch<'_>,
+        context: &super::provider_launch::LaunchContext,
+    ) -> Result<super::native_session::Prepared> {
         let (mut args, input) = launch.terminal_input()?;
+        let mut client = super::native_session::Prepared::new(launch, context)?;
         args.extend(options(launch.config, launch.context_file));
         match launch.start {
-            super::Start::Resume { thread } => args.extend(resume_args(thread)?),
+            super::Start::Resume { thread } => {
+                let dir = client
+                    .launch
+                    .env
+                    .get("PI_CODING_AGENT_DIR")
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        client
+                            .launch
+                            .env
+                            .get("HOME")
+                            .filter(|home| !home.is_empty())
+                            .map(PathBuf::from)
+                            .or_else(|| crate::installation::account_home().ok())
+                            .map(|home| home.join(".pi/agent"))
+                    });
+                args.extend(resume_file_args(
+                    thread,
+                    find_conversation_file(thread, dir),
+                )?);
+            }
             super::Start::New => {
                 if let Some(thread) = &client.thread {
                     args.extend(["--session-id".into(), thread.to_string()]);
@@ -700,10 +734,13 @@ impl super::Launcher for loopflow_harness::Pi {
             args.extend(["--".into(), input]);
         }
         if let Some(context) = &launch.config.conversation_context {
-            context.configure_hooks(&mut client.process)?;
+            client.launch.env(
+                crate::context_block::CONTEXT_DELIVERY_ENV,
+                context.save_for_launch()?,
+            );
         }
         client
-            .process
+            .launch
             .args(super::context::pi_args(
                 launch.config.conversation_context.as_ref(),
                 true,

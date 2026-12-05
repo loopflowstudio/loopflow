@@ -6,8 +6,14 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 #[derive(Debug)]
+enum Update {
+    Stage(String),
+    Note(String),
+}
+
+#[derive(Debug)]
 pub struct Startup {
-    updates: Option<Sender<String>>,
+    updates: Option<Sender<Update>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -39,7 +45,10 @@ impl Startup {
                     let _ = stderr.flush();
                 }
                 match receiver.recv_timeout(Duration::from_millis(120)) {
-                    Ok(next) => stage = next,
+                    Ok(Update::Stage(next)) => stage = next,
+                    Ok(Update::Note(line)) => {
+                        let _ = writeln!(std::io::stderr().lock(), "\r\x1b[2K{line}");
+                    }
                     Err(mpsc::RecvTimeoutError::Timeout) => frame += 1,
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -56,7 +65,13 @@ impl Startup {
 
     pub fn stage(&self, stage: impl Into<String>) {
         if let Some(updates) = &self.updates {
-            let _ = updates.send(stage.into());
+            let _ = updates.send(Update::Stage(stage.into()));
+        }
+    }
+
+    pub fn note(&self, line: String) {
+        if let Some(updates) = &self.updates {
+            let _ = updates.send(Update::Note(line));
         }
     }
 

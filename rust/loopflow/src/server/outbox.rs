@@ -220,14 +220,17 @@ impl Outbox {
         }
         let (id, complete, response) = match &message {
             ServerMessage::Response { id, .. } => (id.clone(), false, true),
-            ServerMessage::Reading { id, .. } | ServerMessage::Event { id, .. } => {
-                (id.clone(), false, false)
-            }
+            ServerMessage::Reading { id, .. }
+            | ServerMessage::Event { id, .. }
+            | ServerMessage::Progress { id, .. } => (id.clone(), false, false),
             ServerMessage::Ended { id } => (id.clone(), true, false),
             ServerMessage::Error { id: Some(id), .. } => (id.clone(), true, false),
             _ => unreachable!("only request frames enter an outbox"),
         };
-        let limit = if matches!(&message, ServerMessage::Event { .. }) {
+        let limit = if matches!(
+            &message,
+            ServerMessage::Event { .. } | ServerMessage::Progress { .. }
+        ) {
             MAX_MESSAGE
         } else {
             MAX_BULK

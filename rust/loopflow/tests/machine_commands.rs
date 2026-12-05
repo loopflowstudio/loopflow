@@ -6618,14 +6618,15 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
         loopflow_execution::machine::client::Connection::open_at(&peer_socket).unwrap();
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
-        .request(loopflow::server::wire::ServerOperation::SessionContinue {
+        .request(loopflow::server::wire::ServerOperation::SessionOpen {
             session: primary.clone(),
             task: None,
             machine: None,
-            agent: None,
+            settings: None,
             request: "existing-primary".into(),
             rows: 24,
             cols: 80,
+            placement: None,
         })
         .unwrap();
     let started: loopflow::server::wire::SessionStarted =
@@ -7321,6 +7322,9 @@ fn server_routed_task_workspace() {
         &format!(
             r#"#!/bin/bash
 if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+for arg in "$@"; do
+    if [ "$arg" = --dangerously-skip-permissions ]; then exit 2; fi
+done
 while [ "$#" -ge 2 ]; do
     if [ "$1" = --resume ] && [ "$2" = "{thread}" ]; then
         printf 'on mini: %s\n' "$(pwd -P)"
@@ -7336,14 +7340,15 @@ exit 1
         ),
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
-    let resume = loopflow::server::wire::ServerOperation::SessionContinue {
+    let resume = loopflow::server::wire::ServerOperation::SessionOpen {
         session: session.into(),
         task: Some(task.to_string()),
         machine: None,
-        agent: None,
+        settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
         rows: 24,
         cols: 400,
+        placement: None,
     };
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let held = client.request(&resume).unwrap().result["terminal_id"].clone();
@@ -8989,7 +8994,11 @@ fn the_terminal_showing_a_moved_task_says_how_to_open_it_on_mini() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let path = format!(
+        "{}:/usr/bin:/bin",
+        fixture.root.path().join("bin").display()
+    );
+    let _laptop = loopflow_test_support::MachineServer::start_with_path(lf, &local_home, &path);
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
     let _ended = EndRecorded(vec![local_home.clone(), remote_home]);
     let (task, worktree) = placed_task(&plan, "viewed-task");
@@ -9010,38 +9019,37 @@ printf 'ready\r\n'
 read -r answer < /dev/tty
 "#,
     );
-    // The conversation runs in a held terminal, as a Task conversation a
-    // terminal views does.
-    let path = format!(
-        "{}:/usr/bin:/bin",
-        fixture.root.path().join("bin").display()
-    );
+    // Start the Task's conversation in a held terminal before moving it.
+    let prepared = fixture
+        .command(&[
+            "-a",
+            "claude",
+            "resume",
+            "--task",
+            &identifier,
+            "--prepare",
+            "--json",
+        ])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert_success(&prepared);
+    let prepared: serde_json::Value = serde_json::from_slice(&prepared.stdout).unwrap();
+    let session = prepared["id"].as_str().unwrap();
     let started = loopflow_execution::machine::client::Connection::open_at(&server_socket(
         &local_home,
         "machine",
     ))
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
-        loopflow::server::wire::ServerOperation::SessionStart {
-            session: None,
+        loopflow::server::wire::ServerOperation::SessionOpen {
+            session: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
-            argv: [lf, "-i", "-a", "claude", ":", "keep going"]
-                .iter()
-                .map(|arg| arg.to_string())
-                .collect(),
-            cwd: worktree.clone(),
-            env: [
-                ("HOME", local_home.to_str().unwrap()),
-                ("LF_HOME", local_home.to_str().unwrap()),
-                ("LF_BIN", lf),
-                ("PATH", path.as_str()),
-                ("RUST_LOG", "off"),
-            ]
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect(),
             rows: 24,
             cols: 80,
+            task: None,
+            machine: None,
+            settings: None,
             placement: None,
         },
     ))
@@ -9057,22 +9065,14 @@ read -r answer < /dev/tty
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let local_db = rusqlite::Connection::open(local_home.join("loopflow.db")).unwrap();
-    let (session, task_of): (String, Option<String>) = local_db
+    let task_of: String = local_db
         .query_row(
-            "SELECT id,task_id FROM agent_sessions WHERE held_terminal_id=?1",
-            [&terminal],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "SELECT task_id FROM agent_sessions WHERE held_terminal_id=?1 AND id=?2",
+            [terminal.as_str(), session],
+            |row| row.get(0),
         )
         .unwrap();
-    if task_of.as_deref() != Some(task.as_str()) {
-        assert_success(
-            &fixture
-                .command(&["session", "bind", &session, "--task", task.as_str()])
-                .current_dir(&worktree)
-                .output()
-                .unwrap(),
-        );
-    }
+    assert_eq!(task_of, task.as_str());
     // The transcript Claude would have written for the conversation lf named.
     let args = fs::read_to_string(&args).unwrap();
     let words: Vec<&str> = args.split_whitespace().collect();

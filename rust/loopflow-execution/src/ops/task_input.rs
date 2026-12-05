@@ -58,7 +58,6 @@ impl std::fmt::Debug for TaskInput {
 struct Controls {
     interrupt: i64,
     receiver: Option<tokio::sync::mpsc::UnboundedReceiver<String>>,
-    hint: Option<crate::transport::InputHint>,
     next_interrupt: Instant,
 }
 
@@ -70,7 +69,6 @@ impl TaskInput {
             controls: Arc::new(tokio::sync::Mutex::new(Controls {
                 interrupt: seed.interrupt,
                 receiver: None,
-                hint: None,
                 next_interrupt: Instant::now(),
             })),
         }
@@ -83,7 +81,6 @@ impl TaskInput {
         let Controls {
             interrupt,
             receiver,
-            hint,
             next_interrupt,
         } = &mut *controls;
         let receiver = receiver.get_or_insert_with(|| {
@@ -96,15 +93,11 @@ impl TaskInput {
                     }
                 }
             });
-            // Only a person who can type sees the controls: each attaching
-            // viewer, or the terminal running a command without an owner.
-            let text = format!(
-                "task {}> attached; /status, /interrupt, /detach, or type a message/instruction",
-                task.identifier
-            );
-            *hint = crate::transport::input_hint(text.clone());
-            if hint.is_none() && std::io::stdin().is_terminal() {
-                println!("{text}");
+            if std::io::stdin().is_terminal() {
+                println!(
+                    "task {}> attached; /status, /interrupt, or type a message/instruction",
+                    task.identifier
+                );
             }
             receiver
         });
@@ -134,10 +127,6 @@ async fn handle_attachment(
             .work_for_child(&ChildRef::Task(task.id.clone()))
             .await?;
         println!("{}  {:?}", task.identifier, store.work_status(&work).await?);
-        return Ok(());
-    }
-    if line == "/detach" {
-        crate::transport::detach_viewers()?;
         return Ok(());
     }
     if line == "/interrupt" {

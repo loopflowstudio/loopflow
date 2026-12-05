@@ -35,8 +35,7 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::terminal_holder::wire::Launch;
-use loopflow_execution::transport::registry::{Registry, Start as TerminalStart};
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::RepositoryId;
 
 /// How long a connection has to send its first message.
@@ -47,6 +46,9 @@ const SEND: Duration = Duration::from_secs(5);
 const BULK: Duration = Duration::from_secs(120);
 /// Answers waiting for one connection's socket.
 const QUEUE: usize = 64;
+/// Starts use the blocking pool and may themselves need it for checkout
+/// setup and provider callbacks.
+const MAX_SESSION_STARTS: usize = 4;
 /// How long the listener rests after `accept` fails, as it does out of descriptors.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 /// How often a custom-home server checks that its home still exists and whether it is idle.
@@ -141,6 +143,7 @@ pub(super) struct Server {
     executable_sha256: String,
     pub(super) identity: Identity,
     slots: Arc<Semaphore>,
+    session_starts: Arc<Semaphore>,
     listed: Mutex<HashMap<String, ClientState>>,
     peers: Arc<PeerPool>,
     pub(super) tickets: Arc<Tickets>,
@@ -160,6 +163,7 @@ impl Server {
             terminals,
             identity: Identity::default(),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            session_starts: Arc::new(Semaphore::new(MAX_SESSION_STARTS)),
             listed: Mutex::default(),
             peers: Arc::default(),
             tickets: Arc::default(),
@@ -348,6 +352,7 @@ pub(super) async fn run() -> Result<()> {
         .open(path.with_extension("lock"))?;
     lock.try_lock_exclusive()
         .context("Loopflow server is already running")?;
+    let environment = loopflow_execution::os_process::MachineEnvironment::snapshot();
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
@@ -373,7 +378,7 @@ pub(super) async fn run() -> Result<()> {
     ));
     // Held terminals keep running in their holders whether or not this server
     // can host them; without a registry their views wait for the next server.
-    let terminals = match Registry::open(&executable_sha256) {
+    let terminals = match Registry::open(&executable_sha256, environment) {
         Ok(terminals) => Some(terminals),
         Err(error) => {
             tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
@@ -839,7 +844,7 @@ impl Start {
             self,
             Self::Request(
                 Operation::Server(
-                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionContinue { .. }
+                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionOpen { .. }
                 ),
                 None,
                 _
@@ -1097,60 +1102,15 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Request(
-                Operation::Server(ServerOperation::SessionStart {
-                    session,
-                    request,
-                    argv,
-                    cwd,
-                    env,
-                    rows,
-                    cols,
-                    placement,
-                }),
-                None,
-                _,
-            ) => {
-                let start = TerminalStart {
-                    session,
-                    request,
-                    launch: Launch {
-                        argv,
-                        cwd,
-                        env,
-                        placement,
-                    },
-                    rows,
-                    cols,
-                };
-                let (request_id, outgoing, terminals, uploaded_reservation) = (
-                    id.clone(),
-                    outgoing.clone(),
-                    terminals.clone(),
-                    uploaded_reservation.take(),
-                );
-                let task = tasks.spawn(async move {
-                    let Some(reservation) =
-                        reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
-                    else {
-                        return;
-                    };
-                    let message = start_held(request_id, terminals, Ok(start)).await;
-                    let _ = outgoing.deliver(message, reservation).await;
-                });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
-            }
-            Start::Request(
-                Operation::Server(ServerOperation::SessionContinue {
+                Operation::Server(ServerOperation::SessionOpen {
                     session,
                     request,
                     rows,
                     cols,
                     task,
                     machine,
-                    agent,
+                    settings,
+                    placement,
                 }),
                 None,
                 _,
@@ -1161,43 +1121,97 @@ pub(super) async fn session<C: Carrier>(
                     terminals.clone(),
                     uploaded_reservation.take(),
                 );
+                // SSH peers enter through the same-user socket too.
+                let local_placement = local_authority.is_some() && peers.is_some();
+                let session_starts = listed.server.session_starts.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
                     else {
                         return;
                     };
-                    let message = match terminal_machine(peers.is_some(), &session, task, machine)
-                        .await
-                    {
-                        Err(refusal) => ServerMessage::error(Some(request_id), refusal),
-                        Ok(Some(machine)) => {
-                            let peers = peers.expect("only a local client's request is sent on");
-                            let operation = ServerOperation::SessionContinue {
-                                session,
-                                request: request.clone(),
-                                rows,
-                                cols,
-                                task: None,
-                                machine: None,
-                                agent,
-                            };
-                            // Repeating `request` starts nothing, so a lost pipe retries once.
-                            answered(
-                                request_id,
-                                ask_there(peers, machine, None, operation, Some(request)).await,
-                            )
-                        }
-                        Ok(None) => {
-                            let start = tokio::task::spawn_blocking(move || {
-                                continuing(session, request, rows, cols, agent)
-                            })
-                            .await
-                            .map_err(unavailable)
-                            .and_then(|start| start);
-                            start_held(request_id, terminals, start).await
+                    let id = request_id.clone();
+                    let (updates, mut progress) = tokio::sync::mpsc::channel(16);
+                    let report = move |step: String| {
+                        // Task requests can contain controls and exceed a control frame.
+                        let step: String = step
+                            .chars()
+                            .filter(|ch| !ch.is_control())
+                            .take(4096)
+                            .collect();
+                        let _ = updates.try_send(step);
+                    };
+                    let start = async {
+                        match terminal_machine(peers.is_some(), &session, task, machine).await {
+                            Err(refusal) => ServerMessage::error(Some(request_id), refusal),
+                            Ok(Some(machine)) => {
+                                let peers =
+                                    peers.expect("only a local client's request is sent on");
+                                let operation = ServerOperation::SessionOpen {
+                                    session,
+                                    request: request.clone(),
+                                    rows,
+                                    cols,
+                                    task: None,
+                                    machine: None,
+                                    settings,
+                                    placement: None,
+                                };
+                                // Repeating `request` starts nothing, so a lost pipe retries once.
+                                answered(
+                                    request_id,
+                                    ask_there_reporting(
+                                        peers,
+                                        machine,
+                                        None,
+                                        operation,
+                                        Some(request),
+                                        report,
+                                    )
+                                    .await,
+                                )
+                            }
+                            Ok(None) => {
+                                let start = super::session_runtime::Start {
+                                    session,
+                                    request,
+                                    rows,
+                                    cols,
+                                    settings,
+                                    placement: placement.filter(|_| local_placement),
+                                };
+                                start_session(request_id, terminals, session_starts, start, report)
+                                    .await
+                            }
                         }
                     };
+                    tokio::pin!(start);
+                    reservation.batch();
+                    let message = loop {
+                        tokio::select! {
+                            update = progress.recv() => {
+                                let Some(step) = update else { break start.await };
+                                let message = ServerMessage::Progress { id: id.clone(), step };
+                                if outgoing.deliver(message, reservation.clone()).await.is_err() {
+                                    return;
+                                }
+                            }
+                            answer = &mut start => break answer,
+                        }
+                    };
+                    while let Ok(step) = progress.try_recv() {
+                        let message = ServerMessage::Progress {
+                            id: id.clone(),
+                            step,
+                        };
+                        if outgoing
+                            .deliver(message, reservation.clone())
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
                     let _ = outgoing.deliver(message, reservation).await;
                 });
                 Inflight {
@@ -1517,21 +1531,26 @@ async fn reserve_answer(
     Some(reservation)
 }
 
-/// Start a held terminal and answer `{terminal_id}`. Starting a holder can
-/// take seconds; nothing else on this connection waits on it.
-async fn start_held(
+async fn start_session(
     id: String,
     terminals: Option<Arc<Registry>>,
-    start: Result<TerminalStart, Error>,
+    session_starts: Arc<Semaphore>,
+    start: super::session_runtime::Start,
+    progress: impl Fn(String) + Send + Sync + 'static,
 ) -> ServerMessage {
     let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
     };
-    let start = match start {
-        Ok(start) => start,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    match tokio::task::spawn_blocking(move || terminals.start(start)).await {
+    let permit = session_starts
+        .acquire_owned()
+        .await
+        .expect("start admission stays open");
+    let result = loopflow_execution::journal::request::spawn_blocking(move || {
+        let _permit = permit;
+        super::session_runtime::start(&terminals, start, &progress)
+    })
+    .await;
+    match result {
         Ok(Ok(terminal_id)) => ServerMessage::Response {
             id,
             trace_id: loopflow_model::id::TraceId::default(),
@@ -1539,121 +1558,14 @@ async fn start_held(
                 .expect("a terminal ID serializes"),
             revisions: None,
         },
-        // The child may be running: the caller repeats the same request to
-        // learn which.
-        Ok(Err(failure)) => ServerMessage::error(
-            Some(id),
-            Error::new(ErrorCode::OutcomeUnknown, format!("{failure:#}")),
-        ),
+        Ok(Err(error)) => {
+            ServerMessage::error(Some(id), Error::refused(&error, ErrorCode::Unavailable))
+        }
         Err(join) => ServerMessage::error(
             Some(id),
             Error::new(ErrorCode::OutcomeUnknown, join.to_string()),
         ),
     }
-}
-
-/// What `session.continue` starts: `lf session resume` of exactly this
-/// Session, from its directory or its repository's main checkout, with this
-/// server's environment and its own `LF_HOME` and `LF_BIN`.
-pub(super) fn continuing(
-    session: loopflow_model::id::LfSessionId,
-    request: String,
-    rows: u16,
-    cols: u16,
-    agent: Option<String>,
-) -> Result<TerminalStart, Error> {
-    let launch = resume_launch(&session, agent, None)?;
-    Ok(TerminalStart {
-        session: Some(session),
-        request,
-        launch,
-        rows,
-        cols,
-    })
-}
-
-/// Only server-initiated recovery forwards its request ID to the child.
-/// The resume uses it to count automatic starts separately from a person's.
-pub(super) fn recovery_launch(
-    session: &loopflow_model::id::LfSessionId,
-    request: &str,
-) -> anyhow::Result<Launch> {
-    resume_launch(session, None, Some(request))
-        .map_err(|error| anyhow::anyhow!("{}", error.message))
-}
-
-fn resume_launch(
-    session: &loopflow_model::id::LfSessionId,
-    agent: Option<String>,
-    recovery_request: Option<&str>,
-) -> Result<Launch, Error> {
-    let registry = loopflow_execution::store::read_existing_registry()
-        .map_err(unavailable)?
-        .ok_or_else(|| {
-            Error::new(ErrorCode::Unavailable, "Machine registry is unavailable")
-                .with(serde_json::json!({ "resource": "machine_registry" }))
-        })?;
-    let record = registry
-        .sqlite
-        .session(session.as_str())
-        .map_err(unavailable)?
-        .ok_or_else(|| {
-            Error::new(ErrorCode::NotFound, "Session is unavailable")
-                .with(serde_json::json!({ "session": session }))
-        })?;
-    if let Some(reason) =
-        loopflow_execution::ops::human_session::run_refusal(&registry.sqlite, &record)
-            .map_err(unavailable)?
-    {
-        return Err(Error::new(ErrorCode::Conflict, reason));
-    }
-    let cwd = if record.cwd.is_dir() {
-        record.cwd
-    } else {
-        // The exact Session's resume can only relocate it after the holder
-        // starts lf in a directory that still exists.
-        loopflow_execution::ops::human_session::primary::replacement_directory(
-            &registry.sqlite,
-            &record,
-        )
-        .map_err(unavailable)?
-        .unwrap_or(record.cwd)
-    };
-    let (lf_bin, env) = held_env()?;
-    let mut argv = vec![lf_bin.to_string_lossy().into_owned()];
-    if let Some(agent) = agent {
-        argv.extend(["--agent".into(), agent]);
-    }
-    argv.extend(["session".into(), "resume".into()]);
-    if let Some(request) = recovery_request {
-        argv.extend(["--request-id".into(), request.into()]);
-    }
-    argv.extend(["--".into(), session.to_string()]);
-    Ok(Launch {
-        argv,
-        cwd,
-        env,
-        placement: None,
-    })
-}
-
-/// A held child's environment: this server's, with its own `LF_HOME` and
-/// `LF_BIN`, and that `lf`. The child, not the service's launcher, owns what
-/// it starts.
-fn held_env() -> Result<(std::path::PathBuf, Vec<(String, String)>), Error> {
-    let context = loopflow_execution::os_process::execution_context().map_err(unavailable)?;
-    let mut env: Vec<(String, String)> = std::env::vars()
-        .filter(|(name, _)| !name.starts_with("LF_"))
-        .collect();
-    env.push((
-        "LF_HOME".into(),
-        context.lf_home.to_string_lossy().into_owned(),
-    ));
-    env.push((
-        "LF_BIN".into(),
-        context.lf_bin.to_string_lossy().into_owned(),
-    ));
-    Ok((context.lf_bin, env))
 }
 
 /// The Task a shell request names.
@@ -1747,9 +1659,8 @@ async fn task_shell(
                 command,
             } => {
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
-                let (_, env) = held_env()?;
                 Shell::Started(served::start(
-                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command, env,
+                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command,
                 )?)
             }
             ServerOperation::TaskShellAttach { shell_id, .. } => {
@@ -1781,7 +1692,7 @@ async fn task_shell(
 fn no_held_terminals() -> Error {
     Error::new(
         ErrorCode::Unavailable,
-        "this server hosts no held terminals; see logs/lf.log and restart it with lf server restart",
+        "this server hosts no held terminals; see logs/lf.log and restart the Machine server",
     )
     .with(serde_json::json!({ "resource": "held_terminals" }))
 }
@@ -1821,11 +1732,24 @@ async fn ask_there(
     operation: ServerOperation,
     request_id: Option<String>,
 ) -> Result<serde_json::Value, Error> {
-    tokio::task::spawn_blocking(move || peers.terminal(&machine, sender, &operation, request_id))
-        .await
-        .map_err(unavailable)?
-        .map(|answer| answer.result)
-        .map_err(unavailable)
+    ask_there_reporting(peers, machine, sender, operation, request_id, |_| {}).await
+}
+
+async fn ask_there_reporting(
+    peers: Arc<PeerPool>,
+    machine: loopflow_model::durable::Machine,
+    sender: Option<Sender>,
+    operation: ServerOperation,
+    request_id: Option<String>,
+    mut progress: impl FnMut(String) + Send + 'static,
+) -> Result<serde_json::Value, Error> {
+    tokio::task::spawn_blocking(move || {
+        peers.terminal(&machine, sender, &operation, request_id, &mut progress)
+    })
+    .await
+    .map_err(unavailable)?
+    .map(|answer| answer.result)
+    .map_err(unavailable)
 }
 
 /// The other Machine that runs `session`'s terminal, for a local client: the
@@ -2487,8 +2411,7 @@ async fn served(
         }
         Operation::Server(
             ServerOperation::SessionAttach { .. }
-            | ServerOperation::SessionStart { .. }
-            | ServerOperation::SessionContinue { .. }
+            | ServerOperation::SessionOpen { .. }
             | ServerOperation::TaskShellStart { .. }
             | ServerOperation::TaskShellAttach { .. }
             | ServerOperation::TaskShellClose { .. }
@@ -5239,68 +5162,6 @@ mod tests {
                 _ => {}
             }
         }
-    }
-
-    /// `session.continue` resumes exactly its Session in the Session's
-    /// directory; the registry starts it once per request
-    /// (`registry_tests::a_held_terminal_outlives_the_server_that_started_it`).
-    #[test]
-    fn continuing_a_session_resumes_exactly_it_and_a_missing_one_is_refused() {
-        with_empty_home(async {
-            // Only the launch request is built; no CLI is executed.
-            let binary = std::env::current_exe().unwrap();
-            let _binary = loopflow_execution::config::environment::EnvVarGuard::set(
-                "LF_BIN",
-                binary.to_str().unwrap(),
-            );
-            let store = home_store();
-            let session = store.test_session(
-                "continued",
-                &loopflow_execution::session_record::new_artifact_key(),
-            );
-            let id = session.id.clone();
-            let start = tokio::task::spawn_blocking(move || {
-                super::continuing(id, "phone-continue".into(), 40, 60, None)
-            })
-            .await
-            .unwrap()
-            .unwrap();
-            let launch = start.launch;
-            assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
-            assert_eq!(
-                launch.argv[1..],
-                ["session", "resume", "--", session.id.as_str()]
-            );
-            assert_eq!(launch.cwd, session.cwd);
-            assert_eq!(start.session.as_ref(), Some(&session.id));
-            assert_eq!(
-                (start.request.as_str(), start.rows, start.cols),
-                ("phone-continue", 40, 60)
-            );
-            assert!(launch.env.iter().any(|(name, value)| name == "LF_HOME"
-                && std::path::Path::new(value) == loopflow_execution::store::lf_home_dir()));
-            assert!(launch
-                .env
-                .iter()
-                .any(|(name, value)| name == "LF_BIN" && std::path::Path::new(value) == binary));
-
-            let missing = tokio::task::spawn_blocking(|| {
-                super::continuing(
-                    loopflow_model::id::LfSessionId::from(
-                        "session_00000000000040008000000000000099",
-                    ),
-                    "phone-continue".into(),
-                    40,
-                    60,
-                    None,
-                )
-            })
-            .await
-            .unwrap()
-            .unwrap_err();
-            assert_eq!(missing.code, ErrorCode::NotFound);
-            assert_eq!(missing.message, "Session is unavailable");
-        });
     }
 
     #[test]

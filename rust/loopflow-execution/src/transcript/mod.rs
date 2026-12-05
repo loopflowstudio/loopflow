@@ -16,6 +16,7 @@ pub use session::{
     TurnFacts,
 };
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -32,19 +33,53 @@ pub(crate) fn native_home(provider: Provider) -> PathBuf {
     harness.harness().transcript_home()
 }
 
+/// The home the prepared Claude or Codex command will search for its thread.
+pub(crate) fn native_home_in(
+    provider: Provider,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+) -> PathBuf {
+    let (variable, fallback) = match provider {
+        Provider::Claude => ("CLAUDE_CONFIG_DIR", ".claude"),
+        Provider::Codex => ("CODEX_HOME", ".codex"),
+        _ => return native_home(provider),
+    };
+    let location = |name| {
+        env.get(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    location(variable)
+        .or_else(|| location("HOME").map(|home| home.join(fallback)))
+        .or_else(|| {
+            crate::installation::account_home()
+                .ok()
+                .map(|home| home.join(fallback))
+        })
+        .map_or_else(|| cwd.join(fallback), |home| cwd.join(home))
+}
+
 /// Bring an older isolated transcript into the native home without touching auth.
 pub(crate) fn adopt_native(provider: Provider, id: &AgentSessionId) -> Result<()> {
     let store = crate::store::open_sqlite(&crate::store::database_path_from_env()?)?;
-    let to = native_home(provider);
-    let from = conversation_home(&store, provider, id)?;
-    if from.as_deref() == Some(to.as_path()) {
+    adopt_native_at(&store, provider, id, &native_home(provider))
+}
+
+pub(crate) fn adopt_native_at(
+    store: &SqliteStore,
+    provider: Provider,
+    id: &AgentSessionId,
+    to: &Path,
+) -> Result<()> {
+    let from = conversation_home(store, provider, id)?;
+    if from.as_deref() == Some(to) {
         return Ok(());
     }
     let harness = crate::harness::from_provider(provider).expect("native provider has a harness");
-    if transcript(harness, &to, id.as_str()).is_none() {
+    if transcript(harness, to, id.as_str()).is_none() {
         let copied = from
             .as_ref()
-            .map(|from| copy_between(harness, id.as_str(), from, &to))
+            .map(|from| copy_between(harness, id.as_str(), from, to))
             .transpose()?
             .flatten();
         anyhow::ensure!(
@@ -60,14 +95,23 @@ pub(crate) fn adopt_native(provider: Provider, id: &AgentSessionId) -> Result<()
 /// native home nor the home it ran in holds the transcript, as after a crash
 /// that took the provider down before it wrote one. Only Claude and Codex
 /// keep transcripts lf finds; another provider's thread is never lost.
-pub fn thread_lost(store: &SqliteStore, provider: &str, id: &AgentSessionId) -> Result<bool> {
+pub fn thread_lost(
+    store: &SqliteStore,
+    provider: &str,
+    id: &AgentSessionId,
+    launch: Option<(&BTreeMap<String, String>, &Path)>,
+) -> Result<bool> {
     let provider = match provider {
         "claude" => Provider::Claude,
         "codex" => Provider::Codex,
         _ => return Ok(false),
     };
     let harness = HarnessKind::parse(provider.as_str()).expect("native provider has a harness");
-    if transcript(harness, &native_home(provider), id.as_str()).is_some() {
+    let home = launch.map_or_else(
+        || native_home(provider),
+        |(env, cwd)| native_home_in(provider, env, cwd),
+    );
+    if transcript(harness, &home, id.as_str()).is_some() {
         return Ok(false);
     }
     Ok(conversation_home(store, provider, id)?
@@ -162,7 +206,7 @@ mod tests {
             } else {
                 format!("sessions/2026/11/15/rollout-2026-11-15T10-00-00-{ID}.jsonl")
             };
-            let lost = |id: &str| thread_lost(&store, provider.as_str(), &id.into()).unwrap();
+            let lost = |id: &str| thread_lost(&store, provider.as_str(), &id.into(), None).unwrap();
             assert!(lost(ID), "no home holds it yet");
             let source = old.join(&relative);
             fs::create_dir_all(source.parent().unwrap()).unwrap();
@@ -204,7 +248,7 @@ mod tests {
             let missing = "0199a213-81c0-7800-8aa1-bbab2a035a54";
             store.record_account_home_conversation(provider, missing, "old");
             assert!(lost(missing));
-            assert!(!thread_lost(&store, "pi", &missing.into()).unwrap());
+            assert!(!thread_lost(&store, "pi", &missing.into(), None).unwrap());
             assert!(adopt_native(provider, &missing.into())
                 .unwrap_err()
                 .to_string()

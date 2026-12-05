@@ -33,9 +33,12 @@ fn shell(session: Option<&LfSessionId>, request: &str, script: &str) -> Start {
         session: session.cloned(),
         request: request.into(),
         launch: crate::terminal_holder::wire::Launch {
-            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-            cwd: "/".into(),
-            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            command: crate::os_process::ProviderLaunch {
+                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+                cwd: "/".into(),
+                env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                ..Default::default()
+            },
             placement: None,
         },
         rows: 24,
@@ -149,18 +152,13 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[test]
 fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
-    use crate::harness::native_exit::NativeExit;
-    use crate::session_record::{
-        CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
-    };
+    use crate::harness::exit::ExitSettlement;
+    use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
     use crate::terminal_holder::{client::Client, wire::Frame};
-    use crate::transport::{receive_reply, send, wire::Reply};
     use loopflow_model::durable::TaskId;
     use loopflow_storage::work::task::NewTask;
 
     let ledger = TestLedgerGuard::new();
-    let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
     let store = crate::journal::process_ledger().unwrap();
     let capture = SessionRecorder::begin_at(
         ledger.home(),
@@ -223,54 +221,56 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     );
     start
         .launch
+        .command
         .env
-        .push(("TTY_OUT".into(), first_tty.display().to_string()));
+        .insert("TTY_OUT".into(), first_tty.display().to_string());
+    let place = holder();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
-    let pid = listing().pid;
-    let hand_off =
-        |pid, attachment: crate::process::SessionAttachment, capture: Option<CaptureHandoff>| {
-            let started = crate::process::os_process::process_started_at(pid)
-                .unwrap()
-                .unwrap();
-            store
-                .record_agent_process_identity(&session.id, &attachment, pid, started)
-                .unwrap();
-            store.test_set_holder(&session.id, pid, started);
-            store
-                .bind_session_terminal(&session.id, &attachment, &terminal)
-                .unwrap();
-            let record = NativeExit {
-                session: session.id.to_string(),
-                attachment,
-                provider: "agy".into(),
-                client: false,
-                cwd: "/".into(),
-                capture,
-                diagnostics: (ledger.home().join("absent.log"), 0),
-            };
-            let mut socket = connect(&terminal).unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
-            send(
-                &mut socket,
-                Request::ExitRecord {
-                    pid,
-                    key: super::Meta::read(&place, &terminal).unwrap().control_key,
-                    record: Box::new(record),
-                },
-            )
+    let pid = listing().child.pid;
+    let record_identity = |pid, attachment: &crate::process::SessionAttachment| {
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
             .unwrap();
-            assert!(matches!(
-                receive_reply(&mut socket).unwrap(),
-                Reply::Accepted
-            ));
+        store
+            .record_agent_process_identity(&session.id, attachment, pid, started)
+            .unwrap();
+        store
+            .record_attachment_holder(&session.id, attachment, pid, started, false)
+            .unwrap();
+    };
+    let write_receipt = |attachment: &crate::process::SessionAttachment,
+                         capture_key: Option<String>| {
+        store
+            .bind_session_terminal(&session.id, attachment, &terminal)
+            .unwrap();
+        let record = ExitSettlement {
+            session: session.id.to_string(),
+            attachment: attachment.clone(),
+            provider: "agy".into(),
+            client: false,
+            cwd: "/".into(),
+            capture_key: None,
+            diagnostics: None,
         };
+        let mut receipt = serde_json::to_value(record).unwrap();
+        if let Some(key) = capture_key {
+            // Older launchers stored the capture inside their exit receipt.
+            receipt.as_object_mut().unwrap().remove("capture_key");
+            receipt["diagnostics"] = serde_json::json!([ledger.home().join("absent.log"), 0]);
+            receipt["capture"] = serde_json::json!({
+                "key": key, "attempt": 1, "attempt_started": false, "event_seq": 0,
+            });
+        }
+        super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &receipt)
+            .unwrap();
+    };
     let first =
         attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
             .unwrap();
-    hand_off(pid, first.clone(), Some(capture.hand_off()));
+    record_identity(pid, &first);
+    write_receipt(&first, Some(capture.artifact_key()));
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
@@ -283,13 +283,30 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     );
     child
         .launch
+        .command
         .env
-        .push(("TTY_OUT".into(), second_tty.display().to_string()));
-    let crate::terminal_holder::client::CycleOutcome::Started(next) =
-        registry.cycle(&terminal, pid, child.launch).unwrap()
-    else {
-        panic!("the idle child did not cycle");
-    };
+        .insert("TTY_OUT".into(), second_tty.display().to_string());
+    let kept = registry.end_for_wake(&terminal, pid).unwrap().unwrap();
+    assert!(provider_ended(&first));
+    assert!(capture.artifact_dir().join("terminal.json").is_file());
+    let second =
+        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
+            .unwrap();
+    write_receipt(&second, None);
+    // Publish the replacement's receipt before it can exit.
+    let mut client = Client::connect(&place).unwrap();
+    let next = client
+        .start(crate::terminal_holder::wire::Start {
+            terminal: terminal.to_string(),
+            request: child.request,
+            launch: child.launch,
+            rows: 24,
+            cols: 96,
+        })
+        .unwrap()
+        .pid;
+    record_identity(next, &second);
+    drop(kept);
     assert_ne!(next, pid);
     assert_eq!(
         registry.session_terminal(&session.id),
@@ -314,11 +331,6 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         };
         assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
     }
-    assert!(!provider_ended(&first));
-    let second =
-        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
-            .unwrap();
-    hand_off(next, second.clone(), None);
     view.wait_for("size: 24 96");
     assert!(view.position.unwrap() > old_terminal.written);
     assert_eq!(
@@ -359,7 +371,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
 fn held_children_get_ghostty_identity_and_default_terminal_colors() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let host_names = crate::terminal_host::HOST_CONTEXT
         .iter()
         .copied()
@@ -393,13 +405,14 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
         ("partial", vec![("TERM", "dumb")], "dumb:truecolor"),
     ] {
         let mut start = shell(None, request, &probe);
-        start.launch.env.extend(
+        start.launch.command.env.extend(
             host_names
                 .iter()
                 .map(|name| ((*name).into(), "caller".into())),
         );
         start
             .launch
+            .command
             .env
             .extend(caller.into_iter().map(|(k, v)| (k.into(), v.into())));
         let terminal = registry.start(start).unwrap();
@@ -419,7 +432,7 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
 fn an_interrupted_paste_ends_before_the_next_view_types() {
     let ledger = TestLedgerGuard::new();
     let place = holder();
-    let mut registry = Registry::open(BUILD).unwrap();
+    let mut registry = Registry::open(BUILD, Default::default()).unwrap();
     for interruption in ["disconnect", "another view", "restart"] {
         let end = ledger.home().join(interruption.replace(' ', "-"));
         let script = r#"stty raw -echo
@@ -432,8 +445,9 @@ printf 'reply:%s\r\n' "$line""#;
         let mut start = shell(None, &interruption.replace(' ', "-"), script);
         start
             .launch
+            .command
             .env
-            .push(("PASTE_END".into(), end.display().to_string()));
+            .insert("PASTE_END".into(), end.display().to_string());
         let terminal = registry.start(start).unwrap();
         let mut first = Some(View::attach(&terminal));
         let pasting = first.as_mut().unwrap();
@@ -460,7 +474,7 @@ printf 'reply:%s\r\n' "$line""#;
             first = None;
             wait_for_end();
             if interruption == "restart" {
-                registry = Registry::open(BUILD).unwrap();
+                registry = Registry::open(BUILD, Default::default()).unwrap();
             }
             let mut next = View::attach(&terminal);
             next.type_in(b"next\n");
@@ -478,18 +492,30 @@ printf 'reply:%s\r\n' "$line""#;
 }
 
 #[test]
-fn a_held_terminal_outlives_the_server_that_started_it() {
-    let _ledger = TestLedgerGuard::new();
+fn a_prepared_launch_outlives_the_server_that_started_it() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let ledger = TestLedgerGuard::new();
     let place = holder();
     let session = LfSessionId::from("session_held");
-    let first = Registry::open(BUILD).unwrap();
-    let terminal = first
-        .start(shell(
-            Some(&session),
-            "request-1",
-            "printf 'one\\n'; read line; printf \"two:$line\\n\"; read rest",
-        ))
+    let first = Registry::open(BUILD, Default::default()).unwrap();
+    let fifo = ledger.home().join("lifeline");
+    let path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: path is a live, NUL-terminated C string in the test directory.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let mut reader = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&fifo)
         .unwrap();
+    let mut launch = shell(
+        Some(&session),
+        "request-1",
+        r#"printf 'one\n'; read line; printf 'two:%s\n' "$line"; read rest; printf 'finished\n'"#,
+    );
+    launch.launch.command.lifeline = Some(fifo);
+    let terminal = first.start(launch).unwrap();
     assert_eq!(first.session_terminal(&session), Some(terminal.clone()));
     assert_eq!(
         first
@@ -500,19 +526,30 @@ fn a_held_terminal_outlives_the_server_that_started_it() {
     );
     let mut view = View::attach(&terminal);
     view.wait_for("one");
+    let listed_child = || {
+        crate::terminal_holder::client::Client::connect(&place)
+            .unwrap()
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|held| held.terminal == terminal.as_str() && held.exit.is_none())
+            .expect("the holder still has the running child")
+            .child
+    };
+    let child = listed_child();
 
     // The server goes; the child and its PTY stay with the holder.
     first.close();
     drop(view);
-    let held = crate::terminal_holder::client::Client::connect(&place)
-        .unwrap()
-        .list()
-        .unwrap();
-    assert!(held
-        .iter()
-        .any(|held| held.terminal == terminal.as_str() && held.exit.is_none()));
+    assert_eq!(listed_child(), child);
+    let mut byte = [0];
+    assert_eq!(
+        reader.read(&mut byte).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the child still owns the writer with no server"
+    );
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     assert_eq!(second.session_terminal(&session), Some(terminal.clone()));
     let mut view = View::attach(&terminal);
     // The screen was rebuilt from the holder's ring, and the same child answers.
@@ -526,19 +563,22 @@ fn a_held_terminal_outlives_the_server_that_started_it() {
         terminal,
         "the request still names its terminal after a restart"
     );
+    view.type_in(b"quit\n");
+    view.wait_for("finished");
+    wait_until("the provider's lifeline to close", || {
+        match reader.read(&mut byte) {
+            Ok(0) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+            result => panic!("unexpected lifeline read: {result:?}"),
+        }
+    });
     second.close();
-    crate::os_process::kill_process_group(
-        held.iter()
-            .find(|held| held.terminal == terminal.as_str())
-            .unwrap()
-            .pid,
-    );
 }
 
 #[test]
 fn an_ended_terminal_is_settled_and_never_answers_again() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = registry
         .start(shell(None, "request-1", "printf done; exit 3"))
@@ -562,7 +602,7 @@ fn an_ended_terminal_is_settled_and_never_answers_again() {
 #[test]
 fn a_resumed_session_gets_a_new_terminal_and_the_old_position_is_refused() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let session = LfSessionId::from("session_resumed");
     let ended = registry
@@ -605,7 +645,7 @@ fn a_resumed_session_gets_a_new_terminal_and_the_old_position_is_refused() {
 #[test]
 fn an_exit_with_no_server_running_is_settled_by_the_next_one() {
     let _ledger = TestLedgerGuard::new();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = first
         .start(shell(None, "request-1", "read line; exit 4"))
@@ -624,7 +664,7 @@ fn an_exit_with_no_server_running_is_settled_by_the_next_one() {
     let store = crate::journal::process_ledger().unwrap();
     assert_eq!(store.running_terminals().unwrap().len(), 1);
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     wait_until("the exit to be recorded", || {
         store.running_terminals().unwrap().is_empty()
     });
@@ -640,15 +680,14 @@ fn kept_exit_record(place: &Place, terminal: &TerminalId) -> crate::process::Ses
     let launcher = store.test_lf_process();
     let attachment =
         attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-    let record = crate::harness::native_exit::NativeExit {
+    let record = crate::harness::exit::ExitSettlement {
         session: session.id.to_string(),
         attachment: attachment.clone(),
         provider: "claude".into(),
         client: false,
         cwd: "/".into(),
-        capture: None,
-
-        diagnostics: ("/absent.log".into(), 0),
+        capture_key: None,
+        diagnostics: None,
     };
     std::fs::write(
         super::exit_record_file(place, terminal),
@@ -669,7 +708,7 @@ fn provider_ended(attachment: &crate::process::SessionAttachment) -> bool {
 #[test]
 fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
     let _ledger = TestLedgerGuard::new();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = first
         .start(shell(None, "request-1", "read line; exit 4"))
@@ -688,7 +727,7 @@ fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
     });
     assert!(!provider_ended(&attachment));
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let store = crate::journal::process_ledger().unwrap();
     wait_until("the exit to be recorded", || {
         store.running_terminals().unwrap().is_empty()
@@ -701,7 +740,7 @@ fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
 #[test]
 fn a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it() {
     let _ledger = TestLedgerGuard::new();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = first
         .start(shell(None, "request-1", "read line; exit 4"))
@@ -709,7 +748,7 @@ fn a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it() {
     let attachment = kept_exit_record(&place, &terminal);
     first.close();
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut view = View::attach(&terminal);
     view.type_in(b"go\n");
     let store = crate::journal::process_ledger().unwrap();
@@ -750,6 +789,7 @@ fn kill(place: &Place, terminal: &TerminalId) {
         held.iter()
             .find(|held| held.terminal == terminal.as_str())
             .unwrap()
+            .child
             .pid,
     );
 }
@@ -760,7 +800,7 @@ const LIVE: &str = "\"type\":\"live\"";
 fn a_view_continues_from_its_position_after_the_server_restarts() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = first.start(shell(None, "request-1", COUNTER)).unwrap();
     let mut view = View::attach(&terminal);
     view.wait_for("tick:3");
@@ -779,7 +819,7 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
     // Wait for output, not time: at least five full counter lines.
     ring(&place, &terminal, left, left + 60);
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut view = View::attach_from(&terminal, Some(left));
     view.wait_for(LIVE);
     assert!(
@@ -812,7 +852,7 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
 fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let script = "trap 'echo size:$(stty size)' WINCH; echo up; \
                   while :; do read -r line && echo now:$(stty size); done";
     let terminal = first.start(shell(None, "request-1", script)).unwrap();
@@ -821,7 +861,7 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     first.close();
     drop(view);
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut wide = View::attach_sized(&terminal, None, 120);
     wide.wait_for("size:24 120");
     std::thread::sleep(super::NUDGE * 3);
@@ -835,7 +875,7 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
 fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = registry
         .start(shell(
             None,
@@ -878,7 +918,7 @@ fn queries_replayed_from_the_ring_are_not_answered_again() {
     let place = holder();
     let answers = tempfile::tempdir().unwrap();
     let file = answers.path().join("answers");
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     // A program asks for the cursor once and keeps everything it is sent.
     let script = format!(
         "stty raw -echo; printf 'asked\\033[6n'; exec cat > {}",
@@ -891,7 +931,7 @@ fn queries_replayed_from_the_ring_are_not_answered_again() {
     let answered = read();
     first.close();
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     // The rebuilt screen has replayed the question and holds it.
     let mut view = View::attach(&terminal);
     view.wait_for("asked");
@@ -912,7 +952,7 @@ fn a_holder_that_refuses_connections_and_keeps_its_lock_is_waited_for() {
     let terminal = TerminalId::new();
     std::fs::create_dir_all(place.terminal(terminal.as_str())).unwrap();
 
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     std::thread::sleep(Duration::from_millis(700));
     let waiting = connect(&terminal).unwrap_err();
     assert!(!waiting.is::<crate::engine::Error>(), "{waiting:#}");
@@ -930,7 +970,7 @@ fn a_holder_that_refuses_connections_and_keeps_its_lock_is_waited_for() {
 #[test]
 fn a_held_terminal_with_no_view_reports_that_it_waits() {
     let ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let store = crate::journal::process_ledger().unwrap();
     let session = store.test_session("asking", &crate::session_record::new_artifact_key());
@@ -960,6 +1000,7 @@ read next",
         .into_iter()
         .find(|held| held.terminal == terminal.as_str())
         .unwrap()
+        .child
         .pid;
     let started = crate::process::os_process::process_started_at(pid)
         .unwrap()
@@ -1017,7 +1058,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let session = store.test_session("editing", &crate::session_record::new_artifact_key());
     let launcher = store.test_lf_process();
     let claim = attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = registry
         .start(shell(
             Some(&session.id),
@@ -1030,6 +1071,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         .list()
         .unwrap()
         .remove(0)
+        .child
         .pid;
     store
         .bind_session_terminal(&session.id, &claim, &terminal)
@@ -1150,7 +1192,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
 #[test]
 fn typing_echoes_within_200ms_while_store_write_lock_is_held() {
     let ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
 
     let live_term = registry
@@ -1203,7 +1245,7 @@ fn typing_echoes_within_200ms_while_store_write_lock_is_held() {
 #[test]
 fn attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code() {
     let ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let _place = holder();
 
     let go = ledger.home().join("go-exit-42");
@@ -1266,7 +1308,7 @@ fn attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code() {
 #[test]
 fn session_terminal_for_prefers_the_requested_live_terminal() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let session = LfSessionId::from("session_overlap");
     let first = registry

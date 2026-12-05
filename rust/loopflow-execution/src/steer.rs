@@ -18,13 +18,11 @@ pub(crate) const STEER_TASK_ENV: &str = "LF_STEER_TASK";
 
 pub use loopflow_storage::steer::*;
 
-/// The replacement launcher receives rendered input and its claims from the holder.
-pub const WAKE_STEERS_ENV: &str = "LF_WAKE_STEERS";
 /// The opening hook receives only the IDs of the steers the provider took.
 pub const LAUNCH_STEERS_ENV: &str = "LF_LAUNCH_STEERS";
 
 /// Steers claimed for one conversation and rendered for its provider.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ClaimedSteers {
     pub steers: Vec<loopflow_model::id::SteerId>,
     pub text: String,

@@ -7,7 +7,7 @@ use anyhow::{ensure, Context, Result};
 
 use super::{collect_output, current_environment, tool_path};
 
-const SHELL_DEADLINE: Duration = Duration::from_secs(2);
+pub(crate) const SHELL_DEADLINE: Duration = Duration::from_secs(15);
 const SHELL_OUTPUT_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// The Machine's terminal environment, sampled once before serving opens.
@@ -135,19 +135,23 @@ mod tests {
         let error = read_login_environment(&shell, home.path(), SHELL_DEADLINE).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "Machine login shell did not exit successfully"
+            "Machine login shell did not exit successfully",
+            "{error:#}"
         );
     }
 
     #[test]
-    fn bounds_a_shell_with_a_descendant_holding_its_output_open() {
+    fn bounds_both_shell_exit_and_output() {
         let home = tempfile::tempdir().unwrap();
-        let shell = shell(home.path(), "eval \"$2\"; /bin/sleep 30 & exit 0");
-        let error =
-            read_login_environment(&shell, home.path(), Duration::from_millis(100)).unwrap_err();
-        assert_eq!(
-            error.downcast_ref::<io::Error>().unwrap().kind(),
-            io::ErrorKind::TimedOut
-        );
+        for script in ["exec /bin/sleep 30", "eval \"$2\"; /bin/sleep 30 & exit 0"] {
+            let shell = shell(home.path(), script);
+            let error = read_login_environment(&shell, home.path(), Duration::from_millis(100))
+                .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().unwrap().kind(),
+                io::ErrorKind::TimedOut,
+                "{script}"
+            );
+        }
     }
 }

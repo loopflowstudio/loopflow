@@ -249,6 +249,7 @@ pub use lifeline::{
 };
 pub(crate) use lifeline::{open_agent_process_lifeline, retain_lifeline};
 pub use machine_environment::MachineEnvironment;
+pub(crate) use machine_environment::SHELL_DEADLINE;
 pub use provider_launch::ProviderLaunch;
 pub(crate) use provider_launch::{current_environment, open_diagnostics};
 

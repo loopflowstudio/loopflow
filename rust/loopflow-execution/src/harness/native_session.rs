@@ -1135,9 +1135,7 @@ mod tests {
             };
             let context = LaunchContext::current(config.cwd.as_deref().unwrap());
             let mut client = Prepared::new(&launch, &context)?;
-            client.launch.argv = std::iter::once(program.into())
-                .chain(args.into_iter().map(Into::into))
-                .collect();
+            client.launch.argv = std::iter::once(program.into()).chain(args).collect();
             let result = super::run_client(
                 &launch,
                 client,

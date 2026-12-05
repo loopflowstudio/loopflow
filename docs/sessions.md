@@ -95,12 +95,12 @@ Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
 A work session runs in its Machine server's environment on every start,
-including recovery and idle wake. The server reads exports from your interactive
-login shell once at startup, including variables set in `.zshrc` and tool
-directories added to `PATH`. It uses its inherited environment and a repaired
-`PATH` if the shell fails or takes more than two seconds. After changing your
-startup files, run `lf server restart` to refresh the environment for future
-launches. Already-running providers keep their environment.
+including recovery and idle wake. Before accepting requests, the server waits
+for your interactive login shell to report its exports, including variables set
+in `.zshrc` and tool directories added to `PATH`. If the shell fails or takes
+more than 15 seconds, the server uses its inherited environment and a repaired
+`PATH`. Restarting the Machine server picks up changes to startup files for
+future launches. Already-running providers keep their environment.
 
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A chat runs in the shell that opens it.

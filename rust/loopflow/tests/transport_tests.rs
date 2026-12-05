@@ -3959,6 +3959,8 @@ fn session_open_uses_the_machine_login_environment_until_server_restart() {
         "login-shell",
         r#"#!/bin/sh
 test "$1" = -ilc || exit 1
+# The first boot takes longer than the old two-second probe budget.
+if [ ! -f "$HOME/profile-runs" ]; then /bin/sleep 3; fi
 printf 'profile ran\n' >> "$HOME/profile-runs"
 printf 'startup chatter without a newline'
 export PATH="$HOME/bin:/usr/bin:/bin"

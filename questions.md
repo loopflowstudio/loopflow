@@ -116,3 +116,9 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 ## Sync onto 7051c2da8e
 
 - Kept the Project field mapping in `docs/dev/planning.md` and expressed the incoming tracker identity rules in terms of Work and its links.
+
+### Pass 4b(ii) CLI placement
+
+- A filtered text tree can show the immediate parent as a heading, including an ended parent. JSON contains only the selected rows. The default text list keeps the existing child indentation for ordinary Work.
+- Status and show expose the repository root as the parent of top-level Work. The list preserves unnamed rows and subscription frames; Pass 5 aligns their wire parent IDs.
+- In a private migrated store, the 101-row scope beside 10,000 other Work rows read in 0.242 ms median. The subtree used the primary key for the anchor and `tasks_parent` for descent. The Work-only tracker `order` insert failed the required released-owner CHECK.

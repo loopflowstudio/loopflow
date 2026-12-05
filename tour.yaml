@@ -1,25 +1,15 @@
-at: 03a5dcf5c5ea2c212db5964e7697d13631c759ec
+at: 3eefc8b6e949f23baa3a1838256289c06dcc8685
 first:
   - path: docs/work.md
-    why: Project link commands and endings in use
-  - path: rust/loopflow/src/lf/commands/work.rs
-    why: Work commands use saved identities
-  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
-    why: Direct and inherited link lookups
-  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
-    why: Bind and unlink Projects in one transaction
-  - path: rust/loopflow-execution/src/ops/tracker.rs
-    why: Tracker authority and retry identity
-  - path: rust/loopflow-execution/src/linear/actions.rs
-    why: Recover Project creation by UUID
-  - path: rust/loopflow-execution/src/asana/actions.rs
-    why: Recover Project creation by notes
+    why: Create, name, inspect, and list checked-out Work.
   - path: rust/loopflow-storage/src/sqlite/children.rs
-    why: End Work and rehome its direct children
+    why: One subtree query and the atomic retirement receipt.
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: Relative selectors and paths through ended ancestors.
+  - path: rust/loopflow/src/lf/commands/waves.rs
+    why: The shared list, family, and execution readings.
+  - path: rust/loopflow/src/lf/commands/work.rs
+    why: Reversible naming and retirement through the Work writer.
   - path: rust/loopflow/tests/task_create_tests.rs
-    why: CLI acceptance under a private Machine
-  - path: rust/loopflow-execution/src/ops/linear/task_planning_tests.rs
-    why: Lost replies and direct issue admission
-  - path: rust/loopflow-execution/src/ops/linear/asana_planning_tests.rs
-    why: Existing Project IDs receive nested Work
+    why: The checked-out Work replay and lifecycle assertions.
 hide: []

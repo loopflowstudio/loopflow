@@ -1,23 +1,19 @@
-at: ffba6b50b0951bd6d03a89767bbc7096a6de4ffa
+at: eb90c574ed28be040658dc46aafb5a2316db60d9
 first:
-  - path: docs/work.md
-    why: Create, name and inherit notes through Work
-  - path: docs/telemetry.md
-    why: Activity IDs and subtree selection
-  - path: rust/loopflow-model/src/id.rs
-    why: Work ID shared by readings and planning
-  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
-    why: Read and promote notes through the Work tree
-  - path: rust/loopflow/src/lf/commands/activity.rs
-    why: Resolve recorded activity to current Work addresses
+  - path: docs/sessions.md
+    why: Named Work conversation and wire contract
+  - path: rust/loopflow-storage/src/sqlite/sessions.rs
+    why: Saved primary ownership and Session inventory
   - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Translate Project-owned notes from released writers
-  - path: swift/Loopflow/Models/WorkMemory.swift
-    why: Desktop memory reading and selection
-  - path: swift/Loopflow/Models/WorkActivity.swift
-    why: Desktop activity reading
-  - path: rust/loopflow/tests/task_create_tests.rs
-    why: Replay Work naming with an inherited note
+    why: Preserve released membership while admitting named Work
+  - path: rust/loopflow-execution/src/ops/human_session/primary.rs
+    why: Admission and workspace follow the resolved Work
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: Resume chooses the inherited Session Machine
+  - path: swift/Loopflow/Models/SessionRecord.swift
+    why: Decode the Work ID and cached records
+  - path: rust/loopflow/tests/work_open_tests.rs
+    why: Reopen, capture and steer one renamed Work
 hide:
   - path: tests/fixtures/dto/server_schema.json
-    why: Generated from the served Rust schema
+    why: Generated from the server contract and examples

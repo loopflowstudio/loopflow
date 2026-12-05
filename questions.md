@@ -4,7 +4,7 @@
 
 - Receipt wording for a wake held on account mismatch: chose "is on another Claude account and reads this when you send it a message" over "belongs to another Claude account; waiting for its next turn or a login switch". Reversible; see plan "Choices made for review".
 - Should lf carry an idle conversation to the new login itself when news arrives (instead of waiting for a person)? Needs a way to make Claude's copy without its account prompt. Would be its own Task.
-- The owner read stops after eight lines or 16 KiB, whichever comes first. A larger header leaves the owner unknown.
+- The owner read takes the latest `session-owner` line in the last 64 KiB (Pass 7, replacing the first-eight-lines head read).
 
 - The process lookup serves only Claude copy confirmation. Kept it specific to that caller and left the receipt example in the Sessions guide.
 
@@ -14,3 +14,5 @@
 - 2026-12-05 concept review Q1 (predict vs read Claude's answer): headless choice (b), keep the predictor and file "read Claude's refusal, return the steer to pending" as its own Task at ship-review. Alternative (c) deletes the predictor. Q2 (list held conversations in task status/Desktop): headless choice (a), no Task unless holding persists a week on 2.1.337.
 
 - Sync onto main: keep the QA guide consolidation and move only the Claude account probe into held-sessions QA. Preserve the branch’s boundary notes in the shortened server README.
+
+- 2026-12-05 review of `b28af03580`: lf read the first `session-owner` line; Claude keeps the latest. Headless choice: read the latest line in a 64 KiB tail (Pass 7). Passed over: keep the head read and treat a missing `via` as a login, which guesses at old Claude's meaning and still misses owners past line 8. Questions 1b/2a stay open for a person.

@@ -11,7 +11,11 @@ LOO-1248 (`bb55d1`). QA with real Claude 2.1.336 (2026-12-04) passed the follow 
 
 ## Review targets
 
-The 2026-12-05 review of `00f22c9cdb` met both Pass 5 targets. The credential parser keeps only `LoginAccount`, and the approval lookup checks one exact key for an unrestricted `via: login` owner. Pass 6 closes the remaining code findings. A stored login without an organization reads as unknown even if its profile supplies one, `.claude.json` supplies only approvals, and `inbox_would_refuse` names the decision used by both consumers. The documentation finding is fixed in `bf55e971bf`.
+The 2026-12-05 review of `b28af03580` (`scratch/concept-review.html`) met all Pass 6 targets and found that lf and Claude read different owner lines. Pass 7 must make true:
+
+- `conversation_owner` (`rust/loopflow-execution/src/harness/claude.rs:1404`) reads the **latest** `session-owner` entry within a bounded tail of the transcript (64 KiB), matching Claude 2.1.337's `"session-owner":"last-wins"`. A transcript whose first owner line lacks `via` but whose latest is an unrestricted `via: login` owner wakes when the exact move is approved. A transcript with no owner line in the first eight lines but one near the end yields a known owner. Replaces `the_claude_organization_is_read_from_the_bounded_transcript_header`; the head constants and the 2.9 MB exception go.
+- The `unreachable!` text in `observe::claude_account_config` (`observe.rs:1249`) says it returns approvals, not "the profile and approvals".
+- `docs/subscriptions.md` says "account", not "organizations", in "After you switch Claude organizations", matching the receipt, `docs/sessions.md` and Claude's prompt.
 
 ## Facts this rests on
 
@@ -20,7 +24,8 @@ Measured on this Machine (2026-12-04, concept review and earlier probes):
 - 42 open interactive Claude Sessions with a live `sessions/<pid>.json`; 11 of them name a different conversation than the Session selects; 9 of those 11 carry the selected ID in `formerNames`. 264 "this Session selects" refusals in `~/.lf/logs/lf.log`. So `formerNames` is not required for the follow.
 - Stored `agent_pid` equals the pid in the Session's inbox key name in 38 of 38 Sessions.
 - `formerNames` is an array of objects (`{"name","until","sessionId"}`). `startedAt` (ms) keeps the original process start across in-place copies, within `START_SLACK` of `agent_os_started_at`.
-- 12,956 transcripts carry `session-owner` entries; every one has exactly one account, one organization and one conversation ID. 4,959 have none (older Claude, subagents). In the newest 600, the first owner entry ends at byte median 201, p99 795; one outlier at 2.9 MB (reads as unknown, woken as today).
+- 12,956 transcripts carry `session-owner` entries; every one has exactly one account, one organization and one conversation ID. 4,959 have none (older Claude, subagents).
+- **Claude trusts the latest owner line (review, 2026-12-05).** Claude re-stamps `session-owner` as the transcript grows (median six per transcript); 2.1.337's bundled reader lists `"session-owner":"last-wins"`. `via` appears from about 2.1.333. Of 30 live conversations, 6 have a `via`-less first line (held forever after "Don't ask again" under a head read) and 3 have no owner in the top eight lines. In all 2,669 transcripts touched in four days, the latest owner line sits within 36,200 bytes of the end (median 13,616), including the 2.9 MB outlier. `loopflow-harness/src/transcript/live.rs` has a bounded tail reader to borrow from.
 - With `CLAUDE_CONFIG_DIR` unset, `$HOME/.claude/.claude.json` can exist without `oauthAccount`; `$HOME/.claude.json` holds `oauthAccount.organizationUuid`. Hence the `_config_path` rule.
 - **`oauthAccount` is not the login (QA, 2026-12-04).** `session-owner` carries the stored credential's `claudeAiOauth.organizationUuid` (Keychain item `Claude Code-credentials`, `-<sha256(config dir)[:8]>` suffix under `CLAUDE_CONFIG_DIR`; `<config dir>/.credentials.json` where there is no Keychain). `claude auth status --json` reports it as `storedLoginOrganizationUuid` beside `orgId` (the profile). On this Machine the two are different accounts: the Keychain holds one login and `.claude.json` keeps the other's profile, and every conversation started today is owned by the Keychain org. `claude auth status` takes ~8 s (network), too slow for a wake.
 - **A wake during Claude's account prompt is kept (QA).** A resumed other-account conversation shows "This session belongs to another account" at once; a wake sent then shows as "Message from @Loopflow" and is answered after "Copy to … and continue". The refusal quoted above was seen for a conversation already idle at its prompt.
@@ -31,13 +36,13 @@ Measured on this Machine (2026-12-04, concept review and earlier probes):
 
 **Account check (Pass 2).** A conversation belongs to one organization for its whole life; a copy to another account is a new conversation in the same process.
 
-- `conversation_owner` reads only the first eight transcript lines and at most 16 KiB. It extracts the owner account and organization, sign-in method, and whether restrictions are present.
+- `conversation_owner` reads the latest `session-owner` entry in the last 64 KiB (Pass 7; the first eight lines / 16 KiB before). It extracts the owner account and organization, sign-in method, and whether restrictions are present.
 - Read the current OAuth identity from the credential store associated with the inbox directory. On macOS Claude reads the default or hashed Keychain item first and uses the file store when no item is readable. Elsewhere it reads `.credentials.json`. Only the account and organization reach `observe`. A stored login without an organization is unknown even when `oauthAccount` has one.
 - Compare organizations case-insensitively. For an unrestricted owner with `via: login`, an exact true entry in `approvedAccountMoves` for the owner-to-active identity pair allows the wake on the original ID. Read only approvals through the existing Claude config-path resolver. Wake scans read the login once for a Claude home per reading, and served reads use the observation interval so a Keychain update does not depend on a file change.
 - `wake.rs`: after `record.session_id == thread` and before connecting or claiming, a mismatch logs at debug and returns `Ok(None)`.
 - `rust/loopflow-execution/src/engine/steer.rs`: `Delivery::AccountMismatch` for `Reach::Inbox(Inbox::Claude(key))` through the same predicate. `sentence` and `waiting` are existing plain strings; no wire or Swift change.
 
-**Absent and error states.** Missing/stale/dead process record → no follow; boundary refuses as today. Missing OAuth credentials, a stored login without an organization, missing transcript or no owner near its top → no mismatch; wake as today. A held wake is not a `start_failure` and not a warning.
+**Absent and error states.** Missing/stale/dead process record → no follow; boundary refuses as today. Missing OAuth credentials, a stored login without an organization, missing transcript or no owner in the tail → no mismatch; wake as today. A held wake is not a `start_failure` and not a warning.
 
 ## Choices made for review
 
@@ -63,6 +68,8 @@ Pass 5 committed in `00f22c9cdb`. Reads the stored identity and honors exact, un
 
 Pass 6 committed in `b28af03580`. Removed the profile fallback, renamed the refusal check, and isolated the Keychain test so it cannot clobber sibling tests' PATH. All four Acceptance filters passed (56 tests, 1 live fixture ignored). The new regression failed against the old profile fallback before the fix.
 
+**Pass 7 (next): read the owner Claude reads.** Switch `conversation_owner` to the latest owner line in a 64 KiB tail, fix the `unreachable!` text and the `docs/subscriptions.md` wording, then run the four Acceptance filters. Teaches whether any test fixture depended on head-only reading. After it, real Claude 2.1.337 QA and `ship-review`.
+
 ### Acceptance
 
 ```bash
@@ -74,7 +81,7 @@ cargo test -p loopflow --lib lf::commands::context::
 
 In real QA, follow `.lf/qa/held-sessions.md#a-conversation-from-another-claude-account` for the held receipt and copy, and for the remembered approval. The stand-ins write the process record before the hook, so QA still checks when Claude writes it.
 
-On real Claude 2.1.337, check the hashed Keychain service under a custom `CLAUDE_CONFIG_DIR` and that the server finds `security` on its PATH. Verify "Don't ask again" wakes other idle conversations for the same account pair. Check whether an approved in-place continue appends an owner entry naming the new account. If it does, reading the first owner entry can be wrong after switching back.
+On real Claude 2.1.337, check the hashed Keychain service under a custom `CLAUDE_CONFIG_DIR` and that the server finds `security` on its PATH. Verify "Don't ask again" wakes other idle conversations for the same account pair. Check what owner entry an approved in-place continue appends; after Pass 7 lf reads whatever Claude last wrote, so this is observation, not a risk.
 
 For QA builds in this shallow checkout, set `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1248-migration-order.txt`. The list contains all 52 slugs at the checkout base, using the packaged order followed by first-parent additions.
 

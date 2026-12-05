@@ -39,10 +39,8 @@ struct WorkProjection {
             for taskId in visibleMemberships {
                 taskSessions[taskId, default: []].append(session)
             }
-            if visibleMemberships.isEmpty {
-                let waveId = session.work?.kind == .wave ? session.work?.id
-                    : (session.work?.kind == .project ? session.waveId : nil)
-                if let waveId { waveSessions[waveId, default: []].append(session) }
+            if visibleMemberships.isEmpty, let work = session.work, work.kind == .wave {
+                waveSessions[work.id, default: []].append(session)
             }
         }
         waves = roadmaps.map { wave in

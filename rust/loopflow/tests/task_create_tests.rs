@@ -146,8 +146,19 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     task.wait_for_graphs();
     drop(service);
     let service = Service::start(&task);
-    let reply = service.connect().request(operation()).unwrap();
-    let replay = receipt(reply.result);
+    let mut connection = service.connect();
+    let replay = connection.request(operation()).unwrap().result;
+    assert_same_creation(&saved, &replay);
+    assert_eq!(replay["row"]["task"]["id"], replay["task"]["id"]);
+    assert!(replay["task"].get("wave_id").is_none());
+    let lookup = connection
+        .request(Operation::Read(
+            loopflow::lf::commands::read::Read::CreationGet {
+                request_id: id.clone(),
+                task: None,
+            },
+        ))
+        .unwrap();
     let mut expected = saved.clone();
     let fields = expected["task"].as_object_mut().unwrap();
     for (released, current) in [
@@ -158,7 +169,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
         let value = fields.remove(released).expect("released receipt format");
         assert!(fields.insert(current.into(), value).is_none());
     }
-    assert_eq!(replay, expected);
+    assert_eq!(lookup.result["result"], expected);
     let output = task.run(&[
         "task",
         "create",
@@ -1042,16 +1053,6 @@ fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value)
     assert_eq!(first["task"]["id"], repeated["task"]["id"]);
 }
 
-/// An answer's stored receipt: a repeat reads the conversation record and the
-/// Task's row again, so only the receipt repeats exactly.
-fn receipt(mut answer: serde_json::Value) -> serde_json::Value {
-    let fields = answer.as_object_mut().unwrap();
-    for field in ["session", "row", "parent"] {
-        assert!(fields.remove(field).is_some(), "missing {field}");
-    }
-    answer
-}
-
 #[test]
 fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let fixture = CreationFixture::new();
@@ -1112,6 +1113,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--json",
     ]);
     let parent_id = parent["task"]["id"].as_str().unwrap();
+    let uuid = uuid::Uuid::parse_str(parent_id).unwrap();
+    assert_eq!(uuid.to_string(), parent_id);
+    let compact = uuid.simple().to_string();
+    assert_eq!(
+        json(&["desktop", "task", &compact[..12], "--json"])["task"]["id"],
+        parent_id
+    );
     let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
     let filed = inventory
         .as_array()

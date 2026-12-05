@@ -632,7 +632,7 @@ mod tests {
         assert_eq!(selected, owner);
         assert_eq!(entries[0].id, own);
         // A local Task reads by the short identifier commands accept.
-        assert_eq!(entries[0].owner_name, task.as_str()["task_".len()..][..6]);
+        assert_eq!(entries[0].owner_name, task.as_str()[..6]);
         assert_eq!(entries[1].owner, repository);
         assert_eq!(entries[1].owner_name, "repository");
         let shown = store.show_memory("/repo", own.as_str()).unwrap();

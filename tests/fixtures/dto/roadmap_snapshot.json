@@ -97,7 +97,7 @@
           "pinned": false,
           "links": [
             {
-              "work_id": "wave-1",
+              "work_id": "repo_00000000000040008000000000000001",
               "domain": "tracker",
               "provider": "linear",
               "kind": "project",
@@ -369,7 +369,7 @@
           "pinned": false,
           "links": [
             {
-              "work_id": "wave-1",
+              "work_id": "repo_00000000000040008000000000000001",
               "domain": "tracker",
               "provider": "linear",
               "kind": "project",
@@ -682,7 +682,7 @@
           "pinned": false,
           "links": [
             {
-              "work_id": "wave-1",
+              "work_id": "repo_00000000000040008000000000000001",
               "domain": "tracker",
               "provider": "linear",
               "kind": "project",
@@ -774,7 +774,7 @@
           "pinned": false,
           "links": [
             {
-              "work_id": "wave-1",
+              "work_id": "repo_00000000000040008000000000000001",
               "domain": "tracker",
               "provider": "linear",
               "kind": "project",

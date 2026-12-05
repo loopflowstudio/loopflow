@@ -266,7 +266,9 @@ impl WorkValue {
             }
             Self::TaskProject(Some(v)) => *v = canonical_prefixed(v, "proj_"),
             Self::ProjectWave(v) => *v = canonical_uuid(v),
-            Self::CommentTask(v) | Self::TaskParent(Some(v)) => *v = canonical_prefixed(v, "task_"),
+            Self::CommentTask(v) | Self::TaskParent(Some(v)) => {
+                *v = canonical_prefixed(&canonical_uuid(v), "task_");
+            }
             Self::TaskIdentifier(v) => *v = canonical_task_identifier(v),
             Self::ProjectInitiatives(values) | Self::ProjectTeams(values) => {
                 let mut seen = std::collections::BTreeMap::new();

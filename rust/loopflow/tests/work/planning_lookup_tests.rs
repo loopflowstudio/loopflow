@@ -100,7 +100,7 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
         );
         let status: DesktopTaskPane = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(status.task.is_some(), expected.is_some(), "{selector}");
-        assert!(status.plan.links.is_empty());
+        assert!(status.plan.links.iter().all(|link| link.kind == "issue"));
         assert_eq!(
             status.tracker_state.synced_at,
             expected.map(|record| record.observed_at)
@@ -112,9 +112,9 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
             assert!(execution.work.sessions.is_empty());
             assert!(execution.work.graph_processes.is_empty());
         }
-        assert!(status.planning_error.is_none(), "{selector}");
+        assert!(status.plan_error.is_none(), "{selector}");
         assert_eq!(
-            status.planning_stale,
+            status.plan_stale,
             state != PlanningState::Available || selector == "FIX-2",
             "{selector}"
         );

@@ -515,19 +515,21 @@ extension SessionRecord {
         interactive = try values.decode(Bool.self, forKey: .interactive)
         // Cached Session records from earlier clients carry a tagged reference.
         let legacy: WorkReference?
+        let owner: WorkId?
         if try values.decodeNil(forKey: .work) {
-            workId = nil
+            owner = nil
             legacy = nil
         } else if let decoded = try? values.decode(WorkId.self, forKey: .work) {
-            workId = decoded
+            owner = decoded
             legacy = nil
         } else {
             legacy = try values.decode(WorkReference?.self, forKey: .work)
-            workId = legacy.map { WorkId($0.id) }
+            owner = legacy.map { WorkId($0.id) }
         }
         workspace = try values.decodeIfPresent(SessionWorkspace.self, forKey: .workspace)
         waveId = (try values.decodeIfPresent(String.self, forKey: .waveId)).map { StructuredIdentity.uuid($0) }
             ?? legacy.flatMap { $0.kind == .wave ? $0.id : nil }
+        workId = legacy?.kind == .project ? waveId.map(WorkId.init) : owner
         workPath = try values.decodeIfPresent(String.self, forKey: .workPath)
         action = try values.decode(SessionAction?.self, forKey: .action)
         title = try values.decode(String.self, forKey: .title)

@@ -761,15 +761,17 @@ struct WorkNavigationTests {
     func explicitScopesStaySeparate() throws {
         let snapshot = try roadmap()
         let original = try session("scoped", work: .task(id: "issue-review"))
+        let area = "22222222-2222-4222-8222-222222222222"
         for scope in ["repository", "wave"] {
             var value = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
             value["primary_scope"] = scope
             value["task_ids"] = []
+            value["work"] = scope == "wave" ? area as Any : NSNull()
             let record = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: value))
             let projection = WorkProjection(roadmaps: snapshot.waves, inventory: snapshot.tasks.items, sessions: [record])
             #expect(projection.waves.flatMap(\.tasks).allSatisfy { $0.sessions.isEmpty })
             #expect(projection.unmatchedSessions.map(\.id) == ["scoped"])
-            #expect(projection.subject(for: "scoped") == nil)
+            #expect(projection.subject(for: "scoped") == (scope == "wave" ? .wave(id: area) : nil))
             #expect(projection.breadcrumb(selection: nil, sessionId: "scoped")?.taskWork == nil)
         }
     }
@@ -837,6 +839,8 @@ struct WorkNavigationTests {
             session("task-membership", work: .task(id: "issue-review")),
         ]
         let projection = WorkProjection(roadmaps: try roadmap().waves, inventory: try roadmap().tasks.items, sessions: records)
+        #expect(records[2].workId == WorkId("wave-1"))
+        #expect(records[5].workId == nil)
         #expect(projection.waves[0].sessions.map(\.id) == ["wave", "project"])
         let completed = try #require(projection.waves[0].tasks.first { $0.task.id == "issue-later" })
         #expect(completed.task.isCompleted)

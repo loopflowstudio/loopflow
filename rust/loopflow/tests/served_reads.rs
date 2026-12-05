@@ -608,18 +608,24 @@ fn served_session_adoption_matches_cli_without_new_execution() {
                     && line.contains(&format!("pid={}", server.child.id()))));
             answer.result
         };
-        let first = if served_first { adopt() } else { cli() };
-        let second = if served_first { cli() } else { adopt() };
-        // The answer's row stamps when it was read.
+        let (cli, mut answer) = if served_first {
+            let served = adopt();
+            (cli(), served)
+        } else {
+            let cli = cli();
+            (cli, adopt())
+        };
+        let row = answer.as_object_mut().unwrap().remove("row").unwrap();
+        assert_eq!(row["task"]["id"], answer["task"]["id"]);
         assert_eq!(
-            without_clock(without_revision(first.clone())),
-            without_clock(without_revision(second))
+            without_clock(without_revision(answer)),
+            without_clock(without_revision(cli.clone()))
         );
-        let first = &first["task"];
+        let first = &cli["task"];
         assert_eq!(first["title"], "Keep the conversation");
-        assert!(first["project_id"].is_null());
+        assert_eq!(first["parent_id"], row["task"]["repo_id"]);
         assert!(
-            first["worktree"].is_null(),
+            cli["worktree"].is_null(),
             "repository conversation must not adopt the shared checkout"
         );
         let bound: Value = serde_json::from_str(&read(

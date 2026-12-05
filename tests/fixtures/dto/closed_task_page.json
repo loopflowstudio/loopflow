@@ -110,11 +110,11 @@
         "pinned": false,
         "links": [
           {
-            "work_id": "wave-1",
+            "work_id": "repo_00000000000040008000000000000001",
             "domain": "tracker",
             "provider": "linear",
             "kind": "project",
-            "external_id": "external-wave-1",
+            "external_id": "project-1",
             "identifier": null,
             "url": null
           }

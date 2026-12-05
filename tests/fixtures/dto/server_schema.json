@@ -14140,6 +14140,12 @@
     "TaskCreated": {
       "description": "`task.create`'s answer: its receipt, the primary conversation's record, the\nTask's parent and its row in the Work projection's shape, read when answering, so a\nclient selects the Task and opens the conversation before its planning\nsubscription lists it. The stored receipt holds neither.",
       "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "graph": {
           "type": [
             "string",
@@ -14157,8 +14163,7 @@
             {
               "type": "null"
             }
-          ],
-          "description": "The Work's tree parent."
+          ]
         },
         "row": {
           "$ref": "#/$defs/RoadmapTask"
@@ -14184,7 +14189,13 @@
           ]
         },
         "task": {
-          "$ref": "#/$defs/Task"
+          "$ref": "#/$defs/TaskRow"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -14193,8 +14204,10 @@
         "session_id",
         "milestone",
         "session",
-        "row",
-        "parent"
+        "parent",
+        "worktree",
+        "branch",
+        "row"
       ],
       "type": "object"
     },

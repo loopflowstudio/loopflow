@@ -20,13 +20,8 @@ use loopflow_storage::sqlite::SqliteStore;
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskCreated {
     #[serde(flatten)]
-    pub receipt: creation::TaskCreateReceipt,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    pub receipt: WorkCreated,
     pub row: super::waves::RoadmapTask,
-    /// The Work's tree parent.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub parent: Option<super::task_row::TaskRow>,
 }
 
 /// Read the created Task's row after its commit and join it to the answer, as
@@ -42,32 +37,61 @@ pub(crate) fn answer(
             let store = loopflow_execution::store::read_existing_registry()?
                 .map(std::sync::Arc::new)
                 .context("no Loopflow store exists on this Machine")?;
-            let family = super::waves::task_with_family(&store, &receipt.task).await?;
+            let task = store
+                .get_task(&receipt.task.id)
+                .await?
+                .context("created Work is unavailable")?;
+            let family = super::waves::task_with_family(&store, &task).await?;
             Ok(TaskCreated {
-                receipt,
-                session,
+                receipt: WorkCreated::from_family(&family, &task, Some(&receipt), session),
                 row: family.roadmap,
-                parent: family.parent,
             })
         })
     })
 }
 
-/// A CLI receipt has one Work row. The served creation envelope keeps the
-/// durable request receipt and the row needed by Desktop's planning pane.
-#[derive(Debug, Serialize, Deserialize)]
+/// The created Work. Its stored receipt retains the recovery envelope.
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkCreated {
     pub task: TaskRow,
     pub graph: Option<String>,
     pub session_id: Option<loopflow_model::id::LfSessionId>,
     pub milestone: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<TaskRow>,
     pub worktree: Option<std::path::PathBuf>,
     pub branch: Option<String>,
 }
 
 impl WorkCreated {
+    fn from_family(
+        family: &super::waves::TaskFamily,
+        task: &loopflow_storage::work::task::Task,
+        receipt: Option<&creation::TaskCreateReceipt>,
+        session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    ) -> Self {
+        let (graph, session_id, milestone) = match receipt {
+            Some(receipt) => (
+                receipt.graph.clone(),
+                receipt.session_id.clone(),
+                receipt.milestone.clone(),
+            ),
+            None => (None, None, "filed".into()),
+        };
+        Self {
+            task: family.saved.clone().with_execution(&family.roadmap),
+            graph,
+            session_id,
+            milestone,
+            session,
+            parent: family.parent.clone(),
+            worktree: task.worktree.clone(),
+            branch: (!task.branch.is_empty()).then(|| task.branch.clone()),
+        }
+    }
+
     fn read(
         id: &TaskId,
         receipt: Option<&creation::TaskCreateReceipt>,
@@ -82,24 +106,7 @@ impl WorkCreated {
                 .await?
                 .context("created Work is unavailable")?;
             let family = super::waves::task_with_family(&store, &task).await?;
-            let (graph, session_id, milestone) = match receipt {
-                Some(receipt) => (
-                    receipt.graph.clone(),
-                    receipt.session_id.clone(),
-                    receipt.milestone.clone(),
-                ),
-                None => (None, None, "filed".into()),
-            };
-            Ok(Self {
-                task: family.saved.with_execution(&family.roadmap),
-                graph,
-                session_id,
-                milestone,
-                session,
-                parent: family.parent,
-                worktree: task.worktree,
-                branch: (!task.branch.is_empty()).then_some(task.branch),
-            })
+            Ok(Self::from_family(&family, &task, receipt, session))
         })
     }
 }

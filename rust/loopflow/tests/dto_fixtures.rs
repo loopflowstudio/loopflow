@@ -1371,7 +1371,7 @@ fn task_create_answers_with_the_conversation_record_and_row() {
     let admitted = &answers[0];
     assert_eq!(admitted.receipt.milestone, "admitted");
     assert_eq!(admitted.receipt.graph.as_deref(), Some("code"));
-    let session = admitted.session.as_ref().unwrap();
+    let session = admitted.receipt.session.as_ref().unwrap();
     assert_eq!(Some(&session.id), admitted.receipt.session_id.as_ref());
     assert!(!session.open_argv.is_empty());
     // The row a client selects before planning lists the Task.
@@ -1382,7 +1382,7 @@ fn task_create_answers_with_the_conversation_record_and_row() {
     );
     // A headless `-b` run has no conversation.
     assert_eq!(answers[1].receipt.session_id, None);
-    assert!(answers[1].session.is_none());
+    assert!(answers[1].receipt.session.is_none());
     for key in ["session", "row", "parent"] {
         let mut absent: serde_json::Value = serde_json::from_str(json).unwrap();
         absent[1].as_object_mut().unwrap().remove(key);

@@ -680,7 +680,7 @@ pub(super) fn apply_work(
         ",planning_revision=planning_revision+1,updated_at=unixepoch()",
     )?;
     if created || !changed.is_empty() {
-        project_for_work(conn, id, name, created || changed.contains(&"parent_id"))?;
+        project_for_work(conn, id, name, created, changed.contains(&"parent_id"))?;
     }
     if let Some(previous) = replaced {
         super::wave_definitions::supersede_work_in(conn, repo, &previous, id)?;
@@ -697,13 +697,21 @@ pub(super) fn apply_work(
 
 // The Task/Project readers and tracker adapters still use these columns
 // while the Work board and tracker projection move to the tree.
-pub(super) fn project_for_work(
+fn project_for_work(
     conn: &Connection,
     id: &str,
     name: Option<&str>,
+    created: bool,
     placed: bool,
 ) -> StoreResult<()> {
-    if name.is_some() && WaveId::parse(id).is_ok() {
+    // Renaming existing Work keeps the released mirrors it already had.
+    if name.is_some()
+        && WaveId::parse(id).is_ok()
+        && (created
+            || conn
+                .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
+                .exists([id])?)
+    {
         planning_write::save_released_wave(conn, id)?;
         conn.prepare_cached(
             "UPDATE projects SET
@@ -717,7 +725,7 @@ pub(super) fn project_for_work(
                        THEN w.planning_state ELSE projects.status END,w.planning_rank)",
         )?.execute([id])?;
     }
-    if placed {
+    if created || placed {
         conn.prepare_cached(
             "UPDATE tasks AS w SET project_id=COALESCE(
                 (SELECT p.id FROM projects p WHERE p.wave_id=parent.id

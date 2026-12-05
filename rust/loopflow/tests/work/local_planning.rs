@@ -388,7 +388,10 @@ fn public_local_plan_matches_desktop() {
         .as_str()
         .unwrap()
         .to_string();
-    task["task"]["repo_id"] = serde_json::json!("repo_00000000000040008000000000000001");
+    assert_eq!(task["task"]["repo_id"], task["task"]["parent_id"]);
+    let repository = serde_json::json!("repo_00000000000040008000000000000001");
+    task["task"]["repo_id"] = repository.clone();
+    task["task"]["parent_id"] = repository;
     task["task"]["repo"] = serde_json::json!("/repo");
     let proof = serde_json::json!({"task":task,"comments":comments});
     let canonical = serde_json::to_string(&proof)
@@ -1388,16 +1391,15 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                 connected
             );
             let created: Value = serde_json::from_slice(&output.stdout).unwrap();
-            let created = &created["task"];
-            let id = TaskId::parse(created["id"].as_str().unwrap()).unwrap();
+            let task = &created["task"];
+            let id = TaskId::parse(task["id"].as_str().unwrap()).unwrap();
             let saved = store.task(&id).unwrap().unwrap();
-            assert_eq!(*created, serde_json::to_value(saved).unwrap());
-            assert_eq!(created["title"], "Independent same title");
-            assert_eq!(created["description"], "Original notes");
-            assert_eq!(created["project_id"], project_id.as_str());
-            assert!(created.get("name").is_none());
+            assert_eq!(saved.project_id.as_ref(), Some(&project_id));
+            assert_eq!(task["title"], "Independent same title");
+            assert_eq!(task["description"], "Original notes");
+            assert_eq!(task["parent_id"], wave.id().as_str());
             assert!(created["worktree"].is_null());
-            created.clone()
+            task.clone()
         };
         let first = TaskId::parse(create()["id"].as_str().unwrap()).unwrap();
         let second = TaskId::parse(create()["id"].as_str().unwrap()).unwrap();
@@ -2881,11 +2883,9 @@ fn waveless_task_lifecycle() {
     )["task"]
         .clone();
     let id = created["id"].as_str().unwrap();
-    assert!(created["repo_id"].is_string());
-    assert!(created["project_id"].is_null());
-    assert!(created["wave_id"].is_null());
+    assert!(created["parent_id"].as_str().unwrap().starts_with("repo_"));
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let counts: (u32, u32, u32) = db.query_row("SELECT (SELECT count(*) FROM tasks),(SELECT count(*) FROM waves),(SELECT count(*) FROM projects)", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
+    let counts: (u32, u32, u32) = db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id),(SELECT count(*) FROM waves),(SELECT count(*) FROM projects)", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
     assert_eq!(counts, (1, 0, 0));
     let listed = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(listed[0]["task"]["id"], id);
@@ -3120,17 +3120,14 @@ fn task_creation_defaults_to_standalone_in_bound_contexts() {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
-            let task: Value = serde_json::from_slice(&output.stdout).unwrap();
-            let task = &task["task"];
-            assert_eq!(task["repo_id"], parent["repo_id"]);
+            let created: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let task = &created["task"];
             if flags.first() == Some(&"--wave") {
-                assert_eq!(task["wave_id"], parent["wave_id"]);
-                assert_eq!(task["project_id"], parent["project_id"]);
+                assert_eq!(task["parent_id"], parent["parent_id"]);
             } else {
-                assert!(task["wave_id"].is_null(), "{task}");
-                assert!(task["project_id"].is_null(), "{task}");
+                assert!(task["parent_id"].as_str().unwrap().starts_with("repo_"));
             }
-            assert!(task["worktree"].is_null());
+            assert!(created["worktree"].is_null());
         }
     }
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();

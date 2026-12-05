@@ -210,4 +210,14 @@ public enum SteerTarget: Codable, Equatable, Sendable {
 public struct SessionDelivery: Codable, Equatable, Sendable {
     public let session: String
     public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case session, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        session = try fields.decode(String.self, forKey: .session)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
 }

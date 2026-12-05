@@ -483,7 +483,14 @@ def test_behavioral_mode_runs_focused_guards_and_surfaces_failures(
             calls.append(args[-1])
             assert "LF_HOME" not in kwargs["env"]
             assert kwargs["stdin"] == architecture.subprocess.DEVNULL
-            return architecture.subprocess.CompletedProcess(args, int(len(calls) == 2))
+            if len(calls) == 2:
+                return architecture.subprocess.CompletedProcess(
+                    args, 1, "test result: FAILED. 0 passed;\n"
+                )
+            count = 0 if len(calls) == 3 else 1
+            return architecture.subprocess.CompletedProcess(
+                args, 0, f"test result: ok. {count} passed;\n"
+            )
         return real_run(args, **kwargs)
 
     monkeypatch.setattr(architecture, "REPO_ROOT", repo)
@@ -499,7 +506,9 @@ def test_behavioral_mode_runs_focused_guards_and_surfaces_failures(
         f"sqlite::plan_carriers::tests::{architecture.HUB_GUARD[1]}",
         f"config_tests::{architecture.CONFIG_GUARD[1]}",
     ]
-    assert f"behavioral guard failed: {calls[1]}" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert f"behavioral guard failed: {calls[1]}" in output
+    assert f"behavioral guard ran no tests: {calls[2]}" in output
 
 
 def test_new_contract_needs_a_producer_or_a_pinned_entry(repo: Path) -> None:

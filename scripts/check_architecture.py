@@ -644,13 +644,17 @@ def _run_behavioral_guards(root: Path) -> list[str]:
                 cwd=root,
                 env=env,
                 stdin=subprocess.DEVNULL,
-                stdout=sys.stderr,
+                stdout=subprocess.PIPE,
+                text=True,
                 check=False,
             )
         except OSError as error:
             return [f"cannot run behavioral guards: {error}"]
+        sys.stderr.write(result.stdout)
         if result.returncode:
             errors.append(f"behavioral guard failed: {test}")
+        elif not re.search(r"^test result: ok\. [1-9]\d* passed;", result.stdout, re.MULTILINE):
+            errors.append(f"behavioral guard ran no tests: {test}")
     return errors
 
 

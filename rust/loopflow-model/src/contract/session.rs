@@ -69,7 +69,25 @@ pub struct SteerRecord {
     #[serde(deserialize_with = "Option::deserialize")]
     pub retracted_at: Option<i64>,
     pub retractable: bool,
+    #[serde(deserialize_with = "strict_deliveries")]
     pub deliveries: Vec<SessionDelivery>,
+}
+
+fn strict_deliveries<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<SessionDelivery>, D::Error> {
+    // Keep the released SessionDelivery decoder tolerant of old receipts.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct DeliveryFields {
+        session: LfSessionId,
+        sentence: String,
+    }
+
+    Ok(Vec::<DeliveryFields>::deserialize(deserializer)?
+        .into_iter()
+        .map(|DeliveryFields { session, sentence }| SessionDelivery { session, sentence })
+        .collect())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -2,7 +2,9 @@ use serde_json::{json, Value};
 
 use super::{
     AttentionItemKind, AttentionList, ExecutionOverlay, MachineReading, RunAnswerResponse,
+    SteerRecord,
 };
+use crate::session::SessionDelivery;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/dto");
 
@@ -93,4 +95,16 @@ fn a_second_answer_gets_the_existing_winner() {
     assert_eq!(existing, winner);
     assert_eq!(winner.generation, 2);
     assert_eq!(winner.answered_value, "land");
+}
+
+#[test]
+fn only_the_target_steer_contract_rejects_extra_delivery_fields() {
+    let mut steer = fixture("session")["steers"][0].clone();
+    steer["deliveries"][0]["extra"] = json!(true);
+    assert!(serde_json::from_value::<SessionDelivery>(steer["deliveries"][0].clone()).is_ok());
+    let error = serde_json::from_value::<SteerRecord>(steer).unwrap_err();
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
 }

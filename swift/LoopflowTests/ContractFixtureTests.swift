@@ -86,6 +86,17 @@ struct ContractFixtureTests {
         #expect(fixture.steers[1].retractedAt == 1796507000)
     }
 
+    @Test func steerRejectsExtraDeliveryFields() throws {
+        let fixture = try loadFixture("contract_session.json")
+        let steers = try #require(fixture["steers"] as? [[String: Any]])
+        var steer = try #require(steers.first)
+        var deliveries = try #require(steer["deliveries"] as? [[String: Any]])
+        deliveries[0]["extra"] = true
+        steer["deliveries"] = deliveries
+        let data = try JSONSerialization.data(withJSONObject: steer)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(SteerRecord.self, from: data) }
+    }
+
     @Test func executionOverlayJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(ExecutionOverlay.self, "execution_overlay")
         let work = try #require(overlay.works.first)

@@ -238,3 +238,11 @@ The two reported failures at `a74f2f25b0` were the storage Clippy diagnostics an
 ## CI repair for d3b6768664
 
 Keep the old `wave status --sync` spelling on the shared `work sync` handler. An issue link takes precedence after a rename. Named Work without an issue refreshes planning and keeps forced inventory for existing Wave-backed project links. The reconnect fixture uses the Work list for its subscriptions.
+
+### CI repair for 4a0e571c88
+
+Treat the landing's named library shard as this repair's acceptance target. The same GitHub run eventually reported other shards. In particular the planning statement-count failures need a batched Work-settings lineage read, not wider limits, and the served creation receipts still have an intentional compatibility shape to keep in the tests. Do not count a new pending check as green.
+
+Assert placement through the canonical Work row in Hub v2 tests. The legacy Task projection omits named parents by design. Resolve a running Graph's area from the Work tree even if the Hub never sent a retired Project row. Session ancestry still cannot cross repositories.
+
+The release-upgrade proof compares the prior tagged Work ID with the candidate's bare Work ID. The local Mac has no Docker daemon, and the macOS v0.14.3 binary does not implement the Linux fixture's `session ensure` entry point. Keep the promotion check in CI. Always set explicit `LF_HOME` for local release probes on macOS. A first probe set only `HOME` and created disposable Work against the default Machine, under `/private/tmp/lf-2101-upgrade.as3B28/home/retained`. No install or promotion was run.

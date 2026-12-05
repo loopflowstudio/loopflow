@@ -2252,8 +2252,8 @@ mod tests {
             .unwrap();
         assert!(next.is_none());
         assert_eq!(&upload.repository, repository);
-        let bytes = serde_json::to_vec(&upload).unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let wire = serde_json::to_string(&upload).unwrap();
+        let mut page: serde_json::Value = serde_json::from_str(&wire).unwrap();
         // The Hub sends PlanField, the portable projection of the store's WorkValue.
         // This allowlist is independent of the enum used by the serializer.
         let allowed = [
@@ -2287,29 +2287,20 @@ mod tests {
             "comment_task",
             "comment_content",
         ];
-        let fields: Vec<_> = json["records"]
+        let fields = page["records"]
             .as_array()
             .unwrap()
             .iter()
-            .flat_map(|record| record["fields"].as_array().unwrap())
-            .collect();
-        for field in &fields {
+            .flat_map(|record| record["fields"].as_array().unwrap());
+        for field in fields {
             let name = field["field"].as_str().unwrap();
             assert!(
                 allowed.contains(&name),
                 "non-replicated field {name} in Hub upload"
             );
         }
-        let contains = |bytes: &[u8], marker: &str| {
-            bytes
-                .windows(marker.len())
-                .any(|part| part == marker.as_bytes())
-        };
         for shared in [WORK, MEMORY, COMMENT] {
-            assert!(
-                contains(&bytes, shared),
-                "missing replicated value {shared}"
-            );
+            assert!(wire.contains(shared), "missing replicated value {shared}");
         }
         let pin = PIN_TIME.to_string();
         let sentinels = [
@@ -2324,17 +2315,12 @@ mod tests {
             AUTO,
             SESSION,
         ];
-        let leak = |bytes: &[u8]| sentinels.into_iter().find(|marker| contains(bytes, marker));
-        assert_eq!(leak(&bytes), None);
+        let leak = |wire: &str| sentinels.into_iter().find(|marker| wire.contains(*marker));
+        assert_eq!(leak(&wire), None);
 
         // Even an allowed field carrying a Machine-local value must trip the guard.
-        let mut contaminated = json;
-        contaminated["records"][0]["fields"][0] =
-            serde_json::json!({"field": "title", "value": CHECKOUT});
-        assert_eq!(
-            leak(&serde_json::to_vec(&contaminated).unwrap()),
-            Some(CHECKOUT)
-        );
+        page["records"][0]["fields"][0] = serde_json::json!({"field": "title", "value": CHECKOUT});
+        assert_eq!(leak(&page.to_string()), Some(CHECKOUT));
     }
 
     #[test]

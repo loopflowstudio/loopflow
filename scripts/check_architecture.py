@@ -320,22 +320,8 @@ def _discover_internal_graph_commands(root: Path, internal: set[str]) -> Counter
 
 
 def _discover_binaries(root: Path) -> set[str]:
-    binaries: set[str] = set()
-    in_binary = False
-    for line in (root / CRATE_MANIFEST).read_text().splitlines():
-        stripped = line.strip()
-        if stripped == "[[bin]]":
-            in_binary = True
-            continue
-        if stripped.startswith("["):
-            in_binary = False
-            continue
-        if not in_binary:
-            continue
-        match = re.match(r'^name\s*=\s*"([^"]+)"$', stripped)
-        if match:
-            binaries.add(match.group(1))
-    return binaries
+    manifest = tomllib.loads((root / CRATE_MANIFEST).read_text())
+    return {entry["name"] for entry in manifest.get("bin", []) if "name" in entry}
 
 
 def _discover_providers(root: Path) -> set[str]:
@@ -346,7 +332,7 @@ def _discover_providers(root: Path) -> set[str]:
 
 
 def _blank(text: str) -> str:
-    return re.sub(r"[^\n]", " ", text)
+    return "\n".join(" " * len(line) for line in text.split("\n"))
 
 
 def _rust_code(source: str) -> str:
@@ -661,20 +647,14 @@ def _run_behavioral_guards(root: Path) -> list[str]:
     return errors
 
 
-def _discover_shims(root: Path) -> set[str]:
-    shims: set[str] = set()
-    for path in _scan_files(root):
-        source = _source_for_scan(path)
-        shims.update(f"shim:{name}" for name in SHIM_MARKER.findall(source))
-    return shims
-
-
 def _shim_coverage(
-    root: Path,
+    sources: dict[Path, str],
     mapped: Counter[str],
     errors: list[str],
 ) -> Coverage:
-    discovered = _discover_shims(root)
+    discovered = {
+        f"shim:{name}" for source in sources.values() for name in SHIM_MARKER.findall(source)
+    }
     declared = {token for token in mapped if token.startswith("shim:")}
     dead = sorted(declared - discovered)
     if dead:
@@ -708,7 +688,7 @@ def _projection_coverage(
     return _cover("read projection", discovered, mapped, errors)
 
 
-def _scan_files(root: Path) -> list[Path]:
+def _scan_sources(root: Path, production_rust: dict[Path, str]) -> dict[Path, str]:
     files: set[Path] = set()
     for configured in SCAN_ROOTS:
         path = root / configured
@@ -726,12 +706,15 @@ def _scan_files(root: Path) -> list[Path]:
             if any(prefix == relative or prefix in relative.parents for prefix in IGNORED_PREFIXES):
                 continue
             files.add(candidate)
-    return sorted(files)
-
-
-def _source_for_scan(path: Path) -> str:
-    source = path.read_text(errors="replace")
-    return _production_rust(source) if path.suffix == ".rs" else source
+    sources = {}
+    for path in sorted(files):
+        relative = path.relative_to(root)
+        if relative in production_rust:
+            sources[relative] = production_rust[relative]
+        else:
+            text = path.read_text(errors="replace")
+            sources[relative] = _production_rust(text) if path.suffix == ".rs" else text
+    return sources
 
 
 def _scope_matches(relative: str, scope: str) -> bool:
@@ -740,18 +723,16 @@ def _scope_matches(relative: str, scope: str) -> bool:
     return fnmatch.fnmatch(relative, scope)
 
 
-def _vocabulary_errors(root: Path, rows: list[dict[str, str]]) -> list[str]:
+def _vocabulary_errors(sources: dict[Path, str], rows: list[dict[str, str]]) -> list[str]:
     errors: list[str] = []
-    sources = [
-        (path.relative_to(root).as_posix(), _source_for_scan(path))
-        for path in _scan_files(root)
-        if path.relative_to(root) != ARCHITECTURE
-    ]
     for row in rows:
         patterns = CODE_TOKEN.findall(row.get("retired term", ""))
         scopes = CODE_TOKEN.findall(row.get("allowed scopes", ""))
         used_scopes: set[str] = set()
-        for relative, source in sources:
+        for path, source in sources.items():
+            if path == ARCHITECTURE:
+                continue
+            relative = path.as_posix()
             matching_scopes = {scope for scope in scopes if _scope_matches(relative, scope)}
             for pattern in patterns:
                 case_sensitive = pattern.isupper()
@@ -894,8 +875,9 @@ def check_repository(root: Path = REPO_ROOT) -> Report:
         coverage.append(
             _cover("subprocess edge", _discover_executable_edges(sources), edges, errors)
         )
-        coverage.append(_shim_coverage(root, shim_tokens, errors))
-        errors.extend(_vocabulary_errors(root, vocabulary_rows))
+        scanned = _scan_sources(root, sources)
+        coverage.append(_shim_coverage(scanned, shim_tokens, errors))
+        errors.extend(_vocabulary_errors(scanned, vocabulary_rows))
         errors.extend(_link_errors(root, map_section + projections_section + shims_section))
         errors.extend(_wave_locator_errors(sources))
         errors.extend(_leaving_errors(migrations, sources))

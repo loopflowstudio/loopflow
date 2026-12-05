@@ -250,31 +250,25 @@ uv run python scripts/check_architecture.py
 uv run python scripts/check_architecture.py --behavioral
 ```
 
-Default mode needs only Python and Git. It replays the SQLite migrations in memory and prints coverage, seam counts, and drift errors (or `--json` for structured output):
+CI runs the default check with Python and Git. Use `--json` for the report
+retained by the weekly Architecture Drift workflow.
 
-```text
-Architecture map coverage
-  PASS  public API: 24/24
-  PASS  process boundary: 3/3
-  PASS  SQLite owner/mirror: 125/125
-  ...
-  PENDING  ops/work seam: 0 files scanned (forbids git/, linear/)
-  PENDING  ops/workspace seam: 0 files scanned (forbids linear/)
-  PASS  ops/run seam: 1 files scanned (forbids linear/)
-```
-
-The default check verifies:
-
-- **Bidirectional DDL inventory:** builds live tables from `rust/loopflow-storage/src/migrations/*.sql` and `history.db` tables (`history.*`) from `rust/loopflow-storage/src/history.rs`. Every materialized table must appear exactly once in `Persistence`. Bare table names and `history.*` tokens must name live tables, and `table.column` references must have a live owner.
-- **Map, edges, shims, and vocabulary:** discovers root CLI families, binaries/internal process commands, provider kinds, literal Rust subprocess edges, read projections, declared shims, and exact retired vocabulary; validates map source links. Historical vocabulary allowances must shelter at least one current match; declared shims must retain their exact source marker.
-- **Leaving-table production SQL ratchet:** replays `-- leaving:` / `-- keeping:` migration marks and scans production Rust for SQL references to active leaving tables. A new table/file pair fails, and a grandfathered pair fails once its last reference is removed.
-- **Module and crate seams:** forbids `ops/work` from importing or calling `git/` or `linear/`, forbids `ops/workspace` and `ops/run` from importing or calling `linear/` (reporting scanned file counts and marking zero-file seams `PENDING` rather than `PASS`), and enforces `loopflow-model` and `loopflow-storage` Cargo crate boundaries.
-- **Unproduced-contract ratchet:** tracks `loopflow-model::contract` types not yet referenced by production Rust outside `contract/`. New unreferenced types fail, and pinned entries fail once a producer adopts them.
-- **Behavioral guard presence:** verifies that the Hub leak test (`hub_serialization_never_leaks_machine_local_facts`) and read-only `.lf/config.yaml` test (`git_config_stays_byte_unchanged_across_mutating_cli`) exist in source.
-
-Passing `--behavioral` runs those focused Cargo tests (`loopflow-model` contract tests, the Hub serialization leak test, and the read-only `.lf/config.yaml` CLI test) in the same command.
-
-CI runs the default command for every proposed merge. The weekly Architecture Drift workflow retains the JSON result as time-based evidence. A new owner, projection, shim, or API either maps to an existing concept or updates this page in the same change.
+- Every table from the main migrations and the history schema has exactly one
+  owner in `Persistence`. A table name must exist in its database, and a
+  `table.column` reference must name a live table.
+- CLI families, binaries, internal commands, providers, subprocesses, read
+  projections and compatibility shims must appear in the map. Source links
+  must resolve, shim markers must exist, and every historical vocabulary
+  allowance must cover a current match.
+- A production SQL reference to a table marked `-- leaving:` must match a
+  recorded table/file pair. Remove the entry when its last reference goes away.
+  Remove a pinned `contract::` type when production Rust first references it.
+- Work operations exclude Git and Linear dependencies. Workspace and Run
+  operations exclude Linear. A seam reports `PENDING` until it has a file to
+  check. Neither model nor storage may depend on execution or the CLI.
+  The model crate also excludes storage.
+- The checker verifies the presence of the Hub serialization and Git config
+  guards. Add `--behavioral` to run both and the Rust model contract tests.
 
 A Task Session is an LfSession whose `task_id` names the Task: the Task its
 launch declared, else the Task whose checkout is its directory's Git worktree

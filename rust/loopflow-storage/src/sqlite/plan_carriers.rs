@@ -2079,6 +2079,265 @@ mod tests {
     }
 
     #[test]
+    fn hub_serialization_never_leaks_machine_local_facts() {
+        use crate::accounts::{CredentialType, ProviderToken};
+        use crate::planning::TrackerItem;
+        use crate::process::Starter;
+        use crate::sqlite::linear_events::accept_linear_issue_in;
+        use crate::sqlite::task_pause::TaskPause;
+        use crate::sqlite::{Auto, AutoState};
+        use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+        use loopflow_model::id::WorkId;
+
+        const REPO_PATH: &str = "/local-repository-sentinel";
+        const CHECKOUT: &str = "/local-checkout-sentinel";
+        const TOKEN: &str = "local-token-sentinel";
+        const PIN_TIME: i64 = 4_204_242_424;
+        const READING: &str = "2042-04-21T10:21:42Z";
+        const PAUSE: &str = "local-pause-sentinel";
+        const AUTO: &str = "local-auto-sentinel";
+        const SESSION: &str = "local-session-sentinel";
+        const WORK: &str = "portable Work description";
+        const MEMORY: &str = "portable memory";
+        const COMMENT: &str = "portable comment";
+
+        let (_dir, store, mut task, pr) = crate::test_fixture::task();
+        let repository = &task.repository_id;
+        store.relocate_repository(repository, REPO_PATH).unwrap();
+        task.worktree = Some(CHECKOUT.into());
+        store.seed_task(&task, &pr, None).unwrap();
+        let id = &task.id;
+        assert_eq!(
+            store.task_checkout(id).unwrap().unwrap().worktree,
+            std::path::Path::new(CHECKOUT)
+        );
+        let work = WorkId::parse(id.as_str()).unwrap();
+        let carrier = store.select_carrier(REPO_PATH, "hub").unwrap();
+        store
+            .import_hub_records(REPO_PATH, &[], 0, &Default::default())
+            .unwrap();
+        crate::test_fixture::edit(
+            &store,
+            id.as_str(),
+            &[WorkValue::TaskDescription(Some(WORK.into()))],
+        )
+        .unwrap();
+        store
+            .add_memory(REPO_PATH, &work, MEMORY, "fixture")
+            .unwrap();
+        store
+            .append_task_comment(
+                id,
+                &TaskComment {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    body: COMMENT.into(),
+                    author: TaskCommentAuthor::Integration,
+                    created_at: Some("2026-12-05T00:00:00Z".into()),
+                },
+            )
+            .unwrap();
+
+        store
+            .upsert_provider_token(&ProviderToken {
+                provider: "linear".into(),
+                access_token: TOKEN.into(),
+                refresh_token: None,
+                oauth_client_id: None,
+                expires_at: None,
+                login: None,
+                updated_at: 1,
+                credential_type: CredentialType::ApiKey,
+            })
+            .unwrap();
+        store.set_work_pin(&work, true).unwrap();
+        let encrypted: String = {
+            let conn = store.conn.lock().unwrap();
+            // The pin API supplies its own clock. Give this row a distinct marker.
+            assert_eq!(
+                conn.execute(
+                    "UPDATE work_pins SET pinned_at=?1 WHERE work_id=?2",
+                    rusqlite::params![PIN_TIME, work]
+                )
+                .unwrap(),
+                1
+            );
+            conn.query_row(
+                "SELECT access_token FROM provider_tokens WHERE provider='linear'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let tracker_id = task.tracker_id.as_ref().unwrap().as_str();
+        accept_linear_issue_in(
+            &store,
+            REPO_PATH,
+            &TrackerItem {
+                id: tracker_id.to_owned(),
+                identifier: task.identifier,
+                revision: Some(READING.into()),
+                branch_name: None,
+                url: None,
+                name: task.title,
+                description: WORK.into(),
+                rank: 0,
+                completed: false,
+                completed_at: None,
+                due_date: None,
+                state: None,
+                project_id: None,
+                team_id: None,
+                assignee: None,
+                parent_id: None,
+                parent_observed: false,
+            },
+            None,
+            1,
+            TrackerKind::Linear,
+        )
+        .unwrap();
+        let saved_revision: String = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT revision FROM tracker_items WHERE repo=?1 AND tracker='linear' AND id=?2",
+                rusqlite::params![REPO_PATH, tracker_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(saved_revision, READING);
+        let from = MachineId::new();
+        store.record_move_checked(id, &from).unwrap();
+        let person = |name: &str| Starter::Person {
+            name: Some(name.into()),
+        };
+        store
+            .place_moved_task_pause(
+                id,
+                Some(&TaskPause {
+                    at: 1,
+                    by: person(PAUSE),
+                }),
+            )
+            .unwrap();
+        store
+            .set_task_auto(
+                id,
+                &Auto {
+                    state: AutoState::Off,
+                    at: 1,
+                    by: person(AUTO),
+                },
+                false,
+            )
+            .unwrap();
+        let session = store.test_session(SESSION, &crate::session_record::new_artifact_key());
+        store
+            .bind_session_prepared(
+                session.id.as_str(),
+                session.captured,
+                id,
+                &session.cwd,
+                &crate::sqlite::SessionCaller {
+                    agent: None,
+                    capture_key: None,
+                },
+            )
+            .unwrap();
+
+        let (upload, next) = store
+            .stage_plan_upload(REPO_PATH, repository, &carrier.peer, None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert!(next.is_none());
+        assert_eq!(&upload.repository, repository);
+        let bytes = serde_json::to_vec(&upload).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        // The Hub sends PlanField, the portable projection of the store's WorkValue.
+        // This allowlist is independent of the enum used by the serializer.
+        let allowed = [
+            "parent_id",
+            "short_name",
+            "title",
+            "description",
+            "rank",
+            "assignee",
+            "due_date",
+            "deleted_at",
+            "branch",
+            "status",
+            "ended_at",
+            "end_reason",
+            "superseded_by_id",
+            "pull_request",
+            "settings",
+            "work_id",
+            "binding",
+            "external_identifier",
+            "external_url",
+            "external_scope_id",
+            "config_json",
+            "unlinked_at",
+            "memory_owner",
+            "memory_text",
+            "memory_retired_at",
+            "memory_source",
+            "memory_created_at",
+            "comment_task",
+            "comment_content",
+        ];
+        let fields: Vec<_> = json["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|record| record["fields"].as_array().unwrap())
+            .collect();
+        for field in &fields {
+            let name = field["field"].as_str().unwrap();
+            assert!(
+                allowed.contains(&name),
+                "non-replicated field {name} in Hub upload"
+            );
+        }
+        let contains = |bytes: &[u8], marker: &str| {
+            bytes
+                .windows(marker.len())
+                .any(|part| part == marker.as_bytes())
+        };
+        for shared in [WORK, MEMORY, COMMENT] {
+            assert!(
+                contains(&bytes, shared),
+                "missing replicated value {shared}"
+            );
+        }
+        let pin = PIN_TIME.to_string();
+        let sentinels = [
+            REPO_PATH,
+            CHECKOUT,
+            TOKEN,
+            &encrypted,
+            &pin,
+            READING,
+            from.as_str(),
+            PAUSE,
+            AUTO,
+            SESSION,
+        ];
+        let leak = |bytes: &[u8]| sentinels.into_iter().find(|marker| contains(bytes, marker));
+        assert_eq!(leak(&bytes), None);
+
+        // Even an allowed field carrying a Machine-local value must trip the guard.
+        let mut contaminated = json;
+        contaminated["records"][0]["fields"][0] =
+            serde_json::json!({"field": "title", "value": CHECKOUT});
+        assert_eq!(
+            leak(&serde_json::to_vec(&contaminated).unwrap()),
+            Some(CHECKOUT)
+        );
+    }
+
+    #[test]
     fn a_refused_record_stays_unsent_when_the_page_reply_is_lost() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));

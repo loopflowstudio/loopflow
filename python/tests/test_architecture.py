@@ -1,18 +1,11 @@
 """The architecture map rejects unexplained durable and public boundaries."""
 
-import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts/check_architecture.py"
-SPEC = importlib.util.spec_from_file_location("architecture_check", SCRIPT)
-assert SPEC and SPEC.loader
-architecture = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = architecture
-SPEC.loader.exec_module(architecture)
+from scripts import check_architecture as architecture
 
 
 def _write(root: Path, path: str, text: str) -> None:
@@ -22,7 +15,9 @@ def _write(root: Path, path: str, text: str) -> None:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(architecture, "LEAVING_REFERENCES", set())
+    monkeypatch.setattr(architecture, "UNPRODUCED_CONTRACTS", set())
     _write(
         tmp_path,
         "docs/dev/reference.md",
@@ -35,7 +30,7 @@ def repo(tmp_path: Path) -> Path:
             "Process owner | Public surface | External edge |\n"
             "| --- | --- | --- | --- | --- | --- | --- |\n"
             "| **Wave** | Goal | [`Wave`](../../rust/loopflow-execution/src/wave/types.rs) | "
-            "`schema_migrations`, `waves` | `lf` | `lf wave` | "
+            "`schema_migrations`, `waves`, `history.waves` | `lf` | `lf wave` | "
             "`provider:linear`, `process:git` |\n"
             """<!-- architecture-map:end -->
 
@@ -95,6 +90,16 @@ impl Provider {
         "rust/loopflow-storage/src/migrations/0.1.001_initial.sql",
         "CREATE TABLE waves (id TEXT PRIMARY KEY);\n",
     )
+    _write(
+        tmp_path,
+        "rust/loopflow-storage/src/history.rs",
+        'const SCHEMA: &str = "CREATE TABLE {p}waves (id TEXT PRIMARY KEY);";\n',
+    )
+    _write(tmp_path, "Cargo.toml", "[workspace]\nmembers = []\n")
+    for crate in ("loopflow-model", "loopflow-storage"):
+        _write(tmp_path, f"rust/{crate}/Cargo.toml", f'[package]\nname = "{crate}"\n')
+    for path, guard in (architecture.HUB_GUARD, architecture.CONFIG_GUARD):
+        _write(tmp_path, path.as_posix(), f"#[test]\nfn {guard}() {{}}\n")
     return tmp_path
 
 
@@ -215,9 +220,7 @@ def test_generated_website_docs_do_not_duplicate_the_authoritative_scan(repo: Pa
     assert architecture.check_repository(repo).ok
 
 
-@pytest.mark.parametrize(
-    "directory", [".lf/tmp/archive", ".lf/log", ".lf/prompts"]
-)
+@pytest.mark.parametrize("directory", [".lf/tmp/archive", ".lf/log", ".lf/prompts"])
 def test_historical_evidence_does_not_define_current_architecture(
     repo: Path, directory: str
 ) -> None:
@@ -292,3 +295,214 @@ def test_dead_authoritative_link_fails(repo: Path) -> None:
     )
 
     assert "architecture link has no target" in _errors(repo)
+
+
+def test_history_tables_have_their_own_inventory(repo: Path) -> None:
+    doc = repo / architecture.ARCHITECTURE
+    doc.write_text(doc.read_text().replace(", `history.waves`", ""))
+    assert "SQLite owner/mirror missing from map: history.waves" in _errors(repo)
+
+
+@pytest.mark.parametrize("stale", ["removed_table", "history.removed_table", "removed_table.id"])
+def test_stale_persistence_entries_fail_even_when_all_live_tables_are_mapped(
+    repo: Path, stale: str
+) -> None:
+    doc = repo / architecture.ARCHITECTURE
+    doc.write_text(doc.read_text().replace("`history.waves`", f"`history.waves`, `{stale}`"))
+    assert f"stale Persistence entry: {stale}" in _errors(repo)
+
+
+def test_column_reference_checks_its_table_without_counting_as_another_owner(repo: Path) -> None:
+    doc = repo / architecture.ARCHITECTURE
+    doc.write_text(doc.read_text().replace("`waves`", "`waves` (key `waves.id`)"))
+    assert architecture.check_repository(repo).ok
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * FROM waves",
+        "select * from main.waves",
+        "select * FROM x JOIN [waves] w ON 1=1",
+        'INSERT INTO "waves" VALUES (?)',
+        "UPDATE OR IGNORE waves SET id=1",
+        "DELETE FROM `waves`",
+        "DROP TABLE IF EXISTS waves",
+    ],
+)
+def test_new_production_sql_cannot_touch_a_leaving_table(repo: Path, sql: str) -> None:
+    _write(repo, f"{architecture.MIGRATIONS}/mark.sql", "-- leaving: waves LOO-42\n")
+    path = "rust/loopflow-storage/src/new_reader.rs"
+    _write(repo, path, f'fn query() -> &\'static str {{ r#"{sql}"# }}\n')
+    assert f"production SQL references leaving table waves: {path}" in _errors(repo)
+
+
+def test_sql_in_tests_comments_or_ordinary_identifiers_is_not_production(repo: Path) -> None:
+    _write(repo, f"{architecture.MIGRATIONS}/mark.sql", "-- leaving: waves LOO-42\n")
+    _write(
+        repo,
+        "rust/loopflow-storage/src/samples.rs",
+        """
+// let sql = "SELECT * FROM waves";
+#[cfg(test)]
+#[path = "fixture.rs"]
+mod samples;
+#[cfg(test)]
+mod tests {
+    const SQL: &str = r#"} FROM waves"#;
+    const ALSO_SQL: &str = "SELECT * FROM waves";
+}
+#[cfg(any(test, feature = "test-support"))]
+pub fn sample() -> &'static str { "SELECT * FROM waves" }
+fn waves() {}
+""",
+    )
+    _write(repo, "rust/loopflow-storage/src/fixture.rs", 'const SQL: &str = "FROM waves";')
+    assert architecture.check_repository(repo).ok
+
+
+def test_commented_cfg_cannot_hide_a_production_module(repo: Path) -> None:
+    _write(repo, f"{architecture.MIGRATIONS}/mark.sql", "-- leaving: waves LOO-42\n")
+    _write(repo, "rust/loopflow-storage/src/lib.rs", "// #[cfg(test)]\nmod reader;\n")
+    reader = "rust/loopflow-storage/src/reader.rs"
+    _write(repo, reader, 'const SQL: &str = "SELECT * FROM waves";')
+    assert f"production SQL references leaving table waves: {reader}" in _errors(repo)
+
+
+def test_leaving_exemption_expires_when_reference_is_gone(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(repo, f"{architecture.MIGRATIONS}/mark.sql", "-- leaving: waves LOO-42\n")
+    path = "rust/loopflow-storage/src/old_reader.rs"
+    monkeypatch.setattr(architecture, "LEAVING_REFERENCES", {("waves", path)})
+    _write(repo, path, 'const SQL: &str = "SELECT * FROM waves";')
+    assert architecture.check_repository(repo).ok
+    (repo / path).unlink()
+    assert f"stale leaving-table exemption for waves: {path}" in _errors(repo)
+
+
+def test_keeping_a_table_does_not_keep_a_column_or_its_exemption(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = architecture.MIGRATIONS
+    _write(repo, f"{base}/mark.sql", "-- leaving: waves LOO-42\n-- leaving: waves.id LOO-42\n")
+    _write(repo, f"{base}/resume.sql", "-- keeping: waves LOO-43\n")
+    path = "rust/loopflow-storage/src/old_reader.rs"
+    _write(repo, path, 'const SQL: &str = "SELECT id FROM waves";')
+    assert architecture.check_repository(repo).ok
+    monkeypatch.setattr(architecture, "LEAVING_REFERENCES", {("waves", path)})
+    assert f"stale leaving-table exemption for waves: {path}" in _errors(repo)
+
+
+@pytest.mark.parametrize(
+    ("path", "dependency", "source"),
+    [
+        ("work.rs", "git", "use crate::git;"),
+        ("work/nested.rs", "linear", "pub use crate::{ops::{\n linear::{self, call},\n work}};"),
+        ("work/nested.rs", "git", "fn call() { crate::git :: root(); }"),
+        ("workspace.rs", "linear", "use crate::{ops::{linear, tracker}};"),
+        ("workspace/branch.rs", "linear", "fn call() { crate::ops::linear::close(); }"),
+        ("run.rs", "linear", "fn call() { super::linear::close(); }"),
+        ("run/state.rs", "linear", "pub use crate::linear::tracker;"),
+    ],
+)
+def test_ops_seams_reject_imports_and_qualified_calls(
+    repo: Path, path: str, dependency: str, source: str
+) -> None:
+    _write(repo, (architecture.OPS / path).as_posix(), source)
+    seam = path.split("/")[0].removesuffix(".rs")
+    report = architecture.check_repository(repo)
+    assert f"ops/{seam} seam forbids {dependency}/" in "\n".join(report.errors)
+    assert next(s for s in report.ops_seams if s.name == f"ops/{seam}").status == "FAIL"
+
+
+def test_zero_file_ops_seams_are_pending_in_text_and_json(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(
+        repo,
+        (architecture.OPS / "run.rs").as_posix(),
+        "#[cfg(test)] fn fixture() { crate::linear::probe(); }\nfn read() {}",
+    )
+    report = architecture.check_repository(repo)
+    assert report.ok
+    architecture._print_report(report)
+    output = capsys.readouterr().out
+    assert "PENDING  ops/work seam: 0 files scanned" in output
+    assert "PENDING  ops/workspace seam: 0 files scanned" in output
+    assert "PASS  ops/run seam: 1 files scanned" in output
+    assert [(seam["status"], seam["files_scanned"]) for seam in report.to_dict()["ops_seams"]] == [
+        ("PENDING", 0),
+        ("PENDING", 0),
+        ("PASS", 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("crate", "dependency", "section"),
+    [
+        ("loopflow-model", "loopflow-storage", "[dependencies]"),
+        ("loopflow-model", "loopflow", "[build-dependencies]"),
+        ("loopflow-storage", "loopflow-execution", "[target.'cfg(unix)'.dependencies]"),
+    ],
+)
+def test_crate_boundaries_reject_aliases_and_workspace_inheritance(
+    repo: Path, crate: str, dependency: str, section: str
+) -> None:
+    _write(repo, "Cargo.toml", f'[workspace.dependencies]\nupward = {{ package = "{dependency}" }}')
+    _write(repo, f"rust/{crate}/Cargo.toml", f"{section}\nupward = {{ workspace = true }}\n")
+    assert f"{crate} must not depend on {dependency}" in _errors(repo)
+
+
+@pytest.mark.parametrize("guard", [architecture.HUB_GUARD, architecture.CONFIG_GUARD])
+def test_removed_behavioral_test_fails_default_mode(repo: Path, guard: tuple[Path, str]) -> None:
+    path, name = guard
+    _write(repo, path.as_posix(), f"// #[test] fn {name}() {{}}")
+    assert f"missing behavioral guard {name}: {path}" in _errors(repo)
+
+
+def test_behavioral_mode_runs_focused_guards_and_surfaces_failures(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = []
+    real_run = architecture.subprocess.run
+
+    def run(args, **kwargs):
+        if args[0] == "cargo":
+            calls.append(args[-1])
+            assert "LF_HOME" not in kwargs["env"]
+            assert kwargs["stdin"] == architecture.subprocess.DEVNULL
+            return architecture.subprocess.CompletedProcess(args, int(len(calls) == 2))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(architecture, "REPO_ROOT", repo)
+    monkeypatch.setattr(architecture.subprocess, "run", run)
+    monkeypatch.setenv("LF_HOME", str(repo))
+    monkeypatch.setattr(sys, "argv", ["check_architecture.py"])
+    assert architecture.main() == 0
+    assert not calls
+    monkeypatch.setattr(sys, "argv", ["check_architecture.py", "--behavioral", "--json"])
+    assert architecture.main() == 1
+    assert calls == [
+        "contract::",
+        f"sqlite::plan_carriers::tests::{architecture.HUB_GUARD[1]}",
+        f"config_tests::{architecture.CONFIG_GUARD[1]}",
+    ]
+    assert f"behavioral guard failed: {calls[1]}" in capsys.readouterr().out
+
+
+def test_new_contract_needs_a_producer_or_a_pinned_entry(repo: Path) -> None:
+    _write(repo, f"{architecture.CONTRACTS}/work.rs", "pub struct Draft;")
+    _write(repo, "rust/loopflow/src/other.rs", "pub struct Draft; // contract::Draft")
+    _write(repo, "rust/loopflow/tests/producer.rs", "use loopflow_model::contract::Draft;")
+    assert "new unproduced contract: Draft" in _errors(repo)
+
+
+def test_contract_ratchet_expires_when_production_adopts_the_type(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(repo, f"{architecture.CONTRACTS}/work.rs", "pub struct Draft;")
+    monkeypatch.setattr(architecture, "UNPRODUCED_CONTRACTS", {"Draft"})
+    assert architecture.check_repository(repo).ok
+    _write(repo, "rust/loopflow/src/producer.rs", "use loopflow_model::{contract::{\n Draft}};")
+    assert "stale unproduced-contract entry: Draft" in _errors(repo)

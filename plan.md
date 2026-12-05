@@ -11,7 +11,11 @@ LOO-1248 (`bb55d1`). Four passes are built. QA with real Claude 2.1.336 (2026-12
 
 ## Review targets
 
-The 2026-12-04 review of `9b0ff3e19` (whole branch against `f7f3562a8`) found every target met and no finding for this branch: Stop has one owner (the hook returns after reporting, `read_news` takes `!answered`), and `config_path` asks `observe::file_bytes`. Pass 5 replaces the login source and adds the remembered-move exception. Review the credential parser and approval lookup before real-Claude QA.
+The 2026-12-05 review of `00f22c9cdb` (whole branch against `5a72a4343`) met both Pass 5 targets (credential parser keeps only `LoginAccount`; approval lookup is one exact key, `true`, `via: login`, unrestricted) and kept the earlier ones. Two findings belong to this branch; the docs one is fixed (see Docs written). Pass 6 must make true:
+
+- **One source for the active login.** A stored OAuth login without an organization reads as unknown and the wake goes ahead; `.claude.json` serves only `approvedAccountMoves`. `AccountConfig.oauth_account`, the profile fallback in `claude.rs` (~1594–1619, including the lazy second config read) and the profile cases of `an_incomplete_claude_login_only_uses_its_own_profile_organization` are gone. Reason: the fallback came from reading Claude's code, not from any observed login; someone who just logged in on a Claude that writes `session-owner` has an organization in the stored login.
+- **The predicate is named for what it answers.** `inbox_org_mismatch` becomes a name like `claude_would_refuse` at `claude.rs`, `wake.rs:481` and `engine/steer.rs:269`; it has included the approval check since Pass 5.
+- Focused suites in Acceptance still pass.
 
 ## Facts this rests on
 
@@ -32,12 +36,12 @@ Measured on this Machine (2026-12-04, concept review and earlier probes):
 **Account check (Pass 2).** A conversation belongs to one organization for its whole life; a copy to another account is a new conversation in the same process.
 
 - `conversation_owner` reads only the first eight transcript lines and at most 16 KiB. It extracts the owner account and organization, sign-in method, and whether restrictions are present.
-- Read the current OAuth identity from the credential store associated with the inbox directory. On macOS Claude reads the default or hashed Keychain item first and uses the file store when no item is readable. Elsewhere it reads `.credentials.json`. Only the account and organization reach `observe`. With a stored OAuth identity lacking an organization, fall back to a matching `oauthAccount` profile, as Claude does with incomplete credentials.
+- Read the current OAuth identity from the credential store associated with the inbox directory. On macOS Claude reads the default or hashed Keychain item first and uses the file store when no item is readable. Elsewhere it reads `.credentials.json`. Only the account and organization reach `observe`. A stored login without an organization is unknown (Pass 6 removes the `oauthAccount` profile fallback).
 - Compare organizations case-insensitively. For an unrestricted owner with `via: login`, an exact true entry in `approvedAccountMoves` for the owner-to-active identity pair allows the wake on the original ID. Read the profile and approvals through the existing Claude config-path resolver. Wake scans read the login once for a Claude home per reading, and served reads use the observation interval so a Keychain update does not depend on a file change.
 - `wake.rs`: after `record.session_id == thread` and before connecting or claiming, a mismatch logs at debug and returns `Ok(None)`.
 - `rust/loopflow-execution/src/engine/steer.rs`: `Delivery::AccountMismatch` for `Reach::Inbox(Inbox::Claude(key))` through the same predicate. `sentence` and `waiting` are existing plain strings; no wire or Swift change.
 
-**Absent and error states.** Missing/stale/dead process record → no follow; boundary refuses as today. Missing OAuth credentials, neither a stored organization nor a matching profile, missing transcript or no owner near its top → no mismatch; wake as today. A held wake is not a `start_failure` and not a warning.
+**Absent and error states.** Missing/stale/dead process record → no follow; boundary refuses as today. Missing OAuth credentials, a stored login without an organization, missing transcript or no owner near its top → no mismatch; wake as today. A held wake is not a `start_failure` and not a warning.
 
 ## Choices made for review
 
@@ -61,6 +65,8 @@ Pass 4 committed in `db983fd68` and `9b0ff3e19`. Stop recording stays with the s
 
 Pass 5 committed in `00f22c9cdb`. Reads the stored identity and honors exact, unrestricted remembered moves. All 12 focused behavior and documented-command checks passed. Real Claude 2.1.337 QA remains.
 
+Pass 6 (next): the two review targets above — drop the profile fallback and rename the predicate. Small; teaches nothing new about Claude. Then QA on real Claude 2.1.337: hashed Keychain service under a custom `CLAUDE_CONFIG_DIR`, `security` found on the server's PATH, the "Don't ask again" path waking other idle conversations, and (review note B) whether an approved in-place continue appends an owner entry naming the new account — if it does, reading the first owner entry is wrong after switching back.
+
 ### Acceptance
 
 ```bash
@@ -76,12 +82,16 @@ For QA builds in this shallow checkout, set `LOOPFLOW_MIGRATION_ORDER=$PWD/targe
 
 ## Deferred findings
 
+- **Read Claude's answer instead of only predicting it** (2026-12-05 review, finding 3; separate outcome). The wake stamps a steer delivered when bytes reach the inbox socket. In three days of transcripts on this Machine: 588 lf wakes, 39 Claude refusals (`isApiErrorMessage`, "This session belongs to another account, so nothing was sent"), 15 directly after lf's message. A refusal entry after the wake would return the steer to pending. Takes: one probe of which hook (if any) follows a refused wake, a pending-again store transition for a delivered steer, and a mark so the next scan doesn't resend before a hook. Covers every case the predictor reads as unknown and every rule Claude adds later (it changed between 2.1.336 and 2.1.337). Headless choice for review question 1: **(b) file it as its own Task, keep the predictor as the net's front**; passed over (c) deleting the predictor, which loses the immediate "why" in receipts and rests on the unprobed hook question. `ship-review` files the Task.
+- **Mirror cost** (review notes C, D, E): one `security` spawn per wake attempt and receipt, cached ~1 s; `~/.claude.json` (~934 KB, rewritten often) reparsed for approvals; ~20 lines reproducing Claude's Keychain account name; `$HOME/.claude` compared by path, so a symlinked home misses the default service and wakes as before. Each runs only for a mismatched idle conversation. No change.
+- **Account vs organization** (note A): unchanged, see Choices made for review.
+
 - **`ProviderSessionProcess` beside `ConversationCandidate`** (finding 4): two shapes over the same columns. Reusing the candidate read would put wake conditions on hook authority. No change.
 
 - **Merge the event→`NativeBoundary` mappings** in `boundary.rs` and `context.rs` (today `Turn` vs `Activate` for an ordinary hook). Changes behavior for OpenCode and Pi; needs per-harness tests. Separate Task.
 - **Sessions that stopped while detached** resume their old conversation and Claude asks again; the process record is gone, so the copy's ID is unrecoverable. No fix.
 - **Claude before 2.1.318** keeps no process record; a mismatched hook is refused as today.
-- **Held conversations are listed nowhere but receipts** (review, separate outcome). News the server sends on its own waits with no receipt to read, so a Task running alone stops quietly until visited. Showing a held reason on the Session row in `lf task status` and Desktop would be its own Task; review question 1 decides whether that or an automatic carry is wanted.
+- **Held conversations are listed nowhere but receipts** (separate outcome, weaker since 2.1.337). One "Don't ask again" ends holding for a whole account pair, so a list serves only the stretch before that click or someone who always copies. Headless choice for review question 2: **(a) no Task now**; worth one only if holding still shows up after a week on 2.1.337.
 - **Ambiguous Keychain service** (review note E): an inbox directory cannot distinguish a default home from an explicit override naming the same path. Pass 5 uses the standard default service for that path and the hashed service for an ordinary custom directory.
 - **`follow_process` on every non-start hook** (note C): one keyed row read, no write lock. "Follow only when the boundary would refuse" needs a retry at both callers. Left as is.
 - **Pi half of the server's follow guard** (note D) is redundant with `follow_process`'s Claude check. Harmless.
@@ -96,3 +106,4 @@ No change to Claude's account-copy UX or login switching. No proactive `provider
 
 - `docs/sessions.md` — `Steer and wake idle conversations` (`lf steer` account-mismatch receipt example and Claude login-switch behavior)
 - `docs/subscriptions.md` — `Homes and conversation history` (effect of switching Claude logins on open Claude conversations)
+- 2026-12-05 realign (review finding 2): both pages now say that choosing "Don't ask again" at Claude's account prompt once wakes every other idle conversation from that account.

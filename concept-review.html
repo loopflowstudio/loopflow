@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1248 concept review: a Session&#39;s Claude conversation, across a login switch</title>
+<title>LOO-1248 concept review: news for a Claude conversation after a login switch</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,150 +847,78 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1248 concept review: a Session's Claude conversation, across a login switch</h1>
+<h1>LOO-1248 concept review: news for a Claude conversation after a login switch</h1>
 
-<p><strong>Area taken:</strong> how a Session knows which Claude conversation is its own, and how the
-Machine server reaches that conversation while it is idle: the selected conversation
-(<code>agent_sessions.provider_thread</code>), the hooks that may move it, the inbox wake, and the
-sentence <code>lf steer</code> prints. Reviewed as built, the whole branch at
-<code>9b0ff3e19a</code> against its base <code>f7f3562a88</code>. <strong>Use served:</strong> one
-person on one Machine with about forty Claude conversations open, the Machine server running, who
-switches Claude login during the day.</p>
+<p><strong>Area taken:</strong> how a Session knows which Claude conversation is its own, and how
+the Machine server gets news to that conversation while it is idle: the selected conversation
+(<code>agent_sessions.provider_thread</code>), the hooks that may move it, the inbox wake, the
+account check in front of the wake, and the sentence <code>lf steer</code> prints. Reviewed as
+built, the whole branch at <code>00f22c9cdb</code> against its base <code>5a72a43403</code>, with
+Pass 5 (stored login, remembered moves) read for the first time. <strong>Use served:</strong> one
+person on one Mac with about forty Claude conversations open, the Machine server running, who
+moves between two Claude accounts during the day, on Claude 2.1.337.</p>
 
-<p><strong>Verdict.</strong> The concepts line up, and nothing is left for this branch to change.
-The model is two sentences: <em>a Session's conversation is the one its own Claude process says it
-is running</em>, and <em>a conversation belongs to one account for life</em>. Pass 4 met both
-review targets. What remains is outside the code: one real login switch in QA, and two product
-questions nobody has answered yet (below). The one concept a person has that the code still lacks
-is "which of my conversations are waiting on the old account"; that is a separate outcome.</p>
+<p><strong>Verdict.</strong> The follow (Passes 1, 3, 4) is right and small: <em>a Session's
+conversation is the one its own Claude process says it is running</em>. The account check is where
+the concepts stop lining up. A person thinks "did my steer reach the conversation". The code
+stamps a steer delivered when bytes are written to a socket, then guards that with a prediction of
+what Claude will answer, rebuilt from four of Claude's private stores. Pass 5 made the prediction
+correct for this Machine and roughly doubled what it mirrors. Two things are this branch's work: a
+fallback nobody has met (finding 1) and a doc that leaves out the one click that ends the waiting
+(finding 2). The larger question, read Claude's answer instead of predicting it, is a separate
+outcome and question 1.</p>
 
 <h2>Review targets</h2>
 
 <table>
   <thead><tr><th>Target</th><th>Met?</th><th>What the code shows</th></tr></thead>
   <tbody>
-    <tr><td>Stop has one owner</td><td><strong>Met</strong></td>
-      <td>The hook returns right after reporting a Stop, for every harness, answered or not.
-      <code>read_news</code> gets <code>!answered</code> and has no Stop branch. The offline test
-      covers prompt, tool, failed-tool and compact hooks only; the server test
-      <code>a_claude_boundary_follows_the_live_process_record</code> still follows on Stop.</td></tr>
-    <tr><td>One way to ask a file's size</td><td><strong>Met</strong></td>
-      <td><code>config_path</code> asks <code>observe::file_bytes(&amp;legacy, 0)</code>. No
-      <code>NonemptyFile</code> variant, arm or helper is left in <code>observe.rs</code>; the only
-      addition there is the <code>ClaudeLoginOrg</code> derived key.</td></tr>
-    <tr><td>Earlier targets (login found from the inbox directory, <code>conversation_org</code>
-      naming, bounded transcript read, one <code>follow_process</code>)</td>
-      <td><strong>Still met</strong></td><td>Unchanged by Pass 4.</td></tr>
+    <tr><td>Credential parser, before real-Claude QA</td><td><strong>Met</strong></td>
+      <td><code>StoredCredentials</code> deserializes one field, <code>claudeAiOauth</code>, into
+      <code>LoginAccount</code> (account and organization). Token fields are never named, so serde
+      drops them; nothing is logged; only <code>LoginAccount</code> enters the observation cache.
+      The whole item still passes through <code>security</code>'s stdout into lf's memory for the
+      length of the parse. A readable Keychain item wins over the file even when it holds no
+      login, as the test pins. Two things for QA to see on real Claude: the hashed service name
+      under a custom <code>CLAUDE_CONFIG_DIR</code>, and that <code>security</code> is found on
+      <code>PATH</code> while <code>id</code> is absolute.</td></tr>
+    <tr><td>Approval lookup</td><td><strong>Met</strong></td>
+      <td>One exact key, <code>login:&lt;account&gt;:&lt;org&gt;&gt;login:&lt;account&gt;:&lt;org&gt;</code>,
+      value <code>true</code>, only for an owner with <code>via: login</code> and no
+      <code>restricted</code>. This Machine's <code>~/.claude.json</code> holds one such entry
+      today, of that shape, lower-case, <code>true</code>. A different pair, <code>false</code>, a
+      restricted owner and a console sign-in each keep the wake held in
+      <code>a_claude_inbox_wakes_across_organizations_only_for_the_approved_login_move</code>.</td></tr>
+    <tr><td>Earlier targets (one Stop owner, one <code>follow_process</code>, bounded transcript
+      read, <code>config_path</code> through <code>observe::file_bytes</code>)</td>
+      <td><strong>Still met</strong></td><td>Unchanged by Pass 5.</td></tr>
   </tbody>
 </table>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/context.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/context.rs:332-349</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>    let answered = match boundary {</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>        Some(boundary) if reporting.is_some() || boundary == BoundaryMoment::Stop =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>            ask_server(&amp;path, &amp;delivery.home, boundary, reporting.as_ref(), &amp;input)</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>        _ =&gt; false,</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>    if moment == ContextMoment::Stop {</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>        return Ok(());</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>    // An answering server may have followed a moved checkout.</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>    let delivery = match answered {</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>        true =&gt; loopflow_execution::context_block::ContextDelivery::load(&amp;path)?,</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>        false =&gt; delivery,</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>    let news = match (&amp;adapter, input[&quot;session_id&quot;].as_str()) {</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>        (Some(adapter), Some(thread)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>            read_news(&amp;delivery, adapter, thread, &amp;input, !answered, prompt)</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>        }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/claude.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/claude.rs:1303-1314</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1212,18 +1271,168 @@ done</td></tr>
-<tr class="lf-add lf-code-row" data-line="1303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1303</td><td class="lf-sign">+</td><td>/// The global config Claude reads: a non-empty legacy `.config.json` in its</td></tr>
-<tr class="lf-add lf-code-row" data-line="1304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1304</td><td class="lf-sign">+</td><td>/// config dir, else `$CLAUDE_CONFIG_DIR/.claude.json`, else `$HOME/.claude.json`.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1305"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1305</td><td class="lf-sign">+</td><td>pub(crate) fn config_path(config_dir: Option&lt;&amp;Path&gt;, home: Option&lt;&amp;Path&gt;) -&gt; Option&lt;PathBuf&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1306"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1306</td><td class="lf-sign">+</td><td>    let legacy = match config_dir {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1307"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1307</td><td class="lf-sign">+</td><td>        Some(dir) =&gt; dir.join(&quot;.config.json&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1308"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1308</td><td class="lf-sign">+</td><td>        None =&gt; home?.join(&quot;.claude/.config.json&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1309"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1309</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1310"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1310</td><td class="lf-sign">+</td><td>    if crate::observe::file_bytes(&amp;legacy, 0).is_ok_and(|(size, _)| size &gt; 0) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1311"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1311</td><td class="lf-sign">+</td><td>        return Some(legacy);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1312"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1312</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1313"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1313</td><td class="lf-sign">+</td><td>    Some(config_dir.or(home)?.join(&quot;.claude.json&quot;))</td></tr>
-<tr class="lf-add lf-code-row" data-line="1314"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1314</td><td class="lf-sign">+</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<h2>The interaction, as built</h2>
+<h2>The interaction, on Claude 2.1.337</h2>
 
 <ol>
-  <li>Conversations are open and idle. The person logs Claude into another account. Nothing tells
-  lf, and nothing needs to: there is no setup, flag or command for this.</li>
-  <li>A steer or Task update arrives for an idle conversation. The server reads the first lines of
-  its transcript and the active login, sees two different organizations, sends nothing and claims
-  nothing. <code>lf steer</code> prints <em>is on another Claude account and reads this when you
-  send it a message</em>; <code>lf session steers</code> gives the same reason.</li>
-  <li>The person opens the conversation and sends a message. Claude asks which account and replaces
-  the conversation with a copy under a new ID, in the same process.</li>
-  <li>The next hook names the new ID. lf reads the process's own record, sees it names that ID,
-  moves the Session and its resume reference, and the waiting steer is read in that turn.</li>
+  <li>Conversations are open and idle. The person logs Claude into another account. lf has no
+  setup, flag or command for this, and needs none.</li>
+  <li>A steer or Task update arrives for an idle conversation. The server reads the top of its
+  transcript, Claude's stored login and Claude's remembered moves; when it concludes Claude would
+  refuse, it sends nothing and claims nothing. <code>lf steer</code> prints <em>is on another
+  Claude account and reads this when you send it a message</em>.</li>
+  <li>The person opens one such conversation and sends a message. Claude asks about the account.
+    <ul>
+      <li><strong>"Copy to … and continue"</strong>: a new conversation ID in the same process.
+      The next hook names it, lf reads the process's own record, moves the Session and its resume
+      reference, and the waiting steer is read in that turn.</li>
+      <li><strong>"Don't ask again"</strong>: the conversation keeps its ID and Claude records the
+      move. From then on every idle conversation from that account wakes as if nothing had
+      happened. One click ends the held state for the whole account pair.</li>
+    </ul>
+  </li>
 </ol>
 
-<p><strong>Likely failures in this use.</strong> A Session already detached before this branch
-(11 of 42 open Sessions when measured) follows on its next prompt or tool hook, with or without
-<code>formerNames</code>. A Session that stopped while detached has no process record left and
-resumes its old conversation; Claude asks again. A hook that arrives while the server is down
-follows by itself, except a Stop, which waits for the next prompt. All three are what the plan
-says and all three hold.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/claude.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/claude.rs:1389-1431</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1212,18 +1271,168 @@ done</td></tr>
-<tr class="lf-add lf-code-row" data-line="1389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1389</td><td class="lf-sign">+</td><td>/// Follow a conversation change confirmed by the Session&#39;s own live Claude process.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1390</td><td class="lf-sign">+</td><td>pub fn follow_process(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1391</td><td class="lf-sign">+</td><td>    store: &amp;SqliteStore,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1392</td><td class="lf-sign">+</td><td>    adapter: &amp;SteerAdapter,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1393</td><td class="lf-sign">+</td><td>    thread: &amp;str,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1394</td><td class="lf-sign">+</td><td>) -&gt; StoreResult&lt;bool&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1395"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1395</td><td class="lf-sign">+</td><td>    let Some(process) = store.provider_session_process(adapter)? else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1396"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1396</td><td class="lf-sign">+</td><td>        return Ok(false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1397"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1397</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1398"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1398</td><td class="lf-sign">+</td><td>    if process.provider.as_deref() != Some(&quot;claude&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1399"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1399</td><td class="lf-sign">+</td><td>        || process.thread.as_deref() == Some(thread)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1400</td><td class="lf-sign">+</td><td>        || thread.is_empty()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1401"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1401</td><td class="lf-sign">+</td><td>    {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1402"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1402</td><td class="lf-sign">+</td><td>        return Ok(false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1403"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1403</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1404"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1404</td><td class="lf-sign">+</td><td>    let Some((pid, started_at)) = process.pid.zip(process.os_started_at) else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1405"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1405</td><td class="lf-sign">+</td><td>        return Ok(false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1406"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1406</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1407"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1407</td><td class="lf-sign">+</td><td>    if !crate::steer::is_live(Some((pid, started_at))) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1408"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1408</td><td class="lf-sign">+</td><td>        return Ok(false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1409"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1409</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1410"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1410</td><td class="lf-sign">+</td><td>    let sessions = process</td></tr>
-<tr class="lf-add lf-code-row" data-line="1411"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1411</td><td class="lf-sign">+</td><td>        .inbox</td></tr>
-<tr class="lf-add lf-code-row" data-line="1412"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1412</td><td class="lf-sign">+</td><td>        .as_deref()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1413"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1413</td><td class="lf-sign">+</td><td>        .and_then(Path::parent)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1414"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1414</td><td class="lf-sign">+</td><td>        .map_or_else(|| Claude.transcript_home().join(&quot;sessions&quot;), Path::to_owned);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1415"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1415</td><td class="lf-sign">+</td><td>    let record = read_session_record(&amp;sessions.join(format!(&quot;{pid}.json&quot;)));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1416"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1416</td><td class="lf-sign">+</td><td>    if !record</td></tr>
-<tr class="lf-add lf-code-row" data-line="1417"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1417</td><td class="lf-sign">+</td><td>        .ok()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1418"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1418</td><td class="lf-sign">+</td><td>        .flatten()</td></tr>
-<tr class="lf-add lf-code-row" data-line="1419"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1419</td><td class="lf-sign">+</td><td>        .is_some_and(|record| record.session_id == thread &amp;&amp; record.belongs_to(pid, started_at))</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The whole rule. The hook supplies a conversation ID; the Session's own live
-  process (same pid, same start time) must name that ID in the record Claude keeps for it. A
-  subagent or child process names an ID the record does not, and is refused as before.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1420"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1420</td><td class="lf-sign">+</td><td>    {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1421"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1421</td><td class="lf-sign">+</td><td>        return Ok(false);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1422"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1422</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1423"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1423</td><td class="lf-sign">+</td><td>    store.with_provider_context(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1424"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1424</td><td class="lf-sign">+</td><td>        adapter,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1425"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1425</td><td class="lf-sign">+</td><td>        thread,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1426"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1426</td><td class="lf-sign">+</td><td>        NativeBoundary::Select { source: &quot;in-place&quot; },</td></tr>
-<tr class="lf-add lf-code-row" data-line="1427"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1427</td><td class="lf-sign">+</td><td>        || Ok(()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1428</td><td class="lf-sign">+</td><td>    )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1429"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1429</td><td class="lf-sign">+</td><td>    Ok(true)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1430</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="1431"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1431</td><td class="lf-sign">+</td><td></td></tr>
-</tbody></table></div></div>
+<p>The second branch is the common case from here on, and it is already this Machine's state. It
+shrinks "forty conversations stuck" to "stuck until the first prompt is answered", which changes
+how much the earlier review's finding (list held conversations) is worth: see finding 4.</p>
 
 <h2>Do the concepts line up?</h2>
 
@@ -998,130 +926,214 @@ says and all three hold.</p>
   <thead><tr><th>What a person knows</th><th>Code</th><th>Lines up?</th></tr></thead>
   <tbody>
     <tr>
-      <td><strong>My conversation in this pane</strong>, whatever Claude calls it today</td>
-      <td><code>provider_thread</code>, moved by <code>NativeBoundary::Select</code> on a declared
-      start or by <code>claude::follow_process</code></td>
-      <td><strong>Yes.</strong> One function, one typed <code>ClaudeSessionRecord</code> shared
-      with the wake and the conversation listing.</td>
+      <td><strong>My conversation in this pane</strong>, whatever ID Claude gives it</td>
+      <td><code>provider_thread</code>, moved by a declared start or by
+      <code>claude::follow_process</code> over one typed <code>ClaudeSessionRecord</code></td>
+      <td><strong>Yes.</strong></td>
     </tr>
     <tr>
-      <td><strong>The account a conversation is on</strong></td>
-      <td><code>conversation_org(transcript)</code></td>
-      <td><strong>Yes</strong>, for accounts in different organizations (note A).</td>
+      <td><strong>My steer reached the conversation</strong></td>
+      <td><code>delivered_at</code>, stamped after <code>send_inbox</code> writes to the socket</td>
+      <td><strong>No.</strong> "Delivered" means "written". Claude can decline what was written,
+      and does, in its own transcript. The biggest mismatch, below.</td>
+    </tr>
+    <tr>
+      <td><strong>Claude will refuse this conversation right now</strong> (a person sees this as
+      Claude's prompt, never as a rule)</td>
+      <td><code>inbox_org_mismatch</code>: transcript owner, Keychain login, profile fallback,
+      <code>approvedAccountMoves</code></td>
+      <td><strong>No.</strong> The name says organization mismatch; the function now answers
+      "would Claude refuse", including approvals. It is Claude's private decision re-derived
+      outside Claude, and it changed between 2.1.336 and 2.1.337, one day apart.</td>
     </tr>
     <tr>
       <td><strong>The account I am logged into</strong></td>
-      <td><code>active_login_org(claude_dir)</code> over the shared <code>config_path</code></td>
-      <td><strong>Yes.</strong> One fact about a Claude directory, the same for
-      <code>lf steer</code> in a shell and the wake in the server.</td>
+      <td><code>read_login</code> (Keychain, else <code>.credentials.json</code>), plus the
+      <code>oauthAccount</code> profile when the login has no organization</td>
+      <td><strong>Mostly.</strong> One idea with two sources. The second serves a login nobody
+      who just switched can have (finding 1).</td>
+    </tr>
+    <tr>
+      <td><strong>"Another Claude account"</strong> (the receipt's words)</td>
+      <td>Organizations compared; accounts compared only inside the approval key</td>
+      <td>One name for two ideas, harmless for a personal and a work account (note A).</td>
     </tr>
     <tr>
       <td><strong>A steer that is waiting, and why</strong></td>
-      <td><code>Delivery::AccountMismatch</code>; the wake and both receipts call
-      <code>inbox_org_mismatch</code></td>
-      <td><strong>Yes.</strong> One predicate, one sentence, written in Rust.</td>
+      <td><code>Delivery::AccountMismatch</code>; wake and both receipts share one predicate and
+      one sentence written in Rust</td>
+      <td><strong>Yes.</strong></td>
     </tr>
     <tr>
-      <td><strong>The turn ended</strong> (no action a person takes)</td>
-      <td>Recorded by the server from the Stop report</td>
-      <td><strong>Yes</strong>, since Pass 4. One owner for every harness.</td>
-    </tr>
-    <tr>
-      <td><strong>Which of my conversations are stuck on the old account</strong></td>
-      <td>Nothing. The reason is computed when a steer receipt is printed and kept nowhere</td>
-      <td><strong>No.</strong> A state the person's conversations are in, with no place to see it
-      (below). Separate outcome.</td>
-    </tr>
-    <tr>
-      <td><strong>The Session's live Claude process</strong> (no person sees this)</td>
-      <td><code>ProviderSessionProcess</code> beside <code>ConversationCandidate</code></td>
-      <td>Two small shapes over the same columns. The plan keeps both so hook authority does not
-      inherit wake conditions; that holds.</td>
+      <td><strong>How I stop the waiting for good</strong></td>
+      <td>Honored in code (the approval lookup); the docs say "if Claude remembers your approval"
+      without saying how it comes to</td>
+      <td><strong>No</strong>, in the docs only (finding 2).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: a held conversation can only be discovered by steering it</h2>
+<h2>Biggest mismatch: lf predicts Claude's answer instead of reading it</h2>
 
-<p>After a switch, forty conversations may be on the old account. The only way lf says so is the
-receipt of a steer someone types at one of them. News the server sends by itself (a Task comment, a
-settled Graph run) is held at the same line with nobody reading a receipt, so a Task running on its
-own stops quietly until visited. Recovery is fine, since Claude asks the moment the conversation is
-opened. Noticing is the gap.</p>
+<p>The inbox has no acknowledgement on the socket, so the wake stamps the steer delivered on
+write. When Claude declines, the steer is gone. This branch puts a predictor in front of the
+write. Whenever the predictor cannot tell (no owner near the top of the transcript, no stored
+login, a rule Claude adds next week) it wakes as before and the steer is lost as before.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/engine/steer.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/engine/steer.rs:261-269</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -261,6 +261,11 @@ impl SteerDeliveryContext&lt;&#39;_&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="261" data-line="261"><td class="lf-ln lf-ln-old">261</td><td class="lf-ln lf-ln-new">261</td><td class="lf-sign"> </td><td>        if idle.chat &amp;&amp; !named {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="262" data-line="262"><td class="lf-ln lf-ln-old">262</td><td class="lf-ln lf-ln-new">262</td><td class="lf-sign"> </td><td>            return Delivery::NextChatTurn;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="263" data-line="263"><td class="lf-ln lf-ln-old">263</td><td class="lf-ln lf-ln-new">263</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="264"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">264</td><td class="lf-sign">+</td><td>        if let (Reach::Inbox(Inbox::Claude(key)), Some(thread)) = (&amp;idle.reach, &amp;idle.thread) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="265"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">265</td><td class="lf-sign">+</td><td>            if crate::harness::claude::inbox_org_mismatch(key, &amp;idle.cwd, thread) {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The one place a person can read the reason, and only as the answer to a
-  steer they sent.</td></tr>
-<tr class="lf-add lf-code-row" data-line="266"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">266</td><td class="lf-sign">+</td><td>                return Delivery::AccountMismatch;</td></tr>
-<tr class="lf-add lf-code-row" data-line="267"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">267</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="268"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">268</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="269"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">269</td><td class="lf-sign"> </td><td>        let Self::Server(terminals) = self else {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="270"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">270</td><td class="lf-sign"> </td><td>            return Delivery::ServerOffline;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="271"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">271</td><td class="lf-sign"> </td><td>        };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:363-373</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>    let Some(steers) = steers else { return Ok(()) };</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>    match reach {</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>        Connection::Claude(mut socket, token) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            send_inbox(&amp;mut socket, &amp;token, thread, &amp;steers.text)?</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        Connection::Codex(endpoint) =&gt; start_codex_turn(endpoint, thread, &amp;steers.text)?,</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>        Connection::Socket(mut socket) =&gt; start_extension_turn(&amp;mut socket, thread, &amp;steers.text)?,</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    store.record_woken(adapter)?;</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>    steer::delivered(store, session, &amp;steers);</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>    Ok(())</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:478-484</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -462,31 +462,33 @@ fn read_turn_start(socket: &amp;mut UnixStream, accepted: &amp;[&amp;str]) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="478"><td class="lf-ln lf-ln-old">478</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Err(error) =&gt; return Err(error.into()),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="479" data-line="477"><td class="lf-ln lf-ln-old">479</td><td class="lf-ln lf-ln-new">477</td><td class="lf-sign"> </td><td>    };</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="480"><td class="lf-ln lf-ln-old">480</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if record[&quot;sessionId&quot;].as_str() != Some(thread) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="478"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">478</td><td class="lf-sign">+</td><td>    if record.session_id != thread {</td></tr>
-<tr class="lf-add lf-code-row" data-line="479"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">479</td><td class="lf-sign">+</td><td>        return Ok(None);</td></tr>
-<tr class="lf-add lf-code-row" data-line="480"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">480</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="481"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">481</td><td class="lf-sign">+</td><td>    if claude::inbox_org_mismatch(key, cwd, thread) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="482"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">482</td><td class="lf-sign">+</td><td>        tracing::debug!(thread, &quot;Claude inbox wake waiting for its account to match&quot;);</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The server's own news stops here with a debug line.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="481" data-line="483"><td class="lf-ln lf-ln-old">481</td><td class="lf-ln lf-ln-new">483</td><td class="lf-sign"> </td><td>        return Ok(None);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="482" data-line="484"><td class="lf-ln lf-ln-old">482</td><td class="lf-ln lf-ln-new">484</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="483"><td class="lf-ln lf-ln-old">483</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let socket = record[&quot;messagingSocketPath&quot;]</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="484"><td class="lf-ln lf-ln-old">484</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .as_str()</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/wake.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/wake.rs:524-527</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="524"><td class="lf-ln lf-ln-single">524</td><td>    // No acknowledgement exists on this connection: a write is not</td></tr>
+<tr class="lf-code-row" data-line="525"><td class="lf-ln lf-ln-single">525</td><td>    // consumption, and the dispatched receipt is never replayed.</td></tr>
+<tr class="lf-code-row" data-line="526"><td class="lf-ln lf-ln-single">526</td><td>    socket.write_all(bytes.as_bytes())?;</td></tr>
+<tr class="lf-code-row" data-line="527"><td class="lf-ln lf-ln-single">527</td><td>    Ok(())</td></tr>
+</tbody></table></div></div>
+
+<p>Claude does write its answer down. In transcripts touched on this Machine in the last three
+days there are 588 lf wakes and 39 assistant entries carrying Claude's refusal ("This session
+belongs to another account, so nothing was sent"), each marked <code>isApiErrorMessage</code>; 15
+sit on the line directly after lf's message. A taken wake is followed by a request or a
+<code>UserPromptSubmit</code> hook entry instead. So what a person means by "reached" is on disk,
+one entry after the message.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/claude.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/claude.rs:1569-1625</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1212,18 +1368,304 @@ done</td></tr>
+<tr class="lf-add lf-code-row" data-line="1569"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1569</td><td class="lf-sign">+</td><td>/// Whether a Claude inbox must wait for someone to resolve an organization change.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1570"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1570</td><td class="lf-sign">+</td><td>pub fn inbox_org_mismatch(key: &amp;Path, cwd: &amp;Path, thread: &amp;str) -&gt; bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1571"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1571</td><td class="lf-sign">+</td><td>    let Some(claude_dir) = key.parent().and_then(Path::parent) else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1572"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1572</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1573"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1573</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1574"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1574</td><td class="lf-sign">+</td><td>    let Some(owner) = Claude</td></tr>
+<tr class="lf-add lf-code-row" data-line="1575"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1575</td><td class="lf-sign">+</td><td>        .direct_transcript(claude_dir, cwd, thread)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1576"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1576</td><td class="lf-sign">+</td><td>        .and_then(|path| conversation_owner(&amp;path))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1577"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1577</td><td class="lf-sign">+</td><td>    else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1578"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1578</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1579"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1579</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1580"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1580</td><td class="lf-sign">+</td><td>    let Some(owner_org) = owner.account.organization() else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1581"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1581</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1582"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1582</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1583"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1583</td><td class="lf-sign">+</td><td>    let Some(stored) = crate::observe::claude_login(claude_dir) else {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Reads Claude's stored credential through <code>security</code>. The
+  decision to do this was taken on 2026-12-05 with the cost stated; it stands. It is still lf
+  holding Claude's token blob for a moment to learn one UUID.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1584"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1584</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1585"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1585</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1586"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1586</td><td class="lf-sign">+</td><td>    let read_config = || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1587"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1587</td><td class="lf-sign">+</td><td>        let home = dirs::home_dir();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1588"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1588</td><td class="lf-sign">+</td><td>        let custom = !home</td></tr>
+<tr class="lf-add lf-code-row" data-line="1589"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1589</td><td class="lf-sign">+</td><td>            .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1590"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1590</td><td class="lf-sign">+</td><td>            .is_some_and(|home| home.join(&quot;.claude&quot;) == claude_dir);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1591"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1591</td><td class="lf-sign">+</td><td>        let path = config_path(custom.then_some(claude_dir), home.as_deref())?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1592"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1592</td><td class="lf-sign">+</td><td>        crate::observe::claude_account_config(&amp;path)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1593"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1593</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1594"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1594</td><td class="lf-sign">+</td><td>    let needs_profile = stored.organization().is_none();</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Finding 1: this branch and the account-agreement rule under it exist for
+  a stored login with no organization.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1595"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1595</td><td class="lf-sign">+</td><td>    let config = needs_profile.then(read_config).flatten();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1596"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1596</td><td class="lf-sign">+</td><td>    let login = if needs_profile {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1597"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1597</td><td class="lf-sign">+</td><td>        let Some(profile) = config</td></tr>
+<tr class="lf-add lf-code-row" data-line="1598"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1598</td><td class="lf-sign">+</td><td>            .as_ref()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1599"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1599</td><td class="lf-sign">+</td><td>            .and_then(|config| config.oauth_account.as_ref())</td></tr>
+<tr class="lf-add lf-code-row" data-line="1600"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1600</td><td class="lf-sign">+</td><td>        else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1601"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1601</td><td class="lf-sign">+</td><td>            return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1602"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1602</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1603"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1603</td><td class="lf-sign">+</td><td>        // Claude does not borrow a different account&#39;s profile for an incomplete login.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1604"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1604</td><td class="lf-sign">+</td><td>        if matches!((&amp;stored.account_uuid, &amp;profile.account_uuid), (Some(a), Some(b)) if a != b) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1605"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1605</td><td class="lf-sign">+</td><td>            return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1606"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1606</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1607"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1607</td><td class="lf-sign">+</td><td>        profile</td></tr>
+<tr class="lf-add lf-code-row" data-line="1608"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1608</td><td class="lf-sign">+</td><td>    } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1609"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1609</td><td class="lf-sign">+</td><td>        &amp;stored</td></tr>
+<tr class="lf-add lf-code-row" data-line="1610"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1610</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1611"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1611</td><td class="lf-sign">+</td><td>    let Some(login_org) = login.organization() else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1612"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1612</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1613"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1613</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1614"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1614</td><td class="lf-sign">+</td><td>    if owner_org.eq_ignore_ascii_case(login_org) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1615"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1615</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1616"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1616</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1617"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1617</td><td class="lf-sign">+</td><td>    let approved = owner.via.as_deref() == Some(&quot;login&quot;)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Claude 2.1.337's rule, copied: sign-in method, restriction, exact pair
+  key. The next Claude release can move any of the three.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1618"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1618</td><td class="lf-sign">+</td><td>        &amp;&amp; owner.restricted.is_none()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1619"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1619</td><td class="lf-sign">+</td><td>        &amp;&amp; config</td></tr>
+<tr class="lf-add lf-code-row" data-line="1620"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1620</td><td class="lf-sign">+</td><td>            .clone()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1621"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1621</td><td class="lf-sign">+</td><td>            .or_else(read_config)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1622"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1622</td><td class="lf-sign">+</td><td>            .and_then(|config| config.approves(&amp;owner.account, login))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1623"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1623</td><td class="lf-sign">+</td><td>            == Some(true);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1624"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1624</td><td class="lf-sign">+</td><td>    !approved</td></tr>
+<tr class="lf-add lf-code-row" data-line="1625"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1625</td><td class="lf-sign">+</td><td>}</td></tr>
 </tbody></table></div></div>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Built</strong></p>
-    <pre>$ lf steer LOO-18 "add the timeout test"
-Saved 0199a32c · Task conversation "LOO-18 timeouts" is on another
-Claude account and reads this when you send it a message</pre>
-    <p>Nothing else shows it. <code>lf task status</code> and Desktop show the Session as idle.</p>
+    <p><strong>Built: predict, then send or hold</strong></p>
+    <p>Before sending, lf reads the transcript owner, the Keychain login and the remembered
+    moves, and decides for Claude. Nothing appears in the conversation. The receipt says why at
+    once.</p>
+    <p>Mirrors: owner entry fields, Keychain service naming and account name, the config path
+    rule, the approval key format. Unknown on either side: wake, and lose the steer if Claude
+    declines.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed (not built, separate Task)</strong></p>
-    <p>The Session row in <code>lf task status</code> and Desktop carries the same reason,
-    "on another Claude account", written once in Rust beside the receipt sentence and read from the
-    same predicate. No stored column: the answer is derived from the transcript and the login each
-    time it is shown.</p>
+    <p><strong>Proposed (not built, separate Task): send, then read the answer</strong></p>
+    <p>lf sends as it does for every other harness. If the next transcript entry is Claude's
+    refusal, the steer goes back to pending, the conversation is left alone until its next hook,
+    and the receipt says it did not take the wake. Claude's own line is in the pane when the
+    person opens it.</p>
+    <p>Mirrors: one entry shape. Covers every reason Claude declines, known or not. Costs a
+    delivered steer that can become pending again, which the store has no transition for today,
+    and one refusal line per conversation per switch.</p>
   
   </div>
 </div>
 
 
-<p>This is not this branch's work: it adds a field to what <code>lf --json</code> emits for a
-Session and a Desktop change, and question 1 decides whether it is wanted at all.</p>
+<p><strong>Recommendation.</strong> Land this branch with the predictor, trimmed by finding 1. It
+is built, it passed against real Claude for the copy path, and it is the only design that tells
+the person why before Claude prints an error in forty panes. File reading the answer as its own
+Task, because it is what makes the predictor's blind spots stop costing steers, and what would
+let the mirror be deleted if Claude keeps moving the rule. Passed over: replacing the predictor
+on this branch. It rests on one thing nobody has looked at (which hook, if any, fires after a
+refused wake) and adds a store transition; that is a design pass, not a trim. Nothing here is
+hard to undo: no schema, no wire field, no public name.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Show held conversations where Tasks are listed</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">1. Drop the profile fallback for a login with no organization</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>Separate outcome. What it takes: the held reason on the Session DTO (Rust, Swift, fixture),
-  printed by <code>lf task status</code> and Desktop. The real use that needs it: Tasks running on
-  their own after a login switch, which today stop with no sign. Depends on question 1.</p>
+  <p><strong>This work.</strong> Lines 1594 to 1610 and <code>AccountConfig.oauth_account</code>
+  handle a stored login that names no organization by borrowing the <code>oauthAccount</code>
+  profile when the accounts agree. It came from reading Claude's code, not from a login anyone
+  saw. The use served is someone who just logged in, on a Claude new enough to write
+  <code>session-owner</code>; that login carries its organization. Without the fallback: no
+  organization in the stored login means unknown, wake as today. That leaves one source for "the
+  account I am logged into", makes <code>.claude.json</code> the approvals file only, and removes
+  <code>an_incomplete_claude_login_only_uses_its_own_profile_organization</code>'s profile cases
+  and the lazy double read at line 1619. While there, name the function for what it answers
+  (<code>claude_would_refuse</code> or similar): it has not been an organization comparison
+  since Pass 5.</p>
 </div>
-  <div data-choice="f1" data-label="1. Show held conversations where Tasks are listed">
+  <div data-choice="f1" data-label="1. Drop the profile fallback for a login with no organization">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1129,30 +1141,98 @@ Session and a Desktop change, and question 1 decides whether it is wanted at all
 </div>
 
 
-<p>No finding is this work. The previous review's two (offline Stop path, <code>NonemptyFile</code>)
-are built and gone.</p>
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">2. The docs leave out the click that ends the waiting</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><strong>This work, prose only.</strong> <code>docs/sessions.md</code> says conversations
+  "keep waking if Claude remembers your approval for the move". It never says that choosing
+  "Don't ask again" at Claude's account prompt, once, is what makes Claude remember, and that
+  every other idle conversation from that account then wakes again with no visit. That sentence
+  is the common path on 2.1.337 and belongs before "Otherwise".</p>
+  <div class="lf-codeblock" data-path="docs/sessions.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/sessions.md:277-282</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -271,6 +274,12 @@ pending until delivery is recorded.</td></tr>
+<tr class="lf-add lf-code-row" data-line="277"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">277</td><td class="lf-sign">+</td><td>- **Claude conversations on another account** keep waking if Claude remembers</td></tr>
+<tr class="lf-add lf-code-row" data-line="278"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">278</td><td class="lf-sign">+</td><td>  your approval for the move. Otherwise steers, Task comments, and settled Graph</td></tr>
+<tr class="lf-add lf-code-row" data-line="279"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">279</td><td class="lf-sign">+</td><td>  runs wait until you open the conversation (`lf resume &lt;ID&gt;`) and send a message,</td></tr>
+<tr class="lf-add lf-code-row" data-line="280"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">280</td><td class="lf-sign">+</td><td>  or switch back to that login. If Claude copies the conversation onto your</td></tr>
+<tr class="lf-add lf-code-row" data-line="281"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign">+</td><td>  active account, Loopflow delivers the waiting steers on the copy and uses its</td></tr>
+<tr class="lf-add lf-code-row" data-line="282"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign">+</td><td>  ID for future resumes.</td></tr>
+</tbody></table></div></div>
+</div>
+  <div data-choice="f2" data-label="2. The docs leave out the click that ends the waiting">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">3. Read Claude&#39;s answer to a wake</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><strong>Separate outcome.</strong> A steer counts as delivered to a Claude inbox when the
+  conversation takes the turn; a refusal entry after lf's message returns it to pending and the
+  receipt says so. What it takes: one probe of real Claude (what follows a refused wake: a hook,
+  or only the transcript entry), a pending-again transition for a delivered steer, and a mark
+  that stops the next scan from sending again before a hook arrives. The real use that needs it:
+  the 39 refusals above, and every case the predictor reads as unknown.</p>
+</div>
+  <div data-choice="f3" data-label="3. Read Claude&#39;s answer to a wake">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. Show held conversations where Tasks are listed</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><strong>Separate outcome, carried from the last review, now weaker.</strong> With "Don't ask
+  again" the held state ends for a whole account pair at the first prompt answered. A list of
+  held conversations serves the stretch before that click, or someone who always chooses the
+  copy. Worth a Task only if holding is still seen in use after a week on 2.1.337.</p>
+</div>
+  <div data-choice="f4" data-label="4. Show held conversations where Tasks are listed">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. After a login switch, who moves an idle conversation to the new account">
-  <p><strong>1.</strong> You switch login with forty conversations idle. News arrives for one. As
-  built it waits until you open that conversation and send a message; a Task running on its own
-  stops there until you visit, and nothing lists which ones are waiting. Option (b): lf carries the
-  conversation to the new login itself when news arrives. That needs a way to make Claude's copy
-  without a person answering its account prompt, and none has been found. Option (c): keep the
-  wait, and show "on another Claude account" beside the Task so you can see where to go
-  (finding 1). The run chose (a).</p>
-  <button data-value="a">a. Wait for me; the steer receipt says why (built)</button>
-  <button data-value="b">b. File a Task: lf moves it by itself</button>
-  <button data-value="c">c. File a Task: show held conversations on the Task</button>
+<div data-choice="q1" data-label="1. How lf learns that Claude declined a wake">
+  <p><strong>1.</strong> You switch accounts and news arrives for an idle conversation from the
+  old one. As built (a), lf works out beforehand that Claude would refuse and sends nothing; the
+  conversation shows nothing and <code>lf steer</code> tells you why straight away. To do that lf
+  reads Claude's saved login and follows Claude's rules, which changed once already this week;
+  when lf cannot tell, it sends, Claude refuses, and that steer never arrives. With (b), lf also
+  checks what Claude wrote after the message: a refused steer goes back to waiting and arrives on
+  your next message there. With (c), lf stops working it out beforehand: it always sends, Claude's
+  "belongs to another account" line appears once in that conversation, and the steer waits.</p>
+  <button data-value="a">a. Keep as built; no Task</button>
+  <button data-value="b">b. File a Task: also read Claude's answer, as the net</button>
+  <button data-value="c">c. File a Task: read Claude's answer and delete the working-out</button>
 </div>
 
-<div data-choice="q2" data-label="2. The sentence lf steer prints for a held steer">
-  <p><strong>2.</strong> The receipt reads <em>Task conversation "LOO-18 timeouts" is on another
-  Claude account and reads this when you send it a message</em>. The docs also give switching back
-  to the old login as a way out; the receipt does not mention it.</p>
-  <button data-value="a">a. Keep it (built)</button>
-  <button data-value="b">b. Add "or switch back to that login" to the receipt</button>
+<div data-choice="q2" data-label="2. A list of conversations waiting on the old account">
+  <p><strong>2.</strong> Today the only place lf says a conversation is waiting on another account
+  is the reply to a steer you send it. Choosing "Don't ask again" in Claude once clears the
+  waiting for every conversation from that account. Is a marker beside the Task (in
+  <code>lf task status</code> and Desktop) still wanted?</p>
+  <button data-value="a">a. No; the one click is enough</button>
+  <button data-value="b">b. Yes, file the Task</button>
 </div>
 
 <h2>Notes</h2>
@@ -1160,33 +1240,37 @@ are built and gone.</p>
 <p>Speculative or unverified; none is a fix.</p>
 
 <ul>
-  <li><strong>A. Account or organization.</strong> lf compares <code>organizationUuid</code> only.
-  Claude 2.1.336's bundled code, read but not run, compares the owner as a pair: account and
-  organization, the organization case-insensitively. So two logins inside one organization are a
-  mismatch for Claude and not for lf; those are woken and refused as before this branch. One person
-  with a personal and a work account has two organizations, so the served use is covered. Comparing
-  the pair would be about ten lines if same-organization switching turns out to be real.</li>
-  <li><strong>B. Order of Claude's writes.</strong> The follow needs Claude to rewrite
-  <code>sessions/&lt;pid&gt;.json</code> before the copy's first hook. Every stand-in writes the
-  record first. One real switch in QA shows the real order; if the hook comes first it is refused
-  and the next one follows.</li>
-  <li><strong>C. A detached Session's receipt.</strong> The receipt checks the account of the
-  conversation the Session still selects. For a Session whose process already moved to a copy, it
-  says "on another Claude account" about the old conversation. The advice it gives, send a message,
-  is still what fixes it. The server could follow the process record at wake time and wake the copy
-  without waiting; that serves only the Sessions detached before this branch, until their next
-  turn, and the plan excludes it.</li>
-  <li><strong>D. A read on every hook.</strong> The server calls <code>follow_process</code> before
-  every non-start hook of every harness: one keyed row read that almost always answers "same
-  conversation". No write lock; left as is.</li>
-  <li><strong>E. Path equality for the default directory.</strong> <code>active_login_org</code>
-  compares <code>$HOME/.claude</code> to the stored key's directory as written. A symlinked home
-  reads the other file, finds no login, and wakes as before.</li>
-  <li><strong>F. Merging the two event-to-boundary mappings</strong> in <code>boundary.rs</code>
-  and <code>context.rs</code> stays a separate outcome, as the plan records.</li>
+  <li><strong>A. Account or organization.</strong> Claude compares the owner as an account and
+  organization pair. lf holds only when organizations differ, then looks up the approval by the
+  pair. Two logins inside one organization are woken and refused as before this branch. The
+  fields are now in hand in <code>LoginAccount</code>, so comparing the pair is a few lines if
+  that switch turns out to be real; a personal and a work account are two organizations.</li>
+  <li><strong>B. One owner per conversation, checked again.</strong> All 1,947 transcripts touched
+  in the last three days carry one owner identity each, including those written after this
+  Machine's remembered move. 1,945 of them repeat the owner entry past line 8, so the bounded
+  read of the top is reading the first of many. QA on 2.1.337 should look once at whether an
+  approved in-place continue adds an owner entry naming the new account; if it does, the first
+  entry is the wrong one to read after switching back.</li>
+  <li><strong>C. Cost of the check.</strong> One <code>security</code> spawn per wake attempt and
+  per receipt for a Claude home, cached for a second. The approvals file is
+  <code>~/.claude.json</code>, 934 KB here and rewritten by Claude constantly, so most reads
+  parse it again. Both run only for an idle Claude conversation with news whose owner and login
+  differ in organization, or for the receipt of one.</li>
+  <li><strong>D. Keychain account name.</strong> About twenty lines reproduce how Claude picks the
+  Keychain account (<code>$USER</code>, else <code>id -un</code>, sanitized, else
+  <code>claude-code-user</code>). The service name alone identifies the item per config
+  directory; dropping <code>-a</code> would remove them, at the risk of a stale item under
+  another account name answering first. Not verified either way.</li>
+  <li><strong>E. Default directory by path equality.</strong> <code>$HOME/.claude</code> is
+  compared as written, in two places. A symlinked home takes the hashed service name, finds no
+  item, and wakes as before.</li>
+  <li><strong>F. A detached Session's receipt</strong> still describes the conversation the
+  Session selects, as the plan records. The advice it gives is what fixes it.</li>
+  <li><strong>G. Merging the two event-to-boundary mappings</strong> in <code>boundary.rs</code>
+  and <code>context.rs</code> stays a separate outcome.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1248"},"directory":"/Users/jack/src/loopflow.bb55d1-follow-in-place","base":"f7f3562a88","head":"9b0ff3e19a","path":".lf/scratch/concept-review.html","build_id":"16407872555f586b","protocol":{"revision":14,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1248"},"directory":"/Users/jack/src/loopflow.bb55d1-follow-in-place","base":"5a72a43403","head":"00f22c9cdb","path":".lf/scratch/concept-review.html","build_id":"d1f86688ed0dbe01","protocol":{"revision":15,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

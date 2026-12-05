@@ -1,19 +1,27 @@
-at: eb90c574ed28be040658dc46aafb5a2316db60d9
+at: a12a94e75591ef2d5b841598ebb4897629c18dfe
 first:
-  - path: docs/sessions.md
-    why: Named Work conversation and wire contract
-  - path: rust/loopflow-storage/src/sqlite/sessions.rs
-    why: Saved primary ownership and Session inventory
+  - path: docs/work.md
+    why: Work addresses, placement and the CLI reading
+  - path: docs/dev/planning.md
+    why: Work identity across Machines and trackers
   - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
-    why: Preserve released membership while admitting named Work
-  - path: rust/loopflow-execution/src/ops/human_session/primary.rs
-    why: Admission and workspace follow the resolved Work
-  - path: rust/loopflow/src/lf/commands/work_route.rs
-    why: Resume chooses the inherited Session Machine
+    why: Extend the live Work table and retain released writers
+  - path: rust/loopflow-model/src/durable.rs
+    why: Stable filing IDs and released tracker identity
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Tracker replay and admission preserve Work identity
+  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
+    why: Indexed Work ancestry and effective links
+  - path: rust/loopflow/src/lf/commands/waves.rs
+    why: Direct Work placement in the Desktop planning reading
+  - path: rust/loopflow/src/lf/commands/task_create.rs
+    why: CLI and served creation share the Work row
+  - path: swift/Loopflow/Models/WaveWorkMap.swift
+    why: Desktop planning and inherited reorder scope
   - path: swift/Loopflow/Models/SessionRecord.swift
-    why: Decode the Work ID and cached records
-  - path: rust/loopflow/tests/work_open_tests.rs
-    why: Reopen, capture and steer one renamed Work
+    why: Stable Work ownership and cached Session conversion
+  - path: rust/loopflow/tests/task_create_tests.rs
+    why: Nested CLI workflow and saved request replay
 hide:
   - path: tests/fixtures/dto/server_schema.json
-    why: Generated from the server contract and examples
+    why: Generated from the served contract

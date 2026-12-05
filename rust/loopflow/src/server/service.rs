@@ -843,7 +843,7 @@ impl Start {
             self,
             Self::Request(
                 Operation::Server(
-                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionContinue { .. }
+                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionOpen { .. }
                 ),
                 None,
                 _
@@ -1095,7 +1095,7 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Request(
-                Operation::Server(ServerOperation::SessionContinue {
+                Operation::Server(ServerOperation::SessionOpen {
                     session,
                     request,
                     rows,
@@ -1103,7 +1103,6 @@ pub(super) async fn session<C: Carrier>(
                     task,
                     machine,
                     agent,
-                    env,
                     placement,
                 }),
                 None,
@@ -1116,7 +1115,7 @@ pub(super) async fn session<C: Carrier>(
                     uploaded_reservation.take(),
                 );
                 // SSH peers enter through the same-user socket too.
-                let local_environment = local_authority.is_some() && peers.is_some();
+                let local_placement = local_authority.is_some() && peers.is_some();
                 let session_starts = listed.server.session_starts.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
@@ -1126,17 +1125,22 @@ pub(super) async fn session<C: Carrier>(
                     };
                     let id = request_id.clone();
                     let (updates, mut progress) = tokio::sync::mpsc::channel(16);
-                    let report = move |step: String, seconds| {
+                    let report = move |step: String| {
                         // Task requests can contain controls and exceed a control frame.
-                        let step: String = step.chars().filter(|ch| !ch.is_control()).take(4096).collect();
-                        let _ = updates.try_send((step, seconds));
+                        let step: String = step
+                            .chars()
+                            .filter(|ch| !ch.is_control())
+                            .take(4096)
+                            .collect();
+                        let _ = updates.try_send(step);
                     };
                     let start = async {
                         match terminal_machine(peers.is_some(), &session, task, machine).await {
                             Err(refusal) => ServerMessage::error(Some(request_id), refusal),
                             Ok(Some(machine)) => {
-                                let peers = peers.expect("only a local client's request is sent on");
-                                let operation = ServerOperation::SessionContinue {
+                                let peers =
+                                    peers.expect("only a local client's request is sent on");
+                                let operation = ServerOperation::SessionOpen {
                                     session,
                                     request: request.clone(),
                                     rows,
@@ -1144,13 +1148,20 @@ pub(super) async fn session<C: Carrier>(
                                     task: None,
                                     machine: None,
                                     agent,
-                                    env: None,
                                     placement: None,
                                 };
                                 // Repeating `request` starts nothing, so a lost pipe retries once.
                                 answered(
                                     request_id,
-                                    ask_there_reporting(peers, machine, None, operation, Some(request), report).await,
+                                    ask_there_reporting(
+                                        peers,
+                                        machine,
+                                        None,
+                                        operation,
+                                        Some(request),
+                                        report,
+                                    )
+                                    .await,
                                 )
                             }
                             Ok(None) => {
@@ -1160,13 +1171,10 @@ pub(super) async fn session<C: Carrier>(
                                     rows,
                                     cols,
                                     agent,
-                                    env: local_environment.then_some(env).flatten(),
-                                    placement: local_environment.then_some(placement).flatten(),
+                                    placement: placement.filter(|_| local_placement),
                                 };
-                                let started = std::time::Instant::now();
-                                start_session(request_id, terminals, session_starts, start, move |step| {
-                                    report(step, started.elapsed().as_secs());
-                                }).await
+                                start_session(request_id, terminals, session_starts, start, report)
+                                    .await
                             }
                         }
                     };
@@ -1175,8 +1183,8 @@ pub(super) async fn session<C: Carrier>(
                     let message = loop {
                         tokio::select! {
                             update = progress.recv() => {
-                                let Some((step, seconds)) = update else { break start.await };
-                                let message = ServerMessage::Progress { id: id.clone(), step, seconds };
+                                let Some(step) = update else { break start.await };
+                                let message = ServerMessage::Progress { id: id.clone(), step };
                                 if outgoing.deliver(message, reservation.clone()).await.is_err() {
                                     return;
                                 }
@@ -1184,9 +1192,16 @@ pub(super) async fn session<C: Carrier>(
                             answer = &mut start => break answer,
                         }
                     };
-                    while let Ok((step, seconds)) = progress.try_recv() {
-                        let message = ServerMessage::Progress { id: id.clone(), step, seconds };
-                        if outgoing.deliver(message, reservation.clone()).await.is_err() {
+                    while let Ok(step) = progress.try_recv() {
+                        let message = ServerMessage::Progress {
+                            id: id.clone(),
+                            step,
+                        };
+                        if outgoing
+                            .deliver(message, reservation.clone())
+                            .await
+                            .is_err()
+                        {
                             return;
                         }
                     }
@@ -1727,7 +1742,7 @@ async fn ask_there(
     operation: ServerOperation,
     request_id: Option<String>,
 ) -> Result<serde_json::Value, Error> {
-    ask_there_reporting(peers, machine, sender, operation, request_id, |_, _| {}).await
+    ask_there_reporting(peers, machine, sender, operation, request_id, |_| {}).await
 }
 
 async fn ask_there_reporting(
@@ -1736,7 +1751,7 @@ async fn ask_there_reporting(
     sender: Option<Sender>,
     operation: ServerOperation,
     request_id: Option<String>,
-    mut progress: impl FnMut(String, u64) + Send + 'static,
+    mut progress: impl FnMut(String) + Send + 'static,
 ) -> Result<serde_json::Value, Error> {
     tokio::task::spawn_blocking(move || {
         peers.terminal(&machine, sender, &operation, request_id, &mut progress)
@@ -2367,7 +2382,7 @@ async fn served(
         }
         Operation::Server(
             ServerOperation::SessionAttach { .. }
-            | ServerOperation::SessionContinue { .. }
+            | ServerOperation::SessionOpen { .. }
             | ServerOperation::TaskShellStart { .. }
             | ServerOperation::TaskShellAttach { .. }
             | ServerOperation::TaskShellClose { .. }

@@ -222,11 +222,11 @@ pub enum ServerOperation {
         machine: Option<loopflow_model::durable::MachineId>,
     },
     /// Open an existing Session in a held terminal. Repeating `request`
-    /// answers the terminal it started. A Session on another Machine
-    /// opens with that Machine's environment.
-    #[serde(rename = "session.continue")]
+    /// answers the terminal it started. The provider runs in its Machine's
+    /// environment.
+    #[serde(rename = "session.open")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    SessionContinue {
+    SessionOpen {
         session: loopflow_model::id::LfSessionId,
         request: String,
         rows: u16,
@@ -242,9 +242,6 @@ pub enum ServerOperation {
         /// Session's own.
         #[serde(deserialize_with = "Option::deserialize")]
         agent: Option<String>,
-        /// The local terminal's environment, or null for the server's.
-        #[serde(deserialize_with = "Option::deserialize")]
-        env: Option<Vec<(String, String)>>,
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,
@@ -587,7 +584,7 @@ pub struct SessionBoundaryAnswer {
     pub waiting: bool,
 }
 
-/// The terminal opened by `session.continue` or `task.shell.start`.
+/// The terminal opened by `session.open` or `task.shell.start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionStarted {
@@ -631,7 +628,6 @@ pub enum ServerMessage {
     Progress {
         id: String,
         step: String,
-        seconds: u64,
     },
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal, and nothing more arrives from the server.

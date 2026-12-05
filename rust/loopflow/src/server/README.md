@@ -21,10 +21,10 @@ nc -U ~/.lf/machine.sock
 
 ## Client contract invariants
 
-- `session.continue` sends startup updates as `progress` frames with the
+- `session.open` sends startup updates as `progress` frames with the
   request ID, followed by a terminal ID or typed error. Repeating the same
-  launch request recovers its terminal ID. A forwarded start uses the
-  destination Machine's environment.
+  launch request recovers its terminal ID. Every start uses the owning
+  Machine server's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish creation receipts from transport IDs.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
 - `select` is rejected on writes; local-only operations (`page.url`, `mobile.*`) are refused on remote/loopback carriers; routed operations never fall back locally.

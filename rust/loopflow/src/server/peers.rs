@@ -52,7 +52,7 @@ impl PeerPool {
             read,
             None,
             ErrorCode::Unavailable,
-            &mut |_, _| {},
+            &mut |_| {},
         )
     }
 
@@ -64,7 +64,7 @@ impl PeerPool {
         sender: Option<Sender>,
         operation: &ServerOperation,
         request_id: Option<String>,
-        progress: &mut dyn FnMut(String, u64),
+        progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
         let disconnected = match operation {
             ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
@@ -95,7 +95,7 @@ impl PeerPool {
             change,
             request_id,
             ErrorCode::OutcomeUnknown,
-            &mut |_, _| {},
+            &mut |_| {},
         )
     }
 
@@ -106,7 +106,7 @@ impl PeerPool {
         operation: &impl serde::Serialize,
         request_id: Option<String>,
         disconnected: ErrorCode,
-        progress: &mut dyn FnMut(String, u64),
+        progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
         let until = (disconnected == ErrorCode::Unavailable).then(|| Instant::now() + READ_TIME);
         let mut peers = lock(&self.peers);

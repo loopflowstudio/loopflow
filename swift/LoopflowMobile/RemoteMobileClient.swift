@@ -126,10 +126,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// whose terminal stopped under a fresh request ID, or the
     /// phone's shell in the Task's checkout (repeating its ID starts nothing).
     func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry,
-               progress: @escaping @Sendable (String, UInt64) -> Void = { _, _ in }) async throws {
+               progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         let operation: ServerOperation = switch terminal {
         case .session(let id):
-            .sessionContinue(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task, agent: nil)
+            .sessionOpen(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task, agent: nil)
         case .shell:
             .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
         }

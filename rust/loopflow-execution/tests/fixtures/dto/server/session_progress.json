@@ -1,6 +1,5 @@
 {
   "type": "progress",
-  "id": "continue-1",
-  "step": "Preparing claude",
-  "seconds": 3
+  "id": "open-1",
+  "step": "Preparing claude"
 }

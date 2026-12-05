@@ -38,7 +38,7 @@ public actor ServerLink {
     private nonisolated let endpoint: ServerEndpoint
     private let carrier: any ServerCarrier
     private var order = ServerMessageOrder()
-    private typealias Progress = @Sendable (String, UInt64) -> Void
+    private typealias Progress = @Sendable (String) -> Void
     private var progressByRequest: [String: Progress] = [:]
     private var pending: [String: CheckedContinuation<ServerAnswer, any Error>] = [:]
     private var subscriptions: [String: ServerSubscription] = [:]
@@ -143,7 +143,7 @@ public actor ServerLink {
     }
 
     /// Startup updates arrive under the same request ID as the final answer.
-    public func request(_ operation: ServerOperation, progress: @escaping @Sendable (String, UInt64) -> Void) async throws -> RawJSON {
+    public func request(_ operation: ServerOperation, progress: @escaping @Sendable (String) -> Void) async throws -> RawJSON {
         try await admitted { try await self.requestOnce(operation, requestID: nil, progress: progress) }.result
     }
 
@@ -393,8 +393,8 @@ public actor ServerLink {
             pending.removeValue(forKey: id)?.resume(returning: ServerAnswer(result: result, revisions: revisions))
             // A null result confirms a registered subscription; anything else is
             // a late answer to a forgotten request.
-        case .progress(let id, let step, let seconds):
-            progressByRequest[id]?(step, seconds)
+        case .progress(let id, let step):
+            progressByRequest[id]?(step)
         case .reading(let id, let checkpoint, let frame):
             subscriptions[id]?.receive(frame, checkpoint: checkpoint)
         case .bulk(let id, let ticket, _):

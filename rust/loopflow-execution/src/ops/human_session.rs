@@ -1220,7 +1220,7 @@ pub async fn open(
     }
     // The server checks for an existing terminal under the same lock as
     // launch. A terminal bound during preparation cannot yet serve a view.
-    if crate::transport::delegates_session(&target.id) {
+    if crate::transport::machine_opens_session(&target.id) {
         drop(progress);
         crate::transport::open_held_session(&target.id, request_id, agent, viewer)?;
         return surface(store, &target).await.map(Opening::Done);
@@ -1418,7 +1418,7 @@ async fn open_prepared(
     id: &str,
     viewer: crate::transport::ViewerOptions,
 ) -> Result<Option<ConversationLaunch>> {
-    if crate::transport::delegates_session(id) {
+    if crate::transport::machine_opens_session(id) {
         crate::transport::open_held_session(&id.into(), None, None, viewer)?;
         Ok(None)
     } else {
@@ -1507,7 +1507,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         crate::process::Departure::Terminal { to: None },
     )?;
     drop(launch);
-    server.request(crate::machine::wire::ServerOperation::SessionContinue {
+    server.request(crate::machine::wire::ServerOperation::SessionOpen {
         session: session.id.clone(),
         request: uuid::Uuid::new_v4().to_string(),
         rows: 0,
@@ -1515,7 +1515,6 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         task: None,
         machine: None,
         agent: None,
-        env: None,
         placement: None,
     })?;
     Ok(())

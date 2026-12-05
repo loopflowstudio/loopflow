@@ -120,7 +120,7 @@ pub(super) const REQUESTS: &[&str] = &[
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continue.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_start.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_attach.json"),
@@ -186,7 +186,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "session_started",
-        "session.continue",
+        "session.open",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_started.json"),
     ),
     (

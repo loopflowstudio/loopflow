@@ -9295,11 +9295,6 @@
             "id": {
               "type": "string"
             },
-            "seconds": {
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer"
-            },
             "step": {
               "type": "string"
             },
@@ -9311,8 +9306,7 @@
           "required": [
             "type",
             "id",
-            "step",
-            "seconds"
+            "step"
           ],
           "type": "object"
         },
@@ -9564,13 +9558,12 @@
         },
         {
           "additionalProperties": false,
-          "description": "Open an existing Session in a held terminal. Repeating `request`\nanswers the terminal it started. A Session on another Machine\nopens with that Machine's environment.",
+          "description": "Open an existing Session in a held terminal. Repeating `request`\nanswers the terminal it started. The provider runs in its Machine's\nenvironment.",
           "examples": [
             {
               "agent": "claude",
               "cols": 60,
-              "env": null,
-              "kind": "session.continue",
+              "kind": "session.open",
               "machine": null,
               "placement": null,
               "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
@@ -9593,28 +9586,8 @@
               "minimum": 0,
               "type": "integer"
             },
-            "env": {
-              "description": "The local terminal's environment, or null for the server's.",
-              "items": {
-                "maxItems": 2,
-                "minItems": 2,
-                "prefixItems": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "string"
-                  }
-                ],
-                "type": "array"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
             "kind": {
-              "const": "session.continue",
+              "const": "session.open",
               "type": "string"
             },
             "machine": {
@@ -9660,7 +9633,6 @@
             "task",
             "machine",
             "agent",
-            "env",
             "placement"
           ],
           "type": "object",
@@ -11458,7 +11430,7 @@
     },
     "SessionStarted": {
       "additionalProperties": false,
-      "description": "The terminal opened by `session.continue` or `task.shell.start`.",
+      "description": "The terminal opened by `session.open` or `task.shell.start`.",
       "properties": {
         "terminal_id": {
           "$ref": "#/$defs/TerminalId"

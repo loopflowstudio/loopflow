@@ -6612,7 +6612,7 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
         loopflow_execution::machine::client::Connection::open_at(&peer_socket).unwrap();
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
-        .request(loopflow::server::wire::ServerOperation::SessionContinue {
+        .request(loopflow::server::wire::ServerOperation::SessionOpen {
             session: primary.clone(),
             task: None,
             machine: None,
@@ -6620,7 +6620,6 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
             request: "existing-primary".into(),
             rows: 24,
             cols: 80,
-            env: None,
             placement: None,
         })
         .unwrap();
@@ -7332,7 +7331,7 @@ exit 1
         ),
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
-    let resume = loopflow::server::wire::ServerOperation::SessionContinue {
+    let resume = loopflow::server::wire::ServerOperation::SessionOpen {
         session: session.into(),
         task: Some(task.to_string()),
         machine: None,
@@ -7340,7 +7339,6 @@ exit 1
         request: "resume-on-mini".into(),
         rows: 24,
         cols: 400,
-        env: None,
         placement: None,
     };
     let mut phone = PairedPhone::pair(&fixture, &mut client);
@@ -8987,7 +8985,11 @@ fn the_terminal_showing_a_moved_task_says_how_to_open_it_on_mini() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let path = format!(
+        "{}:/usr/bin:/bin",
+        fixture.root.path().join("bin").display()
+    );
+    let _laptop = loopflow_test_support::MachineServer::start_with_path(lf, &local_home, &path);
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
     let _ended = EndRecorded(vec![local_home.clone(), remote_home]);
     let (task, worktree) = placed_task(&plan, "viewed-task");
@@ -9009,10 +9011,6 @@ read -r answer < /dev/tty
 "#,
     );
     // Start the Task's conversation in a held terminal before moving it.
-    let path = format!(
-        "{}:/usr/bin:/bin",
-        fixture.root.path().join("bin").display()
-    );
     let prepared = fixture
         .command(&[
             "-a",
@@ -9035,7 +9033,7 @@ read -r answer < /dev/tty
     ))
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
-        loopflow::server::wire::ServerOperation::SessionContinue {
+        loopflow::server::wire::ServerOperation::SessionOpen {
             session: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
             rows: 24,
@@ -9043,10 +9041,6 @@ read -r answer < /dev/tty
             task: None,
             machine: None,
             agent: None,
-            env: Some(vec![
-                ("HOME".into(), local_home.to_string_lossy().into_owned()),
-                ("PATH".into(), path),
-            ]),
             placement: None,
         },
     ))

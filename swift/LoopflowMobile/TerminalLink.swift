@@ -151,7 +151,7 @@ public final class TerminalLink {
         state = .opening
         let opening = generation
         do {
-            try await client.start(target, task: task.id, size: size) { [weak self] step, _ in
+            try await client.start(target, task: task.id, size: size) { [weak self] step in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == opening, self.state == .opening else { return }
                     self.startupStep = step

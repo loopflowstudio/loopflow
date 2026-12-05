@@ -22,7 +22,6 @@ pub(super) struct Start {
     pub rows: u16,
     pub cols: u16,
     pub agent: Option<String>,
-    pub env: Option<Vec<(String, String)>>,
     pub placement: Option<String>,
 }
 
@@ -34,7 +33,6 @@ impl Start {
             rows: 0,
             cols: 0,
             agent: None,
-            env: None,
             placement: None,
         }
     }
@@ -143,15 +141,12 @@ fn start_locked(
             }
         }
     }
-    let mut env: BTreeMap<_, _> = match start.env {
-        Some(env) => env.into_iter().collect(),
-        None => std::env::vars_os()
-            .filter_map(|(name, value)| {
-                let name = name.into_string().ok()?;
-                (!name.starts_with("LF_")).then_some((name, value.into_string().ok()?))
-            })
-            .collect(),
-    };
+    let mut env: BTreeMap<_, _> = std::env::vars_os()
+        .filter_map(|(name, value)| {
+            let name = name.into_string().ok()?;
+            (!name.starts_with("LF_")).then_some((name, value.into_string().ok()?))
+        })
+        .collect();
     let machine = loopflow_execution::os_process::execution_context()?;
     env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
     env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());

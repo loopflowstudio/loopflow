@@ -7,4 +7,7 @@ Environment configures a process; it never decides what the process is. Values a
 
 ## Terminal-host context
 
+A work session runs in its Machine server's environment. A chat runs in the
+shell that opens it.
+
 Detached, headless, and held launches scrub exact host-context variable names (`HOST_CONTEXT` in `terminal_host.rs`) rather than prefixes so unrelated variables such as `TMUX_TMPDIR` pass through. Direct interactive chats retain host context.

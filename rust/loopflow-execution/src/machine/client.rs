@@ -452,7 +452,7 @@ impl Connection {
             None,
             ErrorCode::OutcomeUnknown,
             None,
-            &mut |_, _| {},
+            &mut |_| {},
         ) {
             Ok(answer) => answer,
             Err(RequestError::Refused(error)) => return Err(error.into()),
@@ -496,7 +496,7 @@ impl Connection {
             request_id,
             disconnected,
             until,
-            &mut |_, _| {},
+            &mut |_| {},
         )
     }
 
@@ -508,7 +508,7 @@ impl Connection {
         request_id: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
-        progress: &mut dyn FnMut(String, u64),
+        progress: &mut dyn FnMut(String),
     ) -> Result<Response, RequestError> {
         let answer_deadline = Instant::now() + ANSWER;
         let until = match self.carrier {
@@ -525,7 +525,7 @@ impl Connection {
         request_id: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
-        progress: &mut dyn FnMut(String, u64),
+        progress: &mut dyn FnMut(String),
     ) -> Result<Response, RequestError> {
         let within = left(until);
         let sent = self.send_as(operation, sender, request_id, until);
@@ -538,7 +538,7 @@ impl Connection {
                     || matches!(message, ServerMessage::Progress { id: of, .. } if of == &id)
             })?;
             match reply {
-                ServerMessage::Progress { step, seconds, .. } => progress(step, seconds),
+                ServerMessage::Progress { step, .. } => progress(step),
                 answer => break Ok(answer),
             }
         });

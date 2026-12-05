@@ -2,7 +2,7 @@
 //! started, come back. One watcher reads
 //! the store when its planning, Session or process revisions move, and at
 //! least every minute for backoffs and deaths nothing recorded. Each due
-//! conversation is started the way `session.continue` starts one, in a held
+//! conversation is started the way `session.open` starts one, in a held
 //! terminal, one at a time. The store counts each start, so a server restart
 //! forgets nothing and one death never starts two providers.
 

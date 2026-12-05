@@ -292,11 +292,11 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
             None,
         ),
     };
-    let continuing = |client: &mut Connection| -> Result<_> {
+    let open = |client: &mut Connection| -> Result<_> {
         let (rows, cols) = loopflow_execution::transport::size();
         let started: SessionStarted = serde_json::from_value(
             client
-                .request(ServerOperation::SessionContinue {
+                .request(ServerOperation::SessionOpen {
                     session: session.clone(),
                     request: uuid::Uuid::new_v4().to_string(),
                     rows,
@@ -304,7 +304,6 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                     task: task.map(str::to_owned),
                     machine: machine.cloned(),
                     agent: agent.clone(),
-                    env: None,
                     placement: None,
                 })?
                 .result,
@@ -320,7 +319,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
             provider != loopflow_execution::config::parse_agent(agent).0.as_str()
         });
     let (issued, started) = if switching {
-        (continuing(&mut client)?, true)
+        (open(&mut client)?, true)
     } else {
         match client.session_ticket(&session, None, task, machine) {
             Err(error)
@@ -330,7 +329,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                             == Some(session.as_str())
                 }) =>
             {
-                (continuing(&mut client)?, true)
+                (open(&mut client)?, true)
             }
             answer => (answer?, false),
         }

@@ -77,10 +77,10 @@ managed by the local server vs. bare:
 A Session can change kind between launches: for example, binding a chat to a
 Task reopens it as a work session next time.
 
-Running `lf` from inside an existing Claude Code, Codex, OpenCode, or
-Antigravity conversation always starts an independent Session (never a nested
-child), inheriting your `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys without
-leaking the parent conversation's session markers.
+Starting a chat from inside an existing Claude Code, Codex, OpenCode, or
+Antigravity conversation starts an independent Session. The chat inherits shell
+settings such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys, with parent
+Session markers removed.
 
 Direct chats (`lf`, `lf -i`) keep your pane's terminal-host variables.
 Detached runs, batches, workers and held work sessions drop them.
@@ -94,11 +94,8 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
-Opening a local work session from a terminal (`lf resume`) passes that shell's
-environment (minus terminal-host and parent-session variables) to the provider.
-Opening from Desktop, the phone, auto-recovery, idle wake, or for a Task on
-another Machine uses that Machine server's environment; your local shell
-variables never travel to another Machine.
+A work session runs in its Machine server's environment on every start,
+including recovery and idle wake. A chat runs in your shell's environment.
 
 ## Survive updates without interrupting work
 

@@ -237,7 +237,7 @@ pub struct ViewerOptions {
     pub unfocused: bool,
 }
 
-pub(crate) fn delegates_session(id: &str) -> bool {
+pub(crate) fn machine_opens_session(id: &str) -> bool {
     !cfg!(test)
         && !crate::os_process::detached::launched()
         && session_kind(id) == crate::harness::LaunchKind::WorkSession
@@ -295,23 +295,19 @@ pub(crate) fn open_held_session(
     if let Some(desktop) = &mut desktop {
         desktop.preparing("Preparing conversation");
     }
-    let terminal_environment = desktop.is_none() && !streaming;
-    let terminal = continue_session(
-        session,
-        request,
-        agent,
-        terminal_environment,
-        &mut |step, _| {
-            if let Some(desktop) = &mut desktop {
-                desktop.preparing(&step);
-            } else if streaming {
-                eprintln!("{step}");
-            } else if let Some(startup) = &startup {
-                startup.note(step.clone());
-                startup.stage(step);
-            }
-        },
-    );
+    let placement = (desktop.is_none() && !streaming)
+        .then(crate::session_record::current_terminal_id)
+        .flatten();
+    let terminal = open_session(session, request, agent, placement, &mut |step| {
+        if let Some(desktop) = &mut desktop {
+            desktop.preparing(&step);
+        } else if streaming {
+            eprintln!("{step}");
+        } else if let Some(startup) = &startup {
+            startup.note(step.clone());
+            startup.stage(step);
+        }
+    });
     if let Some(startup) = &mut startup {
         startup.finish();
     }
@@ -328,12 +324,12 @@ pub(crate) fn open_held_session(
     )
 }
 
-pub(crate) fn continue_session(
+pub(crate) fn open_session(
     session: &LfSessionId,
     request: Option<&str>,
     agent: Option<&str>,
-    from_terminal: bool,
-    progress: &mut dyn FnMut(String, u64),
+    placement: Option<String>,
+    progress: &mut dyn FnMut(String),
 ) -> Result<TerminalId> {
     use crate::machine::wire::{ServerOperation, SessionStarted};
     let (rows, cols) = size();
@@ -341,7 +337,7 @@ pub(crate) fn continue_session(
     let mut server = crate::machine::client::Connection::open()?;
     let answer = server
         .request_reporting(
-            ServerOperation::SessionContinue {
+            ServerOperation::SessionOpen {
                 session: session.clone(),
                 request: request.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
                 rows,
@@ -349,16 +345,7 @@ pub(crate) fn continue_session(
                 task: None,
                 machine: None,
                 agent: agent.map(str::to_owned),
-                env: from_terminal.then(|| {
-                    std::env::vars_os()
-                        .filter_map(|(name, value)| {
-                            Some((name.into_string().ok()?, value.into_string().ok()?))
-                        })
-                        .collect()
-                }),
-                placement: from_terminal
-                    .then(crate::session_record::current_terminal_id)
-                    .flatten(),
+                placement,
             },
             None,
             None,
@@ -368,7 +355,7 @@ pub(crate) fn continue_session(
         )
         .map_err(crate::machine::client::RequestError::into_error)?;
     let started: SessionStarted = serde_json::from_value(answer.result)
-        .context("Loopflow server answered session.continue without a terminal")?;
+        .context("Loopflow server answered session.open without a terminal")?;
     Ok(started.terminal_id)
 }
 

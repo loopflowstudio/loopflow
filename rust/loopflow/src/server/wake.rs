@@ -15,7 +15,7 @@
 //! busy or idle, and claims, records and starts nothing.
 //!
 //! A steer naming a stopped interactive Session starts it, once per steer,
-//! in a held terminal as `session.continue` does; the resumed conversation
+//! in a held terminal as `session.open` does; the resumed conversation
 //! reads its steers as its first input.
 
 use std::collections::HashMap;
@@ -278,7 +278,7 @@ fn start_stopped(
     }
 }
 
-/// `session.continue`'s held start, unless a held terminal already runs it.
+/// `session.open`'s held start, unless a held terminal already runs it.
 fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<()> {
     super::session_runtime::start(
         terminals,

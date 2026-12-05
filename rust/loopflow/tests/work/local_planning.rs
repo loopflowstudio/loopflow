@@ -605,7 +605,7 @@ fn work_status_and_update_prefer_a_name_at_the_repository_root() {
         "work", "create", "--name", "sync", "--parent", "platform", "--json",
     ]);
     let top = run(&["work", "create", "--name", "sync", "--json"]);
-    let status = |address| run(&["work", "status", address, "--json"]);
+    let status = |address: &str| run(&["work", "status", address, "--json"]);
     assert_eq!(status("sync")["task"]["id"], top["task"]["id"]);
     run(&["work", "update", "sync", "--name", "sync2"]);
     assert_eq!(status("sync2")["task"]["id"], top["task"]["id"]);
@@ -624,6 +624,86 @@ fn work_status_and_update_prefer_a_name_at_the_repository_root() {
     assert!(
         error.contains("Work name must be one segment") && error.contains("--name b --parent a"),
         "{error}"
+    );
+}
+
+#[test]
+fn work_paths_print_every_parent_and_resolve_after_clearing_a_name() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    let platform = run(&["work", "create", "--name", "platform", "--json"]);
+    let nested = run(&[
+        "work", "create", "--name", "sync", "--parent", "platform", "--json",
+    ]);
+    run(&["work", "create", "--name", "sync"]);
+    let unnamed = run(&[
+        "work",
+        "create",
+        "Loose thing",
+        "--parent",
+        "platform/sync",
+        "--json",
+    ]);
+    let unnamed_id = unnamed["task"]["id"].as_str().unwrap();
+    let deep = run(&[
+        "work", "create", "--name", "deep", "--parent", unnamed_id, "--json",
+    ]);
+    let status = |address: &str| run(&["work", "status", address, "--json"]);
+    assert_eq!(status("deep")["task"]["id"], deep["task"]["id"]);
+    let sibling = run(&[
+        "work",
+        "create",
+        "--name",
+        "deep",
+        "--parent",
+        "platform/sync",
+        "--json",
+    ]);
+    let find_address = |id: &Value| {
+        run(&["work", "list", "--named", "--json"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == *id)
+            .unwrap()["task"]["identifier"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let direct = find_address(&sibling["task"]["id"]);
+    let indirect = find_address(&deep["task"]["id"]);
+    assert_eq!(direct, "platform/sync/deep");
+    assert_eq!(indirect, format!("platform/sync/{}/deep", &unnamed_id[..6]));
+    assert_eq!(status(&direct)["task"]["id"], sibling["task"]["id"]);
+    assert_eq!(status(&indirect)["task"]["id"], deep["task"]["id"]);
+    assert_eq!(
+        status(&format!("platform/sync/{}/deep", &unnamed_id[..4]))["task"]["id"],
+        deep["task"]["id"]
+    );
+    let ambiguous = command(
+        repo.path(),
+        home.path(),
+        &["work", "status", "deep", "--json"],
+    )
+    .output()
+    .unwrap();
+    assert!(!ambiguous.status.success());
+    let error = String::from_utf8_lossy(&ambiguous.stderr);
+    assert!(
+        error.contains(&direct) && error.contains(&indirect),
+        "{error}"
+    );
+
+    run(&["work", "update", "platform", "--name", "none"]);
+    let platform_id = platform["task"]["id"].as_str().unwrap();
+    let path = find_address(&nested["task"]["id"]);
+    assert_eq!(path, format!("{}/sync", &platform_id[..6]));
+    assert_ne!(status("sync")["task"]["id"], nested["task"]["id"]);
+    assert_eq!(status(&path)["task"]["id"], nested["task"]["id"]);
+    assert_eq!(
+        status(&find_address(&deep["task"]["id"]))["task"]["id"],
+        deep["task"]["id"]
     );
 }
 

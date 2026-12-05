@@ -85,12 +85,9 @@ pub(super) fn selected(
 }
 
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
-    let path = crate::work::ancestry::work_path("?1");
-    let mut query = conn.prepare_cached(&format!(
-        "SELECT CASE WHEN parent_task_id IS NULL THEN 'repository'
-                     WHEN short_name IS NOT NULL THEN {path} END
-         FROM tasks WHERE id=?1",
-    ))?;
+    let address = named_address();
+    let mut query =
+        conn.prepare_cached(&format!("SELECT {address} FROM tasks w WHERE w.id=?1",))?;
     let named = query
         .query_row([id], |row| row.get::<_, Option<String>>(0))
         .optional()?;
@@ -100,6 +97,14 @@ pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
     Ok(
         super::children::short_task_id(conn, &TaskId::from_raw(id.as_str()))?
             .unwrap_or_else(|| id.to_string()),
+    )
+}
+
+fn named_address() -> String {
+    let path = crate::work::ancestry::work_path("w.id");
+    format!(
+        "CASE WHEN w.parent_task_id IS NULL THEN 'repository'
+              WHEN w.short_name IS NOT NULL THEN {path} END"
     )
 }
 
@@ -345,11 +350,10 @@ pub(super) fn work_rows_in(
         .map(|task| (task.id.as_str(), task.identifier.as_str()))
         .collect();
     let ids = super::children::ids_json(identifiers.keys().copied());
-    let path = crate::work::ancestry::work_path("w.id");
+    let address = named_address();
     let area = crate::work::ancestry::nearest_area("w.id");
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS}, {area}, CASE WHEN w.parent_task_id IS NULL THEN 'repository'
-             WHEN w.short_name IS NOT NULL THEN {path} END
+        "SELECT {COLUMNS}, {area}, {address}
          FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value"
     ))?;
     let rows = statement.query_map([ids], |record| {

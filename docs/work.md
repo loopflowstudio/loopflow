@@ -655,9 +655,17 @@ unique names, ignoring ASCII case. A bare name looks for a direct child of the
 current Work first, then checks each ancestor up to the repository root. From
 the repository, `sync` selects a top-level `sync` before a nested one. If no
 scope has a matching child, a bare name can select a unique match anywhere in
-the repository. Select nested Work by a path like `platform/sync`, or address
-any Work by its ID or tracker identifier. Ambiguity errors offer paths and IDs
-you can use to select a match.
+the repository. A path like `platform/sync` starts at the repository. If the
+path is missing there, the current checkout's Work and its parents are also
+searched.
+
+A printed path includes every parent. For example, `platform/sync/c537a0/deep`
+passes through the unnamed Work `c537a0`. Each segment accepts a child name or
+an ID prefix, with open names taking precedence over prefixes. A full ID
+selects that child directly. Printed paths use full IDs for ended names and
+when a shorter segment would be ambiguous. You can also select any Work by its
+ID or tracker identifier. Ambiguous name errors offer paths you can use to
+select a match.
 
 ```bash
 lf work create --name platform
@@ -675,12 +683,12 @@ area's brief with `lf work update platform --description -` for piped Markdown
 or `lf work update platform --edit` to use your Git editor. The update keeps
 the Work's ID and children.
 
-Check out Work with `lf work checkout <address>`. Give existing Work an address
+Check out Work with `lf work checkout <address>`. Give existing Work a name
 with `lf work update <address> --name work-tree`. Clear it with `--name none`
-to free the address for another Work under the same parent. Both edits keep
-the checkout, Graph, PR, and tracker links on the same Work. Use `lf work status
-<address>` or `lf work show <address>` to read the brief, placement, links,
-and any execution details.
+to free the name for a sibling. Paths through that Work then use its ID segment.
+Both edits keep the checkout, Graph, PR, and tracker links on the same Work.
+Use `lf work status <address>` or `lf work show <address>` to read the brief,
+placement, links, and any execution details.
 
 In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
 `row.task.rank_area_id` identifies the closest named Work, including the row

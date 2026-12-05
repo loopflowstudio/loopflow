@@ -63,37 +63,14 @@ pub(crate) fn select_in_scope(
         return Ok(Some(id));
     }
     if let Some(address) = selector.name_address() {
-        let matches = named_matches(conn, repository, address, scope)?;
-        match matches.as_slice() {
-            [(id, _)] => return Ok(Some(id.clone())),
-            [] => {}
-            _ => {
-                let mut choices = Vec::with_capacity(matches.len());
-                for (id, path) in &matches {
-                    // Unnamed ancestors can make paths coincide, and a path can
-                    // also resolve closer to the current scope.
-                    let candidate = WorkSelector::parse(path);
-                    let resolves = if path.eq_ignore_ascii_case(address) {
-                        false
-                    } else if let Some(exact) = select_exact(conn, repository, candidate.id())? {
-                        exact == *id
-                    } else if let Some(path) = candidate.name_address() {
-                        matches!(named_matches(conn, repository, path, scope)?.as_slice(),
-                            [(selected, _)] if selected == id)
-                    } else {
-                        false
-                    };
-                    choices.push(if resolves {
-                        format!("{path} ({id})")
-                    } else {
-                        id.to_string()
-                    });
-                }
-                return Err(crate::StoreError::InvalidData(format!(
-                    "Work {address:?} is ambiguous: {}",
-                    choices.join(", ")
-                )));
-            }
+        let selected = if address.contains('/') {
+            select_path(conn, repository, address, scope)?
+        } else {
+            let matches = named_matches(conn, repository, address, scope)?;
+            select_match(conn, address, matches)?
+        };
+        if selected.is_some() {
+            return Ok(selected);
         }
     }
     for (column, value) in [
@@ -128,22 +105,10 @@ pub(crate) fn select_in_scope(
     if let [id] = identifier.as_slice() {
         return Ok(Some(id.clone()));
     }
-    let Some(prefix) = &selector.local_prefix else {
-        return Ok(None);
-    };
-    let mut ids = conn.prepare_cached(
-        "SELECT id FROM tasks WHERE repository_id=?1 AND (
-            (id>=?2 AND id<?2||'~') OR (id>='task_'||?3 AND id<'task_'||?3||'~')
-         ) LIMIT 2",
-    )?;
-    let matches = ids
-        .query_map(params![repository, selector.uuid_prefix(), prefix], |row| {
-            row.get(0)
-        })?
-        .collect::<Result<Vec<WorkId>, _>>()?;
+    let matches = prefix_matches(conn, repository, None, selector)?;
     match matches.as_slice() {
-        [id] => Ok(Some(id.clone())),
         [] => Ok(None),
+        [id] => Ok(Some(id.clone())),
         _ => Err(crate::StoreError::InvalidData(format!(
             "Work {:?} is ambiguous; use its ID",
             selector.id()
@@ -158,47 +123,27 @@ fn select_exact(conn: &Connection, repository: &str, id: &str) -> StoreResult<Op
         .optional()?)
 }
 
+const OPEN_WORK: &str =
+    "abandoned_at IS NULL AND planning_completed_at IS NULL AND planning_deleted_at IS NULL";
+
 fn named_matches(
     conn: &Connection,
     repository: &str,
-    address: &str,
+    name: &str,
     scope: &str,
-) -> StoreResult<Vec<(WorkId, String)>> {
-    let leaf = address
-        .rsplit('/')
-        .next()
-        .expect("a Work name has a segment");
-    let scope_lineage = lineage("?4");
-    let path = work_path("n.id");
-    // Keep ordinary selection on the partial name index. Only scan this
-    // repository's ended rows when no open name matches the full address.
-    for condition in [
-        "abandoned_at IS NULL AND planning_completed_at IS NULL AND planning_deleted_at IS NULL",
-        "(abandoned_at IS NOT NULL OR planning_completed_at IS NOT NULL OR planning_deleted_at IS NOT NULL)",
-    ] {
+) -> StoreResult<Vec<WorkId>> {
+    let scope_lineage = lineage("?3");
+    for condition in [OPEN_WORK.to_owned(), format!("NOT ({OPEN_WORK})")] {
         let mut names = conn.prepare_cached(&format!(
-            "{scope_lineage}, names(id,parent,path,direct) AS (
-                SELECT id,parent_task_id,short_name,1 FROM tasks
-                WHERE repository_id=?1 AND short_name IS NOT NULL AND lower(short_name)=lower(?2)
+            "{scope_lineage}, ranked AS (
+                SELECT w.id,dense_rank() OVER (ORDER BY COALESCE(s.depth,2147483647)) AS preference
+                FROM tasks w LEFT JOIN lineage s ON s.id=w.parent_task_id AND s.repository=?1
+                WHERE w.repository_id=?1 AND w.short_name IS NOT NULL AND lower(w.short_name)=lower(?2)
                   AND {condition}
-                UNION ALL
-                SELECT n.id,t.parent_task_id,coalesce(t.short_name || '/', '') || n.path,0
-                FROM names n CROSS JOIN tasks t ON t.id=n.parent
-             ), matches AS (
-                SELECT n.id,min(COALESCE(s.depth,2147483647)) AS distance
-                FROM names n LEFT JOIN lineage s ON s.id=n.parent AND s.repository=?1
-                WHERE (s.id IS NOT NULL AND lower(n.path)=lower(?3)
-                       AND (n.direct OR instr(?3,'/')>0))
-                   OR (n.parent IS NULL AND (instr(?3,'/')=0 OR lower(n.path)=lower(?3)))
-                GROUP BY n.id
-             ), ranked AS (
-                SELECT id,dense_rank() OVER (ORDER BY distance) AS preference FROM matches
-             ) SELECT n.id,{path} AS path FROM ranked n WHERE preference=1 ORDER BY path,n.id",
+             ) SELECT id FROM ranked WHERE preference=1",
         ))?;
         let matches = names
-            .query_map(params![repository, leaf, address, scope], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
+            .query_map(params![repository, name, scope], |row| row.get(0))?
             .collect::<Result<Vec<_>, _>>()?;
         if !matches.is_empty() {
             return Ok(matches);
@@ -207,12 +152,171 @@ fn named_matches(
     Ok(Vec::new())
 }
 
-/// Path through the named ancestors, including any ended ancestor.
+fn select_path(
+    conn: &Connection,
+    repository: &str,
+    address: &str,
+    scope: &str,
+) -> StoreResult<Option<WorkId>> {
+    // Printed paths start at the repository. A relative path can still be
+    // entered from a checkout when it does not name a repository path.
+    if let Some(id) = select_below(conn, repository, repository, address)? {
+        return Ok(Some(id));
+    }
+    if scope != repository {
+        let mut lineage = conn.prepare_cached(&format!(
+            "{} SELECT id FROM lineage WHERE repository=?2 AND id!=?2 ORDER BY depth",
+            lineage("?1"),
+        ))?;
+        let scopes =
+            lineage.query_map(params![scope, repository], |row| row.get::<_, WorkId>(0))?;
+        for parent in scopes {
+            if let Some(id) = select_below(conn, repository, parent?.as_str(), address)? {
+                return Ok(Some(id));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn select_below(
+    conn: &Connection,
+    repository: &str,
+    parent: &str,
+    address: &str,
+) -> StoreResult<Option<WorkId>> {
+    let mut parent =
+        WorkId::parse(parent).map_err(|error| crate::StoreError::InvalidData(error.to_string()))?;
+    for segment in address.split('/') {
+        let Some(id) = select_child(conn, repository, &parent, segment)? else {
+            return Ok(None);
+        };
+        parent = id;
+    }
+    Ok(Some(parent))
+}
+
+fn select_child(
+    conn: &Connection,
+    repository: &str,
+    parent: &WorkId,
+    segment: &str,
+) -> StoreResult<Option<WorkId>> {
+    let selector = WorkSelector::parse(segment);
+    // Like a standalone exact ID, this is the unambiguous spelling even if
+    // a sibling uses that same string as its name.
+    if let Some(id) = &selector.exact_id {
+        if conn
+            .prepare_cached(
+                "SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id=?2 AND repository_id=?3",
+            )?
+            .exists(params![id, parent, repository])?
+        {
+            return Ok(Some(id.clone()));
+        }
+    }
+    let name = "SELECT id FROM tasks WHERE parent_task_id=?1 AND repository_id=?2
+                AND short_name IS NOT NULL AND lower(short_name)=lower(?3)";
+    let args = params![parent, repository, segment];
+    let open = conn
+        .prepare_cached(&format!("{name} AND {OPEN_WORK}"))?
+        .query_row(args, |row| row.get(0))
+        .optional()?;
+    if open.is_some() {
+        return Ok(open);
+    }
+    let matches = prefix_matches(conn, repository, Some(parent), &selector)?;
+    if !matches.is_empty() {
+        return select_match(conn, segment, matches);
+    }
+    // Old names still work when no current name or ID uses the segment.
+    let ended = conn
+        .prepare_cached(&format!("{name} AND NOT ({OPEN_WORK}) LIMIT 2"))?
+        .query_map(args, |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    select_match(conn, segment, ended)
+}
+
+fn prefix_matches(
+    conn: &Connection,
+    repository: &str,
+    parent: Option<&WorkId>,
+    selector: &WorkSelector<'_>,
+) -> StoreResult<Vec<WorkId>> {
+    let Some(prefix) = &selector.local_prefix else {
+        return Ok(Vec::new());
+    };
+    // Seek the two ID ranges before checking repository or parent membership.
+    let mut ids = conn.prepare_cached(
+        "SELECT id FROM tasks WHERE +repository_id=?1 AND (?4 IS NULL OR parent_task_id=?4)
+           AND ((id>=?2 AND id<?2||'~') OR (id>='task_'||?3 AND id<'task_'||?3||'~'))
+         LIMIT 2",
+    )?;
+    let matches = ids
+        .query_map(
+            params![repository, selector.uuid_prefix(), prefix, parent],
+            |row| row.get(0),
+        )?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(matches)
+}
+
+fn select_match(
+    conn: &Connection,
+    address: &str,
+    matches: Vec<WorkId>,
+) -> StoreResult<Option<WorkId>> {
+    match matches.as_slice() {
+        [] => Ok(None),
+        [id] => Ok(Some(id.clone())),
+        _ => {
+            let path = work_path("?1");
+            let mut query = conn.prepare_cached(&format!("SELECT COALESCE({path},?1)"))?;
+            let mut paths = matches
+                .iter()
+                .map(|id| query.query_row([id], |row| row.get::<_, String>(0)))
+                .collect::<Result<Vec<_>, _>>()?;
+            paths.sort_unstable();
+            Err(crate::StoreError::InvalidData(format!(
+                "Work {address:?} is ambiguous: {}",
+                paths.join(", ")
+            )))
+        }
+    }
+}
+
+/// Repository-relative address through every parent, including ended Work.
 pub(crate) fn work_path(id: &str) -> String {
     format!(
-        "({} SELECT group_concat(short_name, '/') FROM (
-             SELECT w.short_name FROM lineage l CROSS JOIN tasks w ON w.id=l.id
-             WHERE w.short_name IS NOT NULL ORDER BY l.depth DESC))",
+        "({}, parts AS (
+             SELECT w.id,w.parent_task_id,w.repository_id,w.short_name,
+                    ({OPEN_WORK}) AS open,l.depth,CASE
+                 WHEN substr(w.id,1,5)='task_' THEN substr(w.id,6,6)
+                 ELSE substr(w.id,1,6) END AS prefix
+             FROM lineage l CROSS JOIN tasks w ON w.id=l.id WHERE l.parent IS NOT NULL
+         ) SELECT group_concat(segment, '/') FROM (
+             SELECT CASE
+                 WHEN p.short_name IS NOT NULL THEN
+                     CASE WHEN NOT p.open OR EXISTS(
+                         SELECT 1 FROM tasks other WHERE other.id=lower(p.short_name)
+                           AND other.repository_id=p.repository_id AND other.id!=p.id
+                           AND (p.parent_task_id=p.repository_id OR other.parent_task_id=p.parent_task_id)
+                     ) THEN p.id ELSE p.short_name END
+                 WHEN length(p.prefix)=6 AND p.prefix NOT GLOB '*[^0-9a-f]*'
+                   AND NOT EXISTS(
+                       SELECT 1 FROM tasks WHERE parent_task_id=p.parent_task_id
+                         AND short_name IS NOT NULL AND lower(short_name)=p.prefix AND {OPEN_WORK}
+                   ) AND NOT EXISTS(
+                       SELECT 1 FROM tasks other WHERE other.id!=p.id AND other.id!=p.repository_id
+                         AND (p.parent_task_id=p.repository_id OR other.parent_task_id=p.parent_task_id)
+                         AND +other.repository_id=p.repository_id AND (
+                             (other.id>=p.prefix AND other.id<p.prefix||'~')
+                             OR (other.id>='task_'||p.prefix AND other.id<'task_'||p.prefix||'~')
+                         )
+                   ) THEN p.prefix
+                 ELSE p.id END AS segment
+             FROM parts p ORDER BY p.depth DESC
+         ))",
         lineage(id),
     )
 }
@@ -374,13 +478,12 @@ mod tests {
     use loopflow_model::plan::PlanField;
 
     #[test]
-    fn bare_work_names_prefer_direct_children_and_ambiguity_offers_usable_addresses() {
+    fn work_paths_round_trip_across_unnamed_parents_and_scopes() {
         let dir = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&dir.path().join("store.db")).unwrap();
         let repo = "/repo";
         let root = WorkId::parse(test_fixture::repository(&store, repo).as_str()).unwrap();
-        let file = |parent: &WorkId, name: Option<&str>| {
-            let id = WorkId::new();
+        let file = |id: WorkId, parent: &WorkId, name: Option<&str>| {
             store
                 .save_work(
                     repo,
@@ -395,12 +498,17 @@ mod tests {
                 .unwrap();
             id
         };
-        let platform = file(&root, Some("platform"));
-        let nested = file(&platform, Some("sync"));
-        let unnamed = file(&root, None);
-        let hidden = file(&unnamed, Some("sync"));
-        let top = file(&root, Some("sync"));
-        let select = |address| store.work_at(repo, address).unwrap().unwrap().id;
+        let named = |parent: &WorkId, name| file(WorkId::new(), parent, Some(name));
+        let platform = named(&root, "platform");
+        let nested = named(&platform, "sync");
+        let unnamed = file(
+            WorkId::parse("task_c537a000000040008000000000000000").unwrap(),
+            &root,
+            None,
+        );
+        let hidden = named(&unnamed, "sync");
+        let top = named(&root, "sync");
+        let select = |address: &str| store.work_at(repo, address).unwrap().unwrap().id;
 
         assert_eq!(select("SYNC"), top);
         assert_eq!(select("platform/sync"), nested);
@@ -418,23 +526,52 @@ mod tests {
             .save_work(repo, &top, &[PlanField::ShortName(None)], None)
             .unwrap();
         let error = store.work_at(repo, "sync").unwrap_err().to_string();
-        assert!(
-            error.ends_with(&format!("platform/sync ({nested}), {hidden}")),
-            "{error}"
-        );
+        assert!(error.ends_with("c537a0/sync, platform/sync"), "{error}");
+        assert_eq!(select("C537A0/sync"), hidden);
+        assert_eq!(select("task_c537a0/sync"), hidden);
         assert_eq!(select("platform/sync"), nested);
-        assert_eq!(select(hidden.as_str()), hidden);
+        assert_eq!(select("c537a/sync"), hidden);
 
-        let unnamed = file(&platform, None);
-        let duplicate = file(&unnamed, Some("sync"));
-        let error = store.work_at(repo, "sync").unwrap_err().to_string();
-        assert!(!error.contains("platform/sync"), "{error}");
-        assert!(
-            error.contains(nested.as_str()) && error.contains(duplicate.as_str()),
-            "{error}"
+        let shadow = named(&root, "c537a0");
+        let shadow_child = named(&shadow, "sync");
+        assert_eq!(select("c537a0/sync"), shadow_child);
+        let address = |id| store.work_by_id(id).unwrap().unwrap().identifier;
+        assert_eq!(address(&hidden), format!("{unnamed}/sync"));
+        assert_eq!(select(&address(&hidden)), hidden);
+
+        let local_platform = named(&platform, "platform");
+        named(&local_platform, "sync");
+        let local_only = named(&local_platform, "local");
+        assert_eq!(
+            store
+                .work_at_from(repo, "platform/sync", Some(&scope))
+                .unwrap()
+                .unwrap()
+                .id,
+            nested
         );
-        assert_eq!(select(nested.as_str()), nested);
-        assert_eq!(select(duplicate.as_str()), duplicate);
+        assert_eq!(
+            store
+                .work_at_from(repo, "platform/local", Some(&scope))
+                .unwrap()
+                .unwrap()
+                .id,
+            local_only
+        );
+
+        store
+            .save_work(repo, &shadow, &[PlanField::EndedAt(Some(1))], None)
+            .unwrap();
+        let replacement = named(&root, "c537a0");
+        let replacement_child = named(&replacement, "sync");
+        assert_eq!(select("c537a0/sync"), replacement_child);
+        assert_eq!(address(&shadow_child), format!("{shadow}/sync"));
+        assert_eq!(select(&address(&shadow_child)), shadow_child);
+
+        let alias = named(&root, unnamed.as_str());
+        assert_eq!(address(&alias), alias.as_str());
+        assert_eq!(select(&address(&alias)), alias);
+        assert_eq!(select(&format!("{unnamed}/sync")), hidden);
     }
 
     #[test]

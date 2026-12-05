@@ -60,3 +60,5 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 21. **Wake connection.** Send the replacement start over the connection that ended the previous child. The holder returns that connection to request mode before it sends the exit reply. Keeping it through startup preserves the PTY while avoiding a second socket.
 
 22. **Large first-message fixture.** A sample during a slow open put the server in tiktoken’s large-piece merge for a 400,000-character word. The transport proof now sends 400,000 bytes of short lines between the markers and keeps the socket deadline and exact-message assertion.
+
+23. **QA (2026-12-04): recovery starts Sessions whose open failed.** An open that failed with "'claude' is not installed" was started in the background by the server's recovery pass after `claude` appeared and the server restarted. That fits "died without being quit", but the person never saw it start. Left as is; for ship-review.

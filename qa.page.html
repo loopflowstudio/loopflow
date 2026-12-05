@@ -1,0 +1,86 @@
+<h1>QA: work sessions start directly in the terminal holder</h1>
+
+<p>Branch <code data-no-check>lf</code> built at <code>2f9f69b579</code>, run against a private server with a disposable home and repo. The provider was a stand-in <code>claude</code> (<code>.lf/qa/claude-standin.py</code>) and the real, unauthenticated <code>codex</code> 0.173.0. Every viewer was a 40×120 PTY running <code>lf resume</code>. Nothing ran against the real <code>~/.lf</code>.</p>
+
+<h2>What works</h2>
+
+<h3>1. Fresh open: progress, then the provider, with no <code>lf</code> in the PTY</h3>
+<p><code>lf resume --task ce7dd1</code> on a new Task, raw PTY chunks with timestamps:</p>
+<pre>0.10 '| Finding conversation (0s)'
+0.85 'Nothing to resume here; starting a new conversation.'
+0.85 '| Preparing conversation (0s)'
+1.43 'Preparing claude'
+1.49 &lt;viewer repaint&gt;
+1.62 'started d698d41a-dad4-4b3f-bf3e-594914c3622f'</pre>
+<p>The provider's parent is the holder itself:</p>
+<pre>12683 10436 SNs  /tmp/lf-qa.iGovw4/bin/lf holder run
+12684 12683 SNs+ …/Python -I /tmp/lf-qa.iGovw4/bin/claude --settings … --session-id 6040439f-…</pre>
+
+<h3>2. Two viewers on one Session</h3>
+<p>Viewer A attached, then viewer B attached and typed. Both screens ended with:</p>
+<pre>from viewer B
+reply 6040439f: from viewer B</pre>
+
+<h3>3. Two simultaneous opens of a brand-new Session</h3>
+<p>Two <code>lf resume --task 1a26eb</code> started together. Both printed <code data-no-check>started 44aaecd7-…</code>, and only one provider process was created.</p>
+
+<h3>4. Server restart</h3>
+<p>After <code>kill -TERM</code> on the server, the holder and providers reparented to PID 1. After restart, <code>lf resume</code> reattached to the same provider (PID 12684) and it answered <code data-no-check>reply 6040439f: after restart</code>.</p>
+
+<h3>5. Upgrade to a new build while terminals run</h3>
+<p>I replaced the binary (<code>rm</code> + copy) and restarted the server. A terminal on the old build's holder still attached and answered (<code data-no-check>reply d698d41a: after upgrade</code>). New starts went to a second holder from the new build.</p>
+
+<h3>6. Quit, settle, resume</h3>
+<pre>Left “e741a8 Say hello in the README”. Continue with: lf resume 31ddaf4af90a4ed5b5498c9b48197bed</pre>
+<p><code>lf task status</code> then showed <code>Conversation: quit 18:37</code>. Reopening launched <code data-no-check>claude --resume 6040439f-…</code> and the conversation continued.</p>
+
+<h3>7. Codex app-server lifeline</h3>
+<p>The Codex TUI was a direct child of the holder, holding <code>attachment.lifeline</code> open for writing. The app-server was the server's child. After a server restart, the app-server was reparented to 1 and still running, and the TUI reattached at the sign-in screen. Ctrl-C in the TUI ended both, and status read <code>Conversation: quit 18:39</code>.</p>
+
+<h3>8. Startup failures reach the viewer</h3>
+<pre>boom: invalid API key
+Left “765ee7 Third task”. Continue with: lf resume 1770cd62197c4a90b0e7a2b717c7e42c
+claude exited with 3.</pre>
+<pre>Error: 'claude' is not installed. Install it with `npm install -g @anthropic-ai/claude-code`, then open `claude` to sign in.
+EXIT=1</pre>
+<pre>Error: Session session_doesnotexist was not found
+Error: Task "zzzzzz" is not registered</pre>
+
+<h3>9. The wire Desktop and phone use</h3>
+<p>A raw <code>session.open</code> over the Machine socket received each progress line before the answer, including a note:</p>
+<pre>0.06 {"type":"progress","id":"open-1","step":"This conversation has no saved claude transcript; starting it again from its first request."}
+0.63 {"type":"progress","id":"open-1","step":"Preparing claude"}
+0.73 {"type":"response","id":"open-1",…,"result":{"terminal_id":"4f6a5053-…"}}</pre>
+<p>A Swift probe linked against the built <code>Loopflow</code> module encoded the request with <code>ServerClientMessage.request(.sessionOpen …)</code> and decoded the real replies:</p>
+<pre>decoded: progress(id: "open-1", step: "Preparing claude")
+decoded: response(id: "open-1", traceID: "f355a153-…", result: … 54 bytes, revisions: nil)</pre>
+<p>The server answered an old client's <code>session.continue</code> with <code>invalid</code>: "this server has no operation `session.continue`; update the selected installation". The same connection then answered the next request.</p>
+
+<h3>10. Environment</h3>
+<p>The opening shell exported <code>QA_SHELL_SECRET=shh</code>. It did not reach the work session, which got the server's <code>HOME</code>, <code>CODEX_HOME</code>, <code>LF_HOME</code>/<code>LF_BIN</code> and the repaired <code>PATH</code>, as documented.</p>
+
+<h2>Fixed</h2>
+
+<h3>Work sessions inherited the server's own <code>TERM</code></h3>
+<p>The QA server was started from an agent shell with <code>TERM=dumb</code>, and every work session got <code>TERM=dumb</code>. That only describes whatever started the server, not the held Ghostty terminal. Before this branch, the opener's shell supplied it. The server's environment now drops <code>TERM</code>/<code>COLORTERM</code>, so the holder's defaults apply:</p>
+<lf-diff path="rust/loopflow-execution/src/transport/registry.rs"></lf-diff>
+<p>Afterwards, from the same <code>TERM=dumb</code> server:</p>
+<pre>COLORTERM=truecolor
+TERM=xterm-256color
+TERM_PROGRAM=ghostty</pre>
+<p>Under launchd the server has no <code>TERM</code>, so installed Machines already got <code>xterm-256color</code>. The bug showed only for servers started by hand from a terminal or an agent shell. Desktop shells (<code>task.shell.start</code>) use the same function and get the same fix. <code>docs/dev/environment.md</code> now says so.</p>
+
+<h2>Not reached</h2>
+<ul>
+<li><b>Desktop and phone windows.</b> Building and launching the Dev app on the live Machine was skipped. The Swift encoder and decoder were driven against the real server instead (scenario 9), but the status-socket progress display and the pane were not seen.</li>
+<li><b>Antigravity idle wake.</b> <code>agy</code> is installed, but an unauthenticated provider never reports idle, so the End + Start wake on one PTY was not exercised.</li>
+<li><b>Authenticated Claude and Codex.</b> Only stand-in and sign-in-screen providers were used. The 400 KB first message and the hook concurrency under real Claude rest on the branch's tests.</li>
+<li><b>Interrupting the viewer mid-start.</b> Preparation took under a second, too short to interrupt by hand.</li>
+</ul>
+
+<h2>Worth a look</h2>
+<ol>
+<li><b>Recovery starts Sessions whose open failed.</b> The Fourth task's open failed with "'claude' is not installed". After <code>claude</code> came back and the server restarted, recovery started that Session in the background (<code data-no-check>recover:b6fc07df…</code>, <code>exit=None attempt=1</code>). This fits the documented rule (a work session that died without being quit comes back), but a Session the person never saw start now runs unattended.</li>
+<li><b>Attaching to a running Session shows "Preparing conversation"</b> for a moment, though nothing is prepared.</li>
+<li><b>After a failed start, the "Continue with" line prints before "claude exited with 3."</b>, so the reason comes last.</li>
+</ol>

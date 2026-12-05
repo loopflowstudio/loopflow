@@ -150,8 +150,7 @@ outer loop, then runs `compress` and `qa` once after the design settles.
     - loop:
         - cmd: sync
         - implement        # decides: another planned pass (iterate) or ready for review (advance)
-    - concept-review       # read-only: writes .lf/scratch/concept-review.html
-    - realign              # iterate until "Done when" holds and review targets pass
+    - concept-review       # reviews built area, updates plan targets, decides advance|iterate|blocked
 - compress                 # simplify what the branch touched
 - qa                       # exercise the real change end to end
 - review-and-publish
@@ -169,17 +168,14 @@ collapses the finished pass in `.lf/scratch/plan.md` to one line with its commit
 names the next pass; if a counterexample breaks the plan, it notes what broke
 and advances so review can replan.
 
-`concept-review` simplifies: it judges the work against the common case as
-people actually use it and writes its findings in
-`.lf/scratch/concept-review.html`. A speculative failure case is a note, not a fix.
-`realign` turns the review into `## Review targets` in `.lf/scratch/plan.md`, what
-the next pass must make true for the next review to pass, and `concept-review`
-checks those first. A finding goes into the next pass only when it blocks the
-brief's "Done when", contradicts recorded direction, or shows the model wrong
-in the area; everything else goes under `## Deferred findings`, where
-`ship-review` puts it in front of a person. The outer loop advances once "Done
-when" holds and the targets are met. Outside a loop, `realign` reports what
-remains.
+`concept-review` simplifies and decides the outer loop: it judges the work
+against real use, writes `.lf/scratch/concept-review.html`, and updates
+`.lf/scratch/plan.md` directly (no separate scribe step). A speculative failure
+case is a note, not a fix. A finding goes under `## Review targets` only when it
+blocks the intended outcome, contradicts recorded direction, or shows the model
+wrong in the area; everything else goes under `## Deferred findings`, where
+`ship-review` puts it in front of a person. The outer loop advances once the
+intended outcome and all `## Review targets` hold.
 
 Aim for one diff a person can review in a sitting. Around 2,000 lines of
 non-test change is a soft ceiling.
@@ -249,9 +245,9 @@ headless. Built-in `feature` puts you in the loop at two high-leverage moments:
 ```yaml
 # feature (builtin)
 - interactive: explore      # choose what to build
-- graph: plan               # kickoff, concept-review, realign, write-docs
+- graph: plan               # kickoff, concept-review, write-docs
 - loop:
-    - graph: build          # sync/implement, concept-review, realign, compress, qa, publish PR
+    - graph: build          # sync/implement, concept-review, compress, qa, publish PR
     - interactive: ship-review  # read one summary page; iterate sends feedback back to build
 - graph: deliver            # reflect, land
 ```

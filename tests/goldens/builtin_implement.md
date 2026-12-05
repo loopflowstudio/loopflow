@@ -96,7 +96,7 @@ displayed.
 <lf:skill:implement>
 Turn the next slice of the plan into working code.
 
-Read `.lf/scratch/plan.md`, the agent guide, and any affected user docs (keep their edits intact).
+Read `.lf/scratch/plan.md` (including any `## Review targets` from `concept-review`), the agent guide, and any affected user docs (keep their edits intact).
 
 ## Build one end-to-end slice
 
@@ -116,7 +116,6 @@ Run only the narrowest test targeting what changed — never whole packages, wor
 - **Unclear:** make the simplest reversible choice and note it in `.lf/scratch/questions.md`.
 - **Plan breaks against reality:** stop building on the broken assumption and record what failed in `.lf/scratch/plan.md`.
 - **Undocumented convention discovered:** first enforce it in code, types, lints, or tests. Edit the agent guide only for a repo-wide invariant checks can't catch, and cull or merge something stale so the guide does not grow.
-- When ready for review, write `.lf/scratch/tour.yaml` (`lf help tour`).
 
 ## When to iterate (when asked to decide)
 

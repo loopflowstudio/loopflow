@@ -518,6 +518,11 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: PageCommand,
     },
+    /// Validate, run, grade, and adopt Loopflow evals and experiments
+    Eval {
+        #[command(subcommand)]
+        cmd: EvalCommand,
+    },
     /// Run an inline prompt
     #[command(name = ":")]
     Inline {
@@ -1084,7 +1089,8 @@ impl Commands {
             | Self::Help { .. }
             | Self::Docs { .. }
             | Self::Context { .. }
-            | Self::Page { .. } => false,
+            | Self::Page { .. }
+            | Self::Eval { .. } => false,
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
                 true
             }
@@ -1321,6 +1327,106 @@ pub enum PageHost {
     Auto,
     Desktop,
     Browser,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EvalCommand {
+    /// Inspect evals, configs, and win rule for an experiment (zero LLM spend)
+    List {
+        /// Path to an experiment YAML file
+        #[arg(long, value_name = "PATH")]
+        experiment: PathBuf,
+    },
+    /// Verify holdout probes fail at base_commit and pass at reference_commit (zero LLM spend)
+    Validate {
+        /// Eval file(s) or directories to validate (default: .lf/evals)
+        #[arg(long, num_args = 1..)]
+        evals: Vec<PathBuf>,
+        /// Validate every eval referenced by an experiment YAML file
+        #[arg(long, value_name = "PATH")]
+        experiment: Option<PathBuf>,
+        /// Repository path (default: current directory)
+        #[arg(long, value_name = "PATH")]
+        repo: Option<PathBuf>,
+    },
+    /// Run isolated replicates across evals and candidate configs
+    Run {
+        /// Path to an experiment YAML file
+        #[arg(long, value_name = "PATH")]
+        experiment: PathBuf,
+        /// Directory for replicate sandboxes, diffs, and results
+        #[arg(long, value_name = "PATH")]
+        out: PathBuf,
+        /// Repository path (default: current directory)
+        #[arg(long, value_name = "PATH")]
+        repo: Option<PathBuf>,
+        /// Filter to specific eval IDs
+        #[arg(long, num_args = 1..)]
+        evals: Vec<String>,
+        /// Filter to specific config names
+        #[arg(long, num_args = 1..)]
+        configs: Vec<String>,
+        /// Override replicate count
+        #[arg(long)]
+        replicates: Option<usize>,
+        /// Maximum parallel sandboxes
+        #[arg(long, default_value_t = 3)]
+        workers: usize,
+    },
+    /// Re-run holdout probes and diff metrics on completed sandboxes
+    Reprobe {
+        /// Path to an experiment YAML file
+        #[arg(long, value_name = "PATH")]
+        experiment: PathBuf,
+        /// Directory containing completed replicate sandboxes
+        #[arg(long, value_name = "PATH")]
+        out: PathBuf,
+        /// Filter to specific eval IDs
+        #[arg(long, num_args = 1..)]
+        evals: Vec<String>,
+        /// Maximum parallel workers
+        #[arg(long, default_value_t = 1)]
+        workers: usize,
+    },
+    /// Run each eval's blinded Judge Skill over completed replicates and write scorecard.json
+    Grade {
+        /// Path to an experiment YAML file
+        #[arg(long, value_name = "PATH")]
+        experiment: PathBuf,
+        /// Directory containing completed replicate sandboxes
+        #[arg(long, value_name = "PATH")]
+        out: PathBuf,
+        /// Maximum parallel judge workers
+        #[arg(long, default_value_t = 3)]
+        workers: usize,
+    },
+    /// Render a Markdown scorecard from scorecard.json
+    Report {
+        /// Directory containing scorecard.json
+        #[arg(long, value_name = "PATH")]
+        out: PathBuf,
+    },
+    /// Install the winning candidate config into the repo and optionally commit/publish
+    Apply {
+        /// Path to an experiment YAML file
+        #[arg(long, value_name = "PATH")]
+        experiment: PathBuf,
+        /// Directory containing scorecard.json
+        #[arg(long, value_name = "PATH")]
+        out: PathBuf,
+        /// Repository path (default: current directory)
+        #[arg(long, value_name = "PATH")]
+        repo: Option<PathBuf>,
+        /// Commit the installed config changes
+        #[arg(long)]
+        commit: bool,
+        /// Commit and publish a PR via `lf publish`
+        #[arg(long)]
+        publish: bool,
+        /// Override the `lf` binary used for `publish`
+        #[arg(long = "lf", value_name = "PATH")]
+        lf_bin: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

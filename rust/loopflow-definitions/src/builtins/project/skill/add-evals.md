@@ -34,7 +34,7 @@ For each candidate commit `C` with parent `P = C~1`:
 
 ## 3. Validate before keeping
 
-Run the eval validator on every new eval before committing:
+Run `lf eval validate --evals .lf/evals/<id>` on every new eval before committing:
 - At `base_commit` (`P`): compiles/collects cleanly, existing tests pass, and the holdout **fails**.
 - At `reference_commit` (`C`): the holdout **passes**.
 

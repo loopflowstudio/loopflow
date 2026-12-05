@@ -59,7 +59,7 @@ cargo fmt
 
 ## Design & Testing
 
-- A redesign deletes what it replaces in the same change.
+- When retiring behavior, remove its implementation, obsolete tests, and their unused helpers and fixtures together.
 - Drop preconditions rather than adding guards or allowlists.
 - Mock side effects, not internal wiring; never add factory traits or test-only production parameters (use closures or `#[cfg(test)]`).
 - Fix root causes of flaky tests instead of retrying or widening timeouts.

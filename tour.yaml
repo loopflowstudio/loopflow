@@ -1,18 +1,23 @@
-at: 2155a77f33aaf13350d6259f0619c9811af95a0f
+at: ffba6b50b0951bd6d03a89767bbc7096a6de4ffa
 first:
   - path: docs/work.md
-    why: Create, name, nest, and read Work
-  - path: rust/loopflow/src/lf/commands/task_row.rs
-    why: Saved Work and observed execution in one row
-  - path: rust/loopflow/src/lf/commands/task_create.rs
-    why: CLI receipt and served creation answer
-  - path: rust/loopflow/src/lf/commands/waves.rs
-    why: The direct parent in list and status
-  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
-    why: Indexed reads for a Work family
-  - path: swift/Loopflow/Services/RegistryQuery.swift
-    why: Decode both creation transports
+    why: Create, name and inherit notes through Work
+  - path: docs/telemetry.md
+    why: Activity IDs and subtree selection
+  - path: rust/loopflow-model/src/id.rs
+    why: Work ID shared by readings and planning
+  - path: rust/loopflow-storage/src/sqlite/work_memories.rs
+    why: Read and promote notes through the Work tree
+  - path: rust/loopflow/src/lf/commands/activity.rs
+    why: Resolve recorded activity to current Work addresses
+  - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
+    why: Translate Project-owned notes from released writers
+  - path: swift/Loopflow/Models/WorkMemory.swift
+    why: Desktop memory reading and selection
+  - path: swift/Loopflow/Models/WorkActivity.swift
+    why: Desktop activity reading
   - path: rust/loopflow/tests/task_create_tests.rs
-    why: Replay a nested Work tree
-  - path: tests/fixtures/dto/work_create_receipt.json
-    why: Shared creation shape
+    why: Replay Work naming with an inherited note
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated from the served Rust schema

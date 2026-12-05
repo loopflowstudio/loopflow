@@ -146,3 +146,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - The Desktop pane reader behind `work show --json` still exposes planning under `row.task`. Align the Desktop pane and its Swift mirror in the identity pass. Preserve the internal operation envelopes that released Desktop clients send.
 - Reading a family of 200 rows in a 10,001-row SQLite fixture took 0.37 ms median. The query used primary-key seeks for each requested Work, ancestor and pin.
 - The headless Swift build needed `swift package resolve --package-path swift` once to populate the SwiftTreeSitter submodule and binary artifacts. The Desktop test script limits Git to local transport. After resolving, the package built and the three selected receipt and planning tests passed.
+
+## Work IDs in memory and activity
+
+- Memory and activity send the Work ID as a string. Their displays use the current Work address. A note on a deliverable keeps its ID and owner when the deliverable gains a name.
+- Released writers can still promote a note to a Project after the shared store expands. The expand migration translates that write to the owning Work. Remove the two `work_memory_project_owner_*` triggers alongside the released ownership columns in LOO-1261.
+- The ordinary filing ID and tracker import must change together. Today the tracker receives the local UUID without its prefix. A Machine that sees only the tracker item reconstructs `task_<hex>`, so changing only filing would give the same remote issue two local IDs. Preserve the existing spelling through retries and verify discovery on a second Machine before changing what new filings mint.
+- The existing Session area record uses `primary_scope='wave'`. `agent_sessions.wave_id` and `session_events.wave_id` still reference `waves`. A renamed `task_…` Work has no matching Wave row. Use the existing scope mark and Work owner column for that case, including membership and wake checks.

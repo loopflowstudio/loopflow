@@ -680,8 +680,7 @@ and any execution details.
 
 In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
 `row.task.rank_area_id` identifies the closest named Work, including the row
-itself when named. `row.task.area_id` carries placement in the current Desktop
-sidebar. The row also carries `short_name`, the answering Machine's `pinned`
+itself when named. The row also carries `short_name`, the answering Machine's `pinned`
 value, and effective `links`. Each link's `work_id` identifies the Work that
 owns it.
 

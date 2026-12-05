@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1199 concept review #7: the three targets hold; one thing left about addresses</title>
+<title>LOO-1199 concept review #8: addresses hold; nothing left here needs another pass</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,53 +847,75 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1199 concept review #7: the three targets hold; one thing left about addresses</h1>
+<h1>LOO-1199 concept review #8: addresses hold; nothing left here needs another pass</h1>
 
-<p><strong>Area taken:</strong> the Work tree as a person and an agent meet it at <code>9aca7827c0</code>, every
-planned pass committed: <code>lf work</code> from an empty repository through create, name, nest, address, configure,
-check out and list, with the weight on <em>how you type which Work you mean</em>, since that is what Pass 5g changed.
-<strong>Use it serves:</strong> one person, a laptop and an always-on Machine, about 72 named areas (none nested in
-the live store) over about two thousand Tasks, 70 of them parents, agents running most of the day.
-<strong>Why this area:</strong> the last page left three targets, two of them about names; this page checks them and
-then walks the address rule again as a first visit.</p>
+<p><strong>Area taken:</strong> the Work tree as a person and an agent meet it at <code>6eba9cdcaf</code>, every
+planned pass committed: <code>lf work</code> from an empty repository through create, name, nest, address, move and
+list, with the weight on <em>whether the address printed beside a Work is the one you type</em>, which is what Pass 5h
+changed. <strong>Use it serves:</strong> one person, a laptop and an always-on Machine, about 72 named areas (none
+nested in the live store) over about two thousand Tasks, 70 of them parents, agents running most of the day.
+<strong>Why this area:</strong> the last page left three targets, all about addresses; this page checks them and then
+reads the whole surface once more as a first visit.</p>
 
-<p><strong>How it was checked:</strong> the branch build (<code>target/debug/lf</code>, no source newer than it) in a
-private home and an empty repository under <code>/tmp</code>, no tracker, no network, no Graph started; one checkout
-prepared to test names from inside a Work. Every transcript is from that run; the private home is deleted. Desktop,
-Hub and tracker behavior were not exercised this time.</p>
+<p><strong>How it was checked:</strong> the branch build (<code>target/debug/lf</code>; the only source newer than it
+is a test file) in a private home and an empty repository under <code>/tmp</code>, no tracker, no network, no Graph
+started, every command from the repository root. Every transcript below is from that run; the private home is
+deleted. Desktop, Hub, tracker and addresses typed from inside a checkout were not exercised.</p>
 
-<p><strong>Short version.</strong> All three targets are met. Nothing here calls for another large pass. One finding
-is left in this work's area: a printed address is not always one Work's address, because it leaves out parents that
-have no name. It takes an unusual tree to meet, but the address format is a public name that gets written into
-notes and skills, so it is cheaper to settle before it ships (question 1). Everything else is already written down
-for <code>ship-review</code>.</p>
+<p><strong>Short version.</strong> All three targets are met, and every address the list printed reached the Work
+beside it, including after a parent lost its name and after a move. No finding on this page asks for more work in
+LOO-1199. Addressing has now had three passes for a tree shape the live store does not contain (no area is nested,
+no named Work sits under an unnamed one); it should stop here. What remains is what the plan already holds for
+<code>ship-review</code>: one address format to confirm (question 1), and the ending verbs, still the largest gap
+between what a person means and what the commands are (question 2).</p>
 
-<h2>Review targets (from the plan, Pass 5g)</h2>
+<h2>Review targets (from the plan, Pass 5h)</h2>
 
 <table>
   <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What I saw</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>Every top-level name can be typed from the repository</td><td>yes</td>
-      <td><pre>$ lf work create --name sync          # platform/sync already open
+    <tr><td>1</td><td>Every printed address resolves to exactly the Work it is printed beside</td><td>yes</td>
+      <td><pre>$ lf work create "Loose thing" --parent platform/sync
+12edc3 · Loose thing
+$ lf work create --name deep --parent 12edc3
+platform/sync/12edc3/deep · deep
+$ lf work create --name deep --parent platform/sync
+platform/sync/deep · deep
+$ lf work list
+platform · platform
+  platform/sync · Sync stability
+    12edc3 · — · Loose thing
+      platform/sync/12edc3/deep · deep
+        0bed73 · — · Grandchild
+    platform/sync/deep · deep
+$ lf work status platform/sync/12edc3/deep     # parent: 12edc3
+$ lf work status platform/sync/deep            # parent: platform/sync
+
+$ lf work create --name sync                   # a top-level sync
+$ lf work update platform --name none
+$ lf work list
 sync · sync
-$ lf work status sync
-sync · sync
-  parent: repository
-$ lf work update sync --name sync2
-sync2 · sync
-$ lf work status release              # platform/release and sync/release, no top-level one
-Error: invalid data: Work "release" is ambiguous: platform/release (cf05df5f-…), sync/release (334feacb-…)
-$ lf work status platform/release     # resolves
-$ lf work status sync/release         # resolves</pre>
-      <code>--parent sync</code> follows the same rule. From a checkout under <code>platform/sync</code>,
-      <code>sync</code> is <code>platform/sync</code> and <code>release</code> is <code>platform/release</code>:
-      nearest first, as one level down. No new syntax.</td></tr>
-    <tr><td>2</td><td>The nested-name error says Work and how</td><td>yes</td>
-      <td><pre>$ lf work create --name a/b
-Error: invalid data: Work name must be one segment: "a/b". Use --name b --parent a</pre></td></tr>
-    <tr><td>3</td><td>Docs stop teaching <code>area_id</code></td><td>yes</td>
-      <td>The only <code>area_id</code> left under <code>docs/</code> is <code>rank_area_id</code>
-      (<code>docs/work.md:686</code>).</td></tr>
+503936 · — · platform
+  503936/sync · Sync stability
+    12edc3 · — · Loose thing
+      503936/sync/12edc3/deep · deep
+    503936/sync/deep · deep</pre>
+      A loop over <code>lf work list --json</code> ran <code>lf work status</code> on every
+      <code>identifier</code> and compared IDs: all eight matched in the un-named state, and again after
+      <code>platform</code> got its name back and <code>platform/sync/deep</code> moved to <code>sync/deep</code>.
+      One exception needs a Work named like another's short ID; see the notes.</td></tr>
+    <tr><td>2</td><td>A path segment accepts a child's name or short ID prefix, name first; bare names keep
+      nearest-scope-first</td><td>yes</td>
+      <td><pre>$ lf work status platform/sync/12edc/deep      # 5-character prefix: reaches it
+$ lf work status platform/sync/12edc3f7/deep   # longer prefix: reaches it
+$ lf work status sync                          # the top-level one
+$ lf work status deep
+Error: invalid data: Work "deep" is ambiguous: platform/sync/12edc3/deep, platform/sync/deep</pre>
+      A three-character prefix (<code>12e</code>) is not accepted; that is the existing short-ID floor.</td></tr>
+    <tr><td>3</td><td>The ambiguity error prints paths without re-resolving them</td><td>yes</td>
+      <td>The loop is gone from <code>select_in_scope</code>; <code>select_match</code> prints
+      <code>work_path</code> for each candidate. <code>docs/work.md:667</code> reads "Ambiguous name errors offer
+      paths you can use to select a match."</td></tr>
   </tbody>
 </table>
 
@@ -906,183 +928,214 @@ Error: invalid data: Work name must be one segment: "a/b". Use --name b --parent
       <td>yes</td><td>SQL names wait for LOO-1261, as planned.</td></tr>
     <tr><td>An area: Work I gave a name</td>
       <td><code>short_name IS NOT NULL</code> decides section, <code>--named</code>, address, tracker shape, which
-      conversation opens</td><td>yes</td><td>Confirm at ship-review (question 2).</td></tr>
+      conversation opens</td><td>yes</td><td>Chosen with nobody there; confirm at ship-review (in the plan).</td></tr>
     <tr><td>A name I type to mean one Work</td>
-      <td>bare name: nearest scope first, then anywhere if unique</td><td>yes</td>
-      <td>Target 1. Reads like a shell: nearest wins.</td></tr>
+      <td>bare name: nearest scope first, then anywhere if unique</td><td>yes</td><td></td></tr>
     <tr><td>The address printed beside a Work is that Work's address</td>
-      <td><code>work_path</code>: the names of the <em>named</em> ancestors, joined; uniqueness is per actual
-      parent</td><td>no</td>
-      <td>Two ideas under one name: "where it sits" and "what to type". Two open Works can print the same address
-      (finding 1).</td></tr>
+      <td><code>work_path</code>: every parent, a name where there is one, else the short ID; segments resolved one
+      child at a time</td><td>yes</td>
+      <td>Was the "no" on the last page. Now true by construction for ordinary names.</td></tr>
+    <tr><td>Which area a Work is in</td>
+      <td>two wire fields: <code>area_id</code> (the released Wave mirror Desktop still joins on) and
+      <code>rank_area_id</code> (the nearest named Work)</td><td>no</td>
+      <td>One idea, two fields that disagree: <code>platform/sync/12edc3/deep</code> is itself an area, with
+      <code>area_id</code> = <code>sync</code>; <code>platform/sync/deep</code> has <code>area_id</code> = itself.
+      Docs teach only <code>rank_area_id</code>. Leaves with Desktop navigator Task <code>0af6af</code>; not this
+      work.</td></tr>
     <tr><td>Tell me about this Work</td><td><code>status</code>, <code>show</code>, <code>detail</code></td>
       <td>no</td><td>One idea, three commands. Separate Task, already in the plan.</td></tr>
     <tr><td>I am finished with this / I gave up on this</td>
       <td><code>complete</code>, <code>abandon</code>, <code>retire</code>, <code>delete</code></td><td>no</td>
-      <td>Four endings, three answers for open children. Waiting for a person (question 3).</td></tr>
+      <td>Four endings, three answers for open children. Waiting for a person (question 2).</td></tr>
     <tr><td>One Work in <code>--json</code></td><td>one planning record under <code>task</code></td><td>yes</td>
       <td>The key stays <code>task</code> until LOO-1261.</td></tr>
-    <tr><td>The commands for Work</td><td><code>lf work</code>; top-level help lists only <code>work</code>;
-      <code>lf task</code> and four <code>lf wave</code> spellings route to the same handlers</td><td>yes</td>
-      <td><code>lf work --help</code> is 39 commands in one flat list (note).</td></tr>
+    <tr><td>The commands for Work</td><td><code>lf work</code>; <code>lf task</code> and four <code>lf wave</code>
+      spellings route to the same handlers</td><td>yes</td>
+      <td><code>lf work --help</code> is 39 commands in one flat list, opening with <code>detail</code> (note).</td></tr>
     <tr><td>My defaults and notes follow the tree</td><td><code>work_settings</code>,
-      <code>work_memories.owner_id</code></td><td>yes</td>
-      <td><code data-no-check>work_settings/25fe30e3-…: agent saved</code>; the note lists as
-      <code>inherited  platform</code> under <code>platform/sync</code>.</td></tr>
+      <code>work_memories.owner_id</code></td><td>yes</td><td>Not exercised this time; unchanged since review #7.</td></tr>
     <tr><td>The Linear Project for this area</td><td><code>work_links</code>, nearest linked ancestor</td><td>yes</td>
       <td>Not exercised (no tracker).</td></tr>
     <tr><td>Keep this in my sidebar</td><td><code>work_pins</code></td><td>yes</td><td>Not exercised this time.</td></tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: an address that leaves out a level</h2>
+<h2>What Pass 5h built</h2>
 
-<p>An address is built from the names of a Work's named ancestors. A parent with no name is skipped. The list
-indents under that parent, but the address does not mention it, and names only have to differ among children of the
-same parent. So two open Works can carry one address, and neither can then be reached by it.</p>
+<p>The resolver walks a path one child at a time. For each segment: an exact child ID, then an open child's name,
+then a child ID prefix, then an ended child's name.</p>
 
-<pre>$ lf work create "Loose thing" --parent platform/sync
-c537a0 · Loose thing
-$ lf work create --name deep --parent c537a0
-platform/sync/deep · deep
-$ lf work create --name deep --parent platform/sync
-platform/sync/deep · deep
-$ lf work list
-platform · platform
-  platform/sync · Sync stability
-    platform/sync/deep · deep
-    c537a0 · — · Loose thing
-      platform/sync/deep · deep
-$ lf work status platform/sync/deep
-Error: invalid data: Work "platform/sync/deep" is ambiguous: 27268702-…, b3940423-…
-$ lf work status platform/sync/c537a0/deep
-No Work saved for this selector.</pre>
-
-<p>The same thing from the other direction: taking the name off a parent shortens every address under it, onto
-whatever is already there.</p>
-
-<pre>$ lf work update platform --name none
-$ lf work list
-25fe30 · — · platform
-  sync · Sync stability            # was platform/sync
-  release · release
-sync · sync                        # the top-level one
-$ lf work status sync              # reaches only the top-level one; the other needs its ID</pre>
-
-<p>Pass 5g already met this and worked around it where the error is written: before offering a path, the error
-re-runs the resolver on it to see whether typing it would work, and falls back to the ID.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/ancestry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/ancestry.rs:66-95</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        let matches = named_matches(conn, repository, address, scope)?;</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        match matches.as_slice() {</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>            [(id, _)] =&gt; return Ok(Some(id.clone())),</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            [] =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            _ =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>                let mut choices = Vec::with_capacity(matches.len());</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>                for (id, path) in &amp;matches {</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>                    // Unnamed ancestors can make paths coincide, and a path can</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>                    // also resolve closer to the current scope.</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>                    let candidate = WorkSelector::parse(path);</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                    let resolves = if path.eq_ignore_ascii_case(address) {</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>                        false</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                    } else if let Some(exact) = select_exact(conn, repository, candidate.id())? {</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                        exact == *id</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                    } else if let Some(path) = candidate.name_address() {</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                        matches!(named_matches(conn, repository, path, scope)?.as_slice(),</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>                            [(selected, _)] if selected == id)</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>                    } else {</td></tr>
-<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>                        false</td></tr>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>                    };</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                    choices.push(if resolves {</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>                        format!(&quot;{path} ({id})&quot;)</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>                    } else {</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>                        id.to_string()</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>                    });</td></tr>
-<tr class="lf-code-row" data-line="91"><td class="lf-ln lf-ln-single">91</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>                return Err(crate::StoreError::InvalidData(format!(</td></tr>
-<tr class="lf-code-row" data-line="93"><td class="lf-ln lf-ln-single">93</td><td>                    &quot;Work {address:?} is ambiguous: {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="94"><td class="lf-ln lf-ln-single">94</td><td>                    choices.join(&quot;, &quot;)</td></tr>
-<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>                )));</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/ancestry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/ancestry.rs:199-238</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>fn select_child(</td></tr>
+<tr class="lf-code-row" data-line="200"><td class="lf-ln lf-ln-single">200</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-code-row" data-line="201"><td class="lf-ln lf-ln-single">201</td><td>    repository: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="202"><td class="lf-ln lf-ln-single">202</td><td>    parent: &amp;WorkId,</td></tr>
+<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    segment: &amp;str,</td></tr>
+<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>) -&gt; StoreResult&lt;Option&lt;WorkId&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>    let selector = WorkSelector::parse(segment);</td></tr>
+<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>    // Like a standalone exact ID, this is the unambiguous spelling even if</td></tr>
+<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>    // a sibling uses that same string as its name.</td></tr>
+<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>    if let Some(id) = &amp;selector.exact_id {</td></tr>
+<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>        if conn</td></tr>
+<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>            .prepare_cached(</td></tr>
+<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>                &quot;SELECT 1 FROM tasks WHERE id=?1 AND parent_task_id=?2 AND repository_id=?3&quot;,</td></tr>
+<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>            )?</td></tr>
+<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>            .exists(params![id, parent, repository])?</td></tr>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>            return Ok(Some(id.clone()));</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>    let name = &quot;SELECT id FROM tasks WHERE parent_task_id=?1 AND repository_id=?2</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>                AND short_name IS NOT NULL AND lower(short_name)=lower(?3)&quot;;</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>    let args = params![parent, repository, segment];</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>    let open = conn</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>        .prepare_cached(&amp;format!(&quot;{name} AND {OPEN_WORK}&quot;))?</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        .query_row(args, |row| row.get(0))</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        .optional()?;</td></tr>
+<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    if open.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="226"><td class="lf-ln lf-ln-single">226</td><td>        return Ok(open);</td></tr>
+<tr class="lf-code-row" data-line="227"><td class="lf-ln lf-ln-single">227</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="228"><td class="lf-ln lf-ln-single">228</td><td>    let matches = prefix_matches(conn, repository, Some(parent), &amp;selector)?;</td></tr>
+<tr class="lf-code-row" data-line="229"><td class="lf-ln lf-ln-single">229</td><td>    if !matches.is_empty() {</td></tr>
+<tr class="lf-code-row" data-line="230"><td class="lf-ln lf-ln-single">230</td><td>        return select_match(conn, segment, matches);</td></tr>
+<tr class="lf-code-row" data-line="231"><td class="lf-ln lf-ln-single">231</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="232"><td class="lf-ln lf-ln-single">232</td><td>    // Old names still work when no current name or ID uses the segment.</td></tr>
+<tr class="lf-code-row" data-line="233"><td class="lf-ln lf-ln-single">233</td><td>    let ended = conn</td></tr>
+<tr class="lf-code-row" data-line="234"><td class="lf-ln lf-ln-single">234</td><td>        .prepare_cached(&amp;format!(&quot;{name} AND NOT ({OPEN_WORK}) LIMIT 2&quot;))?</td></tr>
+<tr class="lf-code-row" data-line="235"><td class="lf-ln lf-ln-single">235</td><td>        .query_map(args, |row| row.get(0))?</td></tr>
+<tr class="lf-code-row" data-line="236"><td class="lf-ln lf-ln-single">236</td><td>        .collect::&lt;Result&lt;Vec&lt;_&gt;, _&gt;&gt;()?;</td></tr>
+<tr class="lf-code-row" data-line="237"><td class="lf-ln lf-ln-single">237</td><td>    select_match(conn, segment, ended)</td></tr>
+<tr class="lf-code-row" data-line="238"><td class="lf-ln lf-ln-single">238</td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/ancestry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/ancestry.rs:210-218</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="210"><td class="lf-ln lf-ln-single">210</td><td>/// Path through the named ancestors, including any ended ancestor.</td></tr>
-<tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>pub(crate) fn work_path(id: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="212"><td class="lf-ln lf-ln-single">212</td><td>    format!(</td></tr>
-<tr class="lf-code-row" data-line="213"><td class="lf-ln lf-ln-single">213</td><td>        &quot;({} SELECT group_concat(short_name, &#39;/&#39;) FROM (</td></tr>
-<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>             SELECT w.short_name FROM lineage l CROSS JOIN tasks w ON w.id=l.id</td></tr>
-<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>             WHERE w.short_name IS NOT NULL ORDER BY l.depth DESC))&quot;,</td></tr>
-<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        lineage(id),</td></tr>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>    )</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>}</td></tr>
+
+<p>The printer is where the cost went. It prints the name, or the six-character ID, and falls back to the full ID in
+three cases: the named Work is ended, a sibling's ID equals the name, or a sibling's name or ID shares the short
+prefix. Those branches are the price of names and ID prefixes sharing one segment namespace.</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/work/ancestry.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/work/ancestry.rs:288-322</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="288"><td class="lf-ln lf-ln-single">288</td><td>/// Repository-relative address through every parent, including ended Work.</td></tr>
+<tr class="lf-code-row" data-line="289"><td class="lf-ln lf-ln-single">289</td><td>pub(crate) fn work_path(id: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-code-row" data-line="290"><td class="lf-ln lf-ln-single">290</td><td>    format!(</td></tr>
+<tr class="lf-code-row" data-line="291"><td class="lf-ln lf-ln-single">291</td><td>        &quot;({}, parts AS (</td></tr>
+<tr class="lf-code-row" data-line="292"><td class="lf-ln lf-ln-single">292</td><td>             SELECT w.id,w.parent_task_id,w.repository_id,w.short_name,</td></tr>
+<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>                    ({OPEN_WORK}) AS open,l.depth,CASE</td></tr>
+<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>                 WHEN substr(w.id,1,5)=&#39;task_&#39; THEN substr(w.id,6,6)</td></tr>
+<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>                 ELSE substr(w.id,1,6) END AS prefix</td></tr>
+<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>             FROM lineage l CROSS JOIN tasks w ON w.id=l.id WHERE l.parent IS NOT NULL</td></tr>
+<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>         ) SELECT group_concat(segment, &#39;/&#39;) FROM (</td></tr>
+<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>             SELECT CASE</td></tr>
+<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>                 WHEN p.short_name IS NOT NULL THEN</td></tr>
+<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>                     CASE WHEN NOT p.open OR EXISTS(</td></tr>
+<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>                         SELECT 1 FROM tasks other WHERE other.id=lower(p.short_name)</td></tr>
+<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>                           AND other.repository_id=p.repository_id AND other.id!=p.id</td></tr>
+<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>                           AND (p.parent_task_id=p.repository_id OR other.parent_task_id=p.parent_task_id)</td></tr>
+<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>                     ) THEN p.id ELSE p.short_name END</td></tr>
+<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>                 WHEN length(p.prefix)=6 AND p.prefix NOT GLOB &#39;*[^0-9a-f]*&#39;</td></tr>
+<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>                   AND NOT EXISTS(</td></tr>
+<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>                       SELECT 1 FROM tasks WHERE parent_task_id=p.parent_task_id</td></tr>
+<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>                         AND short_name IS NOT NULL AND lower(short_name)=p.prefix AND {OPEN_WORK}</td></tr>
+<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>                   ) AND NOT EXISTS(</td></tr>
+<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>                       SELECT 1 FROM tasks other WHERE other.id!=p.id AND other.id!=p.repository_id</td></tr>
+<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>                         AND (p.parent_task_id=p.repository_id OR other.parent_task_id=p.parent_task_id)</td></tr>
+<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>                         AND +other.repository_id=p.repository_id AND (</td></tr>
+<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>                             (other.id&gt;=p.prefix AND other.id&lt;p.prefix||&#39;~&#39;)</td></tr>
+<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>                             OR (other.id&gt;=&#39;task_&#39;||p.prefix AND other.id&lt;&#39;task_&#39;||p.prefix||&#39;~&#39;)</td></tr>
+<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>                         )</td></tr>
+<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>                   ) THEN p.prefix</td></tr>
+<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>                 ELSE p.id END AS segment</td></tr>
+<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>             FROM parts p ORDER BY p.depth DESC</td></tr>
+<tr class="lf-code-row" data-line="319"><td class="lf-ln lf-ln-single">319</td><td>         ))&quot;,</td></tr>
+<tr class="lf-code-row" data-line="320"><td class="lf-ln lf-ln-single">320</td><td>        lineage(id),</td></tr>
+<tr class="lf-code-row" data-line="321"><td class="lf-ln lf-ln-single">321</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="322"><td class="lf-ln lf-ln-single">322</td><td>}</td></tr>
 </tbody></table></div></div>
+
+<p>This is more SQL than the rule deserves at today's use, and it is correct and tested, so it stays. It is on the
+page so that whoever rules on "what a name may be" (already in the plan's deferred findings) knows what that ruling
+could delete: if a name could never read as an ID, both collision branches and the name-first ordering go. No rule
+is proposed here, because the obvious one would refuse <code>facade</code> and <code>decade</code>.</p>
+
+<h2>The biggest mismatch: four ways to end Work</h2>
+
+<p>Not new, and not changed by this pass; it is the largest remaining distance between what a person means and what
+they must choose. A person holds two ideas: "this is done" and "I am dropping this". The help offers four verbs, and
+which one you pick silently decides what happens to open Work underneath.</p>
+
+<pre>$ lf work --help
+  complete   Complete a Work without moving its Graph; open children need --children
+  retire     End Work and move its open children to its parent
+  abandon    Cancel Work and close any linked issue or PR. Its children keep their placement
+  delete     Cancel unfinished placed work, clean up delivery, then trash the tracker item</pre>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Built at 9aca7827c0</h3>
-    <pre>address = names of named ancestors
-unnamed parent: left out
+    <h3>Built at 6eba9cdcaf</h3>
+    <pre>complete   stops, asks --children
+retire     lifts children, no question
+abandon    leaves children under an
+           ended parent
+delete     trashes the tracker item
 
-platform/sync/deep     (under sync)
-platform/sync/deep     (under c537a0)
-
-unique: per parent
-address: can repeat
-error text: re-resolves each path
-  it is about to suggest</pre>
+4 open Tasks in the live store sit
+under an ended parent today</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed (not built)</h3>
-    <pre>address = the parent chain
-unnamed parent: shown as the short ID
-  the list already prints for it
+    <h3>Proposed on reviews #2, #4, #5, #7 (not built)</h3>
+    <pre>complete   done
+abandon    dropped
+both: with open children, stop and
+  ask --children rehome | abandon
 
-platform/sync/deep
-platform/sync/c537a0/deep
-
-unique: per parent (same index)
-address: unique by construction
-error text: prints the paths</pre>
+no retire; lf wave remove becomes
+  abandon --children rehome
+delete     unchanged (a filing mistake)</pre>
   
   </div>
 </div>
 
 
-<p><strong>Traced through.</strong> Storage: nothing changes; the sibling-name index already makes each segment
-unique under its parent. Display: <code>work_path</code> stops filtering on <code>short_name IS NOT NULL</code> and
-prints the short ID (or tracker identifier) for an unnamed segment. Resolver: a path segment may be a child's name
-or a child's ID prefix. Recovery: un-naming <code>platform</code> gives <code>25fe30/sync</code>, which is ugly and
-true, and still distinct from <code>sync</code>. The re-resolve loop in the error path goes. The docs sentence
-"Ambiguity errors offer paths and IDs" becomes "offer paths".</p>
-
-<p><strong>Counterexample kept:</strong> today's short form still works for the ordinary case, because a bare
-<code>deep</code> from anywhere resolves when it is the only one. What changes on purpose is only what is
-<em>printed</em> as the full address of a named Work that sits under an unnamed one. In the live store that is no
-Work at all (no area is nested), so nothing a person has typed before changes.</p>
+<p>The stored record is the same either way (<code>ended_at</code>, <code>end_reason</code>, the word in
+<code>status</code>), so this is a command-surface change that can land after merge without a migration or a Hub
+change. It is fenced by a decision a person made (retire lifts, abandon keeps), which is why it has been carried
+rather than built.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Two open Works can print the same address</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Stop iterating on addresses</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, small: one SQL expression, one resolver step, one loop deleted, one docs sentence. It makes the rule
-  "the address printed is the address to type" true without a guard. <strong>How likely:</strong> the collision
-  itself needs the same name twice under one area with an unnamed Work between them, or un-naming a parent; neither
-  is common. What is common enough is its precondition: 70 Tasks are parents, and naming a child of one is exactly
-  what this branch newly allows. The reason to do it now is not the collision rate but that the address format is
-  public; notes, skills and scripts will hold addresses once this ships.</p>
-  <p>Passed over: <em>names unique within the nearest named ancestor</em>. It keeps addresses short, but un-naming
-  or moving a parent would then have to refuse or rename, which is a guard where the other option needs none.
-  Passed over: <em>leave as built</em>; the error path already carries code whose only job is to cope with it.</p>
+  <p>Not a defect: a recommendation about the loop. The three targets hold. The remaining address oddities all need
+  a Work whose name is a hex string matching another Work's short ID, which nobody has. Further hardening here would
+  make the resolver bigger for a tree shape the live store does not contain. Send the address format to
+  <code>ship-review</code> as question 1 and move on.</p>
 </div>
-  <div data-choice="f1" data-label="Two open Works can print the same address">
+  <div data-choice="f1" data-label="Stop iterating on addresses">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Two endings instead of four</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Separate outcome, as above: remove <code>retire</code>, make <code>complete</code> and <code>abandon</code> ask
+  the same question about open children, alias <code>lf wave remove</code>. Takes a person reversing Locked
+  Decision 6 first. No schema or wire change.</p>
+</div>
+  <div data-choice="f2" data-label="Two endings instead of four">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1092,60 +1145,68 @@ Work at all (no area is nested), so nothing a person has typed before changes.</
 
 <h3>Notes, not findings</h3>
 <ul>
-  <li><strong>Status and list print the pair in opposite orders</strong>: list <code>platform/sync · Sync
-  stability</code>, status <code>Sync stability · platform/sync</code>. Output detail; goes with the
-  status/show/detail Task.</li>
-  <li><strong>An unknown selector still exits 0</strong>, now with a second line
-  (<code>No Work saved for this selector.</code> / <code>No execution allocated.</code>). A mistyped path looks
-  like success to an agent reading exit codes. Carried; its own small Task.</li>
-  <li><strong><code>lf work create --help</code></strong> describes the flag as "Save a name for this area". That is
-  the one place a first-time reader learns that a name makes an area; it is enough, and it depends on question 2
-  staying (a).</li>
-  <li><strong>Carried, unchanged:</strong> <code>lf work --help</code> lists 39 commands flat and opens with
-  <code>detail</code>; area rows print two columns, others three; <code>config explain agent</code> answers with
-  every setting; what characters a name may hold (<code>--name 1f4c30</code> can shadow a short ID; this matters a
-  little more if finding 1 is taken, since a segment could then be read as either, name first).</li>
+  <li><strong>Speculative: an unnamed Work's own label is not protected the way path segments are.</strong>
+  <pre>$ lf work create --name 12edc3 --parent platform/sync     # same string as Loose thing's short ID
+$ lf work list
+    12edc3 · — · Loose thing
+      platform/sync/12edc3f7-501b-8e30-ade5-a0836c667700/deep · deep
+    platform/sync/12edc3 · 12edc3
+$ lf work status 12edc3                                   # reaches the named one, not Loose thing
+$ lf work status platform/sync/12edc3/deep                # the address printed a minute ago
+No Work saved for this selector.</pre>
+  The child's path switched to the full ID, as designed; the row label <code>12edc3</code> did not, and a
+  previously printed address stopped resolving. Needs a hex-shaped name equal to a sibling's short ID. Belongs with
+  "what a name may be".</li>
+  <li><strong>An unknown selector still exits 0 in text and 1 in JSON</strong>, and the JSON error says Task:
+  <pre>$ lf work status nope
+No Work saved for this selector.
+No execution allocated.
+[exit 0]
+$ lf work status nope --json
+Error: this Task is not registered in Loopflow
+[exit 1]</pre>
+  Carried; its own small Task. The saved-address case above lands here too, so a stale address looks like success
+  to an agent reading exit codes.</li>
+  <li><strong>A name may hold a space</strong>: <code>lf work create --name "My Area"</code> prints
+  <code>My Area · My Area</code>. Carried under "what a name may be".</li>
+  <li><strong><code>lf work list --named</code> prints a bare <code>12edc3</code> line</strong> for the unnamed
+  parent it has to show for context, with no title. Output detail.</li>
+  <li><strong>Carried, unchanged:</strong> status and list print name and title in opposite orders;
+  <code>lf work --help</code> lists 39 commands flat; area rows print two columns, others three;
+  <code>config explain agent</code> answers with every setting.</li>
   <li><strong>Still chosen with nobody there, for ship-review:</strong> extend <code>tasks</code> in place and rename
-  in 30 days; one root per repository ID; naming a Work that has an issue leaves the issue linked; the JSON key
-  stays <code>task</code>; <code>lf wave</code> kept as four aliases; the migration checker rule edited with the
-  migration; new filings mint marked bare UUIDs (upgrade both Machines together); first-time Linear Team claim has
-  no public entry point; installed <code>lf task list --json</code> failing against an upgraded store after a new
-  filing.</li>
+  in 30 days; one root per repository ID; a name is what makes an area, and naming a Work that has an issue leaves
+  the issue linked; the JSON key stays <code>task</code>; <code>lf wave</code> kept as four aliases; the migration
+  checker rule edited with the migration; new filings mint marked bare UUIDs (upgrade both Machines together);
+  first-time Linear Team claim has no public entry point; installed <code>lf task list --json</code> failing against
+  an upgraded store after a new filing.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. What the address of a named Work under an unnamed one looks like">
+<div data-choice="q1" data-label="1. The address of a named Work under an unnamed one (built as a)">
   <p>1. You file "Loose thing" under <code>platform/sync</code> and never name it. Later you put a named Work
-  <code>deep</code> under it. What should Loopflow print, and accept, as the full address of <code>deep</code>? This
-  is hard to change once people and agents have saved addresses.</p>
-  <button data-value="a">a. <code>platform/sync/c537a0/deep</code>. The address shows every level; the unnamed one appears by its short ID. Every address means exactly one Work. (recommended)</button>
-  <button data-value="b">b. <code>platform/sync/deep</code>, as built. Shorter; if another <code>deep</code> sits directly under <code>sync</code>, both print the same address and you use an ID.</button>
-  <button data-value="c">c. <code>platform/sync/deep</code>, and Loopflow refuses a second <code>deep</code> anywhere under <code>sync</code> until a named Work comes between them. Short and unique, but removing a parent's name can then be refused.</button>
+  <code>deep</code> under it. Loopflow now prints and accepts <code>platform/sync/12edc3/deep</code>: every level
+  shows, the unnamed one by its short ID. Take the name off <code>platform</code> and everything under it reads
+  <code>503936/sync/…</code>. People and agents will save these addresses, so this is hard to change after it
+  ships. Keep it?</p>
+  <button data-value="a">a. Keep it. Every address means exactly one Work. (built; recommended)</button>
+  <button data-value="b">b. Shorter: skip unnamed levels (<code>platform/sync/deep</code>). Two Works can then print the same address and you fall back to an ID.</button>
 </div>
 
-<div data-choice="q2" data-label="2. Naming a Task you already filed (built as a)">
-  <p>2. You filed "Unify Work tree" as an ordinary Task. Later you name it <code>work-tree</code>. As built, you
-  just made it an area: with nothing running on it, it lists like <code>platform</code> does and leaves the Backlog
-  agents pick from. Take the name off and it is a Task again; take the name off <code>platform</code> and
-  <code>platform</code> becomes a Backlog Task too. Keep it?</p>
-  <button data-value="a">a. Keep it. A name is what makes an area. (built; recommended)</button>
-  <button data-value="b">b. A name should only be a handy address. Whether something is an area is a separate thing I say when I create it. This adds a saved "is an area" fact, which reverses the earlier decision against one.</button>
-</div>
-
-<div data-choice="q3" data-label="3. Ending something that has open work under it">
-  <p>3. You are done with the <code>payments</code> area, or with a parent Work, and three things under it are still
+<div data-choice="q2" data-label="2. Ending something that has open work under it">
+  <p>2. You are done with the <code>payments</code> area, or with a parent Work, and three things under it are still
   open. As built: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended
-  thing, <code>complete</code> stops and asks. Asked on earlier pages; nothing else waits on it.</p>
-  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No <code>retire</code>. (recommended)</button>
+  thing, <code>complete</code> stops and asks. Nothing else waits on this, and it can change after merge.</p>
+  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No <code>retire</code>. File it as its own Task. (recommended)</button>
   <button data-value="b">b. As built. Stop asking.</button>
 </div>
 
-<div data-question="q4" data-label="4. Anything this reads wrongly about how you use Work">
+<div data-question="q3" data-label="3. Anything this reads wrongly about how you use Work">
   <textarea></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1199"},"directory":"/Users/jack/src/loopflow.loo-1199-unify-waves-projects","base":"7f8af01eb92fd197645f3552f2d1b4d9b0d18c33","head":"9aca7827c0","path":".lf/scratch/concept-review.html","build_id":"df69076d9faec129","protocol":{"revision":15,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1199"},"directory":"/Users/jack/src/loopflow.loo-1199-unify-waves-projects","base":"7f8af01eb92fd197645f3552f2d1b4d9b0d18c33","head":"6eba9cdcaf","path":".lf/scratch/concept-review.html","build_id":"b1742466cbb08f00","protocol":{"revision":15,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

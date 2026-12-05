@@ -1,0 +1,219 @@
+//! Start a Session in its Machine's holder. The launch lock covers workspace
+//! admission, attachment claim and transfer to the provider.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use loopflow_execution::engine::Error;
+use loopflow_execution::harness::native_session;
+use loopflow_execution::harness::provider_launch::LaunchContext;
+use loopflow_execution::harness::LaunchKind;
+use loopflow_execution::ops::human_session::{self, SessionInput};
+use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
+use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
+use loopflow_model::id::{LfSessionId, TerminalId};
+use loopflow_storage::sqlite::SqliteStore;
+
+#[derive(Debug)]
+pub(super) struct Start {
+    pub session: LfSessionId,
+    pub request: String,
+    pub rows: u16,
+    pub cols: u16,
+    pub settings: Option<String>,
+    pub placement: Option<String>,
+}
+
+impl Start {
+    pub fn new(session: LfSessionId, request: String) -> Self {
+        Self {
+            session,
+            request,
+            rows: 0,
+            cols: 0,
+            settings: None,
+            placement: None,
+        }
+    }
+}
+
+pub(super) fn start(
+    terminals: &Registry,
+    start: Start,
+    progress: &(dyn Fn(String) + Sync),
+) -> Result<TerminalId> {
+    let _launch = human_session::lock_session_process(&start.session)?;
+    start_locked(terminals, start, progress, None)
+}
+
+pub(super) fn wake(
+    store: &SqliteStore,
+    adapter: &SteerAdapter,
+    cwd: &Path,
+    terminals: &Registry,
+    terminal: &TerminalId,
+    pid: u32,
+) -> Result<()> {
+    let session = LfSessionId::from(adapter.session.as_str());
+    let _launch = human_session::lock_session_process(&session)?;
+    if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
+        return Ok(());
+    }
+    let Some((steers, claimed_at)) = steer::claim_launch(store, cwd, adapter, true)? else {
+        return Ok(());
+    };
+    let ids = steers.steers.clone();
+    let result = (|| {
+        let Some(kept) = terminals.end_for_wake(terminal, pid)? else {
+            return Ok(false);
+        };
+        let request = format!(
+            "{}wake:{}",
+            loopflow_execution::ops::recovery::RECOVER_REQUEST,
+            uuid::Uuid::new_v4()
+        );
+        start_locked(
+            terminals,
+            Start::new(session, request),
+            &|_| {},
+            Some((kept, steers)),
+        )?;
+        Ok::<_, anyhow::Error>(true)
+    })();
+    match result {
+        Ok(true) => store.record_start_failure(&adapter.session.as_str().into(), None)?,
+        Ok(false) => store.release_launch_steers(&adapter.session, &ids, claimed_at)?,
+        Err(error) => {
+            if !Error::is_outcome_unknown(&error) {
+                store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
+            }
+            store.record_wake_failure(adapter, &format!("{error:#}"))?;
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+fn start_locked(
+    terminals: &Registry,
+    start: Start,
+    progress: &(dyn Fn(String) + Sync),
+    wake: Option<(KeptTerminal, ClaimedSteers)>,
+) -> Result<TerminalId> {
+    if let Some(terminal) = terminals.started_session(&start.session, &start.request) {
+        return Ok(terminal);
+    }
+    if let Some(terminal) = terminals.pending_terminal(&start.session, None) {
+        return Err(loopflow_execution::transport::registry::waiting(&terminal).into());
+    }
+    let (kept, steers) = wake.unzip();
+    let store = Arc::new(
+        loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store())?
+            .context("Machine registry is unavailable")?,
+    );
+    let snapshot = store.sqlite.session(&start.session)?.ok_or_else(|| {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            "Session is unavailable",
+        )
+    })?;
+    let settings = start
+        .settings
+        .as_deref()
+        .map(|yaml| {
+            serde_yaml_ng::from_str::<serde_yaml_ng::Value>(yaml)
+                .ok()
+                .filter(serde_yaml_ng::Value::is_mapping)
+                .ok_or_else(|| {
+                    Error::new(
+                        loopflow_execution::engine::ErrorCode::Invalid,
+                        "session.open settings must be a YAML mapping",
+                    )
+                })
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let agent = settings
+        .get("agent")
+        .and_then(serde_yaml_ng::Value::as_str)
+        .map(str::to_owned);
+    let _settings = loopflow_execution::config::settings::select_invocation(settings);
+    if kept.is_none() && human_session::handoff_agent(&snapshot).is_none() {
+        if let Some(terminal) = store.sqlite.session_terminal(&start.session)? {
+            if terminals.session_terminal_for(&start.session, Some(&terminal))
+                == Some(terminal.clone())
+            {
+                return Ok(terminal);
+            }
+        }
+    }
+    let machine = loopflow_execution::os_process::execution_context()?;
+    let env = terminals.machine_environment(&machine);
+    let input = loopflow_execution::runtime::block_on(human_session::prepare_held_input(
+        &store,
+        snapshot,
+        &start.request,
+        agent.as_deref(),
+        &env,
+        progress,
+    ));
+    let started = input.and_then(|input| {
+        terminals.start_session(
+            &start.session,
+            kept,
+            start.request,
+            start.rows,
+            start.cols,
+            start.placement,
+            |terminal, directory| {
+                let (session, mut config, thread, capture) = match input {
+                    SessionInput::Fresh(session) => {
+                        let (config, capture) =
+                            crate::lf::commands::run::prepare_held_first_turn(&store, &session)?;
+                        (session, config, None, Some(capture))
+                    }
+                    SessionInput::Resume(session, thread) => {
+                        let config = native_session::resume_config(
+                            &store.sqlite,
+                            &session,
+                            thread.as_ref(),
+                            LaunchKind::WorkSession,
+                        )?;
+                        (session, config, thread, None)
+                    }
+                };
+                if steers.is_some() {
+                    config.task_prompt.clear();
+                    config.skill_invocation = None;
+                }
+                progress(format!("Preparing {}", config.agent.harness.as_str()));
+                let context = LaunchContext {
+                    env,
+                    cwd: session.cwd.clone(),
+                    home: machine.lf_home,
+                    input_directory: Some(directory.to_path_buf()),
+                    steers,
+                };
+                native_session::prepare_held_provider(
+                    &store.sqlite,
+                    &session,
+                    terminal,
+                    config,
+                    thread.as_ref(),
+                    capture.as_deref(),
+                    &context,
+                )
+            },
+        )
+    });
+    if let Err(error) = &started {
+        if let Err(record) = store
+            .sqlite
+            .record_start_failure(&start.session, Some(&format!("{error:#}")))
+        {
+            tracing::warn!(%record, session = %start.session, "could not record Session start failure");
+        }
+    }
+    started
+}

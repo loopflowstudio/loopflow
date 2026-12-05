@@ -13,6 +13,9 @@ use loopflow_model::durable::TaskId;
 use loopflow_storage::process::AgentProcessState;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::fs::File;
+use std::path::Path;
 
 use crate::harness::Recording;
 
@@ -49,18 +52,45 @@ fn admit_worker(owner: &Recording, kind: LaunchKind) -> Result<Option<std::fs::F
 /// through pre-exec recording, and retain failed attempts without inventing an
 /// observed exit. Synchronous admission cannot detach a launch on async cancellation.
 pub fn spawn(
-    mut command: tokio::process::Command,
+    command: tokio::process::Command,
     lifeline: Option<&std::path::Path>,
     owner: &Recording,
     kind: LaunchKind,
 ) -> Result<tokio::process::Child> {
+    if kind.is_managed() {
+        require_server()?;
+    }
+    let (child, writer) =
+        spawn_with_lifeline(command, lifeline, &crate::store::lf_home_dir(), owner, kind)?;
+    crate::os_process::retain_lifeline(child.id().expect("newly spawned child has a PID"), writer);
+    Ok(child)
+}
+
+pub(super) fn spawn_with_lifeline(
+    mut command: tokio::process::Command,
+    lifeline: Option<&Path>,
+    home: &Path,
+    owner: &Recording,
+    kind: LaunchKind,
+) -> Result<(tokio::process::Child, File)> {
     let Recording {
         store,
         session,
         attachment,
     } = owner;
-    super::dispatch::off_reactor(|| -> Result<tokio::process::Child> {
-        context_environment(command.as_std_mut(), owner, kind)?;
+    super::dispatch::off_reactor(|| {
+        let environment = context_environment(
+            command.as_std().get_envs().find_map(|(name, value)| {
+                (name == crate::context_block::CONTEXT_DELIVERY_ENV)
+                    .then_some(value)
+                    .flatten()
+                    .map(Path::new)
+            }),
+            home,
+            owner,
+            kind,
+        )?;
+        command.envs(environment);
         let program = command
             .as_std()
             .get_program()
@@ -89,7 +119,7 @@ pub fn spawn(
 /// own the provider; owned native launches use the same admission fence and
 /// pre-exec recording as headless launches.
 pub(crate) fn spawn_native(
-    mut command: std::process::Command,
+    command: std::process::Command,
     owner: &Recording,
     kind: LaunchKind,
 ) -> Result<std::process::Child> {
@@ -99,8 +129,6 @@ pub(crate) fn spawn_native(
         attachment,
     } = owner;
     crate::agent_input_timing::record("provider_spawn_begin", session);
-    context_environment(&mut command, owner, kind)?;
-    let cwd = command.get_current_dir().map(std::path::Path::to_path_buf);
     let _admission = admit_worker(owner, kind)?;
     let child = store
         .with_session_attachment(session, attachment, || {
@@ -122,9 +150,6 @@ pub(crate) fn spawn_native(
             Ok(spawned)
         })?
         .map_err(anyhow::Error::from)?;
-    if let Some(cwd) = cwd {
-        crate::transport::report_directory(&cwd);
-    }
     Ok(child)
 }
 
@@ -154,28 +179,21 @@ pub(crate) fn require_server() -> Result<()> {
 /// Capture identity in the launch's delivery file and give the launch its
 /// steer capability. Reporting hooks use it when talking to the Machine
 /// server. Every launch uses it when reading steers from the store.
-fn context_environment(
-    command: &mut std::process::Command,
+pub(super) fn context_environment(
+    delivery: Option<&Path>,
+    home: &Path,
     owner: &Recording,
     kind: LaunchKind,
-) -> Result<()> {
+) -> Result<Vec<(&'static str, OsString)>> {
     let Recording {
         store,
         session,
         attachment,
     } = owner;
-    if let Some(path) = command.get_envs().find_map(|(name, value)| {
-        (name == crate::context_block::CONTEXT_DELIVERY_ENV)
-            .then_some(value)
-            .flatten()
-    }) {
-        let path = std::path::Path::new(path);
+    if let Some(path) = delivery {
         let mut delivery = crate::context_block::ContextDelivery::load(path)?;
         delivery.identify(store, session)?;
         delivery.save(path)?;
-    }
-    if kind.is_managed() {
-        require_server()?;
     }
     let capability_env = if kind.reports_turns() {
         crate::steer::PROVIDER_CONTEXT_ENV
@@ -183,89 +201,29 @@ fn context_environment(
         crate::steer::BARE_STEER_ENV
     };
     let capability = store.reserve_steer_adapter(session, attachment)?;
-    let home = crate::store::lf_home_dir();
-    command.env(capability_env, serde_json::to_string(&capability)?);
-    command.env(
-        crate::steer::STEER_SEEN_ENV,
-        loopflow_storage::steer_markers::seen_marker(&home, &capability.agent_process_id),
-    );
-    command.env(
-        crate::steer::STEP_LINE_ENV,
-        crate::harness::step_lines::file(&home, &capability.agent_process_id),
-    );
-    command.env(
-        crate::steer::STEER_SESSION_ENV,
-        loopflow_storage::steer_markers::session_marker(&home, session),
-    );
+    let mut env = vec![
+        (capability_env, serde_json::to_string(&capability)?.into()),
+        (
+            crate::steer::STEER_SEEN_ENV,
+            loopflow_storage::steer_markers::seen_marker(home, &capability.agent_process_id)
+                .into_os_string(),
+        ),
+        (
+            crate::steer::STEP_LINE_ENV,
+            crate::harness::step_lines::file(home, &capability.agent_process_id).into_os_string(),
+        ),
+        (
+            crate::steer::STEER_SESSION_ENV,
+            loopflow_storage::steer_markers::session_marker(home, session).into_os_string(),
+        ),
+    ];
     if let Some(task) = store.session_task(session)? {
-        command.env(
+        env.push((
             crate::steer::STEER_TASK_ENV,
-            loopflow_storage::steer_markers::task_marker(&home, task.as_str()),
-        );
+            loopflow_storage::steer_markers::task_marker(home, task.as_str()).into_os_string(),
+        ));
     }
-    Ok(())
-}
-
-/// Become the provider: this process is the AgentProcess, recorded under the
-/// owner's attachment before the exec. Returns only when the exec failed, with
-/// the launch recorded as never spawned.
-pub(crate) fn exec_native(
-    mut command: std::process::Command,
-    owner: &Recording,
-    kind: LaunchKind,
-    launch_lock: Option<std::fs::File>,
-) -> std::io::Error {
-    use std::os::unix::process::CommandExt;
-    let Recording {
-        store,
-        session,
-        attachment,
-    } = owner;
-    crate::agent_input_timing::record("provider_exec_begin", session);
-    if let Err(error) = context_environment(&mut command, owner, kind) {
-        return std::io::Error::other(error.to_string());
-    }
-    let pid = std::process::id();
-    let started_at = match process_started_at(pid) {
-        Ok(Some(started_at)) => started_at,
-        Ok(None) => return std::io::Error::other("AgentProcess birth unavailable before exec"),
-        Err(error) => return error,
-    };
-    let _admission = match admit_worker(owner, kind) {
-        Ok(lock) => lock,
-        Err(error) => return std::io::Error::other(error.to_string()),
-    };
-    let admitted = store.with_session_attachment(session, attachment, || {
-        store.record_agent_process_launch(session, attachment, &command, true)?;
-        store.record_agent_process_identity(session, attachment, pid, started_at)
-    });
-    if let Err(error) = admitted {
-        return std::io::Error::other(error.to_string());
-    }
-    // Identity is visible before another connect can acquire the launch lock.
-    drop(launch_lock);
-    let error = command.exec();
-    crate::agent_input_timing::record("provider_exec_failed", session);
-    if let Err(record) = store.with_session_attachment(session, attachment, || {
-        store.record_agent_process_exit(session, attachment, false)
-    }) {
-        tracing::warn!(error = %record, "failed exec was not recorded");
-    }
-    error
-}
-
-/// Become a client of the provider running beside this process. The client
-/// takes over holding the provider's lifeline, so the provider outlives lf.
-pub(crate) fn exec_client(
-    mut command: std::process::Command,
-    launch_lock: Option<std::fs::File>,
-) -> std::io::Error {
-    use std::os::unix::process::CommandExt;
-    if let Err(error) = crate::os_process::inherit_lifelines() {
-        return error;
-    }
-    drop(launch_lock);
-    command.exec()
+    Ok(env)
 }
 
 /// Failed terminal setup still owns an admitted child. Serialize its cleanup
@@ -583,8 +541,8 @@ pub fn reap_agent_processes(database: &std::path::Path) -> Result<AgentProcessRe
     Ok(reap_in(&store)?)
 }
 
-/// A Session agent's holder is dead when no lf holds its attachment, or the
-/// lf holding it no longer runs.
+/// An agent's holder is dead when its attachment has been released or the OS
+/// process holding it no longer runs.
 fn holder_dead(agent: &crate::process::AgentProcessState) -> bool {
     agent.holder.as_ref().is_none_or(|holder| {
         RecordedProcess::from(holder).evidence() == ProcessIdentityEvidence::Dead
@@ -603,7 +561,7 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
     for agent in &agents {
         let Some((pid, start)) = agent.pid.zip(agent.os_started_at) else {
             // A reservation never requested a launch. Serialize with launch/takeover,
-            // and require the lf holding it to be dead before retiring it.
+            // and require the holder to be dead before retiring it.
             if agent.spawn_reserved && holder_dead(agent) {
                 match attachment::settle_agent_process(store, agent, || {
                     if !holder_dead(agent) {
@@ -1060,11 +1018,15 @@ mod tests {
             let birth = crate::process::os_process::process_started_at(std::process::id())
                 .unwrap()
                 .unwrap();
-            store.test_set_holder(
-                &session.id,
-                std::process::id(),
-                if ended { birth - 3600 } else { birth },
-            );
+            store
+                .record_attachment_holder(
+                    &session.id,
+                    &attachment,
+                    std::process::id(),
+                    if ended { birth - 3600 } else { birth },
+                    false,
+                )
+                .unwrap();
             sql.execute(
                 "UPDATE agent_sessions SET agent_spawn_state=?2 WHERE agent_process_id=?1",
                 rusqlite::params![attachment.agent_process_id, state],
@@ -1107,11 +1069,15 @@ mod tests {
             let birth = crate::process::os_process::process_started_at(std::process::id())
                 .unwrap()
                 .unwrap();
-            store.test_set_holder(
-                &session.id,
-                std::process::id(),
-                if ended { birth - 3600 } else { birth },
-            );
+            store
+                .record_attachment_holder(
+                    &session.id,
+                    &attachment,
+                    std::process::id(),
+                    if ended { birth - 3600 } else { birth },
+                    false,
+                )
+                .unwrap();
             let mut command = Command::new("/usr/bin/true");
             command.env_clear();
             let mut child = super::spawn_native(
@@ -1360,6 +1326,7 @@ mod tests {
                 session: session.id.to_string(),
                 attachment,
             };
+            command.envs(super::context_environment(None, home.path(), &owner, kind).unwrap());
             super::spawn_native(command, &owner, kind)
                 .unwrap()
                 .wait()

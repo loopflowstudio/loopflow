@@ -221,34 +221,12 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// Start the Session's agent in this build's holder and answer
-    /// `{terminal_id}`. `env` is the caller's whole environment; the server's
-    /// is not used. Repeating `request` answers the terminal it started.
-    /// This is the only operation here that creates a process.
-    #[serde(rename = "session.start")]
+    /// Open an existing Session in a held terminal. Repeating `request`
+    /// answers the terminal it started. The provider runs in its Machine's
+    /// environment.
+    #[serde(rename = "session.open")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    SessionStart {
-        session: Option<loopflow_model::id::LfSessionId>,
-        request: String,
-        argv: Vec<String>,
-        cwd: std::path::PathBuf,
-        env: Vec<(String, String)>,
-        rows: u16,
-        cols: u16,
-        /// The Desktop pane (`LF_TERMINAL_ID`) the caller's own terminal was
-        /// validated as; the held child continues it on its PTY. Null outside
-        /// a pane.
-        #[serde(deserialize_with = "Option::deserialize")]
-        placement: Option<String>,
-    },
-    /// Continue an existing Session in a held terminal: `lf session resume`
-    /// of exactly `session`, in its directory, with the server's environment.
-    /// Answers `{terminal_id}`; repeating `request` answers the terminal it
-    /// started. For a client with no environment of its own to send. A
-    /// Session another Machine runs continues there.
-    #[serde(rename = "session.continue")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    SessionContinue {
+    SessionOpen {
         session: loopflow_model::id::LfSessionId,
         request: String,
         rows: u16,
@@ -259,11 +237,13 @@ pub enum ServerOperation {
         /// For a Session with no Task here, the Machine that runs it.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
-        /// The caller's `--agent` (`harness[:model]`): the Session continues on
-        /// it, importing its history when the harness differs. Null keeps the
-        /// Session's own.
+        /// Command-line settings as YAML, applied only to a provider start
+        /// caused by this open. Null supplies no overrides.
         #[serde(deserialize_with = "Option::deserialize")]
-        agent: Option<String>,
+        settings: Option<String>,
+        /// The local terminal's validated Desktop pane, when present.
+        #[serde(deserialize_with = "Option::deserialize")]
+        placement: Option<String>,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
@@ -603,7 +583,7 @@ pub struct SessionBoundaryAnswer {
     pub waiting: bool,
 }
 
-/// What `session.start` answers.
+/// The terminal opened by `session.open` or `task.shell.start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionStarted {
@@ -642,6 +622,11 @@ pub enum ServerMessage {
         /// reads and server operations.
         #[serde(deserialize_with = "Option::deserialize")]
         revisions: Option<Revisions>,
+    },
+    /// A startup update before the final response or error for this request.
+    Progress {
+        id: String,
+        step: String,
     },
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal, and nothing more arrives from the server.
@@ -781,6 +766,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/attached.json"),
             include_str!("../../tests/fixtures/dto/server/bridged.json"),
             include_str!("../../tests/fixtures/dto/server/session_started.json"),
+            include_str!("../../tests/fixtures/dto/server/session_progress.json"),
             include_str!("../../tests/fixtures/dto/server/reading.json"),
             include_str!("../../tests/fixtures/dto/server/event_shipped.json"),
             include_str!("../../tests/fixtures/dto/server/event_steer.json"),

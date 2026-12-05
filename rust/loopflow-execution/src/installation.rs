@@ -661,6 +661,19 @@ pub fn root_for_home(home: &Path) -> PathBuf {
 pub fn account_home() -> Result<PathBuf> {
     // `HOME` is process configuration. Install authority belongs to the OS
     // account and must not move when a child changes its inherited environment.
+    account_path("home directory", |entry| entry.pw_dir)
+}
+
+#[cfg(unix)]
+pub(crate) fn account_shell() -> Result<PathBuf> {
+    account_path("login shell", |entry| entry.pw_shell)
+}
+
+#[cfg(unix)]
+fn account_path(
+    label: &str,
+    field: impl FnOnce(libc::passwd) -> *const libc::c_char,
+) -> Result<PathBuf> {
     // SAFETY: `geteuid` has no preconditions and returns the calling process uid.
     let uid = unsafe { libc::geteuid() };
     let mut buffer = vec![0_u8; 4096];
@@ -686,16 +699,20 @@ pub fn account_home() -> Result<PathBuf> {
         }
         if status != 0 {
             return Err(std::io::Error::from_raw_os_error(status))
-                .context("resolve OS account home directory");
+                .with_context(|| format!("resolve OS account {label}"));
         }
-        if result.is_null() || entry.pw_dir.is_null() {
-            return Err(anyhow!("OS account {uid} has no home directory"));
+        if result.is_null() {
+            return Err(anyhow!("OS account {uid} has no {label}"));
         }
-        // SAFETY: a successful `getpwuid_r` returns `pw_dir` as a NUL-terminated
-        // string backed by `buffer`, which is still live.
-        let bytes = unsafe { CStr::from_ptr(entry.pw_dir) }.to_bytes();
+        let path = field(entry);
+        if path.is_null() {
+            return Err(anyhow!("OS account {uid} has no {label}"));
+        }
+        // SAFETY: getpwuid_r fills the selected path with a NUL-terminated
+        // string backed by buffer, which is still live.
+        let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
         if bytes.is_empty() {
-            return Err(anyhow!("OS account {uid} has an empty home directory"));
+            return Err(anyhow!("OS account {uid} has an empty {label}"));
         }
         return Ok(PathBuf::from(OsString::from_vec(bytes.to_vec())));
     }

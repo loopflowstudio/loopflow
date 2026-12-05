@@ -298,11 +298,18 @@ fn run_default_agent(
             eprintln!("moved to `{}`", worktree.path.display());
             let _cwd = CwdGuard::enter(&worktree.path)?;
             with_runtime(&worktree.path, command, || {
-                loopflow::lf::commands::run::run(kind, &worktree.path, Some("default"), None, cli)
+                loopflow::lf::commands::run::run(
+                    kind,
+                    &worktree.path,
+                    Some("default"),
+                    None,
+                    cli,
+                    None,
+                )
             })
         }
         None => with_runtime(&repo_root, command, || {
-            loopflow::lf::commands::run::run(kind, &repo_root, Some("default"), None, cli)
+            loopflow::lf::commands::run::run(kind, &repo_root, Some("default"), None, cli, None)
         }),
     }
 }
@@ -417,6 +424,7 @@ fn execute_target(
     cli: &Cli,
     args: &[String],
     binding: Option<&loopflow_execution::ops::WorkBinding>,
+    launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
     use loopflow_execution::definition::Target;
 
@@ -444,6 +452,7 @@ fn execute_target(
                             message,
                             cli,
                             binding,
+                            launch_lock,
                         )?,
                         None => loopflow::lf::commands::run::run(
                             kind,
@@ -451,6 +460,7 @@ fn execute_target(
                             Some(name),
                             message,
                             cli,
+                            launch_lock,
                         )?,
                     }
                     // Shared contributions leave checkpoint composition to the caller.
@@ -525,7 +535,6 @@ fn launch_conversation(
         interactive: true,
         agent: Some(agent),
         prepared_capture,
-        launch_lock: Some(lock),
         command: Some(match skill {
             Some(skill) => Commands::Skill {
                 cmd: loopflow::lf::SkillCommand::External(vec![skill, first_turn]),
@@ -567,7 +576,13 @@ fn launch_conversation(
         }
         None => (None, None),
     };
-    finish_command(dispatch_launch(kind, &mut cli, args, binding.as_ref()))
+    finish_command(dispatch_launch(
+        kind,
+        &mut cli,
+        args,
+        binding.as_ref(),
+        Some(lock),
+    ))
 }
 
 fn prepare_work_binding(
@@ -2455,7 +2470,7 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
         }
         .kind();
         return dispatch_here(cli, args, |cli, binding| {
-            dispatch_launch(kind, cli, args, binding)
+            dispatch_launch(kind, cli, args, binding, None)
         });
     }
     dispatch_here(cli, args, |cli, binding| {
@@ -2892,11 +2907,18 @@ fn dispatch_launch(
     cli: &mut Cli,
     args: &[String],
     binding: Option<&loopflow_execution::ops::WorkBinding>,
+    launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
     match resolve_cli_target(cli)? {
-        Some((target, message)) => {
-            execute_target(kind, target, message.as_deref(), cli, args, binding)
-        }
+        Some((target, message)) => execute_target(
+            kind,
+            target,
+            message.as_deref(),
+            cli,
+            args,
+            binding,
+            launch_lock,
+        ),
         None => match &cli.command {
             Some(Commands::Inline { prompt }) => {
                 let text = prompt.join(" ");
@@ -2907,16 +2929,29 @@ fn dispatch_launch(
                         Some(&text),
                         cli,
                         binding,
+                        launch_lock,
                     ),
-                    None => loopflow::lf::commands::run::run(kind, repo, None, Some(&text), cli),
+                    None => loopflow::lf::commands::run::run(
+                        kind,
+                        repo,
+                        None,
+                        Some(&text),
+                        cli,
+                        launch_lock,
+                    ),
                 })
             }
             None => {
                 cli.interactive = !cli.batch;
                 match binding {
-                    Some(binding) => {
-                        loopflow::lf::commands::run::run_bound(kind, None, None, cli, binding)
-                    }
+                    Some(binding) => loopflow::lf::commands::run::run_bound(
+                        kind,
+                        None,
+                        None,
+                        cli,
+                        binding,
+                        launch_lock,
+                    ),
                     None => run_default_agent(kind, cli, args),
                 }
             }

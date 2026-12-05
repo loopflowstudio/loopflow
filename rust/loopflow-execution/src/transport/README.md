@@ -1,12 +1,17 @@
 # Terminal Transport & Holders
 
-Wire enums live in `rust/loopflow-execution/src/terminal_holder/wire.rs` and `transport/wire.rs` (zero defaults).
+The holder and viewer protocols use the same five-byte frame header. Each
+protocol defines its tags and payload limits in its own `wire.rs`.
 
 ## Architecture
 
-- **Server** owns `libghostty-vt` screen state, attached views, and active sizing view.
+- **Server** prepares the Session and its provider command, and owns the
+  `libghostty-vt` screen, attachment and sizing state. The holder starts the
+  prepared command directly on the PTY.
 - **Holder (`lf holder run`)** is one process per build SHA-256: no SQLite, no async runtime, exclusive lock, `setsid` + `AbandonProcessGroup`/`KillMode=process`, 2 MiB PTY ring, exits after 60 s idle.
-- Holders outlive server restarts/upgrades; `meta.json` and `exit.json` in the holder directory are the crash-recovery receipt.
+- Holders outlive server restarts and upgrades. The server adopts an existing
+  terminal using `meta.json`, `exit-record.json` and the holder's inventory.
+  The holder writes `exit.json` when its child ends.
 
 ## PTY & protocol invariants
 

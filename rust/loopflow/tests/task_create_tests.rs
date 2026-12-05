@@ -22,13 +22,16 @@ struct Service {
 
 impl Service {
     fn start(fixture: &CreationFixture) -> Self {
+        Self::start_command(fixture, fixture.command())
+    }
+
+    fn start_command(fixture: &CreationFixture, mut command: Command) -> Self {
         let home = fixture.home.path().canonicalize().unwrap();
         let hash = hex::encode(Sha256::digest(home.as_os_str().as_encoded_bytes()));
         // SAFETY: geteuid has no preconditions.
         let uid = unsafe { libc::geteuid() };
         let socket = PathBuf::from(format!("/tmp/lf-{uid}-{}", &hash[..16])).join("machine.sock");
-        let child = fixture
-            .command()
+        let child = command
             .args(["server", "run"])
             .stdout(Stdio::null())
             .stderr(fs::File::create(fixture.home.path().join("service.stderr")).unwrap())
@@ -407,47 +410,66 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     let task = CreationFixture::new();
     task.repo.push();
     let _service = Service::start(&task);
-    // Git refuses every new checkout while the marker exists, once `released`
-    // lets it answer.
+    // Hold checkout setup open for the status read, then make Git refuse it.
     let marker = task.home.path().join("refuse-checkouts");
-    let released = task.home.path().join("checkouts-answer");
+    let entered = task.home.path().join("checking-out");
+    // Dropping the gate also unblocks the Git shim if the test panics.
+    let gate = tempfile::tempdir_in(task.home.path()).unwrap();
     fs::write(&marker, "").unwrap();
     let git = task.home.path().join("bin/git");
     fs::write(
         &git,
         format!(
-            "#!/bin/sh\ncase \"$*\" in *\"worktree add\"*|*\"worktree move\"*) while [ ! -e '{}' ]; do sleep 0.05; done; [ -e '{}' ] && exit 1;; esac\nexec /usr/bin/git \"$@\"\n",
-            released.display(),
+            "#!/bin/sh\ncase \"$*\" in *\"worktree add\"*|*\"worktree move\"*) touch '{}'; while [ -d '{}' ]; do sleep 0.05; done; [ -e '{}' ] && exit 1;; esac\nexec /usr/bin/git \"$@\"\n",
+            entered.display(),
+            gate.path().display(),
             marker.display()
         ),
     )
     .unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
-    let output = task.run(&[
-        "task",
-        "create",
-        "Stops at checkout",
-        "--run",
-        "--graph",
-        "feature",
-        "--json",
-    ]);
+    let creating = task
+        .command()
+        .args([
+            "task",
+            "create",
+            "Stops at checkout",
+            "--run",
+            "--graph",
+            "feature",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !entered.exists() {
+        assert!(Instant::now() < deadline, "setup never reached Git");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let id: String = rusqlite::Connection::open(task.home.path().join("loopflow.db"))
+        .unwrap()
+        .query_row("SELECT id FROM tasks", [], |row| row.get(0))
+        .unwrap();
+    let reason = |status: &std::process::Output| {
+        let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+        status["reason"].as_str().unwrap().to_owned()
+    };
+    // While the server is in checkout setup, the Task already has its Graph.
+    let before = task.run(&["task", "status", &id, "--json"]);
+    assert_eq!(reason(&before), "Starting feature");
+    drop(gate);
+    let output = creating.wait_with_output().unwrap();
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
     let answer: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["task"]["id"], id);
     let issue = answer["task"]["identifier"].as_str().unwrap().to_owned();
     let session = answer["session_id"].as_str().unwrap().to_owned();
-    let reason = |status: &std::process::Output| {
-        let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["reason"].as_str().unwrap().to_owned()
-    };
-    // Until setup answers, the Task is starting the Graph it took up.
-    let before = task.run(&["task", "status", &issue, "--json"]);
-    assert_eq!(reason(&before), "Starting feature");
-    fs::write(&released, "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     let status = loop {
         let status = task.run(&["task", "status", &issue, "--json"]);
@@ -489,7 +511,6 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
 fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
     let task = CreationFixture::new();
     task.repo.push();
-    let _service = Service::start(&task);
     let codex = task.home.path().join("bin/codex");
     fs::write(&codex, PARENTED_PROVIDER).unwrap();
     fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
@@ -506,9 +527,11 @@ fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
     )
     .unwrap();
     fs::set_permissions(&lf, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut server = task.command();
+    server.env("LF_BIN", &lf);
+    let _service = Service::start_command(&task, server);
     let output = task
         .command()
-        .env("LF_BIN", &lf)
         .args([
             "-a",
             "codex",
@@ -541,10 +564,13 @@ fn task_create_with_an_agent_runs_its_conversation_and_graph_on_it() {
         .unwrap();
     assert_eq!(provider, "codex");
     let parent = task.provider_parent();
-    assert!(parent.contains("--agent codex session resume"), "{parent}");
+    // This stub fails in the app-server probe, before the terminal client starts.
+    assert!(parent.contains("lf server run"), "{parent}");
     let calls = fs::read_to_string(&starts).unwrap();
     assert!(
-        !calls.lines().any(|line| line.starts_with("-i ")),
+        !calls
+            .lines()
+            .any(|line| line.starts_with("-i ") || line.contains("session resume")),
         "the conversation exec'd a second lf: {calls}"
     );
     let graph = calls

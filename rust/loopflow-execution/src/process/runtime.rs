@@ -10,15 +10,15 @@ use std::sync::{Arc, Mutex};
 
 use crate::harness::agent_process::close_session_agent_process;
 use crate::harness::Recording;
-use crate::process::SessionAttachment;
+use crate::process::{AttachingLf, SessionAttachment};
 use crate::session_record::{
-    new_artifact_key, record_error, row_store, AgentProcessRequest, CaptureHandoff,
-    SessionCaptureSpec, SessionRecorder, CAPTURE_KEY_ENV,
+    new_artifact_key, record_error, row_store, AgentProcessRequest, SessionCaptureSpec,
+    SessionRecorder, CAPTURE_KEY_ENV,
 };
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::chat::types::ConversationEvent;
-use loopflow_model::id::AgentSessionId;
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_model::id::{AgentSessionId, LfProcessId};
+use loopflow_storage::sqlite::{SessionCaller, SqliteStore};
 
 /// Shared live resources for an lf invocation's provider work, with no separate
 /// execution identity. A skill keeps one runtime across provider retries.
@@ -158,12 +158,7 @@ impl LfProcessRuntime {
     /// costs the grouping of this run, never the launch.
     pub fn record_skill_version(&self, version: &str) {
         let runtime = self.0.lock().expect("Process runtime mutex poisoned");
-        let recorded = row_store(&runtime.recorder.dir).and_then(|store| {
-            store.record_skill_version(&runtime.recorder.manifest.artifact_key, version)
-        });
-        if let Err(error) = recorded {
-            tracing::warn!(%error, "could not record the skill version");
-        }
+        runtime.recorder.record_skill_version(version);
     }
 
     /// Claim an admitted conversation and retain the exact provider provenance
@@ -185,9 +180,6 @@ impl LfProcessRuntime {
                 )
             })?;
         let attachment = resume_session_agent_process(&store, &session.id, &lf_process_id)?;
-        if let Some(terminal) = crate::transport::current() {
-            store.bind_session_terminal(&session.id, &attachment, terminal)?;
-        }
         runtime.owner = Some(crate::harness::Recording {
             store,
             session: session.id.to_string(),
@@ -385,11 +377,6 @@ impl LfProcessRuntime {
             .map_err(record_error)
     }
 
-    pub fn hand_off(&self) -> CaptureHandoff {
-        let runtime = self.0.lock().expect("Process runtime mutex poisoned");
-        runtime.recorder.hand_off()
-    }
-
     fn record_best_effort(&self, operation: impl FnOnce(&mut RuntimeState) -> std::io::Result<()>) {
         let mut runtime = self.0.lock().expect("Process runtime mutex poisoned");
         if let Err(error) = operation(&mut runtime) {
@@ -482,23 +469,8 @@ impl RuntimeState {
         }
         // Ending the invocation cannot depend on writing its receipt. A retry
         // may record the same outcome, but cannot reopen or relabel this owner.
-        if let Some(Recording {
-            store,
-            session,
-            attachment,
-        }) = self.owner.take()
-        {
-            match finish_session_attachment(&store, &session, &attachment, outcome) {
-                Ok(_) | Err(StoreError::InvalidAuthority(_)) => {}
-                Err(error) => {
-                    tracing::warn!(%error, %session, "cannot record the Session attachment's end")
-                }
-            }
-            crate::transcript::facts::record_session(
-                &store,
-                &session,
-                crate::transcript::facts::Moment::Exit,
-            );
+        if let Some(owner) = self.owner.take() {
+            crate::harness::exit::finish_attachment(&owner, outcome);
         }
         self.recorder.finish(outcome)
     }
@@ -506,12 +478,25 @@ impl RuntimeState {
 
 /// Resume the saved conversation after settling its exact former AgentProcess.
 pub fn resume_session_agent_process(
-    store: &loopflow_storage::sqlite::SqliteStore,
+    store: &SqliteStore,
     session: &str,
-    lf_process_id: &loopflow_model::id::LfProcessId,
-) -> StoreResult<crate::process::SessionAttachment> {
-    attachment::resume_session_attachment(store, session, lf_process_id, || {
-        crate::harness::agent_process::close_session_agent_process(store, session)
+    process: &LfProcessId,
+) -> StoreResult<SessionAttachment> {
+    let caller = crate::store::sessions::session_caller()?;
+    let start = attachment::current_start(process);
+    resume_session_as(store, session, process, start.as_ref(), &caller)
+}
+
+/// Resume with an explicit launcher and caller instead of the current invocation.
+pub fn resume_session_as(
+    store: &SqliteStore,
+    session: &str,
+    process: &LfProcessId,
+    start: Option<&AttachingLf>,
+    caller: &SessionCaller,
+) -> StoreResult<SessionAttachment> {
+    attachment::resume_session_attachment(store, session, process, start, caller, || {
+        close_session_agent_process(store, session)
     })
 }
 
@@ -934,6 +919,7 @@ mod tests {
 
     #[test]
     fn resume_unknown_owner_cannot_close_or_claim_an_unlaunched_agent() {
+        let _environment = crate::journal::test_env_lock();
         let _ambient = crate::test_ambient::EnvGuard::new();
         let (_home, store, detached) = resume_fixture();
         let owner = store.test_lf_process();
@@ -954,12 +940,16 @@ mod tests {
         let agent = store.agent_process(&attached.agent_process_id).unwrap();
         let history = store.session_history("resume", 0, 0).unwrap();
         let resumer = store.test_lf_process();
-        assert!(
-            attachment::resume_session_attachment(&store, "resume", &resumer, || {
-                panic!("unknown owner cannot authorize closing its agent")
-            })
-            .is_err()
-        );
+        let caller = crate::store::sessions::session_caller().unwrap();
+        assert!(attachment::resume_session_attachment(
+            &store,
+            "resume",
+            &resumer,
+            None,
+            &caller,
+            || { panic!("unknown owner cannot authorize closing its agent") }
+        )
+        .is_err());
         let mut next = session.clone();
         next.artifact_key = Some(crate::session_record::new_artifact_key());
         next.input_published = false;
@@ -1138,6 +1128,7 @@ mod tests {
 
     #[test]
     fn resume_fences_takeover_until_settlement_and_claim_commit() {
+        let _environment = crate::journal::test_env_lock();
         let _ambient = crate::test_ambient::EnvGuard::new();
         let (_home, store, detached) = resume_fixture();
         let attached = attachment::claim_session_attachment(
@@ -1161,32 +1152,40 @@ mod tests {
         let (started, starting) = std::sync::mpsc::channel();
         let (finished, finishing) = std::sync::mpsc::channel();
         let resumer = store.test_lf_process();
+        let caller = crate::store::sessions::session_caller().unwrap();
         std::thread::scope(|scope| {
-            let next = attachment::resume_session_attachment(&store, "resume", &resumer, || {
-                let store = &store;
-                let expected = &detached;
-                scope.spawn(move || {
-                    started.send(()).unwrap();
-                    let result = attachment::claim_session_attachment(
-                        store,
-                        "resume",
-                        Some(expected),
-                        &LfProcessId::new(),
+            let next = attachment::resume_session_attachment(
+                &store,
+                "resume",
+                &resumer,
+                None,
+                &caller,
+                || {
+                    let store = &store;
+                    let expected = &detached;
+                    scope.spawn(move || {
+                        started.send(()).unwrap();
+                        let result = attachment::claim_session_attachment(
+                            store,
+                            "resume",
+                            Some(expected),
+                            &LfProcessId::new(),
+                        );
+                        finished.send(result).unwrap();
+                    });
+                    starting.recv().unwrap();
+                    assert!(matches!(
+                        finishing.recv_timeout(std::time::Duration::from_millis(100)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    ));
+                    // Other SQLite reads/writes remain available during provider I/O.
+                    assert_eq!(
+                        store.session_attachment("resume").unwrap(),
+                        Some(detached.clone())
                     );
-                    finished.send(result).unwrap();
-                });
-                starting.recv().unwrap();
-                assert!(matches!(
-                    finishing.recv_timeout(std::time::Duration::from_millis(100)),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout)
-                ));
-                // Other SQLite reads/writes remain available during provider I/O.
-                assert_eq!(
-                    store.session_attachment("resume").unwrap(),
-                    Some(detached.clone())
-                );
-                Ok(true)
-            })
+                    Ok(true)
+                },
+            )
             .unwrap();
             assert!(finishing
                 .recv_timeout(std::time::Duration::from_secs(5))

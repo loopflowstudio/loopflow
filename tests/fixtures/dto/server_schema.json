@@ -10020,6 +10020,28 @@
         },
         {
           "additionalProperties": false,
+          "description": "A startup update before the final response or error for this request.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            },
+            "type": {
+              "const": "progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The answer to `attach`: the connection now speaks the viewer protocol\nwith this held terminal, and nothing more arrives from the server.",
           "properties": {
             "terminal_id": {
@@ -10266,139 +10288,21 @@
         },
         {
           "additionalProperties": false,
-          "description": "Start the Session's agent in this build's holder and answer\n`{terminal_id}`. `env` is the caller's whole environment; the server's\nis not used. Repeating `request` answers the terminal it started.\nThis is the only operation here that creates a process.",
+          "description": "Open an existing Session in a held terminal. Repeating `request`\nanswers the terminal it started. The provider runs in its Machine's\nenvironment.",
           "examples": [
             {
-              "argv": [
-                "/usr/local/bin/lf",
-                "session",
-                "resume",
-                "session_5e55105e000040008000000000000001"
-              ],
-              "cols": 80,
-              "cwd": "/Users/me/src/app",
-              "env": [
-                [
-                  "PATH",
-                  "/usr/bin:/bin"
-                ],
-                [
-                  "HOME",
-                  "/Users/me"
-                ]
-              ],
-              "kind": "session.start",
-              "placement": "desktop-shell",
-              "request": "0b9c1f0e-6d1c-4a43-9f0e-2f6c8f0f5a11",
-              "rows": 24,
-              "session": "session_5e55105e000040008000000000000001"
-            }
-          ],
-          "properties": {
-            "argv": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "cols": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "cwd": {
-              "type": "string"
-            },
-            "env": {
-              "items": {
-                "maxItems": 2,
-                "minItems": 2,
-                "prefixItems": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "string"
-                  }
-                ],
-                "type": "array"
-              },
-              "type": "array"
-            },
-            "kind": {
-              "const": "session.start",
-              "type": "string"
-            },
-            "placement": {
-              "description": "The Desktop pane (`LF_TERMINAL_ID`) the caller's own terminal was\nvalidated as; the held child continues it on its PTY. Null outside\na pane.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "request": {
-              "type": "string"
-            },
-            "rows": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "session": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LfSessionId"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "session",
-            "request",
-            "argv",
-            "cwd",
-            "env",
-            "rows",
-            "cols",
-            "placement"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/SessionStarted"
-          },
-          "x-result-example": {
-            "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "Continue an existing Session in a held terminal: `lf session resume`\nof exactly `session`, in its directory, with the server's environment.\nAnswers `{terminal_id}`; repeating `request` answers the terminal it\nstarted. For a client with no environment of its own to send. A\nSession another Machine runs continues there.",
-          "examples": [
-            {
-              "agent": "claude",
               "cols": 60,
-              "kind": "session.continue",
+              "kind": "session.open",
               "machine": null,
+              "placement": null,
               "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
               "rows": 40,
               "session": "session_5e55105e000040008000000000000001",
+              "settings": null,
               "task": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
-            "agent": {
-              "description": "The caller's `--agent` (`harness[:model]`): the Session continues on\nit, importing its history when the harness differs. Null keeps the\nSession's own.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "cols": {
               "format": "uint16",
               "maximum": 65535,
@@ -10406,11 +10310,18 @@
               "type": "integer"
             },
             "kind": {
-              "const": "session.continue",
+              "const": "session.open",
               "type": "string"
             },
             "machine": {
               "description": "For a Session with no Task here, the Machine that runs it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placement": {
+              "description": "The local terminal's validated Desktop pane, when present.",
               "type": [
                 "string",
                 "null"
@@ -10428,6 +10339,13 @@
             "session": {
               "$ref": "#/$defs/LfSessionId"
             },
+            "settings": {
+              "description": "Command-line settings as YAML, applied only to a provider start\ncaused by this open. Null supplies no overrides.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "task": {
               "description": "The Session's Task: the server attaches wherever the Task runs.",
               "type": [
@@ -10444,11 +10362,15 @@
             "cols",
             "task",
             "machine",
-            "agent"
+            "settings",
+            "placement"
           ],
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
+          },
+          "x-result-example": {
+            "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
           }
         },
         {
@@ -12242,7 +12164,7 @@
     },
     "SessionStarted": {
       "additionalProperties": false,
-      "description": "What `session.start` answers.",
+      "description": "The terminal opened by `session.open` or `task.shell.start`.",
       "properties": {
         "terminal_id": {
           "$ref": "#/$defs/TerminalId"

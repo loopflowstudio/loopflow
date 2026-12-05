@@ -104,8 +104,8 @@ impl Source {
         self.pid
     }
 
-    pub fn supports_cycle_state(&self) -> bool {
-        self.holder_revision >= wire::CYCLE_STATE_REVISION
+    pub fn supports_end(&self) -> bool {
+        self.holder_revision >= wire::END_REVISION
     }
 
     /// A replacement can hand off its exit before its cycle frame reaches
@@ -116,7 +116,7 @@ impl Source {
         if pid == self.pid {
             return true;
         }
-        self.holder_revision >= wire::CYCLE_REVISION
+        self.holder_revision >= 3
             && Client::connect_within(&self.place, CONNECT)
                 .and_then(|mut client| {
                     client
@@ -419,7 +419,7 @@ impl Source {
         if self.ended.is_some() {
             return;
         }
-        if self.holder_revision >= wire::CYCLE_REVISION {
+        if self.holder_revision >= 3 {
             self.request(&Request::Retire {
                 terminal: self.terminal.to_string(),
             });

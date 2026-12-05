@@ -9,6 +9,9 @@ pub mod input;
 mod lifetime;
 mod native;
 mod output;
+mod relay;
+use relay::{attach_with_terminal, RelayInput, STDOUT_HOLDS_RECORD};
+pub use relay::{relay, relay_over, relay_socket, ReturnCommand};
 pub mod registry;
 pub use output::local_directory_report;
 mod snapshot;
@@ -22,31 +25,27 @@ use std::collections::VecDeque;
 use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, LazyLock, Mutex, OnceLock};
+use std::process::Command;
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc, Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 
-use crate::harness::native_exit::{NativeExit, Settled};
-use input::{Paste, PendingInput};
+use crate::harness::exit::{ExitSettlement, Settled};
+use input::PendingInput;
 use loopflow_model::id::{LfSessionId, TerminalId};
 use loopflow_storage::sqlite::ViewerHold;
-use wire::{Close, CloseReason, Decoder, Event, Incoming, Outgoing, Reply, Request, Scanner, Tag};
+use wire::{Close, CloseReason, Decoder, Event, Incoming, Outgoing, Reply, Request, Tag};
 
-/// The held terminal a direct child runs in.
-const HELD_ENV: &str = "LF_TRANSPORT_HELD";
 /// The held terminal a program runs in, inherited by everything it starts.
 pub(crate) const WITHIN_ENV: &str = "LF_HELD_TERMINAL";
-const PARENT_ENV: &str = "LF_TRANSPORT_PARENT";
-const CONTROL_ENV: &str = "LF_TRANSPORT_CONTROL";
 const LIMIT: usize = 4 * 1024 * 1024;
 // Short liveness timers use uptime: laptop sleep is not a silent connection.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
@@ -87,7 +86,7 @@ struct Settling {
 
 impl Settling {
     fn spawn(
-        record: Box<NativeExit>,
+        record: ExitSettlement,
         status: std::process::ExitStatus,
         waker: UnixStream,
         departure: Option<Settled>,
@@ -102,7 +101,7 @@ impl Settling {
         );
         let (sender, settled) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(crate::harness::native_exit::settle(&record, status));
+            let _ = sender.send(crate::harness::exit::settle_exit(&record, status));
             let _ = (&waker).write_all(&[1]);
         });
         Self {
@@ -148,74 +147,9 @@ impl Settling {
         let _ = self.settled.recv_timeout(SETTLE_LINGER);
     }
 }
-static HANDOFF: OnceLock<Handoff> = OnceLock::new();
-
-#[derive(Debug)]
-struct Handoff {
-    terminal: TerminalId,
-    key: String,
-    parent: u32,
-}
-
-impl Handoff {
-    /// Read and remove the environment handoff; only a direct child adopts it.
-    fn take() -> Option<Self> {
-        let parent = std::env::var(PARENT_ENV)
-            .ok()
-            .and_then(|p| p.parse::<u32>().ok());
-        let terminal = std::env::var(HELD_ENV)
-            .ok()
-            .and_then(|id| TerminalId::parse(&id).ok());
-        let key = std::env::var(CONTROL_ENV).ok();
-        std::env::remove_var(CONTROL_ENV);
-        std::env::remove_var(PARENT_ENV);
-        std::env::remove_var(HELD_ENV);
-        // SAFETY: getppid has no preconditions.
-        let parent = parent.filter(|p| *p == unsafe { libc::getppid() } as u32)?;
-        Some(Self {
-            terminal: terminal?,
-            key: key?,
-            parent,
-        })
-    }
-
-    /// A control connection to this execution's terminal. A server of another
-    /// build is a recording gap: its reports go unrecorded and the agent goes on.
-    fn connect(&self) -> Result<UnixStream> {
-        static GAP: LazyLock<Mutex<crate::store::RecordingGap>> = LazyLock::new(Default::default);
-        let connected = registry::connect(&self.terminal);
-        let mut gap = GAP.lock().expect("control gap lock poisoned");
-        match &connected {
-            Err(error) if error.is::<registry::OtherRevision>() => {
-                gap.note("held terminal control", error)
-            }
-            Ok(_) => gap.recovered(),
-            Err(_) => {}
-        }
-        connected
-    }
-
-    fn pass(&self, command: &mut Command, parent: u32) {
-        command
-            .env(HELD_ENV, self.terminal.as_str())
-            .env(PARENT_ENV, parent.to_string())
-            .env(CONTROL_ENV, &self.key);
-    }
-}
-
-/// Consume the direct execution handoff. Provider tools and nested lf calls do
-/// not inherit the right to run inside this execution's held terminal.
 pub fn initialize() {
     crate::os_process::detached::initialize();
-    if let Some(handoff) = Handoff::take() {
-        let _ = HANDOFF.set(handoff);
-    }
     take_open_receipt();
-}
-
-/// The held terminal this process runs in, when it took up a held handoff.
-pub fn current() -> Option<&'static TerminalId> {
-    HANDOFF.get().map(|handoff| &handoff.terminal)
 }
 
 /// The held terminal this process's work runs in. The holder sets it on
@@ -241,15 +175,12 @@ impl LaunchInput {
     }
 
     /// A direct command is a chat or batch in its caller's terminal or pipe,
-    /// whatever its Task attribution; Task delivery's step is a worker and a
-    /// held child takes up a work session.
+    /// whatever its Task attribution; Task delivery's step is a worker.
     pub fn kind(self) -> crate::harness::LaunchKind {
         use crate::harness::{LaunchKind, Mode};
 
         if crate::journal::worker_step() {
             LaunchKind::Worker
-        } else if current().is_some() {
-            LaunchKind::WorkSession
         } else {
             match self.mode() {
                 Mode::Interactive => LaunchKind::Chat,
@@ -269,14 +200,9 @@ impl LaunchInput {
 
 /// `lf task run` and `lf task auto on` leave their terminal: the Graph they start outlives the caller,
 /// and `lf -b task run` waits for it. Returns whether a detached child ran the
-/// command; in a held terminal, an already detached process or a Graph step it
-/// runs here.
+/// command; an already detached process or a Graph step runs here.
 pub fn detach_current() -> Result<bool> {
-    if cfg!(test)
-        || current().is_some()
-        || crate::os_process::detached::launched()
-        || crate::journal::graph_step()
-    {
+    if cfg!(test) || crate::os_process::detached::launched() || crate::journal::graph_step() {
         return Ok(false);
     }
     let mut argv: Vec<String> = std::env::args().collect();
@@ -294,65 +220,37 @@ pub fn detach_current() -> Result<bool> {
     Ok(true)
 }
 
+/// Admit a command before its detached execution takes over.
+fn admit_current(argv: &mut [String]) -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?;
+    crate::journal::admit_process(&cwd, &std::env::args().collect::<Vec<_>>());
+    crate::journal::current_lf_process_id().context(
+        "Execution requires an admitted invocation; check the process ledger and caller provenance",
+    )?;
+    argv[0] = std::env::current_exe()?.to_string_lossy().into_owned();
+    Ok(cwd)
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ViewerOptions {
     pub json: bool,
     pub unfocused: bool,
 }
 
-/// Reopen a recorded Session as a chat or a work session. Only an interactive
-/// Session has a last screen to preview. A held terminal decides again under
-/// its own launch lock, so this process releases `launch_lock` before it
-/// starts one. Returns the kind and the lock when the launch runs here, None
-/// when a held terminal took it.
-pub(crate) fn delegate_session(
-    id: &str,
-    viewer: ViewerOptions,
-    preview: bool,
-    launch_lock: File,
-) -> Result<Option<(crate::harness::LaunchKind, File)>> {
-    if let Some(kind) = local_session_kind(id) {
-        return Ok(Some((kind, launch_lock)));
-    }
-    drop(launch_lock);
-    let mut argv: Vec<String> = std::env::args().collect();
-    if viewer.json {
-        // The viewer owns this continuation, including an early detach.
-        argv.retain(|arg| arg != "--json");
-    }
-    delegate(id, viewer, preview, argv)?;
-    Ok(None)
+pub(crate) fn machine_opens_session(id: &str) -> bool {
+    !cfg!(test)
+        && !crate::os_process::detached::launched()
+        && session_kind(id) == crate::harness::LaunchKind::WorkSession
 }
 
-/// Open the resulting Session after a fork or thread replacement, without
-/// repeating the command that prepared it.
-pub(crate) fn delegate_prepared_session(
-    id: &str,
-    viewer: ViewerOptions,
-) -> Result<Option<crate::harness::LaunchKind>> {
-    if let Some(kind) = local_session_kind(id) {
-        return Ok(Some(kind));
-    }
-    delegate(
-        id,
-        viewer,
-        true,
-        vec![String::new(), "session".into(), "resume".into(), id.into()],
-    )?;
-    Ok(None)
-}
-
-/// Chats reopen as chats; bound and primary Sessions as work sessions. A held
-/// child keeps its parent's choice. A relayed viewer (a Desktop pane or a
+/// Chats reopen as chats; bound and primary Sessions as work sessions.
+/// A relayed viewer (a Desktop pane or a
 /// framed `lf --machine` stream) is no terminal a chat can own, so the holder
 /// keeps what it opens.
-fn session_kind(id: &str) -> crate::harness::LaunchKind {
+pub(crate) fn session_kind(id: &str) -> crate::harness::LaunchKind {
     use crate::harness::LaunchKind;
 
-    if current().is_some()
-        || std::env::var_os("LF_SERVER_STATUS").is_some()
-        || std::env::var_os(STREAM_ENV).is_some()
-    {
+    if std::env::var_os("LF_SERVER_STATUS").is_some() || std::env::var_os(STREAM_ENV).is_some() {
         return LaunchKind::WorkSession;
     }
     static GAP: LazyLock<Mutex<crate::store::RecordingGap>> = LazyLock::new(Default::default);
@@ -374,93 +272,88 @@ fn session_kind(id: &str) -> crate::harness::LaunchKind {
     }
 }
 
-/// Launch the Session in a held terminal and relay its view here.
-fn delegate(id: &str, viewer: ViewerOptions, preview: bool, mut argv: Vec<String>) -> Result<()> {
-    let preview_session = preview.then_some(id);
-    let cwd = admit_current(&mut argv)?;
-    let preview = if std::env::var_os(STREAM_ENV).is_some() {
-        if let Some(screen) = preview_session.and_then(snapshot::last_screen) {
+/// Show the last screen while the Machine opens the Session, then join it.
+pub(crate) fn open_held_session(
+    session: &LfSessionId,
+    request: Option<&str>,
+    viewer: ViewerOptions,
+) -> Result<()> {
+    let streaming = std::env::var_os(STREAM_ENV).is_some();
+    let preview = if streaming {
+        if let Some(screen) = snapshot::last_screen(session.as_str()) {
             io::stdout().write_all(&wire::frame(Tag::Snapshot, &screen))?;
         }
         None
     } else {
-        ViewerTerminal::preview(preview_session)?
+        ViewerTerminal::preview(Some(session.as_str()))?
     };
-    let session = preview_session.map(LfSessionId::from);
-    let terminal = start_held(&argv, &cwd, session.as_ref(), &|_| {})?;
+    let mut desktop = connection::Status::from_env();
+    let mut startup = desktop
+        .is_none()
+        .then(|| crate::startup::Startup::new("Preparing conversation"));
+    if let Some(desktop) = &mut desktop {
+        desktop.preparing("Preparing conversation");
+    }
+    let placement = (desktop.is_none() && !streaming)
+        .then(crate::session_record::current_terminal_id)
+        .flatten();
+    let terminal = open_session(session, request, placement, &mut |step| {
+        if let Some(desktop) = &mut desktop {
+            desktop.preparing(&step);
+        } else if streaming {
+            eprintln!("{step}");
+        } else if let Some(startup) = &startup {
+            startup.note(step.clone());
+            startup.stage(step);
+        }
+    });
+    if let Some(startup) = &mut startup {
+        startup.finish();
+    }
+    if let (Some(desktop), Err(error)) = (&mut desktop, &terminal) {
+        desktop.ended(Some(&format!("{error:#}")));
+    }
+    let terminal = terminal?;
     relay_with_preview(
         &terminal,
-        session.as_ref(),
-        viewer.json.then_some(id),
+        Some(session),
+        viewer.json.then_some(session.as_str()),
         preview,
         viewer.unfocused,
     )
 }
 
-/// Only a work Session outside a holder or detached process needs delegation.
-fn local_session_kind(id: &str) -> Option<crate::harness::LaunchKind> {
-    let kind = session_kind(id);
-    (cfg!(test)
-        || current().is_some()
-        || crate::os_process::detached::launched()
-        || kind != crate::harness::LaunchKind::WorkSession)
-        .then_some(kind)
-}
-
-/// Admit this invocation before another process takes over its work, and point
-/// `argv` at this build. Returns the working directory the child starts in.
-fn admit_current(argv: &mut [String]) -> Result<PathBuf> {
-    let cwd = std::env::current_dir()?;
-    crate::journal::admit_process(&cwd, &std::env::args().collect::<Vec<_>>());
-    crate::journal::current_lf_process_id().context(
-        "Execution requires an admitted invocation; check the process ledger and caller provenance",
-    )?;
-    argv[0] = std::env::current_exe()?.to_string_lossy().into_owned();
-    Ok(cwd)
-}
-
-/// Start `argv` in a terminal this build's holder keeps, through the Machine
-/// server. `inherit` edits the caller's environment for it. With no server it
-/// fails.
-pub fn start_held(
-    argv: &[String],
-    cwd: &Path,
-    session: Option<&LfSessionId>,
-    inherit: &dyn Fn(&mut Command),
+pub(crate) fn open_session(
+    session: &LfSessionId,
+    request: Option<&str>,
+    placement: Option<String>,
+    progress: &mut dyn FnMut(String),
 ) -> Result<TerminalId> {
     use crate::machine::wire::{ServerOperation, SessionStarted};
-    let mut edits = Command::new(&argv[0]);
-    inherit(&mut edits);
-    let mut env: std::collections::BTreeMap<_, _> = std::env::vars_os().collect();
-    for (name, value) in edits.get_envs() {
-        match value {
-            Some(value) => env.insert(name.to_owned(), value.to_owned()),
-            None => env.remove(name),
-        };
-    }
-    if let Some(receipt) = open_receipt() {
-        env.insert(OPEN_RECEIPT_ENV.into(), receipt.into());
-    }
-    env.remove(std::ffi::OsStr::new(RELAY_FOCUSED_ENV));
-    let env = env
-        .into_iter()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .collect();
     let (rows, cols) = size();
     crate::harness::agent_process::require_server()?;
     let mut server = crate::machine::client::Connection::open()?;
-    let answer = server.request(ServerOperation::SessionStart {
-        session: session.cloned(),
-        request: uuid::Uuid::new_v4().to_string(),
-        argv: argv.to_vec(),
-        cwd: cwd.to_path_buf(),
-        env,
-        rows,
-        cols,
-        placement: crate::session_record::current_terminal_id(),
-    })?;
+    let answer = server
+        .request_reporting(
+            ServerOperation::SessionOpen {
+                session: session.clone(),
+                request: request.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
+                rows,
+                cols,
+                task: None,
+                machine: None,
+                settings: crate::config::settings::invocation_yaml()?,
+                placement,
+            },
+            None,
+            None,
+            crate::engine::ErrorCode::OutcomeUnknown,
+            None,
+            progress,
+        )
+        .map_err(crate::machine::client::RequestError::into_error)?;
     let started: SessionStarted = serde_json::from_value(answer.result)
-        .context("Loopflow server answered session.start without a terminal")?;
+        .context("Loopflow server answered session.open without a terminal")?;
     Ok(started.terminal_id)
 }
 
@@ -672,7 +565,6 @@ struct Viewer {
     /// clock; the most recent live view sizes the terminal.
     active: u64,
     /// The controls are still to be shown to this view.
-    wants_hint: bool,
     ready: bool,
     heartbeat_at: Instant,
     seq: u64,
@@ -682,9 +574,6 @@ struct Viewer {
     theme: Option<serde_json::Value>,
     name: Option<String>,
     leaving: bool,
-    /// The `native_ended` request awaiting its acknowledgement.
-    ending: Option<u64>,
-    input_hint: Option<String>,
     /// The PTY position this viewer's stream has reached.
     position: u64,
     /// The position an attachment asked to continue from.
@@ -707,7 +596,6 @@ impl Viewer {
             nonce: token()[..16].to_owned(),
             attached: false,
             active: 0,
-            wants_hint: false,
             ready: false,
             heartbeat_at: Instant::now(),
             seq: 0,
@@ -716,8 +604,6 @@ impl Viewer {
             theme: None,
             name: None,
             leaving: false,
-            ending: None,
-            input_hint: None,
             position: 0,
             from: None,
             catching_up: false,
@@ -1457,957 +1343,6 @@ pub fn shell_history(terminal: &TerminalId) -> Result<()> {
     Ok(())
 }
 
-/// A `--json` relay whose stdout is no terminal keeps stdout for the Session
-/// record printed after relaying; the held terminal's bytes go to stderr.
-static STDOUT_HOLDS_RECORD: AtomicBool = AtomicBool::new(false);
-
-/// Relay this terminal to a held terminal: socket in, terminal out.
-pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Result<()> {
-    if std::env::var_os(STREAM_ENV).is_some() {
-        return stream::bridge(id);
-    }
-    if json && !io::stdout().is_terminal() {
-        STDOUT_HOLDS_RECORD.store(true, Ordering::Relaxed);
-    }
-    let preview = std::env::var(RELAY_PREVIEW_ENV).ok();
-    std::env::remove_var(RELAY_PREVIEW_ENV);
-    let terminal = if let Some(screen) = preview {
-        let terminal = ViewerTerminal::enter()?;
-        terminal
-            .state
-            .lock()
-            .expect("viewer terminal lock poisoned")
-            .alternate
-            .entered = screen == "alternate";
-        Some(terminal)
-    } else {
-        None
-    };
-    let mut input = RelayInput::new(initial_focus(false));
-    std::env::remove_var(RELAY_FOCUSED_ENV);
-    attach_with_terminal(id, session, terminal, &mut input)?;
-    // A delegated launch that lost to a concurrent opening ends without a
-    // provider; its view joins the terminal running the Session instead.
-    // Desktop's relays report the end and reopen by Session themselves.
-    let Some(session) = session.filter(|_| std::env::var_os("LF_SERVER_STATUS").is_none()) else {
-        return Ok(());
-    };
-    // An unreadable store leaves this view ended, as it was before the read.
-    let running = crate::journal::process_ledger()
-        .ok()
-        .and_then(|store| store.session_terminal(session.as_str()).ok().flatten());
-    match running.filter(|running| running != id) {
-        Some(running) => attach_with_terminal(
-            &running,
-            Some(session),
-            None,
-            &mut RelayInput::new(input.focused),
-        ),
-        None => Ok(()),
-    }
-}
-
-/// The held terminal's PTY position the screen shows and the partial event
-/// scanner describe one view. A fresh attachment replaces both together.
-#[derive(Default)]
-struct RelayOutput {
-    /// The PTY position shown on screen, until the relay draws over it.
-    position: Option<u64>,
-    scanner: Option<Scanner>,
-    /// The attachment in flight requested a continuation.
-    continuing: bool,
-}
-
-impl RelayOutput {
-    /// The screen continues from the PTY position it shows, or repaints.
-    fn attachment(&mut self, focused: bool) -> Request {
-        self.continuing = self.position.is_some();
-        if !self.continuing {
-            self.scanner = None;
-        }
-        let (rows, cols) = size();
-        Request::Attach {
-            rows,
-            cols,
-            focused: Some(focused),
-            name: tty_name(libc::STDIN_FILENO),
-            from: self.position,
-        }
-    }
-
-    /// Whether this acknowledgement continues the screen from a position.
-    fn acknowledged(&mut self, nonce: &str) -> bool {
-        let continued = std::mem::take(&mut self.continuing);
-        match &mut self.scanner {
-            // A continuation is a new viewer with its own nonce.
-            Some(scanner) if continued => scanner.renonce(nonce),
-            Some(_) => {}
-            None => self.scanner = Some(Scanner::new(nonce)),
-        }
-        continued
-    }
-
-    /// The relay drew into the screen itself: it no longer shows a PTY
-    /// position, so the next recovery repaints it.
-    fn drew(&mut self) {
-        self.position = None;
-    }
-}
-
-/// Terminals answer queries in order, so once a terminal answers this
-/// status report every answer it owed replayed output has arrived.
-const FENCE: &[u8] = b"\x1b[5n";
-const FENCE_ANSWER: &[u8] = b"\x1b[0n";
-/// How long a terminal that never answers `FENCE` holds input back.
-const FENCE_WAIT: Duration = Duration::from_secs(1);
-
-/// A view catching up from a position replays output whose queries were
-/// answered long ago; its terminal answers them again. Nothing it reads
-/// reaches the agent until that is over.
-#[derive(Debug)]
-enum Replay {
-    Live,
-    /// Replayed output is still arriving.
-    Replaying,
-    /// The stream is live; the terminal's answers end with `FENCE_ANSWER`.
-    Fenced {
-        matched: usize,
-        until: Instant,
-    },
-}
-
-impl Replay {
-    fn fenced() -> Self {
-        Self::Fenced {
-            matched: 0,
-            until: Instant::now() + FENCE_WAIT,
-        }
-    }
-
-    /// Only input after the replay fence reaches the agent.
-    fn pass<'a>(&mut self, bytes: &'a [u8]) -> &'a [u8] {
-        let matched = match self {
-            Self::Live => return bytes,
-            Self::Replaying => return &[],
-            Self::Fenced { matched, .. } => matched,
-        };
-        for (i, byte) in bytes.iter().enumerate() {
-            if *byte == FENCE_ANSWER[*matched] {
-                *matched += 1;
-                if *matched == FENCE_ANSWER.len() {
-                    *self = Self::Live;
-                    return &bytes[i + 1..];
-                }
-            } else {
-                *matched = usize::from(*byte == FENCE_ANSWER[0]);
-            }
-        }
-        &[]
-    }
-
-    fn expired(&self) -> bool {
-        matches!(self, Self::Fenced { until, .. } if Instant::now() >= *until)
-    }
-}
-
-struct RelayInput {
-    focused: bool,
-    paste: Paste,
-}
-
-impl RelayInput {
-    fn new(focused: bool) -> Self {
-        Self {
-            focused,
-            paste: Paste::default(),
-        }
-    }
-
-    fn observe_keys(&mut self, bytes: &[u8]) {
-        if !self.focused && input::keys(bytes).next().is_some() {
-            self.focused = true;
-        }
-    }
-
-    fn discard(&mut self, bytes: &[u8]) {
-        self.paste.observe(bytes);
-        for (input, report) in focus_reports(bytes) {
-            self.observe_keys(input);
-            if let Some(focused) = report {
-                self.focused = focused;
-            }
-        }
-    }
-
-    fn forward(
-        &mut self,
-        bytes: &[u8],
-        socket: &mut impl Write,
-        replay: &mut Replay,
-        resume_input: &mut bool,
-    ) -> Result<()> {
-        // Keep observing focus and paste framing after a write fails, for reconnect.
-        let mut sent = Ok(());
-        for (input, report) in focus_reports(bytes) {
-            let typed = replay.pass(input);
-            self.paste.observe(&input[..input.len() - typed.len()]);
-            if !typed.is_empty() {
-                self.observe_keys(typed);
-                if std::mem::take(resume_input) {
-                    let framing = self.paste.resume();
-                    if !framing.is_empty() {
-                        sent = sent.and_then(|()| send_frame(socket, Tag::Input, &framing));
-                    }
-                }
-                self.paste.observe(typed);
-                sent = sent.and_then(|()| send_frame(socket, Tag::Input, typed));
-            }
-            if let Some(focused) = report {
-                self.focused = focused;
-                sent = sent.and_then(|()| send(socket, Request::Focus { focused }));
-            }
-        }
-        sent
-    }
-}
-
-/// A view of a held terminal always outlives its server connection.
-fn attach_with_terminal(
-    id: &TerminalId,
-    session: Option<&LfSessionId>,
-    terminal: Option<ViewerTerminal>,
-    input: &mut RelayInput,
-) -> Result<()> {
-    let mut status = connection::Status::from_env();
-    let mut recovering = false;
-    let socket = if let Some(status) = &mut status {
-        let Some((socket, recovered)) =
-            status.connect(id, bridged_session(session)?, true, input)?
-        else {
-            return Ok(());
-        };
-        recovering = recovered;
-        socket
-    } else {
-        match registry::connect(id) {
-            Ok(socket) => socket,
-            Err(error) => {
-                return replace_view(
-                    id,
-                    session,
-                    input.focused,
-                    &error.downcast::<registry::OtherRevision>()?,
-                )
-            }
-        }
-    };
-    view(
-        stream::Stream::socket(socket)?,
-        Some(id),
-        Some(RelayRoute {
-            session,
-            status,
-            recovering,
-        }),
-        terminal,
-        ATTACH_TIMEOUT,
-        input,
-        None,
-    )
-}
-
-/// View a terminal ticket redeemed on this Machine's server. A viewer on
-/// another Machine (`LF_VIEWER_STREAM`) receives the protocol itself.
-/// `returns` names how to come back from here when the terminal runs on
-/// another Machine, whose own lines name its local command.
-pub fn relay_socket(socket: UnixStream, returns: Option<&ReturnCommand>) -> Result<()> {
-    if std::env::var_os(STREAM_ENV).is_some() {
-        return stream::bridge_socket(socket);
-    }
-    // A Desktop pane on a terminal of another Machine reads its readiness
-    // here, as it does from a local viewer; only the reconnect route differs.
-    view(
-        stream::Stream::socket(socket)?,
-        None,
-        Some(RelayRoute {
-            session: None,
-            status: connection::Status::from_env(),
-            recovering: false,
-        }),
-        None,
-        COMMAND_ATTACH_TIMEOUT,
-        &mut RelayInput::new(initial_focus(false)),
-        returns,
-    )
-}
-
-/// A terminal on another Machine says how to return there (`lf resume <id>`);
-/// its viewer here shows the command that works from here instead.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReturnCommand {
-    pub owner: String,
-    pub here: String,
-}
-
-impl ReturnCommand {
-    /// The Session's own return command, as its Machine prints it.
-    pub fn for_session(session: &str, here: String) -> Self {
-        Self {
-            owner: format!("lf resume {session}"),
-            here,
-        }
-    }
-
-    fn rewrite(returns: Option<&Self>, text: &str) -> String {
-        returns.map_or_else(
-            || text.to_owned(),
-            |returns| text.replace(&returns.owner, &returns.here),
-        )
-    }
-
-    /// The owner's native client prints its leave line ("Continue with: lf
-    /// resume <id>") into the terminal as one write, so it arrives in one chunk.
-    fn rewrite_bytes<'a>(returns: Option<&Self>, bytes: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
-        let Some(returns) = returns else {
-            return std::borrow::Cow::Borrowed(bytes);
-        };
-        let from = returns.owner.as_bytes();
-        let find = |rest: &[u8]| rest.windows(from.len()).position(|window| window == from);
-        if find(bytes).is_none() {
-            return std::borrow::Cow::Borrowed(bytes);
-        }
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut rest = bytes;
-        while let Some(at) = find(rest) {
-            out.extend_from_slice(&rest[..at]);
-            out.extend_from_slice(returns.here.as_bytes());
-            rest = &rest[at + from.len()..];
-        }
-        out.extend_from_slice(rest);
-        std::borrow::Cow::Owned(out)
-    }
-}
-
-/// View the existing protocol over a command's stdin/stdout, such as SSH.
-/// The destination forwards bytes to its held terminal and creates no
-/// terminal here.
-pub fn relay_over(argv: &[String], unfocused: bool) -> Result<()> {
-    let (program, args) = argv
-        .split_first()
-        .context("Viewer transport command is missing")?;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .process_group(0)
-        .spawn()
-        .context("start viewer transport")?;
-    let group = crate::os_process::ProcessGroupGuard::new(child.id());
-    let result = (|| {
-        let stream = stream::Stream::new(
-            OwnedFd::from(child.stdout.take().expect("piped transport stdout")).into(),
-            OwnedFd::from(child.stdin.take().expect("piped transport stdin")).into(),
-        )?;
-        view(
-            stream,
-            None,
-            None,
-            None,
-            COMMAND_ATTACH_TIMEOUT,
-            &mut RelayInput::new(initial_focus(unfocused)),
-            None,
-        )
-    })();
-    // Leave is already written, but SSH must forward it before we stop its
-    // process. A failed/unresponsive connection instead uses ordinary absence.
-    if result.is_ok() {
-        let _ = crate::os_process::wait_for_exit(&mut child, Some(Duration::from_secs(2)), || {});
-    }
-    group.terminate();
-    let _ = child.wait();
-    result
-}
-
-/// How a viewer reports to Desktop and recovers. Only a known held terminal
-/// reconnects through the server; a redeemed ticket and a command pipe
-/// (including SSH) have no local route back.
-struct RelayRoute<'a> {
-    session: Option<&'a LfSessionId>,
-    status: Option<connection::Status>,
-    /// The first connection already failed once; attach as a recovery.
-    recovering: bool,
-}
-
-/// The server attaches by Session; only Desktop's Session panes bridge through
-/// it, and they always name theirs.
-fn bridged_session(session: Option<&LfSessionId>) -> Result<&LfSessionId> {
-    session.context("A server-bridged terminal relay names its Session (`--session`)")
-}
-
-fn record_viewer_placement(terminal: &TerminalId) {
-    let record = || -> Result<()> {
-        let store = crate::journal::process_ledger()?;
-        let session = store
-            .terminal_session(terminal)?
-            .context("held terminal has no Session")?;
-        let attachment = store
-            .session_attachment(&session)?
-            .context("held Session has no attachment")?;
-        let placement = crate::terminal_host::current_placement();
-        store.record_session_terminal(&session, &attachment, placement.as_deref())?;
-        Ok(())
-    };
-    if let Err(error) = record() {
-        tracing::debug!(%error, %terminal, "cannot record viewer placement");
-    }
-}
-
-fn view(
-    mut socket: stream::Stream,
-    id: Option<&TerminalId>,
-    route: Option<RelayRoute<'_>>,
-    mut terminal: Option<ViewerTerminal>,
-    attach_timeout: Duration,
-    input: &mut RelayInput,
-    returns: Option<&ReturnCommand>,
-) -> Result<()> {
-    let server = id.is_some();
-    let (session, mut status, mut recovering) = match route {
-        Some(route) => (route.session, route.status, route.recovering),
-        None => (None, None, false),
-    };
-    let mut resume_input = true;
-    let mut acknowledgement_deadline = Some(Instant::now() + attach_timeout);
-    let (rows, cols) = size();
-    let mut output = RelayOutput::default();
-    let initial = send(&mut socket, output.attachment(input.focused));
-    let mut interrupted = match initial {
-        Ok(()) => None,
-        Err(error) if server => Some(error.to_string()),
-        Err(error) => return Err(error),
-    };
-    let mut decoder = Decoder::default();
-    let mut attached = false;
-    let mut returning = None;
-    let mut stdin_open = true;
-    let mut previous_size = (rows, cols);
-    let mut title = id.map(crate::terminal_title::ViewerTitle::new);
-    let mut heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
-    let mut child_code = 0;
-    let mut last_response = Instant::now();
-    let mut replay = Replay::Live;
-    loop {
-        if replay.expired() {
-            replay = Replay::Live;
-        }
-        let mut can_reconnect = server;
-        if status.as_ref().is_some_and(connection::Status::closed) {
-            return Ok(());
-        }
-        if let Some(reason) = interrupted.take() {
-            // Close the old bridge before asking the terminal for its free claims.
-            socket.shutdown();
-            let held = id.context("only a known terminal reconnects")?;
-            let next = if let Some(status) = &mut status {
-                status
-                    .connect(held, bridged_session(session)?, false, input)?
-                    .map(|(socket, _)| socket)
-            } else {
-                tracing::debug!(%reason, terminal = %held, "view reconnecting");
-                let next = reconnect_held(held, input);
-                if let Some(skew) = next
-                    .as_ref()
-                    .err()
-                    .and_then(|error| error.downcast_ref::<registry::OtherRevision>())
-                {
-                    drop(terminal.take());
-                    return replace_view(held, session, input.focused, skew);
-                }
-                // An agent that exited while no server ran ends the view as
-                // its exit would have.
-                if let Some((code, provider)) = next.as_ref().err().and_then(ended_exit) {
-                    drop(terminal.take());
-                    if let (Some(provider), 1..) = (provider, code) {
-                        eprintln!(
-                            "\n{}",
-                            crate::harness::native_exit::exit_line(&provider, code)
-                        );
-                    }
-                    return if code == 0 {
-                        Ok(())
-                    } else {
-                        Err(crate::process::CommandExit(code).into())
-                    };
-                }
-                next?
-            };
-            let Some(next) = next else {
-                return Ok(());
-            };
-            socket = stream::Stream::socket(next)?;
-            last_response = Instant::now();
-            heartbeat = last_response + HEARTBEAT_INTERVAL;
-            decoder = Decoder::default();
-            attached = false;
-            recovering = true;
-            resume_input = true;
-            if let Err(error) = send(&mut socket, output.attachment(input.focused)) {
-                interrupted = Some(error.to_string());
-                continue;
-            }
-            acknowledgement_deadline = Some(Instant::now() + attach_timeout);
-        }
-        if let Some(title) = &mut title {
-            title.tick();
-        }
-        if Instant::now() >= heartbeat {
-            heartbeat = Instant::now() + HEARTBEAT_INTERVAL;
-            if let Err(error) = send(&mut socket, Request::Controlled { ready: None }) {
-                if !can_reconnect {
-                    return Err(error);
-                }
-                interrupted = Some(error.to_string());
-                continue;
-            }
-        }
-        if acknowledgement_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            if can_reconnect {
-                interrupted =
-                    Some("Attachment was not acknowledged; its outcome is unknown".to_owned());
-                continue;
-            }
-            bail!("Held terminal did not acknowledge attachment; outcome is unknown, no provider was restarted and no input was replayed");
-        }
-        let mut fds = [
-            libc::pollfd {
-                fd: socket.input.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: if stdin_open
-                    && (attached || (terminal.is_some() && acknowledgement_deadline.is_none()))
-                {
-                    0
-                } else {
-                    -1
-                },
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        // SAFETY: poll receives a live array of exactly two descriptors.
-        if unsafe { libc::poll(fds.as_mut_ptr(), 2, 250) } < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error.into());
-            }
-        }
-        if fds[0].revents != 0 {
-            let mut bytes = [0; 16384];
-            let n = match socket.read(&mut bytes) {
-                Ok(n) if n != 0 => n,
-                result if can_reconnect => {
-                    interrupted = Some(match result {
-                        Err(error) => error.to_string(),
-                        _ => "The bridge closed".to_owned(),
-                    });
-                    continue;
-                }
-                Ok(_) => bail!("Held terminal disconnected; outcome is unknown"),
-                Err(error) => return Err(error.into()),
-            };
-            last_response = Instant::now();
-            decoder.extend(&bytes[..n]);
-            while let Some((tag, payload)) = decoder.next()? {
-                match tag {
-                    Tag::Reply | Tag::Aside | Tag::Close => {}
-                    Tag::Position => {
-                        output.position = Some(wire::parse_position(&payload)?);
-                        continue;
-                    }
-                    Tag::Snapshot => output.drew(),
-                    _ => {
-                        if let Some(position) = &mut output.position {
-                            *position += payload.len() as u64;
-                        }
-                    }
-                }
-                let pieces = match tag {
-                    Tag::Close => {
-                        let close: Close = serde_json::from_slice(&payload)?;
-                        let message = match close.reason {
-                            CloseReason::Finished => None,
-                            CloseReason::Replaced => {
-                                Some("Session terminal replaced; reattach by Session.")
-                            }
-                            CloseReason::Retired => {
-                                Some("Session terminal retired; resume when needed.")
-                            }
-                        };
-                        if let Some(status) = &mut status {
-                            status.ended(message);
-                        }
-                        if let Some(message) = message {
-                            write_output(
-                                &mut terminal,
-                                2,
-                                format!("\r\n{message}\r\n").as_bytes(),
-                            )?;
-                        }
-                        return if child_code == 0 {
-                            Ok(())
-                        } else {
-                            Err(crate::process::CommandExit(child_code).into())
-                        };
-                    }
-                    Tag::Reply => {
-                        let reply: Outgoing = serde_json::from_slice(&payload)?;
-                        match reply.reply {
-                            Reply::Attached {
-                                nonce,
-                                terminal: is_terminal,
-                                ..
-                            } => {
-                                acknowledgement_deadline = None;
-                                can_reconnect |= id.is_some() && is_terminal;
-                                attached = true;
-                                let recovered = std::mem::take(&mut recovering);
-                                let continued = output.acknowledged(&nonce);
-                                replay = if continued {
-                                    Replay::Replaying
-                                } else {
-                                    Replay::Live
-                                };
-                                if recovered || status.is_some() {
-                                    discard_reconnect_input(input)?;
-                                    fds[1].revents = 0;
-                                }
-                                // A continued screen shows the agent's output and nothing else.
-                                if recovered && status.is_none() && !continued {
-                                    output.drew();
-                                    write_output(
-                                        &mut terminal,
-                                        2,
-                                        b"\r\nReconnected to the same Session.\r\n",
-                                    )?;
-                                }
-                                // A continued screen already shows the agent's modes
-                                // and output up to its position; clearing it repaints.
-                                if !continued {
-                                    if let Some(terminal) = &mut terminal {
-                                        terminal.handoff()?;
-                                    }
-                                }
-                                if is_terminal {
-                                    if terminal.is_none() {
-                                        terminal = Some(ViewerTerminal::enter()?);
-                                    }
-                                    let terminal = terminal.as_mut().expect("terminal entered");
-                                    terminal.make_raw()?;
-                                    // Focus retakes the size; the agent hears it only
-                                    // when it asked for focus reports itself.
-                                    terminal.report_focus()?;
-                                }
-                                if let Some(status) = &mut status {
-                                    status.connected();
-                                }
-                            }
-                            Reply::Busy
-                            | Reply::Controlled { .. }
-                            | Reply::NativeEnded
-                            | Reply::Accepted => {}
-                        }
-                        continue;
-                    }
-                    Tag::Snapshot if output.scanner.is_none() => {
-                        // A destination may show retained history before a terminal
-                        // is available. It grants no input or retention claim.
-                        if terminal.is_none() {
-                            terminal = Some(ViewerTerminal::enter()?);
-                        }
-                        terminal
-                            .as_mut()
-                            .expect("preview owns a terminal")
-                            .write(1, &payload)?;
-                        continue;
-                    }
-                    Tag::Snapshot | Tag::Out | Tag::Aside => output
-                        .scanner
-                        .as_mut()
-                        .context("Held terminal streamed before acknowledging attachment")?
-                        .scan(&payload),
-                    Tag::Err => vec![wire::Piece::Bytes(payload)],
-                    Tag::Request | Tag::Input | Tag::Position => {
-                        anyhow::bail!("unexpected transport frame")
-                    }
-                };
-                let stream = if tag == Tag::Err { 2 } else { 1 };
-                for piece in pieces {
-                    let event = match piece {
-                        wire::Piece::Bytes(bytes) => {
-                            let bytes = ReturnCommand::rewrite_bytes(returns, &bytes);
-                            write_output(&mut terminal, stream, &bytes)?;
-                            continue;
-                        }
-                        wire::Piece::Event(_, event) => event,
-                    };
-                    match event {
-                        Event::Resize { .. }
-                        | Event::Theme { .. }
-                        | Event::Owner { .. }
-                        | Event::ProgramStatus { .. } => {}
-                        Event::Directory { cwd } => {
-                            if let Err(error) = std::env::set_current_dir(&cwd) {
-                                tracing::debug!(%error, "viewer cannot enter execution directory");
-                            }
-                            if let Some(terminal) = &terminal {
-                                terminal.retire_directory_on_restore();
-                            }
-                        }
-                        Event::ChildExited { code } => {
-                            child_code = code;
-                        }
-                        Event::Detached => {
-                            // Detached on purpose: an SSH viewer must not read as lost.
-                            let _ = send(&mut socket, Request::Leave);
-                            return Ok(());
-                        }
-                        Event::Return { detach } => {
-                            // The agent may have exited with its final output and
-                            // status still buffered. A readiness write cannot discard them.
-                            let acknowledged = send(
-                                &mut socket,
-                                Request::Controlled {
-                                    ready: Some(detach.clone()),
-                                },
-                            )
-                            .inspect_err(|error| tracing::debug!(%error, "viewer readiness was not delivered"))
-                            .is_ok();
-                            // The terminal matches its own text; only the shown line is rewritten.
-                            returning = Some(ReturnCommand::rewrite(returns, &detach));
-                            // A tab launch succeeds only when this view is attached
-                            // and its Session's native client is ready.
-                            if attached && acknowledged {
-                                answer_open("attached");
-                            }
-                            if let Some(status) = &mut status {
-                                status.native_ready();
-                            }
-                            // This marker comes from the acknowledged live relay, never
-                            // the terminal's saved screen. Desktop consumes it as readiness.
-                            if attached && crate::session_record::current_terminal_id().is_some() {
-                                write_output(&mut terminal, 1, b"\x1b]2;loopflow:input-ready\x07")?;
-                            }
-                            // Every native start follows a Session bind. The holder
-                            // also replays readiness when a new viewer attaches.
-                            if let Some(id) = id.filter(|_| attached && acknowledged) {
-                                let terminal = id.clone();
-                                let _ = std::thread::Builder::new()
-                                    .name("viewer-placement".into())
-                                    .spawn(move || record_viewer_placement(&terminal))
-                                    .inspect_err(|error| tracing::debug!(%error, %id, "cannot start viewer placement recording"));
-                            }
-                        }
-                        Event::Live => {
-                            // The terminal's answer to the fence comes after
-                            // every answer it owes the replayed output.
-                            if matches!(replay, Replay::Replaying) {
-                                replay = if terminal.is_some() {
-                                    write_output(&mut terminal, 1, FENCE)?;
-                                    Replay::fenced()
-                                } else {
-                                    Replay::Live
-                                };
-                            }
-                        }
-                        Event::Hint { text } => {
-                            let text = ReturnCommand::rewrite(returns, &text);
-                            if let Some(terminal) = &mut terminal {
-                                output.drew();
-                                terminal.write(2, format!("\r\n{text}\r\n").as_bytes())?;
-                            } else {
-                                eprintln!("{text}");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // Drain available replies before judging an unanswered heartbeat.
-        if acknowledgement_deadline.is_none() && last_response.elapsed() >= HEARTBEAT_TIMEOUT {
-            if can_reconnect {
-                interrupted = Some("The bridge stopped answering".to_owned());
-                continue;
-            }
-            bail!("Held terminal stopped answering; outcome is unknown, no provider was restarted and no input was replayed");
-        }
-        if let Some(status) = &mut status {
-            if status.closed() {
-                return Ok(());
-            }
-        }
-        if fds[1].revents != 0 {
-            let mut bytes = [0; 8192];
-            let n = io::stdin().read(&mut bytes)?;
-            if n == 0 {
-                stdin_open = false;
-            } else if terminal.is_some() && input.paste.detaches(&bytes[..n]) {
-                // Restore the terminal before saying how to return.
-                drop(terminal.take());
-                let _ = send(&mut socket, Request::Leave);
-                if let Some(detach) = &returning {
-                    // An inline client can leave the cursor mid-line.
-                    eprintln!("\n{detach}");
-                }
-                return Ok(());
-            } else if attached {
-                if let Err(error) =
-                    input.forward(&bytes[..n], &mut socket, &mut replay, &mut resume_input)
-                {
-                    if !can_reconnect {
-                        return Err(error);
-                    }
-                    // The write may have reached the terminal. Never retain or resend it.
-                    interrupted = Some(error.to_string());
-                    continue;
-                }
-            } else {
-                input.discard(&bytes[..n]);
-            }
-        }
-        let current_size = size();
-        if terminal.is_some() && current_size != previous_size {
-            previous_size = current_size;
-            let resized = send(
-                &mut socket,
-                Request::Resize {
-                    rows: current_size.0,
-                    cols: current_size.1,
-                },
-            );
-            if let Err(error) = resized {
-                if !can_reconnect {
-                    return Err(error);
-                }
-                interrupted = Some(error.to_string());
-            }
-        }
-    }
-}
-
-/// Wait for a server to host the terminal again. Nothing is drawn: the
-/// screen stays as the agent left it, and the server that takes the terminal
-/// up paints its own. What is typed meanwhile is discarded; Ctrl+] closes.
-fn reconnect_held(terminal: &TerminalId, input: &mut RelayInput) -> Result<Option<UnixStream>> {
-    let mut wait = Duration::from_millis(100);
-    loop {
-        match registry::connect(terminal) {
-            Ok(socket) => {
-                discard_reconnect_input(input)?;
-                return Ok(Some(socket));
-            }
-            // A server answered: the terminal has ended, or another build hosts it.
-            Err(error)
-                if error.is::<crate::engine::Error>() || error.is::<registry::OtherRevision>() =>
-            {
-                return Err(error)
-            }
-            Err(_) => {}
-        }
-        let until = Instant::now() + wait;
-        while let Some(left) = until.checked_duration_since(Instant::now()) {
-            let mut fd = libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            wait_for_activity(std::slice::from_mut(&mut fd), Some(left));
-            if fd.revents == 0 {
-                continue;
-            }
-            let mut bytes = [0; 8192];
-            match io::stdin().read(&mut bytes) {
-                Ok(0) => return Ok(None),
-                Ok(n) => {
-                    if input.paste.detaches(&bytes[..n]) {
-                        return Ok(None);
-                    }
-                    input.discard(&bytes[..n]);
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        wait = (wait * 2).min(Duration::from_secs(2));
-    }
-}
-
-/// Set on a view that replaced one of another build, so that meeting another
-/// revision again ends it instead of starting a third.
-const REPLACED_ENV: &str = "LF_VIEW_REPLACED";
-
-/// A server of another build hosts `host`: become the installed lf as a fresh
-/// view of the same terminal. A fresh view repaints from that server's screen,
-/// so no position crosses builds. The agent keeps running either way; a view
-/// that cannot be replaced ends with one line.
-fn replace_view(
-    terminal: &TerminalId,
-    session: Option<&LfSessionId>,
-    focused: bool,
-    skew: &registry::OtherRevision,
-) -> Result<()> {
-    let failure = if std::env::var_os(REPLACED_ENV).is_some() {
-        "the installed lf is this build".to_owned()
-    } else {
-        match crate::os_process::resolve_lf_binary() {
-            Ok(lf) => {
-                let mut command = relay_command(lf, terminal, session, focused);
-                command.env(REPLACED_ENV, "1");
-                crate::journal::carry_across_exec(&mut command)?;
-                pass_open(&mut command);
-                command.exec().to_string()
-            }
-            Err(error) => error.to_string(),
-        }
-    };
-    bail!("{skew} and {failure}; the agent keeps running. Run lf install, then lf session attach --terminal {terminal}")
-}
-
-/// The code and Session provider of a held terminal's agent, when `error` is a
-/// server's answer that the terminal ended and the store recorded its exit.
-fn ended_exit(error: &anyhow::Error) -> Option<(u8, Option<String>)> {
-    let data = error
-        .downcast_ref::<crate::engine::Error>()?
-        .data
-        .as_ref()?;
-    let code = u8::try_from(data["exit_code"].as_u64()?).ok()?;
-    Some((code, data["provider"].as_str().map(str::to_owned)))
-}
-
-fn discard_reconnect_input(input: &mut RelayInput) -> io::Result<()> {
-    let mut fd = libc::pollfd {
-        fd: 0,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // Drain queued keys and terminal reports, including keys typed during the
-    // handshake. This is never an input queue to replay on the next connection.
-    loop {
-        // SAFETY: poll borrows one live descriptor entry for the duration of the call.
-        if unsafe { libc::poll(&mut fd, 1, 0) } <= 0 || fd.revents == 0 {
-            return Ok(());
-        }
-        let mut bytes = [0; 8192];
-        let n = io::stdin().read(&mut bytes)?;
-        input.discard(&bytes[..n]);
-        if n == 0 {
-            return Ok(());
-        }
-    }
-}
-
 pub const OPEN_RECEIPT_ENV: &str = "LF_OPEN_RECEIPT";
 
 /// Where this process answers the `lf open` that started it. Only the viewer
@@ -2474,67 +1409,6 @@ pub fn end_open<T>(result: &Result<T>) {
     }
 }
 
-fn write_output(terminal: &mut Option<ViewerTerminal>, stream: u8, bytes: &[u8]) -> io::Result<()> {
-    if let Some(terminal) = terminal {
-        terminal.write(stream, bytes)
-    } else if stream == 2 || STDOUT_HOLDS_RECORD.load(Ordering::Relaxed) {
-        io::stderr().write_all(bytes)?;
-        io::stderr().flush()
-    } else {
-        io::stdout().write_all(bytes)?;
-        io::stdout().flush()
-    }
-}
-
-/// Hand the terminal's host what to record when this process, about to exec
-/// into its provider, exits. A nested launcher keeps its own wait and returns
-/// false.
-pub(crate) fn hand_exit_record(record: &NativeExit) -> Result<bool> {
-    let handoff = HANDOFF
-        .get()
-        .context("this launch has no held terminal to hand its wait to")?;
-    let mut socket = handoff.connect()?;
-    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-    // A delayed reply does not undo the host's acceptance. Wait for its
-    // decision or a closed connection before choosing who records the exit.
-    send(
-        &mut socket,
-        Request::ExitRecord {
-            key: handoff.key.clone(),
-            pid: std::process::id(),
-            record: Box::new(record.clone()),
-        },
-    )?;
-    match receive_reply(&mut socket)? {
-        Reply::Accepted => Ok(true),
-        Reply::Busy => Ok(false),
-        other => bail!("held terminal refused the exit record: {other:?}"),
-    }
-}
-
-/// The exec failed; the launcher records its own failure.
-pub(crate) fn drop_exit_record() {
-    let dropped = (|| -> Result<()> {
-        let handoff = HANDOFF.get().context("no held terminal")?;
-        let mut socket = handoff.connect()?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        send(
-            &mut socket,
-            Request::DropExitRecord {
-                key: handoff.key.clone(),
-            },
-        )?;
-        // Do not let launcher exit overtake cancellation in the host's loop.
-        match receive_reply(&mut socket)? {
-            Reply::Accepted => Ok(()),
-            other => bail!("held terminal refused exit record cancellation: {other:?}"),
-        }
-    })();
-    if let Err(error) = dropped {
-        tracing::warn!(%error, "could not cancel the exit record for a failed exec");
-    }
-}
-
 /// Whether a view of this execution is attached. A closed terminal leaves its
 /// execution running with none, ready for the next view.
 pub fn viewed(id: &TerminalId) -> Result<bool> {
@@ -2581,174 +1455,37 @@ fn receive_reply(socket: &mut UnixStream) -> Result<Reply> {
     }
 }
 
-/// Detach the execution's viewers; only its direct child holds this capability.
-pub(crate) fn detach_viewers() -> Result<()> {
-    let handoff = HANDOFF
-        .get()
-        .context("Execution has no retained transport; use Ctrl+] in an attached viewer")?;
-    let mut socket = handoff.connect()?;
-    send(
-        &mut socket,
-        Request::DetachViewers {
-            key: handoff.key.clone(),
-        },
-    )
-}
-
-/// The native client has connected in this directory. The host serializes
-/// its OSC report with provider bytes and retains it for later viewers.
-pub(crate) fn report_directory(cwd: &Path) {
-    let Some(handoff) = HANDOFF.get() else { return };
-    let result = (|| -> Result<()> {
-        let mut socket = handoff.connect()?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        send(
-            &mut socket,
-            Request::Directory {
-                key: handoff.key.clone(),
-                cwd: cwd.to_path_buf(),
-            },
-        )
-    })();
-    if let Err(error) = result {
-        tracing::debug!(%error, "terminal directory report unavailable");
-    }
-}
-
-/// A native client running in this execution's held terminal. Its own exit text is
-/// replaced by `exit` when it ends; dropping the guard reports that end.
-#[derive(Debug)]
-pub(crate) struct NativeClient {
-    socket: UnixStream,
-    key: String,
-}
-
-pub(crate) fn native_client(exit: String, detach: String) -> Option<NativeClient> {
-    let handoff = HANDOFF.get()?;
-    let started = (|| -> Result<UnixStream> {
-        let mut socket = handoff.connect()?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        send(
-            &mut socket,
-            Request::NativeStarted {
-                key: handoff.key.clone(),
-                exit,
-                detach,
-            },
-        )?;
-        Ok(socket)
-    })();
-    match started {
-        Ok(socket) => Some(NativeClient {
-            socket,
-            key: handoff.key.clone(),
-        }),
-        Err(error) => {
-            tracing::debug!(%error, "native client exit text unavailable");
-            None
-        }
-    }
-}
-
-impl Drop for NativeClient {
-    fn drop(&mut self) {
-        let ended = (|| -> Result<()> {
-            send(
-                &mut self.socket,
-                Request::NativeEnded {
-                    key: self.key.clone(),
-                },
-            )?;
-            // Hold further output until the host has replaced the exit text.
-            self.socket.set_read_timeout(Some(Duration::from_secs(2)))?;
-            let mut reply = [0; 64];
-            let _ = self.socket.read(&mut reply)?;
-            Ok(())
-        })();
-        if let Err(error) = ended {
-            tracing::debug!(%error, "native client end was not acknowledged");
-        }
-    }
-}
-
-/// Live input a controlling viewer can type. The host shows `hint` to each
-/// controlling viewer as it attaches until this guard drops, so headless output
-/// never contains it. `None` when no viewer can attach.
-#[derive(Debug)]
-pub(crate) struct InputHint {
-    _socket: UnixStream,
-}
-
-pub(crate) fn input_hint(hint: String) -> Option<InputHint> {
-    let handoff = HANDOFF.get()?;
-    let registered = (|| -> Result<UnixStream> {
-        let mut socket = handoff.connect()?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        send(
-            &mut socket,
-            Request::InputHint {
-                key: handoff.key.clone(),
-                hint,
-            },
-        )?;
-        Ok(socket)
-    })();
-    match registered {
-        Ok(socket) => Some(InputHint { _socket: socket }),
-        Err(error) => {
-            tracing::debug!(%error, "input hint unavailable to viewers");
-            None
-        }
-    }
-}
-
-/// A Graph and its steps share one held terminal. This is an explicit execution
-/// handoff, not authority inferred from process ancestry.
-pub fn configure_child(command: &mut Command) {
-    if let Some(handoff) = HANDOFF.get() {
-        handoff.pass(command, std::process::id());
-    }
-}
-
-/// An exec keeps this PID and its parent, so the replacing lf binary is still
-/// the direct child the handoff names, and still answers its opening.
+/// An exec of this launcher still answers the same opening.
 pub(crate) fn carry_across_exec(command: &mut Command) {
-    if let Some(handoff) = HANDOFF.get() {
-        handoff.pass(command, handoff.parent);
-    }
     pass_open(command);
 }
 
-/// Status travels beside output to the sole writer, never through capture pipes.
+/// Print Program Status through the held PTY, outside captures and JSON.
 pub fn report(state: loopflow_model::program_status::State, step: bool, progress: Option<u8>) {
-    if !io::stdout().is_terminal() || std::env::args().any(|arg| arg == "--json") {
+    if !io::stdout().is_terminal()
+        || held_in().is_none()
+        || std::env::args().any(|arg| arg == "--json")
+    {
         return;
     }
-    let (Some(handoff), Some(process)) = (HANDOFF.get(), crate::journal::current_lf_process_id())
-    else {
+    let Some(process) = crate::journal::current_lf_process_id() else {
         return;
     };
-    let program = format!(
+    let id = format!(
         "lf/{}{}",
         process.as_str().replace('-', ""),
         if step { "/step" } else { "" }
     );
-    let result = (|| -> Result<()> {
-        let mut socket = handoff.connect()?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        send(
-            &mut socket,
-            Request::Status {
-                key: handoff.key.clone(),
-                program,
-                state,
-                progress,
-            },
-        )
-    })();
-    if let Err(error) = result {
-        tracing::debug!(%error, "terminal status unavailable");
-    }
+    let report = loopflow_model::program_status::Report {
+        id: Some(id),
+        state,
+        progress,
+        app: None,
+        kind: None,
+        title: None,
+        msg: None,
+    };
+    let _ = io::stdout().lock().write_all(&report.encode());
 }
 
 /// Report the execution's actual return, never a viewer's disappearance.
@@ -2817,28 +1554,10 @@ mod open_receipt_tests {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
     use std::os::unix::net::UnixStream;
-    use std::process::Command;
     use std::time::Duration;
 
-    use super::{
-        carry_across_exec, focus_reports, output, place_events, wire, Event, Handoff, RelayOutput,
-        Replay, Sizing, Viewer, CONTROL_ENV, HELD_ENV, LIMIT, PARENT_ENV,
-    };
-    use loopflow_model::id::TerminalId;
-
-    /// A remote Session's leave line names the command that works on this Machine.
-    #[test]
-    fn a_remote_leave_line_names_this_machines_command() {
-        let returns = super::ReturnCommand::for_session("abc", "lf open --task t1".into());
-        let line = "\r\nLeft “t1”. Continue with: lf resume abc\r\n".as_bytes();
-        assert_eq!(
-            &*super::ReturnCommand::rewrite_bytes(Some(&returns), line),
-            "\r\nLeft “t1”. Continue with: lf open --task t1\r\n".as_bytes()
-        );
-        assert_eq!(&*super::ReturnCommand::rewrite_bytes(None, line), line);
-    }
+    use super::{focus_reports, output, place_events, wire, Event, Sizing, Viewer, LIMIT};
 
     /// A start that gets no PTY names the shortage, not the OS error alone.
     #[test]
@@ -2864,52 +1583,12 @@ mod tests {
     }
 
     #[test]
-    fn a_catching_up_views_terminal_answers_never_reach_the_agent() {
-        // Replayed output is still arriving: whatever the terminal says waits.
-        let mut catching = Replay::Replaying;
-        assert_eq!(catching.pass(b"\x1b[12;1R"), b"");
-        // Late answers to replayed queries, then the fence's answer split
-        // across reads, then the first key typed after it.
-        let mut catching = Replay::fenced();
-        assert_eq!(catching.pass(b"\x1b[3;1R\x1b[?62;22c\x1b"), b"");
-        assert_eq!(catching.pass(b"[0"), b"");
-        assert_eq!(catching.pass(b"nls\r"), b"ls\r");
-        let mut catching = Replay::fenced();
-        assert_eq!(catching.pass(b"\x1b\x1b[0n"), b"");
-        assert_eq!(catching.pass(b"x"), b"x");
-    }
-
-    #[test]
-    fn a_held_screen_the_relay_drew_into_is_refreshed_not_continued() {
-        let attachment = |request: wire::Request| match request {
-            wire::Request::Attach { from, focused, .. } => (from, focused),
-            other => panic!("not an attachment: {other:?}"),
-        };
-        for focused in [false, true] {
-            let mut output = RelayOutput {
-                position: Some(42),
-                ..RelayOutput::default()
-            };
-            assert_eq!(
-                attachment(output.attachment(focused)),
-                (Some(42), Some(focused))
-            );
-            output.acknowledged("nonce");
-            output.drew();
-            assert_eq!(
-                attachment(output.attachment(focused)),
-                (None, Some(focused))
-            );
-        }
-    }
-
-    #[test]
     fn slow_exit_recording_keeps_an_already_observed_move() {
         let (_sender, settled) = std::sync::mpsc::channel();
         let mut settling = super::Settling {
             settled,
             since: std::time::Instant::now() - super::SETTLE_WAIT,
-            fallback: crate::harness::native_exit::Settled {
+            fallback: crate::harness::exit::Settled {
                 moved: true,
                 code: 0,
                 lines: vec!["This conversation moved to tmux %9".into()],
@@ -3024,49 +1703,6 @@ mod tests {
             "pending controls must share the viewer's queue limit"
         );
         assert_eq!(viewers[0].id, survivor);
-    }
-
-    fn env<'a>(command: &'a Command, key: &str) -> Option<&'a OsStr> {
-        command
-            .get_envs()
-            .find(|(name, _)| *name == key)
-            .and_then(|(_, value)| value)
-    }
-
-    #[test]
-    fn exec_keeps_the_handoff_with_its_original_parent() {
-        let _env = crate::journal::test_env_lock();
-        let terminal = TerminalId::new();
-        // SAFETY: getppid has no preconditions.
-        let parent = unsafe { libc::getppid() } as u32;
-        std::env::set_var(HELD_ENV, terminal.as_str());
-        std::env::set_var(PARENT_ENV, parent.to_string());
-        std::env::set_var(CONTROL_ENV, "key");
-        let handoff = Handoff::take().expect("direct child adopts the handoff");
-        assert!(std::env::var_os(CONTROL_ENV).is_none());
-
-        let mut exec = Command::new("lf");
-        handoff.pass(&mut exec, handoff.parent);
-        assert_eq!(env(&exec, HELD_ENV), Some(OsStr::new(terminal.as_str())));
-        assert_eq!(
-            env(&exec, PARENT_ENV),
-            Some(OsStr::new(&parent.to_string()))
-        );
-        assert_eq!(env(&exec, CONTROL_ENV), Some(OsStr::new("key")));
-    }
-
-    #[test]
-    fn a_non_child_neither_adopts_nor_carries_a_handoff() {
-        let _env = crate::journal::test_env_lock();
-        std::env::set_var(HELD_ENV, TerminalId::new().as_str());
-        std::env::set_var(PARENT_ENV, "0");
-        std::env::set_var(CONTROL_ENV, "key");
-        assert!(Handoff::take().is_none());
-        assert!(std::env::var_os(CONTROL_ENV).is_none());
-
-        let mut exec = Command::new("lf");
-        carry_across_exec(&mut exec);
-        assert_eq!(exec.get_envs().count(), 0);
     }
 }
 
@@ -3201,37 +1837,17 @@ mod launch_mode_tests {
                         ],
                     )
                     .unwrap();
-                let lock = tempfile::tempfile().unwrap();
-                let (kind, _) = super::delegate_session(
-                    &session.id,
-                    Default::default(),
-                    surface == "interactive",
-                    lock,
-                )
-                .unwrap()
-                .unwrap();
                 assert_eq!(
-                    kind, expected,
+                    super::session_kind(&session.id),
+                    expected,
                     "surface={surface}, source={source:?}, bound={bound}, primary={primary}",
-                );
-                assert_eq!(
-                    super::delegate_prepared_session(session.id.as_str(), Default::default())
-                        .unwrap(),
-                    Some(expected),
-                    "prepared: source={source:?}, bound={bound}, primary={primary}",
                 );
                 // A Desktop pane or framed remote viewer has no terminal for
                 // a chat to own; the holder keeps every Session it opens.
                 for relay in ["LF_SERVER_STATUS", super::STREAM_ENV] {
                     std::env::set_var(relay, "1");
-                    let relayed = super::delegate_session(
-                        &session.id,
-                        Default::default(),
-                        true,
-                        tempfile::tempfile().unwrap(),
-                    );
+                    let kind = super::session_kind(&session.id);
                     std::env::remove_var(relay);
-                    let (kind, _) = relayed.unwrap().unwrap();
                     assert_eq!(kind, LaunchKind::WorkSession, "{relay}: source={source:?}");
                 }
             }
@@ -3247,8 +1863,8 @@ mod launch_mode_tests {
         std::fs::write(&database, "not a database").unwrap();
         ledger.set_db_path(database);
         assert_eq!(
-            super::delegate_prepared_session("unreadable-session", Default::default()).unwrap(),
-            Some(crate::harness::LaunchKind::WorkSession)
+            super::session_kind("unreadable-session"),
+            crate::harness::LaunchKind::WorkSession
         );
     }
 }

@@ -24,20 +24,23 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn native_codex() -> Self {
+        let fixture = Self::new(false);
+        support::install_native_codex(&fixture.home.path().join("bin"));
+        // With two installed providers and no default, checkout leaves agent
+        // selection to the explicit Codex launch instead of preparing another
+        // conversation that recovery may start first.
+        std::fs::remove_file(fixture.home.path().join("config.yaml")).unwrap();
+        fixture
+    }
+
     /// `waits` keeps the stand-in attached until its stdin receives a line.
     fn new(waits: bool) -> Self {
-        Self::with_server_provider(waits, true)
-    }
-
-    /// Manual resumes pass their own PATH to the holder. Keep the stand-in
-    /// off the server's PATH so the recovery watcher cannot launch it first.
-    fn manual_conversations() -> Self {
-        Self::with_server_provider(false, false)
-    }
-
-    fn with_server_provider(waits: bool, server_has_provider: bool) -> Self {
         let home = tempfile::tempdir().unwrap();
         support::seed_store(home.path());
+        // lf repairs PATH with system tool directories even in the fixture.
+        // A provider installed there must not decide which agent prepares Work.
+        std::fs::write(home.path().join("config.yaml"), "default_agent: opencode\n").unwrap();
         let bin = home.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), bin.join("lf")).unwrap();
@@ -50,16 +53,11 @@ impl Fixture {
         )
         .unwrap();
         std::fs::set_permissions(&provider, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let server_path = if server_has_provider {
-            format!("{}:/usr/bin:/bin", bin.display())
-        } else {
-            "/usr/bin:/bin".to_owned()
-        };
         Self {
             _server: MachineServer::start_with_path(
                 env!("CARGO_BIN_EXE_lf"),
                 home.path(),
-                &server_path,
+                &format!("{}:/usr/bin:/bin", bin.display()),
             ),
             home,
             repo: TestRepo::new(),
@@ -84,9 +82,9 @@ impl Fixture {
         // lf selects only when exactly one is installed.
         let inherited = std::env::var_os("PATH").unwrap_or_default();
         let inherited = std::env::split_paths(&inherited).filter(|dir| {
-            !["claude", "codex", "pi"]
+            !loopflow_harness::HarnessKind::ALL
                 .iter()
-                .any(|h| dir.join(h).exists())
+                .any(|h| dir.join(h.as_str()).exists())
         });
         let path = std::env::join_paths(std::iter::once(home.join("bin")).chain(inherited));
         command
@@ -319,7 +317,7 @@ const LAUNCH: [&str; 5] = ["-i", "--agent", "opencode", ":", "Review the parser"
 #[test]
 fn task_checkout_prepares_the_conversation_and_manual_launch_reuses_it() {
     for headless in [false, true] {
-        let fixture = Fixture::manual_conversations();
+        let fixture = Fixture::new(false);
         std::fs::create_dir_all(fixture.repo.path().join(".lf")).unwrap();
         std::fs::write(
             fixture.repo.path().join(".lf/config.yaml"),
@@ -448,7 +446,7 @@ fn task_checkout_prepares_the_conversation_and_manual_launch_reuses_it() {
 
 #[test]
 fn primary_readiness_is_metadata_only_for_repository_wave_and_task() {
-    let fixture = Fixture::manual_conversations();
+    let fixture = Fixture::new(false);
     support::register_task_with_pr(
         fixture.home.path(),
         fixture.repo.path(),
@@ -611,8 +609,7 @@ fn assert_work_first_capture(capture: &Value) {
 
 #[test]
 fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
-    let fixture = Fixture::new(false);
-    support::install_native_codex(&fixture.home.path().join("bin"));
+    let fixture = Fixture::native_codex();
     fixture
         .repo
         .create_file(".lf/skills/inspect-parser.md", "Inspect the parser.");
@@ -1147,7 +1144,7 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
 
 #[test]
 fn ensured_task_conversation_opens_and_recovers_unrecorded_native_exits() {
-    let fixture = Fixture::manual_conversations();
+    let fixture = Fixture::new(false);
     support::register_task_with_pr(
         fixture.home.path(),
         fixture.repo.path(),
@@ -1224,7 +1221,7 @@ fn ensured_task_conversation_opens_and_recovers_unrecorded_native_exits() {
 #[test]
 fn ensured_conversation_recovers_native_exit_before_history_is_published() {
     {
-        let fixture = Fixture::manual_conversations();
+        let fixture = Fixture::new(false);
         support::register_task_with_pr(
             fixture.home.path(),
             fixture.repo.path(),
@@ -1295,13 +1292,7 @@ fn ensured_conversation_recovers_native_exit_before_history_is_published() {
 
 #[test]
 fn a_task_primary_is_one_of_its_own_conversations() {
-    let fixture = Fixture::manual_conversations();
-    std::fs::write(
-        fixture.home.path().join("config.yaml"),
-        "default_agent: opencode
-",
-    )
-    .unwrap();
+    let fixture = Fixture::new(false);
     let sole_path = fixture.repo.create_named_worktree("task-sole");
     let task = support::register_task_with_pr(
         fixture.home.path(),
@@ -2399,8 +2390,7 @@ fn opencode_transient_failure_does_not_invent_a_continuation_or_accept_failed_ou
 
 #[test]
 fn repository_upgrade_and_move_resume_the_same_native_conversation() {
-    let fixture = Fixture::new(false);
-    support::install_native_codex(&fixture.home.path().join("bin"));
+    let fixture = Fixture::native_codex();
     let identity = fixture.json(&["config", "repository", "--json"]);
     let task =
         fixture.json(&["task", "create", "--title", "Retained checkout", "--json"])["task"].clone();

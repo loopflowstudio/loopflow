@@ -23,12 +23,8 @@ pub(crate) struct Foreground {
 }
 
 /// Make `command`'s child its own process group and the foreground of the
-/// terminal on lf's stdin. None inside a held terminal, when stdin is no
-/// terminal, or lf is not in the terminal's foreground itself.
+/// terminal on lf's stdin if lf already owns its foreground.
 pub(crate) fn hand_to(command: &mut Command) -> Option<Foreground> {
-    if crate::transport::current().is_some() {
-        return None;
-    }
     // SAFETY: tcgetpgrp and getpgrp only read process state.
     if unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) != libc::getpgrp() } {
         return None;

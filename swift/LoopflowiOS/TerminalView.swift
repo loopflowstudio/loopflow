@@ -59,7 +59,11 @@ struct TerminalView: View {
     private var notice: some View {
         switch (link.state, link.target) {
         case (.live, _), (.unavailable, _): EmptyView()
-        case (.opening, _): ProgressView().controlSize(.large)
+        case (.opening, _):
+            ProgressView {
+                if let step = link.startupStep { Text(step) }
+            }
+            .controlSize(.large)
         case (.elsewhere, _):
             state("This terminal is open on another device.", action: "Continue here") { link.continueHere() }
         case (.ended, .session):

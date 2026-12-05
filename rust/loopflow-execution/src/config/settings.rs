@@ -1268,6 +1268,17 @@ pub(crate) fn invocation_values() -> Value {
     INVOCATION.with(|current| current.borrow().clone())
 }
 
+/// The explicit invocation settings, without environment or file layers.
+pub fn invocation_yaml() -> Result<Option<String>, serde_yaml_ng::Error> {
+    INVOCATION.with(|current| {
+        let values = current.borrow();
+        if values.as_mapping().is_none_or(|mapping| mapping.is_empty()) {
+            return Ok(None);
+        }
+        serde_yaml_ng::to_string(&*values).map(Some)
+    })
+}
+
 pub(super) fn explicit_agent() -> Result<Option<String>, LoadError> {
     let cli = invocation_values();
     let env = environment()?;

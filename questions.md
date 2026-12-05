@@ -185,3 +185,11 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - The aliases retained are `wave list`, `wave status`, `wave show`, and `wave sync`. Creation, cross-repository rename, recursive removal, Project setup, and graph-default reads had different released contracts. Their old CLI handlers are gone. Native Desktop still uses its typed Wave operations until the separate navigator Task. Some older tests and mock argv paths still address the retired commands.
 - The ordinary name search keeps the open-only expression index. A miss checks ended names in the requested repository. In a 10,000-row SQLite fixture the indexed open lookup took 0.028 ms and the ended lookup took 1.877 ms. The released Wave mirror follows ending and reopening in the same transaction so its active-name constraint cannot keep an ended Work's name occupied.
 - Alias checks compare text and saved JSON fields. Independently observed timestamps and evidence ages can differ between commands. Private CLI replay verified nested placement, reuse, both IDs in an ambiguity, the ended heading, and reopen with clean Git and zero foreign-key violations. A separate text replay verified receipts, help, and Work-scoped configuration.
+
+
+## Pass 5d compatibility tests
+
+- Desktop's Wave operations have their own response shapes. The CLI reads through Work, while the Desktop tests send the typed requests and use the current server schema.
+- The retired cross-repository Wave rename fixture moved the released address on its first call. Replay refused with `Work belongs to another repository`. Remove this CLI-only proof under the existing cross-repository rename deferral. Keep same-repository relocation, recovery, recursive removal, and tracker lifecycle coverage.
+- The file-change subscription now exercises `lf config scope` at repository scope because its fixture edits only repository and Machine files. The documented `lf --work frontend config scope` still refuses `--work`; keep it visible for the last CLI cleanup.
+- Selecting a Linear Team through shared settings uses the existing claim validator. The setup diagnostic now points at a Team already claimed for the repository. First-time claim creation with no already-claimed Team needs a supported entry point before the setup path can serve that case.

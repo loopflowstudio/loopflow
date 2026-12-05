@@ -29,7 +29,7 @@ Claude uses `~/.claude` (or `CLAUDE_CONFIG_DIR`); Codex uses `~/.codex` (or
 `lf resume <session-id>` keeps the native conversation ID without copying
 credentials, and reports missing history instead of starting a blank chat.
 
-After you switch Claude organizations, idle conversations on the previous
+After you switch Claude accounts, idle conversations on the previous
 account hold pending steers. Send a message in one of them and choose "Don't
 ask again" at Claude's account prompt: the rest wake again. If Claude makes a
 copy instead, Loopflow follows it for delivery and future resumes.

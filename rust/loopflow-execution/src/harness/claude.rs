@@ -607,23 +607,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_claude_organization_is_read_from_the_bounded_transcript_header() {
+    fn a_claude_owner_near_the_end_is_known_even_after_a_long_transcript() {
         let transcript = tempfile::NamedTempFile::new().unwrap();
-        let header = "{\"type\":\"file-history-snapshot\"}\n";
+        let history = "{\"type\":\"file-history-snapshot\"}\n".repeat(90_000);
         let owner = "{\"type\":\"session-owner\",\"organizationUuid\":\"owning-org\"}\n";
-        let write =
-            |head: &str| std::fs::write(transcript.path(), format!("{head}{owner}")).unwrap();
 
-        write(&header.repeat(2));
+        std::fs::write(transcript.path(), format!("{history}{owner}")).unwrap();
         assert_eq!(
             conversation_owner(transcript.path())
                 .and_then(|owner| owner.account.organization_uuid)
                 .as_deref(),
             Some("owning-org")
         );
-        write(&header.repeat(8));
-        assert!(conversation_owner(transcript.path()).is_none());
-        write(&format!("{}\n", " ".repeat(32 * 1024)));
+        std::fs::write(transcript.path(), format!("{owner}{history}")).unwrap();
         assert!(conversation_owner(transcript.path()).is_none());
     }
 
@@ -1393,25 +1389,33 @@ enum TranscriptEntry {
     Other,
 }
 
-#[derive(serde::Deserialize)]
-struct ConversationOwner {
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+pub(crate) struct ConversationOwner {
     #[serde(flatten)]
     account: LoginAccount,
     via: Option<String>,
     restricted: Option<serde::de::IgnoredAny>,
 }
 
-fn conversation_owner(transcript: &Path) -> Option<ConversationOwner> {
-    const OWNER_LINES: usize = 8;
-    const OWNER_BYTES: usize = 16 * 1024;
+pub(crate) fn conversation_owner(transcript: &Path) -> Option<ConversationOwner> {
+    const TAIL_BYTES: u64 = 64 * 1024;
+    const OWNER_MARKER: &[u8] = b"\"session-owner\"";
 
-    let (_, head) = crate::observe::file_bytes(transcript, OWNER_BYTES).ok()?;
-    for line in head.split(|&byte| byte == b'\n').take(OWNER_LINES) {
-        if let Ok(TranscriptEntry::Owner(owner)) = serde_json::from_slice(line) {
-            return Some(owner);
-        }
-    }
-    None
+    // Claude re-stamps ownership as the transcript grows. The last entry wins.
+    let (owner, _) =
+        loopflow_harness::transcript::live::read_tail(transcript, TAIL_BYTES, |tail| {
+            tail.rsplit(|&byte| byte == b'\n')
+                .filter(|line| {
+                    line.windows(OWNER_MARKER.len())
+                        .any(|part| part == OWNER_MARKER)
+                })
+                .find_map(|line| match serde_json::from_slice(line).ok()? {
+                    TranscriptEntry::Owner(owner) => Some(owner),
+                    TranscriptEntry::Other => None,
+                })
+        })
+        .ok()?;
+    owner
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
@@ -1546,7 +1550,7 @@ pub fn inbox_would_refuse(key: &Path, cwd: &Path, thread: &str) -> bool {
     };
     let Some(owner) = Claude
         .direct_transcript(claude_dir, cwd, thread)
-        .and_then(|path| conversation_owner(&path))
+        .and_then(|path| crate::observe::claude_conversation_owner(&path))
     else {
         return false;
     };

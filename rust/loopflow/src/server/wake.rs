@@ -1576,9 +1576,13 @@ mod tests {
                 )
                 .unwrap();
             std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+            let first_owner = serde_json::json!({
+                "type":"session-owner","sessionId":"native",
+                "accountUuid":"previous-account","organizationUuid":"previous-org",
+            });
             std::fs::write(
                 transcript,
-                format!("{}\n", serde_json::json!({
+                format!("{first_owner}\n{}\n", serde_json::json!({
                     "type":"session-owner","sessionId":"native","via":via,"restricted":restricted,
                     "accountUuid":"previous-account","organizationUuid":"previous-org",
                 })),

@@ -16,7 +16,7 @@ pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
 
-use crate::harness::claude::{self, AccountConfig, LoginAccount};
+use crate::harness::claude::{self, AccountConfig, ConversationOwner, LoginAccount};
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;
 
@@ -73,6 +73,7 @@ enum Fact {
     Process(u32),
     ClaudeLogin(PathBuf),
     ClaudeAccountConfig(PathBuf),
+    ClaudeConversationOwner(PathBuf),
     Deadline(i64),
     Clock,
     /// A conversation's current turn from its transcript's end.
@@ -114,6 +115,7 @@ enum Answer {
     Process(Result<Option<OsProcess>, Failure>),
     ClaudeLogin(Option<LoginAccount>),
     ClaudeAccountConfig(Option<Arc<AccountConfig>>),
+    ClaudeConversationOwner(Option<ConversationOwner>),
     Turn(Option<loopflow_harness::transcript::live::CurrentTurn>),
     Raw(Vec<crate::transcript::raw::RawDirectory>),
 }
@@ -136,6 +138,7 @@ impl PartialEq for Answer {
             (Self::Process(a), Self::Process(b)) => a == b,
             (Self::ClaudeLogin(a), Self::ClaudeLogin(b)) => a == b,
             (Self::ClaudeAccountConfig(a), Self::ClaudeAccountConfig(b)) => a == b,
+            (Self::ClaudeConversationOwner(a), Self::ClaudeConversationOwner(b)) => a == b,
             (Self::Turn(a), Self::Turn(b)) => a == b,
             (Self::Raw(a), Self::Raw(b)) => a == b,
             _ => false,
@@ -203,7 +206,8 @@ impl Fact {
             | Self::Bytes(path, _)
             | Self::Directory(path)
             | Self::FileStamp(path)
-            | Self::ClaudeAccountConfig(path) => Some(stat_stamp(path, false)),
+            | Self::ClaudeAccountConfig(path)
+            | Self::ClaudeConversationOwner(path) => Some(stat_stamp(path, false)),
             Self::Metadata(path) => Some(stat_stamp(path, true)),
             _ => None,
         }
@@ -271,6 +275,9 @@ impl Fact {
             Self::ClaudeLogin(dir) => Answer::ClaudeLogin(claude::read_login(dir)),
             Self::ClaudeAccountConfig(path) => {
                 Answer::ClaudeAccountConfig(claude::read_account_config(path).map(Arc::new))
+            }
+            Self::ClaudeConversationOwner(path) => {
+                Answer::ClaudeConversationOwner(claude::conversation_owner(path))
             }
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
             Self::Deadline(at) => {
@@ -1246,9 +1253,18 @@ pub(crate) fn claude_login(dir: &Path) -> Option<LoginAccount> {
 pub(crate) fn claude_account_config(path: &Path) -> Option<Arc<AccountConfig>> {
     let Answer::ClaudeAccountConfig(config) = read(Fact::ClaudeAccountConfig(absolute(path)))
     else {
-        unreachable!("a Claude account config observation returns the profile and approvals")
+        unreachable!("a Claude account config observation returns approvals")
     };
     config
+}
+
+pub(crate) fn claude_conversation_owner(path: &Path) -> Option<ConversationOwner> {
+    let Answer::ClaudeConversationOwner(owner) =
+        read(Fact::ClaudeConversationOwner(absolute(path)))
+    else {
+        unreachable!("a Claude conversation owner observation returns its latest owner")
+    };
+    owner
 }
 
 fn metadata(path: &Path) -> io::Result<FileMetadata> {

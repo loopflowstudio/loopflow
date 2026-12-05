@@ -219,10 +219,29 @@ pub fn last_turns(harness: HarnessKind, source: &Source) -> Vec<Turn> {
     }
 }
 
-/// Complete rows among a file's last `limit` bytes, and whether that was the
-/// whole file: a row cut by the window's start, or still being written at its
-/// end, is left out.
 fn tail(path: &Path, limit: u64, markers: &[&[u8]]) -> std::io::Result<(Vec<Value>, bool)> {
+    read_tail(path, limit, |bytes| {
+        bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| {
+                markers.is_empty()
+                    || markers
+                        .iter()
+                        .any(|marker| line.windows(marker.len()).any(|window| window == *marker))
+            })
+            .filter_map(|line| serde_json::from_slice(line).ok())
+            .collect()
+    })
+}
+
+/// Read complete JSONL rows within a transcript's last `limit` bytes.
+/// A row cut by either end of the window is left out. The boolean says
+/// whether the window reached the start of the file.
+pub fn read_tail<T>(
+    path: &Path,
+    limit: u64,
+    read: impl FnOnce(&[u8]) -> T,
+) -> std::io::Result<(T, bool)> {
     let mut file = fs::File::open(path)?;
     let size = file.metadata()?.len();
     let start = size.saturating_sub(limit);
@@ -230,7 +249,7 @@ fn tail(path: &Path, limit: u64, markers: &[&[u8]]) -> std::io::Result<(Vec<Valu
     let mut bytes = Vec::new();
     file.take(size - start).read_to_end(&mut bytes)?;
     let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
-        return Ok((Vec::new(), start == 0));
+        return Ok((read(&[]), start == 0));
     };
     let begin = if start == 0 {
         0
@@ -240,17 +259,7 @@ fn tail(path: &Path, limit: u64, markers: &[&[u8]]) -> std::io::Result<(Vec<Valu
             .position(|byte| *byte == b'\n')
             .map_or(end, |at| at + 1)
     };
-    let rows = bytes[begin..end]
-        .split(|byte| *byte == b'\n')
-        .filter(|line| {
-            markers.is_empty()
-                || markers
-                    .iter()
-                    .any(|marker| line.windows(marker.len()).any(|window| window == *marker))
-        })
-        .filter_map(|line| serde_json::from_slice(line).ok())
-        .collect();
-    Ok((rows, start == 0))
+    Ok((read(&bytes[begin..end]), start == 0))
 }
 
 /// Claude keeps a directory's conversations under its absolute path, every

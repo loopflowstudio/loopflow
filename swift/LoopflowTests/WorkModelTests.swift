@@ -135,15 +135,6 @@ struct WorkModelTests {
     @Test("A delayed historical reference cannot replace newer navigation", arguments: ["history", "task", "repo"])
     func historicalReferenceRespectsNavigation(destination: String) async throws {
         let fixture = try WorkTestFixture.load()
-        let deferred = DeferredActivityResponse()
-        let model = WorkModel(query: RegistryQuery { _, _ in await deferred.response() }, repoPath: "/src/loopflow")
-        model.applyFixture(roadmap: .available(fixture.roadmap), waves: .available(fixture.waves),
-            workActivity: .available(fixture.workActivity), repos: [])
-        model.select(.project(id: "old-plan"))
-        let lookup = try #require(model.historyLookup)
-        await deferred.waitUntilRequested()
-        if destination == "task" { model.select(.task(id: "issue-now")) }
-        if destination == "repo" { model.setRepoPath("/src/context") }
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("tests/fixtures/dto")
         var historical = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixtures.appendingPathComponent("wave_detail.json"))) as? [String: Any])
@@ -151,9 +142,35 @@ struct WorkModelTests {
             "id": "old-plan", "tracker_id": NSNull(), "url": NSNull(), "unbound": NSNull(), "slug": "old", "name": "Previous",
             "status": "completed", "sync": ["actions": []]
         ]]
-        let reply = try JSONSerialization.data(withJSONObject: historical)
-        await deferred.release(try #require(String(data: reply, encoding: .utf8)))
-        await lookup.value
+        let reply = String(decoding: try JSONSerialization.data(withJSONObject: historical), as: UTF8.self)
+        let (requests, request) = AsyncStream<CheckedContinuation<ReadOutput, Error>>.makeStream()
+        let query = RegistryQuery(serve: { read in
+            guard read == .wavePlan(directory: "/src/loopflow", wave: "product") else {
+                throw RegistryQueryError("Unexpected historical lookup: \(read)")
+            }
+            return try await withCheckedThrowingContinuation { response in
+                if case .terminated = request.yield(response) {
+                    response.resume(throwing: RegistryQueryError("Historical lookup was already answered"))
+                }
+                request.finish()
+            }
+        }) { _, _ in throw RegistryQueryError("Historical lookup uses the Machine server") }
+        let model = WorkModel(query: query, repoPath: "/src/loopflow")
+        model.applyFixture(roadmap: .available(fixture.roadmap), waves: .available(fixture.waves),
+            workActivity: .available(fixture.workActivity), repos: [])
+        model.select(.project(id: "old-plan"))
+        let lookup = try #require(model.historyLookup)
+        let finished = Task {
+            await lookup.value
+            request.finish()
+        }
+        // If navigation stops issuing this read, report a missing request instead of hanging.
+        var reads = requests.makeAsyncIterator()
+        let response = try #require(await reads.next())
+        if destination == "task" { model.select(.task(id: "issue-now")) }
+        if destination == "repo" { model.setRepoPath("/src/context") }
+        response.resume(returning: ReadOutput(reply))
+        await finished.value
         switch destination {
         case "history":
             #expect(model.selection == .wave(id: "wave-1"))

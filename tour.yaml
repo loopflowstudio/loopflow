@@ -1,21 +1,21 @@
-at: 00f22c9cdbffbb71e98a477b0d40881b3151be12
+at: b28af03580d63a86b5e76dd04f909ae81f61440a
 first:
   - path: docs/sessions.md
-    why: Shows when Claude waits or wakes.
+    why: Shows when Claude conversations wait or wake.
   - path: rust/loopflow-execution/src/harness/claude.rs
-    why: Reads stored identity, approvals, and the conversation owner.
+    why: Reads stored identity, owner, and remembered account moves.
   - path: rust/loopflow-execution/src/observe.rs
-    why: Shares account readings without retaining credentials.
+    why: Shares login identity without caching credentials.
   - path: rust/loopflow/src/server/wake.rs
-    why: Checks the account before connecting or claiming.
+    why: Checks refusal before connecting or claiming.
   - path: rust/loopflow-execution/src/engine/steer.rs
-    why: Uses the same account check for receipts.
+    why: Uses the same refusal check for receipts.
   - path: rust/loopflow-storage/src/sqlite/steers.rs
     why: Finds the attached process that can confirm a copy.
   - path: rust/loopflow/src/server/boundary.rs
     why: Follows a confirmed copy before recording turns.
   - path: rust/loopflow/src/lf/commands/context.rs
-    why: Follows copies when hooks read steers offline.
-  - path: .lf/qa/native-conversations.md
-    why: Runs both account move paths with real Claude.
+    why: Follows confirmed copies in offline hooks.
+  - path: .lf/qa/held-sessions.md
+    why: Exercises both account-move paths with real Claude.
 hide: []

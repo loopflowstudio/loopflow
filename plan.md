@@ -1,6 +1,6 @@
 # Plan: Follow in-place Claude session copies and skip wakes on org mismatch
 
-LOO-1248 (`bb55d1`). Four passes are built. QA with real Claude 2.1.336 (2026-12-04) passed the follow and found `.claude.json` `oauthAccount` reads the profile rather than the active stored login. Decision on question 1: **option (a)** — read `claudeAiOauth.organizationUuid` from Claude's credential store (macOS Keychain `Claude Code-credentials[-<hash>]` / `<claude_dir>/.credentials.json`) and keep both outcomes together. Claude 2.1.337 adds a remembered move that keeps the original ID. Auto stays off until QA confirms the real login check, both move paths, and `ship-review` completes.
+LOO-1248 (`bb55d1`). QA with real Claude 2.1.336 (2026-12-04) passed the follow and found `.claude.json` `oauthAccount` reads the profile rather than the active stored login. The active organization comes from `claudeAiOauth.organizationUuid` in Claude's credential store (macOS Keychain `Claude Code-credentials[-<hash>]` / `<claude_dir>/.credentials.json`). Claude 2.1.337 adds a remembered move that keeps the original ID. Auto stays off until QA confirms the real login check, both move paths, and `ship-review` completes.
 
 ## Done when
 
@@ -11,11 +11,7 @@ LOO-1248 (`bb55d1`). Four passes are built. QA with real Claude 2.1.336 (2026-12
 
 ## Review targets
 
-The 2026-12-05 review of `00f22c9cdb` (whole branch against `5a72a4343`) met both Pass 5 targets (credential parser keeps only `LoginAccount`; approval lookup is one exact key, `true`, `via: login`, unrestricted) and kept the earlier ones. Two findings belong to this branch; the docs one is fixed (see Docs written). Pass 6 must make true:
-
-- **One source for the active login.** A stored OAuth login without an organization reads as unknown and the wake goes ahead; `.claude.json` serves only `approvedAccountMoves`. `AccountConfig.oauth_account`, the profile fallback in `claude.rs` (~1594–1619, including the lazy second config read) and the profile cases of `an_incomplete_claude_login_only_uses_its_own_profile_organization` are gone. Reason: the fallback came from reading Claude's code, not from any observed login; someone who just logged in on a Claude that writes `session-owner` has an organization in the stored login.
-- **The predicate is named for what it answers.** `inbox_org_mismatch` becomes a name like `claude_would_refuse` at `claude.rs`, `wake.rs:481` and `engine/steer.rs:269`; it has included the approval check since Pass 5.
-- Focused suites in Acceptance still pass.
+The 2026-12-05 review of `00f22c9cdb` met both Pass 5 targets. The credential parser keeps only `LoginAccount`, and the approval lookup checks one exact key for an unrestricted `via: login` owner. Pass 6 closes the remaining code findings. A stored login without an organization reads as unknown even if its profile supplies one, `.claude.json` supplies only approvals, and `inbox_would_refuse` names the decision used by both consumers. The documentation finding is fixed in `bf55e971bf`.
 
 ## Facts this rests on
 
@@ -36,8 +32,8 @@ Measured on this Machine (2026-12-04, concept review and earlier probes):
 **Account check (Pass 2).** A conversation belongs to one organization for its whole life; a copy to another account is a new conversation in the same process.
 
 - `conversation_owner` reads only the first eight transcript lines and at most 16 KiB. It extracts the owner account and organization, sign-in method, and whether restrictions are present.
-- Read the current OAuth identity from the credential store associated with the inbox directory. On macOS Claude reads the default or hashed Keychain item first and uses the file store when no item is readable. Elsewhere it reads `.credentials.json`. Only the account and organization reach `observe`. A stored login without an organization is unknown (Pass 6 removes the `oauthAccount` profile fallback).
-- Compare organizations case-insensitively. For an unrestricted owner with `via: login`, an exact true entry in `approvedAccountMoves` for the owner-to-active identity pair allows the wake on the original ID. Read the profile and approvals through the existing Claude config-path resolver. Wake scans read the login once for a Claude home per reading, and served reads use the observation interval so a Keychain update does not depend on a file change.
+- Read the current OAuth identity from the credential store associated with the inbox directory. On macOS Claude reads the default or hashed Keychain item first and uses the file store when no item is readable. Elsewhere it reads `.credentials.json`. Only the account and organization reach `observe`. A stored login without an organization is unknown even when `oauthAccount` has one.
+- Compare organizations case-insensitively. For an unrestricted owner with `via: login`, an exact true entry in `approvedAccountMoves` for the owner-to-active identity pair allows the wake on the original ID. Read only approvals through the existing Claude config-path resolver. Wake scans read the login once for a Claude home per reading, and served reads use the observation interval so a Keychain update does not depend on a file change.
 - `wake.rs`: after `record.session_id == thread` and before connecting or claiming, a mismatch logs at debug and returns `Ok(None)`.
 - `rust/loopflow-execution/src/engine/steer.rs`: `Delivery::AccountMismatch` for `Reach::Inbox(Inbox::Claude(key))` through the same predicate. `sentence` and `waiting` are existing plain strings; no wire or Swift change.
 
@@ -65,7 +61,7 @@ Pass 4 committed in `db983fd68` and `9b0ff3e19`. Stop recording stays with the s
 
 Pass 5 committed in `00f22c9cdb`. Reads the stored identity and honors exact, unrestricted remembered moves. All 12 focused behavior and documented-command checks passed. Real Claude 2.1.337 QA remains.
 
-Pass 6 (next): the two review targets above — drop the profile fallback and rename the predicate. Small; teaches nothing new about Claude. Then QA on real Claude 2.1.337: hashed Keychain service under a custom `CLAUDE_CONFIG_DIR`, `security` found on the server's PATH, the "Don't ask again" path waking other idle conversations, and (review note B) whether an approved in-place continue appends an owner entry naming the new account — if it does, reading the first owner entry is wrong after switching back.
+Pass 6 committed in `b28af03580`. Removed the profile fallback, renamed the refusal check, and isolated the Keychain test so it cannot clobber sibling tests' PATH. All four Acceptance filters passed (56 tests, 1 live fixture ignored). The new regression failed against the old profile fallback before the fix.
 
 ### Acceptance
 
@@ -77,6 +73,8 @@ cargo test -p loopflow --lib lf::commands::context::
 ```
 
 In real QA, follow `.lf/qa/held-sessions.md#a-conversation-from-another-claude-account` for the held receipt and copy, and for the remembered approval. The stand-ins write the process record before the hook, so QA still checks when Claude writes it.
+
+On real Claude 2.1.337, check the hashed Keychain service under a custom `CLAUDE_CONFIG_DIR` and that the server finds `security` on its PATH. Verify "Don't ask again" wakes other idle conversations for the same account pair. Check whether an approved in-place continue appends an owner entry naming the new account. If it does, reading the first owner entry can be wrong after switching back.
 
 For QA builds in this shallow checkout, set `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1248-migration-order.txt`. The list contains all 52 slugs at the checkout base, using the packaged order followed by first-parent additions.
 

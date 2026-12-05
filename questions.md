@@ -8,7 +8,7 @@
 
 - The process lookup serves only Claude copy confirmation. Kept it specific to that caller and left the receipt example in the Sessions guide.
 
-- Claude 2.1.337's remembered-move key uses the full owner and active login pairs, in that order. The mismatch itself stays organization-only. When a stored OAuth login lacks an organization, use its profile only if the account IDs do not disagree. No stored OAuth login means unknown. A non-null `restricted` on the owner skips the approval check.
+- Claude 2.1.337's remembered-move key uses the full owner and active login pairs, in that order. The mismatch itself stays organization-only. A missing or incomplete stored OAuth login is unknown. A non-null `restricted` on the owner skips the approval check.
 - The inbox directory distinguishes the default Claude home from an ordinary custom config dir. It does not carry a separate `CLAUDE_SECURESTORAGE_CONFIG_DIR` or distinguish explicitly setting `CLAUDE_CONFIG_DIR` to the default directory. Keep the ordinary service names in this pass rather than guessing across two Keychain items.
 
 - 2026-12-05 concept review Q1 (predict vs read Claude's answer): headless choice (b), keep the predictor and file "read Claude's refusal, return the steer to pending" as its own Task at ship-review. Alternative (c) deletes the predictor. Q2 (list held conversations in task status/Desktop): headless choice (a), no Task unless holding persists a week on 2.1.337.

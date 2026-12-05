@@ -53,9 +53,9 @@ git status --short                                    # empty — main untouched
 lf --work sync config explain agent --json            # agent=codex (source: platform) — bare short_name works
 lf --work platform/sync config explain agent --json   # path address resolves to the same Work
 lf memory list --work platform/sync --json            # sync -> platform -> repository
-PARENT=$(lf work create "Unify Work tree" --parent platform/sync --json | jq -r '.work.id')
+PARENT=$(lf work create "Unify Work tree" --parent platform/sync --json | jq -r '.task.id')
 lf --work "$PARENT" config set graph code
-CHILD=$(lf work create "Nearest linked ancestor" --parent "$PARENT" --json | jq -r '.work.id')
+CHILD=$(lf work create "Nearest linked ancestor" --parent "$PARENT" --json | jq -r '.task.id')
 lf --work "$CHILD" config explain graph --json        # graph=code (source: $PARENT)
 lf work update "$PARENT" --name work-tree          # name syncs; UUID/children/links unchanged
 lf work status work-tree --json                       # UUID, children, subtree spend, inherited Linear Project
@@ -181,7 +181,6 @@ What the next `concept-review` must verify (Pass 4b(ii)):
 - **Pre-install completion requests:** chose the transition trigger. Alternative: accept and say in the release note that a Graph in flight leaves its Task open until `lf task complete`.
 - **Creating an area (question 2, public spelling, headless choice for `ship-review`):** Pass 4 ships `lf work create --name platform` (title defaults to the name; help says "a named Work is an area"); the stored field stays `short_name`. `--pin` leaves `create` and the demo until Desktop reads pins; `lf work pin|unpin`, the table and its backfill stay. Passed over: `--short-name` (reads as a nickname for the flag that decides Linear and agent behavior); keeping `lf wave create` public (contradicts Concept Collapse).
 - **Rebind carrying earlier Tasks (question 1 (c)):** if wanted, its own Task; not a migration side effect.
-- **Docs describe `.lf/wave/` nested Waves** (`docs/work.md`, `docs/config.md`): accurate at this commit, wrong for the PR. Pass 5 rewrites them; do not ship between.
 - **Case-only names (concept review question 3, for `ship-review`; challenges the settled "case-insensitive" rule).** Fence kept: `lower()` uniqueness, upgrade twins merged by the supersede operation. Review's recommendation: exact `(parent_id, short_name)` index so no released store can refuse the upgrade, case-folded lookup when unique, else the ambiguity error. Switching later is an index change plus one selector step.
 - **Naming a Work that has an issue (question 2):** headless choice (a): the issue stays linked and syncs; only new named Work gets no issue.
 - **Ending verbs (concept review questions 1 and 2, for `ship-review`).** Fence kept (Locked Decision 6, retire lifts / abandon keeps — set in a person-settled memory). The second review repeats the two-verb proposal (`complete`/`abandon`, both ask `--children rehome | abandon`, no `retire`, `lf wave remove` = abandon + rehome) with a transcript: five endings, three child answers; 4 open Tasks already sit under an ended parent. Pass 4b(ii) only fixes how such children are drawn; the verb set waits for a person.
@@ -217,12 +216,12 @@ What the next `concept-review` must verify (Pass 4b(ii)):
 4b(ii). **Read and update named and unnamed Work together** — *DONE (3eefc8b6e9).* The private replay kept Active status and checkout through naming and clearing, drew an ended parent's open child correctly, and found zero foreign-key violations. Focused CLI, storage and wire checks passed. Project actions and membership delivery go to ship-review with the released outbox counterexample above.
 4c(i). **Scope telemetry to Work** — *DONE (8561a7d73a).* Usage, history, and activity select the Work subtree. Status sums recorded costs from the answering Machine. Focused CLI and copied-rental checks passed. The private demo kept Git clean, returned $3.00 for platform, and found zero foreign-key violations. At 10,000 Work rows and turns, indexed spend took 0.42 ms median for 100 descendants. History candidate selection took 150 ms all time and 61 ms in the window fixture.
 4c(ii). **Finish Work selection across commands and builtin skills** — *DONE (6a511ff8c0).* Open, steer, Session navigation, memory and transcript search select Work. Tree placement uses `update --parent`; `move` transfers Machines. The private nested demo, Session routing and steer ancestry, copied transcript search, documented commands, and prompt goldens passed.
-5. **Wire DTOs, Swift model alignment, docs & cleanup**:
-   - One record on the wire (review finding 2): `lf work create --json` returns `task` and `work` that disagree on parent. The Task DTO gains `short_name` and a `parent_id` that is the tree parent; `WorkRow` stops being a public shape; `wave_id`/`project_id` and `nearest_released_wave` leave with the Swift mirror.
-   - `WorkRef → WorkId` across wire DTOs + `tests/fixtures/dto/` + Swift models (`DTOFixtureTests` & `ServerProtocolTests`).
-   - Carry the named `task_` Work with no checkout through the Session identity change. Area primaries still use the released Wave-shaped record. Desktop's released `task.move` envelope still carries membership and its CLI fallback uses `work update --parent`.
-   - Rewrite docs & glossary teaching `lf work` everywhere (flat + path addressing, `short_name` named areas, local `work_pins`, synced `work_settings`, `work_links`, `--work` telemetry, `.lf/wave/` deprecation under `ee98b5`).
-   - Clear all `LOO-1199` `STILL_READ` entries in `leaving_guard.rs`; run `schema_page.py --check`, `check_migrations.py`, `check_architecture.py`, `cargo fmt`, and `lf security-review`. The repository rule check currently flags ten wire defaults in `task_row.rs` and `waves.rs`, both outside the navigation diff. Swift source parsing passed and the Desktop suite is deferred to CI.
+5a. **Use one Work row in CLI receipts and status** — *DONE (2155a77f33).* The CLI reports the actual tree parent and publishes names and pins on the row. Swift reads CLI and served creation receipts. The nested demo, focused Rust checks, three headless Swift tests, and repository checks passed. Keep the saved recovery envelope until the Desktop identity cutover.
+5b. **Work identity on the wire and in Desktop**:
+   - Finish replacing `WorkRef` with `WorkId` across the Session, activity and memory DTOs, the Swift models, and their shared fixtures. Use the existing area primary record for named `task_…` Work with no checkout. Preserve the released Desktop `task.move` envelope and its `work update --parent` fallback.
+   - Finish the Desktop planning projection and `work show --json`. Read Work's direct parent and named ancestry, expose `short_name`, pins and tracker links to Swift, and remove `wave_id`, `project_id` and `nearest_released_wave` with their mirrors. Keep the existing Desktop experience until Vision D.
+   - Mint canonical UUIDs for ordinary filings and carry existing IDs through idempotent tracker retries. Bring the wire examples and developer reference up to date with the identity shape.
+   - Confirm zero `LOO-1199` `STILL_READ` entries. Run affected Rust and Swift DTO and protocol checks, `schema_page.py --check`, `check_migrations.py`, `check_architecture.py`, `check_repo_rules.py`, formatting and `lf security-review`. Full suites go to CI.
 
 ## Security
 

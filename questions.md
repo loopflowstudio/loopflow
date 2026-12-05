@@ -139,3 +139,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Area Session routing still uses the released Wave-shaped primary record. An existing `task_` Work that is later named and has no checkout still enters through its Task conversation. Carry that case into the Pass 5 Session identity review.
 - The private nested demo used a local tracker-free repo. It retained a clean checkout, exercised Work settings and memory, opened links, prepared and listed the area Session, saved a steer, changed a parent, and found zero foreign-key violations.
 - With 10,000 Work rows and 10,000 corresponding Sessions, the 100-member Session selection took 0.17 ms median and used the Work parent and Session-owner indexes. With 10,000 copied inputs and transcripts, a 1,000-input window found 100 candidate transcripts in 0.55 ms median using the input-time and transcript-Session indexes. The copied Session inventory took 21.75 ms median over 10,000 copied Session rows. These are synthetic SQLite query measurements.
+
+## Work CLI receipts
+
+- Creation and status use `task` for the Work row. Its direct parent is `task.parent_id`, including the repository ID for top-level Work. The CLI creation response uses the same shape for named and unnamed Work. The stored recovery receipt and served `task.create` reply carry the released snapshots through this pass so installed clients can recover their requests.
+- The Desktop pane reader behind `work show --json` still exposes planning under `row.task`. Align the Desktop pane and its Swift mirror in the identity pass. Preserve the internal operation envelopes that released Desktop clients send.
+- Reading a family of 200 rows in a 10,001-row SQLite fixture took 0.37 ms median. The query used primary-key seeks for each requested Work, ancestor and pin.
+- The headless Swift build needed `swift package resolve --package-path swift` once to populate the SwiftTreeSitter submodule and binary artifacts. The Desktop test script limits Git to local transport. After resolving, the package built and the three selected receipt and planning tests passed.

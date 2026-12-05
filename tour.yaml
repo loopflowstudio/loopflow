@@ -1,13 +1,17 @@
-at: b28af03580d63a86b5e76dd04f909ae81f61440a
+at: 2ae4c420ec2633dc0f3a555cb33f18c4b06bb8b2
 first:
   - path: docs/sessions.md
-    why: Shows when Claude conversations wait or wake.
+    why: Shows the held-steer receipt and when Claude wakes.
+  - path: docs/subscriptions.md
+    why: Explains account switching and the two ways to continue.
   - path: rust/loopflow-execution/src/harness/claude.rs
-    why: Reads stored identity, owner, and remembered account moves.
+    why: Reads the latest owner and checks the exact approval.
+  - path: rust/loopflow-harness/src/transcript/live.rs
+    why: Bounds both transcript readers to complete tail rows.
   - path: rust/loopflow-execution/src/observe.rs
-    why: Shares login identity without caching credentials.
+    why: Keeps identity and ownership without caching raw transcript bytes.
   - path: rust/loopflow/src/server/wake.rs
-    why: Checks refusal before connecting or claiming.
+    why: Holds before connecting, including when approval is missing.
   - path: rust/loopflow-execution/src/engine/steer.rs
     why: Uses the same refusal check for receipts.
   - path: rust/loopflow-storage/src/sqlite/steers.rs

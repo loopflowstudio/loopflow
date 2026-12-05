@@ -9,13 +9,9 @@ LOO-1248 (`bb55d1`). QA with real Claude 2.1.336 (2026-12-04) passed the follow 
 - `lf steer` receipts and `lf session steers` say why such a steer waits, instead of "is set to wake".
 - Tests cover both, as listed under each pass.
 
-## Review targets
+## Review finding
 
-The 2026-12-05 review of `b28af03580` (`scratch/concept-review.html`) met all Pass 6 targets and found that lf and Claude read different owner lines. Pass 7 must make true:
-
-- `conversation_owner` (`rust/loopflow-execution/src/harness/claude.rs:1404`) reads the **latest** `session-owner` entry within a bounded tail of the transcript (64 KiB), matching Claude 2.1.337's `"session-owner":"last-wins"`. A transcript whose first owner line lacks `via` but whose latest is an unrestricted `via: login` owner wakes when the exact move is approved. A transcript with no owner line in the first eight lines but one near the end yields a known owner. Replaces `the_claude_organization_is_read_from_the_bounded_transcript_header`; the head constants and the 2.9 MB exception go.
-- The `unreachable!` text in `observe::claude_account_config` (`observe.rs:1249`) says it returns approvals, not "the profile and approvals".
-- `docs/subscriptions.md` says "account", not "organizations", in "After you switch Claude organizations", matching the receipt, `docs/sessions.md` and Claude's prompt.
+The 2026-12-05 review of `b28af03580` (`scratch/concept-review.html`) found that Claude 2.1.337 takes the latest owner line while lf took the first. Pass 7 makes them agree within a 64 KiB tail.
 
 ## Facts this rests on
 
@@ -68,7 +64,7 @@ Pass 5 committed in `00f22c9cdb`. Reads the stored identity and honors exact, un
 
 Pass 6 committed in `b28af03580`. Removed the profile fallback, renamed the refusal check, and isolated the Keychain test so it cannot clobber sibling tests' PATH. All four Acceptance filters passed (56 tests, 1 live fixture ignored). The new regression failed against the old profile fallback before the fix.
 
-**Pass 7 (next): read the owner Claude reads.** Switch `conversation_owner` to the latest owner line in a 64 KiB tail, fix the `unreachable!` text and the `docs/subscriptions.md` wording, then run the four Acceptance filters. Teaches whether any test fixture depended on head-only reading. After it, real Claude 2.1.337 QA and `ship-review`.
+Pass 7 committed in `2ae4c420ec`. Wakes and receipts use the latest complete owner row in the shared 64 KiB tail. The long-transcript regression failed against the old head reader. All four Acceptance filters passed (56 passed, 1 live fixture ignored), as did the 9 live transcript tests. Next is real Claude 2.1.337 QA, then `ship-review`.
 
 ### Acceptance
 
@@ -83,7 +79,7 @@ In real QA, follow `.lf/qa/held-sessions.md#a-conversation-from-another-claude-a
 
 On real Claude 2.1.337, check the hashed Keychain service under a custom `CLAUDE_CONFIG_DIR` and that the server finds `security` on its PATH. Verify "Don't ask again" wakes other idle conversations for the same account pair. Check what owner entry an approved in-place continue appends; after Pass 7 lf reads whatever Claude last wrote, so this is observation, not a risk.
 
-For QA builds in this shallow checkout, set `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1248-migration-order.txt`. The list contains all 52 slugs at the checkout base, using the packaged order followed by first-parent additions.
+For QA builds in this shallow checkout, set `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1248-sync-migration-order.txt`. The list contains all 53 slugs at the checkout base, including main's `unify_work_tree`.
 
 ## Deferred findings
 
@@ -116,5 +112,4 @@ No change to Claude's account-copy UX or login switching. No proactive `provider
 ## Sync onto main
 
 - Resolved the owned merge at `b27f2b964d` onto `3ba7c6859a`. The focused post-sync test `server::wake::tests::an_idle_claude_conversation_on_another_account_waits_for_its_copy` passed. No push from the resolver.
-- For the next QA build in this shallow checkout, use `target/loo-1248-sync-migration-order.txt` if present. It adds main's `unify_work_tree` after the prior list.
 - In the relocated QA probe, read the latest provider transition with `lf session card <id> --json` (`.session.transition`). The old guide's `lf session show` is not a command.

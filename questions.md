@@ -4,7 +4,7 @@
 
 - Receipt wording for a wake held on account mismatch: chose "is on another Claude account and reads this when you send it a message" over "belongs to another Claude account; waiting for its next turn or a login switch". Reversible; see plan "Choices made for review".
 - Should lf carry an idle conversation to the new login itself when news arrives (instead of waiting for a person)? Needs a way to make Claude's copy without its account prompt. Would be its own Task.
-- The owner read takes the latest `session-owner` line in the last 64 KiB (Pass 7, replacing the first-eight-lines head read).
+- The owner read takes the latest `session-owner` line in the last 64 KiB (Pass 7). Like the live turn reader, it treats the final row as in progress until its newline arrives. The observation retains the parsed owner, not the tail bytes.
 
 - The process lookup serves only Claude copy confirmation. Kept it specific to that caller and left the receipt example in the Sessions guide.
 

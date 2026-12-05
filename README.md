@@ -91,7 +91,7 @@ lf work create --name infrastructure --description "Keep production reliable."
 lf --work infrastructure config set graph code
 lf --work infrastructure config set agent claude:opus
 lf --work infrastructure config set machine.tasks mini
-lf work list --work infrastructure --tree
+lf work list --work infrastructure
 ```
 
 **Without a Task,** `lf` still launches any agent or Skill directly:

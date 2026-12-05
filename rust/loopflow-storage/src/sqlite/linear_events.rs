@@ -805,7 +805,7 @@ fn apply_items(
     for (existing, observed_at, external, revision, mut edits, disposition) in observations {
         let id = existing.as_ref().map_or_else(
             || loopflow_model::durable::TaskId::from_issue(&external),
-            |local| loopflow_model::durable::TaskId::from_raw(local),
+            loopflow_model::durable::TaskId::from_raw,
         );
         edits.push(Edit::Disposition(disposition.clone()));
         if existing.is_some() {

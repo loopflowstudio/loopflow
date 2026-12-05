@@ -226,8 +226,9 @@ pub(super) fn supersede_work_in(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (id, binding) in moved {
-        plan_carriers::moved(conn, repo, "work_links", "work_id", &[id.clone()])?;
-        plan_carriers::moved(conn, repo, "work_links", "unlinked_at", &[id])?;
+        let ids = std::slice::from_ref(&id);
+        plan_carriers::moved(conn, repo, "work_links", "work_id", ids)?;
+        plan_carriers::moved(conn, repo, "work_links", "unlinked_at", ids)?;
         super::work_records::project_link(
             conn,
             winner,

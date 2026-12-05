@@ -1,0 +1,85 @@
+{
+  "sessions": [
+    {
+      "presence": {
+        "id": "session_00000000000000000000000000000001",
+        "title": "Record one Run",
+        "state": "detached",
+        "availability": "available"
+      },
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "workspace_id": "ws_00000000000000000000000000000001",
+      "interactive": true,
+      "agent_session_id": "provider-thread-32",
+      "routed_agent": "claude:fable",
+      "actual_agent": "codex:sol",
+      "fallback_reason": "Routed account reached its limit.",
+      "viewers": {
+        "terminal_id": "00000000-0000-4000-8000-000000000014",
+        "viewer_count": 1,
+        "size_owner": "desktop-view-8"
+      },
+      "usage": {
+        "input_tokens": 136,
+        "output_tokens": 24,
+        "cost_usd": null
+      }
+    },
+    {
+      "presence": {
+        "id": "session_00000000000000000000000000000002",
+        "title": "Explore the fixture",
+        "state": "active",
+        "availability": null
+      },
+      "work_id": null,
+      "workspace_id": null,
+      "interactive": false,
+      "agent_session_id": null,
+      "routed_agent": "codex:sol",
+      "actual_agent": null,
+      "fallback_reason": null,
+      "viewers": null,
+      "usage": {
+        "input_tokens": null,
+        "output_tokens": null,
+        "cost_usd": null
+      }
+    }
+  ],
+  "steers": [
+    {
+      "id": "00000000-0000-4000-8000-000000000015",
+      "origin_id": "origin_00000000000000000000000000000001",
+      "target": {
+        "kind": "work",
+        "work_id": "00000000-0000-4000-8000-000000000004"
+      },
+      "body": "Pin the head.",
+      "retracted_at": null,
+      "retractable": false,
+      "deliveries": [
+        {
+          "session": "session_00000000000000000000000000000001",
+          "sentence": "Delivered to Record one Run."
+        },
+        {
+          "session": "session_00000000000000000000000000000002",
+          "sentence": "Saved for its next turn."
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000016",
+      "origin_id": "origin_00000000000000000000000000000002",
+      "target": {
+        "kind": "session",
+        "session_id": "session_00000000000000000000000000000002"
+      },
+      "body": "Use the other fixture.",
+      "retracted_at": 1796507000,
+      "retractable": false,
+      "deliveries": []
+    }
+  ]
+}

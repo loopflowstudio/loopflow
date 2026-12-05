@@ -243,6 +243,14 @@ macro_rules! prefixed_uuid_id {
 }
 pub use crate::prefixed_uuid_id;
 
+prefixed_uuid_id!(PullRequestId, "pr_", IdError, IdError);
+prefixed_uuid_id!(LandingId, "landing_", IdError, IdError);
+prefixed_uuid_id!(WorkspaceId, "ws_", IdError, IdError);
+prefixed_uuid_id!(RunId, "run_", IdError, IdError);
+prefixed_uuid_id!(RunStepId, "step_", IdError, IdError);
+prefixed_uuid_id!(StopId, "stop_", IdError, IdError);
+prefixed_uuid_id!(SteerOriginId, "origin_", IdError, IdError);
+
 macro_rules! uuid_id {
     ($name:ident $(, $prefix:literal)*) => {
         #[derive(Debug, Clone, PartialEq, Eq, Hash, schemars::JsonSchema)]

@@ -21,6 +21,7 @@ use crate::session::LfSession;
 use crate::session_record::SessionTitleSource;
 use crate::store::SharedStore;
 use loopflow_model::id::{AgentSessionId, WorkId};
+pub use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
@@ -291,28 +292,6 @@ pub async fn select_connection(
         id: session.id.into(),
         started,
     })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SessionState {
-    /// Passive metadata has no trustworthy live/closed observation.
-    Unknown,
-    Active,
-    /// Its agent runs, but no terminal shows it.
-    Detached,
-    Closed,
-}
-
-impl SessionState {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::Active => "active",
-            Self::Detached => "detached",
-            Self::Closed => "closed",
-        }
-    }
 }
 
 /// What opening a Session does here, as a person reads it. Every opening is
@@ -784,12 +763,6 @@ pub(crate) fn clock(at: i64) -> String {
         || at.to_string(),
         |at| at.with_timezone(&chrono::Local).format("%H:%M").to_string(),
     )
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SessionAvailability {
-    Available,
 }
 
 pub(crate) fn session_state(session: &crate::session::SessionSummary) -> SessionState {

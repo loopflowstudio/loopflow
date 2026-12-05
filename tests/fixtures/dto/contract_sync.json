@@ -1,0 +1,22 @@
+{
+  "channels": [
+    {
+      "scope": {
+        "kind": "repository",
+        "repository_id": "repo_00000000000000000000000000000002"
+      },
+      "pending_unsent": 4,
+      "in_flight_sequence": 12,
+      "degraded_reason": null
+    },
+    {
+      "scope": {
+        "kind": "personal_root",
+        "work_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "pending_unsent": 2,
+      "in_flight_sequence": null,
+      "degraded_reason": "Hub is temporarily unavailable."
+    }
+  ]
+}

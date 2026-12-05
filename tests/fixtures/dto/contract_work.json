@@ -1,0 +1,153 @@
+{
+  "list": {
+    "works": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "parent_id": null,
+        "short_name": null,
+        "title": "My Work",
+        "repository_id": null,
+        "remote_url": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "parent_id": "00000000-0000-4000-8000-000000000001",
+        "short_name": "studio",
+        "title": "Studio",
+        "repository_id": "repo_00000000000000000000000000000002",
+        "remote_url": "https://example.com/studio.git"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "parent_id": "00000000-0000-4000-8000-000000000002",
+        "short_name": "delivery",
+        "title": "Delivery",
+        "repository_id": null,
+        "remote_url": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "parent_id": "00000000-0000-4000-8000-000000000003",
+        "short_name": "record-run",
+        "title": "Record one Run",
+        "repository_id": null,
+        "remote_url": null
+      }
+    ],
+    "revisions": {
+      "planning": 27,
+      "history": 4
+    }
+  },
+  "detail": {
+    "work": {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "parent_id": "00000000-0000-4000-8000-000000000003",
+      "short_name": "record-run",
+      "title": "Record one Run",
+      "repository_id": null,
+      "remote_url": null
+    },
+    "brief": "Keep one recorded Run across Machines.",
+    "memory": [
+      {
+        "id": "mem_00000000000000000000000000000001",
+        "work_id": "00000000-0000-4000-8000-000000000002",
+        "body": "Review from the exact stored head."
+      },
+      {
+        "id": "mem_00000000000000000000000000000002",
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "body": "Keep missing costs explicit."
+      }
+    ],
+    "settings": [
+      {
+        "work_id": "00000000-0000-4000-8000-000000000002",
+        "key": "agents.implement",
+        "value": "codex:sol"
+      },
+      {
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "key": "agents.implement",
+        "value": null
+      }
+    ],
+    "comments": [
+      {
+        "id": "00000000-0000-4000-8000-00000000000a",
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "body": "Use the existing checkout.",
+        "author": {
+          "kind": "session",
+          "session_id": "session_00000000000000000000000000000001",
+          "requester": "Maya"
+        },
+        "created_at": "2026-12-05T21:42:00Z"
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000000b",
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "body": "Original attribution is unavailable.",
+        "author": {
+          "kind": "person",
+          "name": null
+        },
+        "created_at": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000000c",
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "body": "Review finished.",
+        "author": {
+          "kind": "integration"
+        },
+        "created_at": "2026-12-05T21:45:00Z"
+      }
+    ],
+    "spend": {
+      "machines": [
+        {
+          "kind": "connected",
+          "value": {
+            "machine_id": "home_00000000000000000000000000000002",
+            "completeness": "complete",
+            "input_tokens": 120,
+            "output_tokens": 45,
+            "cost_usd": 0.025
+          }
+        },
+        {
+          "kind": "as_of",
+          "at": 1796506980,
+          "value": {
+            "machine_id": "home_00000000000000000000000000000001",
+            "completeness": "partial",
+            "input_tokens": 98,
+            "output_tokens": null,
+            "cost_usd": null
+          }
+        },
+        {
+          "kind": "connected",
+          "value": {
+            "machine_id": "home_00000000000000000000000000000003",
+            "completeness": "unavailable",
+            "input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
+        },
+        {
+          "kind": "unknown",
+          "machine": {
+            "id": "home_00000000000000000000000000000004",
+            "label": "Field kit"
+          },
+          "last_seen_at": null,
+          "reason": "Machine did not answer"
+        }
+      ]
+    }
+  }
+}

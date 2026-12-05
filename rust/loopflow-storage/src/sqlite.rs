@@ -76,7 +76,7 @@ mod wave_lifecycle;
 pub mod work_memories;
 
 pub use graph_inventory::{entry_of, AgentLimitRecovery, GraphExecutionFacts, UnrunGraph};
-pub use revisions::{Revisions, StoreRevisions};
+pub use loopflow_model::revisions::{Revisions, StoreRevisions};
 pub use session_events::{AnsweredTurn, CurrentConversation, TurnSpan};
 pub use task_details::{
     GraphDetail, GraphDetailInput, GraphDetailReader, TaskDetailFacts, TaskPlanLinks,

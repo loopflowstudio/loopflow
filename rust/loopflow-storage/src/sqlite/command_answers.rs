@@ -3,8 +3,7 @@
 //! the command does not run twice. Answers are kept for a day.
 use rusqlite::{params, OptionalExtension};
 
-use super::revisions::Revisions;
-use super::SqliteStore;
+use super::{Revisions, SqliteStore};
 use crate::StoreResult;
 
 /// How long a request ID is remembered.

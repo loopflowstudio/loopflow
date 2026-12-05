@@ -1427,7 +1427,16 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(moved["task"]["id"], parent_id);
     assert_eq!(moved["task"]["parent_id"], platform["task"]["id"]);
     assert_eq!(moved["children"][0]["id"], child_id);
-    run(&["work", "complete", "platform", "--children", "rehome"]);
+    // Ending frees a name, so receipts print the address the Work had while open.
+    let receipt = String::from_utf8(run(&[
+        "work",
+        "complete",
+        "platform",
+        "--children",
+        "rehome",
+    ]))
+    .unwrap();
+    assert!(receipt.starts_with("platform done\n"), "{receipt}");
     let completed = json(&[
         "work",
         "status",
@@ -1453,7 +1462,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "scratch-a",
         "--json",
     ]);
-    run(&["work", "abandon", "scratch-a"]);
+    let receipt = String::from_utf8(run(&["work", "abandon", "scratch-a"])).unwrap();
+    assert!(receipt.starts_with("scratch-a: canceled"), "{receipt}");
     let id = remaining["task"]["id"].as_str().unwrap();
     let retained = json(&["work", "status", id, "--json"]);
     assert_eq!(retained["parent"]["id"], ended["task"]["id"]);

@@ -107,11 +107,12 @@ async fn abandon(repo: &Path, selector: &str, force: bool) -> OpsResult<String> 
                 .1
         }
     };
+    // Read before ending: an ended Work's name is free, so its path falls back to the ID.
+    let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
     store
         .abandon(&WorkRef::Task(task.id.clone()), "explicit Task abandonment")
         .await
         .map_err(task_error)?;
-    let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
     // Failed cleanup cannot undo the decision or grant control over live work.
     let cleanup = finish_abandon(&store, &task, force).await;
     if let Err(error) = cleanup {

@@ -218,7 +218,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 let completed = super::waves::task_completed(completion)?;
                 writeln!(io.output, "{}", serde_json::to_string_pretty(&completed)?)?;
             } else {
-                writeln!(io.output, "{} done", super::work::label(&completion.task)?)?;
+                writeln!(io.output, "{} done", completion.label)?;
                 let destination = completion
                     .rehomed_to
                     .as_ref()

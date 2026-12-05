@@ -257,10 +257,11 @@ pub(crate) fn retire(
             reason.unwrap_or("explicit Work retirement"),
         )
         .await?;
-        let work = require_work(&store, &repo.to_string(), work.id.as_str())?;
         if json {
+            let work = require_work(&store, &repo.to_string(), work.id.as_str())?;
             return print(&work, true, io);
         }
+        // The receipt names the address as it was: ending frees the name, so a reread prints the ID.
         let count = retired.children.len();
         if count == 0 {
             writeln!(

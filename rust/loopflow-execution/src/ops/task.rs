@@ -2969,6 +2969,8 @@ pub fn task_copied_sessions(
 #[derive(Debug)]
 pub struct TaskCompletion {
     pub task: Task,
+    /// The address it had while open; ending frees its name.
+    pub label: String,
     pub children: Vec<loopflow_storage::sqlite::children::ChildCompletion>,
     /// Where rehomed children moved; `None` when they became top-level.
     pub rehomed_to: Option<Task>,
@@ -2990,6 +2992,7 @@ pub fn task_complete(
         let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
         let done = |task| TaskCompletion {
             task,
+            label: label.clone(),
             children: Vec::new(),
             rehomed_to: None,
         };
@@ -3061,6 +3064,7 @@ pub fn task_complete(
         finish_completion(&store, &task).await?;
         Ok(TaskCompletion {
             task,
+            label,
             children: completion.children,
             rehomed_to: completion.rehomed_to,
         })

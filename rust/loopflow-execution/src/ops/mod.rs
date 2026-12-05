@@ -19,8 +19,6 @@ pub mod pr_landing;
 mod progress;
 mod read_retry;
 pub mod recovery;
-mod release;
-mod release_lock;
 mod run;
 pub use run::WORK_DECLARATION_ENV;
 mod sync;
@@ -50,13 +48,6 @@ pub use error::{OpsError, OpsResult};
 pub use land::{arm, submit, LandOptions};
 pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, Published};
 pub use progress::{NullProgress, Progress};
-pub use release::{
-    bump_version, generate_release, preview_release_notes, release_bump, release_check,
-    release_issues, release_notes, release_promote, release_publish, release_regress, release_run,
-    release_status, release_tag, MergedPr, ReleaseIssue, ReleaseNotesDegradation,
-    ReleaseNotesStatus, ReleaseReceipt, ReleaseRunOutcome, ReleaseStatusResult, StableHold,
-    StableStream, StreamRelease,
-};
 pub use run::render_task_context;
 #[doc(hidden)]
 pub use run::{

@@ -160,7 +160,7 @@ pub fn off(issue: &str, reason: Option<&str>) -> OpsResult<Option<bool>> {
     // A run with no interactive step ahead arms a merge without a mark, so
     // the request is taken back whether or not auto was on.
     if let Ok(worktree) = task.worktree() {
-        super::clear_task_pr_merge_before_head_mutation(worktree, true, &|_| {})?;
+        super::clear_task_pr_merge_before_head_mutation(worktree, true)?;
     }
     Ok(Some(was_on))
 }

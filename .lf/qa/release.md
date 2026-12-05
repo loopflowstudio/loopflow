@@ -44,12 +44,23 @@ FINAL=0.17.1 RELEASE_REF=origin/main^ uv run --locked python scripts/ci_release.
 ```
 
 Set every unset input to empty (`env CANDIDATE= PROMOTE= FINAL= RELEASE_REF= …`),
-as GitHub does. To see `-rc.2` numbering, create a local tag
+as GitHub does. Promotion and direct final planning require non-empty
+`release/vX.Y.Z/NOTES.md` in the dispatch commit. With valid release inputs
+and no landed notes, the planner exits 1 and prints the notes command before
+emitting build outputs. To see `-rc.2` numbering, create a local tag
 (`git tag v0.17.0-rc.1 origin/main~3`) and delete it after; promote still
 refuses, since only a published GitHub release counts. Zsh does not define a
 shell function and call it in one `&&` chain; put a matrix in a bash script.
 
 In zsh, `env $args …` passes `"A=1 B=2"` as one variable; use `env ${=args}`.
+
+The local planner and publisher fixtures cover both final paths. They check
+that notes must be committed, that promotion reads them from the dispatch
+commit, and that a stale draft is replaced if its notes differ.
+
+```bash
+uv run pytest python/tests/test_ci_release.py
+```
 
 ## Staging and the flip on GitHub
 
@@ -76,3 +87,25 @@ run. Delete the probe's releases and both refs (`gh api -X DELETE
 needs a clean tree. In a shallow checkout also deepen and pass
 `LOOPFLOW_MIGRATION_ORDER` ([server](server.md)). Use a separate
 `CARGO_TARGET_DIR`; `--version` is all it is for.
+
+## The release-run notes checkout, without GitHub
+
+The skill drafts and lands notes from an `lf wt create` checkout. Drive that
+path in a disposable repository: a bare `origin`, a private `LF_HOME` with
+`lf server run` started (commit and land need its registry), and
+`.lf/qa/gh-standin.py` as `gh` on `PATH` with `GH_QA_STATE` set. Clear
+inherited variables with `env ${=U}` in zsh; plain `env $U` clears nothing and
+leaks this session's `LF_AS` into the run.
+
+- `lf wt create NAME` fetches and branches from the remote tip, leaving the
+  starting checkout's branch and edits alone.
+- `lf land` without `--title`/`--body` generates copy with an agent; pass
+  both to stay offline. Simulate the merge by pushing a squash to `origin`
+  and marking the stand-in PR `MERGED` with `merge_commit` and `merged_head`.
+- Launched from a Task, `LF_AS=task:…` is inherited. Under it `lf land` in
+  the notes checkout refuses ("Task … expects branch …"), `LF_AS=` is
+  rejected as a selector and `-w` does not help; `env -u LF_AS lf land` lands
+  the notes as their own PR. Seed a Task with `lf task create '<words>'`.
+- A bare `lf release-notes VERSION SHA` from a non-TTY shell launches
+  headless in the current checkout; the stand-in `claude` does not answer that
+  mode, so a real draft needs a real login.

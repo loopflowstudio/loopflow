@@ -203,42 +203,16 @@ Synced onto origin/jack/loo-12-retry-budget.
 
 ## Releases
 
-```bash
-lf repo release check                     # has anything merged since the last tag?
-lf repo release run patch                 # bump, release notes, PR, build, tag, publish
-lf repo release run minor --target cli    # scoped to one target's area and tag prefix
-lf repo release status                    # where the current release stands
-```
-
-`lf repo release run` bumps version manifests, writes release notes, lands a
-release PR, builds the exact merged commit, and tags it only after the build
-and publisher succeed. If interrupted, rerunning resumes the same version
-instead of bumping again.
-
-Manage regressions and the `stable` release marker:
+Your repository's `release/README.md` and `.github/workflows/release*.yml`
+define how to prepare, start, and publish a release.
 
 ```bash
-lf repo release regress v0.15.3 "Sessions lose their name"  # holds stable below v0.15.3
-lf repo release issues                                      # open regressions
-lf repo release promote --dry-run                           # preview moving stable
-lf repo release promote                                     # move stable now
+lf release-run 'ship 0.17.0'          # run the release workflow end to end
+lf release-notes 0.17.0               # draft notes in this checkout
+lf release-notes 0.17.0 SHA           # draft notes through a specific commit
 ```
 
-Declare per-target build and publish commands in `.lf/config.yaml` (see
-[Releases](config.md#releases) for all fields):
-
-```yaml
-# .lf/config.yaml
-release:
-  targets:
-    cli:
-      area: [packages/cli/]
-      tag_prefix: cli/
-      verify: [scripts/check-release cli]
-      prepare: [scripts/prepare-release cli {version}]
-      workflow: .github/workflows/release-cli.yml
-      completion: github-release
-```
+Release notes go in `release/vX.Y.Z/NOTES.md`.
 
 ## Machines
 
@@ -413,7 +387,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
 | `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
-| `lf repo release run\|check\|status\|regress\|promote` | End-to-end releases and stable promotion |
+| `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf wt …` | Git operations with Task and stack awareness |
 | `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |

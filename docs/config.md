@@ -518,27 +518,6 @@ Linear, Asana and OpenCode, and is personal to this Machine.
 See [Choose who approves](subscriptions.md#choose-who-approves) for the
 command's environment.
 
-## Releases
-
-Declare per-target release hooks in `.lf/config.yaml`:
-
-```yaml
-release:
-  targets:
-    cli:
-      area: [packages/cli/]
-      tag_prefix: cli/
-      manifests: [packages/cli/package.json]   # omit to auto-detect
-      verify: [scripts/check-release cli]
-      prepare: [scripts/prepare-release cli {version}]
-      workflow: .github/workflows/release-cli.yml
-      completion: github-release               # tag | workflow | github-release
-```
-
-`verify` and `prepare` accept `{target}`, `{version}`, and `{previous_tag}`.
-The first release of a target takes an explicit `X.Y.Z`; later releases take
-`patch`, `minor`, or `major`.
-
 ## Merge policy
 
 ```yaml

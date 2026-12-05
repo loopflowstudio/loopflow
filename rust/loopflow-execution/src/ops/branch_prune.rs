@@ -2,8 +2,8 @@
 //!
 //! A branch copy is deleted only with evidence at its exact head: a merged PR,
 //! a closed PR of a finished Task, a finished Task whose work reached the
-//! default branch, or a release candidate whose tag exists. A closed PR alone
-//! is not abandonment: GitHub closes a stacked PR when its base is deleted.
+//! default branch. A closed PR alone is not abandonment: GitHub closes a
+//! stacked PR when its base is deleted.
 //! Protections come first and override evidence. Missing GitHub facts stop the
 //! whole run before anything is deleted, because no answer cannot rule out an
 //! open PR.
@@ -15,10 +15,8 @@ use std::process::Command;
 use crate::git::get_default_branch;
 use crate::git::worktrees::{
     branch_heads, github_graphql_budget, github_pull_requests, head_pull_request, list_porcelain,
-    main_repo_root, remote_heads, remote_tags, GraphqlBudget, PullRequestNode, PullRequestState,
-    RemoteFailure,
+    main_repo_root, remote_heads, GraphqlBudget, PullRequestNode, PullRequestState, RemoteFailure,
 };
-use crate::ops::release::released_candidate_tag;
 use crate::ops::wt::{apply_delete, branch_copies_at};
 use crate::ops::{NullProgress, OpsError};
 
@@ -66,9 +64,6 @@ pub enum Evidence {
         state: PullRequestState,
     },
     FinishedTask,
-    Released {
-        tag: String,
-    },
 }
 
 /// Why a branch copy is kept.
@@ -117,7 +112,6 @@ pub struct BranchFacts {
     pub worktree_branches: HashSet<String>,
     pub pull_requests: HashMap<String, Vec<PullRequestNode>>,
     pub tasks: TaskBranches,
-    pub tags: HashSet<String>,
 }
 
 fn pull_request_state_name(state: PullRequestState) -> &'static str {
@@ -135,7 +129,6 @@ impl fmt::Display for Evidence {
                 write!(f, "{} PR #{number}", pull_request_state_name(*state))
             }
             Self::FinishedTask => write!(f, "finished Task, contained in the default branch"),
-            Self::Released { tag } => write!(f, "released {tag}"),
         }
     }
 }
@@ -246,11 +239,6 @@ fn decide(
     }
     if finished_task && is_ancestor(head) {
         return Outcome::Delete(Evidence::FinishedTask);
-    }
-    if let Some(tag) = released_candidate_tag(branch, head, &facts.tags) {
-        return Outcome::Delete(Evidence::Released {
-            tag: tag.to_string(),
-        });
     }
     if let Some(node) = nodes.first() {
         return Outcome::Retain(Retention::MovedPastPullRequest {
@@ -425,7 +413,6 @@ pub fn prune_branches(
         .filter_map(|(_, branch)| branch)
         .collect();
     let remote_heads = remote_heads(&repo).map_err(PruneStop::GitHub)?;
-    let tags = remote_tags(&repo).map_err(PruneStop::GitHub)?;
     let local_heads = branch_heads(&repo);
     let mut facts = BranchFacts {
         default_branch,
@@ -434,7 +421,6 @@ pub fn prune_branches(
         worktree_branches,
         pull_requests: HashMap::new(),
         tasks,
-        tags,
     };
     // Protected names need no GitHub answer; every other name needs one.
     let asked: Vec<String> = facts
@@ -516,9 +502,6 @@ mod tests {
     use crate::git::worktrees::{PullRequestNode, PullRequestState};
     use std::collections::{HashMap, HashSet};
 
-    const CANDIDATE: &str =
-        "release-candidate/default/v0-14-1/a005a005a005a005a005a005a005a005a005a005";
-
     fn pr(number: u64, head: &str, state: PullRequestState) -> PullRequestNode {
         PullRequestNode {
             number,
@@ -534,7 +517,6 @@ mod tests {
                 .iter()
                 .map(|(branch, head)| (branch.to_string(), head.to_string()))
                 .collect(),
-            tags: HashSet::from(["v0.14.1".to_string()]),
             ..BranchFacts::default()
         }
     }
@@ -662,38 +644,6 @@ mod tests {
             outcome(&facts, "extra"),
             Outcome::Retain(Retention::UnmergedTaskWork)
         );
-    }
-
-    #[test]
-    fn a_release_candidate_needs_its_commit_and_tag() {
-        let moved = "release-candidate/default/v0-14-1/b006b006b006b006b006b006b006b006b006b006";
-        let untagged = "release-candidate/default/v0-99-0/a005a005a005a005a005a005a005a005a005a005";
-        let facts = facts(&[
-            (CANDIDATE, "a005a005a005a005a005a005a005a005a005a005"),
-            (moved, "c007"),
-            (untagged, "a005a005a005a005a005a005a005a005a005a005"),
-            ("release-candidate/v0-14-1", "a005"),
-            ("jack-heart/publish-default-v0-13-0", "p"),
-        ]);
-
-        assert_eq!(
-            outcome(&facts, CANDIDATE),
-            Outcome::Delete(Evidence::Released {
-                tag: "v0.14.1".to_string()
-            })
-        );
-        for retained in [
-            moved,
-            untagged,
-            "release-candidate/v0-14-1",
-            "jack-heart/publish-default-v0-13-0",
-        ] {
-            assert_eq!(
-                outcome(&facts, retained),
-                Outcome::Retain(Retention::NoEvidence),
-                "{retained}"
-            );
-        }
     }
 
     #[test]

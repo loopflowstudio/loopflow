@@ -544,12 +544,12 @@ fn checkpoint(
         );
     } else {
         if !clean {
-            crate::git::stage_all(root, &|_| {})?;
+            crate::git::stage_all(root)?;
             if crate::git::has_staged_changes(root, &|_| {})? {
                 crate::git::commit(root, &format!("Move {name} to {to}"), &|_| {})?;
             }
         }
-        crate::git::push_with_upstream(root, "origin", &branch, &|_| {})
+        crate::git::push_with_upstream(root, "origin", &branch)
             .with_context(|| format!("push {branch} before moving {name}"))?;
         crate::git::scratch::back_up(root);
     }

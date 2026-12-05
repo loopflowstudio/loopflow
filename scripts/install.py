@@ -5,7 +5,7 @@
     install.py local --skip swift
     install.py local -n         # dry run
 
-Remote releases happen via `lf release run patch` -> merge -> auto-tag -> CI.
+GitHub Actions publishes releases. See release/README.md.
 """
 
 from __future__ import annotations

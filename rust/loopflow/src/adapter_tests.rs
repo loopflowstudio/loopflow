@@ -76,7 +76,7 @@ mod operation_spellings {
     use clap::Parser;
 
     use crate::lf::{Cli, Commands, TaskCommand};
-    use loopflow_execution::engine::{checkout, graph, repo, task};
+    use loopflow_execution::engine::{checkout, graph, task};
 
     #[test]
     fn every_child_spelling_parses() {
@@ -117,7 +117,6 @@ mod operation_spellings {
                 ));
                 assert!(cli.batch);
             }
-            parse(repo::spell_release(optional("minor"), optional("lf")));
             parse(checkout::spell_sync(&checkout::SyncInput {
                 onto: optional("main"),
                 manual: populated,

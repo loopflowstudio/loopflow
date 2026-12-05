@@ -15,10 +15,10 @@ on:
         description: Commit on main to cut a candidate or final from (optional)
         type: string
       promote:
-        description: Promote vX.Y.Z-rc.N from its exact commit
+        description: Promote vX.Y.Z-rc.N from its exact commit (requires final notes on main)
         type: string
       final:
-        description: Cut final X.Y.Z directly (defaults to the newest dev build)
+        description: Cut final X.Y.Z from the newest dev build or ref (requires notes on main)
         type: string
 
 permissions: {}
@@ -83,7 +83,7 @@ jobs:
       COMMIT: ${{ needs.plan.outputs.commit }}
       PREVIOUS_TAG: ${{ needs.plan.outputs.previous_tag }}
     steps:
-      # Run publishing code from the dispatch commit, even for a historical candidate.
+      # Use publishing code and notes from the dispatch commit, even for a historical candidate.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

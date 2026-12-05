@@ -132,6 +132,7 @@ fn pull(number: u64, head: &str, state: &str) -> serde_json::Value {
 #[test]
 fn deletes_finished_branches_and_retains_open_and_moved_work() {
     let repo = github_fixture();
+    let merged = commit_branch(&repo, "merged-feature");
     let closed = commit_branch(&repo, "closed-feature");
     let open = commit_branch(&repo, "open-feature");
     commit_branch(&repo, "moved-feature");
@@ -149,6 +150,10 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
     git(repo.path(), &["tag", "v1.0.0"]);
     git(repo.path(), &["push", "-q", "origin", "v1.0.0"]);
     let pulls = HashMap::from([
+        (
+            "merged-feature",
+            serde_json::json!([pull(10, &merged, "MERGED")]),
+        ),
         (
             "closed-feature",
             serde_json::json!([pull(11, &closed, "CLOSED")]),
@@ -180,7 +185,11 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
         "{stdout}"
     );
     assert!(
-        stdout.contains(&format!("would delete origin {candidate}  released v1.0.0")),
+        stdout.contains("would delete origin merged-feature  merged PR #10"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("retained origin {candidate}")),
         "{stdout}"
     );
     assert!(
@@ -192,7 +201,7 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("would delete 1 remote, 0 local"),
+        stdout.contains("would delete 1 remote, 1 local"),
         "{stdout}"
     );
     assert!(origin_heads(&repo).contains(&"closed-feature".to_string()));
@@ -204,10 +213,16 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    assert!(stdout.contains("deleted 1 remote, 0 local"), "{stdout}");
+    assert!(stdout.contains("deleted 1 remote, 1 local"), "{stdout}");
     assert_eq!(
         origin_heads(&repo),
-        vec!["closed-feature", "main", "moved-feature", "open-feature"]
+        vec![
+            "closed-feature",
+            "main",
+            "moved-feature",
+            "open-feature",
+            &candidate
+        ]
     );
     assert_eq!(
         local_heads(&repo),

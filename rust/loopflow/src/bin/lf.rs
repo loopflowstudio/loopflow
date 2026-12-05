@@ -821,9 +821,6 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
         RepoCommand::Path => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
-        RepoCommand::Release { cmd } => in_repo_runtime(args, "lf release", |_| {
-            loopflow::lf::commands::ops::run_release(cmd)
-        }),
         RepoCommand::Ci {
             since,
             wave,
@@ -2009,8 +2006,7 @@ fn run() -> anyhow::Result<()> {
                     | Commands::Wave { .. }
                     | Commands::Repo {
                         cmd: Some(
-                            loopflow::lf::RepoCommand::Release { .. }
-                                | loopflow::lf::RepoCommand::Ci { .. }
+                            loopflow::lf::RepoCommand::Ci { .. }
                                 | loopflow::lf::RepoCommand::Tracker { .. }
                         ),
                         ..
@@ -2629,11 +2625,6 @@ fn dispatch_here(
                 cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
-            }) | Some(Commands::Repo {
-                cmd: Some(loopflow::lf::RepoCommand::Release {
-                    cmd: loopflow::lf::ReleaseCommand::Run { .. }
-                }),
-                ..
             }) | Some(Commands::Skill {
                 cmd: SkillCommand::External(_)
             }) | Some(Commands::Graph {

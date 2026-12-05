@@ -162,7 +162,7 @@ Each page picks up where the previous one leaves off:
 
 ```text
 .lf/                      # Committed repo config and extensions
-  config.yaml             # Default graph, tracker, context, release targets
+  config.yaml             # Default graph, tracker, context, merge method
   config.local.yaml       # Your private repo/Wave preferences (auto-excluded from Git)
   skills/                 # Repo Skills (extend or replace builtins)
   graphs/                 # Repo Graphs

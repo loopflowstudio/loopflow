@@ -1780,9 +1780,8 @@ fn server_operations_match_their_lf_commands() {
         // Task sync exchanges with the tracker; its spelling is below.
         | Write::TaskSync { .. }
         | Write::GraphCustomize { .. }
-        // Releasing, committing, syncing and creating worktrees change the
+        // Committing, syncing and creating worktrees change the
         // repository and its remote; their spellings are compared below.
-        | Write::RepoRelease { .. }
         | Write::CheckoutCommit { .. }
         | Write::CheckoutSync { .. }
         | Write::CheckoutCreate { .. }
@@ -2965,19 +2964,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             path(directory),
             words(&["graph", "customize", name, "--json"]),
         ),
-        Write::RepoRelease {
-            directory,
-            version,
-            target,
-        } => {
-            let mut spelled = words(&["repo", "release", "run"]);
-            spelled.extend(version.clone());
-            if let Some(target) = target {
-                spelled.extend(words(&["--target", target]));
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
         Write::CheckoutCommit {
             directory,
             message,

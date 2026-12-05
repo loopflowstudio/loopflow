@@ -88,7 +88,6 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_start.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_commit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync.json"),
@@ -121,7 +120,7 @@ pub(super) const REQUESTS: &[&str] = &[
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continue.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_start.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_attach.json"),
@@ -187,7 +186,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "session_started",
-        "session.start",
+        "session.open",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_started.json"),
     ),
     (

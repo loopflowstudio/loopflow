@@ -228,10 +228,14 @@ pub mod foreground;
 #[cfg(test)]
 mod installation_tests;
 mod lifeline;
+mod provider_launch;
 pub use lifeline::{
-    agent_process_lifeline_path, hold_agent_process_lifeline, inherit_lifelines,
-    release_agent_lifeline, spawn_agent_process, spawn_native_agent_process, WATCHDOG,
+    agent_process_lifeline_path, release_agent_lifeline, spawn_agent_process,
+    spawn_native_agent_process, WATCHDOG,
 };
+pub(crate) use lifeline::{open_agent_process_lifeline, retain_lifeline};
+pub use provider_launch::ProviderLaunch;
+pub(crate) use provider_launch::{current_environment, open_diagnostics};
 
 pub(crate) fn current_process_group_id() -> Option<u32> {
     // SAFETY: getpgrp has no preconditions and does not dereference memory.
@@ -349,16 +353,6 @@ pub fn repair_path() {
 
 pub fn which_on_path(name: &Path) -> Option<PathBuf> {
     which_in(name, &std::env::var_os("PATH")?)
-}
-
-/// The executable `command` would start, resolved on the `PATH` it will run
-/// with, as spawning it resolves it.
-pub(crate) fn which_command(command: &std::process::Command) -> Option<PathBuf> {
-    let path = match command.get_envs().find(|(name, _)| *name == "PATH") {
-        Some((_, path)) => path.map(std::ffi::OsStr::to_os_string),
-        None => std::env::var_os("PATH"),
-    };
-    which_in(Path::new(command.get_program()), &path?)
 }
 
 fn which_in(name: &Path, path: &std::ffi::OsStr) -> Option<PathBuf> {

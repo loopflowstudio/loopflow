@@ -17,6 +17,7 @@ use loopflow_execution::prompt::PromptComponents;
 use loopflow_execution::session_record::{
     AgentProcessRequest, SessionCaptureSpec, SubjectAttribution,
 };
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{debug, info, instrument, trace};
@@ -29,16 +30,17 @@ use tracing::{debug, info, instrument, trace};
 /// | None    | Some    | Run inline prompt                     |
 /// | Some    | Some    | Run skill with message as extra context |
 /// | None    | None    | Interactive chat                      |
-#[instrument(skip(cli, message), fields(skill = ?skill, has_message = message.is_some()))]
+#[instrument(skip(cli, message, launch_lock), fields(skill = ?skill, has_message = message.is_some()))]
 pub fn run(
     kind: LaunchKind,
     repo_root: &Path,
     skill: Option<&str>,
     message: Option<&str>,
     cli: &Cli,
+    launch_lock: Option<File>,
 ) -> Result<()> {
     if let Some(binding) = implicit_binding(cli)? {
-        return run_bound(kind, skill, message, cli, &binding);
+        return run_bound(kind, skill, message, cli, &binding, launch_lock);
     }
     let mut built = build_prompt(kind.mode(), repo_root, skill, message, cli)?;
     built.subjects = cli.work_subject_selector().into_iter().collect();
@@ -53,7 +55,7 @@ pub fn run(
     });
 
     print_context_header(&built, cli);
-    run_prompt(built, cli, kind)
+    run_prompt(built, cli, kind, launch_lock)
 }
 
 pub(crate) fn preview_prompt(
@@ -182,7 +184,7 @@ pub fn resume(
         ..resolved
     };
     print_context_header(&built, &turn);
-    run_prompt(built, &turn, kind)
+    run_prompt(built, &turn, kind, None)
 }
 
 #[doc(hidden)]
@@ -192,6 +194,7 @@ pub fn run_bound(
     message: Option<&str>,
     cli: &Cli,
     binding: &loopflow_execution::ops::WorkBinding,
+    launch_lock: Option<File>,
 ) -> Result<()> {
     let mut scoped;
     let binding = if let Some(scope) = operator_scope(skill, cli, &binding.cwd, Some(binding))? {
@@ -205,7 +208,7 @@ pub fn run_bound(
     };
     let built = build_bound_prompt(kind.mode(), skill, message, cli, binding)?;
     print_context_header(&built, cli);
-    run_prompt(built, cli, kind)
+    run_prompt(built, cli, kind, launch_lock)
 }
 
 /// Preview and launch enrich the same selected Work; only launch prepares a checkout.
@@ -612,6 +615,58 @@ fn build_prompt_at(
     })
 }
 
+/// Build the same first turn used by an interactive CLI, in the Session's
+/// checkout and Work. A served launch never changes the server's cwd.
+pub(crate) fn prepare_held_first_turn(
+    store: &loopflow_execution::store::SharedStore,
+    session: &loopflow_execution::session::LfSession,
+) -> Result<(AgentConfig, String)> {
+    use loopflow_execution::ops::human_session;
+
+    let work = loopflow_execution::runtime::block_on(human_session::launch_work(store, session));
+    let config = loopflow_execution::agent::resolve_session_config(
+        session,
+        serde_yaml_ng::Value::Null,
+        None,
+    )?;
+    let cli = Cli {
+        agent: Some(config.agent.to_string()),
+        wave: work.as_ref().and_then(|binding| binding.wave_name.clone()),
+        // This Session's workspace was admitted before prompt preparation.
+        cwd: Some(session.cwd.clone()),
+        ..Cli::default()
+    };
+    let message = human_session::first_turn(session.request.as_deref());
+    let skill = session.skill.as_deref();
+    let mut built = match work.as_ref() {
+        Some(binding) => {
+            build_bound_prompt(Mode::Interactive, skill, Some(message), &cli, binding)?
+        }
+        None => build_prompt_at(
+            Mode::Interactive,
+            skill,
+            Some(message),
+            &cli,
+            session.cwd.clone(),
+            None,
+            false,
+        )?,
+    };
+    built.agent_config.cwd = Some(session.cwd.clone());
+    let spec = capture_spec(&built, "tui");
+    let capture = loopflow_execution::session_record::SessionRecorder::start_prepared(
+        &loopflow_execution::store::lf_home_dir(),
+        session.input_key()?,
+        spec,
+        &built.context,
+        Some(AgentProcessRequest::from_prepared(&built.agent_config)?),
+    )?;
+    if let Some(version) = &built.skill_version {
+        capture.record_skill_version(version);
+    }
+    Ok((built.agent_config, capture.artifact_key()))
+}
+
 fn print_context_header(built: &PromptBuild, cli: &Cli) {
     if !cli.verbose {
         return;
@@ -634,7 +689,12 @@ fn print_context_header(built: &PromptBuild, cli: &Cli) {
     );
 }
 
-fn run_prompt(built: PromptBuild, cli: &Cli, kind: LaunchKind) -> Result<()> {
+fn run_prompt(
+    built: PromptBuild,
+    cli: &Cli,
+    kind: LaunchKind,
+    launch_lock: Option<File>,
+) -> Result<()> {
     if kind.mode() == Mode::Interactive {
         info!("launching interactive vendor session");
         let runtime = begin_process_runtime(&built, "tui", None, cli.prepared_capture.as_deref())?;
@@ -643,10 +703,15 @@ fn run_prompt(built: PromptBuild, cli: &Cli, kind: LaunchKind) -> Result<()> {
         let result = (|| {
             let mut config = built.agent_config.clone();
             config.env = environment.clone();
-            config.launch_lock = cli.launch_lock.clone();
             let context_file =
                 loopflow_execution::agent::write_system_prompt_file(&config, &built.log_name)?;
-            launch_session(&config, kind, context_file.as_deref(), Some(&runtime))
+            launch_session(
+                &config,
+                kind,
+                context_file.as_deref(),
+                Some(&runtime),
+                launch_lock,
+            )
         })();
         if let Some(provider_session) =
             loopflow_execution::session_record::read_provider_session(&runtime.artifact_dir())
@@ -781,13 +846,7 @@ fn run_headless_prompt(
     }
 }
 
-fn begin_process_runtime(
-    built: &PromptBuild,
-    surface: &str,
-    resume: Option<&str>,
-    prepared_capture: Option<&str>,
-) -> Result<LfProcessRuntime> {
-    let started = Instant::now();
+fn capture_spec(built: &PromptBuild, surface: &str) -> SessionCaptureSpec {
     let cwd = built
         .agent_config
         .cwd
@@ -799,7 +858,7 @@ fn begin_process_runtime(
         .cloned()
         .map(SubjectAttribution::declared)
         .collect::<Vec<_>>();
-    let spec = SessionCaptureSpec {
+    SessionCaptureSpec {
         harness: built.agent_config.agent.harness.as_str().to_owned(),
         model: built.agent_config.agent.model.clone(),
         surface: surface.to_string(),
@@ -810,7 +869,17 @@ fn begin_process_runtime(
         subjects,
         graph: loopflow_execution::session_record::SessionGraphMembership::Independent,
         work: built.work.clone(),
-    };
+    }
+}
+
+fn begin_process_runtime(
+    built: &PromptBuild,
+    surface: &str,
+    resume: Option<&str>,
+    prepared_capture: Option<&str>,
+) -> Result<LfProcessRuntime> {
+    let started = Instant::now();
+    let spec = capture_spec(built, surface);
     let runtime = if let Some(session) = resume {
         LfProcessRuntime::continue_with_context(
             session,
@@ -1351,7 +1420,7 @@ for line in sys.stdin:
         let admitted = |built: PromptBuild| {
             loopflow_execution::journal::with_test_ledger(ledger.clone(), || {
                 loopflow_execution::journal::with_runtime(repo.path(), &command, || {
-                    run_prompt(built, &cli, LaunchKind::Batch)
+                    run_prompt(built, &cli, LaunchKind::Batch, None)
                 })
             })
         };

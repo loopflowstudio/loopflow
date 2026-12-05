@@ -33,9 +33,12 @@ fn shell(session: Option<&LfSessionId>, request: &str, script: &str) -> Start {
         session: session.cloned(),
         request: request.into(),
         launch: crate::terminal_holder::wire::Launch {
-            argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-            cwd: "/".into(),
-            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+            command: crate::os_process::ProviderLaunch {
+                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+                cwd: "/".into(),
+                env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                ..Default::default()
+            },
             placement: None,
         },
         rows: 24,
@@ -149,18 +152,13 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[test]
 fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
-    use crate::harness::native_exit::NativeExit;
-    use crate::session_record::{
-        CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
-    };
+    use crate::harness::exit::ExitSettlement;
+    use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
     use crate::terminal_holder::{client::Client, wire::Frame};
-    use crate::transport::{receive_reply, send, wire::Reply};
     use loopflow_model::durable::TaskId;
     use loopflow_storage::work::task::NewTask;
 
     let ledger = TestLedgerGuard::new();
-    let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
     let store = crate::journal::process_ledger().unwrap();
     let capture = SessionRecorder::begin_at(
         ledger.home(),
@@ -223,54 +221,56 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     );
     start
         .launch
+        .command
         .env
-        .push(("TTY_OUT".into(), first_tty.display().to_string()));
+        .insert("TTY_OUT".into(), first_tty.display().to_string());
+    let place = holder();
+    let registry = Registry::open(BUILD).unwrap();
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
-    let pid = listing().pid;
-    let hand_off =
-        |pid, attachment: crate::process::SessionAttachment, capture: Option<CaptureHandoff>| {
-            let started = crate::process::os_process::process_started_at(pid)
-                .unwrap()
-                .unwrap();
-            store
-                .record_agent_process_identity(&session.id, &attachment, pid, started)
-                .unwrap();
-            store.test_set_holder(&session.id, pid, started);
-            store
-                .bind_session_terminal(&session.id, &attachment, &terminal)
-                .unwrap();
-            let record = NativeExit {
-                session: session.id.to_string(),
-                attachment,
-                provider: "agy".into(),
-                client: false,
-                cwd: "/".into(),
-                capture,
-                diagnostics: (ledger.home().join("absent.log"), 0),
-            };
-            let mut socket = connect(&terminal).unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
-            send(
-                &mut socket,
-                Request::ExitRecord {
-                    pid,
-                    key: super::Meta::read(&place, &terminal).unwrap().control_key,
-                    record: Box::new(record),
-                },
-            )
+    let pid = listing().child.pid;
+    let record_identity = |pid, attachment: &crate::process::SessionAttachment| {
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
             .unwrap();
-            assert!(matches!(
-                receive_reply(&mut socket).unwrap(),
-                Reply::Accepted
-            ));
+        store
+            .record_agent_process_identity(&session.id, attachment, pid, started)
+            .unwrap();
+        store
+            .record_attachment_holder(&session.id, attachment, pid, started, false)
+            .unwrap();
+    };
+    let write_receipt = |attachment: &crate::process::SessionAttachment,
+                         capture_key: Option<String>| {
+        store
+            .bind_session_terminal(&session.id, attachment, &terminal)
+            .unwrap();
+        let record = ExitSettlement {
+            session: session.id.to_string(),
+            attachment: attachment.clone(),
+            provider: "agy".into(),
+            client: false,
+            cwd: "/".into(),
+            capture_key: None,
+            diagnostics: None,
         };
+        let mut receipt = serde_json::to_value(record).unwrap();
+        if let Some(key) = capture_key {
+            // Older launchers stored the capture inside their exit receipt.
+            receipt.as_object_mut().unwrap().remove("capture_key");
+            receipt["diagnostics"] = serde_json::json!([ledger.home().join("absent.log"), 0]);
+            receipt["capture"] = serde_json::json!({
+                "key": key, "attempt": 1, "attempt_started": false, "event_seq": 0,
+            });
+        }
+        super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &receipt)
+            .unwrap();
+    };
     let first =
         attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
             .unwrap();
-    hand_off(pid, first.clone(), Some(capture.hand_off()));
+    record_identity(pid, &first);
+    write_receipt(&first, Some(capture.artifact_key()));
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
@@ -283,13 +283,30 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     );
     child
         .launch
+        .command
         .env
-        .push(("TTY_OUT".into(), second_tty.display().to_string()));
-    let crate::terminal_holder::client::CycleOutcome::Started(next) =
-        registry.cycle(&terminal, pid, child.launch).unwrap()
-    else {
-        panic!("the idle child did not cycle");
-    };
+        .insert("TTY_OUT".into(), second_tty.display().to_string());
+    let kept = registry.end_for_wake(&terminal, pid).unwrap().unwrap();
+    assert!(provider_ended(&first));
+    assert!(capture.artifact_dir().join("terminal.json").is_file());
+    let second =
+        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
+            .unwrap();
+    write_receipt(&second, None);
+    // Publish the replacement's receipt before it can exit.
+    let mut client = Client::connect(&place).unwrap();
+    let next = client
+        .start(crate::terminal_holder::wire::Start {
+            terminal: terminal.to_string(),
+            request: child.request,
+            launch: child.launch,
+            rows: 24,
+            cols: 96,
+        })
+        .unwrap()
+        .pid;
+    record_identity(next, &second);
+    drop(kept);
     assert_ne!(next, pid);
     assert_eq!(
         registry.session_terminal(&session.id),
@@ -314,11 +331,6 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         };
         assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
     }
-    assert!(!provider_ended(&first));
-    let second =
-        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
-            .unwrap();
-    hand_off(next, second.clone(), None);
     view.wait_for("size: 24 96");
     assert!(view.position.unwrap() > old_terminal.written);
     assert_eq!(
@@ -393,13 +405,14 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
         ("partial", vec![("TERM", "dumb")], "dumb:truecolor"),
     ] {
         let mut start = shell(None, request, &probe);
-        start.launch.env.extend(
+        start.launch.command.env.extend(
             host_names
                 .iter()
                 .map(|name| ((*name).into(), "caller".into())),
         );
         start
             .launch
+            .command
             .env
             .extend(caller.into_iter().map(|(k, v)| (k.into(), v.into())));
         let terminal = registry.start(start).unwrap();
@@ -432,8 +445,9 @@ printf 'reply:%s\r\n' "$line""#;
         let mut start = shell(None, &interruption.replace(' ', "-"), script);
         start
             .launch
+            .command
             .env
-            .push(("PASTE_END".into(), end.display().to_string()));
+            .insert("PASTE_END".into(), end.display().to_string());
         let terminal = registry.start(start).unwrap();
         let mut first = Some(View::attach(&terminal));
         let pasting = first.as_mut().unwrap();
@@ -478,18 +492,30 @@ printf 'reply:%s\r\n' "$line""#;
 }
 
 #[test]
-fn a_held_terminal_outlives_the_server_that_started_it() {
-    let _ledger = TestLedgerGuard::new();
+fn a_prepared_launch_outlives_the_server_that_started_it() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let ledger = TestLedgerGuard::new();
     let place = holder();
     let session = LfSessionId::from("session_held");
     let first = Registry::open(BUILD).unwrap();
-    let terminal = first
-        .start(shell(
-            Some(&session),
-            "request-1",
-            "printf 'one\\n'; read line; printf \"two:$line\\n\"; read rest",
-        ))
+    let fifo = ledger.home().join("lifeline");
+    let path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    // SAFETY: path is a live, NUL-terminated C string in the test directory.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let mut reader = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&fifo)
         .unwrap();
+    let mut launch = shell(
+        Some(&session),
+        "request-1",
+        r#"printf 'one\n'; read line; printf 'two:%s\n' "$line"; read rest; printf 'finished\n'"#,
+    );
+    launch.launch.command.lifeline = Some(fifo);
+    let terminal = first.start(launch).unwrap();
     assert_eq!(first.session_terminal(&session), Some(terminal.clone()));
     assert_eq!(
         first
@@ -500,17 +526,28 @@ fn a_held_terminal_outlives_the_server_that_started_it() {
     );
     let mut view = View::attach(&terminal);
     view.wait_for("one");
+    let listed_child = || {
+        crate::terminal_holder::client::Client::connect(&place)
+            .unwrap()
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|held| held.terminal == terminal.as_str() && held.exit.is_none())
+            .expect("the holder still has the running child")
+            .child
+    };
+    let child = listed_child();
 
     // The server goes; the child and its PTY stay with the holder.
     first.close();
     drop(view);
-    let held = crate::terminal_holder::client::Client::connect(&place)
-        .unwrap()
-        .list()
-        .unwrap();
-    assert!(held
-        .iter()
-        .any(|held| held.terminal == terminal.as_str() && held.exit.is_none()));
+    assert_eq!(listed_child(), child);
+    let mut byte = [0];
+    assert_eq!(
+        reader.read(&mut byte).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "the child still owns the writer with no server"
+    );
 
     let second = Registry::open(BUILD).unwrap();
     assert_eq!(second.session_terminal(&session), Some(terminal.clone()));
@@ -526,13 +563,16 @@ fn a_held_terminal_outlives_the_server_that_started_it() {
         terminal,
         "the request still names its terminal after a restart"
     );
+    view.type_in(b"quit\n");
+    view.wait_for("finished");
+    wait_until("the provider's lifeline to close", || {
+        match reader.read(&mut byte) {
+            Ok(0) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+            result => panic!("unexpected lifeline read: {result:?}"),
+        }
+    });
     second.close();
-    crate::os_process::kill_process_group(
-        held.iter()
-            .find(|held| held.terminal == terminal.as_str())
-            .unwrap()
-            .pid,
-    );
 }
 
 #[test]
@@ -640,15 +680,14 @@ fn kept_exit_record(place: &Place, terminal: &TerminalId) -> crate::process::Ses
     let launcher = store.test_lf_process();
     let attachment =
         attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-    let record = crate::harness::native_exit::NativeExit {
+    let record = crate::harness::exit::ExitSettlement {
         session: session.id.to_string(),
         attachment: attachment.clone(),
         provider: "claude".into(),
         client: false,
         cwd: "/".into(),
-        capture: None,
-
-        diagnostics: ("/absent.log".into(), 0),
+        capture_key: None,
+        diagnostics: None,
     };
     std::fs::write(
         super::exit_record_file(place, terminal),
@@ -750,6 +789,7 @@ fn kill(place: &Place, terminal: &TerminalId) {
         held.iter()
             .find(|held| held.terminal == terminal.as_str())
             .unwrap()
+            .child
             .pid,
     );
 }
@@ -960,6 +1000,7 @@ read next",
         .into_iter()
         .find(|held| held.terminal == terminal.as_str())
         .unwrap()
+        .child
         .pid;
     let started = crate::process::os_process::process_started_at(pid)
         .unwrap()
@@ -1030,6 +1071,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         .list()
         .unwrap()
         .remove(0)
+        .child
         .pid;
     store
         .bind_session_terminal(&session.id, &claim, &terminal)

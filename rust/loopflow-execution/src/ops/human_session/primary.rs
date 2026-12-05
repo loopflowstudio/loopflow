@@ -145,57 +145,27 @@ async fn record_task_primary(
 /// The creation's `agent` runs the conversation and its Graph.
 pub(crate) async fn hold_task_conversation(
     store: &SharedStore,
-    task: &loopflow_storage::work::task::Task,
     session: &LfSession,
     agent: Option<&str>,
     request_id: &str,
 ) -> Result<bool> {
-    let wave = match &task.wave_id {
-        Some(id) => store.get_wave(id).await?,
-        None => None,
-    };
-    hold(
-        store,
-        &session.id,
-        &session.cwd,
-        wave,
-        agent,
-        Some(request_id),
-    )
-    .await
-}
-
-async fn hold(
-    store: &SharedStore,
-    session: &loopflow_model::id::LfSessionId,
-    cwd: &Path,
-    wave: Option<crate::work::wave::Wave>,
-    agent: Option<&str>,
-    request_id: Option<&str>,
-) -> Result<bool> {
     // Prepared conversations can start; previously opened ones stay as they are.
-    if opened(store, session.as_str())? {
+    if opened(store, &session.id)? {
         return Ok(false);
     }
-    let mut argv = vec![crate::os_process::resolve_lf_binary()?
-        .to_string_lossy()
-        .into_owned()];
-    if let Some(agent) = agent {
-        argv.extend(["--agent".into(), agent.into()]);
-    }
-    argv.extend(["session".into(), "resume".into(), session.to_string()]);
-    if let Some(request_id) = request_id {
-        argv.extend(["--request-id".into(), request_id.into()]);
-    }
-    let (held, cwd) = (session.clone(), cwd.to_path_buf());
-    tokio::task::spawn_blocking(move || {
-        crate::transport::start_held(&argv, &cwd, Some(&held), &|command| {
-            let key = crate::work::wave::context::WAVE_ID_ENV;
-            match &wave {
-                Some(wave) => command.env(key, wave.id().as_str()),
-                None => command.env_remove(key),
-            };
-        })
+    let (session, request, agent) = (
+        session.id.clone(),
+        request_id.to_owned(),
+        agent.map(str::to_owned),
+    );
+    crate::journal::request::spawn_blocking(move || {
+        crate::transport::open_session(
+            &session,
+            Some(&request),
+            agent.as_deref(),
+            None,
+            &mut |_| {},
+        )
     })
     .await??;
     Ok(true)

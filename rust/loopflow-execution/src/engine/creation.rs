@@ -266,7 +266,6 @@ fn start_conversation(
     step("hold_conversation", || {
         match crate::runtime::block_on(crate::ops::human_session::primary::hold_task_conversation(
             store,
-            &task,
             &session,
             input.agent.as_deref(),
             id,

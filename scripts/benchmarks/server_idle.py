@@ -1,4 +1,4 @@
-"""Measure `lf server run` CPU, threads, forks, and store opens across idle, write, and held-terminal phases."""
+"""Measure server CPU, threads, forks, and store opens while idle or serving terminals."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import json
 import os
 import platform
 import select
-import signal
+import shlex
 import socket
 import sqlite3
 import struct
@@ -88,7 +88,7 @@ class ServerPeer:
 
 
 class HeldViewer:
-    """Minimal attached viewer over `held.sock` so the server exercises viewed-terminal title work."""
+    """Attach through `held.sock` to exercise viewed-terminal title work."""
 
     def __init__(self, entrance: Path, terminal_id: str) -> None:
         self.socket = socket.socket(socket.AF_UNIX)
@@ -158,48 +158,58 @@ def _start_held_terminals(
 ) -> list[HeldViewer]:
     entrance = _held_entrance(lf_home)
     terminals: list[tuple[str, str]] = []
-    for i in range(HELD_TERMINAL_COUNT):
-        session_id = f"session_{i:032x}"
-        result = peer.request(
-            f"held-start-{i}",
-            {
-                "kind": "session.start",
-                "session": session_id,
-                "request": f"bench-held-{i}",
-                "argv": [
-                    "/bin/sh",
-                    "-c",
-                    f"while [ ! -e '{stop_file}' ]; do sleep 1; done",
-                ],
-                "cwd": str(repo0),
-                "env": [["PATH", "/usr/bin:/bin"]],
-                "rows": 24,
-                "cols": 80,
-                "placement": None,
-            },
-        )
-        terminals.append((session_id, result["terminal_id"]))
-
-    # Bind each Session to a Task and its held terminal with an attached process so title reads resolve full summaries.
+    bootstrap = json.dumps(
+        {
+            "script": f"while [ ! -e {shlex.quote(str(stop_file))} ]; do sleep 1; done",
+            "files": {},
+        }
+    )
     conn = sqlite3.connect(db_path, timeout=15.0)
     try:
+        task_ids = [
+            row[0] for row in conn.execute("SELECT task_id FROM task_checkouts ORDER BY task_id")
+        ]
+        for i in range(HELD_TERMINAL_COUNT):
+            result = peer.request(
+                f"held-start-{i}",
+                {
+                    "kind": "task.shell.start",
+                    "issue": task_ids[i % len(task_ids)],
+                    "shell_id": f"bench-held-{i}",
+                    "rows": 24,
+                    "cols": 80,
+                    "bootstrap": bootstrap,
+                    "command": [],
+                },
+            )
+            terminals.append((f"session_{i:032x}", result["terminal_id"]))
+
+        # Give views Session names and Task context to resolve during the sample.
         now = int(time.time())
         proc_id = "proc_00000000000000000000000000000001"
         conn.execute(
-            "INSERT OR IGNORE INTO processes(id, trace_id, cwd, started_at) VALUES (?, 'bench', ?, ?)",
+            "INSERT OR IGNORE INTO processes(id, trace_id, cwd, started_at) "
+            "VALUES (?, 'bench', ?, ?)",
             (proc_id, str(repo0), now),
         )
-        task_ids = [row[0] for row in conn.execute("SELECT id FROM tasks ORDER BY id").fetchall()]
         for i, (session_id, terminal_id) in enumerate(terminals):
             agent_id = f"agent_{i:032x}"
             token = f"tok_{i:032x}"
-            task_id = task_ids[i % len(task_ids)] if task_ids else None
             conn.execute(
                 "UPDATE agent_sessions SET held_terminal_id = ?, task_id = ?, "
                 "attached_lf_process_id = ?, attachment_token = ?, "
                 "agent_launcher_lf_process_id = ?, agent_process_id = ?, "
                 "agent_started_at = ? WHERE id = ?",
-                (terminal_id, task_id, proc_id, token, proc_id, agent_id, now, session_id),
+                (
+                    terminal_id,
+                    task_ids[i % len(task_ids)],
+                    proc_id,
+                    token,
+                    proc_id,
+                    agent_id,
+                    now,
+                    session_id,
+                ),
             )
         conn.commit()
     finally:
@@ -255,7 +265,8 @@ def _ps_thread_count(pid: int) -> int:
 
 def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, str, Path]:
     (home / ".gitconfig").write_text(
-        "[user]\n\tname = Benchmark\n\temail = bench@loopflow.test\n[init]\n\tdefaultBranch = main\n"
+        "[user]\n\tname = Benchmark\n\temail = bench@loopflow.test\n"
+        "[init]\n\tdefaultBranch = main\n"
     )
     lf_home = home / ".lf"
     lf_home.mkdir(parents=True, exist_ok=True)
@@ -301,9 +312,7 @@ def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, 
         now = int(time.time())
         for idx, (task_id, repo) in enumerate(created_tasks):
             conn.execute(
-                "INSERT OR IGNORE INTO task_checkouts "
-                "(task_id, worktree, branch) "
-                "VALUES (?, ?, ?)",
+                "INSERT OR IGNORE INTO task_checkouts (task_id, worktree, branch) VALUES (?, ?, ?)",
                 (task_id, str(repo), f"bench-{idx}"),
             )
         for i in range(64):
@@ -588,9 +597,7 @@ def main() -> int:
                         "db_writes", server.pid, peer, args.seconds, lambda _t, _e: None
                     )
 
-                viewers = _start_held_terminals(
-                    peer, db_path, home / ".lf", repo0, stop_terminals
-                )
+                viewers = _start_held_terminals(peer, db_path, home / ".lf", repo0, stop_terminals)
                 time.sleep(2.0)
                 peer.drain_nonblocking()
                 for viewer in viewers:
@@ -626,7 +633,10 @@ def main() -> int:
                     server.kill()
                     server.wait(timeout=5)
 
-    print(f"{'Phase':<14} {'CPU%':>7} {'Threads':>8} {'Spawns':>8} {'Opens':>7} {'Held':>6} {'Frames':>7}")
+    print(
+        f"{'Phase':<14} {'CPU%':>7} {'Threads':>8} {'Spawns':>8} "
+        f"{'Opens':>7} {'Held':>6} {'Frames':>7}"
+    )
     for phase, r in results.items():
         print(
             f"{phase:<14} {r['cpu_percent']:>6.2f}% {r['threads']:>8} "

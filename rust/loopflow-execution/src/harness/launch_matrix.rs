@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use crate::agent::{AgentConfig, ProcessConfig};
+use crate::harness::provider_launch::LaunchContext;
 use crate::harness::LaunchKind;
 use crate::harness::{Launch, Mode, Recording, Start};
 use crate::process::LfProcessRuntime;
@@ -38,6 +39,9 @@ with (Path(os.environ["LF_HOME"]) / "matrix-argv.jsonl").open("a") as log:
         "inherited": [name for name in {caller_session} if os.environ.get(name) == "{CALLER}"],
         "host": [name for name in {host_context} if name in os.environ],
         "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+        "cwd": os.getcwd(),
+        "fixture": os.environ.get("LF_FIXTURE_LAUNCH"),
+        "ambient": os.environ.get("LF_FIXTURE_AMBIENT"),
     }}) + "\n")
 "#
     );
@@ -47,7 +51,9 @@ with (Path(os.environ["LF_HOME"]) / "matrix-argv.jsonl").open("a") as log:
             r#"#!/usr/bin/python3
 {record}
 if "--version" in sys.argv: print("fixture"); sys.exit(0)
-if "-p" not in sys.argv: sys.stdin.read(); sys.exit(0)
+if "-p" not in sys.argv:
+    (Path(os.environ["LF_HOME"]) / "matrix-stdin").write_text(sys.stdin.read())
+    sys.exit(0)
 thread = "matrix-" + uuid.uuid4().hex
 for line in sys.stdin:
     json.loads(line)
@@ -95,6 +101,306 @@ if "--mode" not in sys.argv and "LF_PROVIDER_CONTEXT" not in os.environ: sys.exi
             include_str!("../../tests/support/agy_cli.py")
         ),
     );
+}
+
+#[test]
+fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let home = ledger.home().canonicalize().unwrap();
+    providers(&home);
+    let _env = crate::test_ambient::EnvGuard::clear(&["PATH", "LF_BIN", "LF_FIXTURE_AMBIENT"]);
+    std::env::set_var("LF_BIN", "/usr/bin/false");
+    std::env::set_var("PATH", "/usr/bin:/bin");
+    std::env::set_var("LF_FIXTURE_AMBIENT", "ambient");
+    let _machine =
+        loopflow_test_support::MachineServer::start(loopflow_test_support::lf_binary(), &home);
+    let checkout = tempfile::tempdir_in(&home).unwrap();
+    let cwd = checkout.path();
+    crate::git::git_stdout(cwd, &["init", "-q"]).unwrap();
+    let context = LaunchContext {
+        env: [
+            ("HOME".into(), home.to_str().unwrap().to_owned()),
+            ("LF_HOME".into(), home.to_str().unwrap().to_owned()),
+            (
+                "PATH".into(),
+                std::env::join_paths([home.join("bin"), "/usr/bin".into(), "/bin".into()])
+                    .unwrap()
+                    .into_string()
+                    .unwrap(),
+            ),
+            ("LF_FIXTURE_LAUNCH".into(), "supplied".into()),
+        ]
+        .into(),
+        cwd: cwd.to_owned(),
+        home: home.clone(),
+        input_directory: None,
+        steers: None,
+    };
+    with_holder(|place| check_prepared_providers(&home, cwd, &context, place));
+}
+
+fn with_holder(check: impl FnOnce(&crate::terminal_holder::Place)) {
+    use crate::terminal_holder::Place;
+    use std::time::Duration;
+
+    std::thread::scope(|threads| {
+        let holder_home = tempfile::Builder::new()
+            .prefix("lf-provider")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let place = Place {
+            socket: holder_home.path().join("holder.sock"),
+            lock: holder_home.path().join("holder.lock"),
+            state: holder_home.path().join("state"),
+        };
+        let (ready, listening) = std::sync::mpsc::channel();
+        let (served, watched) = (place.clone(), holder_home.path().to_owned());
+        threads.spawn(move || {
+            crate::terminal_holder::TEST_IDLE.set(Duration::from_secs(60));
+            crate::terminal_holder::serve_for_home(&served, "fixture", Some(&watched), || {
+                ready.send(()).unwrap()
+            })
+            .unwrap();
+        });
+        listening.recv_timeout(Duration::from_secs(5)).unwrap();
+        check(&place);
+    });
+}
+
+fn check_prepared_providers(
+    home: &Path,
+    cwd: &Path,
+    context: &LaunchContext,
+    place: &crate::terminal_holder::Place,
+) {
+    use crate::process::{AttachingLf, AttachmentHolder};
+    use crate::terminal_holder::{client::Client, wire};
+    use loopflow_model::id::{LfProcessId, TerminalId};
+    use loopflow_storage::sqlite::SessionCaller;
+    use std::time::Duration;
+
+    let store = crate::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let launcher_pid = std::process::id();
+    let launcher = AttachmentHolder {
+        pid: Some(launcher_pid),
+        os_started_at: crate::process::os_process::process_started_at(launcher_pid).unwrap(),
+    };
+    for kind in HarnessKind::ALL {
+        let result = (|| -> anyhow::Result<()> {
+            let capture = SessionRecorder::begin_at(
+                home,
+                SessionCaptureSpec {
+                    harness: kind.as_str().into(),
+                    model: None,
+                    surface: "tui".into(),
+                    cwd: cwd.into(),
+                    repo: None,
+                    worktree: None,
+                    skill: None,
+                    subjects: vec![],
+                    graph: SessionGraphMembership::Independent,
+                    work: None,
+                },
+            )
+            .map(LfProcessRuntime::new)?;
+            let key = capture.artifact_key();
+            let session = store.session_for_artifact(&key)?.unwrap().id;
+            let terminal = TerminalId::new();
+            let start = AttachingLf {
+                lf_process_id: LfProcessId::new(),
+                holder: launcher,
+                terminal: Some(terminal.clone()),
+            };
+            let attachment = crate::process::resume_session_as(
+                &store,
+                &session,
+                &start.lf_process_id,
+                Some(&start),
+                &SessionCaller {
+                    agent: None,
+                    capture_key: Some(key),
+                },
+            )?;
+            assert_eq!(attachment.launcher_lf_process_id, start.lf_process_id);
+            assert!(store.lf_process(&start.lf_process_id)?.is_none());
+            assert_eq!(
+                store
+                    .agent_state(&attachment.agent_process_id)?
+                    .unwrap()
+                    .holder,
+                Some(launcher)
+            );
+            store.make_session_interactive(&session, &attachment)?;
+            store.create_terminal(&terminal, "fixture")?;
+            store.bind_session_terminal(&session, &attachment, &terminal)?;
+            let recording = Recording {
+                store: store.clone(),
+                session: session.to_string(),
+                attachment,
+            };
+            let mut env = capture.environment();
+            env.insert(
+                crate::process::AGENT_CALLER_ENV.into(),
+                serde_json::to_string(&recording.attachment.caller(session, None))?,
+            );
+            let config = AgentConfig {
+                agent: crate::config::Agent::parse(kind.as_str())?,
+                // Larger than an individual exec argument's limit.
+                task_prompt: if kind == HarnessKind::Claude {
+                    "opening input\n".repeat(30_000)
+                } else {
+                    "say hi".into()
+                },
+                system_prompt: "These instructions belong to the supplied checkout.".into(),
+                env,
+                ..Default::default()
+            };
+            let harness = crate::harness::launcher(kind);
+            let launch = Launch {
+                config: &config,
+                harness,
+                kind: LaunchKind::WorkSession,
+                recording: &recording,
+                start: Start::New,
+                context_file: None,
+            };
+            let observed = home.join("matrix-argv.jsonl");
+            std::fs::write(&observed, "")?;
+            let prepared = harness.open(&launch, context)?;
+            let before_start = store
+                .agent_state(&recording.attachment.agent_process_id)?
+                .expect("the launcher has claimed an attachment");
+            let app_server = prepared.remote.as_ref().map(|_| {
+                before_start
+                    .pid
+                    .zip(before_start.os_started_at)
+                    .expect("remote server identity")
+            });
+            let child = Client::connect(place)?.start(wire::Start {
+                request: terminal.to_string(),
+                terminal: terminal.to_string(),
+                launch: wire::Launch {
+                    command: prepared.launch,
+                    placement: None,
+                },
+                rows: 24,
+                cols: 80,
+            })?;
+            drop(prepared.input);
+            drop(prepared.lifeline);
+            let birth = child
+                .started_at
+                .expect("holder records child before reaping");
+            store.record_attachment_holder(
+                &recording.session,
+                &recording.attachment,
+                child.pid,
+                birth,
+                app_server.is_none(),
+            )?;
+            assert!(store.begin_agent_settlement(&before_start)?.is_none());
+            let agent = store
+                .agent_state(&recording.attachment.agent_process_id)?
+                .unwrap();
+            assert_eq!(
+                agent.holder,
+                Some(AttachmentHolder {
+                    pid: Some(child.pid),
+                    os_started_at: Some(birth)
+                }),
+                "{kind:?}"
+            );
+            assert_eq!(
+                agent.pid.zip(agent.os_started_at),
+                Some(app_server.unwrap_or((child.pid, birth))),
+                "{kind:?}"
+            );
+            assert_eq!(app_server.is_some(), kind == HarnessKind::Codex);
+            if let Some((pid, _)) = app_server {
+                assert_ne!(pid, child.pid);
+            }
+            let mut reader = Client::connect(place)?.read(terminal.as_str(), 0)?;
+            let _ = reader
+                .socket
+                .set_read_timeout(Some(Duration::from_secs(10)));
+            let mut output = Vec::new();
+            let status = loop {
+                match reader.frame()? {
+                    wire::Frame::Out(bytes) => output.extend(bytes),
+                    wire::Frame::Exit(exit) => break exit.status(),
+                    _ => {}
+                }
+            };
+            anyhow::ensure!(
+                status == 0,
+                "{kind:?}: {}",
+                String::from_utf8_lossy(&output)
+            );
+            Client::connect(place)?.forget(terminal.as_str())?;
+            let records = std::fs::read_to_string(&observed)?;
+            assert!(!records.is_empty(), "{kind:?} did not start a fixture");
+            if kind == HarnessKind::Codex {
+                assert!(records.contains("\"app-server\"") && records.contains("\"--remote\""));
+                let params: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(home.join("native-config.json"))?)?;
+                assert_eq!(params["cwd"], cwd.to_str().unwrap());
+            }
+            for record in records.lines() {
+                let observed: serde_json::Value = serde_json::from_str(record)?;
+                assert_eq!(observed["fixture"], "supplied", "{kind:?}");
+                assert!(observed["ambient"].is_null(), "{kind:?}");
+                assert_eq!(observed["cwd"], cwd.to_str().unwrap(), "{kind:?}");
+            }
+            if kind == HarnessKind::Claude {
+                assert_eq!(
+                    std::fs::read_to_string(home.join("matrix-stdin"))?,
+                    config.task_prompt
+                );
+            }
+            if kind == HarnessKind::Antigravity {
+                let record: serde_json::Value =
+                    serde_json::from_str(records.lines().next().unwrap())?;
+                let args = record["args"].as_array().unwrap();
+                let instructions = args
+                    .windows(2)
+                    .find(|pair| pair[0] == "--add-dir")
+                    .and_then(|pair| pair[1].as_str())
+                    .unwrap();
+                assert!(Path::new(instructions).starts_with(cwd));
+            }
+            if kind == HarnessKind::OpenCode {
+                let record: serde_json::Value =
+                    serde_json::from_str(records.lines().next().unwrap())?;
+                let settings: serde_json::Value =
+                    serde_json::from_str(record["opencode"].as_str().unwrap())?;
+                let instructions = Path::new(settings["instructions"][0].as_str().unwrap());
+                assert!(instructions.starts_with(cwd));
+                assert!(std::fs::read_to_string(
+                    capture.artifact_dir().join("opencode.stderr.log")
+                )?
+                .contains("native diagnostic"));
+            }
+            crate::process::finish_session_attachment(
+                &store,
+                &recording.session,
+                &recording.attachment,
+                "completed",
+            )?;
+            assert!(matches!(
+                store.record_attachment_holder(
+                    &recording.session,
+                    &recording.attachment,
+                    child.pid,
+                    birth,
+                    false
+                ),
+                Err(crate::store::StoreError::InvalidAuthority(_))
+            ));
+            capture.finish("completed")?;
+            Ok(())
+        })();
+        result.unwrap_or_else(|error| panic!("{kind:?}: {error:#}"));
+    }
 }
 
 #[test]
@@ -206,7 +512,7 @@ fn every_harness_runs_all_four_launch_kinds() {
                         .count();
                     let thread = match mode {
                         Mode::Interactive => {
-                            let outcome = super::native_session::run(&launch, None, Some(&capture))?;
+                            let outcome = super::native_session::run(&launch, config.cwd.as_deref().unwrap(), None, Some(&capture))?;
                             anyhow::ensure!(!outcome.failed(), "{row}: {:?}", outcome.status);
                             if harness == HarnessKind::OpenCode {
                                 let log = std::fs::read_to_string(
@@ -420,7 +726,12 @@ fn held_codex_with_a_saved_empty_thread_sends_its_first_prompt() {
                 start: Start::New,
                 context_file: None,
             };
-            let outcome = super::native_session::run(&launch, None, Some(&capture))?;
+            let outcome = super::native_session::run(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+                None,
+                Some(&capture),
+            )?;
             anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
             let turns: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(home.join("native-turns.json"))?)?;
@@ -507,7 +818,12 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                 context_file: None,
             };
             std::fs::write(home.join("tui-new"), "a second thought")?;
-            let outcome = super::native_session::run(&launch, None, Some(&capture))?;
+            let outcome = super::native_session::run(
+                &launch,
+                config.cwd.as_deref().unwrap(),
+                None,
+                Some(&capture),
+            )?;
             anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
             let heard: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(home.join("tui-heard.json"))?)?;
@@ -529,17 +845,22 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
             // `lf resume` reopens the thread the Session keeps.
             let kept = recording.store.session_thread(&recording.session)?;
             assert_eq!(kept, Some(second.into()));
-            let reopened = launch.harness.open(&Launch {
-                start: Start::from_thread(kept.as_ref()),
-                ..launch
-            })?;
-            let args: Vec<_> = reopened.process.get_args().collect();
+            let reopened = launch.harness.open(
+                &Launch {
+                    start: Start::from_thread(kept.as_ref()),
+                    ..launch
+                },
+                &LaunchContext::current(cwd),
+            )?;
+            let args: Vec<_> = reopened
+                .launch
+                .argv
+                .iter()
+                .skip(1)
+                .map(String::as_str)
+                .collect();
             let named = args.iter().position(|arg| *arg == "--conversation");
-            assert_eq!(
-                named.map(|at| args[at + 1]),
-                Some(std::ffi::OsStr::new(second)),
-                "{args:?}"
-            );
+            assert_eq!(named.map(|at| args[at + 1]), Some(second), "{args:?}");
             capture.finish("completed")?;
             Ok(())
         },
@@ -570,7 +891,9 @@ fn native_limits_and_schemas_require_a_headless_run() {
                 start: Start::New,
                 context_file: None,
             };
-            let error = crate::harness::launcher(harness).open(&launch).unwrap_err();
+            let error = crate::harness::launcher(harness)
+                .open(&launch, &LaunchContext::current(home.path()))
+                .unwrap_err();
             assert!(
                 error.to_string().contains("require a headless Run"),
                 "{harness:?}: {error}"

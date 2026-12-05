@@ -36,6 +36,19 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Recorded in a directory that is gone (a done Task's retired checkout) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
 
+While the server prepares a work session—creating a checkout, taking over an
+unshared terminal, or starting the provider—`lf resume`, Desktop panes, and the
+phone display startup progress and any error directly from the server:
+
+```console
+$ lf resume LOO-12
+Checkout ready  1.2 s
+```
+
+If preparation fails, the same error reaches whichever surface opened the
+Session, no held terminal is left behind, and the failure is recorded on the
+Task.
+
 Need a parallel branch of the same conversation, or a fresh context window?
 
 ```bash
@@ -64,10 +77,10 @@ managed by the local server vs. bare:
 A Session can change kind between launches: for example, binding a chat to a
 Task reopens it as a work session next time.
 
-Running `lf` from inside an existing Claude Code, Codex, OpenCode, or
-Antigravity conversation always starts an independent Session (never a nested
-child), inheriting your `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys without
-leaking the parent conversation's session markers.
+Starting a chat from inside an existing Claude Code, Codex, OpenCode, or
+Antigravity conversation starts an independent Session. The chat inherits shell
+settings such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys, with parent
+Session markers removed.
 
 Direct chats (`lf`, `lf -i`) keep your pane's terminal-host variables.
 Detached runs, batches, workers and held work sessions drop them.
@@ -80,6 +93,13 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
+
+A work session runs in its Machine server's environment on every start,
+including recovery and idle wake. The server starts at login without your
+shell's startup files: it has your home directory and a `PATH` that finds
+providers and common tools, and nothing you export in `.zshrc`. Provider logins
+work because they live in your home directory. A chat runs in your shell's
+environment.
 
 ## Survive updates without interrupting work
 

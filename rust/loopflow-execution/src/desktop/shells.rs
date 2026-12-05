@@ -49,8 +49,7 @@ pub mod served {
     }
 
     /// Start shell `id` in the Task's checkout here, or answer the terminal
-    /// an earlier start with the same `id` began. `env` is the server's.
-    #[allow(clippy::too_many_arguments)]
+    /// an earlier start with the same `id` began.
     pub fn start(
         terminals: &Registry,
         issue: &str,
@@ -59,8 +58,8 @@ pub mod served {
         cols: u16,
         bootstrap: &Option<String>,
         command: &[String],
-        env: Vec<(String, String)>,
     ) -> Result<TerminalId, Error> {
+        let machine = crate::os_process::execution_context().map_err(refused)?;
         let store = crate::journal::process_ledger().map_err(refused)?;
         if store.desktop_shell(id).map_err(refused)?.is_none() {
             let task = crate::store::children::resolve_task_id(&store, issue, None)
@@ -84,9 +83,12 @@ pub mod served {
                         session: None,
                         request: format!("shell-{id}"),
                         launch: Launch {
-                            argv,
-                            cwd,
-                            env,
+                            command: crate::os_process::ProviderLaunch {
+                                argv,
+                                cwd,
+                                env: crate::transport::registry::machine_environment(&machine),
+                                ..Default::default()
+                            },
                             placement: None,
                         },
                         rows,

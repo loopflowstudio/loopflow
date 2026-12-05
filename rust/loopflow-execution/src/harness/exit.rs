@@ -1,9 +1,5 @@
-//! What an exec'd native launcher leaves its execution owner to record.
-//!
-//! A terminal launcher prepares the provider, then becomes it: `exec` keeps the
-//! PID, PTY and process group the owner already holds, so no `lf -i` waits
-//! beside the agent. Everything the launcher used to record after `wait` is
-//! handed to the owner first and settled here when the provider exits.
+//! Provider exit observation and Session settlement. A held provider's receipt
+//! keeps enough state for the Machine that next takes up its terminal.
 
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -13,12 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::harness::Recording;
 use crate::process::SessionAttachment;
-use crate::session_record::CaptureHandoff;
 use crate::store::StoreError;
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NativeExit {
+pub struct ExitSettlement {
     pub session: String,
     /// Names the provider and its launcher Process, which completes at exit.
     pub attachment: SessionAttachment,
@@ -26,10 +21,12 @@ pub struct NativeExit {
     /// A client of a provider running beside it, not the provider itself.
     pub client: bool,
     pub cwd: PathBuf,
-    /// The capture whose settlement the launcher's caller owned.
-    pub capture: Option<CaptureHandoff>,
-    /// The launcher's diagnostics log and its size before the provider ran.
-    pub diagnostics: (PathBuf, u64),
+    /// The fresh input whose terminal receipt belongs to this launch.
+    #[serde(default)]
+    pub capture_key: Option<String>,
+    /// Pre-direct-launch receipts carry the launcher's log and its starting size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<(PathBuf, u64)>,
 }
 
 /// How the owner reports a settled provider exit.
@@ -50,7 +47,7 @@ pub(crate) fn exit_line(provider: &str, code: u8) -> String {
 /// Record a handed-off provider's exit as its launcher would have. Every record
 /// is best-effort: the provider's own exit is what the person gets back, and a
 /// store that is locked, refused or missing only loses the records, logged.
-pub fn settle(exit: &NativeExit, status: ExitStatus) -> Settled {
+pub fn settle_exit(exit: &ExitSettlement, status: ExitStatus) -> Settled {
     let owner: Option<Recording> = match open_store() {
         Ok(store) => Some(Recording {
             store,
@@ -62,62 +59,13 @@ pub fn settle(exit: &NativeExit, status: ExitStatus) -> Settled {
             None
         }
     };
-    // A judgment the store cannot make reads as "no": the exit stands as the
-    // provider reported it.
-    let judged = |what: &str, judgment: Result<bool>| {
-        judgment.unwrap_or_else(|error| {
-            tracing::warn!(%error, session = %exit.session, "cannot read {what}");
-            false
-        })
-    };
-    if let (Some(owner), false) = (&owner, exit.client) {
-        if let Err(error) = record_exit(owner) {
-            tracing::warn!(%error, session = %exit.session, "cannot record the provider's exit");
-        }
-    }
-    // A mover that stopped this provider also took its attachment.
-    let lost = owner.as_ref().is_some_and(|owner| {
-        judged(
-            "this launch's Session attachment",
-            attachment_lost(owner).map_err(Into::into),
-        )
-    });
-    let command = crate::harness::native_session::NativeOutcome {
-        status,
-        interrupted: lost,
-        moved: lost.then(|| owner.as_ref().and_then(departure)).flatten(),
-    };
+    let command = observe_exit(owner.as_ref(), exit.client, status, false);
     let outcome = command.capture_outcome();
-    if let Some(Recording {
-        store,
-        session,
-        attachment,
-    }) = &owner
-    {
-        match crate::process::finish_session_attachment(store, session, attachment, outcome) {
-            Ok(()) | Err(StoreError::InvalidAuthority(_)) => {}
-            Err(error) => {
-                tracing::warn!(%error, %session, "cannot record the Session attachment's end")
-            }
-        }
+    if let Some(owner) = &owner {
+        finish_attachment(owner, outcome);
     }
-    if let Some(Recording { store, .. }) = &owner {
-        crate::transcript::facts::record_session(
-            store,
-            &exit.session,
-            crate::transcript::facts::Moment::Exit,
-        );
-    }
-    if let Some(capture) = &exit.capture {
-        if let Err(error) = crate::session_record::SessionRecorder::adopt(capture.clone()).and_then(
-            |mut capture| {
-                capture
-                    .finish(outcome)
-                    .map_err(crate::session_record::record_error)
-            },
-        ) {
-            tracing::warn!(%error, session = %exit.session, "cannot settle the Session capture");
-        }
+    if let Some(key) = &exit.capture_key {
+        finish_capture(key, outcome);
     }
     // A failure carries the provider's own code, so the person and the store
     // read it.
@@ -135,8 +83,11 @@ pub fn settle(exit: &NativeExit, status: ExitStatus) -> Settled {
     if failed {
         settled.lines.push(exit_line(&exit.provider, code));
     }
-    let (path, size) = &exit.diagnostics;
-    if std::fs::metadata(path).is_ok_and(|info| info.len() > *size) {
+    if let Some((path, _)) = exit
+        .diagnostics
+        .as_ref()
+        .filter(|(path, size)| std::fs::metadata(path).is_ok_and(|info| info.len() > *size))
+    {
         settled
             .lines
             .push(format!("Loopflow recorded diagnostics: {}", path.display()));
@@ -175,6 +126,58 @@ pub fn settle(exit: &NativeExit, status: ExitStatus) -> Settled {
         }
     }
     settled
+}
+
+/// Judge a waited exit under the attachment before either launch path releases it.
+pub(crate) fn observe_exit(
+    owner: Option<&Recording>,
+    client: bool,
+    status: ExitStatus,
+    interrupted: bool,
+) -> crate::harness::native_session::NativeOutcome {
+    if let (Some(owner), false) = (owner, client) {
+        if let Err(error) = record_exit(owner) {
+            tracing::warn!(%error, session = %owner.session, "cannot record the provider's exit");
+        }
+    }
+    let lost = owner.is_some_and(|owner| {
+        attachment_lost(owner).unwrap_or_else(|error| {
+            tracing::warn!(%error, session = %owner.session, "cannot read this launch's Session attachment");
+            false
+        })
+    });
+    crate::harness::native_session::NativeOutcome {
+        status,
+        interrupted: interrupted || lost,
+        moved: lost.then(|| owner.and_then(departure)).flatten(),
+    }
+}
+
+pub(crate) fn finish_attachment(
+    Recording {
+        store,
+        session,
+        attachment,
+    }: &Recording,
+    outcome: &str,
+) {
+    match crate::process::finish_session_attachment(store, session, attachment, outcome) {
+        Ok(()) | Err(StoreError::InvalidAuthority(_)) => {}
+        Err(error) => {
+            tracing::warn!(%error, %session, "cannot record the Session attachment's end");
+        }
+    }
+    crate::transcript::facts::record_session(
+        store,
+        session,
+        crate::transcript::facts::Moment::Exit,
+    );
+}
+
+pub(crate) fn finish_capture(key: &str, outcome: &str) {
+    if let Err(error) = crate::session_record::SessionRecorder::finish_kept(key, outcome) {
+        tracing::warn!(%error, capture = %key, "cannot settle the Session capture");
+    }
 }
 
 fn open_store() -> Result<SqliteStore> {
@@ -242,7 +245,7 @@ mod tests {
     use crate::process::Departure;
     use crate::session_record::{SessionCaptureSpec, SessionGraphMembership};
 
-    use super::{settle, NativeExit};
+    use super::{settle_exit, ExitSettlement};
     use loopflow_model::id::LfProcessId;
     use loopflow_storage::graph_process::ExecutionStart;
 
@@ -323,15 +326,14 @@ mod tests {
             let launcher = store.test_lf_process();
             let attachment =
                 attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-            let exit = NativeExit {
+            let exit = ExitSettlement {
                 session: session.id.to_string(),
                 attachment,
                 provider: "codex".into(),
                 client: false,
                 cwd: home.into(),
-                capture: Some(capture.hand_off()),
-
-                diagnostics: (home.join("absent.log"), 0),
+                capture_key: Some(capture.artifact_key()),
+                diagnostics: None,
             };
             // The store this build knows is gone by the time the provider quits.
             store
@@ -340,7 +342,7 @@ mod tests {
                 .unwrap()
                 .execute_batch("ALTER TABLE agent_sessions RENAME TO agent_sessions_gone")
                 .unwrap();
-            let settled = settle(&exit, ExitStatus::from_raw(0));
+            let settled = settle_exit(&exit, ExitStatus::from_raw(0));
             assert_eq!(settled.code, 0);
             assert!(settled.lines.is_empty(), "{:?}", settled.lines);
             let terminal: serde_json::Value = serde_json::from_slice(
@@ -395,17 +397,16 @@ mod tests {
                     &launcher,
                 )
                 .unwrap();
-                let exit = NativeExit {
+                let exit = ExitSettlement {
                     session: session.id.to_string(),
                     attachment,
                     provider: "claude".into(),
                     client: false,
                     cwd: home.into(),
-                    capture: Some(capture.hand_off()),
-
-                    diagnostics: (home.join("absent.log"), 0),
+                    capture_key: Some(capture.artifact_key()),
+                    diagnostics: None,
                 };
-                let settled = settle(&exit, ExitStatus::from_raw(status));
+                let settled = settle_exit(&exit, ExitStatus::from_raw(status));
                 assert_eq!(settled.code, code, "{status}");
                 assert_eq!(settled.lines, [format!("claude exited with {code}.")]);
                 assert_eq!(
@@ -461,15 +462,14 @@ mod tests {
             launcher_as_step(&store, &launcher);
             let attachment =
                 attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-            let exit = NativeExit {
+            let exit = ExitSettlement {
                 session: session.id.to_string(),
                 attachment: attachment.clone(),
                 provider: "claude".into(),
                 client: false,
                 cwd: home.into(),
-                capture: Some(capture.hand_off()),
-
-                diagnostics: (home.join("absent.log"), 0),
+                capture_key: Some(capture.artifact_key()),
+                diagnostics: None,
             };
             attachment::finish_session_attachment(
                 &store,
@@ -494,7 +494,7 @@ mod tests {
                 .agent_process(&next.agent_process_id)
                 .unwrap()
                 .unwrap();
-            let settled = settle(&exit, ExitStatus::from_raw(7 << 8));
+            let settled = settle_exit(&exit, ExitStatus::from_raw(7 << 8));
             assert_eq!(settled.code, 0);
             assert!(settled.moved);
             assert!(settled

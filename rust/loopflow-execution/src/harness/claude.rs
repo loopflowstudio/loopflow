@@ -157,7 +157,10 @@ impl Driver {
         }
         super::configure_agent_env(&mut cmd, config, self.kind.mode());
         if let Some(context) = &config.conversation_context {
-            context.configure_hooks(cmd.as_std_mut())?;
+            cmd.env(
+                crate::context_block::CONTEXT_DELIVERY_ENV,
+                context.save_for_launch()?,
+            );
         }
         cmd.stdin(std::process::Stdio::piped());
         cmd.stdout(std::process::Stdio::piped());
@@ -1337,9 +1340,14 @@ impl super::Launcher for loopflow_harness::Claude {
         Box::new(Driver::new(launch, events))
     }
 
-    fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
-        let mut client = super::native_session::NativeClient::new(launch)?;
+    fn open(
+        &self,
+        launch: &super::Launch<'_>,
+        context: &super::provider_launch::LaunchContext,
+    ) -> Result<super::native_session::Prepared> {
+        use std::io::Write;
         let (mut args, input) = launch.terminal_input()?;
+        let mut client = super::native_session::Prepared::new(launch, context)?;
         let model = launch.config.agent.model.clone();
         args.extend(crate::agent::claude_options(
             launch.config,
@@ -1358,27 +1366,39 @@ impl super::Launcher for loopflow_harness::Claude {
                 thread.to_string(),
             ]);
         }
-        if let Some(context) = &launch.config.conversation_context {
-            context.configure_hooks(&mut client.process)?;
+        if let Some(delivery) = &launch.config.conversation_context {
+            client.launch.env(
+                crate::context_block::CONTEXT_DELIVERY_ENV,
+                delivery.save_for_launch()?,
+            );
+            let hooks = super::context::claude_args_in(delivery, launch.kind, || {
+                crate::transcript::native_home_in(
+                    Provider::Claude,
+                    &client.launch.env,
+                    &client.launch.cwd,
+                )
+            })?;
+            client.launch.args(hooks);
         }
-        client
-            .process
-            .args(
-                launch
-                    .config
-                    .conversation_context
-                    .as_ref()
-                    .map(|context| super::context::claude_args(context, launch.kind))
-                    .transpose()?
-                    .unwrap_or_default(),
-            )
-            .args(args);
+        client.launch.args(args);
         if let Some(input) = input {
-            client.process.arg("--");
-            crate::agent::configure_native_input(&mut client.process, &input)?;
+            // Claude reads its opening message to EOF, then takes keys from
+            // the controlling terminal. A file keeps the message out of argv.
+            client.launch.args(["--"]);
+            let directory = context
+                .input_directory
+                .clone()
+                .unwrap_or_else(|| context.home.join("tmp"));
+            std::fs::create_dir_all(&directory)?;
+            let mut file = tempfile::NamedTempFile::new_in(directory)?;
+            file.write_all(input.as_bytes())?;
+            let path = file.into_temp_path();
+            client.launch.stdin = Some(path.to_path_buf());
+            client.input = Some(path);
         }
-        super::claude_trust::accept_created_worktree(&client.process);
-        if super::claude_trust::awaits_dialog(&client.process) {
+        let config = super::claude_trust::config_path(&client.launch.env);
+        super::claude_trust::accept_created_worktree(&client.launch.cwd, config.as_deref());
+        if super::claude_trust::awaits_dialog(&client.launch.cwd, config.as_deref()) {
             super::native_session::report_folder_trust_dialog(launch.recording);
         }
         Ok(client)

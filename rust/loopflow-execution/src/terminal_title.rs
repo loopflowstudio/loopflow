@@ -250,31 +250,19 @@ enum ViewerPoll {
 }
 
 impl TerminalTitle {
-    pub fn prepare(
-        environment: &BTreeMap<String, String>,
-        harness: loopflow_harness::HarnessKind,
-        command: &mut Command,
-    ) -> Option<Self> {
+    pub fn prepare(environment: &BTreeMap<String, String>) -> Option<Self> {
         if !std::io::stderr().is_terminal() {
             return None;
         }
         let input = environment.get(crate::session_record::CAPTURE_KEY_ENV)?;
         let mut title = match Self::load(input) {
-            Ok(Some(mut title)) => {
-                // Under a retained execution, each viewer names its own host window.
-                if crate::transport::current().is_some() {
-                    title.host = None;
-                }
-                title
-            }
+            Ok(Some(title)) => title,
             Ok(None) => return None,
             Err(error) => {
                 tracing::warn!(%error, "cannot read terminal Session name");
                 return None;
             }
         };
-        // Called before adding any subcommand, positional input or `--` boundary.
-        command.args(harness.harness().title_args(&title.provider_name));
         if let Err(error) = write!(
             std::io::stderr().lock(),
             "\x1b]0;{}\x07",
@@ -283,8 +271,11 @@ impl TerminalTitle {
             tracing::warn!(%error, "cannot set terminal Session name");
         }
         title.publish(None);
-        // Only a host control channel can carry renames while the provider owns terminal output.
-        title.host.is_some().then_some(title)
+        Some(title)
+    }
+
+    pub(crate) fn provider_args(&self, harness: loopflow_harness::HarnessKind) -> Vec<String> {
+        harness.harness().title_args(&self.provider_name)
     }
 
     fn viewing(held: &TerminalId) -> Option<Self> {

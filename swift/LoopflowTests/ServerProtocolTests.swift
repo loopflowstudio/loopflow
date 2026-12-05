@@ -231,14 +231,22 @@ struct ServerProtocolTests {
         guard case .admitted = try message("admitted") else { Issue.record("Missing admitted"); return }
     }
 
+    @Test func sessionStartupProgressUsesTheSharedFixture() throws {
+        guard case .progress(let id, let step) = try message("session_progress") else {
+            Issue.record("Missing startup progress"); return
+        }
+        #expect(id == "open-1")
+        #expect(step == "Preparing claude")
+    }
+
     @Test func mobileOperationsUseTheSharedFixtures() throws {
         let task = ServedWrite.taskCreate(directory: "/repo", requestID: "00000000-0000-4000-8000-000000000001", title: nil, request: "Fix the retry test", wave: nil, parent: nil, graph: nil, session: nil, run: true)
         #expect(try encoded(.request(id: "create-1", operation: .command(task), select: nil, requestID: nil)) == value("task_create"))
         #expect(try encoded(.request(id: "sessions-1", operation: .read(.sessionList(
             directory: "/repo", headless: false, after: nil, limit: 100, task: "task_00000000000000000000000000000001")), select: nil, requestID: nil)) == value("session_page"))
-        #expect(try encoded(.request(id: "continue-1", operation: .sessionContinue(
+        #expect(try encoded(.request(id: "open-1", operation: .sessionOpen(
             session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
-            rows: 40, cols: 60, task: "task_00000000000000000000000000000001", agent: "claude"), select: nil, requestID: nil)) == value("session_continue"))
+            rows: 40, cols: 60, task: "task_00000000000000000000000000000001", agent: "claude"), select: nil, requestID: nil)) == value("session_open"))
         let issue = "task_00000000000000000000000000000001"
         #expect(try encoded(.request(id: "shell-1", operation: .taskShellStart(
             issue: issue, shellID: "mobile-\(issue)", rows: 40, cols: 60), select: nil, requestID: nil)) == value("task_shell_start"))

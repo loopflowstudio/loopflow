@@ -397,28 +397,39 @@ fn pi_model_selection_native_resume_and_credentials_keep_their_owners() {
         cwd: Some(directory.path().into()),
         ..crate::agent::AgentConfig::default()
     };
-    let cmd = crate::harness::launcher(loopflow_harness::HarnessKind::Pi)
-        .open(&crate::harness::Launch {
-            harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
-            config: &config,
-            recording: &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
-            kind: crate::harness::LaunchKind::Batch,
-            start: crate::harness::Start::Resume { thread: &token },
-            context_file: Some(&directory.path().join("context.md")),
-        })
+    let launch = crate::harness::Launch {
+        harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
+        config: &config,
+        recording: &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
+        kind: crate::harness::LaunchKind::Batch,
+        start: crate::harness::Start::Resume { thread: &token },
+        context_file: Some(&directory.path().join("context.md")),
+    };
+    let cmd = launch
+        .harness
+        .open(
+            &launch,
+            &crate::harness::provider_launch::LaunchContext::current(
+                config.cwd.as_deref().unwrap(),
+            ),
+        )
         .unwrap();
-    assert_eq!(cmd.process.get_program(), "pi");
+    assert_eq!(cmd.launch.argv[0], "pi");
     assert!(cmd
-        .process
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .launch
+        .argv
+        .iter()
+        .skip(1)
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--model", "openai/gpt-5:high"]));
     assert!(cmd
-        .process
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .launch
+        .argv
+        .iter()
+        .skip(1)
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session", path.to_str().unwrap()]));
@@ -540,40 +551,58 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
     // A bare Pi's thread is the one its admission assigned.
     let recording = crate::harness::admit_for_test(tempfile::tempdir().unwrap().path());
     let id = recording.assigned_thread().unwrap();
-    let start = crate::harness::launcher(loopflow_harness::HarnessKind::Pi)
-        .open(&crate::harness::Launch {
-            harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
-            config: &config,
-            recording: &recording,
-            kind: crate::harness::LaunchKind::Batch,
-            start: crate::harness::Start::New,
-            context_file: None,
-        })
+    let launch = crate::harness::Launch {
+        harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
+        config: &config,
+        recording: &recording,
+        kind: crate::harness::LaunchKind::Batch,
+        start: crate::harness::Start::New,
+        context_file: None,
+    };
+    let start = launch
+        .harness
+        .open(
+            &launch,
+            &crate::harness::provider_launch::LaunchContext::current(
+                config.cwd.as_deref().unwrap(),
+            ),
+        )
         .unwrap();
     assert!(start
-        .process
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .launch
+        .argv
+        .iter()
+        .skip(1)
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session-id", id.as_str()]));
 
     // Before Pi wrote the conversation (no reply yet), a resume starts it
     // fresh under the same id.
-    let fresh = crate::harness::launcher(loopflow_harness::HarnessKind::Pi)
-        .open(&crate::harness::Launch {
-            harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
-            config: &config,
-            recording: &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
-            kind: crate::harness::LaunchKind::Batch,
-            start: crate::harness::Start::Resume { thread: &id },
-            context_file: None,
-        })
+    let launch = crate::harness::Launch {
+        harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
+        config: &config,
+        recording: &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
+        kind: crate::harness::LaunchKind::Batch,
+        start: crate::harness::Start::Resume { thread: &id },
+        context_file: None,
+    };
+    let fresh = launch
+        .harness
+        .open(
+            &launch,
+            &crate::harness::provider_launch::LaunchContext::current(
+                config.cwd.as_deref().unwrap(),
+            ),
+        )
         .unwrap();
     assert!(fresh
-        .process
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .launch
+        .argv
+        .iter()
+        .skip(1)
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session-id", id.as_str()]));
@@ -581,20 +610,29 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
     std::fs::create_dir_all(&project).unwrap();
     let file = project.join(format!("2026-11-11T11-22-55-913Z_{id}.jsonl"));
     std::fs::write(&file, format!("{{\"type\":\"session\",\"id\":\"{id}\"}}\n")).unwrap();
-    let resume = crate::harness::launcher(loopflow_harness::HarnessKind::Pi)
-        .open(&crate::harness::Launch {
-            harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
-            config: &config,
-            recording: &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
-            kind: crate::harness::LaunchKind::Batch,
-            start: crate::harness::Start::Resume { thread: &id },
-            context_file: None,
-        })
+    let launch = crate::harness::Launch {
+        harness: crate::harness::launcher(loopflow_harness::HarnessKind::Pi),
+        config: &config,
+        recording: &crate::harness::admit_for_test(tempfile::tempdir().unwrap().path()),
+        kind: crate::harness::LaunchKind::Batch,
+        start: crate::harness::Start::Resume { thread: &id },
+        context_file: None,
+    };
+    let resume = launch
+        .harness
+        .open(
+            &launch,
+            &crate::harness::provider_launch::LaunchContext::current(
+                config.cwd.as_deref().unwrap(),
+            ),
+        )
         .unwrap();
     assert!(resume
-        .process
-        .get_args()
-        .map(|arg| arg.to_string_lossy().into_owned())
+        .launch
+        .argv
+        .iter()
+        .skip(1)
+        .cloned()
         .collect::<Vec<_>>()
         .windows(2)
         .any(|a| a == ["--session", file.to_str().unwrap()]));

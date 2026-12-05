@@ -1,16 +1,25 @@
-at: 10c0de87f7d5c4cc37a902665629eac28aa1474f
+at: 03a5dcf5c5ea2c212db5964e7697d13631c759ec
 first:
   - path: docs/work.md
-    why: Create nested Work and use its inherited settings
-  - path: rust/loopflow/src/lf/mod.rs
-    why: Primary commands and released aliases
+    why: Project link commands and endings in use
   - path: rust/loopflow/src/lf/commands/work.rs
-    why: Work reads and writes from the terminal
+    why: Work commands use saved identities
   - path: rust/loopflow-storage/src/sqlite/work_tree.rs
-    why: Indexed Work tree, children, links and pins
-  - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Work changes and the shared planning write
-  - path: rust/loopflow/src/lf/commands/work_route.rs
-    why: Resolve a Work before handing it to execution
+    why: Direct and inherited link lookups
+  - path: rust/loopflow-storage/src/sqlite/linear_events.rs
+    why: Bind and unlink Projects in one transaction
+  - path: rust/loopflow-execution/src/ops/tracker.rs
+    why: Tracker authority and retry identity
+  - path: rust/loopflow-execution/src/linear/actions.rs
+    why: Recover Project creation by UUID
+  - path: rust/loopflow-execution/src/asana/actions.rs
+    why: Recover Project creation by notes
+  - path: rust/loopflow-storage/src/sqlite/children.rs
+    why: End Work and rehome its direct children
   - path: rust/loopflow/tests/task_create_tests.rs
-    why: CLI proof of nesting, inheritance and identity
+    why: CLI acceptance under a private Machine
+  - path: rust/loopflow-execution/src/ops/linear/task_planning_tests.rs
+    why: Lost replies and direct issue admission
+  - path: rust/loopflow-execution/src/ops/linear/asana_planning_tests.rs
+    why: Existing Project IDs receive nested Work
+hide: []

@@ -99,3 +99,10 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Put the Work subcommands on the existing execution path with `task` as its hidden alias. Keep the released Wave command hidden until the remaining lifecycle handlers can share the Work commands.
 - Naming a released `task_` row exposed a Wave UUID decode in Task hydration. Released Task DTOs now derive their Wave from the nearest Work with a released Wave row. Work addressing, memory inheritance and pins keep using the unchanged Work ID.
 - The new `--project` spelling reaches the existing named Project creator on the hub. Handle-free creation and retries still need a Work-link command. No live tracker was used in the CLI rehearsal.
+
+## Work tracker links and retirement
+
+- A Work carrying a tracker issue and a Project needs distinct external IDs in the same provider namespace. Issue-bearing or unnamed Work derives the Project ID from the Work UUID and the Project kind. Named areas keep the released creation UUID for retries. Resolve the ID rule before ordinary filing begins minting bare UUIDs.
+- Project links can be removed without tracker access on the plan hub. The remote Project and its existing issue memberships remain, and later creations use their nearest active link.
+- Retire ends the selected Work and lifts only its direct open children to its immediate parent in one transaction. In-flight cleanup uses the existing abandonment machinery. The installed `lf task retire` cleanup schedule keeps its released meaning.
+- A direct SQL insert with only `tracker_actions.work_id` failed the released one-owner CHECK. Reusing `task_id` makes older drains treat a Project order as an unsupported Task action and retire it. Do not move the Project edit and order queue until the writer transition accounts for both readers.

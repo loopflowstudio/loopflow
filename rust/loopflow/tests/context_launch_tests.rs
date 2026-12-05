@@ -1809,7 +1809,11 @@ exit 17
     }
     let db = rusqlite::Connection::open(&registered.database).unwrap();
     let tasks: i64 = db
-        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id AND short_name IS NULL",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(tasks, 1, "launching never creates another Task");
     fs::remove_dir_all(task_checkout).unwrap();

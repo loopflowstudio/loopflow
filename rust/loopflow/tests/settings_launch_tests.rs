@@ -682,10 +682,18 @@ graphs:
         "claude:cli"
     );
     write_preferences(home.path(), "").unwrap();
-    repo.create_file(
-        ".lf/wave/settings/config.yaml",
-        &format!("id: {}\nagent: claude:wave\n", wave.id()),
-    );
+    success(command(
+        repo.path(),
+        home.path(),
+        &[
+            "--work",
+            "settings",
+            "config",
+            "set",
+            "agent",
+            "claude:wave",
+        ],
+    ));
     assert_eq!(
         launch_pair(&["--wave", "settings"], None, false)[0]["settings"]["agent"]["value"],
         "claude:wave"
@@ -1117,7 +1125,6 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
         "--wave",
         "8ae21a68-8940-4553-a3ab-135133925e35",
         "set",
-        "--shared",
         "chrome",
         "true",
     ]);
@@ -1149,14 +1156,13 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
     check(Some("product"), "claude:wave");
     check(Some("8ae21a68-8940-4553-a3ab-135133925e35"), "claude:wave");
     let private = repo.path().join(".lf/config.local.yaml");
-    std::fs::create_dir_all(private.parent().unwrap()).unwrap();
-    let before = fs::read(&private).unwrap();
+    assert!(!private.exists());
     let rejected = command(&child, home.path(), &["set", "user.name", "Wrong scope"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not apply"));
-    assert_eq!(fs::read(&private).unwrap(), before);
+    assert!(!private.exists());
     run(&["--wave", "product", "unset", "skills.probe.agent"]);
     check(Some("product"), "codex:project");
     run(&["unset", "skills.probe.agent"]);

@@ -249,7 +249,7 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
         };
         let error = super::connect(repo, &options("payments"), &NullProgress).unwrap_err();
         assert!(
-            error.to_string().contains("already linked to wave/product"),
+            error.to_string().contains("already linked to product"),
             "{error}"
         );
         let locator = crate::work::wave::discover(repo, "payments").unwrap();
@@ -296,7 +296,9 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
             };
             assert_eq!(winner.project_id.as_deref(), Some("project-1"));
             assert!(
-                error.to_string().contains(&format!("wave/{}", winner.wave)),
+                error
+                    .to_string()
+                    .contains(&format!("already linked to {}", winner.wave)),
                 "{error}"
             );
             assert!(!repo.join(".lf/wave").join(loser).exists());
@@ -1196,7 +1198,7 @@ fn task_sync_publishes_saved_task_and_reuses_its_identity() {
         assert!(result.contains(&saved.identifier));
         assert!(!saved.identifier.starts_with("lf-"));
         crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
-        assert_eq!(runtime.block_on(state.lock()).creation_writes, 2);
+        assert_eq!(runtime.block_on(state.lock()).creation_writes, 1);
     });
 }
 

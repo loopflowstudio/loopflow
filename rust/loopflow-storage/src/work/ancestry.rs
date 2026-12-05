@@ -600,7 +600,7 @@ mod tests {
         let grandchild = file("Grandchild", None, Some(child.clone()));
         let session = test_fixture::unpublished_conversation(
             Some(child.clone()),
-            Some(runtime.wave_id.clone()),
+            Some(platform.wave_id.clone()),
             1,
         );
         let session = store.create_session_prepared(session, None).unwrap();

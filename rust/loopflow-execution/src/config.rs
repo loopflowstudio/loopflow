@@ -701,12 +701,52 @@ fn file_layers(
     home: &Path,
     remote: Option<&str>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    let mut layers = Vec::new();
     let repository_path = repository.or(repo_root);
     let mut work = repository_path
         .map(|repo| settings::stored_lineage(repo, wave, home))
         .transpose()?
         .unwrap_or_default();
+    let fallback = if work.is_empty() {
+        selected_wave(repo_root, wave)?
+    } else {
+        None
+    };
+    if fallback.is_some() {
+        // Released checkouts can have an authored Wave before it has a Work row.
+        if let Some(repo) = repository_path {
+            work = settings::stored_lineage(repo, None, home)?;
+        }
+    }
+    layers_for_work(repo_root, repository, fallback, home, remote, &work)
+}
+
+/// Resolve one known Work using the settings already read for the planning pane.
+pub fn resolved_with_work_settings(
+    checkout: &Path,
+    repository: &Path,
+    work: &[loopflow_storage::sqlite::WorkSettings],
+) -> Result<settings::ResolvedSettings, LoadError> {
+    let outside = settings::outside()?;
+    let layers = layers_for_work(
+        Some(checkout),
+        Some(repository),
+        None,
+        &outside.home,
+        outside.remote.as_deref(),
+        work,
+    )?;
+    settings::resolve_with(&layers, None, &outside)
+}
+
+fn layers_for_work(
+    repo_root: Option<&Path>,
+    repository: Option<&Path>,
+    fallback: Option<String>,
+    home: &Path,
+    remote: Option<&str>,
+    work: &[loopflow_storage::sqlite::WorkSettings],
+) -> Result<Vec<ConfigDeclarations>, LoadError> {
+    let mut layers = Vec::new();
     let named: Vec<_> = work
         .iter()
         .filter(|item| item.short_name.is_some())
@@ -715,18 +755,8 @@ fn file_layers(
         .iter()
         .filter_map(|item| item.short_name.as_deref())
         .collect();
-    let wave = if work.is_empty() {
-        selected_wave(repo_root, wave)?
-    } else {
-        (!names.is_empty()).then(|| names.join("/"))
-    };
+    let wave = fallback.or_else(|| (!names.is_empty()).then(|| names.join("/")));
     let imported: Vec<_> = named.iter().map(|item| item.legacy_imported).collect();
-    if work.is_empty() && wave.is_some() {
-        // Released checkouts can have an authored Wave before it has a Work row.
-        if let Some(repo) = repository_path {
-            work = settings::stored_lineage(repo, None, home)?;
-        }
-    }
     if let Some(repo_root) = repo_root {
         let repo_path = repo_root.join(".lf/config.yaml");
         if let Some(value) = load_yaml_file(&repo_path)? {
@@ -780,7 +810,7 @@ fn file_layers(
         wave.as_deref(),
         home,
         remote,
-        &work,
+        work,
     )?);
     Ok(layers)
 }

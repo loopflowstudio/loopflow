@@ -688,7 +688,7 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     let children = status["children"].as_array().unwrap();
     assert_eq!(children.len(), 2, "{children:?}");
     assert_eq!(children[0]["identifier"], child_name);
-    assert_eq!(children[0]["state"], "unstarted");
+    assert_eq!(children[0]["lifecycle"], "unstarted");
     let status = json(lf(&["task", "status", &child_name, "--json"], None));
     // The same row the creation receipt carried, wherever a parent is read.
     assert_eq!(status["parent"]["identifier"], parent_name);
@@ -698,9 +698,15 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
 
     let shown = lf(&["task", "status", &parent_name], None);
     assert!(
-        shown.contains(&format!(
-            "child: {child_name}  Retry budget per host  unstarted"
-        )),
+        shown.lines().any(|line| line.split_whitespace().eq([
+            "child:",
+            child_name.as_str(),
+            "Retry",
+            "budget",
+            "per",
+            "host",
+            "unstarted",
+        ])),
         "{shown}"
     );
     let shown = lf(&["task", "status", &child_name], None);
@@ -962,7 +968,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     lf(&["task", "abandon", &follow_up]);
     let status = json(lf(&["task", "status", &planned, "--json"]));
     assert_eq!(status["reason"], "Finished; complete the Task");
-    assert_eq!(status["next"], format!("lf task complete {planned}"));
+    assert_eq!(status["next"], format!("lf work complete {planned}"));
     lf(&["task", "complete", &planned]);
     assert_eq!(state(&planned), "done");
 
@@ -1068,8 +1074,12 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         "--json",
     ]));
     assert_eq!(completed["children"][0]["outcome"], "rehomed");
-    assert!(completed["children"][0]["task"]["parent_id"].is_null());
     let freed = json(lf(&["task", "status", &freed, "--json"]));
+    assert_eq!(
+        completed["children"][0]["task"]["parent_id"],
+        freed["task"]["parent_id"],
+    );
+    assert!(freed["parent"]["parent_id"].is_null());
     assert_eq!(freed["parent"]["id"], freed["task"]["parent_id"]);
 }
 
@@ -1837,7 +1847,7 @@ fn resume_shorthand_help_and_empty_worktree() {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));
-        assert!(String::from_utf8_lossy(&output.stdout).contains("--task"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("--work"));
     }
     for args in [&["resume"][..], &["session", "resume"]] {
         let output = command(home.path(), args)

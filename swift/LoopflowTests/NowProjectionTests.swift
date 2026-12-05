@@ -82,7 +82,7 @@ struct NowProjectionTests {
         let dirty = try #require(tasks["dirty"])
         let spoken = taskConditionAccessibilityLabel(dirty)
         #expect(spoken.contains("Blocked. \(dirty.condition.reason)."))
-        #expect(spoken.contains("Next owner: task"))
+        #expect(spoken.contains("Next owner: work"))
         // A Task that needs nobody speaks its ID and name, not "ready".
         let backlog = try #require(tasks["clean_backlog"])
         #expect(taskConditionAccessibilityLabel(backlog) == "\(backlog.task.identifier), \(backlog.task.title).")

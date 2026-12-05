@@ -685,9 +685,12 @@ pub(crate) fn show_snapshot(
     all: bool,
     observe: bool,
 ) -> Result<RoadmapSnapshot> {
-    loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
-        show_roadmap(store.as_ref(), directory, wave, task, all, observe).await
+    loopflow_execution::observe::reading(|| {
+        loopflow_execution::runtime::block_on(async {
+            let store =
+                loopflow_execution::store::read_existing_registry()?.map(std::sync::Arc::new);
+            show_roadmap(store.as_ref(), directory, wave, task, all, observe).await
+        })
     })
 }
 
@@ -1813,7 +1816,14 @@ async fn roadmap_snapshot(
     };
     let mut checkouts = Checkouts::default();
     validate_linear_ownership(store, &ownership_waves, &mut checkouts).await?;
-    let shared = SharedTaskReads::read(store).await?;
+    let mut shared = SharedTaskReads::read(store).await?;
+    if task.is_none() {
+        shared.represented_areas = waves
+            .iter()
+            .filter(|wave| include_history || !wave.is_retired())
+            .map(|wave| wave.id().to_string())
+            .collect();
+    }
     let repository = repo_scope
         .map(loopflow_execution::repository::discover)
         .transpose()?
@@ -1885,22 +1895,6 @@ async fn roadmap_snapshot(
         });
     }
     roadmaps.sort_by(|a, b| a.wave.name.cmp(&b.wave.name));
-    let tasks = match tasks {
-        Evidence::Ok {
-            mut items,
-            truncated,
-        } if task.is_none() => {
-            let visible_waves: HashSet<_> = roadmaps
-                .iter()
-                .map(|roadmap| roadmap.wave.id.as_str())
-                .collect();
-            items.retain(|row| {
-                row.section != TaskSection::Area || !visible_waves.contains(row.task.id.as_str())
-            });
-            Evidence::Ok { items, truncated }
-        }
-        tasks => tasks,
-    };
     Ok(RoadmapSnapshot {
         generated_at: format_time(evaluation_time).expect("current timestamp formats as RFC 3339"),
         waves: roadmaps,
@@ -1914,6 +1908,8 @@ async fn roadmap_snapshot(
 struct SharedTaskReads {
     machines: Vec<loopflow_model::durable::Machine>,
     local_machine: loopflow_model::durable::MachineId,
+    /// The released roadmap presents these areas as Waves, without their Task details.
+    represented_areas: HashSet<String>,
     /// One bulk activity and order reading per repository, shared across Waves.
     selections: Mutex<HashMap<loopflow_model::durable::RepositoryId, Arc<TaskSelectionReading>>>,
 }
@@ -1924,6 +1920,7 @@ impl SharedTaskReads {
         Ok(Self {
             machines: store.machines().await?,
             local_machine,
+            represented_areas: HashSet::new(),
             selections: Default::default(),
         })
     }
@@ -2116,12 +2113,13 @@ fn snapshot_tasks(
 ) -> Result<Vec<RoadmapTask>> {
     let mut details = snapshot_task_details(store, tasks.iter().collect(), probe_pr_empty, shared)?;
     let mut orders = HashMap::new();
-    for repository in tasks
+    for repository in details
         .iter()
-        .map(|task| &task.repository_id)
+        .map(|task| task.task.repository_id.clone())
         .collect::<HashSet<_>>()
     {
-        orders.insert(repository.as_str(), shared.selections(store, repository)?);
+        let id = loopflow_model::durable::RepositoryId::from_raw(repository.as_str());
+        orders.insert(repository, shared.selections(store, &id)?);
     }
     let starts = store.sqlite.task_start_times(
         details
@@ -2157,14 +2155,14 @@ fn snapshot_task_details(
 /// roadmap read. Details and the first error keep their request order.
 fn gather_task_details(
     store: &SharedStore,
-    requests: Vec<&Task>,
+    mut requests: Vec<&Task>,
     probe_pr_empty: bool,
     shared: &SharedTaskReads,
 ) -> Result<Vec<RoadmapTask>> {
     // `git status` is parallel itself: past four, overlapping children cost
     // more CPU than the wall time they save.
     const MAX_WORKERS: usize = 4;
-    let reads = DetailReads::read(store, &requests, shared)?;
+    let reads = DetailReads::read(store, &mut requests, shared)?;
     let reads = &reads;
     let runtime = tokio::runtime::Handle::current();
     let workers = std::thread::available_parallelism()
@@ -2220,6 +2218,8 @@ struct DetailReads<'a> {
     /// Each repository's checkout, where a Task without a worktree resolves
     /// its agent; read once per repository.
     repositories: HashMap<loopflow_model::durable::RepositoryId, std::path::PathBuf>,
+    work_settings:
+        HashMap<loopflow_model::durable::TaskId, Vec<loopflow_storage::sqlite::WorkSettings>>,
     /// You in each Task's repository, which recognizes your claims; read once per repository.
     you: HashMap<
         loopflow_model::durable::RepositoryId,
@@ -2232,7 +2232,38 @@ struct DetailReads<'a> {
 }
 
 impl<'a> DetailReads<'a> {
-    fn read(store: &SharedStore, tasks: &[&Task], shared: &'a SharedTaskReads) -> Result<Self> {
+    fn read(
+        store: &SharedStore,
+        tasks: &mut Vec<&Task>,
+        shared: &'a SharedTaskReads,
+    ) -> Result<Self> {
+        let facts = loopflow_execution::store::ownership::task_detail_facts(
+            &store.sqlite,
+            tasks,
+            crate::lf::navigation::command_merges,
+        )?;
+        // Do not discover configuration or checkout facts for an area that
+        // the Wave inventory already shows. Claimed or finished Work keeps
+        // its own row when its lifecycle puts it outside the backlog.
+        tasks.retain(|task| {
+            if !shared.represented_areas.contains(task.id.as_str())
+                || !WorkId::parse(task.id.as_str())
+                    .ok()
+                    .and_then(|id| facts.work.get(&id))
+                    .is_some_and(|work| work.short_name.is_some())
+            {
+                return true;
+            }
+            let state = facts
+                .states
+                .get(&task.id)
+                .map(|state| state.lifecycle(task.state.as_deref()));
+            let ownership = facts.ownership.get(&task.id);
+            let owned = ownership.is_some_and(|ownership| ownership.owner.is_some());
+            let remote = ownership
+                .is_some_and(|ownership| ownership.runs_on(&shared.local_machine).is_some());
+            state.is_none_or(|state| TaskSection::of(state, owned, remote) != TaskSection::Backlog)
+        });
         let mut selection_readings = HashMap::new();
         for repository in tasks
             .iter()
@@ -2241,11 +2272,6 @@ impl<'a> DetailReads<'a> {
         {
             selection_readings.insert(repository.clone(), shared.selections(store, repository)?);
         }
-        let facts = loopflow_execution::store::ownership::task_detail_facts(
-            &store.sqlite,
-            tasks,
-            crate::lf::navigation::command_merges,
-        )?;
         let mut planning_connections = HashMap::new();
         for open in facts.tracker_actions.values() {
             planning_connections
@@ -2253,21 +2279,13 @@ impl<'a> DetailReads<'a> {
                 .or_insert_with(|| loopflow_execution::ops::tracker::connected(&open.repo));
         }
         let ids: Vec<_> = tasks.iter().map(|task| &task.id).collect();
+        let work_settings = store.sqlite.work_settings_for(&ids)?;
         let graphs = store.sqlite.latest_task_graphs(&ids)?;
         let execution = store.sqlite.graph_execution_facts(graphs.values(), &ids)?;
         let mut selections = HashMap::new();
         let mut repositories = HashMap::new();
         let mut you = HashMap::new();
         for task in tasks {
-            let selection = match facts.graph_names.get(&task.id) {
-                Some(name) => (name.clone(), None),
-                None => {
-                    let (name, source) =
-                        loopflow_execution::ops::task::task_graph_default(store, task)?;
-                    (name, Some(source))
-                }
-            };
-            selections.insert(task.id.clone(), selection);
             if let std::collections::hash_map::Entry::Vacant(entry) =
                 repositories.entry(task.repository_id.clone())
             {
@@ -2282,6 +2300,25 @@ impl<'a> DetailReads<'a> {
                 );
                 entry.insert(repo);
             }
+            let selection = match facts.graph_names.get(&task.id) {
+                Some(name) => (name.clone(), None),
+                None => {
+                    let repo = &repositories[&task.repository_id];
+                    let resolved = loopflow_execution::config::resolved_with_work_settings(
+                        repo,
+                        repo,
+                        &work_settings[&task.id],
+                    )?;
+                    let graph = resolved.settings["graph"]
+                        .selected()
+                        .expect("built-in Graph");
+                    (
+                        graph.value.as_str().expect("Graph name").to_owned(),
+                        Some(graph.source),
+                    )
+                }
+            };
+            selections.insert(task.id.clone(), selection);
         }
         Ok(Self {
             shared,
@@ -2290,6 +2327,7 @@ impl<'a> DetailReads<'a> {
             planning_connections,
             selections,
             repositories,
+            work_settings,
             you,
             graphs,
             execution,
@@ -2344,13 +2382,16 @@ async fn snapshot_task_detail(
         .repositories
         .get(&task.repository_id)
         .ok_or_else(|| anyhow!("Task {} has no repository reading", task.id))?;
-    let provider = loopflow_execution::ops::task::resolve_task_agent(
+    let agent = loopflow_execution::config::resolved_with_work_settings(
         task.worktree.as_deref().unwrap_or(repo),
         repo,
-        Some(task.id.as_str()),
+        &reads.work_settings[&task.id],
     )
-    .ok()
-    .map(|agent| agent.harness.as_str().to_owned());
+    .and_then(|settings| loopflow_execution::config::Agent::parse(settings.config.agent()?));
+    let provider = agent
+        .as_ref()
+        .ok()
+        .map(|agent| agent.harness.as_str().to_owned());
     let runtime = snapshot_task_runtime(&execution, task, status, pending, owner, provider);
     let reference = task_reference(
         facts
@@ -2370,8 +2411,18 @@ async fn snapshot_task_detail(
     let worktree_blocker =
         loopflow_execution::ops::task::task_worktree_blocker_after(task, latest_event)?;
     let launch_refusal = if worktree_blocker.is_none() {
-        loopflow_execution::ops::task::task_process_refusal_after(task, repo, latest_event).or_else(
-            || {
+        agent
+            .err()
+            .filter(|error| {
+                task.worktree.is_some()
+                    && !matches!(error, loopflow_execution::error::LoadError::AgentSelection)
+            })
+            .map(|error| error.to_string())
+            .or_else(|| {
+                loopflow_execution::ops::task::task_event_process_refusal(latest_event)
+                    .map(str::to_string)
+            })
+            .or_else(|| {
                 matches!(
                     tracker_state.state,
                     loopflow_execution::store::PlanningState::Invalid
@@ -2383,8 +2434,7 @@ async fn snapshot_task_detail(
                         task.identifier
                     )
                 })
-            },
-        )
+            })
     } else {
         None
     };
@@ -3709,7 +3759,7 @@ mod tests {
             .await
             .unwrap();
         let shared = super::SharedTaskReads::read(&store).await.unwrap();
-        let reads = super::DetailReads::read(&store, &[&task], &shared).unwrap();
+        let reads = super::DetailReads::read(&store, &mut vec![&task], &shared).unwrap();
         let detail = super::snapshot_task_detail(&store, &task, false, &reads)
             .await
             .unwrap();
@@ -3723,7 +3773,7 @@ mod tests {
         .unwrap();
         let task = store.get_task(&task.id).await.unwrap().unwrap();
         let shared = super::SharedTaskReads::read(&store).await.unwrap();
-        let reads = super::DetailReads::read(&store, &[&task], &shared).unwrap();
+        let reads = super::DetailReads::read(&store, &mut vec![&task], &shared).unwrap();
         let detail = super::snapshot_task_detail(&store, &task, false, &reads)
             .await
             .unwrap();
@@ -3745,7 +3795,7 @@ mod tests {
             [task.id.as_str(), peer.as_str()],
         )
         .unwrap();
-        let reads = super::DetailReads::read(&store, &[&task], &shared).unwrap();
+        let reads = super::DetailReads::read(&store, &mut vec![&task], &shared).unwrap();
         let detail = super::snapshot_task_detail(&store, &task, false, &reads)
             .await
             .unwrap();

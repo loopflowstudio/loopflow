@@ -92,7 +92,7 @@ struct SettingsWorkflowTests {
         }
     }
 
-    @Test func openWaveSettingsFollowsTheDocumentThroughItsFirstChange() async throws {
+    @Test func legacyWaveSettingsDoNotOfferASharedFileEdit() async throws {
         try await withThemeServer { location, paths in
             let repo = paths.config.deletingLastPathComponent().appending(path: "project").resolvingSymlinksInPath()
             let wave = repo.appending(path: ".lf/wave/scan")
@@ -103,8 +103,6 @@ struct SettingsWorkflowTests {
             try Data(original.utf8).write(to: goal)
             let model = ScopedSettingsModel(location: location)
             model.select(checkout: repo.path, wave: "scan")
-            let notices = NoticeCenter()
-            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], waves: [], notices: notices)
             async let _: Void = model.observe()
             try await waitFor { model.file != nil }
             let mine = try #require(model.file)
@@ -112,25 +110,8 @@ struct SettingsWorkflowTests {
             #expect(throws: RegistryQueryError.self) { try mine.prepareForOpening() }
 
             model.destination = .sharedWave
-            let shared = try #require(model.file)
-            let agent = try #require(shared.declaration("agent"))
-            #expect(try shared.prepareForOpening().path == goal.path)
-            _ = try pane.inspect().find(text: goal.path)
-            _ = try pane.inspect().find(text: "First change saves to")
-            _ = try pane.inspect().find(text: yaml.path)
-            #expect(await model.apply(.set("codex"), to: agent, notices: notices, manager: nil))
-            #expect(try model.file?.prepareForOpening().path == goal.path)
+            #expect(model.file == nil)
             #expect(!FileManager.default.fileExists(atPath: yaml.path))
-
-            #expect(await model.apply(.set("claude"), to: agent, notices: notices, manager: nil))
-            try await waitFor { model.file?.readPath == yaml.path }
-            #expect(try model.file?.prepareForOpening().path == yaml.path)
-            #expect(model.file?.declaration("agent")?.id == agent.id)
-            #expect(throws: (any Error).self) { try pane.inspect().find(text: "First change saves to") }
-            #expect(try String(contentsOf: yaml, encoding: .utf8).contains("agent: claude"))
-            try #require(notices.current?.action).perform()
-            try await waitFor { model.file?.slots["agent"]?.entries == agent.slot.entries }
-            #expect(try model.file?.prepareForOpening().path == yaml.path)
             #expect(try String(contentsOf: goal, encoding: .utf8) == original)
         }
     }

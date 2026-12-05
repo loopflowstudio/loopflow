@@ -746,10 +746,7 @@ fn checkout_task_identity_ignores_main_and_parent_upstreams() {
             .iter()
             .find(|session| session["id"] == session_id_for_capture(home.path(), run_id.trim()))
             .unwrap();
-        assert_eq!(
-            session["work"],
-            serde_json::json!({"kind": "task", "id": child.task.id})
-        );
+        assert_eq!(session["work"], serde_json::json!(child.task.id));
         // The parent's own pending claim delivery may record a failed sync; its
         // Work is otherwise untouched by the child's Graph.
         let mut parent_after = runtime
@@ -1413,11 +1410,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     repo.create_branch("task-binding");
     let bound = launch(repo.path(), &["-i", "binding-work"]);
     let listed = session(&bound);
-    assert_eq!(
-        listed["work"],
-        serde_json::json!({"kind": "task", "id": task.task.id}),
-        "{listed}"
-    );
+    assert_eq!(listed["work"], serde_json::json!(task.task.id), "{listed}");
     assert_eq!(listed["wave_id"], serde_json::json!(task.task.wave_id));
     assert_eq!(task_runs("INF-123"), vec![bound.clone()]);
     assert_eq!(
@@ -1446,10 +1439,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     // Explicit selection wins over the checkout.
     repo.checkout("task-binding");
     let explicit = launch(repo.path(), &["--task", "INF-124", "-i", "binding-work"]);
-    assert_eq!(
-        session(&explicit)["work"],
-        serde_json::json!({"kind": "task", "id": sibling.id})
-    );
+    assert_eq!(session(&explicit)["work"], serde_json::json!(sibling.id));
     assert_eq!(task_runs("INF-124"), vec![explicit]);
     assert_eq!(task_runs("INF-123"), vec![bound.clone()]);
     assert_eq!(starts(&task.task.id), 1);
@@ -1482,7 +1472,7 @@ fn lf_launches_inside_a_task_checkout_bind_to_that_task() {
     let after_landing = launch(repo.path(), &["-i", "binding-work"]);
     assert_eq!(
         session(&after_landing)["work"],
-        serde_json::json!({"kind": "task", "id": task.task.id})
+        serde_json::json!(task.task.id)
     );
     assert_eq!(task_runs("INF-123"), vec![after_landing, bound]);
 }

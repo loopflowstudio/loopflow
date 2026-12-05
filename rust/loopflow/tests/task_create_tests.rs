@@ -1179,7 +1179,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     for id in [parent_id, child_id] {
         let row = tasks.iter().find(|row| row["task"]["id"] == id).unwrap();
         assert_eq!(row["task"]["area_id"], sync["task"]["id"]);
-        assert_eq!(row["section"], "backlog");
+        assert_eq!(
+            row["section"],
+            if id == parent_id { "area" } else { "backlog" }
+        );
     }
     run(&["work", "update", parent_id, "--name", "none"]);
     run(&["work", "checkout", parent_id]);
@@ -1468,12 +1471,11 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let retained = json(&["work", "status", id, "--json"]);
     assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
     let tree = String::from_utf8(run(&["work", "list"])).unwrap();
+    let ended_heading = format!("{} (ended)", ended["task"]["id"].as_str().unwrap());
     assert!(
         tree.lines()
             .zip(tree.lines().skip(1))
-            .any(|(a, b)| a == "scratch-a (ended)"
-                && b.starts_with("  ")
-                && b.ends_with("Under A")),
+            .any(|(a, b)| a == ended_heading && b.starts_with("  ") && b.ends_with("Under A")),
         "{tree}"
     );
     run(&["work", "reopen", "scratch-a"]);

@@ -505,7 +505,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
     fixture.repo.commit("Configure repository conversation");
     let preview = fixture.json(&["skill", "repo/session", "--context", "--json"]);
     let prompt = preview["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("No Wave, Task, or tracker is required"));
+    assert!(prompt.contains("No saved Work or tracker is required"));
     assert!(prompt.contains("skip setup checklists"));
     assert!(prompt.contains("A first turn without a request is a reading pass"));
     let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
@@ -1115,7 +1115,14 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
     let captures = fixture.count("agent_sessions");
     {
         let command = vec!["history", "usage", "--days", "0", "--json"];
-        let rows = fixture.json(&command);
+        // Read Machine-wide: an unlinked receipt cannot belong to a repository subtree.
+        let output = fixture
+            .command(&command)
+            .current_dir(fixture.home.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let rows: Value = serde_json::from_slice(&output.stdout).unwrap();
         let recovered = rows
             .as_array()
             .unwrap()
@@ -2194,10 +2201,10 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
         .unwrap();
     let completed = fixture.run(&["task", "complete", task]);
     assert!(completed.status.success(), "{completed:?}");
-    let before = fixture.json(&["task", "status", task, "--json"])["task"].clone();
-    assert_eq!(before["state"], "done");
+    let before = fixture.json(&["work", "status", task, "--json"]);
+    assert_eq!(before["lifecycle"], "done");
     assert_eq!(
-        before["graph"],
+        before["position"],
         serde_json::json!({"name": "code", "step": "end"})
     );
     let output = fixture
@@ -2226,8 +2233,8 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
         .join("native-server-config.json")
         .exists());
     assert_eq!(
-        fixture.json(&["task", "status", task, "--json"])["task"],
-        before
+        fixture.json(&["work", "status", task, "--json"])["task"],
+        before["task"]
     );
     assert_eq!(
         support::recorded_graphs(fixture.home.path())[0]
@@ -2244,8 +2251,8 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
     );
     assert_eq!(fixture.count("agent_sessions"), 1);
     assert_eq!(
-        fixture.json(&["task", "status", task, "--json"])["task"],
-        before
+        fixture.json(&["work", "status", task, "--json"])["position"],
+        before["position"]
     );
 }
 
@@ -2777,7 +2784,15 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         std::fs::read_to_string(origin.join("draft.txt")).unwrap(),
         "keep unfinished work"
     );
-    assert_eq!(fixture.count("tasks"), 1);
+    let work: i64 = fixture
+        .db()
+        .query_row(
+            "SELECT COUNT(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(work, 1);
 }
 
 #[test]

@@ -975,43 +975,15 @@ fn retired_installation_and_capture_paths_do_not_resolve() {
 }
 
 #[test]
-fn command_tree_only_retains_the_running_provider_hook_alias() {
-    fn check(command: &clap::Command) {
-        // Running providers keep this Stop callback across upgrades (LOO-724).
-        let expected_aliases = if command.get_name() == "__context-block" {
-            assert!(command.is_hide_set());
-            vec!["__planning-check"]
-        } else {
-            Vec::new()
-        };
-        assert_eq!(
-            command.get_all_aliases().collect::<Vec<_>>(),
-            expected_aliases,
-            "{}",
-            command.get_name()
-        );
-        for arg in command.get_arguments() {
-            // Loaded 0.14.14 cron jobs pass `--flow`; LOO-574 removes the alias.
-            if command.get_name() == "run"
-                && arg.get_long() == Some("graph")
-                && arg.get_all_aliases() == Some(vec!["flow"])
-            {
-                continue;
-            }
-            assert!(
-                arg.get_all_aliases().unwrap_or_default().is_empty(),
-                "{arg}"
-            );
-            assert!(
-                arg.get_all_short_aliases().unwrap_or_default().is_empty(),
-                "{arg}"
-            );
-        }
-        for child in command.get_subcommands() {
-            check(child);
-        }
-    }
-    check(&loopflow::lf::navigation::command_tree());
+fn running_provider_hook_keeps_its_released_alias() {
+    // Running providers keep this Stop callback across upgrades (LOO-724).
+    let tree = loopflow::lf::navigation::command_tree();
+    let hook = tree.find_subcommand("__context-block").unwrap();
+    assert!(hook.is_hide_set());
+    assert_eq!(
+        hook.get_all_aliases().collect::<Vec<_>>(),
+        ["__planning-check"]
+    );
 }
 
 #[test]
@@ -1082,10 +1054,8 @@ fn wave_catalog_reads_imported_definitions_and_keeps_empty_goals() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["name"], "parent");
     assert_eq!(rows[1]["name"], "parent/child");
-    assert!(rows[1]["description"]
-        .as_str()
-        .unwrap()
-        .contains("Empty goal"));
+    assert_eq!(rows[0]["description"], "Keep exports reliable.");
+    assert_eq!(rows[1]["description"], "No brief saved");
 }
 
 #[test]

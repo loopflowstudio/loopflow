@@ -660,6 +660,9 @@ fn accept_project(
                     NULLIF(w.issue_description,'') IS NOT NULL
                     AND w.issue_description IS NOT ?4 AND EXISTS(
                         SELECT 1 FROM legacy_wave_imports imports WHERE imports.work_id=w.id)
+                    AND NOT EXISTS(
+                        SELECT 1 FROM tracker_actions a WHERE a.work_id=w.id AND a.tracker=p.tracker
+                            AND a.remote_id=p.id AND a.subject='project_description' AND a.phase='confirmed')
              FROM repository_plans r
              JOIN tracker_projects p ON (p.repo,p.tracker,p.id)=(r.repo,?2,?3)
              JOIN work_links l ON l.repo_id=r.id AND l.external_id=p.id AND l.provider=p.tracker

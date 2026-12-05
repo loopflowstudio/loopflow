@@ -1807,7 +1807,7 @@ mod tests {
             .unwrap();
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].id, child.as_str());
-        assert!(refused[0].reason.contains("parent Task is not known"));
+        assert!(refused[0].reason.contains("parent Work is not known"));
         assert!(rental.task(&child).unwrap().is_none());
         assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
 

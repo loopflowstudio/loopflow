@@ -430,7 +430,12 @@ fn work_table(work: &WorkRef) -> StoreResult<(&'static str, &str)> {
 pub(super) fn task_wave_in(conn: &Connection, task: &TaskId) -> StoreResult<Option<WaveId>> {
     let wave = crate::work::ancestry::nearest_released_wave("?1");
     let wave: Option<String> = conn
-        .prepare_cached(&format!("SELECT {wave} FROM tasks WHERE id=?1"))?
+        .prepare_cached(&format!(
+            "SELECT COALESCE({wave},(
+                SELECT p.wave_id FROM projects p WHERE p.id=t.project_id
+                  AND NOT EXISTS(SELECT 1 FROM tasks w WHERE w.id=p.wave_id)
+             )) FROM tasks t WHERE t.id=?1"
+        ))?
         .query_row([task.as_str()], |row| row.get(0))
         .optional()?
         .ok_or_else(|| invalid_durable(format!("Task {task} does not exist")))?;

@@ -669,20 +669,41 @@ DROP TRIGGER validate_conversation_ancestry_insert;
 CREATE TRIGGER validate_conversation_ancestry_insert BEFORE INSERT ON agent_sessions
 WHEN NEW.task_id IS NOT NULL AND NEW.primary_scope IS NOT 'wave'
      AND NEW.wave_id IS NOT NULL
-     AND NOT EXISTS(SELECT 1 FROM tasks t JOIN tasks w ON w.id=NEW.wave_id
-                    WHERE t.id=NEW.task_id AND w.repository_id=t.repository_id)
+     AND NEW.wave_id IS NOT (
+        WITH RECURSIVE lineage(id,parent_id,repo,depth) AS (
+            SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id=NEW.task_id
+            UNION ALL
+            SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
+            FROM lineage l JOIN tasks t ON t.id=l.parent_id AND t.repository_id=l.repo
+        )
+        SELECT l.id FROM lineage l JOIN waves w ON w.id=l.id JOIN tasks t ON t.id=l.id
+        WHERE t.short_name IS NOT NULL ORDER BY l.depth LIMIT 1)
+     AND NOT EXISTS(SELECT 1 FROM tasks t JOIN projects p ON p.id=t.project_id
+                    WHERE t.id=NEW.task_id AND p.wave_id=NEW.wave_id
+                      AND NOT EXISTS(SELECT 1 FROM tasks w WHERE w.id=p.wave_id))
 BEGIN SELECT RAISE(ABORT,'Session Task and Wave disagree'); END;
 
 DROP TRIGGER validate_conversation_ancestry_update;
 CREATE TRIGGER validate_conversation_ancestry_update BEFORE UPDATE OF task_id,wave_id ON agent_sessions
 BEGIN
     SELECT CASE WHEN NEW.task_id IS NOT NULL AND NEW.wave_id IS NOT NULL
-        AND NOT EXISTS(SELECT 1 FROM tasks t JOIN tasks w ON w.id=NEW.wave_id
-                       WHERE t.id=NEW.task_id AND w.repository_id=t.repository_id)
+        AND NEW.wave_id IS NOT (
+            WITH RECURSIVE lineage(id,parent_id,repo,depth) AS (
+                SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id=NEW.task_id
+                UNION ALL
+                SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
+                FROM lineage l JOIN tasks t ON t.id=l.parent_id AND t.repository_id=l.repo
+            )
+            SELECT l.id FROM lineage l JOIN waves w ON w.id=l.id JOIN tasks t ON t.id=l.id
+            WHERE t.short_name IS NOT NULL ORDER BY l.depth LIMIT 1)
+        AND NOT EXISTS(SELECT 1 FROM tasks t JOIN projects p ON p.id=t.project_id
+                       WHERE t.id=NEW.task_id AND p.wave_id=NEW.wave_id
+                         AND NOT EXISTS(SELECT 1 FROM tasks w WHERE w.id=p.wave_id))
         THEN RAISE(ABORT,'Session Task and Wave disagree') END;
     SELECT CASE WHEN OLD.task_id IS NOT NULL AND NEW.task_id IS NOT OLD.task_id
         THEN RAISE(ABORT,'Session Task binding is permanent') END;
     SELECT CASE WHEN OLD.task_id IS NULL AND OLD.wave_id IS NOT NULL AND NEW.wave_id IS NOT OLD.wave_id
+        AND NOT (OLD.primary_scope IS 'wave' AND NEW.primary_scope IS NULL AND NEW.wave_id IS NULL)
         THEN RAISE(ABORT,'Wave Session binding is permanent') END;
 END;
 

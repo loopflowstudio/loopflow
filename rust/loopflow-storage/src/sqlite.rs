@@ -460,12 +460,13 @@ fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
 /// Every branch a Task names, on its checkout or any of its PRs, and whether
 /// that Task is still open.
 pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
-    let conn = open_unmigrated(path)?;
+    let mut conn = open_unmigrated(path)?;
+    let conn = conn.savepoint()?;
     let mut statement = conn.prepare(&format!(
         "SELECT b.branch,({open}) FROM tasks t JOIN \
          (SELECT task_id, branch FROM task_checkouts UNION SELECT task_id, branch FROM task_prs) b \
          ON b.task_id=t.id",
-        open = durable::task_open_sql("t"),
+        open = unmigrated_task_open(&conn)?,
     ))?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     rows.map(|row| row.map_err(StoreError::from)).collect()
@@ -473,11 +474,12 @@ pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
 
 /// This Machine's Task checkouts, read from a registry without migrating it.
 pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktreeOwnership>> {
-    let conn = open_unmigrated(path)?;
+    let mut conn = open_unmigrated(path)?;
+    let conn = conn.savepoint()?;
     let query = format!(
         "SELECT t.id,c.worktree,t.abandoned_at IS NULL AND t.planning_state IS 'completed',({open}) \
          FROM task_checkouts c JOIN tasks t ON t.id=c.task_id",
-        open = durable::task_open_sql("t"),
+        open = unmigrated_task_open(&conn)?,
     );
     let mut statement = conn.prepare(&query)?;
     let rows = statement.query_map([], |row| {
@@ -489,6 +491,17 @@ pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktree
         })
     })?;
     rows.map(|row| row.map_err(StoreError::from)).collect()
+}
+
+fn unmigrated_task_open(conn: &Connection) -> StoreResult<String> {
+    let unified = conn
+        .prepare("SELECT 1 FROM pragma_table_info('tasks') WHERE name='short_name'")?
+        .exists([])?;
+    Ok(if unified {
+        durable::task_open_sql("t")
+    } else {
+        "(t.abandoned_at IS NULL AND t.planning_state IS NOT 'completed')".into()
+    })
 }
 
 fn migrate_plaintext_provider_tokens(

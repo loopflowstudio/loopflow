@@ -616,7 +616,7 @@ pub fn parse_remote_command(lf_args: &[String]) -> anyhow::Result<Cli> {
         .chain(lf_args.iter().cloned())
         .collect::<Vec<_>>();
     match Cli::try_parse_from(args) {
-        Ok(cli) => Ok(cli),
+        Ok(cli) => Ok(cli.checked()?),
         Err(error)
             if matches!(
                 error.kind(),

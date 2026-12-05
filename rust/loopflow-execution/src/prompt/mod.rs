@@ -1893,10 +1893,10 @@ mod tests {
             let procedures =
                 prompt.replace(loopflow_definitions::builtins::LOOPFLOW_DOC.trim(), "");
             let advances_tasks =
-                procedures.contains("lf task run") || procedures.contains("lf task-operate");
+                procedures.contains("lf work run") || procedures.contains("lf task-operate");
             assert_eq!(advances_tasks, orchestrates, "{name}");
             assert_eq!(
-                prompt.contains("--repo <repo> set machine"),
+                prompt.contains("--repo <repo> config set machine.tasks"),
                 scope == Some("repo"),
                 "{name}: lf set machine"
             );

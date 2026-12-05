@@ -146,7 +146,7 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
     let scratch = repo.path().join(".lf/scratch/plan.md");
     fs::create_dir_all(scratch.parent().unwrap()).unwrap();
     fs::write(&scratch, "Pending work. ".repeat(500)).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
+    let wave = loopflow_execution::work::wave::bootstrap::ensure_wave(
         &loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap(),
         repo.path().canonicalize().unwrap().to_str().unwrap(),
         "local",
@@ -180,12 +180,10 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
     assert_eq!(report["wave"], "local");
     assert!(report.get("goal_status").is_none());
     let budgets = &report["context"]["budgets"];
-    assert_eq!(budgets["memory_tokens"]["value"], 500);
+    assert_eq!(budgets["memory_tokens"]["value"], 400);
     assert_eq!(
-        Path::new(budgets["memory_tokens"]["source"].as_str().unwrap())
-            .canonicalize()
-            .unwrap(),
-        home.path().join(".lf/config.yaml").canonicalize().unwrap()
+        budgets["memory_tokens"]["source"],
+        format!("work_settings/{wave}")
     );
     // Both files still set the retired scratch targets: they load and report none.
     for retired in ["scratch_tokens", "scratch_bytes", "input_tokens"] {
@@ -1237,7 +1235,7 @@ fn task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state() 
     .output()
     .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting Task selections"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting Work selections"));
     let text = success(
         command(home.path(), repo.path(), &["task", "run", "--explain"])
             .output()
@@ -2065,7 +2063,7 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
     ]);
     assert_eq!(created["action"]["kind"], "create", "{created}");
     assert_eq!(created["action"]["title"], "A new Task");
-    assert_eq!(created["action"]["description"], "A new Task");
+    assert_eq!(created["action"]["description"], "");
     assert_eq!(
         created["action"]["project"],
         registered.task.project_id.as_ref().unwrap().as_str()
@@ -2200,7 +2198,7 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
     assert!(invalid["impediments"][0]
         .as_str()
         .unwrap()
-        .contains("title or piped report"));
+        .contains("title or piped text"));
     db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     assert!(fs::read(&path).unwrap() == before);
 }
@@ -2583,12 +2581,12 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     repo.create_branch("parent-proof");
     repo.checkout("checkout-proof");
     db.execute_batch(
-        "CREATE TEMP TABLE parent AS SELECT * FROM tasks;
-         UPDATE parent SET id='parent-task', issue_identifier='INF-124', external_issue_id='issue-parent';
+        "CREATE TEMP TABLE parent AS SELECT * FROM tasks WHERE issue_identifier='INF-123';
+         UPDATE parent SET id='task_00000000000040008000000000000124', issue_identifier='INF-124', external_issue_id='issue-parent';
          INSERT INTO tasks SELECT * FROM parent;
          DROP TABLE parent;
-         INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id)
-           SELECT 'parent-task', worktree || '.parent', 'parent-proof', base_commit, NULL
+         INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id,workspace_slug)
+           SELECT 'task_00000000000040008000000000000124', worktree || '.parent', 'parent-proof', base_commit, NULL, 'parent-proof'
            FROM task_checkouts;",
     )
     .unwrap();
@@ -2611,7 +2609,7 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     }
     let parent_prs: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM task_prs WHERE task_id='parent-task'",
+            "SELECT COUNT(*) FROM task_prs WHERE task_id='task_00000000000040008000000000000124'",
             [],
             |row| row.get(0),
         )

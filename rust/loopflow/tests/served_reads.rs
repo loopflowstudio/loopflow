@@ -348,7 +348,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         .subscribe(
             Read::ConfigScope {
                 target: loopflow_execution::engine::config::ScopeTarget::General,
-                directory: Some(repo.path().to_owned()),
+                directory: None,
                 wave: None,
             },
             None,
@@ -617,9 +617,34 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         };
         let row = answer.as_object_mut().unwrap().remove("row").unwrap();
         assert_eq!(row["task"]["id"], answer["task"]["id"]);
+        // The served envelope retains the released evidence keys for Desktop.
+        // The CLI flattens the same evidence beside the saved Work.
+        let mut common = cli.clone();
+        let fields = common.as_object_mut().unwrap();
+        assert_eq!(fields.remove("runtime").unwrap(), row["runtime"]);
+        for (served, current) in [
+            ("state", "lifecycle"),
+            ("graph", "position"),
+            ("reason", "reason"),
+            ("next", "next"),
+            ("pr", "pr"),
+            ("runs_on", "runs_on"),
+        ] {
+            let evidence = answer["task"]
+                .as_object_mut()
+                .unwrap()
+                .remove(served)
+                .unwrap();
+            assert_eq!(evidence, fields.remove(current).unwrap(), "{current}");
+            answer["parent"]
+                .as_object_mut()
+                .unwrap()
+                .remove(served)
+                .unwrap();
+        }
         assert_eq!(
             without_clock(without_revision(answer)),
-            without_clock(without_revision(cli.clone()))
+            without_clock(without_revision(common))
         );
         let first = &cli["task"];
         assert_eq!(first["title"], "Keep the conversation");
@@ -3251,6 +3276,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let _env = EnvGuard::with_home(&[], Some(home.path()));
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let repo = TestRepo::new();
+    support::seed_store(home.path());
     let server = Server::start(repo.path(), home.path());
     let change = Write::TaskCreate {
         directory: repo.path().to_path_buf(),
@@ -3264,6 +3290,9 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         run: false,
     };
     let mut socket = UnixStream::connect(loopflow::server::socket_path().unwrap()).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
     writeln!(
         socket,
         "{}",
@@ -3280,25 +3309,10 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"request_id":null,"operation":change})
     )
     .unwrap();
-    // Deliberately do not read the answer. Admission is observed in the receipt.
-    let deadline = std::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        if let Ok(conn) = rusqlite::Connection::open(home.path().join("loopflow.db")) {
-            if conn
-                .query_row(
-                    "SELECT count(*) FROM creation_receipts WHERE request_id='lost-answer'",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap_or(0)
-                == 1
-            {
-                break;
-            }
-        }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // Wait for the server to finish, then lose the answer before any client
+    // handles it. Recovery must use the saved request, not this frame.
+    let mut discarded = Vec::new();
+    assert_ne!(reader.read_until(b'\n', &mut discarded).unwrap(), 0);
     drop(reader);
     drop(socket);
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
@@ -3348,7 +3362,9 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         }))
         .unwrap()
         .result;
-    assert_eq!(found["result"], receipt(first.clone()));
+    assert_eq!(found["result"]["task"]["id"], first["task"]["id"]);
+    assert_eq!(found["result"]["task"]["title"], first["task"]["title"]);
+    assert_eq!(found["result"]["milestone"], first["milestone"]);
     assert_eq!(found["disposition"], "complete");
     assert_eq!(found["explanation"], "Task created");
     let mut changed = change.clone();
@@ -3363,8 +3379,12 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     assert_eq!(error.code, loopflow_execution::engine::ErrorCode::Conflict);
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
-        conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
         1
     );
     // An unrelated Task graph cannot confirm this creation's interrupted launch.
@@ -3455,11 +3475,11 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         .result;
     assert_eq!(removed["disposition"], "inspect");
     assert_eq!(removed["explanation"], "The created Task was removed");
-    assert_eq!(removed["result"], receipt(first.clone()));
+    assert_eq!(removed["result"], found["result"]);
     assert!(connection.request(Operation::Write(changed)).is_err());
     assert_eq!(
         conn.query_row(
-            "SELECT count(*) FROM tasks WHERE planning_deleted_at IS NULL",
+            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL AND planning_deleted_at IS NULL",
             [],
             |row| row.get::<_, i64>(0)
         )

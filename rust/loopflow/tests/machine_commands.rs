@@ -658,7 +658,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
         .output()
         .unwrap();
     assert_success(&set);
-    assert!(String::from_utf8_lossy(&set.stdout).contains(".lf/config.local.yaml"));
+    assert!(String::from_utf8_lossy(&set.stdout).contains("work_settings"));
 
     let mut record: Value = serde_json::from_str::<Vec<Value>>(include_str!(
         "../../../tests/fixtures/dto/sessions.json"
@@ -1827,7 +1827,7 @@ def up():
         if kind == "plan.apply" and os.path.exists(hold):
             with open(hold) as f:
                 title = f.read()
-            hold_tracker = any(field == {{"field": "task_title", "value": title}}
+            hold_tracker = any(field == {{"field": "title", "value": title}}
                                for record in operation["records"] for field in record["fields"])
         if kind == "plan.tracker" and hold_tracker:
             open(hold + ".waiting", "a").close()
@@ -5090,7 +5090,7 @@ fn the_laptop_says_where_a_moved_task_runs_and_prunes_its_checkout() {
     let list = laptop(&["task", "list"]);
     let row = list
         .lines()
-        .find(|line| line.starts_with(&identifier))
+        .find(|line| line.trim_start().starts_with(&identifier))
         .unwrap_or_else(|| panic!("{identifier} missing from:\n{list}"));
     assert!(row.contains("Runs on mini since "), "{row}");
     let machines = laptop(&["machine", "list"]);
@@ -7946,7 +7946,7 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
     let held = fixture.json(&["task", "auto", "off", task.as_str(), "--json"]);
     assert_eq!(
         held,
-        serde_json::json!({"issue": task.as_str(), "was_on": false})
+        serde_json::json!({"issue": plan.remote.task(&task).unwrap().unwrap().identifier, "was_on": false})
     );
 
     let commands = fs::read_to_string(record.join("commands")).unwrap();
@@ -8474,9 +8474,12 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     plan.link_tracker_on_laptop(&task);
     let mut answer: Value =
         serde_json::from_str(include_str!("../../../tests/fixtures/dto/task_detail.json")).unwrap();
-    answer["parent"] = answer["task"].clone();
     answer["parent"]["identifier"] = "LOO-1".into();
-    answer["children"] = serde_json::json!([answer["task"]]);
+    let mut child = answer["task"].clone();
+    for key in ["lifecycle", "reason", "position", "pr", "next", "runs_on"] {
+        child[key] = answer[key].clone();
+    }
+    answer["children"] = serde_json::json!([child]);
     answer["children"][0]["identifier"] = "LOO-3".into();
     let record = fixture.root.path().join("entry");
     fs::create_dir_all(&record).unwrap();

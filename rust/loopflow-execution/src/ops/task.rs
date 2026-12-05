@@ -2663,18 +2663,8 @@ fn task_configuration_refusal(task: &Task, repository: &Path) -> Option<String> 
     }
 }
 
-/// Why the Task cannot start a process: its configuration, else a
-/// non-resumable failure as its latest event.
-pub fn task_process_refusal_after(
-    task: &Task,
-    repository: &Path,
-    latest: Option<&loopflow_storage::work::task::TaskEvent>,
-) -> Option<String> {
-    task_configuration_refusal(task, repository)
-        .or_else(|| task_event_process_refusal(latest).map(str::to_string))
-}
-
-pub(crate) fn task_event_process_refusal(
+/// A non-resumable failure in the latest event prevents a new start.
+pub fn task_event_process_refusal(
     event: Option<&loopflow_storage::work::task::TaskEvent>,
 ) -> Option<&str> {
     match event.map(|event| &event.kind) {

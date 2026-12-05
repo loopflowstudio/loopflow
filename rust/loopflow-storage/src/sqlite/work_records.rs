@@ -1,6 +1,6 @@
 //! Work records exchanged by the hub. The released schema still names the
 //! Work table `tasks` and keeps tracker delivery on its existing outbox.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{WaveId, WorkId, WorkSelector};
@@ -207,6 +207,54 @@ impl SqliteStore {
             }
         }
         Ok(chain)
+    }
+
+    /// Resolve settings for already identified Work in one planning read.
+    pub fn work_settings_for(
+        &self,
+        requests: &[&TaskId],
+    ) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "WITH RECURSIVE lineage(root,id,parent,repository,depth) AS (
+                SELECT t.id,t.id,t.parent_task_id,t.repository_id,0
+                FROM json_each(?1) r CROSS JOIN tasks t ON t.id=r.value
+                UNION ALL
+                SELECT l.root,t.id,t.parent_task_id,t.repository_id,l.depth+1
+                FROM lineage l CROSS JOIN tasks t ON t.id=l.parent AND t.repository_id=l.repository
+             ), named_lineage AS (
+                SELECT l.root,l.id,l.depth,l.repository,t.short_name,
+                       group_concat(t.short_name,'/') OVER (PARTITION BY l.root ORDER BY l.depth DESC) AS path
+                FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+             )
+             SELECT l.root,l.id,l.short_name,s.key,s.value_json,{LEGACY_IMPORTED}
+             FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
+             ORDER BY l.root,l.depth DESC"
+        ))?;
+        let mut rows = query.query([serde_json::to_string(requests)?])?;
+        let mut chains = HashMap::<TaskId, Vec<WorkSettings>>::new();
+        while let Some(row) = rows.next()? {
+            let chain = chains
+                .entry(TaskId::from_raw(row.get::<_, String>(0)?))
+                .or_default();
+            let id: WorkId = row.get(1)?;
+            if chain.last().is_none_or(|item| item.id != id) {
+                chain.push(WorkSettings {
+                    id,
+                    short_name: row.get(2)?,
+                    values: BTreeMap::new(),
+                    legacy_imported: row.get(5)?,
+                });
+            }
+            if let Some(key) = row.get::<_, Option<String>>(3)? {
+                chain
+                    .last_mut()
+                    .expect("declaration has an owner")
+                    .values
+                    .insert(key, serde_json::from_str(&row.get::<_, String>(4)?)?);
+            }
+        }
+        Ok(chains)
     }
 
     /// A stored brief takes precedence over an older checkout's GOAL.md.

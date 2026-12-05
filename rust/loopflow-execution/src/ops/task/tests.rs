@@ -2020,7 +2020,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
             || {
                 let repo = std::env::current_dir().unwrap();
                 let error = super::task_status(&repo, None, |_| false).unwrap_err();
-                assert!(error.to_string().contains("Task was deleted"), "{error}");
+                assert!(error.to_string().contains("Work was deleted"), "{error}");
                 let status = super::task_status(&repo, Some("HISTORY-1"), |_| false).unwrap();
                 let snapshot = status.execution.as_ref().unwrap();
                 assert_eq!(
@@ -2594,12 +2594,13 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
         "{error}"
     );
     db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,?2,?3,?4)",
+        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?5)",
         [
             parent.task.id.as_str(),
             &parent.task.worktree.as_ref().unwrap().display().to_string(),
             &parent.task.branch,
             &parent.task.base_commit,
+            &parent.task.workspace_slug,
         ],
     )
     .unwrap();

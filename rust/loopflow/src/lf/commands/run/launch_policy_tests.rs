@@ -173,10 +173,17 @@ impl Table {
             ..loopflow_execution::harness::launch_for_test(kind, config, &admitted)
         };
         Ok(loopflow_execution::harness::launcher(kind)
-            .open(&launch)?
-            .process
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
+            .open(
+                &launch,
+                &loopflow_execution::harness::provider_launch::LaunchContext::current(
+                    config.cwd.as_deref().unwrap_or(self.repo.path()),
+                ),
+            )?
+            .launch
+            .argv
+            .iter()
+            .skip(1)
+            .cloned()
             .collect())
     }
 }

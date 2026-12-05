@@ -50,8 +50,9 @@ A single origin has an `origin_machine_id` and, for a copy, a collection time.
 A Session on several Machines lists each in `origins` with its collection time.
 
 For work sessions and workers, turn-end hooks ask the server to record each
-turn from the provider's transcript; at exit, the launching process catches any
-missed turns (and covers bare chats and batches without needing the server).
+turn from the provider's transcript; at exit, the server settles held work
+sessions and catches any missed turns, while bare chats, batches, and workers
+read the transcript directly without needing the server.
 Raw conversations started outside `lf` are shown live without recording usage
 rows.
 

@@ -7,6 +7,7 @@ mod runtime;
 pub use runtime::LfProcessRuntime;
 pub use runtime::{
     finish_session_attachment, register_session_attachment_interrupt, resume_session_agent_process,
+    resume_session_as,
 };
 
 pub use loopflow_storage::process::*;

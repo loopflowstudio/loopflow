@@ -125,16 +125,17 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// Start the terminal where the Task runs: continue a recorded conversation
     /// whose terminal stopped under a fresh request ID, or the
     /// phone's shell in the Task's checkout (repeating its ID starts nothing).
-    func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry) async throws {
+    func start(_ terminal: TerminalTarget, task: String, size: TerminalGeometry,
+               progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         let operation: ServerOperation = switch terminal {
         case .session(let id):
-            .sessionContinue(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task, agent: nil)
+            .sessionOpen(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task)
         case .shell:
             .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
         }
         // Starting a terminal can spawn its holder over SSH; wait for the server
         // rather than cancelling at the read deadline and leaving the outcome unknown.
-        _ = try await connection().request(operation).decode(Started.self)
+        _ = try await connection().request(operation, progress: progress).decode(Started.self)
     }
 
     /// The phone's one shell in a Task, named the same on every Machine.

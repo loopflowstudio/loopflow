@@ -15,13 +15,14 @@ mod dispatch;
 #[cfg(all(test, unix))]
 mod dispatch_tests;
 pub mod drive;
+pub(crate) mod exit;
 mod fact_writer;
 #[cfg(all(test, unix))]
 mod launch_matrix;
-pub(crate) mod native_exit;
 pub mod native_session;
 pub mod opencode;
 pub mod pi;
+pub mod provider_launch;
 pub mod step_lines;
 pub mod task_updates;
 
@@ -39,7 +40,12 @@ use crate::transcript::{Gap, Located, RetentionState};
 
 pub(crate) fn configure_vendor_std_env(command: &mut std::process::Command) -> Result<()> {
     let context = crate::os_process::execution_context()?;
-    set_vendor_std_env(command, &context.lf_bin, &context.lf_home)
+    set_vendor_std_env(
+        command,
+        &context.lf_bin,
+        &context.lf_home,
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )
 }
 
 pub(crate) fn configure_agent_env(
@@ -90,6 +96,7 @@ fn set_vendor_std_env(
     command: &mut std::process::Command,
     control_bin: &std::path::Path,
     control_home: &std::path::Path,
+    path: &std::ffi::OsStr,
 ) -> Result<()> {
     command
         .env("LF_BIN", control_bin)
@@ -98,9 +105,7 @@ fn set_vendor_std_env(
         .parent()
         .expect("absolute lf has a parent")
         .to_path_buf()];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    ));
+    paths.extend(std::env::split_paths(path));
     command.env("PATH", std::env::join_paths(paths)?);
     Ok(())
 }
@@ -127,6 +132,7 @@ mod environment_tests {
             provider.as_std_mut(),
             Path::new("/control/lf"),
             Path::new("/private"),
+            std::ffi::OsStr::new("/usr/bin:/bin"),
         )
         .unwrap();
         // Provider account environment is not conversation tool authority.
@@ -532,7 +538,11 @@ pub trait Launcher: Harness {
             "hookEventName": event, "additionalContext": text,
         }}))
     }
-    fn open(&self, launch: &Launch<'_>) -> Result<native_session::NativeClient>;
+    fn open(
+        &self,
+        launch: &Launch<'_>,
+        context: &provider_launch::LaunchContext,
+    ) -> Result<native_session::Prepared>;
     fn driver(
         &self,
         launch: &Launch<'_>,

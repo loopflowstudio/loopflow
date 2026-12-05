@@ -40,7 +40,12 @@ fn codex_task(
     home: &Path,
     files: &[(&str, &str)],
 ) -> (loopflow_test_support::MachineServer, PathBuf, String) {
-    let server = loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), home);
+    let server = loopflow_test_support::MachineServer::start_with_env(
+        env!("CARGO_BIN_EXE_lf"),
+        home,
+        &format!("{}:/usr/bin:/bin", home.join("bin").display()),
+        &[("CODEX_HOME", home.join(".codex").as_os_str())],
+    );
     let worktree = repo.create_named_worktree("native");
     for (path, content) in files {
         let path = worktree.join(path);

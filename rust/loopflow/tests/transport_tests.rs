@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use loopflow::server::wire::{ServerMessage, ServerOperation};
+use loopflow_model::id::LfSessionId;
 use loopflow_test_support::{MachineServer, TestRepo};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -27,6 +29,7 @@ use sha2::{Digest, Sha256};
 struct Fixture {
     home: tempfile::TempDir,
     repo: TestRepo,
+    login_shell: Option<PathBuf>,
 }
 
 impl Drop for Fixture {
@@ -83,6 +86,7 @@ impl Fixture {
         Self {
             home,
             repo: TestRepo::new(),
+            login_shell: None,
         }
     }
     fn command(&self, args: &[&str]) -> Command {
@@ -126,7 +130,11 @@ impl Fixture {
     }
     /// The Machine server under this home, stopped when dropped.
     fn machine_server(&self) -> MachineServer {
-        MachineServer::start(env!("CARGO_BIN_EXE_lf"), self.home.path())
+        MachineServer::start_with_path(
+            env!("CARGO_BIN_EXE_lf"),
+            self.home.path(),
+            &self.path_with_bin("/usr/bin:/bin"),
+        )
     }
     fn sql(&self) -> rusqlite::Connection {
         rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap()
@@ -142,11 +150,10 @@ impl Fixture {
         let provider = bin.join(name);
         std::fs::write(&provider, script).unwrap();
         std::fs::set_permissions(&provider, std::fs::Permissions::from_mode(0o755)).unwrap();
-        format!(
-            "{}:{}",
-            bin.display(),
-            std::env::var("PATH").unwrap_or_default()
-        )
+        self.path_with_bin(&std::env::var("PATH").unwrap_or_default())
+    }
+    fn path_with_bin(&self, path: &str) -> String {
+        format!("{}:{path}", self.home.path().join("bin").display())
     }
     /// Log each launch to `launches` and wait on its terminal.
     fn waiting_provider(&self) -> String {
@@ -253,36 +260,37 @@ read -r answer < /dev/tty
     fn held_viewer(&self, terminal: &str) -> Viewer {
         self.held_attach(terminal, json!({"kind":"attach","rows":24,"cols":80}))
     }
-    /// Start `argv` in a held terminal, as `session.start` does for a launch.
+    /// Run fixture code in a held Task shell.
     fn start_held(&self, argv: &[&str]) -> String {
-        let home = self.home.path().to_str().unwrap();
-        let env = [
-            ("HOME", home),
-            ("LF_HOME", home),
-            ("PATH", "/usr/bin:/bin"),
-            ("RUST_LOG", "off"),
-        ];
+        use loopflow::server::wire::{Operation, ServerOperation};
+        const TASK: &str = "task_5e55105e000040008000000000000077";
+        if !self
+            .sql()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
+                [TASK],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+        {
+            self.shell_task(TASK);
+        }
+        let script = format!("exec {}", shlex::try_join(argv.iter().copied()).unwrap());
         let started =
             loopflow_execution::machine::client::Connection::open_at(&self.endpoint("machine"))
                 .unwrap()
-                .request(loopflow::server::wire::Operation::Server(
-                    loopflow::server::wire::ServerOperation::SessionStart {
-                        session: None,
-                        request: uuid::Uuid::new_v4().to_string(),
-                        argv: argv.iter().map(|arg| arg.to_string()).collect(),
-                        cwd: self.repo.path().to_path_buf(),
-                        env: env
-                            .iter()
-                            .map(|(name, value)| (name.to_string(), value.to_string()))
-                            .collect(),
-                        rows: 24,
-                        cols: 80,
-                        placement: None,
-                    },
-                ))
+                .request(Operation::Server(ServerOperation::TaskShellStart {
+                    issue: TASK.to_owned(),
+                    shell_id: uuid::Uuid::new_v4().to_string(),
+                    rows: 24,
+                    cols: 80,
+                    bootstrap: Some(json!({"script": script, "files": {}}).to_string()),
+                    command: vec![],
+                }))
                 .unwrap();
         started.result["terminal_id"].as_str().unwrap().to_owned()
     }
+
     /// A view of a held terminal attached with `request`.
     #[track_caller]
     fn held_attach(&self, terminal: &str, request: Value) -> Viewer {
@@ -569,25 +577,17 @@ fn rex_open_starts_a_fresh_conversation_in_the_task_worktree() {
     );
     let worktree = fixture.repo.create_named_worktree("fresh-task");
     support::register_sibling_task(&registered, "INF-124", "fresh-task", &worktree);
-    // Rex children find the provider on the server's PATH, the guarded `bin`,
-    // and their $HOME is the server's, so the script names the fixture's.
-    let provider = bin.join("claude");
-    std::fs::write(
-        &provider,
-        format!(
-            r#"#!/bin/sh
+    fixture.provider(
+        r#"#!/bin/sh
 if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
 stty -echo < /dev/tty
-pwd -P >> '{home}/launches'
+pwd -P >> "$HOME/launches"
 printf 'fresh-ready\r\n'
 read -r answer < /dev/tty
-printf '%s' "$answer" > '{home}/answer'
+printf '%s' "$answer" > "$HOME/answer"
 "#,
-            home = fixture.home.path().display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&provider, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
+    let _server = fixture.machine_server();
     let agent = fixture
         .command(&["set", "--global", "default_agent", "claude"])
         .output()
@@ -1043,10 +1043,7 @@ fn a_held_conversation_outlives_its_view() {
     fixture.held_ends(&held);
 }
 
-/// Two `lf resume`s of one Session at once start one provider. Both decide
-/// before either launch runs, so both start a launch terminal; the one that
-/// loses ends, and its view joins the terminal running the conversation
-/// instead of leaving a view nested in a held terminal nobody sees.
+/// Two `lf resume`s of the same Session share one start and one terminal.
 #[test]
 fn simultaneous_resumes_share_one_provider_and_leave_no_view_behind() {
     let fixture = Fixture::new();
@@ -1181,13 +1178,13 @@ fn piped_resume_json_runs_here_and_returns_once() {
 
 fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     let fixture = Fixture::new();
-    let _server = fixture.machine_server();
     let bin = fixture.home.path().join("bin");
     // The only executable provider is this stand-in; no native turn is sent.
     fixture.provider(
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\nprintf '%s\\n' \"$LF_CAPTURE_KEY\" >> \"$HOME/launches\"\n",
     );
     let path = format!("{}:/usr/bin:/bin", bin.display());
+    let _server = fixture.machine_server();
     let prepared = fixture
         .command(&["-a", source_provider, "resume", "--prepare", "--json"])
         .env("PATH", &path)
@@ -1218,13 +1215,13 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     .unwrap();
     let transcript = if source_provider == "codex" {
         fixture.home.path().join(format!(
-            "codex/sessions/2026/11/02/rollout-2026-11-02T00-00-00-{native}.jsonl"
+            ".codex/sessions/2026/11/02/rollout-2026-11-02T00-00-00-{native}.jsonl"
         ))
     } else {
         fixture
             .home
             .path()
-            .join(format!("claude/projects/fixture/{native}.jsonl"))
+            .join(format!(".claude/projects/fixture/{native}.jsonl"))
     };
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let request = "Keep the original request";
@@ -1241,8 +1238,8 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     let viewer = fixture
         .command(&args)
         .env("PATH", &path)
-        .env("CLAUDE_CONFIG_DIR", fixture.home.path().join("claude"))
-        .env("CODEX_HOME", fixture.home.path().join("codex"))
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -2596,14 +2593,41 @@ impl<'a> ServerProof<'a> {
         command
     }
 
+    fn prepare_held_session(&self, task: Option<&str>) -> LfSessionId {
+        let mut argv = vec!["-a", "claude", "resume", "--prepare", "--json"];
+        if let Some(task) = task {
+            argv.extend(["--task", task]);
+        }
+        let prepared = self.command(&argv).output().unwrap();
+        assert!(prepared.status.success(), "{prepared:?}");
+        let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
+        prepared["id"].as_str().unwrap().into()
+    }
+
+    fn start_held_session(&self, session: &LfSessionId) -> String {
+        let started = self
+            .connect()
+            .request(held_session_open(
+                session,
+                &uuid::Uuid::new_v4().to_string(),
+            ))
+            .unwrap();
+        started.result["terminal_id"].as_str().unwrap().to_owned()
+    }
+
     fn launch(&self) -> Child {
-        let mut command = self.command(&["server", "run"]);
         let tailscale = self.fixture.home.path().join("bin/tailscale");
-        if tailscale.exists() {
-            command.env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", tailscale.parent().unwrap().display()),
-            );
+        let path = if tailscale.exists() || self.fixture.login_shell.is_some() {
+            "/usr/bin:/bin".to_owned()
+        } else {
+            std::env::var("PATH").unwrap_or_default()
+        };
+        let mut command = self.command(&["server", "run"]);
+        command.env_remove("SHELL");
+        if let Some(shell) = &self.fixture.login_shell {
+            command.env("SHELL", shell).env("PATH", path);
+        } else {
+            command.env("PATH", self.fixture.path_with_bin(&path));
         }
         command
             .env_remove("RUST_LOG")
@@ -3783,7 +3807,8 @@ fn a_launch_that_found_no_provider_leaves_nothing_to_resume() {
     // lf appends its tool directories to any PATH, so a Claude Code installed
     // in one of the system's is found and nothing here is missing.
     let bare = "/usr/bin:/bin:/usr/sbin:/sbin";
-    let searched = loopflow_execution::os_process::tool_path(bare, fixture.home.path());
+    let server_path = fixture.path_with_bin(&std::env::var("PATH").unwrap_or_default());
+    let searched = loopflow_execution::os_process::tool_path(&server_path, fixture.home.path());
     if let Some(found) = searched
         .split(':')
         .map(|dir| Path::new(dir).join("claude"))
@@ -3793,7 +3818,6 @@ fn a_launch_that_found_no_provider_leaves_nothing_to_resume() {
         return;
     }
     let _service = ServerProof::start(&fixture, false);
-    let path = fixture.waiting_provider();
     let missing = fixture
         .command(&["-a", "claude", "resume"])
         .env("PATH", bare)
@@ -3801,9 +3825,23 @@ fn a_launch_that_found_no_provider_leaves_nothing_to_resume() {
         .env_remove("RUST_LOG")
         .output()
         .unwrap();
-    // The held terminal relays the launcher's error on its one stream.
-    let shown = String::from_utf8_lossy(&missing.stdout);
-    assert!(shown.contains("'claude' is not installed"), "{missing:?}");
+    // The start failed before the CLI attached to any terminal.
+    let shown = String::from_utf8_lossy(&missing.stderr);
+    assert_eq!(
+        shown.matches("'claude' is not installed").count(),
+        1,
+        "{missing:?}"
+    );
+    assert!(missing.stdout.is_empty(), "{missing:?}");
+    let live: i64 = fixture
+        .sql()
+        .query_row(
+            "SELECT count(*) FROM held_terminals WHERE ended_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(live, 0);
     let log = std::fs::read_to_string(fixture.home.path().join("logs/lf.log")).unwrap();
     assert!(log.contains("'claude' is not installed"), "{log}");
     // The launcher answered the opening with its own error, before the pane's status line.
@@ -3811,6 +3849,7 @@ fn a_launch_that_found_no_provider_leaves_nothing_to_resume() {
     assert!(reason.starts_with("'claude' is not installed"), "{reason}");
     assert!(!reason.contains("status"), "{reason}");
 
+    let path = fixture.waiting_provider();
     fixture.resume_starts_a_new_thread(&path, 1);
 }
 
@@ -3899,46 +3938,385 @@ read -r answer < /dev/tty
     fixture.held_ends(&held);
 }
 
+fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
+    ServerOperation::SessionOpen {
+        session: session.clone(),
+        request: request.to_owned(),
+        rows: 40,
+        cols: 60,
+        task: None,
+        machine: None,
+        settings: None,
+        placement: None,
+    }
+}
+
 #[test]
-fn continuing_a_session_starts_one_held_terminal() {
-    let fixture = Fixture::new();
-    let service = ServerProof::start(&fixture, false);
-    let prepared = service
-        .command(&["-a", "claude", "resume", "--prepare", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        prepared.status.success(),
-        "{}",
-        String::from_utf8_lossy(&prepared.stderr)
+fn session_open_uses_the_machine_login_environment_until_server_restart() {
+    let mut fixture = Fixture::new();
+    let home = fixture.home.path();
+    fixture.named_provider(
+        "login-shell",
+        r#"#!/bin/sh
+test "$1" = -ilc || exit 1
+# The first boot takes longer than the old two-second probe budget.
+if [ ! -f "$HOME/profile-runs" ]; then /bin/sleep 3; fi
+printf 'profile ran\n' >> "$HOME/profile-runs"
+printf 'startup chatter without a newline'
+export PATH="$HOME/bin:/usr/bin:/bin"
+export LOOPFLOW_QA_SNAPSHOT="$(/bin/cat "$HOME/profile-value")
+value=with=equals"
+export LF_SNAPSHOT=no TERM=dumb COLORTERM=none
+eval "$2" || exit
+printf 'logout chatter\n'
+"#,
     );
-    let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
-    let session = prepared["id"].as_str().unwrap();
-    let continuing = |session: &str| {
+    fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+case ":$PATH:" in *":$HOME/.opencode/bin:"*) repaired=yes;; *) repaired=no;; esac
+printf 'value=%s\nLF=%s\nTERM=%s\nCOLORTERM=%s\nrepaired=%s\n' \
+    "${LOOPFLOW_QA_SNAPSHOT-unset}" "${LF_SNAPSHOT-unset}" "$TERM" "$COLORTERM" "$repaired" > "$HOME/launch-env"
+printf 'ready\n'
+read -r answer
+"#,
+    );
+    fixture.login_shell = Some(home.join("bin/login-shell"));
+    std::fs::write(home.join("profile-value"), "at-boot").unwrap();
+    let mut service = ServerProof::start(&fixture, false);
+    std::fs::write(home.join("profile-value"), "after-restart").unwrap();
+    let open = |service: &ServerProof<'_>, expected: &str| {
+        let session = service.prepare_held_session(None);
+        let terminal = service.start_held_session(&session);
+        let mut viewer = fixture.held_viewer(&terminal);
+        until_out(&mut viewer, "ready");
+        let launch = std::fs::read_to_string(home.join("launch-env")).unwrap();
+        assert_eq!(
+            launch,
+            format!("value={expected}\nLF=unset\nTERM=xterm-256color\nCOLORTERM=truecolor\nrepaired=yes\n"),
+        );
+        viewer.input("done\n");
+        viewer.finish();
+        fixture.held_ends(&terminal);
+    };
+    open(&service, "at-boot\nvalue=with=equals");
+    assert_eq!(
+        std::fs::read_to_string(home.join("profile-runs")).unwrap(),
+        "profile ran\n"
+    );
+    service.restart();
+    service.ready();
+    open(&service, "after-restart\nvalue=with=equals");
+    assert_eq!(
+        std::fs::read_to_string(home.join("profile-runs")).unwrap(),
+        "profile ran\nprofile ran\n"
+    );
+
+    // A failed probe can emit a complete environment. The server still
+    // discards it and finds the provider on its inherited, repaired PATH.
+    let local_bin = home.join(".local/bin");
+    std::fs::create_dir_all(&local_bin).unwrap();
+    std::fs::rename(home.join("bin/claude"), local_bin.join("claude")).unwrap();
+    std::fs::write(
+        home.join("bin/login-shell"),
+        "#!/bin/sh\nexport LOOPFLOW_QA_SNAPSHOT=discard-me\neval \"$2\"\nexit 1\n",
+    )
+    .unwrap();
+    service.restart();
+    service.ready();
+    open(&service, "unset");
+}
+
+#[test]
+fn session_open_starts_one_held_terminal() {
+    let fixture = Fixture::new();
+    fixture.waiting_provider();
+    let service = ServerProof::start(&fixture, false);
+    let session = service.prepare_held_session(None);
+    let open = |session: &LfSessionId, progress: &mut Vec<String>| {
         service
             .connect()
-            .request(loopflow::server::wire::Operation::Server(
-                loopflow::server::wire::ServerOperation::SessionContinue {
-                    session: session.into(),
-                    request: "phone-continue".into(),
-                    rows: 40,
-                    cols: 60,
-                    task: None,
-                    machine: None,
-                    agent: None,
-                },
-            ))
+            .request_reporting(
+                held_session_open(session, "phone-open"),
+                None,
+                None,
+                loopflow_execution::engine::ErrorCode::OutcomeUnknown,
+                None,
+                &mut |step| progress.push(step),
+            )
+            .map_err(loopflow_execution::machine::client::RequestError::into_error)
     };
-    let started = continuing(session).unwrap();
+    let mut progress = Vec::new();
+    let started = open(&session, &mut progress).unwrap();
+    assert!(
+        progress.iter().any(|step| step == "Preparing claude"),
+        "{progress:?}"
+    );
+    progress.clear();
     let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
     // A repeat after a lost answer starts nothing.
-    let repeated = continuing(session).unwrap();
+    let repeated = open(&session, &mut progress).unwrap();
     assert_eq!(repeated.result["terminal_id"], terminal.as_str());
-    let missing = continuing("session_00000000000040008000000000000099").unwrap_err();
+    assert!(progress.is_empty(), "{progress:?}");
+    let missing = open(
+        &"session_00000000000040008000000000000099".into(),
+        &mut progress,
+    )
+    .unwrap_err();
     assert!(
         format!("{missing:#}").contains("Session is unavailable"),
         "{missing:#}"
     );
+
+    let launch = fixture.launches(1).pop().unwrap();
+    let capture = launch.split(':').nth(1).unwrap();
+    let receipt = fixture
+        .home
+        .path()
+        .join("runs")
+        .join(&capture[..2])
+        .join(capture)
+        .join("terminal.json");
+    assert!(
+        !receipt.exists(),
+        "startup wrote an exit receipt before the provider exited"
+    );
+    let mut viewer = fixture.held_viewer(&terminal);
+    until_out(&mut viewer, "ready for");
+    viewer.input("done\n");
+    viewer.finish();
+    fixture.held_ends(&terminal);
+    let receipt: Value = serde_json::from_slice(&std::fs::read(receipt).unwrap()).unwrap();
+    assert_eq!(receipt["outcome"], "completed");
+}
+
+#[test]
+fn session_open_feeds_claude_a_large_first_message_then_viewer_input() {
+    let fixture = Fixture::new();
+    fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+case "$*" in *first-message-marker*) exit 11;; esac
+if env | grep -Fq first-message-marker; then exit 12; fi
+cat > "$HOME/first-input" || exit 13
+stty -echo < /dev/tty || exit 14
+printf 'ready for keys\n'
+IFS= read -r answer < /dev/tty || exit 15
+printf 'received: %s\n' "$answer"
+"#,
+    );
+    let service = ServerProof::start(&fixture, false);
+    let session = service.prepare_held_session(None);
+    let marker = "first-message-marker";
+    // Short words exercise 400 KB of stdin without a single 400 KB tokenizer piece.
+    let message = format!(
+        "{marker}\n{}{marker}",
+        "large initial input\n".repeat(20_000)
+    );
+    fixture
+        .sql()
+        .execute(
+            "UPDATE agent_sessions SET request=?2 WHERE id=?1",
+            rusqlite::params![session.as_str(), message],
+        )
+        .unwrap();
+
+    let terminal = service.start_held_session(&session);
+    let mut viewer = fixture.held_viewer(&terminal);
+    until_out(&mut viewer, "ready for keys");
+    let input = std::fs::read_to_string(fixture.home.path().join("first-input")).unwrap();
+    assert!(input.contains(&message), "Claude's first message changed");
+    viewer.input("through the terminal\n");
+    until_out(&mut viewer, "received: through the terminal");
+    viewer.finish();
+    fixture.held_ends(&terminal);
+}
+
+#[test]
+fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
+    let fixture = Fixture::new();
+    fixture.waiting_provider();
+    let service = ServerProof::start(&fixture, false);
+    let session = service.prepare_held_session(None);
+    // Provider preparation cannot write its context delivery under a file.
+    std::fs::write(fixture.home.path().join("context-deliveries"), "").unwrap();
+    let mut client = service.connect();
+    client
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    let id = client
+        .send(held_session_open(&session, "first-open"))
+        .unwrap();
+    let progress = client.receive().unwrap().unwrap();
+    assert!(
+        matches!(&progress, ServerMessage::Progress { id: of, step } if of == &id && step == "Preparing claude"),
+        "{progress:?}"
+    );
+    let reply = client.receive().unwrap().unwrap();
+    let ServerMessage::Error {
+        id: Some(of),
+        message,
+        ..
+    } = reply
+    else {
+        panic!("expected the start error, got {reply:?}");
+    };
+    assert_eq!(of, id);
+    assert!(message.contains("File exists"), "{message}");
+    let next = client.send(ServerOperation::ServerDiagnostics).unwrap();
+    let reply = client.receive().unwrap().unwrap();
+    assert!(
+        matches!(&reply, ServerMessage::Response { id, .. } if id == &next),
+        "{reply:?}"
+    );
+
+    let (live, failure): (i64, String) = fixture
+        .sql()
+        .query_row(
+            "SELECT (SELECT count(*) FROM held_terminals WHERE ended_at IS NULL), start_failure
+             FROM agent_sessions WHERE id=?1",
+            [session.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(live, 0);
+    assert_eq!(failure, message);
+}
+
+#[test]
+fn antigravity_steer_restarts_the_provider_in_the_same_terminal() {
+    let fixture = Fixture::new();
+    let path = fixture.named_provider(
+        "agy",
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then printf '1.5.13\n'; exit; fi
+printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
+if [ -n "$LF_LAUNCH_STEERS" ]; then
+  [ -z "$LF_WAKE_STEERS" ] || exit 68
+  printf '%s\n' "$@" > "$HOME/wake-argv"
+  printf 'steer opened in the same terminal\r\n'
+fi
+exec python3 "$HOME/bin/agy_fixture.py" "$@"
+"#,
+    );
+    std::fs::write(
+        fixture.home.path().join("bin/agy_fixture.py"),
+        include_bytes!("../../loopflow-execution/tests/support/agy_cli.py"),
+    )
+    .unwrap();
+    std::fs::write(fixture.home.path().join("tui-hold"), "").unwrap();
+    let _service =
+        MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
+    let mut command = fixture.command(&["-a", "agy", "resume"]);
+    command.env("PATH", path);
+    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    let first = fixture.launches(1).pop().unwrap();
+    let session = session_of(&fixture.sql(), &first);
+    let terminal = fixture.terminal_of(&session);
+    let old_pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
+    let (holder, _) = command_line(old_pid);
+    let steer = fixture
+        .command(&["steer", &session, "use the other table"])
+        .output()
+        .unwrap();
+    assert!(steer.status.success(), "{steer:?}");
+
+    view.wait_text("steer opened in the same terminal");
+    let second = fixture.launches(2).pop().unwrap();
+    let arguments = fixture.wait_file("wake-argv");
+    assert!(arguments.lines().any(|arg| arg == "-i"));
+    assert!(arguments.contains("use the other table"));
+    let new_pid: libc::pid_t = second.split(':').next().unwrap().parse().unwrap();
+    assert_ne!(old_pid, new_pid);
+    assert!(!alive(old_pid));
+    assert_eq!(command_line(new_pid).0, holder);
+    assert!(command_line(holder).1.contains("holder run"));
+    assert_eq!(fixture.terminal_of(&session), terminal);
+
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"/exit\n")
+        .unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+    let sql = fixture.sql();
+    let (released, delivered): (bool, bool) = sql
+        .query_row(
+            "SELECT attached_lf_process_id IS NULL, EXISTS(
+           SELECT 1 FROM steer_delivered WHERE session_id=?1 AND delivered_at IS NOT NULL
+         ) FROM agent_sessions WHERE id=?1",
+            [&session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(released && delivered);
+}
+
+#[test]
+fn held_codex_keeps_its_app_server_across_server_restart() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let script = concat!(
+        "#!/bin/sh\nexec python3 '",
+        env!("CARGO_MANIFEST_DIR"),
+        "/../loopflow-execution/tests/support/native_codex.py' \"$@\"\n",
+    );
+    let path = fixture.named_provider("codex", script);
+    std::fs::write(fixture.home.path().join("wait-approval"), "").unwrap();
+    let mut command = fixture.command(&["-a", "codex", "resume"]);
+    command.env("PATH", &path);
+    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    view.wait_text("permission pending");
+    let key = fixture.wait_file("launched");
+    let session = session_of(&fixture.sql(), &format!("0:{}:", key.trim()));
+    let terminal = fixture.terminal_of(&session);
+    let identities = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT attached_pid, agent_pid FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| Ok((row.get::<_, libc::pid_t>(0)?, row.get::<_, libc::pid_t>(1)?)),
+            )
+            .unwrap()
+    };
+    let (client, app_server) = identities();
+    let _client = KillOnDrop(client);
+    let _app_server = KillOnDrop(app_server);
+    assert_ne!(client, app_server);
+    let (holder, client_command) = command_line(client);
+    assert!(client_command.contains("--remote"), "{client_command}");
+    let (_, holder_command) = command_line(holder);
+    assert!(holder_command.contains("holder run"), "{holder_command}");
+    assert!(command_line(app_server).1.contains("app-server"));
+
+    service.stop();
+    assert!(alive(app_server));
+    service.child = Some(service.launch());
+    service.ready();
+    assert_eq!(identities(), (client, app_server));
+
+    let mut reattached =
+        Terminal::spawn_with_placement(fixture.command(&["resume", &session]), Some(true));
+    reattached.wait_text("permission pending");
+    reattached
+        .keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"decline\n")
+        .unwrap();
+    assert!(reattached.wait_exit().success());
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while alive(app_server) {
+        assert!(
+            Instant::now() < deadline,
+            "app-server outlived its held client"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]
@@ -3946,8 +4324,11 @@ fn held_session_survives_server_restart() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
     let home = fixture.home.path();
-    let script = r#"
-echo $$ > "$HOME/agent.pid"
+    let path = fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+[ -z "${RESUME_FIXTURE+x}" ] || exit 11
+printf '%s:%s:%s\n' "$$" "$LF_CAPTURE_KEY" "$*" >> "$HOME/launches"
 printf 'restart:before\n'
 while [ ! -e "$HOME/offline" ]; do sleep 0.05; done
 printf 'restart:offline-one\nrestart:offline-two\n'
@@ -3956,35 +4337,21 @@ while [ ! -e "$HOME/online" ]; do sleep 0.05; done
 printf 'restart:online\n'
 while [ ! -e "$HOME/stop" ]; do sleep 0.05; done
 exit 3
-"#;
-    let started = service
-        .connect()
-        .request(loopflow::server::wire::Operation::Server(
-            loopflow::server::wire::ServerOperation::SessionStart {
-                session: None,
-                request: "held-restart".into(),
-                argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
-                cwd: home.to_path_buf(),
-                env: vec![
-                    ("PATH".into(), "/usr/bin:/bin".into()),
-                    ("HOME".into(), home.display().to_string()),
-                ],
-                rows: 24,
-                cols: 80,
-                placement: None,
-            },
-        ))
-        .unwrap();
-    let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
-    let agent: libc::pid_t = fixture.wait_file("agent.pid").trim().parse().unwrap();
+"#,
+    );
+    let mut command = fixture.command(&["-a", "claude", "resume"]);
+    command.env("PATH", path).env("RESUME_FIXTURE", "supplied");
+    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    let started = fixture.launches(1).pop().unwrap();
+    let agent: libc::pid_t = started.split(':').next().unwrap().parse().unwrap();
     let _agent = KillOnDrop(agent);
-    // The agent's parent is the holder, not the server.
-    let (holder, _) = command_line(agent);
+    let session = session_of(&fixture.sql(), &started);
+    let terminal = fixture.terminal_of(&session);
+    let (holder, agent_command) = command_line(agent);
     let (_, holder_command) = command_line(holder);
+    assert!(agent_command.contains("claude"), "{agent_command}");
     assert!(holder_command.contains("holder run"), "{holder_command}");
 
-    let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
     view.wait_text("restart:before");
 
     // Stop the server before asking the agent to write into the holder's ring.
@@ -3993,6 +4360,33 @@ exit 3
     unsafe { libc::kill(server.id() as libc::pid_t, libc::SIGTERM) };
     let mut server = server;
     server.wait().unwrap();
+    // Restore the incomplete claim a server killed during the handoff leaves.
+    let identity = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT attached_pid, attached_os_started_at, agent_pid, agent_os_started_at
+         FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<i64>>(0)?,
+                        row.get::<_, Option<i64>>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                        row.get::<_, Option<i64>>(3)?,
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    let recorded = identity();
+    assert_eq!(recorded.0, Some(i64::from(agent)));
+    assert!(recorded.1.is_some());
+    assert_eq!((recorded.2, recorded.3), (recorded.0, recorded.1));
+    fixture.sql().execute(
+        "UPDATE agent_sessions SET attached_pid=?2, agent_pid=NULL, agent_os_started_at=NULL WHERE id=?1",
+        rusqlite::params![session, server.id()],
+    ).unwrap();
     let stopped = view.screen.lock().unwrap().len();
     std::fs::write(home.join("offline"), "").unwrap();
     fixture.wait_file("offline-written");
@@ -4001,6 +4395,7 @@ exit 3
 
     service.child = Some(service.launch());
     service.ready();
+    assert_eq!(identity(), recorded, "adoption should complete the handoff");
     // The relay emits this terminal query when it finishes catching up.
     view.wait_text("\x1b[5n");
     std::fs::write(home.join("online"), "").unwrap();
@@ -4022,15 +4417,6 @@ exit 3
         "{text:?}"
     );
 
-    // The terminal's Session names its provider, as a launch records it.
-    fixture
-        .sql()
-        .execute(
-            "INSERT INTO agent_sessions(id,title,title_source,created_at,provider,cwd,input_published,held_terminal_id)
-             VALUES('session_held_restart','Held','generated',1,'claude',?2,1,?1)",
-            rusqlite::params![terminal, home.to_str().unwrap()],
-        )
-        .unwrap();
     // SIGKILL the server; the agent exits 3 while none runs.
     service.stop();
     std::fs::write(home.join("stop"), "").unwrap();
@@ -4090,22 +4476,7 @@ fn a_held_view_meeting_another_build_reopens_as_the_installed_lf() {
         "echo $$ > {home}/agent.pid; i=0; while :; do i=$((i+1)); printf 'tick:%d\\n' $i; sleep 0.1; done",
         home = home.display()
     );
-    let started = service
-        .connect()
-        .request(loopflow::server::wire::Operation::Server(
-            loopflow::server::wire::ServerOperation::SessionStart {
-                session: None,
-                request: "held-other-build".into(),
-                argv: vec!["/bin/sh".into(), "-c".into(), script],
-                cwd: home.to_path_buf(),
-                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-                rows: 24,
-                cols: 80,
-                placement: None,
-            },
-        ))
-        .unwrap();
-    let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
+    let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
     let mut view =
         Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
     view.wait_text("tick:3");
@@ -4203,22 +4574,7 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
         "echo $$ > {home}/agent.pid; i=0; while :; do i=$((i+1)); printf 'tick:%d\\n' $i; sleep 0.1; done",
         home = home.display()
     );
-    let started = service
-        .connect()
-        .request(loopflow::server::wire::Operation::Server(
-            loopflow::server::wire::ServerOperation::SessionStart {
-                session: None,
-                request: "held-stopped".into(),
-                argv: vec!["/bin/sh".into(), "-c".into(), script],
-                cwd: home.to_path_buf(),
-                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-                rows: 24,
-                cols: 80,
-                placement: None,
-            },
-        ))
-        .unwrap();
-    let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
+    let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
     let deadline = Instant::now() + Duration::from_secs(20);
     let agent: libc::pid_t = loop {
         if let Some(pid) = std::fs::read_to_string(home.join("agent.pid"))
@@ -4309,25 +4665,15 @@ fn session_attach_waits_for_a_holder_stopped_at_server_startup() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
     let home = fixture.home.path();
-    let session: loopflow_model::id::LfSessionId = "session_held_attach".into();
     let script = format!(
         "echo $$ > {home}/agent.pid; i=0; while [ ! -e {home}/stop ]; do i=$((i+1)); printf 'tick:%d\\n' $i; sleep 0.1; done",
         home = home.display()
     );
-    let started = service
-        .connect()
-        .request(Operation::Server(ServerOperation::SessionStart {
-            session: Some(session.clone()),
-            request: "held-attach".into(),
-            argv: vec!["/bin/sh".into(), "-c".into(), script],
-            cwd: home.to_path_buf(),
-            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-            rows: 24,
-            cols: 80,
-            placement: None,
-        }))
-        .unwrap();
-    let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
+    fixture.provider(&format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\n{script}\n"
+    ));
+    let session = service.prepare_held_session(None);
+    let terminal = service.start_held_session(&session);
     let deadline = Instant::now() + Duration::from_secs(20);
     let agent: libc::pid_t = loop {
         if let Some(pid) = std::fs::read_to_string(home.join("agent.pid"))
@@ -4450,35 +4796,20 @@ fn server_threads_do_not_grow_with_held_terminals() {
     let service = ServerProof::start(&fixture, false);
     let home = fixture.home.path();
     let server = service.child.as_ref().unwrap().id();
-    let start = |request: String| {
+    let start = || {
         let script = format!(
             "while [ ! -e {}/stop ]; do echo tick; sleep 0.1; done",
             home.display()
         );
-        let started = service
-            .connect()
-            .request(loopflow::server::wire::Operation::Server(
-                loopflow::server::wire::ServerOperation::SessionStart {
-                    session: None,
-                    request,
-                    argv: vec!["/bin/sh".into(), "-c".into(), script],
-                    cwd: home.to_path_buf(),
-                    env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-                    rows: 24,
-                    cols: 80,
-                    placement: None,
-                },
-            ))
-            .unwrap();
-        let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
+        let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
         let (view, answer) = fixture.held_entrance(&terminal);
         assert_eq!(answer, "hosted");
         (terminal, view)
     };
-    let mut held = vec![start("first".into())];
+    let mut held = vec![start()];
     let one = thread_count(server);
     const MORE: usize = 8;
-    held.extend((0..MORE).map(|more| start(format!("more-{more}"))));
+    held.extend((0..MORE).map(|_| start()));
     // The runtime's own pool may add a worker; a thread per terminal or per
     // view would add at least MORE.
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -4506,7 +4837,6 @@ fn server_threads_do_not_grow_with_held_terminals() {
 fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     let fixture = Fixture::new();
     let service = ServerProof::start(&fixture, false);
-    let home = fixture.home.path();
     let task = "task_5e55105e000040008000000000000008";
     fixture.shell_task(task);
     fixture.sql().execute("UPDATE tasks SET issue_title='Abandoned held',issue_description='',updated_at=1 WHERE id=?1", [task]).unwrap();
@@ -4517,30 +4847,11 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
             [task],
         )
         .unwrap();
-    let started = service
-        .connect()
-        .request(loopflow::server::wire::Operation::Server(
-            loopflow::server::wire::ServerOperation::SessionStart {
-                session: None,
-                request: "abandoned".into(),
-                argv: vec!["/bin/sh".into(), "-c".into(), "sleep 600".into()],
-                cwd: home.to_path_buf(),
-                env: vec![("PATH".into(), "/usr/bin:/bin".into())],
-                rows: 24,
-                cols: 80,
-                placement: None,
-            },
-        ))
-        .unwrap();
-    let terminal = started.result["terminal_id"].as_str().unwrap().to_owned();
-    fixture
-        .sql()
-        .execute(
-            "INSERT INTO agent_sessions(id,title,title_source,created_at,provider,cwd,input_published,held_terminal_id,task_id,interactive)
-             VALUES('session_held_abandoned','Held','generated',1,'claude',?2,1,?1,?3,1)",
-            rusqlite::params![terminal, home.to_str().unwrap(), task],
-        )
-        .unwrap();
+    fixture.provider(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\nexec sleep 600\n",
+    );
+    let session = service.prepare_held_session(Some(task));
+    let terminal = service.start_held_session(&session);
     // Open, the conversation stays however long nobody views it.
     let _ = fixture.command(&["task", "retire", task]).output().unwrap();
     fixture.assert_held_hosted(&terminal);

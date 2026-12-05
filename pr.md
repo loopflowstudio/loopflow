@@ -6,9 +6,9 @@ Start work session providers directly in the terminal holder
 
 Opening a work session used to run a second `lf resume` inside its terminal and resolve the Session again. The Machine now resolves the Session under one launch lock and starts the provider directly in the holder, where it stays across server restarts.
 
-- `lf resume`, Desktop, and phone display server startup progress and failures before attaching to the terminal. Recovery and idle wake use the same launch path.
-- Work sessions always use the owning Machine server's environment: home, a `PATH` that finds providers and common tools, nothing from shell startup files. A key exported in `.zshrc` no longer reaches a work session opened from that shell. Chats keep the shell's environment.
-- The holder and viewer share the frame codec. Chat and work session exits use the same settlement code, and provider launch settings no longer carry the launch lock.
-- The chat path still passes an owned `Option<File>` through six functions between opening and spawning. Collapsing that path is deferred to LOO-1263.
+- `lf resume`, Desktop, and phone display server startup progress and failures before attaching to the terminal. Recovery and Antigravity's in-place idle restart use the same launch path.
+- Work sessions use the owning Machine server's environment on every start. The login-managed server has the home directory and a repaired `PATH` for providers and common tools. Settings exported only by `.zshrc` reach chats opened from that shell.
+- The holder and viewer share the frame codec. Chat and work session exits use the same settlement code. LOO-1263 tracks simplifying how the chat launch path passes the lock.
+- Antigravity work sessions that were already open at upgrade resume idle wake when reopened. Until then, steers arrive after a tool call or on the next turn.
 
 Run `lf resume --task <ID>` and watch startup progress before the provider appears. Open the same Session in a second terminal to attach to the running provider.

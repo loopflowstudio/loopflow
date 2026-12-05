@@ -261,12 +261,15 @@ lf -a pi implement
 lf -b -a pi:anthropic/claude-sonnet-4-6 implement
 ```
 
-Pi 1.3.0 is the baseline. Pi owns its own credentials and session files
-(API keys in your environment or Doppler work automatically for chats and
-headless runs started from a shell; a work session gets the Machine server's
-environment, so a key exported in your shell does not reach it). Headless runs use
-Pi RPC; interactive runs keep Pi's native terminal UI. Pi does not sandbox
-tools and does not support cross-harness history transfer.
+Pi 1.3.0 is the baseline. Pi owns its own credentials and session files. API keys
+in your environment or injected by Doppler work for chats and headless runs
+started from that shell. Work sessions use the Machine server's startup
+environment, including exports in the Machine's login shell startup files.
+Run `lf server restart` to pick up changes to those files. Keys exported only in
+the terminal running `lf resume` do not reach the work session.
+
+Headless runs use Pi RPC and interactive runs keep Pi's native terminal UI. Pi
+does not sandbox tools and does not support cross-harness history transfer.
 
 ### Antigravity
 

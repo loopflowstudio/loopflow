@@ -225,7 +225,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         .env
         .insert("TTY_OUT".into(), first_tty.display().to_string());
     let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
     let pid = listing().child.pid;
@@ -371,7 +371,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
 fn held_children_get_ghostty_identity_and_default_terminal_colors() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let host_names = crate::terminal_host::HOST_CONTEXT
         .iter()
         .copied()
@@ -432,7 +432,7 @@ printf 'program=%s colors=%s:%s\n' "$TERM_PROGRAM" "$TERM" "$COLORTERM"; read li
 fn an_interrupted_paste_ends_before_the_next_view_types() {
     let ledger = TestLedgerGuard::new();
     let place = holder();
-    let mut registry = Registry::open(BUILD).unwrap();
+    let mut registry = Registry::open(BUILD, Default::default()).unwrap();
     for interruption in ["disconnect", "another view", "restart"] {
         let end = ledger.home().join(interruption.replace(' ', "-"));
         let script = r#"stty raw -echo
@@ -474,7 +474,7 @@ printf 'reply:%s\r\n' "$line""#;
             first = None;
             wait_for_end();
             if interruption == "restart" {
-                registry = Registry::open(BUILD).unwrap();
+                registry = Registry::open(BUILD, Default::default()).unwrap();
             }
             let mut next = View::attach(&terminal);
             next.type_in(b"next\n");
@@ -499,7 +499,7 @@ fn a_prepared_launch_outlives_the_server_that_started_it() {
     let ledger = TestLedgerGuard::new();
     let place = holder();
     let session = LfSessionId::from("session_held");
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let fifo = ledger.home().join("lifeline");
     let path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
     // SAFETY: path is a live, NUL-terminated C string in the test directory.
@@ -549,7 +549,7 @@ fn a_prepared_launch_outlives_the_server_that_started_it() {
         "the child still owns the writer with no server"
     );
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     assert_eq!(second.session_terminal(&session), Some(terminal.clone()));
     let mut view = View::attach(&terminal);
     // The screen was rebuilt from the holder's ring, and the same child answers.
@@ -578,7 +578,7 @@ fn a_prepared_launch_outlives_the_server_that_started_it() {
 #[test]
 fn an_ended_terminal_is_settled_and_never_answers_again() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = registry
         .start(shell(None, "request-1", "printf done; exit 3"))
@@ -602,7 +602,7 @@ fn an_ended_terminal_is_settled_and_never_answers_again() {
 #[test]
 fn a_resumed_session_gets_a_new_terminal_and_the_old_position_is_refused() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let session = LfSessionId::from("session_resumed");
     let ended = registry
@@ -645,7 +645,7 @@ fn a_resumed_session_gets_a_new_terminal_and_the_old_position_is_refused() {
 #[test]
 fn an_exit_with_no_server_running_is_settled_by_the_next_one() {
     let _ledger = TestLedgerGuard::new();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = first
         .start(shell(None, "request-1", "read line; exit 4"))
@@ -664,7 +664,7 @@ fn an_exit_with_no_server_running_is_settled_by_the_next_one() {
     let store = crate::journal::process_ledger().unwrap();
     assert_eq!(store.running_terminals().unwrap().len(), 1);
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     wait_until("the exit to be recorded", || {
         store.running_terminals().unwrap().is_empty()
     });
@@ -708,7 +708,7 @@ fn provider_ended(attachment: &crate::process::SessionAttachment) -> bool {
 #[test]
 fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
     let _ledger = TestLedgerGuard::new();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = first
         .start(shell(None, "request-1", "read line; exit 4"))
@@ -727,7 +727,7 @@ fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
     });
     assert!(!provider_ended(&attachment));
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let store = crate::journal::process_ledger().unwrap();
     wait_until("the exit to be recorded", || {
         store.running_terminals().unwrap().is_empty()
@@ -740,7 +740,7 @@ fn an_exit_record_kept_while_no_server_ran_is_settled_by_the_next_one() {
 #[test]
 fn a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it() {
     let _ledger = TestLedgerGuard::new();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let terminal = first
         .start(shell(None, "request-1", "read line; exit 4"))
@@ -748,7 +748,7 @@ fn a_server_taking_up_a_terminal_settles_the_exit_record_kept_beside_it() {
     let attachment = kept_exit_record(&place, &terminal);
     first.close();
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut view = View::attach(&terminal);
     view.type_in(b"go\n");
     let store = crate::journal::process_ledger().unwrap();
@@ -800,7 +800,7 @@ const LIVE: &str = "\"type\":\"live\"";
 fn a_view_continues_from_its_position_after_the_server_restarts() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = first.start(shell(None, "request-1", COUNTER)).unwrap();
     let mut view = View::attach(&terminal);
     view.wait_for("tick:3");
@@ -819,7 +819,7 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
     // Wait for output, not time: at least five full counter lines.
     ring(&place, &terminal, left, left + 60);
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut view = View::attach_from(&terminal, Some(left));
     view.wait_for(LIVE);
     assert!(
@@ -852,7 +852,7 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
 fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     let script = "trap 'echo size:$(stty size)' WINCH; echo up; \
                   while :; do read -r line && echo now:$(stty size); done";
     let terminal = first.start(shell(None, "request-1", script)).unwrap();
@@ -861,7 +861,7 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     first.close();
     drop(view);
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     let mut wide = View::attach_sized(&terminal, None, 120);
     wide.wait_for("size:24 120");
     std::thread::sleep(super::NUDGE * 3);
@@ -875,7 +875,7 @@ fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
 fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
     let _ledger = TestLedgerGuard::new();
     let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = registry
         .start(shell(
             None,
@@ -918,7 +918,7 @@ fn queries_replayed_from_the_ring_are_not_answered_again() {
     let place = holder();
     let answers = tempfile::tempdir().unwrap();
     let file = answers.path().join("answers");
-    let first = Registry::open(BUILD).unwrap();
+    let first = Registry::open(BUILD, Default::default()).unwrap();
     // A program asks for the cursor once and keeps everything it is sent.
     let script = format!(
         "stty raw -echo; printf 'asked\\033[6n'; exec cat > {}",
@@ -931,7 +931,7 @@ fn queries_replayed_from_the_ring_are_not_answered_again() {
     let answered = read();
     first.close();
 
-    let second = Registry::open(BUILD).unwrap();
+    let second = Registry::open(BUILD, Default::default()).unwrap();
     // The rebuilt screen has replayed the question and holds it.
     let mut view = View::attach(&terminal);
     view.wait_for("asked");
@@ -952,7 +952,7 @@ fn a_holder_that_refuses_connections_and_keeps_its_lock_is_waited_for() {
     let terminal = TerminalId::new();
     std::fs::create_dir_all(place.terminal(terminal.as_str())).unwrap();
 
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     std::thread::sleep(Duration::from_millis(700));
     let waiting = connect(&terminal).unwrap_err();
     assert!(!waiting.is::<crate::engine::Error>(), "{waiting:#}");
@@ -970,7 +970,7 @@ fn a_holder_that_refuses_connections_and_keeps_its_lock_is_waited_for() {
 #[test]
 fn a_held_terminal_with_no_view_reports_that_it_waits() {
     let ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let store = crate::journal::process_ledger().unwrap();
     let session = store.test_session("asking", &crate::session_record::new_artifact_key());
@@ -1058,7 +1058,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
     let session = store.test_session("editing", &crate::session_record::new_artifact_key());
     let launcher = store.test_lf_process();
     let claim = attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let terminal = registry
         .start(shell(
             Some(&session.id),
@@ -1192,7 +1192,7 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
 #[test]
 fn typing_echoes_within_200ms_while_store_write_lock_is_held() {
     let ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
 
     let live_term = registry
@@ -1245,7 +1245,7 @@ fn typing_echoes_within_200ms_while_store_write_lock_is_held() {
 #[test]
 fn attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code() {
     let ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let _place = holder();
 
     let go = ledger.home().join("go-exit-42");
@@ -1308,7 +1308,7 @@ fn attaching_during_in_flight_exit_settlement_waits_then_sees_exit_code() {
 #[test]
 fn session_terminal_for_prefers_the_requested_live_terminal() {
     let _ledger = TestLedgerGuard::new();
-    let registry = Registry::open(BUILD).unwrap();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
     let place = holder();
     let session = LfSessionId::from("session_overlap");
     let first = registry

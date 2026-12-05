@@ -476,7 +476,7 @@ while IFS= read -r ignored; do :; done"#,
         };
         assert_read_timeout(
             PeerPool::default()
-                .terminal(&machine(), None, &attach, None)
+                .terminal(&machine(), None, &attach, None, &mut |_| {})
                 .expect_err("the peer ignored the attach"),
         );
     }
@@ -548,7 +548,13 @@ while IFS= read -r ignored; do :; done"#,
             machine: None,
         };
         let error = PeerPool::default()
-            .terminal(&machine(), Some(sender(bin.path())), &close, None)
+            .terminal(
+                &machine(),
+                Some(sender(bin.path())),
+                &close,
+                None,
+                &mut |_| {},
+            )
             .expect_err("the peer closed the pipe after receiving the close")
             .downcast::<Error>()
             .unwrap();

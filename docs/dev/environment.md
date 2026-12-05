@@ -7,10 +7,16 @@ Environment configures a process; it never decides what the process is. Values a
 
 ## Terminal-host context
 
-A work session runs in its Machine server's environment: the server process's
-variables minus `LF_*`, `TERM` and `COLORTERM`, plus `LF_HOME`/`LF_BIN`, built once in
-`session_runtime::start_locked` for every start. The server starts without shell
-startup files, so that is `HOME`, the `PATH` from `os_process::repair_path`, and
-little else. The holder sets `TERM=xterm-256color` and `COLORTERM=truecolor`. A chat runs in the shell that opens it.
+The Machine server snapshots the interactive login shell's exports from its
+home directory before accepting requests. The probe has no input and a
+two-second deadline. If it fails, the inherited server environment is used
+instead. Both paths keep the tool directories from `os_process::repair_path`.
+`lf server restart` refreshes the snapshot without changing held processes.
+
+The terminal registry keeps that snapshot in memory for work sessions and
+Desktop shells. It drops `LF_*`, `TERM`, and `COLORTERM` from the snapshot. Each
+launch gets the Machine's `LF_HOME` and `LF_BIN` and the holder's
+`TERM=xterm-256color` and `COLORTERM=truecolor`. No caller environment travels in
+`session.open`. A chat runs in the shell that opens it.
 
 Detached, headless, and held launches scrub exact host-context variable names (`HOST_CONTEXT` in `terminal_host.rs`) rather than prefixes so unrelated variables such as `TMUX_TMPDIR` pass through. Direct interactive chats retain host context.

@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 struct Fixture {
     home: tempfile::TempDir,
     repo: TestRepo,
+    login_shell: Option<PathBuf>,
 }
 
 impl Drop for Fixture {
@@ -85,6 +86,7 @@ impl Fixture {
         Self {
             home,
             repo: TestRepo::new(),
+            login_shell: None,
         }
     }
     fn command(&self, args: &[&str]) -> Command {
@@ -2615,13 +2617,19 @@ impl<'a> ServerProof<'a> {
 
     fn launch(&self) -> Child {
         let tailscale = self.fixture.home.path().join("bin/tailscale");
-        let path = if tailscale.exists() {
+        let path = if tailscale.exists() || self.fixture.login_shell.is_some() {
             "/usr/bin:/bin".to_owned()
         } else {
             std::env::var("PATH").unwrap_or_default()
         };
-        self.command(&["server", "run"])
-            .env("PATH", self.fixture.path_with_bin(&path))
+        let mut command = self.command(&["server", "run"]);
+        command.env_remove("SHELL");
+        if let Some(shell) = &self.fixture.login_shell {
+            command.env("SHELL", shell).env("PATH", path);
+        } else {
+            command.env("PATH", self.fixture.path_with_bin(&path));
+        }
+        command
             .env_remove("RUST_LOG")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -3941,6 +3949,78 @@ fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
         agent: None,
         placement: None,
     }
+}
+
+#[test]
+fn session_open_uses_the_machine_login_environment_until_server_restart() {
+    let mut fixture = Fixture::new();
+    let home = fixture.home.path();
+    fixture.named_provider(
+        "login-shell",
+        r#"#!/bin/sh
+test "$1" = -ilc || exit 1
+printf 'profile ran\n' >> "$HOME/profile-runs"
+printf 'startup chatter without a newline'
+export PATH="$HOME/bin:/usr/bin:/bin"
+export LOOPFLOW_QA_SNAPSHOT="$(/bin/cat "$HOME/profile-value")
+value=with=equals"
+export LF_SNAPSHOT=no TERM=dumb COLORTERM=none
+eval "$2" || exit
+printf 'logout chatter\n'
+"#,
+    );
+    fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+case ":$PATH:" in *":$HOME/.opencode/bin:"*) repaired=yes;; *) repaired=no;; esac
+printf 'value=%s\nLF=%s\nTERM=%s\nCOLORTERM=%s\nrepaired=%s\n' \
+    "${LOOPFLOW_QA_SNAPSHOT-unset}" "${LF_SNAPSHOT-unset}" "$TERM" "$COLORTERM" "$repaired" > "$HOME/launch-env"
+printf 'ready\n'
+read -r answer
+"#,
+    );
+    fixture.login_shell = Some(home.join("bin/login-shell"));
+    std::fs::write(home.join("profile-value"), "at-boot").unwrap();
+    let mut service = ServerProof::start(&fixture, false);
+    std::fs::write(home.join("profile-value"), "after-restart").unwrap();
+    let open = |service: &ServerProof<'_>, expected: &str| {
+        let session = service.prepare_held_session(None);
+        let terminal = service.start_held_session(&session);
+        let mut viewer = fixture.held_viewer(&terminal);
+        until_out(&mut viewer, "ready");
+        let launch = std::fs::read_to_string(home.join("launch-env")).unwrap();
+        assert_eq!(
+            launch,
+            format!("value={expected}\nLF=unset\nTERM=xterm-256color\nCOLORTERM=truecolor\nrepaired=yes\n"),
+        );
+        viewer.input("done\n");
+        viewer.finish();
+        fixture.held_ends(&terminal);
+    };
+    open(&service, "at-boot\nvalue=with=equals");
+    assert_eq!(
+        std::fs::read_to_string(home.join("profile-runs")).unwrap(),
+        "profile ran\n"
+    );
+    service.restart();
+    open(&service, "after-restart\nvalue=with=equals");
+    assert_eq!(
+        std::fs::read_to_string(home.join("profile-runs")).unwrap(),
+        "profile ran\nprofile ran\n"
+    );
+
+    // A failed probe can emit a complete environment. The server still
+    // discards it and finds the provider on its inherited, repaired PATH.
+    let local_bin = home.join(".local/bin");
+    std::fs::create_dir_all(&local_bin).unwrap();
+    std::fs::rename(home.join("bin/claude"), local_bin.join("claude")).unwrap();
+    std::fs::write(
+        home.join("bin/login-shell"),
+        "#!/bin/sh\nexport LOOPFLOW_QA_SNAPSHOT=discard-me\neval \"$2\"\nexit 1\n",
+    )
+    .unwrap();
+    service.restart();
+    open(&service, "unset");
 }
 
 #[test]

@@ -352,6 +352,7 @@ pub(super) async fn run() -> Result<()> {
         .open(path.with_extension("lock"))?;
     lock.try_lock_exclusive()
         .context("Loopflow server is already running")?;
+    let environment = loopflow_execution::os_process::MachineEnvironment::snapshot();
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
@@ -377,7 +378,7 @@ pub(super) async fn run() -> Result<()> {
     ));
     // Held terminals keep running in their holders whether or not this server
     // can host them; without a registry their views wait for the next server.
-    let terminals = match Registry::open(&executable_sha256) {
+    let terminals = match Registry::open(&executable_sha256, environment) {
         Ok(terminals) => Some(terminals),
         Err(error) => {
             tracing::error!(%instance, %error, "Held terminals are not hosted by this server");

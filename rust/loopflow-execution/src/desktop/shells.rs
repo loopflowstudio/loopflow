@@ -19,8 +19,9 @@ fn record(
     checkout: &Path,
     initial: &[String],
     bootstrap: &Option<String>,
+    shell: &str,
 ) -> Result<Option<Vec<String>>> {
-    let argv = shell_command(id, initial, bootstrap.as_deref())?;
+    let argv = shell_command(id, initial, bootstrap.as_deref(), shell)?;
     let launcher = crate::journal::current_lf_process_id();
     Ok(store
         .create_desktop_shell(id, task, &checkout.to_string_lossy(), launcher.as_ref())?
@@ -75,8 +76,10 @@ pub mod served {
                         .with(json!({ "reason": "not_started", "task_id": task }))
                 })?;
             let cwd = checkout.worktree;
+            let env = terminals.machine_environment(&machine);
+            let shell = env.get("SHELL").map_or("/bin/sh", String::as_str);
             if let Some(argv) =
-                record(&store, id, &task, &cwd, command, bootstrap).map_err(refused)?
+                record(&store, id, &task, &cwd, command, bootstrap, shell).map_err(refused)?
             {
                 let terminal = terminals
                     .start(Start {
@@ -86,7 +89,7 @@ pub mod served {
                             command: crate::os_process::ProviderLaunch {
                                 argv,
                                 cwd,
-                                env: crate::transport::registry::machine_environment(&machine),
+                                env,
                                 ..Default::default()
                             },
                             placement: None,
@@ -157,7 +160,12 @@ struct ShellBootstrap {
     files: BTreeMap<String, String>,
 }
 
-fn shell_command(id: &str, initial: &[String], bootstrap: Option<&str>) -> Result<Vec<String>> {
+fn shell_command(
+    id: &str,
+    initial: &[String],
+    bootstrap: Option<&str>,
+    shell: &str,
+) -> Result<Vec<String>> {
     let mut script = String::new();
     let mut resources = String::new();
     if let Some(payload) = bootstrap {
@@ -185,13 +193,12 @@ fn shell_command(id: &str, initial: &[String], bootstrap: Option<&str>) -> Resul
         script = bootstrap.script;
         resources = directory.to_string_lossy().into_owned();
     }
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut argv = vec![
         "/bin/sh".into(),
         "-c".into(),
         include_str!("shells/launch.sh").into(),
         id.into(),
-        shell,
+        shell.into(),
         script,
         resources,
     ];

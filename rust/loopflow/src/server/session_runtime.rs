@@ -134,7 +134,7 @@ fn start_locked(
         }
     }
     let machine = loopflow_execution::os_process::execution_context()?;
-    let env = loopflow_execution::transport::registry::machine_environment(&machine);
+    let env = terminals.machine_environment(&machine);
     let input = loopflow_execution::runtime::block_on(human_session::prepare_held_input(
         &store,
         snapshot,

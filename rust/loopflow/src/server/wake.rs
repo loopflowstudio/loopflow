@@ -1009,7 +1009,7 @@ mod tests {
         let served = place.clone();
         std::thread::spawn(move || serve(&served, build, move || ready.send(()).unwrap()));
         listening.recv_timeout(Duration::from_secs(10)).unwrap();
-        let registry = Registry::open(build).unwrap();
+        let registry = Registry::open(build, Default::default()).unwrap();
         let argv = vec![
             "/bin/sh".into(),
             "-c".into(),
@@ -1970,9 +1970,11 @@ mod tests {
     fn a_denied_wakeup_shows_its_start_failure_until_a_later_steer_starts_it() {
         let fixture = fixture("wake-denied");
         let (_home, _lock) = pin_lf_home(fixture.home.path());
-        let registry =
-            Registry::open("feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface")
-                .unwrap();
+        let registry = Registry::open(
+            "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface",
+            Default::default(),
+        )
+        .unwrap();
         let delivery = SteerDeliveryContext::Server(Some(&registry));
         let store = &fixture.store;
         let session = "wake-denied";

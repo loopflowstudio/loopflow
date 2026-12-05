@@ -6,8 +6,9 @@ Use a private home and server as in `server.md`, with `HOME`, `LF_HOME`,
 `LF_BIN`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` all under one `mktemp -d`, and
 `PATH=$QA/bin:/usr/bin:/bin:/opt/homebrew/bin`. Copy `claude-standin.py` to
 `$QA/bin/claude` and the branch `lf` to `$QA/bin/lf`. A work session gets the
-server's environment, so export these before `lf server run`, not before
-`lf resume`. A disposable repo with a bare `origin` and
+server's environment, so export these before `env -u SHELL lf server run`, not
+before `lf resume`. With the disposable `HOME` and no `SHELL`, the server keeps
+the inherited environment. A disposable repo with a bare `origin` and
 `planning: {provider: git, personal: true}` in `.lf/config.yaml` is enough;
 `lf task create '<words>' --json < /dev/null` files the Task.
 
@@ -34,7 +35,10 @@ chunks rather than the stripped screen.
   swift/.build/debug/Loopflow.build/*.o` that prints
   `ServerClientMessage.request(... .sessionOpen ...)` lines and feeds replies
   to `ServerMessage(line:)`.
-- Environment: `!env | sort` inside the stand-in shows what the session got.
+- Environment: start the disposable server with `SHELL` pointing at a stub
+  login shell that exports `QA_SNAPSHOT=at-boot` before running its `-c` command.
+  Check `!printenv QA_SNAPSHOT` inside the stand-in. Change the stub and restart
+  the server to see the new value in the next launch.
 
 Antigravity (`agy`) idle wake needs a signed-in provider that reports idle;
 an unauthenticated one cannot reach it.

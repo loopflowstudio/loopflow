@@ -6,7 +6,7 @@
 //!
 //! Every viewer enters through one socket and names its terminal on the first line.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Error;
 use crate::harness::native_session::HeldProvider;
+use crate::os_process::MachineEnvironment;
 use crate::terminal_holder::client::Client;
 use crate::terminal_holder::wire::{self, Held};
 use crate::terminal_holder::Place;
@@ -381,6 +382,7 @@ struct TakenUp {
 #[derive(Debug)]
 pub struct Registry {
     build: String,
+    environment: MachineEnvironment,
     place: Place,
     commands: Mutex<mpsc::Sender<Command>>,
     waker: UnixStream,
@@ -418,7 +420,7 @@ impl Registry {
     /// host them on one thread. `build` is this executable's SHA-256.
     ///
     /// The caller holds the server's lock: only one registry serves a Machine.
-    pub fn open(build: &str) -> Result<Arc<Self>> {
+    pub fn open(build: &str, environment: MachineEnvironment) -> Result<Arc<Self>> {
         let path = entrance()?;
         match std::fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
@@ -436,6 +438,7 @@ impl Registry {
         let worker_waker = waker.try_clone()?;
         let registry = Arc::new(Self {
             build: build.to_owned(),
+            environment,
             place: Place::of(build)?,
             commands: Mutex::new(commands),
             waker,
@@ -1037,22 +1040,21 @@ fn record_child(
     Ok(())
 }
 
-/// Base environment for a terminal prepared by this Machine.
-pub fn machine_environment(
-    machine: &loopflow_storage::child::ChildExecutionContext,
-) -> std::collections::BTreeMap<String, String> {
-    // The server's TERM describes whatever started the server, not the held
-    // terminal; the holder supplies its own.
-    let mut env = crate::os_process::current_environment()
-        .filter(|(name, _)| !name.starts_with("LF_") && name != "TERM" && name != "COLORTERM")
-        .collect::<std::collections::BTreeMap<_, _>>();
-    env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
-    env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());
-    held_environment(&mut env);
-    env
+impl Registry {
+    /// Base environment for a terminal prepared by this Machine.
+    pub fn machine_environment(
+        &self,
+        machine: &loopflow_storage::child::ChildExecutionContext,
+    ) -> BTreeMap<String, String> {
+        let mut env = self.environment.to_variables();
+        env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
+        env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());
+        held_environment(&mut env);
+        env
+    }
 }
 
-fn held_environment(env: &mut std::collections::BTreeMap<String, String>) {
+fn held_environment(env: &mut BTreeMap<String, String>) {
     for name in crate::terminal_host::HOST_CONTEXT.iter().copied().chain([
         WITHIN_ENV,
         STREAM_ENV,

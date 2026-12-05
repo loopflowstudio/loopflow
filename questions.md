@@ -254,3 +254,7 @@ Use the Work CLI's title-only filing, status evidence, and synced settings contr
 ### CI repair for 33ffbfc682
 
 Keep the released Session Wave column as a current-membership projection during the expand window. Recompute it from the moved Work subtree and use the Project fallback only for Waves with no Work row. Do not rewrite capture history or relax the ancestry check to allow the old tracker placement.
+
+### CI repair for e0c7bcc6e6
+
+Keep tracker Project membership independent of Work ancestry once the Wave has a Work row. Move the Work parent in the two Session tests and retain their checkout and transaction assertions.

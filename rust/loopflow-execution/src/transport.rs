@@ -276,7 +276,6 @@ pub(crate) fn session_kind(id: &str) -> crate::harness::LaunchKind {
 pub(crate) fn open_held_session(
     session: &LfSessionId,
     request: Option<&str>,
-    agent: Option<&str>,
     viewer: ViewerOptions,
 ) -> Result<()> {
     let streaming = std::env::var_os(STREAM_ENV).is_some();
@@ -298,7 +297,7 @@ pub(crate) fn open_held_session(
     let placement = (desktop.is_none() && !streaming)
         .then(crate::session_record::current_terminal_id)
         .flatten();
-    let terminal = open_session(session, request, agent, placement, &mut |step| {
+    let terminal = open_session(session, request, placement, &mut |step| {
         if let Some(desktop) = &mut desktop {
             desktop.preparing(&step);
         } else if streaming {
@@ -327,7 +326,6 @@ pub(crate) fn open_held_session(
 pub(crate) fn open_session(
     session: &LfSessionId,
     request: Option<&str>,
-    agent: Option<&str>,
     placement: Option<String>,
     progress: &mut dyn FnMut(String),
 ) -> Result<TerminalId> {
@@ -344,7 +342,7 @@ pub(crate) fn open_session(
                 cols,
                 task: None,
                 machine: None,
-                agent: agent.map(str::to_owned),
+                settings: crate::config::settings::invocation_yaml()?,
                 placement,
             },
             None,

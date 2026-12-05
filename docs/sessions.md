@@ -105,6 +105,12 @@ future launches. Already-running providers keep their environment.
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A chat runs in the shell that opens it.
 
+Command-line overrides such as `--setting codex.service_tier=fast` apply
+when the open starts a provider. `--docs`, `--clipboard` and `--diff` shape
+the first turn if that open prepares one. Joining a running terminal does
+not change it. To continue on a different harness, choose it with `-a`.
+Recovery and idle wake use the Machine's configuration again.
+
 ## Survive updates without interrupting work
 
 ```bash

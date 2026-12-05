@@ -21,7 +21,7 @@ pub(super) struct Start {
     pub request: String,
     pub rows: u16,
     pub cols: u16,
-    pub agent: Option<String>,
+    pub settings: Option<String>,
     pub placement: Option<String>,
 }
 
@@ -32,7 +32,7 @@ impl Start {
             request,
             rows: 0,
             cols: 0,
-            agent: None,
+            settings: None,
             placement: None,
         }
     }
@@ -118,11 +118,26 @@ fn start_locked(
             "Session is unavailable",
         )
     })?;
-    let settings = crate::lf::Cli {
-        agent: start.agent.clone(),
-        ..Default::default()
-    }
-    .setting_values()?;
+    let settings = start
+        .settings
+        .as_deref()
+        .map(|yaml| {
+            serde_yaml_ng::from_str::<serde_yaml_ng::Value>(yaml)
+                .ok()
+                .filter(serde_yaml_ng::Value::is_mapping)
+                .ok_or_else(|| {
+                    Error::new(
+                        loopflow_execution::engine::ErrorCode::Invalid,
+                        "session.open settings must be a YAML mapping",
+                    )
+                })
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let agent = settings
+        .get("agent")
+        .and_then(serde_yaml_ng::Value::as_str)
+        .map(str::to_owned);
     let _settings = loopflow_execution::config::settings::select_invocation(settings);
     if kept.is_none() && human_session::handoff_agent(&snapshot).is_none() {
         if let Some(terminal) = store.sqlite.session_terminal(&start.session)? {
@@ -139,7 +154,7 @@ fn start_locked(
         &store,
         snapshot,
         &start.request,
-        start.agent.as_deref(),
+        agent.as_deref(),
         &env,
         progress,
     ));

@@ -129,7 +129,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
         let operation: ServerOperation = switch terminal {
         case .session(let id):
-            .sessionOpen(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task, agent: nil)
+            .sessionOpen(session: id, request: UUID().uuidString.lowercased(), rows: size.rows, cols: size.columns, task: task)
         case .shell:
             .taskShellStart(issue: task, shellID: Self.shellID(task: task), rows: size.rows, cols: size.columns)
         }

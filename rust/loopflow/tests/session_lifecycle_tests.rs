@@ -24,6 +24,16 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn native_codex() -> Self {
+        let fixture = Self::new(false);
+        support::install_native_codex(&fixture.home.path().join("bin"));
+        // With two installed providers and no default, checkout leaves agent
+        // selection to the explicit Codex launch instead of preparing another
+        // conversation that recovery may start first.
+        std::fs::remove_file(fixture.home.path().join("config.yaml")).unwrap();
+        fixture
+    }
+
     /// `waits` keeps the stand-in attached until its stdin receives a line.
     fn new(waits: bool) -> Self {
         let home = tempfile::tempdir().unwrap();
@@ -599,8 +609,7 @@ fn assert_work_first_capture(capture: &Value) {
 
 #[test]
 fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
-    let fixture = Fixture::new(false);
-    support::install_native_codex(&fixture.home.path().join("bin"));
+    let fixture = Fixture::native_codex();
     fixture
         .repo
         .create_file(".lf/skills/inspect-parser.md", "Inspect the parser.");
@@ -2374,8 +2383,7 @@ fn opencode_transient_failure_does_not_invent_a_continuation_or_accept_failed_ou
 
 #[test]
 fn repository_upgrade_and_move_resume_the_same_native_conversation() {
-    let fixture = Fixture::new(false);
-    support::install_native_codex(&fixture.home.path().join("bin"));
+    let fixture = Fixture::native_codex();
     let identity = fixture.json(&["config", "repository", "--json"]);
     let task =
         fixture.json(&["task", "create", "--title", "Retained checkout", "--json"])["task"].clone();

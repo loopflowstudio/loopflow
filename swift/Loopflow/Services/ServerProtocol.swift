@@ -221,7 +221,7 @@ public enum ServerOperation: Encodable, Sendable {
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
-    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, agent: String?)
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?)
     /// Start a Task shell named `shellID` in the checkout of the Machine that runs
     /// the Task, answered `{terminal_id}`; repeating `shellID` starts nothing.
     /// A Task with no checkout is `not_found {reason: "not_started"}`.
@@ -231,7 +231,7 @@ public enum ServerOperation: Encodable, Sendable {
     case taskShellAttach(issue: String, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, session, request, rows, cols, task, machine, agent, terminalID = "terminal_id"
+        case kind, bytes, session, request, rows, cols, task, machine, settings, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
         case placement
         case query, change
@@ -266,7 +266,7 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encodeNil(forKey: .terminalID)
             try box.encode(task, forKey: .task)
             try box.encodeNil(forKey: .machine)
-        case .sessionOpen(let session, let request, let rows, let cols, let task, let agent):
+        case .sessionOpen(let session, let request, let rows, let cols, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.open", forKey: .kind)
             try box.encode(session, forKey: .session)
@@ -275,7 +275,7 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(cols, forKey: .cols)
             try box.encode(task, forKey: .task)
             try box.encodeNil(forKey: .machine)
-            try box.encode(agent, forKey: .agent)
+            try box.encodeNil(forKey: .settings)
             try box.encodeNil(forKey: .placement)
         case .taskShellStart(let issue, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)

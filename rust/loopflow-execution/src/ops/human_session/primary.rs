@@ -159,13 +159,13 @@ pub(crate) async fn hold_task_conversation(
         agent.map(str::to_owned),
     );
     crate::journal::request::spawn_blocking(move || {
-        crate::transport::open_session(
-            &session,
-            Some(&request),
-            agent.as_deref(),
-            None,
-            &mut |_| {},
-        )
+        let _agent = agent
+            .map(|agent| {
+                serde_yaml_ng::to_value(std::collections::BTreeMap::from([("agent", agent)]))
+                    .map(crate::config::settings::select_invocation)
+            })
+            .transpose()?;
+        crate::transport::open_session(&session, Some(&request), None, &mut |_| {})
     })
     .await??;
     Ok(true)

@@ -303,7 +303,10 @@ printf '%s\n' "$*" >> "$HOME/launches"
 if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
 stty -echo < /dev/tty
 printf '%s\n' "$*" >> "$HOME/launches"
-printf 'live primary\033]777;live-ready\007'
+printf 'live primary'
+read -r attached < /dev/tty
+[ "$attached" = 'live attached' ] || exit 1
+printf '\033]777;live-ready\007'
 read -r answer < /dev/tty
 "#,
         )
@@ -387,6 +390,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
     let mut output = Vec::new();
     let mut cancelled = false;
     let mut inspected = false;
+    let mut live_attached = false;
     let mut typed = false;
     let mut paste_tail = false;
     let status = loop {
@@ -428,6 +432,12 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
             // SAFETY: this is the live child created by this fixture.
             unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) };
             cancelled = true;
+        }
+        // Repaint preserves the provider's screen, not a one-shot OSC marker.
+        // Release the marker only after the viewer has received the live text.
+        if resumes && !live_attached && display.text().unwrap().contains("live primary") {
+            master.write_all(b"live attached\n").unwrap();
+            live_attached = true;
         }
         if !inspected
             && output

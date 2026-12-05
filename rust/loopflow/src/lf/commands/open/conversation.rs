@@ -303,7 +303,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
                     cols,
                     task: task.map(str::to_owned),
                     machine: machine.cloned(),
-                    agent: agent.clone(),
+                    settings: loopflow_execution::config::settings::invocation_yaml()?,
                     placement: None,
                 })?
                 .result,

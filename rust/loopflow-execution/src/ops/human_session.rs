@@ -1228,7 +1228,7 @@ pub async fn open(
     // launch. A terminal bound during preparation cannot yet serve a view.
     if crate::transport::machine_opens_session(&target.id) {
         drop(progress);
-        crate::transport::open_held_session(&target.id, request_id, agent, viewer)?;
+        crate::transport::open_held_session(&target.id, request_id, viewer)?;
         return surface(store, &target).await.map(Opening::Done);
     }
     // One launch lock covers the decision and the launch it chooses.
@@ -1425,7 +1425,7 @@ async fn open_prepared(
     viewer: crate::transport::ViewerOptions,
 ) -> Result<Option<ConversationLaunch>> {
     if crate::transport::machine_opens_session(id) {
-        crate::transport::open_held_session(&id.into(), None, None, viewer)?;
+        crate::transport::open_held_session(&id.into(), None, viewer)?;
         Ok(None)
     } else {
         open_waiting(store, id, crate::transport::session_kind(id)).await
@@ -1520,7 +1520,7 @@ pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> 
         cols: 0,
         task: None,
         machine: None,
-        agent: None,
+        settings: None,
         placement: None,
     })?;
     Ok(())

@@ -3946,7 +3946,7 @@ fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
         cols: 60,
         task: None,
         machine: None,
-        agent: None,
+        settings: None,
         placement: None,
     }
 }

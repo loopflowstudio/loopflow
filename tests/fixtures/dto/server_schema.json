@@ -9561,7 +9561,6 @@
           "description": "Open an existing Session in a held terminal. Repeating `request`\nanswers the terminal it started. The provider runs in its Machine's\nenvironment.",
           "examples": [
             {
-              "agent": "claude",
               "cols": 60,
               "kind": "session.open",
               "machine": null,
@@ -9569,17 +9568,11 @@
               "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
               "rows": 40,
               "session": "session_5e55105e000040008000000000000001",
+              "settings": null,
               "task": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
-            "agent": {
-              "description": "The caller's `--agent` (`harness[:model]`): the Session continues on\nit, importing its history when the harness differs. Null keeps the\nSession's own.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "cols": {
               "format": "uint16",
               "maximum": 65535,
@@ -9616,6 +9609,13 @@
             "session": {
               "$ref": "#/$defs/LfSessionId"
             },
+            "settings": {
+              "description": "Command-line settings as YAML, applied only to a provider start\ncaused by this open. Null supplies no overrides.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "task": {
               "description": "The Session's Task: the server attaches wherever the Task runs.",
               "type": [
@@ -9632,7 +9632,7 @@
             "cols",
             "task",
             "machine",
-            "agent",
+            "settings",
             "placement"
           ],
           "type": "object",

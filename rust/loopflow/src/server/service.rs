@@ -1103,7 +1103,7 @@ pub(super) async fn session<C: Carrier>(
                     cols,
                     task,
                     machine,
-                    agent,
+                    settings,
                     placement,
                 }),
                 None,
@@ -1148,7 +1148,7 @@ pub(super) async fn session<C: Carrier>(
                                     cols,
                                     task: None,
                                     machine: None,
-                                    agent,
+                                    settings,
                                     placement: None,
                                 };
                                 // Repeating `request` starts nothing, so a lost pipe retries once.
@@ -1171,7 +1171,7 @@ pub(super) async fn session<C: Carrier>(
                                     request,
                                     rows,
                                     cols,
-                                    agent,
+                                    settings,
                                     placement: placement.filter(|_| local_placement),
                                 };
                                 start_session(request_id, terminals, session_starts, start, report)

@@ -310,7 +310,7 @@ pub fn prepare_held_provider(
             start: Start::from_thread(thread),
             context_file: context_file.as_deref(),
         };
-        let mut client = harness.open(&launch, context)?;
+        let mut client = prepare_provider(&launch, context, session)?;
         remote = client.remote.is_some();
         validate_provider_attachment(&owner, client.remote.as_deref())?;
         if let (Some(provider), Some(thread)) = (harness.provider(), client.thread.as_ref()) {
@@ -678,16 +678,29 @@ pub(super) fn run(
     result
 }
 
-fn prepare_terminal_client(launch: &Launch<'_>, context: &LaunchContext) -> Result<Prepared> {
-    let title = crate::terminal_title::TerminalTitle::prepare(&launch.config.env);
+fn prepare_provider(
+    launch: &Launch<'_>,
+    context: &LaunchContext,
+    session: &crate::session::LfSession,
+) -> Result<Prepared> {
+    let name = crate::terminal_title::provider_title(&launch.recording.store, session)?;
     let mut client = launch.harness.open(launch, context)?;
-    if let Some(title) = &title {
-        // Title flags precede subcommands and positional input.
-        client
-            .launch
-            .argv
-            .splice(1..1, title.provider_args(launch.harness.kind()));
-    }
+    // Title flags precede subcommands and positional input.
+    client
+        .launch
+        .argv
+        .splice(1..1, launch.harness.kind().harness().title_args(&name));
+    Ok(client)
+}
+
+fn prepare_terminal_client(launch: &Launch<'_>, context: &LaunchContext) -> Result<Prepared> {
+    let owner = launch.recording;
+    let session = owner
+        .store
+        .session(&owner.session)?
+        .ok_or_else(|| anyhow!("Session {} is unavailable", owner.session))?;
+    let title = crate::terminal_title::TerminalTitle::prepare(&owner.store, &session);
+    let mut client = prepare_provider(launch, context, &session)?;
     client.title = title;
     Ok(client)
 }

@@ -237,11 +237,10 @@ pub enum ServerOperation {
         /// For a Session with no Task here, the Machine that runs it.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
-        /// The caller's `--agent` (`harness[:model]`): the Session continues on
-        /// it, importing its history when the harness differs. Null keeps the
-        /// Session's own.
+        /// Command-line settings as YAML, applied only to a provider start
+        /// caused by this open. Null supplies no overrides.
         #[serde(deserialize_with = "Option::deserialize")]
-        agent: Option<String>,
+        settings: Option<String>,
         /// The local terminal's validated Desktop pane, when present.
         #[serde(deserialize_with = "Option::deserialize")]
         placement: Option<String>,

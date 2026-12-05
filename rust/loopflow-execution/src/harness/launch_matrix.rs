@@ -108,12 +108,20 @@ fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let home = ledger.home().canonicalize().unwrap();
     providers(&home);
-    let _env = crate::test_ambient::EnvGuard::clear(&["PATH", "LF_BIN", "LF_FIXTURE_AMBIENT"]);
+    let _env = crate::test_ambient::EnvGuard::clear(&[
+        "HOME",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "PATH",
+        "LF_BIN",
+        "LF_FIXTURE_AMBIENT",
+    ]);
+    std::env::set_var("HOME", &home);
     std::env::set_var("LF_BIN", "/usr/bin/false");
     std::env::set_var("PATH", "/usr/bin:/bin");
     std::env::set_var("LF_FIXTURE_AMBIENT", "ambient");
-    let _machine =
-        loopflow_test_support::MachineServer::start(loopflow_test_support::lf_binary(), &home);
+    let binary = loopflow_test_support::lf_binary();
+    let _machine = loopflow_test_support::MachineServer::start(binary, &home);
     let checkout = tempfile::tempdir_in(&home).unwrap();
     let cwd = checkout.path();
     crate::git::git_stdout(cwd, &["init", "-q"]).unwrap();
@@ -121,6 +129,7 @@ fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
         env: [
             ("HOME".into(), home.to_str().unwrap().to_owned()),
             ("LF_HOME".into(), home.to_str().unwrap().to_owned()),
+            ("LF_BIN".into(), binary.into()),
             (
                 "PATH".into(),
                 std::env::join_paths([home.join("bin"), "/usr/bin".into(), "/bin".into()])
@@ -173,9 +182,9 @@ fn check_prepared_providers(
     context: &LaunchContext,
     place: &crate::terminal_holder::Place,
 ) {
-    use crate::process::{AttachingLf, AttachmentHolder};
+    use crate::process::AttachmentHolder;
     use crate::terminal_holder::{client::Client, wire};
-    use loopflow_model::id::{LfProcessId, TerminalId};
+    use loopflow_model::id::TerminalId;
     use loopflow_storage::sqlite::SessionCaller;
     use std::time::Duration;
 
@@ -204,47 +213,22 @@ fn check_prepared_providers(
             )
             .map(LfProcessRuntime::new)?;
             let key = capture.artifact_key();
-            let session = store.session_for_artifact(&key)?.unwrap().id;
-            let terminal = TerminalId::new();
-            let start = AttachingLf {
-                lf_process_id: LfProcessId::new(),
-                holder: launcher,
-                terminal: Some(terminal.clone()),
-            };
-            let attachment = crate::process::resume_session_as(
-                &store,
-                &session,
-                &start.lf_process_id,
-                Some(&start),
+            let session = store.session_for_artifact(&key)?.unwrap();
+            store.rename_session_prepared(
+                &session.id,
+                "Holder matrix",
+                crate::session::TitleSource::Human,
                 &SessionCaller {
                     agent: None,
-                    capture_key: Some(key),
+                    capture_key: Some(key.clone()),
                 },
             )?;
-            assert_eq!(attachment.launcher_lf_process_id, start.lf_process_id);
-            assert!(store.lf_process(&start.lf_process_id)?.is_none());
-            assert_eq!(
-                store
-                    .agent_state(&attachment.agent_process_id)?
-                    .unwrap()
-                    .holder,
-                Some(launcher)
-            );
-            store.make_session_interactive(&session, &attachment)?;
+            let session = store.session(&session.id)?.unwrap();
+            let terminal = TerminalId::new();
             store.create_terminal(&terminal, "fixture")?;
-            store.bind_session_terminal(&session, &attachment, &terminal)?;
-            let recording = Recording {
-                store: store.clone(),
-                session: session.to_string(),
-                attachment,
-            };
-            let mut env = capture.environment();
-            env.insert(
-                crate::process::AGENT_CALLER_ENV.into(),
-                serde_json::to_string(&recording.attachment.caller(session, None))?,
-            );
             let config = AgentConfig {
                 agent: crate::config::Agent::parse(kind.as_str())?,
+                cwd: Some(cwd.into()),
                 // Larger than an individual exec argument's limit.
                 task_prompt: if kind == HarnessKind::Claude {
                     "opening input\n".repeat(30_000)
@@ -252,24 +236,41 @@ fn check_prepared_providers(
                     "say hi".into()
                 },
                 system_prompt: "These instructions belong to the supplied checkout.".into(),
-                env,
+                conversation_context: (kind == HarnessKind::Pi).then(|| {
+                    crate::context_block::ContextDelivery {
+                        identity: None,
+                        repository: None,
+                        repo: cwd.into(),
+                        home: home.into(),
+                        wave: None,
+                        skill_file: None,
+                        submitted_docs: None,
+                        references: vec![],
+                    }
+                }),
+                env: capture.environment(),
                 ..Default::default()
-            };
-            let harness = crate::harness::launcher(kind);
-            let launch = Launch {
-                config: &config,
-                harness,
-                kind: LaunchKind::WorkSession,
-                recording: &recording,
-                start: Start::New,
-                context_file: None,
             };
             let observed = home.join("matrix-argv.jsonl");
             std::fs::write(&observed, "")?;
-            let prepared = harness.open(&launch, context)?;
+            let provider = super::native_session::prepare_held_provider(
+                &store,
+                &session,
+                &terminal,
+                config.clone(),
+                None,
+                Some(&key),
+                context,
+            )?;
+            let prepared = provider.client;
+            let recording = provider.exit;
+            assert!(store
+                .lf_process(&recording.attachment.launcher_lf_process_id)?
+                .is_none());
             let before_start = store
                 .agent_state(&recording.attachment.agent_process_id)?
                 .expect("the launcher has claimed an attachment");
+            assert_eq!(before_start.holder, Some(launcher));
             let app_server = prepared.remote.as_ref().map(|_| {
                 before_start
                     .pid
@@ -350,6 +351,21 @@ fn check_prepared_providers(
                 assert_eq!(observed["fixture"], "supplied", "{kind:?}");
                 assert!(observed["ambient"].is_null(), "{kind:?}");
                 assert_eq!(observed["cwd"], cwd.to_str().unwrap(), "{kind:?}");
+                let args = observed["args"].as_array().unwrap();
+                let title_args = match kind {
+                    HarnessKind::Claude => Some(("--name", "Holder matrix")),
+                    HarnessKind::Codex if args.iter().any(|arg| arg == "--remote") => {
+                        Some(("-c", "tui.terminal_title=[]"))
+                    }
+                    _ => None,
+                };
+                if let Some((flag, value)) = title_args {
+                    assert!(
+                        args.windows(2)
+                            .any(|pair| pair[0] == flag && pair[1] == value),
+                        "{args:?}"
+                    );
+                }
             }
             if kind == HarnessKind::Claude {
                 assert_eq!(

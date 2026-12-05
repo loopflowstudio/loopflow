@@ -7,7 +7,7 @@
 //! tmux windows follow the Session.
 
 use crate::store::session_projection;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -235,7 +235,6 @@ pub(crate) struct TerminalTitle {
     session: String,
     attachment: Option<SessionAttachment>,
     names: Names,
-    provider_name: String,
     host: Option<HostNames>,
     checked: Instant,
     seen_revisions: TitleRevisions,
@@ -250,14 +249,12 @@ enum ViewerPoll {
 }
 
 impl TerminalTitle {
-    pub fn prepare(environment: &BTreeMap<String, String>) -> Option<Self> {
+    pub fn prepare(store: &SqliteStore, session: &LfSession) -> Option<Self> {
         if !std::io::stderr().is_terminal() {
             return None;
         }
-        let input = environment.get(crate::session_record::CAPTURE_KEY_ENV)?;
-        let mut title = match Self::load(input) {
-            Ok(Some(title)) => title,
-            Ok(None) => return None,
+        let mut title = match Self::from_session(store.path()?, store, session) {
+            Ok(title) => title,
             Err(error) => {
                 tracing::warn!(%error, "cannot read terminal Session name");
                 return None;
@@ -274,10 +271,6 @@ impl TerminalTitle {
         Some(title)
     }
 
-    pub(crate) fn provider_args(&self, harness: loopflow_harness::HarnessKind) -> Vec<String> {
-        harness.harness().title_args(&self.provider_name)
-    }
-
     fn viewing(held: &TerminalId) -> Option<Self> {
         let load = || -> anyhow::Result<Option<Self>> {
             let database = crate::store::database_path_from_env()?;
@@ -289,7 +282,7 @@ impl TerminalTitle {
             let Some(session) = store.session(&id)? else {
                 return Ok(None);
             };
-            Self::from_session(database, &store, session).map(Some)
+            Self::from_session(database, &store, &session).map(Some)
         };
         let mut title = load()
             .inspect_err(|error| tracing::debug!(%error, "cannot read viewed Session name"))
@@ -299,26 +292,15 @@ impl TerminalTitle {
         title.host.is_some().then_some(title)
     }
 
-    fn load(input: &str) -> anyhow::Result<Option<Self>> {
-        let database = crate::store::database_path_from_env()?;
-        let store =
-            SqliteStore::open_read_only(&database, crate::store::token_key::encryption_key)?;
-        let Some(session) = store.session_for_artifact(input)? else {
-            return Ok(None);
-        };
-        Self::from_session(database, &store, session).map(Some)
-    }
-
     fn from_session(
         database: PathBuf,
         store: &SqliteStore,
-        session: LfSession,
+        session: &LfSession,
     ) -> anyhow::Result<Self> {
         let seen_revisions = TitleRevisions::of(store.revisions()?);
-        let name = session_title(store, &session)?;
+        let name = session_title(store, session)?;
         Ok(Self {
             attachment: store.session_attachment(&session.id)?,
-            provider_name: name.provider,
             names: name.names,
             next_deadline: name.next_deadline,
             seen_revisions,
@@ -886,28 +868,41 @@ impl ViewerTitle {
 
 #[derive(Debug, PartialEq)]
 struct SessionTitle {
-    /// The Session's own name, Task first.
-    provider: String,
     /// That name and where its Task stands now, with the Task's workspace name.
     names: Names,
     /// Earliest Unix timestamp when `Available` may turn true with no write.
     next_deadline: Option<i64>,
 }
 
-fn session_title(store: &SqliteStore, session: &LfSession) -> StoreResult<SessionTitle> {
-    let task = session
+fn session_task(
+    store: &SqliteStore,
+    session: &LfSession,
+) -> StoreResult<Option<loopflow_storage::work::task::Task>> {
+    Ok(session
         .task_id
         .as_ref()
         .map(|id| store.task(id))
         .transpose()?
-        .flatten();
+        .flatten())
+}
+
+pub(crate) fn provider_title(store: &SqliteStore, session: &LfSession) -> StoreResult<String> {
+    let task = session_task(store, session)?;
+    Ok(display_title(
+        &session.title,
+        task.as_ref().map(|task| task.identifier.as_str()),
+        None,
+    ))
+}
+
+fn session_title(store: &SqliteStore, session: &LfSession) -> StoreResult<SessionTitle> {
+    let task = session_task(store, session)?;
     let (standing, next_deadline) = match task.as_ref() {
         Some(task) => standing(store, &task.id, &session.id)?,
         None => (None, None),
     };
     let identifier = task.as_ref().map(|task| task.identifier.as_str());
     Ok(SessionTitle {
-        provider: display_title(&session.title, identifier, None),
         names: Names {
             workspace: task
                 .as_ref()
@@ -1008,7 +1003,7 @@ mod tests {
                 rusqlite::params![terminal, session.id],
             )
             .unwrap();
-        let mut title = TerminalTitle::from_session(path, &store, session).unwrap();
+        let mut title = TerminalTitle::from_session(path, &store, &session).unwrap();
         title.host = None;
         crate::store::sessions::rename_session(
             &store,
@@ -1488,7 +1483,8 @@ mod tests {
         )
         .unwrap();
         let session = store.session(&fixture.session_id).unwrap().unwrap();
-        let mut title = TerminalTitle::from_session(fixture.path.clone(), &store, session).unwrap();
+        let mut title =
+            TerminalTitle::from_session(fixture.path.clone(), &store, &session).unwrap();
         title.host = None;
         drop(store);
 

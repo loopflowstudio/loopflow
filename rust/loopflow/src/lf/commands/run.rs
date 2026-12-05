@@ -4,6 +4,7 @@ use anyhow::{anyhow, Result};
 use loopflow_execution::agent::run_agent;
 use loopflow_execution::agent::AgentConfig;
 use loopflow_execution::agent::ProcessConfig;
+use loopflow_execution::config::settings::select_invocation;
 use loopflow_execution::graph::Skill;
 use loopflow_execution::harness::native_session::{launch_session, NativeOutcome};
 use loopflow_execution::harness::{LaunchKind, Mode};
@@ -468,7 +469,13 @@ fn build_prompt_at(
     )>,
     captured: bool,
 ) -> Result<PromptBuild> {
-    let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
+    // Served opens have already selected their settings. Only install a
+    // supplemental layer when this builder has actual command-line options.
+    let values = cli.setting_values()?;
+    let _settings = values
+        .as_mapping()
+        .is_some_and(|mapping| !mapping.is_empty())
+        .then(|| select_invocation(values));
     let is_interactive = mode == Mode::Interactive;
     let subject = cli.task.as_deref().unwrap_or_default();
     loopflow_execution::agent_input_timing::record("prompt_begin", subject);
@@ -629,8 +636,12 @@ pub(crate) fn prepare_held_first_turn(
         serde_yaml_ng::Value::Null,
         None,
     )?;
+    // Preserve the opener's settings while pinning the resolved continuation
+    // agent for prompt preparation.
+    let _agent = select_invocation(serde_yaml_ng::to_value(std::collections::BTreeMap::from(
+        [("agent", config.agent.to_string())],
+    ))?);
     let cli = Cli {
-        agent: Some(config.agent.to_string()),
         wave: work.as_ref().and_then(|binding| binding.wave_name.clone()),
         // This Session's workspace was admitted before prompt preparation.
         cwd: Some(session.cwd.clone()),

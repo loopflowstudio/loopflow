@@ -6616,7 +6616,7 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
             session: primary.clone(),
             task: None,
             machine: None,
-            agent: None,
+            settings: None,
             request: "existing-primary".into(),
             rows: 24,
             cols: 80,
@@ -7316,6 +7316,9 @@ fn server_routed_task_workspace() {
         &format!(
             r#"#!/bin/bash
 if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+for arg in "$@"; do
+    if [ "$arg" = --dangerously-skip-permissions ]; then exit 2; fi
+done
 while [ "$#" -ge 2 ]; do
     if [ "$1" = --resume ] && [ "$2" = "{thread}" ]; then
         printf 'on mini: %s\n' "$(pwd -P)"
@@ -7335,7 +7338,7 @@ exit 1
         session: session.into(),
         task: Some(task.to_string()),
         machine: None,
-        agent: None,
+        settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
         rows: 24,
         cols: 400,
@@ -9040,7 +9043,7 @@ read -r answer < /dev/tty
             cols: 80,
             task: None,
             machine: None,
-            agent: None,
+            settings: None,
             placement: None,
         },
     ))

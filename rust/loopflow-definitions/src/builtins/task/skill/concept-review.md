@@ -1,6 +1,6 @@
 ---
 requires: the intended experience, the current design, and a person when a design choice must be made
-produces: a page showing whether domain and code concepts line up
+produces: a page showing whether domain and code concepts line up, plus updated review targets and loop decision
 action_style: exploratory
 ---
 Step back and decide what the system's concepts and interactions should be, then trace that answer through the data model, APIs, and infrastructure.
@@ -13,7 +13,7 @@ Step back and decide what the system's concepts and interactions should be, then
 - **More behavior is scope, not review.** Judge failure and recovery cases against real use; put speculative edge cases as notes, not fixes. Never sacrifice required behavior or recoverable data for line count.
 - **Call out clashes with legacy design plainly.** When a new direction clashes with old names, scope fences, schemas, or wire formats, flag it for a person instead of silently downgrading the design.
 
-## Deliverable
+## Deliverable & Plan Update
 
 Write `.lf/scratch/concept-review.page.html` (`lf help page`) built around whether domain and code concepts align:
 - **Domain vs code concepts:** where the code matches the domain model and the exact mismatch where it doesn't.
@@ -21,6 +21,16 @@ Write `.lf/scratch/concept-review.page.html` (`lf help page`) built around wheth
 - **Biggest mismatch & recommendation:** illustrated with `<lf-component name="before-after">` and real `<lf-diff>` / `<lf-file>` excerpts.
 - **Findings & open questions:** each marked *this work* or *separate outcome* (with cost), flagging irreversible choices or challenged constraints; speculative items marked as notes.
 
-Compile with `lf page build ".lf/scratch/concept-review.page.html"` and present with `lf page open ".lf/scratch/concept-review.html"`.
+Compile with `lf page build ".lf/scratch/concept-review.page.html"` and present with `lf page open ".lf/scratch/concept-review.html"`. Do not edit production code or user docs directly.
 
-Write only this page — do not edit `plan.md`, code, or docs, and do not return a loop decision. With nobody present, leave questions on the page and report its path and key findings. With a person present, open an existing up-to-date page instead of re-reviewing, explore the biggest mismatch together, and regenerate as decisions land.
+Update `.lf/scratch/plan.md` in place so the next pass can act immediately (no separate scribe step):
+- **Before code exists (plan review):** apply clear conceptual fixes directly to `plan.md` and record irreversible questions in `.lf/scratch/questions.md`.
+- **After code exists (built review):** write only findings that block the intended outcome, contradict recorded direction, or prove the model wrong in the area touched under `## Review targets` (concrete, checkable behaviors; replace targets once met). Put everything else under `## Deferred findings` for `ship-review`.
+
+With a person present, open an existing up-to-date page instead of re-reviewing, explore the biggest mismatch together, and regenerate as decisions land.
+
+## Loop decision (only when asked to decide)
+
+- **`advance`:** the intended outcome and all `## Review targets` hold (new below-bar findings wait in `## Deferred findings`).
+- **`iterate`:** a finding meets the `## Review targets` bar; record the concrete targets in `.lf/scratch/plan.md` so the next `implement` pass fixes them directly.
+- **`blocked`:** a clash with legacy design or a challenged constraint, an irreversible public/schema/wire decision, or 3 review passes fail to converge. Record irreversible choices in `.lf/scratch/questions.md` and `plan.md`.

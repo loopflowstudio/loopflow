@@ -2,10 +2,10 @@
 
 ## User-visible outcome
 
-Every interactive work session (`lf resume`, Desktop panes, Mobile `session.continue`, server recovery, and Antigravity idle wakes) resolves once and launches its provider directly inside `terminal_holder` with no nested `lf` process sitting in the PTY or re-parsing CLI flags. Held terminals continue surviving Machine server restarts and `lf install` upgrades, multi-viewer attachment and Ghostty repaint behave identically, startup progress and failures reach whichever surface opened the Session, and shared wire framing + slimmed `Hosted` remove the transport/holder indirection.
+Every interactive work session (`lf resume`, Desktop panes, Mobile `session.open`, server recovery, and Antigravity idle wakes) resolves once and launches its provider directly inside `terminal_holder` with no nested `lf` process sitting in the PTY or re-parsing CLI flags. Held terminals continue surviving Machine server restarts and `lf install` upgrades, multi-viewer attachment and Ghostty repaint behave identically, startup progress and failures reach whichever surface opened the Session, and shared wire framing + slimmed `Hosted` remove the transport/holder indirection.
 
 **Scope split (decided 2026-12-04):**
-- **LOO-1259 (this Task):** Pass 1 (direct provider spawn, `session.continue` unification, unified `ExitSettlement`, single launch flock, no `CaptureHandoff`) + Pass 4 (shared 5-byte frame codec, slim `Hosted`, relay split, and docs scoped strictly to what ships here).
+- **LOO-1259 (this Task):** Direct provider startup and exit settlement (Pass 1), shared framing and smaller host (Pass 4), and Machine-owned startup environment and `session.open` (Pass 5).
 - **LOO-1264 (filed):** Pass 2 — store new Session captures in `history.db::session_history` only on the decided 90-day retention window (both prompts/replay and `--context`/`--instructions`; `turns` stay permanent) and fold `SessionRecorder` into `FactWriter`.
 - **LOO-1263 (filed):** Pass 3 — consolidate `os_process/` and `harness/agent_process.rs` into `process/`, replace `harness/dispatch.rs`'s manual Future poller, and replace `transport/lifetime.rs`'s 2-second SQLite poll.
 
@@ -24,7 +24,7 @@ Every interactive work session (`lf resume`, Desktop panes, Mobile `session.cont
 4. **Three locks, one job each: the launch flock (`lock_session_process`, who may launch), `fence_locator` RW flock (`LOCK_SH` dispatch/hooks + `LOCK_EX` transitions, who may write), and `attachment_token` CAS (which attachment is current). The server takes the same launch flock on a blocking thread for the length of one start; no in-server mutex. The `prepared`→`launching` rename lock and the `Option<File>` threading go.** (Changed by concept review, finding 3.)
    - *Passed over:* the kickoff's server mutex for held launches beside a "scoped local advisory lock" for everything else. Two mechanisms for one rule that do not exclude each other: `lf -b steer SESSION` or a chat takeover holding the flock would not exclude a server launch holding the mutex. flock excludes between two opens in one process too, so one lock serializes server starts with each other and with local launches.
    - *Also passed over:* merging the launch lock into `fence_locator` or dropping `attachment_token` CAS. Claude 2.1.296 deadlocks large inputs (>512 B) unless stdin dispatch and `SessionStart` hooks both hold `LOCK_SH` concurrently (`rust/loopflow-storage/src/sqlite/processes.rs:1251-1253`, `rust/loopflow-execution/src/harness/dispatch.rs:144-206`). Holding `fence_locator` across slow launch setup (up to 20s for Codex `open_native`) would deadlock hooks, and because the flock is transient, `attachment_token` CAS is still required to fence stale writers and exit settlers.
-5. **Environment: a work session always runs in its Machine's environment (option b, taken headless after concept review 5; for `ship-review`).** `session.continue` carries no `env`. Every start — shell, Desktop, phone, recovery, idle wake, credential restart — and every later server-side lookup about the provider (e.g. `pi.rs::conversation_file` reading `PI_CODING_AGENT_DIR`) use the same environment. Plain chats (`lf` in a shell) keep the shell's environment through `LaunchContext.env`.
+5. **Environment: a work session always runs in its Machine's environment (option b, taken headless after concept review 5; for `ship-review`).** `session.open` carries no `env`. Every start — shell, Desktop, phone, recovery, idle wake, credential restart — and every later server-side lookup about the provider (e.g. `pi.rs::conversation_file` reading `PI_CODING_AGENT_DIR`) use the same environment. Plain chats (`lf` in a shell) keep the shell's environment through `LaunchContext.env`.
    - *Why it reversed (a):* as built, (a) was not a property of a door. Only the first start of a conversation has a shell behind it; wake, recovery, credential restart and a later Desktop open silently switched to the Machine's, and the server kept reading its own environment afterwards. (a) documented a surprise instead of removing it.
    - *Passed over:* (a) keep shell opens carrying the shell's variables — reverting is re-adding one nullable field. (c) remember the first open's environment — secrets at rest.
    - *What changes for a person:* shell-only variables (direnv, an exported key) stop reaching a work session opened from that shell; they belong in the Machine's environment or `lf` settings. Desktop already works this way.
@@ -47,7 +47,7 @@ cargo test -p loopflow --test transport_tests --test session_launch_contract
 cargo test -p loopflow --test integration -- session_steers:: machine_commands::
 
 # 2. End-to-end headless verification in an isolated LF_HOME (automated as an integration test):
-#    - Start lf server; launch a work session for each HarnessKind::ALL stub via SessionContinue
+#    - Start lf server; launch a work session for each HarnessKind::ALL stub via SessionOpen
 #    - Assert holder's direct child argv[0] is the provider binary (never `lf`)
 #    - For Codex: restart lf server, assert codex app-server stays alive via holder-inherited FIFO lifeline,
 #      and reattach viewer receives screen output
@@ -61,7 +61,7 @@ cargo test -p loopflow --test integration -- session_steers:: machine_commands::
 #      swift test --package-path swift --filter 'ServerProtocolTests|OwnerStreamTests'
 ```
 
-(Plan text below written before the next pass may still say `session.continue`/`SessionContinue`; after Pass 5 it is `session.open`/`SessionOpen`.)
+(Earlier design notes retain the old `session.continue` name. Pass 5 ships `session.open`.)
 
 Expected result: all tests pass, existing captures remain readable and replayable, `ps` or holder inventory confirms direct provider children, Codex app-server survives server restart, and Swift protocol descriptions and binary wire fixtures match bit-for-bit.
 
@@ -221,7 +221,7 @@ Lifecycle, OS inspection, spawning, lifelines, signal hooks, and attachment fenc
 
 ## Security and privacy
 
-- **No attack-surface claim.** Deleting `session.start` removes client-supplied `argv`, but a caller-supplied `env` chooses `PATH` and so chooses which `claude` runs. The socket is same-user and private, so nothing is lost and nothing is gained; the PR says only that the server launches resolved Sessions.
+- **The server resolves providers from the owning Machine.** Deleting `session.start` removes client-supplied `argv`. `session.open` also leaves provider lookup and credentials with the Machine.
 - **No caller environment on the wire.** With decision 5 (b) the start operation has no `env` field, so a forwarded start cannot carry the laptop's shell (API keys included) to a peer; the local-origin filter in `service.rs` goes with it.
 - **Private state & permissions:** `terminal_holder` sockets, lock files, `stderr_path`, and `handoffs/` stay `0700`/`0600` same-user private. `stdin`, `stderr` and `lifeline` paths are constructed solely by the server inside `$LF_HOME` (never accepted from external wire clients).
 - **Prompt/secret hygiene:** No provider credentials or raw tokens are added to `history.db`, `exit-record.json`, or logs. Removing `LF_TRANSPORT_CONTROL` / `control_key` eliminates an unnecessary ambient secret env var in provider environments.
@@ -268,7 +268,7 @@ Lifecycle, OS inspection, spawning, lifelines, signal hooks, and attachment fenc
 
 ## Passes
 
-**Split decided (2026-12-04):** LOO-1259 ships Pass 1 + Pass 4 below. Pass 2 (captures in SQLite only, 90-day retention for both prompts/replay and `--context`/`--instructions`) moved to **LOO-1264**, and Pass 3 (`process/` merge, `dispatch.rs`, `lifetime.rs`) moved to **LOO-1263**. Do not implement Pass 2 or Pass 3 in this Task.
+**Split decided (2026-12-04):** LOO-1259 ships Passes 1, 4, and 5 below. Pass 2 (captures in SQLite only, 90-day retention for both prompts/replay and `--context`/`--instructions`) moved to **LOO-1264**, and Pass 3 (`process/` merge, `dispatch.rs`, `lifetime.rs`) moved to **LOO-1263**. Do not implement Pass 2 or Pass 3 in this Task.
 
 ### Pass 1 — Direct held Session startup and exit
 
@@ -288,15 +288,9 @@ Filed as `LOO-1263` (`process/` consolidation, replacing `harness/dispatch.rs`'s
 
 Implemented in `e78dccfec8` and `815f5d53c9`. The holder and owner protocols keep their wire bytes through the shared frame codec. The relay lives in its own module, obsolete child controls are gone, and the docs describe only the direct launch work. The idle benchmark uses Task shells and completed a zero-duration smoke run through every phase. Architecture, repository rules, generated schema, and benchmark lint checks passed. The security review is in `.lf/scratch/security-review.md`. The two focused Swift suites passed 35 tests from the package's compiled objects under the Desktop sandbox. The Mobile target also rebuilt with the optional progress callback. The added Rust fixture cases and the moved-Task integration proof are deferred to CI.
 
-### Pass 5 — One environment, one name (next)
+### Pass 5 — Machine-owned environment and Session open
 
-From concept review 5 (`.lf/scratch/concept-review.html`, at `94d29db40b`). Delivers:
-1. Drop `env` from the start operation (Rust `machine/wire.rs`, Swift `ServerProtocol.swift` encodeNil, `tests/fixtures/dto/`, generated schema), the `local_environment` filter in `server/service.rs`, the `from_terminal`/`terminal_environment` branch in `transport.rs::continue_session`, and the `start.env` match in `server/session_runtime.rs:146`. `placement` stays. Rewrite the environment paragraphs in `docs/sessions.md` (~lines 95-100) and `docs/dev/environment.md#terminal-host-context` to "a work session runs in its Machine's environment; a chat runs in your shell's". Update `.lf/scratch/security-review.md`.
-2. `ServerMessage::Progress { id, step }` — drop `seconds` from Rust, Swift, the fixture and both callback types.
-3. Rename `session.continue` → `session.open` (`SessionContinue` → `SessionOpen`, `transport::continue_session` → `open_session`, `delegates_session` → a name that says "the Machine opens this one"). One Swift case, one fixture, the schema.
-4. Served-start tests for targets 2 and 6 using `transport_tests.rs`'s `start_held_session` fixture.
-
-Teaches whether anything on the served path still needs the opener's environment (if a provider fails to be found under the Machine's `PATH` in the tests, that is the counterexample to (b)).
+Implemented in `1e2e992b20`. Rust, Swift, and the schema use `session.open` with Machine-owned environment and progress steps. Served tests cover a 400 KB Claude first message, viewer keys, repeat opens, and a preparation error with no live terminal. PR copy is in `.lf/scratch/pr.md`.
 
 ---
 
@@ -333,25 +327,25 @@ For the review after Pass 5. Concept review 5 found the earlier targets met or m
 
 ## Open decisions
 
-**Loop status:** Passes 1 and 4 implemented; concept review 5 reviewed them as built. Pass 5 (environment, progress frame, rename, two served-start tests) is next.
+**Loop status:** Passes 1, 4, and 5 are implemented. Concept review 5 assessed Passes 1 and 4. Pass 5 passed eight focused Rust transport tests and the generated schema check. The two focused Swift suites passed all 35 tests in an isolated package built from the repository's Loopflow and LoopflowMobile targets, with Desktop and the full suites left to CI.
 
 0. **Antigravity wake for terminals open across `lf install`** (review 3, question 1) — taken as (a): the steer waits for the next turn; reopening restores idle wake. Matches recorded direction that old-peer support is rejected; lasts only until each old conversation is reopened. (b) close and reopen in a new terminal (loses scrollback); (c) keep the in-PTY launcher for old terminals (defers the Task's main deletion). For `ship-review`; not undoable for a shipped release.
 1. **Environment per door** — taken headless as (b) always the Machine's, reversing the kickoff's (a) on concept review 5 (restarts made (a) untrue after the first start). For `ship-review`; reverting is re-adding one nullable field.
 2. **Capture and replay retention — decided: (a) 90 days for both prompts/replay and `--context`/`--instructions`** (`turns` stay permanent; dates legacy `$LF_HOME/runs/` reader removal). Recorded in Wave `runtime` memory and carried into `LOO-1264`.
-3. **One PR or three — decided: (b) three Tasks/PRs.** LOO-1259 ships Pass 1 + Pass 4 (direct start, shared framing, slim `Hosted`, scoped docs). Pass 2 filed as `LOO-1264`; Pass 3 filed as `LOO-1263`.
+3. **One PR or three — decided: (b) three Tasks/PRs.** LOO-1259 ships Passes 1, 4, and 5 (direct start, shared framing, and Machine-owned startup environment). Pass 2 filed as `LOO-1264`; Pass 3 filed as `LOO-1263`.
 
 ---
 
 ## User-facing docs written
 
-- `docs/sessions.md` — startup progress and error reporting from the server across terminal/Desktop/phone, and rev-≤4 Antigravity wake note (added with step 2b.6). Its environment-by-door paragraph becomes "a work session runs in its Machine's environment" in Pass 5.
+- `docs/sessions.md` — startup progress and error reporting from the server across terminal/Desktop/phone, and rev-≤4 Antigravity wake note (added with step 2b.6). Pass 5 documents the Machine server's environment for work sessions.
 - `docs/troubleshooting.md` — direct provider-under-`lf holder run` process tree in `ps`. (Trim Pass 2 hourly pruning / `history.db` capture paragraphs from `docs/telemetry.md`, `docs/security.md`, and `docs/troubleshooting.md` so they ship with `LOO-1264`, not ahead of code.)
 
 ---
 
 ## Done when
 
-- Held interactive sessions across all five harnesses (`claude`, `codex`, `opencode`, `pi`, `antigravity`) resolve once and spawn their provider directly inside `terminal_holder` through `SessionContinue` with unified exit settlement — no CLI argv re-exec of `lf resume`, no `ServerOperation::SessionStart`, no `harness/native_exit.rs`, no `CaptureHandoff`, no `LF_TRANSPORT_*`/`LF_WAKE_STEERS`/`replacing_held_provider()`, and no 5-layer `LaunchLock` `Option<File>` threading.
+- Held interactive sessions across all five harnesses (`claude`, `codex`, `opencode`, `pi`, `antigravity`) resolve once and spawn their provider directly inside `terminal_holder` through `SessionOpen` with unified exit settlement — no CLI argv re-exec of `lf resume`, no `ServerOperation::SessionStart`, no `harness/native_exit.rs`, no `CaptureHandoff`, no `LF_TRANSPORT_*`/`LF_WAKE_STEERS`/`replacing_held_provider()`, and no launch lock on CLI or provider configuration structs. The chat path still passes the owned lock through six functions (LOO-1263).
 - `transport/wire.rs` and `terminal_holder/wire.rs` share one 5-byte frame codec with bit-identical wire bytes, and `Hosted` is stripped of child control requests and capture-handoff persistence.
 - Held-terminal server-restart survival (including Codex app-server lifeline continuity), `lf install` upgrade compatibility with rev 1–4 holders and in-flight `exit-record.json`, multi-viewer attachment, Swift `ServerProtocolTests` + `OwnerStreamTests`, and Antigravity rev-5 idle wake all pass.
 - Docs on the branch match what ships in LOO-1259 (Pass 2 `history.db` capture / `$LF_HOME/runs/` removal prose removed so it lands with `LOO-1264`).

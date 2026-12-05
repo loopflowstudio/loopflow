@@ -1,11 +1,15 @@
-at: 94d29db40b46a275e7e74bae39451511bee31245
+at: 1e2e992b20bbe8cc98ea5d7ff5b1da695bfaa4e5
 first:
   - path: docs/sessions.md
-    why: Startup progress, environment, wake, and restart behavior
+    why: Startup progress, Machine environment, wake, and restart
   - path: rust/loopflow-execution/src/machine/wire.rs
-    why: Session continue request and progress frames
+    why: Session open request and progress frames
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Swift encoding and progress decoding
   - path: rust/loopflow/src/server/session_runtime.rs
-    why: Shared launch lock, preparation, and provider startup
+    why: Machine environment, shared launch lock, and startup
+  - path: rust/loopflow/src/server/service.rs
+    why: Local and forwarded opens share progress delivery
   - path: rust/loopflow-execution/src/harness/native_session.rs
     why: Provider preparation and the local wait path
   - path: rust/loopflow-execution/src/transport/registry.rs
@@ -17,4 +21,6 @@ first:
   - path: rust/loopflow-execution/src/transport/relay.rs
     why: Viewer readiness, replay, and reconnection
   - path: rust/loopflow/tests/transport_tests.rs
-    why: Startup receipts, direct children, and restart proofs
+    why: Large first input, failed open, and restart proofs
+  - path: tests/fixtures/dto/server_schema.json
+    why: Generated operation and progress definitions

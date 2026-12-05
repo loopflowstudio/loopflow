@@ -5,11 +5,21 @@
 
 ---
 
+## Phase M.0 — Mechanical Boundary Guards First (`scripts/check_architecture.py`)
+*Land right alongside Wave 1 so CI enforces the new seams before Wave 2 refactors start:*
+- Forbid `ops/work` from importing `git/` or `linear/`.
+- Forbid `ops/workspace` and `ops/run` from importing `linear/`.
+- Forbid Hub-replicated tables from holding local observations (`*_observed`, `meta_json`) or FKs to Machine tables.
+- Forbid `lf` from writing to `.lf/config.yaml`.
+
+---
+
 ## Phase M.1 — Split `ops/task*` (17.5k Lines) into 3 Clean Owners
 Break the god-module cleanly along the real domain boundaries:
 
 1. **`ops/work`** (pure planning tree — zero Git, zero Linear):
    - Tree CRUD (`create`, `reparent`, `rename`, `retire`, `abandon`), `work_settings`, `work_memory`, `work_comments`, `work_links`, `work_claims`, `work_local` (`auto`, `pause`, `pin`, `complete`), and subtree spend rollups.
+   - Clean, 100%-reliable **`move --to <machine>`** across **every** harness (including `agy`): stop local `Run` → commit/push branch → claim on target Machine → check out fresh `Workspace` → continue `Run` seeded with brief/memory/scratch/summary (never failing on non-portable harness transcripts).
 2. **`ops/workspace`** (one cohesive Git/worktree/PR state machine):
    - Pulls worktree placement out of `ops/task`, plus `ops/pr.rs` (3.6k), `ops/pr_landing.rs` (1.9k), `ops/sync.rs` (1k), `ops/branch_prune.rs` (0.7k).
    - Owns strictly the 4 mechanical verbs (`place`, `sync`, `publish`, `land`) against `workspaces`, `repo_paths`, `pull_requests` (with `landing_generation` CAS), and `ci_incidents`.

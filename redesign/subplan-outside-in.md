@@ -9,13 +9,16 @@
 *Can run in parallel with Phase I.1 immediately.*
 
 1. **Vocabulary & Positioning Pass (`docs/`, `website/`, skills):**
-   - Lead with the real pitch: *agent orchestrator with a native GUI that also works seamlessly with `herdr`, `rex`, and Ghostty*.
+   - Lead top-down with the **managed experience** (*agent orchestrator with a native GUI that also works seamlessly with `herdr`, `rex`, and Ghostty — and lets you zoom all the way down into bare `lf` / custom Flows whenever you want*).
    - Align glossary & docs on: `Work` (with informal Area/Task roles), `Workspace`, `Run`, `Flow` (or `Graph` — lock `4a` here before CLI/Desktop freeze!), `Session` (explicitly interactive or headless), `Steer`, `Agent` (`harness:model`), `Machine`.
-2. **Config & Routing Hygiene:**
-   - Add strict YAML lint/validation on `~/.lf/config.yaml` and `.lf/config.yaml` so malformed lines (like the tab on line 39 of `~/.lf/config.yaml` that silently misrouted `qa`) fail loudly with line numbers.
-   - Surface effective `(Work, Skill) -> Agent` resolution (`lf config explain <skill> [--work <w>]`) and per-Skill + per-Work-tree spend summaries.
-3. **Install & Onboarding Polish:**
-   - Audit first-run setup (repo registration under 1-path-per-repo, warm `.ready` worktree creation, `herdr`/`rex`/Ghostty integration hooks, Desktop + CLI handshake) so onboarding a fresh Machine or rental is one crisp flow.
+   - Update agent instructions & docs to actively encourage agents to author ephemeral task-specific Flows/Skills in `.lf/scratch/` when useful.
+2. **2-Authority Config & Interactive Skill→Agent Matrix:**
+   - Strict YAML parse on `.lf/config.yaml` (team defaults only, read-only to `lf`; fails loudly on tabs/unknown keys).
+   - Move personal settings (Global → Repo → Area → Task) into Hub-synced `work_settings` (with one-time cutover import of `~/.lf/config.yaml`), keeping `manabot` skills scoped on `manabot` instead of mixing into Global.
+   - Build interactive Skill→Agent matrix (`lf config` TUI + Desktop Settings) showing each Skill alongside its effective `Agent` and recent token/spend share from `history.db`, plus agent-friendly `lf config show/set/explain`.
+3. **Bare `lf` Outside Git & Install/Onboarding Polish:**
+   - Ensure bare `lf` / `lf <skill>` works cleanly outside a Git repo with minimal infrastructure (no server needed, hidden from Desktop/mobile) and injects basic Loopflow instructions so an agent can `git init` / create a repo and step straight into managed Work.
+   - Audit first-run setup (1-path-per-repo registration, `~/.lf/workspaces/<repo>/<slug>` warm `.ready` pool, `herdr`/`rex`/Ghostty hooks, Desktop + CLI handshake).
 
 ---
 

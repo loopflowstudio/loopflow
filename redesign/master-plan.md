@@ -8,7 +8,7 @@ No 30-day rolling compatibility windows. Optimize for racing cleanly to the new 
 
 ## 1. Guiding Line (What We Are Building Toward)
 
-**Positioning:** An agent orchestrator with a native GUI (Desktop / phone) that *also* plugs cleanly into native terminals (`herdr`, `rex`, Ghostty) — because the orchestrator owns durable `Sessions`, `Workspaces`, and `Runs` independently of whichever view attaches.
+**Positioning:** Lead top-down with the **managed experience** — an agent orchestrator with a native GUI (Desktop / phone) that *also* plugs cleanly into native terminals (`herdr`, `rex`, Ghostty), with the superpower that you can zoom all the way down into bare `lf`, raw terminals, or custom agent-authored Flows/Skills whenever you want. Because the orchestrator owns durable `Sessions`, `Workspaces`, and `Runs`, any UI or terminal attaches without owning the process.
 
 **Core Ontology (judged on clarity, not legacy CLI inertia):**
 - **`Work`** — One node in a nested tree (`Repository` = root `Work`; derived **Area** = named node, **Task** = deliverable with `Workspace`/`Run`). Carries brief, inherited `work_settings`, inherited `work_memory`, `work_comments`, and optional `work_links`.
@@ -51,19 +51,20 @@ Code, `.lf/skills/`, `.lf/flows/` (or `.lf/graphs/`), `.lf/config.yaml`.
 14. `runs` (active/past Flow/Graph executions with owner-row `(pid, os_started_at, exit)`)
 15. `run_steps` (step history + active human stop)
 16. `work_local` (`work_id PK`: `auto_state`, `auto_set_by`, `paused_at`, `stopping_sessions`, `pending_complete`, `pinned_at`, local move state — replaces 5 separate tables)
-17. `sessions` (`work_id?`, `workspace_id?`, owner-row PIDs, active `adapter_gen`/`adapter_kind` — replaces `steer_adapters`)
-18. `session_activity` (narrow high-churn heartbeat/status side table)
-19. `held_terminals` (PTY holder liveness)
-20. `steers` (collapsed to `(work_id OR session_id)`, `(source, revision)` uniqueness)
-21. `steer_delivered` (per-`(session, steer)` 15 s claim-then-deliver receipts)
-22. `link_observations` (Machine-local CI/tracker readings + `*_observed` flags)
-23. `connector_outbox` (Hub-drained ONLY, `seq`-ordered, sent-before-I/O crash boundary)
-24. `connector_cursors` (per-connector sync cursors)
-25. `machines` (+ rentals/pools)
-26. `request_receipts` (idempotent `create --run`)
-27. `store_revisions` (domain-partitioned: `planning`, `workspaces`, `runs`, `sessions`, `history`)
+17. `sessions` (`work_id?` bind-once, `workspace_id?`, active `(provider, account_id, provider_thread_id)` with `UNIQUE(provider, provider_thread_id) WHERE provider_thread_id IS NOT NULL`, owner-row PIDs, active `adapter_gen`/`adapter_kind` — replaces `steer_adapters`; one `Session` may transition across multiple sequential `(provider, account_id, provider_thread_id)` threads on account/harness switch)
+18. `provider_session_accounts` (`(provider, provider_thread_id) PK`, `session_id`, `account_id`, `profile_id` — pins which account/org owns each provider conversation ID across account switches and resumes)
+19. `session_activity` (narrow high-churn heartbeat/status side table)
+20. `held_terminals` (PTY holder liveness)
+21. `steers` (collapsed to `(work_id OR session_id)`, `(source, revision)` uniqueness)
+22. `steer_delivered` (per-`(session, steer)` 15 s claim-then-deliver receipts)
+23. `link_observations` (Machine-local CI/tracker readings + `*_observed` flags)
+24. `connector_outbox` (Hub-drained ONLY, `seq`-ordered, sent-before-I/O crash boundary)
+25. `connector_cursors` (per-connector sync cursors)
+26. `machines` (+ rentals/pools)
+27. `request_receipts` (idempotent `create --run`)
+28. `store_revisions` (domain-partitioned: `planning`, `workspaces`, `runs`, `sessions`, `history`)
 
-*(Note: exact count is **21 core tables + Hub sync carrier tables** — 24–26 total including sync machinery, zero hidden tables, zero legacy tables, Desktop layout moved out of core DB. Separate **`history.db`**: `turns` + `session_history`.)*
+*(Exact count: **22 core tables + Hub sync carrier tables** — zero hidden tables, zero legacy tables, Desktop layout moved out of core DB. Separate **`history.db`**: `turns` + `session_history`.)*
 
 ---
 
@@ -103,7 +104,36 @@ Code, `.lf/skills/`, `.lf/flows/` (or `.lf/graphs/`), `.lf/config.yaml`.
 
 ---
 
-## 5. Exit Bar (How We Know the New Minor Version Is Ready)
+## 5. Settled Invariants, Made-Impossible Edge Cases & UX Diversions
+
+Every dropped edge case becomes a SQL/type constraint plus a clear diversion to the blessed workflow (never a silent fallback).
+
+| # | Status | Invariant (Made Impossible) | Blessed Workflow & UX Diversion |
+|---|---|---|---|
+| 1 | **Locked** | **1 local checkout path per repo per Machine** (`repo_paths(repo_id PK, path UNIQUE)`; kills `repository_plans` multi-identity `selected=0\|1`). | Auto-relink if old path moved (`Updated <repo> path → <new>`). If a second clone exists beside the first, refuse Work/Workspace ops and print `lf ws create <name>` or `lf repo move`. |
+| 2 | **Locked** | **Standard managed worktree root: `~/.lf/workspaces/<repo>/<slug>`** (keeps `~/src/` clean and avoids nesting inside repo `.lf/`; optional machine-level `workspaces_dir` override for external drives). No bare-repo fallback ladders or custom layout guessing. | Detached HEAD or bare repo errors plainly (`git switch -c <branch>` / clone a working checkout). |
+| 3 | **Tentatively locked** | **2-Authority Config (Authority determines storage, not granularity):** `.lf/config.yaml` in Git = team-shared repo defaults (read-only to `lf`, strict YAML parse, no AST patching); `work_settings` in SQLite (Hub-synced) = personal settings across **Global → Repo → Area → Task** (no `~/.lf/config.yaml` drift, no `.lf/config.local.yaml`, no `.lf/wave/`). | Repo-specific skills (`manabot` vs `loopflow`) live on their Repo Work instead of mixing into Global. Interactive Skill→Agent matrix (`lf config` TUI + Desktop, showing spend/tokens from `history.db`) + typed `lf config set/explain` for agents. One-time import of `~/.lf/config.yaml` at cutover. |
+| 4 | **Locked** | **≤1 active open PR per Workspace at a time** (`UNIQUE(workspace_id) WHERE state = 'open'`), while preserving full history of sequential merged/closed PRs on the same Workspace/Work. | If GitHub manually has >1 open PR for the branch, refuse `publish`/`land` with both URLs to close the duplicate first. |
+| 5 | **Locked** | **≤1 active primary `Run` per `Workspace`** (prevents two Flows fighting over one Git branch), **unlimited `Sessions` and agent-spawned subagents** inside that Workspace, and **ephemeral / agent-authored Flows & Skills** (`lf run --flow .lf/scratch/flow.yaml` / inline spec) as first-class citizens alongside `.lf/flows/`. | Starting a second Run on a busy Workspace prints the active Run + `lf steer` / `lf run pause` / child Work options. Docs & prompts actively encourage agents to compose task-specific Flows/Skills. |
+| 6 | **Locked** | **1 Loopflow `Session` → N sequential `(provider, account_id, provider_thread_id)` threads** (unavoidable on Claude account/org switch or harness switch; tracked via `provider_session_accounts`), **but never 2 Loopflow Sessions owning the same active `provider_thread_id`** (`UNIQUE(provider, provider_thread_id)` on `sessions`). `Session.work_id` is bind-once. | Resuming a known provider thread ID attaches directly to its owning Session (zero ambiguity). Switching accounts/harnesses updates the same Loopflow Session to the new provider thread while pinning the old thread's account. |
+| 7 | **Locked** | **No bidirectional tracker status-machine mirroring.** Core `work` is strictly `open \| ended (done \| retired \| abandoned)`; tracker states live in read-only `link_observations` + one-way milestone pushes via `connector_outbox`. | Show custom Linear states as a read-only badge linking to Linear. |
+| 8 | **Locked (simpler, 100%-working promise)** | **Single-Machine live execution; never promise live mid-step teleportation or fragile cross-Machine harness-transcript migration.** Make `lf work move --to <machine>` work **100% reliably across every harness** (including `agy`) by doing a clean checkpoint handoff: stop local `Run` → commit/push branch → claim on target Machine → check out fresh `Workspace` → continue `Run` with Work brief/memory/scratch/summary (never failing because a harness conversation can't move). | Commands for a Work owned by `mini` forward via remote RPC; `lf work move --to mini` always succeeds on any harness once stopped/paused (or stops cleanly first), instead of 90%-working / 0%-working transcript moves. |
+| 9 | **Locked** | **`Work` and `Workspace` require Git, while bare `lf` / `lf <skill>` ALWAYS works outside a Git repo** with minimal infrastructure (no server dependency, not surfaced in Desktop/mobile) and injects basic Loopflow instructions so an agent can `git init` / create a repo and step straight into managed Work. | Running bare `lf` in `~` opens cleanly with a short note that Work/Workspace features activate inside a repo; running `lf work ...` outside Git prints `git init` / `cd <repo>` or bare `lf`. |
+
+---
+
+## 6. Rewrite Process Rules (How We Avoid Recreating the 500k-Line Bloat)
+
+1. **Deletion is part of the Task — track net lines & tables deleted.** No 30-day rolling deprecation waits while we have no users; Wave 3 delete sweep is a hard gate before new features.
+2. **Encode the new boundaries in `check_architecture.py` *first* (Wave 1, before Wave 2):** forbid `ops/work` importing `git/` or `linear/`, forbid `ops/workspace`/`ops/run` importing `linear/`, forbid Hub tables holding local observations or FKs to Machine tables, forbid `lf` writing `.lf/config.yaml`.
+3. **Make dropped edge cases impossible in SQL/types with loud UX diversions** (zero silent fallbacks).
+4. **Freeze working low-level rails:** do not "while we're here" rewrite `loopflow-terminal`, `transport/`, `harness/`, `provider_auth/`, or `graph/` core unless fixing a concrete bug in `multi-view`, `worktrees`, or `git-pr`.
+5. **Keep every Task inside one ring:** Wave 1 Tasks stay strictly Inside-Out or Outside-In (no 6-layer mega-PRs); every Storage Task verifies `query_plans` against real `sqlite_stat1` from `loopflow` + `manabot`.
+6. **Feature freeze until Wave 3 Delete Sweep lands + daily-drive early** on Wave 1 CLI/Desktop so real friction shapes Wave 2 before Middle RPCs lock.
+
+---
+
+## 7. Exit Bar (How We Know the New Minor Version Is Ready)
 
 1. **Data & Perf:** Every query in `query_plans.rs` passes both unanalyzed and under real `sqlite_stat1` harvested from Jack's production DB (`loopflow` + `manabot`'s 775 Works); zero `SCAN` regressions; zero idle writes.
 2. **Real Workflows:** All 18 scenarios in [greenfield-eval.md](file:///Users/jack/src/loopflow.loo-1199-unify-waves-projects/.lf/scratch/greenfield-eval.md) pass — including `manabot` PR-less experiments, cross-repo Workspaces, per-Skill + per-Work-tree spend/model attribution, unbound Session steers, and offline laptop ↔ `mini-heart` Hub convergence.

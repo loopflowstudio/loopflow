@@ -24,8 +24,9 @@
    - Add clean move/relink helper (`lf repo move` / auto-relink when old path is gone; explicit error if two clones exist).
 2. **First-Class `workspaces`:**
    - `workspaces(id PK, work_id NULLABLE, repo_id NOT NULL, path NOT NULL, branch, base_commit, stack_parent_id, ended_at, created_at, updated_at)`.
+   - Standard managed root: `~/.lf/workspaces/<repo>/<slug>` (optional machine-level `workspaces_dir` override for external drives); no bare-repo fallback ladder or custom layout guessing.
    - Partial unique index: `UNIQUE(path) WHERE ended_at IS NULL`.
-   - Supports unowned worktrees (`work_id IS NULL`) and multi-repo Work (0 / 1 / N Workspaces per Work across repos).
+   - Supports unowned worktrees (`work_id IS NULL`) and multi-repo Work (0 / 1 / N Workspaces per Work across repos; ≤1 active Workspace per `(Work, Repo)`).
 3. **Clean `work` & `work_local`:**
    - Rename `tasks` → `work` (drop Linear status columns; keep `ended_at` + `end_kind` only; keep `short_name` sibling-unique partial index).
    - Consolidate `work_auto`, `work_pauses`, `work_completions`, `work_pins`, `work_moves` → single Machine-local `work_local(work_id PK, ...)`.
@@ -33,10 +34,11 @@
 4. **Clean `runs` & `run_steps`:**
    - Rename `task_graphs` + `graph_processes` + `graph_process_steps` → `runs` + `run_steps` with owner-row `(pid, os_started_at, exit)` directly on `runs`/`run_steps` (no `processes` table).
    - Explicitly model waiting human stops (`waiting_kind`, `waiting_prompt`, `waiting_at`) on `run_steps`.
-5. **Clean `sessions`, `steers`, `pull_requests`, and Connector Local State:**
-   - Fold `steer_adapters` columns (`adapter_gen`, `adapter_kind`) onto `sessions`; keep `session_activity` narrow and separate.
+5. **Clean `sessions`, `provider_session_accounts`, `steers`, `pull_requests`, and Connector Local State:**
+   - Fold `steer_adapters` columns (`adapter_gen`, `adapter_kind`) onto `sessions`; enforce `UNIQUE(provider, provider_thread_id) WHERE provider_thread_id IS NOT NULL` and bind-once `work_id`; keep `session_activity` narrow and separate.
+   - Keep `provider_session_accounts((provider, provider_thread_id) PK, session_id, account_id, profile_id)` so one Loopflow `Session` can transition across multiple sequential `(provider, account_id, provider_thread_id)` threads (account/harness switch) while pinning each thread to its owning account.
    - Collapse `steers` 4 scope columns into `(work_id, session_id)` with `CHECK((work_id IS NOT NULL) != (session_id IS NOT NULL))`; keep `steer_delivered` 15 s claim-then-deliver receipts.
-   - Fold 1:1 `pr_landings` typed state + `landing_generation` CAS onto `pull_requests`; keep `ci_incidents`.
+   - Fold 1:1 `pr_landings` typed state + `landing_generation` CAS onto `pull_requests`, with `UNIQUE(workspace_id) WHERE state = 'open'` (≤1 active open PR at a time, preserving full history of sequential merged PRs); keep `ci_incidents`.
    - Split `link_observations` (Machine-local) off replicated `work_links` (`tracker | docs | chat` identity only).
    - Keep `connector_outbox` (`seq`-ordered, Hub-drained only) and `connector_cursors`.
 6. **Audit Hub Sync Carrier Tables:**

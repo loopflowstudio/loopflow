@@ -1,0 +1,13 @@
+id: session_hot_scan
+tier: medium
+task: implement
+judge: eval-judge
+base_commit: 7bb879aff4326ece68c05da760cb6e26312b4931
+reference_commit: a0548bfe280d096ab014038c4663a7a61a42e6ba
+prompt: prompt.md
+holdout_dir: holdout
+probe_cmd: "uv run python {holdout}/probe.py --repo {repo}"
+cache_paths:
+  - target
+symlink_paths:
+  - .venv

@@ -1,0 +1,13 @@
+id: stacked_heal_and_halt
+tier: medium
+task: implement
+judge: eval-judge
+base_commit: 8a95c73981600d983651b2a244ff9ee2ad9e747b
+reference_commit: 0b7bda54a8e0bc0b7d3e750131b9363ab584af17
+prompt: prompt.md
+holdout_dir: holdout
+probe_cmd: "uv run python {holdout}/probe.py --repo {repo}"
+cache_paths:
+  - target
+symlink_paths:
+  - .venv

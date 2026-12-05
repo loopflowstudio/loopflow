@@ -1,0 +1,1 @@
+Review the Discord bridge (`lf discord serve` / Wave `chat:` configuration) and how prompt `Surface` interacts with launch `harness::Mode`. Evaluate whether the concepts, trust boundaries, and abstractions fit real use across a laptop and an always-on Machine.

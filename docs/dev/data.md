@@ -3,6 +3,8 @@
 ## State vs history split
 
 - `loopflow.db` holds state needed to act now; `history.db` holds append-heavy logs read later, on its own write lock. Deleting `history.db` never breaks running Graphs or Session lists; history write failure degrades to a recording gap.
+- The [schema rewrite inventory](schema-inventory.md) maps tables in both stores
+  to their target writers and records what must survive each cutover.
 
 ## Admission & seam boundaries
 

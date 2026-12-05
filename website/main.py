@@ -256,6 +256,12 @@ ARCHITECTURE_AREA = DocArea(
             parent="dev/index",
         ),
         DocPage(
+            "Schema rewrite inventory",
+            "dev/schema-inventory",
+            "Table owners and upgrade dependencies for the main and history stores",
+            parent="dev/index",
+        ),
+        DocPage(
             "Codebase map",
             "dev/codebase",
             "Source territories, public surfaces, binaries, and extension points",

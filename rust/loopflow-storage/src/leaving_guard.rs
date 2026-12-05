@@ -3,9 +3,9 @@
 //! A migration marks what the product stopped using with
 //! `-- leaving: <table>[.<column>] <Task ID>`, and a later migration retracts
 //! the mark with `-- keeping: <table>[.<column>] <Task ID>`. Once a member is
-//! marked, nothing but its drop may name it, so every store test fails with the member's name
-//! when production SQL touches one. Triggers still name leaving columns until
-//! the contract drops them, so access from inside a trigger is allowed. So are
+//! marked, store tests fail with the member's name when production SQL touches
+//! it, except for members listed in `STILL_READ`. Triggers still name leaving
+//! columns until the contract drops them, so trigger access is allowed. So are
 //! reads of foreign-key columns and deletes from tables a parent cascades into:
 //! SQLite's own key checks and cascades report those when a parent row changes,
 //! with nothing to tell them apart from a query.
@@ -24,6 +24,9 @@ const STILL_READ: &[(&str, &str)] = &[
     ("processes", "LOO-965"),
     // Released peers still exchange a Project's Initiatives in plan records.
     ("projects.planning_initiatives", "LOO-995"),
+    // Transcript lookup needs the account home. Adoption clears the thread's isolated flag.
+    ("provider_accounts", "LOO-928"),
+    ("provider_session_accounts", "LOO-928"),
     ("tasks.regressed_in", "LOO-730"),
 ];
 
@@ -138,7 +141,55 @@ pub(crate) fn install(conn: &Connection) {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_fixture;
+    use std::path::Path;
+
+    use rusqlite::Connection;
+
+    use crate::{provider::Provider, test_fixture};
+
+    #[test]
+    fn old_account_home_is_readable_until_transcript_adoption() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("store.db");
+        let store = test_fixture::open(&path).unwrap();
+        let provider = Provider::Codex;
+        let thread = "thread".into();
+
+        // Seed released rows outside the guarded connection.
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO provider_accounts(provider, account_id, home, credential_state, created_at, updated_at)
+                 VALUES ('codex', 'old', '/old-home', 'missing', 1, 1);
+                 INSERT INTO provider_session_accounts(provider, provider_session_id, account_id, created_at, isolated)
+                 VALUES ('codex', 'thread', 'old', 1, 1);",
+            )
+            .unwrap();
+
+        let account = store
+            .provider_session_account_home(provider, &thread)
+            .unwrap()
+            .unwrap();
+        let row = store
+            .provider_account_row(provider.as_str(), &account)
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.home.as_deref(), Some(Path::new("/old-home")));
+
+        store
+            .record_native_conversation_home(provider, &thread)
+            .unwrap();
+        assert_eq!(
+            store
+                .provider_session_account_home(provider, &thread)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            store.provider_session_account(provider, &thread).unwrap(),
+            Some(account)
+        );
+    }
 
     #[test]
     fn leaving_members_are_unreadable() {

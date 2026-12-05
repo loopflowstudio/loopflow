@@ -1,4 +1,4 @@
-<p>Loopflow is built from two internal primitives — <strong><code>Work</code></strong> (one recursive tree of intent and context) and <strong><code>Session</code></strong> (a durable agent conversation) — plus <strong>External Connections</strong> that project Linear, Asana, GitHub, and docs onto <code>Work</code> without importing their taxonomies into Loopflow.</p>
+<p>Loopflow is built from two internal primitives — <strong><code>Work</code></strong> (one recursive tree of intent and context) and <strong><code>Session</code></strong> (a durable agent conversation) — plus <strong>External Connections</strong> that project Linear, Asana, docs, and chat onto <code>Work</code> without importing their taxonomies into Loopflow.</p>
 
 <p>Everything else — Skills, Graphs, workspaces, multi-Machine routing, and Desktop views — composes on top of those primitives without adding a second authority store. Transitional SQLite table names and cutover status live in <a href="/architecture/reference-cutover">Cutover status</a> and <a href="/architecture/reference">Architecture Reference</a>.</p>
 
@@ -9,7 +9,7 @@
   </div>
   <div class="arch-pillar">
     <h3>External connections</h3>
-    <p>Linear Projects and Issues, Asana Tasks, GitHub PRs, and Notion docs live outside the core model behind one typed <code>Connection</code> seam.</p>
+    <p>Linear Projects and Issues, Asana Tasks, Notion docs, and chat threads live outside the core model behind one typed <code>Connection</code> seam (<code>tracker | docs | chat</code>).</p>
   </div>
   <div class="arch-pillar">
     <h3>One <code>Session</code> primitive</h3>
@@ -49,27 +49,27 @@
     <text x="124" y="184" class="svg-sub">retire | abandon</text>
     <text x="36" y="208" class="svg-sub">Same schema at every depth</text>
 
-    <!-- Branch 1: Inherited & synced -->
+    <!-- Branch 1: Synced planning -->
     <rect x="320" y="14" width="420" height="66" rx="8" class="svg-box-working"></rect>
-    <text x="336" y="38" class="svg-title">Inherited context · synced across your Machines</text>
-    <text x="336" y="58" class="svg-sub">Memory (root → leaf) · Settings · Steers · Subtree spend</text>
+    <text x="336" y="38" class="svg-title">Planning · synced across your Machines</text>
+    <text x="336" y="58" class="svg-sub">Inherited Memory and Settings · Comments on this Work</text>
 
     <!-- Branch 2: External connections -->
     <rect x="320" y="96" width="420" height="66" rx="8" class="svg-box-success"></rect>
     <text x="336" y="120" class="svg-title">External connections · typed links outside core</text>
-    <text x="336" y="140" class="svg-sub">Linear · Asana · GitHub · Notion · Chat (zero core coupling)</text>
+    <text x="336" y="140" class="svg-sub">Tracker (Linear, Asana) · Docs (Notion) · Chat</text>
 
     <!-- Branch 3: Lazy local execution -->
     <rect x="320" y="178" width="420" height="66" rx="8" class="svg-box-warning"></rect>
     <text x="336" y="202" class="svg-title">Lazy execution state · local to one Machine</text>
-    <text x="336" y="222" class="svg-sub">Workspace (worktree + branch) · Graph cursor · Ownership · Pins</text>
+    <text x="336" y="222" class="svg-sub">Workspace (Git/GitHub) · Graph · Steers · Ownership · Pins</text>
 
     <!-- Connectors -->
     <path d="M 268 96 L 294 96 L 294 47 L 314 47" class="svg-edge-accent" marker-end="url(#w-accent)"></path>
     <line x1="268" y1="129" x2="314" y2="129" class="svg-edge-accent" marker-end="url(#w-accent)"></line>
     <path d="M 268 162 L 294 162 L 294 211 L 314 211" class="svg-edge" marker-end="url(#w-arrow)"></path>
   </svg>
-  <figcaption>One Work primitive holds the tree. Context flows down and syncs across your Machines; external tools attach by link; execution state attaches lazily on the Machine where you run it.</figcaption>
+  <figcaption>Children inherit Memory and Settings. Spend rolls up over descendants. Each Work keeps its own comment timeline.</figcaption>
 </figure>
 
 <h3>Same object at every depth</h3>
@@ -161,10 +161,10 @@
   <div class="arch-boundary-row" data-tags="sync">
     <div class="arch-boundary-label">
       <span class="arch-badge is-sync">Synced · Hub v2</span>
-      <strong>Context &amp; direction</strong>
+      <strong>Context &amp; comments</strong>
     </div>
     <div class="arch-boundary-body">
-      <p><strong>Memory</strong> (durable notes owned by any <code>Work</code>, read root-to-leaf), <strong>Settings</strong> (personal preferences written by <code>lf config set [--work]</code>), and <strong>Steers</strong> (ordered human direction). Machine-only overrides live in <code>.lf/config.local.yaml</code>; repo defaults in <code>.lf/config.yaml</code>.</p>
+      <p><strong>Memory</strong> (durable notes owned by any <code>Work</code>, read root-to-leaf), <strong>Settings</strong> (personal preferences written by <code>lf config set [--work]</code>), and <strong>Comments</strong> (shared planning timeline). Machine-only overrides live in <code>.lf/config.local.yaml</code>; repo defaults in <code>.lf/config.yaml</code>.</p>
     </div>
   </div>
 
@@ -174,7 +174,7 @@
       <strong><code>Connection</code> links</strong>
     </div>
     <div class="arch-boundary-body">
-      <p>Typed bindings (<code>domain</code>, <code>provider</code>, <code>kind</code>, <code>external_id</code>, <code>identifier</code>, <code>url</code>, <code>config</code>) linking a <code>Work</code> to external objects in Linear, Asana, GitHub, Notion, or chat. Synced across your Machines so every Machine sees the same links.</p>
+      <p>Each binding identifies the external object by <code>domain</code>, <code>provider</code>, <code>kind</code>, and <code>external_id</code>, with an <code>identifier</code>, <code>url</code>, and <code>config</code>. The Hub syncs these links across your Machines.</p>
     </div>
   </div>
 
@@ -184,7 +184,7 @@
       <strong>Execution &amp; UI state</strong>
     </div>
     <div class="arch-boundary-body">
-      <p><strong>Workspace</strong> (worktree path, branch, base commit), frozen <strong>Graph cursor</strong>, append-only <strong>Ownership</strong> claims, pending merge-wait completions, sidebar <strong>Pins</strong>, and live OS processes never leave the Machine that owns them.</p>
+      <p>Each Machine owns its <strong>Workspace</strong> (worktree path, branch, base commit), frozen <strong>Graph cursor</strong>, <strong>Steers</strong>, append-only <strong>Ownership</strong> claims, pending merge-wait completions, sidebar <strong>Pins</strong>, and live OS processes.</p>
     </div>
   </div>
 </div>
@@ -198,10 +198,10 @@ lf work run LOO-1199</code></pre>
 
 <h2 id="external-connections">External connections<a class="anchor-link" href="#external-connections" title="Link to this section">#</a></h2>
 
-<p><strong>Project</strong>, <strong>Issue</strong>, <strong>Task</strong>, <strong>Initiative</strong>, <strong>Pull Request</strong>, and <strong>Document</strong> are shapes belonging to external tools, not Loopflow concepts. Loopflow externalizes all of them behind one <strong>Connection</strong> boundary so the core <code>Work</code> tree stays tiny and uniform.</p>
+<p>A <strong>Connection</strong> links a <code>Work</code> to a tracker item, document, or chat thread. Workspace delivery uses Git for branches and commits and GitHub for pull requests, checks, and merge settlement.</p>
 
 <figure class="arch-figure" tabindex="0">
-  <svg class="arch-svg" viewBox="0 0 760 248" role="img" aria-label="Boundary diagram showing Loopflow's single Work tree connected across a strict adapter wall to Linear, Asana, GitHub, and Docs/Chat">
+  <svg class="arch-svg" viewBox="0 0 760 248" role="img" aria-label="Boundary diagram showing Loopflow's single Work tree connected across a strict adapter wall to Linear, Asana, Docs, and Chat">
     <defs>
       <marker id="ext-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 0 1 L 10 5 L 0 9 z" class="svg-arrow"></path>
@@ -237,12 +237,12 @@ lf work run LOO-1199</code></pre>
     <text x="340" y="111" class="svg-sub">Portfolio · Project · Task · comments · external GID = Work UUID</text>
 
     <rect x="324" y="132" width="420" height="46" rx="6" class="svg-box-success"></rect>
-    <text x="340" y="153" class="svg-title">Git &amp; GitHub connector</text>
-    <text x="340" y="169" class="svg-sub">Branches · commits · sole open PR · checks · merge settlement</text>
+    <text x="340" y="153" class="svg-title">Docs connector</text>
+    <text x="340" y="169" class="svg-sub">Notion pages and folders · Git side refs · long-form specs</text>
 
     <rect x="324" y="190" width="420" height="46" rx="6" class="svg-box-muted"></rect>
-    <text x="340" y="211" class="svg-title">Docs &amp; Chat connectors</text>
-    <text x="340" y="227" class="svg-sub">Notion pages/folders · Git side refs · Discord/Slack threads</text>
+    <text x="340" y="211" class="svg-title">Chat connector</text>
+    <text x="340" y="227" class="svg-sub">Discord · Slack channels and threads linked to a Work</text>
 
     <!-- Arrows -->
     <path d="M 230 92 L 296 92 L 296 39 L 318 39" class="svg-edge-accent" marker-end="url(#ext-accent)"></path>
@@ -637,7 +637,7 @@ lf work run LOO-1199</code></pre>
       <span class="arch-badge">Orchestration</span>
     </div>
     <p>Taking up a Graph freezes its compiled steps on the <code>Work</code>. <code>lf work run</code> advances from the saved cursor to the next <code>interactive:</code> step (such as <code>ship-review</code>) unless <code>auto</code> is enabled.</p>
-    <p><code>lf steer &lt;work&gt; "…"</code> appends ordered input delivered to active workers and conversations after a tool call or before the next turn, waking idle sessions. Receipts report exact reach: <code>owner</code>, <code>shared</code>, or <code>here</code>.</p>
+    <p><code>lf steer &lt;work&gt; "…"</code> appends Machine-local ordered imperatives delivered to active workers and conversations after a tool call or before the next turn, waking idle sessions. Receipts report exact reach: <code>owner</code>, <code>shared</code>, or <code>here</code>.</p>
   </div>
 
   <div class="arch-panel">
@@ -660,7 +660,7 @@ lf work run LOO-1199</code></pre>
       <h3>Live state store</h3>
       <span class="arch-badge is-sync">Act now</span>
     </div>
-    <p>Holds state required to act now: the <code>Work</code> tree, Connections, Settings, Memory, Steers, local Workspaces, Graph cursors, Pins, and live runtime owner rows.</p>
+    <p>Holds state required to act now: the <code>Work</code> tree, Connections, Settings, Memory, Comments, Machine-local Steers, Workspaces, Graph cursors, Pins, and live runtime owner rows.</p>
   </div>
 
   <div class="arch-panel">

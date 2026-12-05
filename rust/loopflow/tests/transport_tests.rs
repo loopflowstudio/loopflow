@@ -1178,13 +1178,13 @@ fn piped_resume_json_runs_here_and_returns_once() {
 
 fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     let fixture = Fixture::new();
-    let _server = fixture.machine_server();
     let bin = fixture.home.path().join("bin");
     // The only executable provider is this stand-in; no native turn is sent.
     fixture.provider(
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '2.1.302'; exit; fi\nprintf '%s\\n' \"$LF_CAPTURE_KEY\" >> \"$HOME/launches\"\n",
     );
     let path = format!("{}:/usr/bin:/bin", bin.display());
+    let _server = fixture.machine_server();
     let prepared = fixture
         .command(&["-a", source_provider, "resume", "--prepare", "--json"])
         .env("PATH", &path)
@@ -1215,13 +1215,13 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     .unwrap();
     let transcript = if source_provider == "codex" {
         fixture.home.path().join(format!(
-            "codex/sessions/2026/11/02/rollout-2026-11-02T00-00-00-{native}.jsonl"
+            ".codex/sessions/2026/11/02/rollout-2026-11-02T00-00-00-{native}.jsonl"
         ))
     } else {
         fixture
             .home
             .path()
-            .join(format!("claude/projects/fixture/{native}.jsonl"))
+            .join(format!(".claude/projects/fixture/{native}.jsonl"))
     };
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     let request = "Keep the original request";
@@ -1238,8 +1238,8 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     let viewer = fixture
         .command(&args)
         .env("PATH", &path)
-        .env("CLAUDE_CONFIG_DIR", fixture.home.path().join("claude"))
-        .env("CODEX_HOME", fixture.home.path().join("codex"))
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -4005,6 +4005,7 @@ read -r answer
         "profile ran\n"
     );
     service.restart();
+    service.ready();
     open(&service, "after-restart\nvalue=with=equals");
     assert_eq!(
         std::fs::read_to_string(home.join("profile-runs")).unwrap(),
@@ -4022,6 +4023,7 @@ read -r answer
     )
     .unwrap();
     service.restart();
+    service.ready();
     open(&service, "unset");
 }
 

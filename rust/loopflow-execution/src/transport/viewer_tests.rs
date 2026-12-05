@@ -310,7 +310,11 @@ read -r answer < /dev/tty
         .unwrap();
     }
     // Resuming a repository conversation starts it under the Machine server.
-    let _server = loopflow_test_support::MachineServer::start(&binary, &home);
+    let _server = loopflow_test_support::MachineServer::start_with_path(
+        &binary,
+        &home,
+        &format!("{}:/usr/bin:/bin", bin.display()),
+    );
     let mut resume = command();
     resume.args(["resume", &session]);
     let result = resume.status().unwrap();
@@ -322,7 +326,7 @@ read -r answer < /dev/tty
         assert!(resumed.contains("--resume"), "{resumed}");
         let after_name = resumed
             .strip_prefix("--name original input ")
-            .expect("resume preserves the Session's title");
+            .unwrap_or_else(|| panic!("resume must preserve the Session's title: {resumed}"));
         assert!(
             !after_name.contains("original input"),
             "input replayed: {resumed}"

@@ -130,23 +130,16 @@ struct Fixture {
 impl Fixture {
     fn new(provider: &str) -> Self {
         let home = tempfile::tempdir().unwrap();
-        support::seed_store(&home.path().join("machine"));
-        let fixture = Self {
-            _server: MachineServer::start_with_path(
-                env!("CARGO_BIN_EXE_lf"),
-                &home.path().join("machine"),
-                &fixture_path(home.path()),
-            ),
-            repo: TestRepo::new(),
-            home,
-        };
-        fs::create_dir(fixture.home.path().join("bin")).unwrap();
-        fixture.repo.create_file(
+        let machine = home.path().join("machine");
+        support::seed_store(&machine);
+        let repo = TestRepo::new();
+        fs::create_dir(home.path().join("bin")).unwrap();
+        repo.create_file(
             ".lf/config.yaml",
             &format!("agent: {provider}\ndiff: false\ndiff_files: false\npaste: false\n"),
         );
         for harness in ["claude", "codex", "opencode", "agy"] {
-            let script = fixture.home.path().join("bin").join(harness);
+            let script = home.path().join("bin").join(harness);
             let source = match harness {
                 "opencode" => include_str!("../../loopflow-execution/tests/support/opencode_cli.py")
                     .replace("__WAIT__", "False"),
@@ -203,7 +196,20 @@ elif os.path.basename(sys.argv[0]) == 'codex':
             fs::write(&script, source).unwrap();
             fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        fixture
+        Self {
+            _server: MachineServer::start_with_env(
+                env!("CARGO_BIN_EXE_lf"),
+                &machine,
+                &fixture_path(home.path()),
+                &[
+                    ("HOME", home.path().as_os_str()),
+                    ("CLAUDE_CONFIG_DIR", home.path().join(".claude").as_os_str()),
+                    ("CODEX_HOME", home.path().join(".codex").as_os_str()),
+                ],
+            ),
+            repo,
+            home,
+        }
     }
 
     fn command(&self) -> Command {
@@ -469,6 +475,11 @@ fn opencode_startup_failure_reports_its_exit_and_keeps_diagnostics() {
 fn terminal_launch_and_resume_use_current_policy_and_preserve_native_identity() {
     for provider in ["claude", "codex", "opencode"] {
         let fixture = Fixture::new(provider);
+        fs::write(
+            fixture.home.path().join("machine/config.yaml"),
+            "user:\n  name: Session Fixture\n",
+        )
+        .unwrap();
         fixture.settings(provider, true, true);
         if provider != "opencode" {
             let native = fixture.home.path().join(format!(".{provider}"));
@@ -1279,7 +1290,7 @@ fn an_unviewed_antigravity_checkout_takes_its_steer_in_the_same_terminal() {
     let thread = thread.unwrap();
     assert_eq!(thread, initial_thread);
     let log = loopflow_harness::transcript::antigravity::file(
-        &machine.join(".gemini/antigravity-cli"),
+        &home.join(".gemini/antigravity-cli"),
         &thread,
     );
     let transcript = fs::read_to_string(log).unwrap();
@@ -2336,7 +2347,15 @@ fn pi_fixture() -> Fixture {
     fs::write(
         &script,
         format!(
-            "#!/usr/bin/python3 -I\n{}",
+            r#"#!/usr/bin/python3 -I
+import os
+from pathlib import Path
+home = Path.home()
+os.environ['PI_FIXTURE_RECORD'] = str(home / 'received.json')
+if (home / 'crash-pi').exists():
+    os.environ['PI_FIXTURE_CRASH'] = '1'
+{}
+"#,
             include_str!("../../loopflow-execution/src/harness/testdata/pi_rpc.py")
         ),
     )
@@ -2371,10 +2390,6 @@ fn pi_public_headless_skill_delivers_context() {
         fixture.repo.commit("Define the Pi skill and its context");
         let output = fixture
             .command()
-            .env(
-                "PI_FIXTURE_RECORD",
-                fixture.home.path().join("received.json"),
-            )
             .args(if managed {
                 vec![
                     "-b",
@@ -2434,10 +2449,6 @@ fn pi_native_callbacks_retain_identity_final_output_and_usage() {
     );
     let output = fixture
         .command()
-        .env(
-            "PI_FIXTURE_RECORD",
-            fixture.home.path().join("received.json"),
-        )
         .args(["-i", "resume", &prepared])
         .output()
         .unwrap();
@@ -2486,6 +2497,7 @@ fn pi_native_callbacks_retain_identity_final_output_and_usage() {
 #[test]
 fn pi_native_crash_keeps_the_paid_step_and_interrupts_the_turn() {
     let fixture = pi_fixture();
+    fs::write(fixture.home.path().join("crash-pi"), "").unwrap();
     fixture.create_wave();
     let prepared = crate::support::prepare_native_conversation(
         &fixture.home.path().join("machine/loopflow.db"),
@@ -2496,7 +2508,6 @@ fn pi_native_crash_keeps_the_paid_step_and_interrupts_the_turn() {
     );
     let output = fixture
         .command()
-        .env("PI_FIXTURE_CRASH", "1")
         .args(["-i", "resume", &prepared])
         .output()
         .unwrap();

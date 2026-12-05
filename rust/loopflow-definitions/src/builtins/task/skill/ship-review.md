@@ -15,7 +15,7 @@ Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters
 - **What changes for the person** — real output and a one-line command to try it when helpful.
 - **How it works** — real `<lf-diff>` / `<lf-file>` hunks with `<lf-note>` callouts, plus key types, schemas, wire formats, or tables future work builds on.
 - **Trade-offs & security** — choices made on their behalf, alternatives passed over, intentional behavior changes; flag security-relevant areas and suggest `lf security-review` when relevant.
-- **Outside findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), adding a `data-lf` action button only where direct action helps, plus any specific open questions.
+- **Outside findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), stating when each option is the right call, adding a `data-lf` action button only where direct action helps, plus any specific open questions.
 
 Compile with `lf page build ".lf/scratch/ship-review.page.html"` and present with `lf page open ".lf/scratch/ship-review.html"`.
 

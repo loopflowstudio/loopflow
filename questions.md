@@ -230,3 +230,7 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 ## Reflection scope
 
 Treat the request to keep going until ship-review as a delegated checkpoint for this run. The reusable instruction applies when someone explicitly names a review.
+
+### CI repair handoff for #2101
+
+The two reported failures at `a74f2f25b0` were the storage Clippy diagnostics and a stale `--tree` example. The same run also exposed an independent Python fixture rename and failures in additional jobs. Keep the first repair narrow enough to verify locally. The reconnect proof still drives a retired CLI refresh spelling. Desktop uses the typed `wave.sync` request, and its background tracker poll must not settle the Graph-boundary proof. The installation topology proof's scripted Codex fixture runs a context recorder it does not inspect. Check the remaining Rust shards for both stale expectations and actual migration regressions before changing assertions.

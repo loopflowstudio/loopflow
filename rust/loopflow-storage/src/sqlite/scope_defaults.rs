@@ -242,6 +242,18 @@ impl SqliteStore {
         scope_in(&snapshot, wave.map(ToString::to_string), repository, None)
     }
 
+    pub fn work_placement_scope(&self, work: &WorkId) -> StoreResult<PlacementScope> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let (repository, wave) = snapshot
+            .prepare_cached(&format!(
+                "SELECT repository_id, {} FROM tasks WHERE id=?1",
+                crate::work::ancestry::nearest_released_wave("?1"),
+            ))?
+            .query_row([work], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        scope_in(&snapshot, wave, Some(repository), Some(work.as_str()))
+    }
+
     pub fn scope_address(&self, scope: &DefaultScope) -> StoreResult<ScopeAddress> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         address_in(&conn, scope)

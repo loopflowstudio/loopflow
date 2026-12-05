@@ -406,31 +406,28 @@ fn inventory_query(
     if let Some(wave) = &filter.wave {
         let wave = bind(Value::Text(wave.to_string()));
         let subtree = crate::work::ancestry::wave_work_subtree(&wave);
-        let counts_for_task = super::task_work::counts_for_task("members");
         sql = format!(
             "WITH work_scope AS MATERIALIZED ({subtree}), wave_sessions(id) AS (
                 SELECT members.id FROM agent_sessions members
-                WHERE members.wave_id IN (SELECT id FROM work_scope WHERE NOT is_task)
-                AND members.completed_at IS NULL
-                AND (members.task_id IS NULL OR NOT ({counts_for_task}))
+                WHERE members.wave_id IN (SELECT id FROM work_scope)
+                  AND members.completed_at IS NULL AND members.task_id IS NULL
                 UNION
                 SELECT members.id FROM agent_sessions members
-                WHERE {counts_for_task} AND members.completed_at IS NULL
-                AND members.task_id IN (SELECT id FROM work_scope WHERE is_task)
+                WHERE members.task_id IN (SELECT id FROM work_scope)
+                  AND members.completed_at IS NULL
              ) {sql} AND s.id IN wave_sessions"
         );
     } else if let Some(work) = &filter.work {
         let work = bind(Value::Text(work.to_string()));
         let subtree = crate::work::ancestry::subtree(&work);
-        let counts = super::task_work::counts_for_task("members");
         sql = format!(
             "{subtree}, work_sessions(id) AS (
                 SELECT members.id FROM agent_sessions members
-                WHERE members.task_id IN (SELECT id FROM subtree) AND {counts}
+                WHERE members.task_id IN (SELECT id FROM subtree)
                 UNION
                 SELECT members.id FROM agent_sessions members
                 WHERE members.wave_id IN (SELECT id FROM subtree)
-                  AND (members.task_id IS NULL OR NOT ({counts}))
+                  AND members.task_id IS NULL
                 UNION
                 SELECT members.id FROM agent_sessions members
                 WHERE members.repo IN (
@@ -451,9 +448,7 @@ fn inventory_query(
         });
     }
     if filter.orphan {
-        sql.push_str(
-            " AND s.wave_id IS NULL AND (s.task_id IS NULL OR s.primary_scope IS NOT NULL)",
-        );
+        sql.push_str(" AND s.wave_id IS NULL AND s.task_id IS NULL");
     }
     if let Some(search) = &filter.search {
         let search = bind(Value::Text(search.clone()));
@@ -582,9 +577,20 @@ fn read_summary(
         };
         let live = agent_process_evidence == crate::ProcessIdentityEvidence::Live;
         let unviewed: bool = row.get(31)?;
+        let primary_scope: Option<String> = row.get(24)?;
         let task_identifier = task_id
             .as_ref()
-            .map(|id| super::children::cached_short_task_id(conn, labels, id))
+            .map(|id| {
+                if primary_scope.as_deref() == Some("wave") {
+                    super::work_tree::label(
+                        conn,
+                        &loopflow_model::id::WorkId::parse(id.as_str()).map_err(invalid)?,
+                    )
+                    .map(Some)
+                } else {
+                    super::children::cached_short_task_id(conn, labels, id)
+                }
+            })
             .transpose()?
             .flatten();
         Ok(crate::session::SessionSummary {
@@ -613,7 +619,7 @@ fn read_summary(
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
-            primary_scope: row.get(24)?,
+            primary_scope,
             agent_process_evidence,
             available: live && row.get(25)?,
             program_status: row
@@ -680,7 +686,22 @@ pub(super) fn primary_session_in(
     };
     match scope {
         PrimaryScope::Repository(repo) => marked("repository", "repo", repo.to_string()),
-        PrimaryScope::Wave(wave) => marked("wave", "wave_id", wave.to_string()),
+        PrimaryScope::Named(work) => conn
+            .query_row(
+                &format!(
+                    "{SESSION_SELECT} WHERE s.id=(
+                       SELECT id FROM agent_sessions
+                       WHERE primary_scope='wave' AND completed_at IS NULL AND task_id=?1
+                       UNION ALL
+                       SELECT id FROM agent_sessions
+                       WHERE primary_scope='wave' AND completed_at IS NULL AND wave_id=?1
+                         AND task_id IS NULL)"
+                ),
+                [work],
+                read_session,
+            )
+            .optional()?
+            .transpose(),
         PrimaryScope::Task(task) => conn
             .query_row(
                 &format!(
@@ -791,7 +812,23 @@ fn ensure_primary_session_in(
     if let Some(current) = primary_session_in(conn, scope)? {
         return Ok(current);
     }
-    let session = reserve_session_in(conn, session, caller_process)?;
+    let mut session = session;
+    if let PrimaryScope::Named(work) = scope {
+        // Released Wave primaries still reference waves. Other named Work
+        // already has a durable owner in tasks and needs no Wave row.
+        let released = conn
+            .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
+            .exists([work])?;
+        session.task_id = (!released).then(|| TaskId::from_raw(work.as_str()));
+        session.wave_id = if released {
+            Some(loopflow_model::id::WaveId::parse(work.as_str()).map_err(invalid)?)
+        } else {
+            None
+        };
+        insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
+    } else {
+        session = reserve_session_in(conn, session, caller_process)?;
+    }
     if let Some(at) = person_start_at {
         conn.execute(
             "UPDATE agent_sessions SET last_started_at=?2 WHERE id=?1",
@@ -799,12 +836,9 @@ fn ensure_primary_session_in(
         )?;
     }
     let marked = match scope {
+        PrimaryScope::Named(_) => return Ok(session),
         PrimaryScope::Repository(_) => conn.execute(
             "UPDATE agent_sessions SET primary_scope='repository' WHERE id=?1",
-            [&session.id],
-        )?,
-        PrimaryScope::Wave(_) => conn.execute(
-            "UPDATE agent_sessions SET primary_scope='wave' WHERE id=?1",
             [&session.id],
         )?,
         PrimaryScope::Task(task) => mark_task_primary_in(conn, task, &session.id, "")?,
@@ -1912,7 +1946,7 @@ impl SqliteStore {
         let row: Option<(Option<String>, Option<String>)> = conn
             .query_row(
                 "SELECT s.primary_scope, CASE s.primary_scope
-                     WHEN 'wave' THEN s.wave_id WHEN 'repository' THEN s.repo END
+                     WHEN 'wave' THEN COALESCE(s.task_id,s.wave_id) WHEN 'repository' THEN s.repo END
                  FROM agent_sessions s WHERE s.id=?1 AND s.primary_scope IS NOT NULL
                  UNION ALL SELECT 'task', tp.task_id FROM task_primary_sessions tp
                  WHERE tp.session_id=?1",
@@ -1927,8 +1961,8 @@ impl SqliteStore {
             ("task", Some(task)) => Ok(Some(PrimaryScope::Task(
                 crate::session_record::recorded_work_id(&task).map_err(invalid)?,
             ))),
-            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Wave(
-                loopflow_model::id::WaveId::parse(&wave).map_err(invalid)?,
+            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(
+                loopflow_model::id::WorkId::parse(&wave).map_err(invalid)?,
             ))),
             ("repository", Some(repo)) => Ok(Some(PrimaryScope::Repository(
                 crate::address::CanonicalRepo::from_canonical_path(repo.into()),
@@ -2242,7 +2276,7 @@ pub(super) fn repair_task_titles_in(
     task: &TaskId,
     previous: Option<&str>,
 ) -> StoreResult<()> {
-    let mut query = conn.prepare_cached("SELECT id FROM agent_sessions WHERE task_id=?1 AND title_source='generated' AND completed_at IS NULL")?;
+    let mut query = conn.prepare_cached("SELECT id FROM agent_sessions WHERE task_id=?1 AND primary_scope IS NULL AND title_source='generated' AND completed_at IS NULL")?;
     let sessions = query
         .query_map([task.as_str()], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -2326,7 +2360,7 @@ pub(super) fn reserve_session_in(
     caller: Option<&loopflow_model::id::LfProcessId>,
 ) -> StoreResult<LfSession> {
     resolve_ancestry_in(conn, &mut session)?;
-    insert_session_in(conn, &mut session, caller)?;
+    insert_session_in(conn, &mut session, caller, None)?;
     Ok(session)
 }
 
@@ -2439,8 +2473,16 @@ fn capture_in(
         return Ok(seq);
     }
     let wave = match &session.task_id {
-        Some(task) => super::durable::task_wave_in(conn, task)?,
-        None => session.wave_id.clone(),
+        Some(task)
+            if conn
+                .prepare_cached(
+                    "SELECT 1 FROM agent_sessions WHERE id=?1 AND primary_scope IS NULL",
+                )?
+                .exists([&session.id])? =>
+        {
+            super::durable::task_wave_in(conn, task)?
+        }
+        _ => session.wave_id.clone(),
     };
     let payload = serde_json::json!({"artifact_key":session.artifact_key,
         "caller_key":session.caller_artifact_key,"cwd":session.cwd,"skill":session.skill,
@@ -2456,13 +2498,17 @@ fn insert_session_in(
     conn: &Connection,
     session: &mut LfSession,
     process: Option<&loopflow_model::id::LfProcessId>,
+    primary_scope: Option<&str>,
 ) -> StoreResult<()> {
-    session.title = generated_title_in(conn, session, &session.title, session.title_source, None)?;
+    if primary_scope.is_none() {
+        session.title =
+            generated_title_in(conn, session, &session.title, session.title_source, None)?;
+    }
     conn.execute(
         "INSERT INTO agent_sessions(id,title,title_source,completed_at,
         created_at,request,interactive,repo,task_id,wave_id,work_source,bound_at,
-        input_published,cwd,skill,provider,model)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+        input_published,cwd,skill,provider,model,primary_scope)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
         params![
             session.id,
             session.title,
@@ -2488,7 +2534,8 @@ fn insert_session_in(
             session.cwd.to_string_lossy(),
             session.skill,
             session.provider,
-            session.model
+            session.model,
+            primary_scope,
         ],
     )?;
     session.captured = session

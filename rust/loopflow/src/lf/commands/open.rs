@@ -343,10 +343,21 @@ pub(crate) fn selected_context(
     cli: &crate::lf::Cli,
     session: Option<&str>,
 ) -> Result<ContextExplanation> {
+    let directory = std::env::current_dir()?;
+    let named = if matches!(&cli.command, Some(crate::lf::Commands::Open(args)) if !args.opens_workspace())
+        && cli.task.is_none()
+        && cli.wave.is_none()
+        && session.is_none()
+        && !cli.selects_repository()
+    {
+        checkout_named_work(&directory)?
+    } else {
+        None
+    };
     let mut resolution = work_context(
-        &std::env::current_dir()?,
+        &directory,
         cli.task.as_deref(),
-        cli.wave.as_deref(),
+        cli.wave.as_deref().or(named.as_deref()),
         session,
     )?;
     if cli.selects_repository() {
@@ -363,6 +374,24 @@ pub(crate) fn selected_context(
         }
     }
     Ok(resolution)
+}
+
+fn checkout_named_work(directory: &Path) -> Result<Option<String>> {
+    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    let Some(store) = loopflow_execution::store::read_existing_registry()? else {
+        return Ok(None);
+    };
+    let store = std::sync::Arc::new(store);
+    Ok(
+        match loopflow_execution::runtime::block_on(connection_scope(
+            &store,
+            directory,
+            SessionTarget::Context,
+        )) {
+            Ok(PrimaryScope::Named(work)) => Some(work.to_string()),
+            _ => None,
+        },
+    )
 }
 
 /// Work, its execution location and an optional exact Session, from
@@ -465,15 +494,14 @@ fn describe(
     };
     let wave = match (&task, &context.wave) {
         (None, ContextFact::Bound { value, .. }) => {
-            let id = loopflow_model::id::WaveId::parse(value)?;
-            let store = store.context("Wave records are unavailable on this Machine")?;
+            let id = loopflow_model::id::WorkId::parse(value)?;
+            let store = store.context("Work records are unavailable on this Machine")?;
             Some(
                 store
                     .sqlite
-                    .get_wave(&id)?
-                    .context("Wave is no longer recorded")?
-                    .slug()
-                    .to_owned(),
+                    .work_by_id(&id)?
+                    .context("Work is no longer recorded")?
+                    .identifier,
             )
         }
         _ => None,
@@ -522,7 +550,7 @@ fn describe(
             let scope = match (&task, &context.wave) {
                 (Some(task), _) => PrimaryScope::Task(task.id.clone()),
                 (None, ContextFact::Bound { value, .. }) => {
-                    PrimaryScope::Wave(loopflow_model::id::WaveId::parse(value)?)
+                    PrimaryScope::Named(loopflow_model::id::WorkId::parse(value)?)
                 }
                 _ => PrimaryScope::Repository(loopflow_execution::repository::discover(
                     &repository_path,
@@ -537,14 +565,12 @@ fn describe(
             };
             let machine = match (&scope, &repository_id) {
                 (PrimaryScope::Task(_), _) => execution_machine.clone(),
-                (PrimaryScope::Wave(wave), _) => remote(
-                    loopflow_execution::store::placement::wave_owning_machine(
+                (PrimaryScope::Named(work), _) => {
+                    remote(loopflow_execution::store::placement::work_session_machine(
                         &store.sqlite,
-                        wave,
-                        setting,
-                    )?
-                    .0,
-                ),
+                        work,
+                    )?)
+                }
                 (PrimaryScope::Repository(_), Some(repository)) => remote(
                     loopflow_execution::store::placement::repository_owning_machine(
                         &store.sqlite,
@@ -775,12 +801,15 @@ fn available_target(
         context.repository = ContextFact::bound(id, "selected_plan");
     }
     let primary = record.primary_scope.is_some();
-    match (&session.task_id, &session.wave_id) {
-        (Some(task), _) => context.task = ContextFact::bound(task, "session"),
-        (None, Some(wave)) if record.primary_scope.as_deref() == Some("wave") => {
-            context.wave = ContextFact::bound(wave, "session")
+    match store.sqlite.primary_scope(&session.id)? {
+        Some(PrimaryScope::Named(work)) => {
+            context.wave = ContextFact::bound(work, "session");
         }
-        _ => {}
+        _ => {
+            if let Some(task) = &session.task_id {
+                context.task = ContextFact::bound(task, "session");
+            }
+        }
     }
     let exact = (!primary).then(|| record.id.to_string());
     let mut resolved = describe(

@@ -354,10 +354,7 @@
       "title": "Prove Task PR",
       "title_source": "generated",
       "wave_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
-      "work": {
-        "id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
-        "kind": "task"
-      },
+      "work": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
       "work_path": "task-pr-tests / INF-123",
       "workspace": {
         "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
@@ -461,10 +458,7 @@
     "title": "Prove Task PR",
     "title_source": "generated",
     "wave_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
-    "work": {
-      "id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
-      "kind": "task"
-    },
+    "work": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
     "work_path": "task-pr-tests / INF-123",
     "workspace": {
       "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",

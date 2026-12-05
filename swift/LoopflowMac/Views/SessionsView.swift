@@ -974,7 +974,7 @@ final class SessionsWorkspaceRegistry {
                 switch workspace.key.kind {
                 case .task:
                     belongs = record.taskIds.isEmpty ? nil : record.names(task: workspace.key.id)
-                case .wave: belongs = record.waveId.map { $0 == workspace.key.id }
+                case .wave: belongs = record.namedWorkId.map { $0.rawValue == workspace.key.id }
                 case .repository: belongs = nil
                 }
                 // A peer's physical Task ids cannot disprove the local Work

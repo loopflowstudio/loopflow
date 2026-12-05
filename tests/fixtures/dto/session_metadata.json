@@ -1,9 +1,6 @@
 {
   "id": "task_00000000000000000000000000000001:task-design:review_kickoff:0",
-  "work": {
-    "kind": "task",
-    "id": "task_00000000000000000000000000000001"
-  },
+  "work": "task_00000000000000000000000000000001",
   "title": "Simplify cross-Work questions",
   "title_source": "generated",
   "detail": "review-design",

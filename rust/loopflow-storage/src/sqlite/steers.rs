@@ -510,8 +510,10 @@ fn scopes(filter: &str) -> String {
         SELECT id FROM tasks WHERE parent_task_id IN member_tasks
         ), work_ancestors(id) AS (
         SELECT id FROM member_tasks
+        UNION SELECT coalesce(task_id,wave_id) FROM agent_sessions
+              WHERE id=?1 AND primary_scope='wave'
         UNION SELECT wave_id FROM agent_sessions WHERE id=?1 AND wave_id IS NOT NULL
-              AND NOT EXISTS(SELECT 1 FROM member_tasks)
+              AND primary_scope IS NOT 'wave' AND NOT EXISTS(SELECT 1 FROM member_tasks)
         UNION SELECT t.parent_task_id FROM work_ancestors a CROSS JOIN tasks t ON t.id=a.id
               WHERE t.parent_task_id IS NOT NULL
         ), applicable(id) AS (
@@ -521,6 +523,8 @@ fn scopes(filter: &str) -> String {
         (p.session_id=?1 OR (p.task_id IN member_tasks AND p.source NOT LIKE 'notice:%')
          OR (p.task_id IN conducted_tasks AND p.source LIKE 'notice:%')
          OR p.wave_id IN work_ancestors
+         OR (p.task_id=(SELECT task_id FROM agent_sessions WHERE id=?1 AND primary_scope='wave')
+             AND {SHARED_SOURCE})
          OR p.repo=(SELECT repo FROM agent_sessions WHERE id=?1))
         AND NOT EXISTS(SELECT 1 FROM steers newer WHERE newer.source=p.source AND newer.seq>p.seq)
         -- A Task update (`update:<writer Session or ->:<key>`) is for the

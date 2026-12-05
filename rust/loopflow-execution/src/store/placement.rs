@@ -169,6 +169,15 @@ pub fn wave_owning_machine(
     owning_machine(&store.home_dir()?, &saved, setting)
 }
 
+/// Your Session Machine for a named Work, using the same inherited settings as filing.
+pub fn work_session_machine(
+    store: &SqliteStore,
+    work: &loopflow_model::id::WorkId,
+) -> StoreResult<MachineId> {
+    let saved = store.work_placement_scope(work)?;
+    Ok(owning_machine(&store.home_dir()?, &saved, MachineSetting::Session)?.0)
+}
+
 /// Your Machine for a repository's Session or its Tasks with no Wave default.
 pub fn repository_owning_machine(
     store: &SqliteStore,

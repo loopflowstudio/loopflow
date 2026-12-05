@@ -49,6 +49,12 @@ Task completes, its unviewed conversation closes about 15 minutes after live
 work settles (returning later continues from saved history without reopening
 the Task). Abandoning a Task stops unviewed conversations immediately.
 
+Use `lf resume --work platform/sync` for named Work. A Work with a
+checkout opens its checkout conversation. Named Work without one opens
+its own ongoing conversation on its configured Session Machine. Changing
+the name keeps that conversation. Session JSON reports the owning Work's
+ID in `work`, or `null` when no owner was recorded.
+
 ## Four kinds of launch
 
 Loopflow names every launch by two choices: interactive vs. headless, and

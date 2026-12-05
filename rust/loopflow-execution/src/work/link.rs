@@ -7,7 +7,7 @@
 //! Desktop. An exact Session on another Machine can also carry `machine`.
 //! An ordinary Work link omits both selectors.
 
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 
 use loopflow_model::durable::{MachineId, RepositoryId};
 
@@ -68,7 +68,15 @@ impl WorkUrl {
         let target = match segments.as_slice() {
             [] => WorkTarget::Repository,
             ["task", id] => WorkTarget::Task(component(id, "Task identifier")?),
-            ["wave", name] => WorkTarget::Wave(component(name, "Wave name")?),
+            ["wave", name] => {
+                let name = decode(name).context("Work path is not valid percent-encoded UTF-8")?;
+                ensure!(
+                    !name.chars().any(char::is_control)
+                        && loopflow_model::id::work_path_segments(&name).is_some(),
+                    "invalid Work path"
+                );
+                WorkTarget::Wave(name)
+            }
             _ => bail!(
                 "Work links name a repository, /task/<identifier> or /wave/<name>; got /{path}"
             ),
@@ -206,6 +214,7 @@ mod tests {
         for text in [
             "loopflow://loopflow",
             "loopflow://loopflow/wave/product",
+            "loopflow://loopflow/wave/platform%2Fsync",
             "loopflow://loopflow/task/LOO-426",
             "loopflow://loopflow?session=s",
             "loopflow://loopflow?machine=home_11111111111111111111111111111111&session=s",
@@ -236,6 +245,7 @@ mod tests {
             "loopflow://loopflow/task/",
             "loopflow://loopflow/task/A/B",
             "loopflow://loopflow/task/A%2FB",
+            "loopflow://loopflow/wave/platform%2F..%2Fsync",
             "loopflow://loopflow/task/A%0AB",
             "loopflow://loopflow/task/A#node",
             "loopflow://user@loopflow/task/A",

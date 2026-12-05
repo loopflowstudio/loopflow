@@ -309,7 +309,7 @@ final class WorkModel {
                let record = records.first(where: { record in
                    switch key.kind {
                    case .repository: record.primaryScope == "repository"
-                   case .wave: record.primaryScope == "wave" && record.waveId == key.id
+                   case .wave: record.primaryScope == "wave" && record.namedWorkId?.rawValue == key.id
                    case .task: record.taskPrimary && record.names(task: key.id)
                    }
                }) {
@@ -659,7 +659,7 @@ final class WorkModel {
             let selectedKey = workspaceKey(for: selection, repository: repository)
             if selection?.kind == .task, record.names(task: selectedKey.id) {
                 select(selection)
-            } else if selection?.kind == .wave, record.waveId == selectedKey.id {
+            } else if selection?.kind == .wave, record.namedWorkId?.rawValue == selectedKey.id {
                 select(selection)
             } else {
                 select(projection.subject(for: record.id))

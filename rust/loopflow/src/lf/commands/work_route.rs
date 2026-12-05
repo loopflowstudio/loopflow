@@ -353,7 +353,9 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     let overview = matches!(&cli.command, Some(Commands::Open(args)) if args.workspace);
     if !execution
         && work.short_name.is_some()
-        && loopflow_model::id::WaveId::parse(&id).is_ok()
+        && (connects
+            || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
+            || loopflow_model::id::WaveId::parse(&id).is_ok())
         && (overview
             || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
                 && TaskPeer::resolve(&store, &TaskId::from_raw(&id))?.is_none()))
@@ -715,51 +717,52 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     };
     let registry: loopflow_execution::store::SharedStore = std::sync::Arc::new(registry);
     let store = &registry.sqlite;
-    let repo = loopflow_execution::repository::containing(directory)?.map(|repo| repo.to_string());
-    let repository = match (&cli.repository, repo.as_deref()) {
-        (Some(repository), _) => Some(repository.clone()),
-        (None, Some(repo)) => store.repository_id(repo)?,
-        (None, None) => None,
+    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    use loopflow_execution::session::PrimaryScope;
+
+    let target = match cli.wave.as_deref() {
+        Some(work) => SessionTarget::Wave(work),
+        None if cli.selects_repository() => SessionTarget::Repository,
+        None => SessionTarget::Context,
     };
-    let wave = match cli.wave.clone() {
-        Some(wave) => Some(wave),
-        None if cli.selects_repository() => None,
-        None => match context_scope(&registry, repo.as_deref(), directory)? {
-            Some(ContextScope::Wave(name)) => Some(name),
-            Some(ContextScope::Repository) => None,
-            // A Task's Session follows its claim; unresolved context stays local.
-            _ => return Ok(None),
-        },
-    };
-    let (machine, scope) = match wave.as_deref() {
-        Some(wave) => {
-            let Some(wave_id) = store.resolve_wave_id(wave, repo.as_deref())? else {
-                return Ok(None);
-            };
+    let scope =
+        match loopflow_execution::runtime::block_on(connection_scope(&registry, directory, target))
+        {
+            Ok(scope) => scope,
+            Err(_) if matches!(target, SessionTarget::Context) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+    let (machine, repository, wave) = match scope {
+        PrimaryScope::Named(id) => {
+            let task = store
+                .task(&TaskId::from_raw(id.as_str()))?
+                .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
             (
-                loopflow_execution::store::placement::wave_owning_machine(
-                    store,
-                    &wave_id,
-                    loopflow_model::durable::MachineSetting::Session,
-                )?
-                .0,
-                format!("Wave {wave}"),
+                loopflow_execution::store::placement::work_session_machine(store, &id)?,
+                task.repository_id,
+                Some(id.to_string()),
             )
         }
-        None => {
-            let Some(repository) = &repository else {
+        PrimaryScope::Repository(repo) => {
+            let repository = cli
+                .repository
+                .clone()
+                .or(store.repository_id(&repo.to_string())?);
+            let Some(repository) = repository else {
                 return Ok(None);
             };
             (
                 loopflow_execution::store::placement::repository_owning_machine(
                     store,
-                    repository,
+                    &repository,
                     loopflow_model::durable::MachineSetting::Session,
                 )?
                 .0,
-                "this repository".to_string(),
+                repository,
+                None,
             )
         }
+        _ => return Ok(None), // Task conversations follow their claim.
     };
     if machine == loopflow_execution::store::machines::local_machine(store)?.id {
         return Ok(None);
@@ -768,9 +771,12 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     let mut forwarded = Vec::new();
     let mut iter = args[1..].iter();
     while let Some(arg) = iter.next() {
-        if matches!(arg.as_str(), "--repo" | "--work" | "--wave" | "--task") {
+        if matches!(
+            arg.as_str(),
+            "--repo" | "--repo-id" | "--work" | "--wave" | "--task"
+        ) {
             iter.next();
-        } else if !["--repo=", "--work=", "--wave=", "--task="]
+        } else if !["--repo=", "--repo-id=", "--work=", "--wave=", "--task="]
             .iter()
             .any(|flag| arg.starts_with(flag))
         {
@@ -780,11 +786,7 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     if let Some(wave) = &wave {
         forwarded.splice(0..0, ["--work".into(), wave.clone()]);
     }
-    let repository = repository
-        .ok_or_else(|| anyhow!("{scope} runs on Machine {machine}; run `lf repo` here so it can address the repository"))?;
-    if cli.repository.is_none() {
-        forwarded.splice(0..0, ["--repo-id".into(), repository.to_string()]);
-    }
+    forwarded.splice(0..0, ["--repo-id".into(), repository.to_string()]);
     Ok(Some(Forward {
         machine,
         args: forwarded,
@@ -792,42 +794,6 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
         wave,
         repository: Some(repository),
     }))
-}
-
-/// The scope a bare connect here opens, when it is a Wave or the repository.
-#[derive(Debug)]
-enum ContextScope {
-    Wave(String),
-    Repository,
-}
-
-/// Resolve as the local connect does. Task worktrees and unassociated ones are
-/// `None`: a Task routes by its claim, and an error belongs to the local connect.
-fn context_scope(
-    store: &loopflow_execution::store::SharedStore,
-    repo: Option<&str>,
-    cwd: &Path,
-) -> Result<Option<ContextScope>> {
-    let Some(repo) = repo else {
-        return Ok(None);
-    };
-    loopflow_execution::runtime::block_on(async {
-        use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
-        use loopflow_execution::session::PrimaryScope;
-        Ok(
-            match connection_scope(store, cwd, SessionTarget::Context).await {
-                Ok(PrimaryScope::Wave(id)) => store
-                    .list_waves(Some(repo))
-                    .await?
-                    .into_iter()
-                    .find(|wave| wave.id() == &id)
-                    .map(|wave| ContextScope::Wave(wave.name().to_string())),
-                Ok(PrimaryScope::Repository(_)) => Some(ContextScope::Repository),
-                Ok(PrimaryScope::Task(_)) | Err(_) => None,
-                Ok(_) => None,
-            },
-        )
-    })
 }
 
 /// Inspect known Work only. Tracker fetches and plan exchange have their

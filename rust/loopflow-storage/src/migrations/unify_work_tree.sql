@@ -660,3 +660,24 @@ BEGIN
     DELETE FROM plan_unsent WHERE (repo,owner_table,owner_id,field)=
         (NEW.repo,NEW.owner_table,NEW.owner_id,NEW.field);
 END;
+
+-- Named Work primaries without a released Wave own their Session through task_id.
+-- Their scope is independent of the Work's released Project membership.
+DROP TRIGGER validate_conversation_ancestry_insert;
+CREATE TRIGGER validate_conversation_ancestry_insert BEFORE INSERT ON agent_sessions
+WHEN NEW.task_id IS NOT NULL AND NEW.primary_scope IS NOT 'wave'
+     AND NOT EXISTS(SELECT 1 FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+                    WHERE t.id=NEW.task_id AND p.wave_id IS NEW.wave_id)
+BEGIN SELECT RAISE(ABORT,'Session Task and Wave disagree'); END;
+
+DROP TRIGGER task_session_membership;
+CREATE TRIGGER task_session_membership AFTER UPDATE OF project_id ON tasks BEGIN
+    UPDATE agent_sessions SET wave_id=(SELECT wave_id FROM projects WHERE id=NEW.project_id)
+    WHERE task_id=NEW.id AND primary_scope IS NULL;
+END;
+
+DROP TRIGGER project_task_session_membership;
+CREATE TRIGGER project_task_session_membership AFTER UPDATE OF wave_id ON projects BEGIN
+    UPDATE agent_sessions SET wave_id=NEW.wave_id
+    WHERE primary_scope IS NULL AND task_id IN (SELECT id FROM tasks WHERE project_id=NEW.id);
+END;

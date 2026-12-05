@@ -91,7 +91,7 @@ struct WorkProjection {
                 }
             }
             if let session = unmatchedSessions.first(where: { $0.id == sessionId }) {
-                let waveId = session.waveId ?? (session.work?.kind == .wave ? session.work?.id : nil)
+                let waveId = session.namedWorkId?.rawValue
                 let wave = waves.first { $0.roadmap.wave.id == waveId }
                 let siblings = session.work.map { work in
                     unmatchedSessions.filter { $0.work == work }
@@ -128,7 +128,7 @@ struct WorkProjection {
         }
         guard let session = unmatchedSessions.first(where: { $0.id == sessionId }) else { return nil }
         if session.primaryScope == "repository" { return nil }
-        if session.primaryScope == "wave" { return session.waveId.map { .wave(id: $0) } }
+        if session.primaryScope == "wave" { return session.namedWorkId.map { .wave(id: $0.rawValue) } }
         return session.taskIds.first.map { .task(id: $0) } ?? session.work
     }
 }
@@ -141,7 +141,7 @@ struct WorkBreadcrumb {
     let siblings: [SessionRecord]
 
     var waveWork: WorkReference? {
-        if let id = session?.waveId { return .wave(id: id) }
+        if let id = session?.namedWorkId { return .wave(id: id.rawValue) }
         if let work = session?.work, work.kind == .wave { return work }
         return wave?.id.work
     }

@@ -7,9 +7,10 @@ lf open --work ENG-123 --focus      # reveal an existing view
 lf work run ENG-123 --open          # start or continue its Graph, then open its conversation
 ```
 
-`lf open` attaches to a single conversation: from a Task checkout it picks that
-Task's primary Session; from a Wave or repo checkout it picks that scope's
-conversation. Use `--work <selector>` to select Work by name, path, ID, or tracker identifier. Use `--session <id>` to open an exact conversation.
+`lf open` attaches to the current workspace's conversation. That can be the
+checkout Session or the ongoing Session for named Work or a repository. Use
+`--work <selector>` to select Work by name, path, ID, or tracker identifier.
+Use `--session <id>` to open an exact conversation.
 Opening creates a first conversation if none exists and continues ended
 Sessions from saved history, without advancing a Graph or replaying prompts.
 

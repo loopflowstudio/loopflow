@@ -6998,7 +6998,7 @@ fn server_routed_task_workspace() {
     // Read here, mini's record names this Machine's Task and opens with `lf open`.
     let record = &scoped["entries"][0];
     assert_eq!(record["task_ids"][0], task.as_str(), "{record}");
-    assert_eq!(record["work"]["id"], task.as_str(), "{record}");
+    assert_eq!(record["work"], task.as_str(), "{record}");
     assert!(!record.to_string().contains("lf resume"), "{record}");
     let argv = record["open_argv"].as_array().unwrap();
     assert_eq!(argv[1..3], ["open", "--task"], "{record}");
@@ -8841,7 +8841,7 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
         let (plan, task) = task_on_mini(&fixture);
         let mut answer = answer.clone();
         answer["task_ids"] = serde_json::json!([task.as_str()]);
-        answer["work"]["id"] = task.as_str().into();
+        answer["work"] = task.as_str().into();
         answer["workspace"]["task_id"] = task.as_str().into();
         answer["workspace"]["machine_id"] =
             loopflow_execution::store::machines::local_machine(&plan.remote)
@@ -8871,7 +8871,7 @@ fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
         assert_eq!(request["operation"]["kind"], kind);
         assert_eq!(request["operation"]["task"], task.as_str(), "{request}");
         assert_eq!(opened["task_ids"][0], task.as_str(), "{kind}: {opened}");
-        assert_eq!(opened["work"]["id"], task.as_str(), "{kind}");
+        assert_eq!(opened["work"], task.as_str(), "{kind}");
         assert_eq!(opened["workspace"]["task_id"], task.as_str(), "{kind}");
         let argv: Vec<&str> = opened["open_argv"]
             .as_array()

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::session::LfSession;
 use crate::session_record::SessionTitleSource;
 use crate::store::SharedStore;
-use loopflow_model::durable::WorkRef;
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
@@ -72,6 +72,7 @@ pub struct ConversationLaunch {
     /// The conversation's Work, when launch can resolve it; the Session row
     /// keeps the attribution either way.
     pub work: Option<crate::ops::WorkBinding>,
+    pub named_work: Option<WorkId>,
     pub skill: Option<String>,
     pub first_turn: String,
     /// The input's prepared capture, which the launch publishes rather than a new one.
@@ -182,31 +183,23 @@ pub(crate) async fn checkout_scope(
     target: SessionTarget<'_>,
 ) -> Result<Option<crate::session::PrimaryScope>> {
     use crate::session::PrimaryScope;
+    if let SessionTarget::Wave(selector) = target {
+        let work = primary::named_work(store, cwd, selector)?;
+        return Ok(Some(PrimaryScope::Named(work.id)));
+    }
     let selection = match target {
         SessionTarget::Session(_) => bail!("an exact Session has no selected scope"),
         SessionTarget::Task(task) => Some(crate::ops::WorkSelection {
             task: Some(task),
             wave: None,
         }),
-        SessionTarget::Wave(wave) => Some(crate::ops::WorkSelection {
-            task: None,
-            wave: Some(wave),
-        }),
-        SessionTarget::Context | SessionTarget::Repository => None,
+        SessionTarget::Wave(_) | SessionTarget::Context | SessionTarget::Repository => None,
     };
     if let Some(selection) = selection {
         let work = crate::ops::run::select_work(store, cwd, selection)
             .await?
             .context("selected Work is unavailable")?;
-        return Ok(Some(match work.task {
-            Some(task) => PrimaryScope::Task(task.id),
-            None => PrimaryScope::Wave(
-                work.wave
-                    .expect("selection without a Task has a Wave")
-                    .id()
-                    .clone(),
-            ),
-        }));
+        return Ok(work.task.map(|task| PrimaryScope::Task(task.id)));
     }
     let repo = crate::repository::discover(cwd)?;
     if matches!(target, SessionTarget::Repository) {
@@ -230,9 +223,18 @@ pub(crate) async fn checkout_scope(
         if matches(&PrimaryScope::Repository(repo.clone()))? {
             return Ok(Some(PrimaryScope::Repository(repo)));
         }
-        for wave in store.list_waves(Some(&repo.to_string())).await? {
-            if matches(&PrimaryScope::Wave(wave.id().clone()))? {
-                return Ok(Some(PrimaryScope::Wave(wave.id().clone())));
+        let branch = crate::git::current_branch(&root)?;
+        if let Some(work) = branch
+            .as_deref()
+            .and_then(|branch| branch.rsplit('/').next())
+            .and_then(|name| name.strip_prefix("wave-"))
+            .map(|id| store.sqlite.work_at(&repo.to_string(), id))
+            .transpose()?
+            .flatten()
+        {
+            let scope = PrimaryScope::Named(work.id);
+            if matches(&scope)? {
+                return Ok(Some(scope));
             }
         }
     }
@@ -294,7 +296,7 @@ pub async fn select_connection(
     };
     let (session, started) = match scope {
         PrimaryScope::Repository(repo) => primary::ensure(store, repo.as_path(), None).await?,
-        PrimaryScope::Wave(wave) => primary::ensure(store, cwd, Some(wave.as_str())).await?,
+        PrimaryScope::Named(work) => primary::ensure(store, cwd, Some(work.as_str())).await?,
         PrimaryScope::Task(task) => {
             primary::ensure_task(store, cwd, task.as_str(), None, person_starting).await?
         }
@@ -430,7 +432,8 @@ pub struct SessionRecord {
     pub id: loopflow_model::id::LfSessionId,
     pub workspace: Option<SessionWorkspace>,
     pub interactive: bool,
-    pub work: Option<WorkRef>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub work: Option<WorkId>,
     pub wave_id: Option<loopflow_model::id::WaveId>,
     pub work_path: Option<String>,
     /// How opening it here reads; absent for a Run, which opens nowhere.
@@ -765,8 +768,7 @@ fn ending_here(
 ) -> SessionEnding {
     let claimed = || {
         session
-            .task_id
-            .as_ref()
+            .member_task()
             .is_some_and(|task| crate::ops::recovery::claimed_here(store, task))
     };
     session_ending(session, now, claimed, crate::ops::recovery::server_runs)
@@ -1008,11 +1010,7 @@ fn summary_surface(
     session: &crate::session::SessionSummary,
     ending: SessionEnding,
 ) -> SessionRecord {
-    let work = match (&session.task_id, &session.wave_id) {
-        (Some(task), _) => Some(WorkRef::Task(task.clone())),
-        (None, Some(wave)) => Some(WorkRef::Wave(wave.clone())),
-        _ => None,
-    };
+    let work = session_work_id(session.task_id.as_ref(), session.wave_id.as_ref());
     let wave = session.wave_id.as_ref().map(|wave| {
         session
             .wave_name
@@ -1025,7 +1023,11 @@ fn summary_surface(
             .clone()
             .unwrap_or_else(|| format!("Task {task} (unavailable)"))
     });
-    let work_path = join_work_path(wave, task);
+    let work_path = if session.primary_scope.as_deref() == Some("wave") {
+        task.or(wave)
+    } else {
+        join_work_path(wave, task)
+    };
     let graph_membership = match (&session.graph_lf_process_id, &session.graph) {
         (None, _) if session.independent => SessionGraphMembership::Independent,
         (None, _) => SessionGraphMembership::Unknown {
@@ -1144,7 +1146,11 @@ async fn fresh_launch(
     kind: crate::harness::LaunchKind,
 ) -> Result<ConversationLaunch> {
     let config = crate::agent::resolve_session_config(session, serde_yaml_ng::Value::Null, None)?;
-    let work = match work_selector(session) {
+    let named_work = match store.sqlite.primary_scope(&session.id)? {
+        Some(crate::session::PrimaryScope::Named(work)) if session.task_id.is_some() => Some(work),
+        _ => None,
+    };
+    let work = match work_selector(session).filter(|_| named_work.is_none()) {
         Some(selector) => crate::ops::resolve_work_binding(store, &session.cwd, &selector)
             .await
             .ok(),
@@ -1156,6 +1162,7 @@ async fn fresh_launch(
         agent: config.agent.to_string(),
         cwd: session.cwd.clone(),
         work,
+        named_work,
         skill: session.skill.clone(),
         first_turn: first_turn(session.request.as_deref()).to_owned(),
         prepared_capture: capture_is_prepared(input)?.then(|| input.clone()),
@@ -1850,13 +1857,18 @@ pub(crate) fn viewed_summary(
     Ok(Some(summary))
 }
 
+fn session_work_id(
+    task: Option<&loopflow_model::durable::TaskId>,
+    wave: Option<&loopflow_model::id::WaveId>,
+) -> Option<WorkId> {
+    task.map(|task| task.as_str())
+        .or_else(|| wave.map(|wave| wave.as_str()))
+        .map(|id| WorkId::parse(id).expect("saved Session owners are valid Work IDs"))
+}
+
 /// A Session as its row and its current input describe it.
 pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<SessionRecord> {
-    let work = match (&session.task_id, &session.wave_id) {
-        (Some(task), _) => Some(WorkRef::Task(task.clone())),
-        (None, Some(wave)) => Some(WorkRef::Wave(wave.clone())),
-        (None, None) => None,
-    };
+    let work = session_work_id(session.task_id.as_ref(), session.wave_id.as_ref());
     let metadata = viewed_summary(&store.sqlite, &session.id)?
         .ok_or_else(|| session_not_found(&session.id))?;
     let state = session_state(&metadata);
@@ -1901,7 +1913,13 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
         workspace: None,
         interactive: session.interactive,
         wave_id: session.wave_id.clone(),
-        work_path: session_work_path(store, session).await?,
+        work_path: if let Some(crate::session::PrimaryScope::Named(work)) =
+            store.sqlite.primary_scope(&session.id)?
+        {
+            store.sqlite.work_by_id(&work)?.map(|work| work.identifier)
+        } else {
+            session_work_path(store, session).await?
+        },
         work,
         action,
         title: session.title.clone(),

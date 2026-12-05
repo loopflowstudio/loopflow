@@ -42,15 +42,27 @@ pub fn run(
     }
     let mut built = build_prompt(kind.mode(), repo_root, skill, message, cli)?;
     built.subjects = cli.work_subject_selector().into_iter().collect();
-    // `--wave` resolved its Wave once for this process.
-    built.work = cli.wave.as_ref().and_then(|_| {
-        let id = std::env::var(loopflow_execution::work::wave::context::WAVE_ID_ENV).ok()?;
-        Some(loopflow_execution::session::SessionWork {
-            task_id: None,
-            wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
-            source: loopflow_execution::session::WorkSource::Declared,
+    use loopflow_execution::session::{SessionWork, WorkSource};
+    built.work = if let Some(work) = cli
+        .work
+        .as_ref()
+        .filter(|work| cli.wave.as_ref() == Some(work))
+    {
+        Some(SessionWork {
+            task_id: Some(loopflow_model::durable::TaskId::from_raw(work)),
+            wave_id: None,
+            source: WorkSource::Declared,
         })
-    });
+    } else {
+        cli.wave.as_ref().and_then(|_| {
+            let id = std::env::var(loopflow_execution::work::wave::context::WAVE_ID_ENV).ok()?;
+            Some(SessionWork {
+                task_id: None,
+                wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
+                source: WorkSource::Declared,
+            })
+        })
+    };
 
     print_context_header(&built, cli);
     run_prompt(built, cli, kind)
@@ -349,7 +361,9 @@ fn operator_scope(
             PrimaryScope::Repository(loopflow_execution::repository::discover(cwd)?)
         }
         (Some("wave-operate"), Some(binding)) => match &binding.work {
-            WorkRef::Wave(id) => PrimaryScope::Wave(id.clone()),
+            WorkRef::Wave(id) => {
+                PrimaryScope::Named(loopflow_model::id::WorkId::parse(id.as_str())?)
+            }
             _ => return Ok(None),
         },
         _ => return Ok(None),

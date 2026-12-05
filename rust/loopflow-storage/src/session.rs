@@ -245,7 +245,7 @@ pub enum TitleSource {
 #[non_exhaustive]
 pub enum PrimaryScope {
     Repository(crate::address::CanonicalRepo),
-    Wave(WaveId),
+    Named(loopflow_model::id::WorkId),
     Task(TaskId),
 }
 
@@ -254,7 +254,7 @@ impl PrimaryScope {
     pub fn lock_key(&self) -> String {
         match self {
             Self::Repository(repo) => format!("primary:repository:{repo}"),
-            Self::Wave(wave) => format!("primary:wave:{wave}"),
+            Self::Named(work) => format!("primary:wave:{work}"),
             Self::Task(task) => format!("primary:task:{task}"),
         }
     }

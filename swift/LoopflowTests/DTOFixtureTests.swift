@@ -763,6 +763,19 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test("A named Work Session carries its owner without Task membership")
+    func namedWorkSessionWire() throws {
+        let data = try loadFixtureData("session_named_work.json")
+        let record = try JSONDecoder().decode(SessionRecord.self, from: data)
+        let work = WorkId("task_1407a53897ee4efa8cc2fb6d374dcdf6")
+        #expect(record.workId == work)
+        #expect(record.namedWorkId == work)
+        #expect(record.taskIds.isEmpty)
+        #expect(record.waveId == nil)
+        let encoded = try JSONEncoder().encode(record)
+        #expect(try JSONDecoder().decode(SessionRecord.self, from: encoded) == record)
+    }
+
     @Test("canonical_ids: structured Session IDs decode canonically; native bytes stay exact")
     func canonicalIdsSessionWire() throws {
         let session = try JSONDecoder().decode(SessionRecord.self, from: loadFixtureData("canonical_ids_session.json"))

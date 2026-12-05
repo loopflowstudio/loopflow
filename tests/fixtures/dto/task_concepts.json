@@ -47,10 +47,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -104,10 +101,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -159,10 +153,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -214,10 +205,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -269,10 +257,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -745,10 +730,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -802,10 +784,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -857,10 +836,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -912,10 +888,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -967,10 +940,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1461,10 +1431,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1518,10 +1485,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1573,10 +1537,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1628,10 +1589,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1683,10 +1641,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2177,10 +2132,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2234,10 +2186,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2289,10 +2238,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2344,10 +2290,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2399,10 +2342,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2884,10 +2824,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2941,10 +2878,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2996,10 +2930,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -3051,10 +2982,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -3106,10 +3034,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",

@@ -282,10 +282,7 @@
   },
   "current_session": {
     "id": "session_11111111111141118111111111111111",
-    "work": {
-      "kind": "task",
-      "id": "task_11111111111141118111111111111111"
-    },
+    "work": "task_11111111111141118111111111111111",
     "title": "Simplify cross-Work questions",
     "title_source": "generated",
     "detail": "review-design",

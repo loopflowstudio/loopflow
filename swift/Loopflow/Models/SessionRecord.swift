@@ -226,10 +226,20 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
     public let taskIds: [String]
     public let id: String
     public let interactive: Bool
-    public let work: WorkReference?
+    public let workId: WorkId?
     public var workspace: SessionWorkspace?
     public let waveId: String?
     public let workPath: String?
+
+    public var work: WorkReference? {
+        guard let id = workId?.rawValue, primaryScope != "repository" else { return nil }
+        if primaryScope == "wave" || id == waveId { return .wave(id: id) }
+        return .task(id: id)
+    }
+
+    public var namedWorkId: WorkId? {
+        primaryScope == "wave" ? workId : waveId.map { WorkId($0) }
+    }
     /// What opening it here does; nil for a Run.
     public let action: SessionAction?
     public var title: String
@@ -468,7 +478,7 @@ extension SessionRecord {
         try values.encode(taskIds, forKey: .taskIds)
         try values.encode(id, forKey: .id)
         try values.encode(interactive, forKey: .interactive)
-        try values.encode(work, forKey: .work)
+        try values.encode(workId, forKey: .work)
         try values.encode(workspace, forKey: .workspace)
         try values.encode(waveId, forKey: .waveId)
         try values.encode(workPath, forKey: .workPath)
@@ -500,12 +510,24 @@ extension SessionRecord {
         availability = try values.decodeIfPresent(SessionAvailability.self, forKey: .availability)
         programStatus = try values.decodeIfPresent(ProgramStatusRecords.self, forKey: .programStatus)
         agentProcessId = try values.decodeIfPresent(AgentProcessId.self, forKey: .agentProcessId)
-        taskIds = (try values.decode([String].self, forKey: .taskIds)).map { StructuredIdentity.prefixed($0, "task_") }
+        taskIds = (try values.decode([String].self, forKey: .taskIds)).map { WorkId($0).rawValue }
         id = StructuredIdentity.session(try values.decode(String.self, forKey: .id))
         interactive = try values.decode(Bool.self, forKey: .interactive)
-        work = try values.decodeIfPresent(WorkReference.self, forKey: .work)
+        // Cached Session records from earlier clients carry a tagged reference.
+        let legacy: WorkReference?
+        if try values.decodeNil(forKey: .work) {
+            workId = nil
+            legacy = nil
+        } else if let decoded = try? values.decode(WorkId.self, forKey: .work) {
+            workId = decoded
+            legacy = nil
+        } else {
+            legacy = try values.decode(WorkReference?.self, forKey: .work)
+            workId = legacy.map { WorkId($0.id) }
+        }
         workspace = try values.decodeIfPresent(SessionWorkspace.self, forKey: .workspace)
         waveId = (try values.decodeIfPresent(String.self, forKey: .waveId)).map { StructuredIdentity.uuid($0) }
+            ?? legacy.flatMap { $0.kind == .wave ? $0.id : nil }
         workPath = try values.decodeIfPresent(String.self, forKey: .workPath)
         action = try values.decode(SessionAction?.self, forKey: .action)
         title = try values.decode(String.self, forKey: .title)

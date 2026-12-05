@@ -633,7 +633,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         assert_eq!(bound["cwd"], session["cwd"]);
         assert_eq!(bound["agent_process_id"], session["agent_process_id"]);
         assert_eq!(bound["primary_scope"], "task");
-        assert_eq!(bound["work"]["id"], first["id"]);
+        assert_eq!(bound["work"], first["id"]);
         assert_eq!(bound["task_ids"], serde_json::json!([first["id"]]));
         let connection = rusqlite::Connection::open(&database).unwrap();
         let owner: String = connection

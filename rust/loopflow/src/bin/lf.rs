@@ -513,6 +513,7 @@ fn launch_conversation(
         agent,
         cwd,
         work,
+        named_work,
         skill,
         first_turn,
         prepared_capture,
@@ -539,6 +540,11 @@ fn launch_conversation(
     let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
     let _cwd = CwdGuard::enter(&cwd)?;
     // Work reaches the provider's environment as `lf --task X -i` hands it.
+    if let Some(work) = named_work {
+        let id = work.to_string();
+        cli.wave = Some(id.clone());
+        cli.work = Some(id);
+    }
     let (_work_env, binding) = match work {
         Some(mut binding) if matches!(binding.work, WorkRef::Task(_)) => {
             let declaration = EnvGuard::set(

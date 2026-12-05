@@ -564,6 +564,12 @@ impl Cli {
         self.task
             .as_ref()
             .map(|task| format!("task:{task}"))
+            .or_else(|| {
+                self.work
+                    .as_ref()
+                    .filter(|work| self.wave.as_ref() == Some(work))
+                    .map(|work| format!("task:{work}"))
+            })
             .or_else(|| self.wave.as_ref().map(|wave| format!("wave:{wave}")))
     }
 }

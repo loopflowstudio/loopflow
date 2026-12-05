@@ -377,7 +377,9 @@ mod tests {
         let session = store.create_session_prepared(session, None).unwrap();
         let primary = store
             .ensure_primary_session(
-                &PrimaryScope::Wave(runtime.wave_id.clone()),
+                &PrimaryScope::Named(
+                    loopflow_model::id::WorkId::parse(runtime.wave_id.as_str()).unwrap(),
+                ),
                 test_fixture::unpublished_conversation(None, Some(runtime.wave_id.clone()), 2),
                 None,
                 None,

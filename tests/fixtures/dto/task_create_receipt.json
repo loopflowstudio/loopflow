@@ -33,10 +33,7 @@
     "milestone": "admitted",
     "session": {
       "id": "0123456789abcdef0123456789abcdef",
-      "work": {
-        "kind": "task",
-        "id": "task_0123456789ab40008000000000000001"
-      },
+      "work": "task_0123456789ab40008000000000000001",
       "title": "fix the flaky retry test",
       "title_source": "generated",
       "detail": "session",

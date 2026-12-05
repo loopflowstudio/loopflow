@@ -111,6 +111,116 @@ fn task_location_uses_the_named_plan_outside_a_checkout() {
     assert_eq!(reading[0]["location"]["state"], "recorded", "{reading}");
 }
 
+#[test]
+fn named_work_without_checkout_keeps_its_primary_after_rename() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| json(&lf(home.path(), repo.path(), None, args));
+    run(&["work", "create", "--name", "platform", "--json"]);
+    let filed = run(&[
+        "work",
+        "create",
+        "Review sync",
+        "--parent",
+        "platform",
+        "--json",
+    ]);
+    let id = filed["task"]["id"].as_str().unwrap();
+    assert!(id.starts_with("task_"));
+    run(&["work", "update", id, "--name", "sync", "--json"]);
+
+    let first = run(&["resume", "--work", "platform/sync", "--prepare", "--json"]);
+    assert_eq!(first["work"], id);
+    assert_eq!(first["primary_scope"], "wave");
+    assert_eq!(first["task_ids"], serde_json::json!([]));
+    assert_eq!(first["work_path"], "platform/sync");
+    assert!(first["wave_id"].is_null());
+
+    run(&["work", "update", id, "--name", "transport", "--json"]);
+    let shared = run(&["resume", "--work", "transport", "--prepare", "--json"]);
+    assert_eq!(shared["id"], first["id"]);
+    let from_checkout = json(&lf(
+        home.path(),
+        Path::new(first["cwd"].as_str().unwrap()),
+        None,
+        &["resume", "--prepare", "--json"],
+    ));
+    assert_eq!(from_checkout["id"], first["id"]);
+    let sessions = run(&["session", "list", "--work", "platform", "--json"]);
+    assert!(sessions
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["id"] == first["id"]));
+    let link = run(&["open", "--work", "platform/transport", "--link", "--json"]);
+    assert!(
+        link[0]["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/wave/platform%2Ftransport"),
+        "{link}"
+    );
+
+    let bare_link = json(&lf(
+        home.path(),
+        Path::new(first["cwd"].as_str().unwrap()),
+        None,
+        &["open", "--link", "--json"],
+    ));
+    assert_eq!(link[0]["url"], bare_link[0]["url"]);
+    let opened = run(&["open", link[0]["url"].as_str().unwrap(), "--link", "--json"]);
+    assert_eq!(opened[0]["url"], link[0]["url"]);
+
+    let session_id = first["id"].as_str().unwrap();
+    let store =
+        loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
+            .unwrap();
+    let mut saved = store.session(session_id).unwrap().unwrap();
+    assert!(store.session_task(session_id).unwrap().is_none());
+    let artifact = loopflow_storage::session_record::new_artifact_key();
+    saved.artifact_key = Some(artifact.clone());
+    store
+        .replace_session_input_prepared(None, saved, None, None)
+        .unwrap();
+
+    let parent = loopflow_model::id::WaveId::parse(
+        run(&["work", "status", "platform", "--json"])["task"]["id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    store
+        .save_wave_steer(&parent, "Fixture", "Remember the parent decision")
+        .unwrap();
+    assert!(store.has_undelivered_steers(session_id).unwrap());
+    assert!(!store.has_undelivered_named_steers(session_id).unwrap());
+    store
+        .save_session_steer(session_id, "Fixture", "Pick up the next decision")
+        .unwrap();
+    assert!(store.has_undelivered_named_steers(session_id).unwrap());
+
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let released: i64 = db
+        .query_row("SELECT count(*) FROM waves WHERE id=?1", [id], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let captured: (String, Option<String>) = db
+        .query_row(
+            "SELECT task_id,wave_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
+            [&artifact],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(captured, (id.to_string(), None));
+    assert_eq!(released, 0);
+    assert!(!db
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .exists([])
+        .unwrap());
+}
+
 fn folder(path: &Path) -> String {
     path.file_name().unwrap().to_string_lossy().into_owned()
 }

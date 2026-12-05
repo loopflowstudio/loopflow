@@ -25,7 +25,6 @@ use crate::context_block::ContextMoment;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::{Driver as StreamDriver, HarnessError, HookCallback, LaunchKind, Recording};
 use crate::steer::{Endpoints, Reach};
-use crate::terminal_holder::CYCLE_GRACE;
 use loopflow_harness::antigravity_decode::Turn;
 use loopflow_harness::Harness;
 use loopflow_model::chat::types::ConversationEvent;
@@ -587,6 +586,8 @@ impl super::Launcher for loopflow_harness::Antigravity {
     }
 }
 
+const CHAT_WAKE_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The chat's own lf listens beside the provider. The socket only asks it to
 /// check the store; it carries neither input nor authority to kill a process.
 #[derive(Debug)]
@@ -612,7 +613,7 @@ impl ChatWakeRequest {
 
     fn expire(&mut self, pid: u32, now: Instant) {
         let Some(kill_at) = self.kill_at else { return };
-        if now >= kill_at - CYCLE_GRACE {
+        if now >= kill_at - CHAT_WAKE_GRACE {
             if let Some(mut reply) = self.reply.take() {
                 let _ = reply.write_all(b"cycling\n");
             }
@@ -687,7 +688,7 @@ impl ChatWake {
             thread,
             steers,
             reply: Some(reply),
-            kill_at: Some(Instant::now() + 2 * CYCLE_GRACE),
+            kill_at: Some(Instant::now() + 2 * CHAT_WAKE_GRACE),
         });
         Ok(())
     }
@@ -859,7 +860,6 @@ mod tests {
             .open(
                 &launch,
                 &super::super::provider_launch::LaunchContext::current(
-                    &launch,
                     config.cwd.as_deref().unwrap(),
                 )
                 .unwrap(),

@@ -106,16 +106,6 @@ pub fn resume_session_with_env(
         .ok_or_else(|| anyhow!("Session input {artifact_key} is not recorded"))?;
     let mut config = resume_config(&store, &session, provider_session, kind)?;
     let harness = super::launcher(config.agent.harness);
-    if let Some(steers) =
-        crate::transport::current().and_then(|_| std::env::var(crate::steer::WAKE_STEERS_ENV).ok())
-    {
-        // A replacement with no native thread must open the steer as its
-        // first turn, just like a replacement that resumes native history.
-        config.task_prompt.clear();
-        config
-            .env
-            .insert(crate::steer::WAKE_STEERS_ENV.into(), steers);
-    }
     config.env.extend(extra_environment.clone());
     config.env.insert(
         crate::session_record::CAPTURE_KEY_ENV.into(),
@@ -693,7 +683,7 @@ pub(super) fn run(
         require_provider_session_process(&crate::session_record::capture_dir(key)?)?;
     }
     record_direct_placement(owner)?;
-    let context = LaunchContext::current(launch, cwd)?;
+    let context = LaunchContext::current(cwd)?;
     let client = prepare_terminal_client(launch, &context)?;
     let result = run_client(
         launch,
@@ -748,16 +738,8 @@ fn run_client(
         None
     };
     let Some(wake) = wake else {
-        return run_provider(
-            launch,
-            client,
-            &context.home,
-            launch_lock,
-            capture,
-            progress,
-            None,
-        )
-        .map(|(outcome, _)| outcome);
+        return run_provider(launch, client, &context.home, launch_lock, progress, None)
+            .map(|(outcome, _)| outcome);
     };
     let mut initial = Some(client);
     let mut owner = launch.recording.clone();
@@ -774,8 +756,9 @@ fn run_client(
         };
         let client = match initial.take().map_or_else(
             || {
-                LaunchContext::current(&next, &context.cwd)
-                    .and_then(|context| prepare_terminal_client(&next, &context))
+                let mut context = LaunchContext::current(&context.cwd)?;
+                context.steers = opening.as_ref().map(|request| request.steers.clone());
+                prepare_terminal_client(&next, &context)
             },
             Ok,
         ) {
@@ -787,7 +770,6 @@ fn run_client(
             client,
             &context.home,
             launch_lock.take(),
-            capture,
             progress,
             Some((&wake, opening.as_ref())),
         );
@@ -796,7 +778,7 @@ fn run_client(
             Ok((status, None)) => break Ok(status),
             Err(error) => break Err(error),
         };
-        if let Err(error) = replace_chat_provider(&mut owner, &mut config, capture, &request) {
+        if let Err(error) = replace_chat_provider(&mut owner, &mut config, capture) {
             let _ = owner
                 .store
                 .record_start_failure(&owner.session.as_str().into(), Some(&format!("{error:#}")));
@@ -823,9 +805,7 @@ fn replace_chat_provider(
     owner: &mut Recording,
     config: &mut AgentConfig,
     capture: Option<&LfProcessRuntime>,
-    request: &ChatWakeRequest,
 ) -> Result<()> {
-    let new_input = serde_json::to_string(&request.steers)?;
     let runtime = capture.filter(|capture| capture.recording().is_some());
     super::common::next_agent_process(owner, runtime, config)?;
     if runtime.is_none() {
@@ -838,9 +818,6 @@ fn replace_chat_provider(
     record_direct_placement(owner)?;
     config.task_prompt.clear();
     config.skill_invocation = None;
-    config
-        .env
-        .insert(crate::steer::WAKE_STEERS_ENV.into(), new_input);
     Ok(())
 }
 
@@ -860,7 +837,6 @@ fn run_provider(
     mut client: Prepared,
     home: &Path,
     launch_lock: Option<File>,
-    capture: Option<&LfProcessRuntime>,
     progress: &mut crate::startup::Startup,
     wake: Option<(&ChatWake, Option<&ChatWakeRequest>)>,
 ) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
@@ -913,55 +889,6 @@ fn run_provider(
         process.stderr(output.stderr.try_clone()?);
     }
     record_interactive_opened(environment)?;
-    if crate::transport::current().is_some() {
-        // Hand the wait to the execution owner and become the provider, or its
-        // client: no launcher sits beside the agent holding the heap that built it.
-        // Becoming the provider leaves nobody to say it failed, and the
-        // announcement below tells the viewer, and an `lf open` behind it, that
-        // the provider started. Refuse first what exec would.
-        if crate::os_process::which_command(&process).is_none() {
-            return Err(anyhow!(missing_agent_message(launch.harness.kind())));
-        }
-        if let Some(capture) = capture {
-            capture.observe_provider(agent_session.cloned());
-        }
-        let exit = crate::harness::native_exit::NativeExit {
-            session: attachment.session.clone(),
-            attachment: attachment.attachment.clone(),
-            provider: program.to_string(),
-            client: owned.is_none(),
-            cwd: cwd.clone(),
-            capture: capture.map(LfProcessRuntime::hand_off),
-            diagnostics: output.diagnostics(),
-        };
-        match crate::transport::hand_exit_record(&exit) {
-            Ok(true) => {
-                let _native = native_return(&attachment);
-                let error = match owned {
-                    Some(owner) => crate::harness::agent_process::exec_native(
-                        process,
-                        owner,
-                        launch.kind,
-                        launch_lock,
-                    ),
-                    None => {
-                        crate::transport::report_directory(&cwd);
-                        crate::harness::agent_process::exec_client(process, launch_lock)
-                    }
-                };
-                crate::transport::drop_exit_record();
-                return Err(if error.kind() == std::io::ErrorKind::NotFound {
-                    anyhow!(missing_agent_message(launch.harness.kind()))
-                } else {
-                    error.into()
-                });
-            }
-            Ok(false) => {}
-            Err(error) => {
-                tracing::warn!(%error, "execution owner did not take the provider wait; waiting here");
-            }
-        }
-    }
     let reported_thread = &client.reported_thread;
     let foreground = crate::os_process::foreground::hand_to(&mut process);
     if foreground.is_none() && wake.is_some() {
@@ -1277,7 +1204,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(&launch, config.cwd.as_deref().unwrap())?;
+            let context = LaunchContext::current(config.cwd.as_deref().unwrap())?;
             let mut client = Prepared::new(&launch, &context)?;
             client.launch.argv = std::iter::once(program.into())
                 .chain(args.into_iter().map(Into::into))
@@ -1623,7 +1550,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(&launch, config.cwd.as_deref().unwrap())?;
+            let context = LaunchContext::current(config.cwd.as_deref().unwrap())?;
             let prepared = |endpoint| -> anyhow::Result<_> {
                 let mut client = Prepared::new(&launch, &context)?;
                 client.launch.argv = vec!["/usr/bin/true".into()];
@@ -1713,7 +1640,7 @@ mod tests {
                 start: Start::New,
                 context_file: None,
             };
-            let context = LaunchContext::current(&launch, config.cwd.as_deref().unwrap())?;
+            let context = LaunchContext::current(config.cwd.as_deref().unwrap())?;
             let mut client = Prepared::new(&launch, &context)?;
             client.launch.argv = vec!["/bin/sleep".into(), "60".into()];
             let error = super::run_client(

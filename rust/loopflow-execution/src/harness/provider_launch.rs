@@ -16,7 +16,7 @@ pub struct LaunchContext {
 }
 
 impl LaunchContext {
-    pub fn current(launch: &Launch<'_>, cwd: &Path) -> Result<Self> {
+    pub fn current(cwd: &Path) -> Result<Self> {
         Ok(Self {
             env: std::env::vars_os()
                 .filter_map(|(name, value)| {
@@ -26,12 +26,7 @@ impl LaunchContext {
             cwd: cwd.to_owned(),
             home: crate::store::lf_home_dir(),
             input_directory: None,
-            steers: launch
-                .config
-                .env
-                .get(crate::steer::WAKE_STEERS_ENV)
-                .map(|encoded| serde_json::from_str(encoded))
-                .transpose()?,
+            steers: None,
         })
     }
 
@@ -50,7 +45,6 @@ impl LaunchContext {
             &mut env,
         );
         env.remove(crate::context_block::CONTEXT_DELIVERY_ENV);
-        env.remove(crate::steer::WAKE_STEERS_ENV);
         ProviderLaunch {
             argv: vec![launch.harness.kind().as_str().into()],
             cwd,

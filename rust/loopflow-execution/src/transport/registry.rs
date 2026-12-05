@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::terminal_holder::client::{Client, CycleOutcome};
+use crate::terminal_holder::client::Client;
 use crate::terminal_holder::wire::{self, Held};
 use crate::terminal_holder::Place;
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -47,7 +47,6 @@ const PENDING_RETRY: Duration = Duration::from_secs(5);
 #[derive(Debug, PartialEq, Eq)]
 pub enum CycleReadiness {
     Ready,
-    Cycling,
     Draft,
     Unavailable,
 }
@@ -55,6 +54,14 @@ pub enum CycleReadiness {
 struct CycleTarget {
     place: Place,
     input: CycleReadiness,
+}
+
+/// The ended child is settled. Keeping its holder connection open keeps the PTY.
+#[derive(Debug)]
+pub struct KeptTerminal {
+    terminal: TerminalId,
+    place: Place,
+    _keep: Client,
 }
 
 /// How long a caller waits for the relay to inspect an idle prompt.
@@ -92,6 +99,16 @@ impl Meta {
         std::fs::rename(draft, path)?;
         Ok(())
     }
+}
+
+/// Which holder start owns the prepared exit record. Older receipts carry
+/// the exit alone.
+#[derive(Debug, Serialize, Deserialize)]
+struct ProviderReceipt {
+    #[serde(default)]
+    request: Option<String>,
+    #[serde(flatten)]
+    exit: crate::harness::native_exit::NativeExit,
 }
 
 /// A managed launch: the command to run in a holder's PTY.
@@ -491,20 +508,11 @@ impl Registry {
         self.send(Command::ResetDraft(terminal.clone(), pid, at))
     }
 
-    /// Is this child already being replaced, or can it cycle without dropping input?
+    /// Can the holder end this child without dropping a draft?
     pub fn cycle_readiness(&self, terminal: &TerminalId, pid: u32) -> Result<CycleReadiness> {
-        let Some(CycleTarget { place, input }) = self.cycle_target(terminal, pid)? else {
-            return Ok(CycleReadiness::Unavailable);
-        };
-        // Only the holder knows that SIGTERM has been sent, including across a
-        // Machine server restart. Ask off the relay loop.
-        let state = Client::connect_within(&place, CYCLE_TARGET_TIMEOUT)?
-            .cycle_state(terminal.as_str(), pid)?;
-        Ok(match state {
-            wire::CycleState::Ready => input,
-            wire::CycleState::Cycling => CycleReadiness::Cycling,
-            wire::CycleState::Unavailable => CycleReadiness::Unavailable,
-        })
+        Ok(self
+            .cycle_target(terminal, pid)?
+            .map_or(CycleReadiness::Unavailable, |target| target.input))
     }
 
     fn cycle_target(&self, terminal: &TerminalId, pid: u32) -> Result<Option<CycleTarget>> {
@@ -515,26 +523,37 @@ impl Registry {
             .context("held terminal did not answer the cycle check")
     }
 
-    /// Replace the selected child in its held terminal. The caller checks
-    /// whether the Session is idle. A skipped cycle leaves the child alone.
-    pub fn cycle(
-        &self,
-        terminal: &TerminalId,
-        pid: u32,
-        launch: wire::Launch,
-    ) -> Result<CycleOutcome> {
+    /// Wait for an actual exit, then settle the old attachment before the
+    /// caller can prepare a replacement. The current viewer remains attached.
+    pub fn end_for_wake(&self, terminal: &TerminalId, pid: u32) -> Result<Option<KeptTerminal>> {
         let Some(CycleTarget {
             place,
             input: CycleReadiness::Ready,
         }) = self.cycle_target(terminal, pid)?
         else {
-            return Ok(CycleOutcome::Skipped);
+            return Ok(None);
         };
         let mut client = Client::connect(&place)?;
-        let holder = client.hello()?;
-        let meta = Meta::read(&place, terminal).context("terminal has no readable meta.json")?;
-        let launch = held_launch(launch, terminal, holder.pid, &meta.control_key);
-        client.cycle(terminal.as_str(), pid, launch)
+        let Some(exit) = client.end(terminal.as_str(), pid)? else {
+            return Ok(None);
+        };
+        let file = exit_record_file(&place, terminal);
+        let record: ProviderReceipt =
+            super::hosted::read_kept(&file).context("ended provider has no exit receipt")?;
+        let status = super::held::Ended::Exited(exit).status();
+        crate::harness::native_exit::settle(&record.exit, status);
+        let store = crate::journal::process_ledger()?;
+        anyhow::ensure!(
+            store.session_attachment(&record.exit.session)?.as_ref()
+                != Some(&record.exit.attachment),
+            "ended provider still holds its Session attachment"
+        );
+        super::hosted::remove_kept(&file);
+        Ok(Some(KeptTerminal {
+            terminal: terminal.clone(),
+            place,
+            _keep: client,
+        }))
     }
 
     /// The terminal a holder that has not answered yet may be running for
@@ -591,24 +610,41 @@ impl Registry {
         };
         meta.write(&self.place, &terminal)?;
         crate::journal::process_ledger()?.create_terminal(&terminal, &self.build)?;
-        self.launch_terminal(&terminal, &meta, start.launch, start.rows, start.cols, None)?;
+        if let Err(error) =
+            self.launch_terminal(&terminal, &meta, start.launch, start.rows, start.cols, None)
+        {
+            if error
+                .downcast_ref::<crate::engine::Error>()
+                .is_none_or(|error| error.code != crate::engine::ErrorCode::OutcomeUnknown)
+            {
+                remove_receipt(&self.place.terminal(terminal.as_str()));
+                let _ = crate::journal::process_ledger()
+                    .and_then(|store| store.end_terminal(&terminal, None));
+            }
+            return Err(error);
+        }
         started.insert(key, terminal.clone());
         Ok(terminal)
     }
 
     /// Prepare a Session in its terminal's receipt directory, then hand the
     /// attachment to the holder's child before serving the terminal.
+    #[allow(clippy::too_many_arguments)]
     pub fn start_session(
         &self,
         session: &LfSessionId,
+        kept: Option<KeptTerminal>,
         request: String,
         rows: u16,
         cols: u16,
         placement: Option<String>,
         prepare: impl FnOnce(&TerminalId, &Path) -> Result<crate::harness::native_session::HeldProvider>,
     ) -> Result<TerminalId> {
-        let terminal = TerminalId::new();
-        let directory = self.place.terminal(terminal.as_str());
+        let terminal = kept
+            .as_ref()
+            .map_or_else(TerminalId::new, |kept| kept.terminal.clone());
+        let place = kept.as_ref().map_or(&self.place, |kept| &kept.place);
+        let directory = place.terminal(terminal.as_str());
         let meta = Meta {
             session: Some(session.clone()),
             request: request.clone(),
@@ -616,13 +652,20 @@ impl Registry {
             direct: true,
         };
         let store = crate::journal::process_ledger()?;
-        meta.write(&self.place, &terminal)?;
+        if kept.is_none() {
+            meta.write(place, &terminal)?;
+        }
         let setup = (|| {
-            store.create_terminal(&terminal, &self.build)?;
+            if kept.is_none() {
+                store.create_terminal(&terminal, &self.build)?;
+            }
             let provider = prepare(&terminal, &directory)?;
             let receipt = super::hosted::write_kept(
                 &directory.join(super::hosted::EXIT_RECORD),
-                &provider.exit,
+                &ProviderReceipt {
+                    request: Some(request.clone()),
+                    exit: provider.exit.clone(),
+                },
             )
             .and_then(|()| {
                 super::hosted::write_kept(
@@ -662,8 +705,12 @@ impl Registry {
         let provider = match setup {
             Ok(provider) => provider,
             Err(error) => {
-                remove_receipt(&directory);
-                let _ = store.end_terminal(&terminal, None);
+                if kept.is_none() {
+                    remove_receipt(&directory);
+                    let _ = store.end_terminal(&terminal, None);
+                } else {
+                    super::hosted::remove_kept(&directory.join(super::hosted::EXIT_RECORD));
+                }
                 return Err(error);
             }
         };
@@ -671,16 +718,39 @@ impl Registry {
             command: provider.client.launch.clone(),
             placement,
         };
-        if let Err(error) =
+        let launched = if kept.is_some() {
+            Client::connect(place)
+                .map_err(anyhow::Error::from)
+                .and_then(|mut client| {
+                    let child = start_child(
+                        place,
+                        &mut client,
+                        wire::Start {
+                            terminal: terminal.to_string(),
+                            request: request.clone(),
+                            launch,
+                            rows,
+                            cols,
+                        },
+                    )?;
+                    record_opened(&provider, &terminal, child);
+                    Ok(())
+                })
+        } else {
             self.launch_terminal(&terminal, &meta, launch, rows, cols, Some(&provider))
-        {
+        };
+        if let Err(error) = launched {
             if error
                 .downcast_ref::<crate::engine::Error>()
                 .is_none_or(|error| error.code != crate::engine::ErrorCode::OutcomeUnknown)
             {
                 provider.failed();
-                remove_receipt(&directory);
-                let _ = store.end_terminal(&terminal, None);
+                if kept.is_none() {
+                    remove_receipt(&directory);
+                    let _ = store.end_terminal(&terminal, None);
+                } else {
+                    super::hosted::remove_kept(&directory.join(super::hosted::EXIT_RECORD));
+                }
             }
             return Err(error);
         }
@@ -726,50 +796,9 @@ impl Registry {
             rows,
             cols,
         };
-        let child = match client.start(request) {
-            Ok(child) => child,
-            Err(error) => {
-                let listed = Client::connect(&self.place)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|mut client| client.list());
-                match listed {
-                    Ok(listed) => match listed
-                        .iter()
-                        .find(|held| held.terminal == terminal.as_str())
-                    {
-                        Some(held) => held.child,
-                        None => {
-                            // The holder answers and never started it.
-                            let _ = std::fs::remove_dir_all(self.place.terminal(terminal.as_str()));
-                            let _ = crate::journal::process_ledger()
-                                .and_then(|store| store.end_terminal(&terminal, None));
-                            return Err(error);
-                        }
-                    },
-                    Err(_) => {
-                        return Err(
-                            crate::engine::Error::outcome_unknown(&error.context(format!(
-                                "terminal {terminal} may have started; its holder is not answering"
-                            )))
-                            .into(),
-                        )
-                    }
-                }
-            }
-        };
+        let child = start_child(&self.place, &mut client, request)?;
         if let Some(provider) = provider {
-            if let Err(error) = record_child(&provider.store, &provider.exit, child) {
-                tracing::warn!(%error, %terminal, "could not record held provider identity");
-            }
-        }
-        if let Some(provider) = provider {
-            let now = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
-            if let Err(error) = provider
-                .store
-                .record_session_opened(&provider.exit.session, now as i64)
-            {
-                tracing::warn!(%error, %terminal, "could not record Session opening");
-            }
+            record_opened(provider, terminal, child);
         }
         let host = || {
             let entry = Entry::new(
@@ -872,10 +901,19 @@ impl Registry {
             };
             taken.known.push(terminal.clone());
             if let Some(exit) = &held.exit {
+                let receipt: Option<ProviderReceipt> =
+                    super::hosted::read_kept(&exit_record_file(place, &terminal));
+                // If the server stopped during wake preparation, the exit
+                // in inventory belongs to the old child. Settle preparation
+                // as lost, even when that old child exited cleanly.
+                let code = receipt
+                    .and_then(|receipt| receipt.request)
+                    .is_none_or(|request| request == held.request)
+                    .then(|| exit.status());
                 taken.unsettled.push(Unsettled {
                     terminal,
                     place: place.clone(),
-                    code: Some(exit.status()),
+                    code,
                     retry_at: Instant::now(),
                 });
                 continue;
@@ -986,6 +1024,50 @@ impl Registry {
             until: held.written,
         });
         Ok(entry)
+    }
+}
+
+fn start_child(
+    place: &Place,
+    client: &mut Client,
+    request: wire::Start,
+) -> Result<wire::ChildIdentity> {
+    let (terminal, id) = (request.terminal.clone(), request.request.clone());
+    match client.start(request) {
+        Ok(child) => Ok(child),
+        Err(error) => match Client::connect(place)
+            .map_err(anyhow::Error::from)
+            .and_then(|mut client| client.list())
+        {
+            Ok(listed) => listed
+                .into_iter()
+                .find(|held| held.terminal == terminal && held.request == id)
+                .map(|held| held.child)
+                .ok_or(error),
+            Err(_) => Err(
+                crate::engine::Error::outcome_unknown(&error.context(format!(
+                    "terminal {terminal} may have started; its holder is not answering"
+                )))
+                .into(),
+            ),
+        },
+    }
+}
+
+fn record_opened(
+    provider: &crate::harness::native_session::HeldProvider,
+    terminal: &TerminalId,
+    child: wire::ChildIdentity,
+) {
+    if let Err(error) = record_child(&provider.store, &provider.exit, child) {
+        tracing::warn!(%error, %terminal, "could not record held provider identity");
+    }
+    let now = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+    if let Err(error) = provider
+        .store
+        .record_session_opened(&provider.exit.session, now as i64)
+    {
+        tracing::warn!(%error, %terminal, "could not record Session opening");
     }
 }
 
@@ -1377,9 +1459,7 @@ fn run(
             let target = terminals
                 .get(&terminal)
                 .filter(|entry| {
-                    entry.child.supports_cycle_state()
-                        && entry.child.pid() == pid
-                        && !entry.child.drained()
+                    entry.child.supports_end() && entry.child.pid() == pid && !entry.child.drained()
                 })
                 .map(|entry| CycleTarget {
                     place: entry.place.clone(),
@@ -1536,14 +1616,10 @@ fn settle(exit: &mut Unsettled) -> bool {
     // An exit no server was hosting for still settles its launcher's record,
     // once: the record goes before the terminal's end is written.
     let file = exit_record_file(&exit.place, &exit.terminal);
-    if let Some(record) = super::hosted::read_kept::<crate::harness::native_exit::NativeExit>(&file)
-    {
-        use std::os::unix::process::ExitStatusExt;
-        // An end nobody saw reads as killed.
-        let status = exit.code.map_or(libc::SIGKILL, |code| i32::from(code) << 8);
-        crate::harness::native_exit::settle(&record, std::process::ExitStatus::from_raw(status));
-        super::hosted::remove_kept(&file);
-    }
+    use std::os::unix::process::ExitStatusExt;
+    // An end nobody saw reads as killed.
+    let status = exit.code.map_or(libc::SIGKILL, |code| i32::from(code) << 8);
+    settle_provider(&file, std::process::ExitStatus::from_raw(status));
     let recorded = crate::journal::process_ledger()
         .and_then(|store| store.end_terminal(&exit.terminal, exit.code));
     if let Err(error) = recorded {
@@ -1556,6 +1632,14 @@ fn settle(exit: &mut Unsettled) -> bool {
     }
     remove_receipt(&exit.place.terminal(exit.terminal.as_str()));
     true
+}
+
+fn settle_provider(file: &Path, status: std::process::ExitStatus) {
+    if let Some(record) = super::hosted::read_kept::<crate::harness::native_exit::NativeExit>(file)
+    {
+        crate::harness::native_exit::settle(&record, status);
+        super::hosted::remove_kept(file);
+    }
 }
 
 fn remove_receipt(directory: &Path) {

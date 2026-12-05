@@ -850,7 +850,7 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                     start: Start::from_thread(kept.as_ref()),
                     ..launch
                 },
-                &LaunchContext::current(&launch, cwd)?,
+                &LaunchContext::current(cwd)?,
             )?;
             let args: Vec<_> = reopened
                 .launch
@@ -892,10 +892,7 @@ fn native_limits_and_schemas_require_a_headless_run() {
                 context_file: None,
             };
             let error = crate::harness::launcher(harness)
-                .open(
-                    &launch,
-                    &LaunchContext::current(&launch, home.path()).unwrap(),
-                )
+                .open(&launch, &LaunchContext::current(home.path()).unwrap())
                 .unwrap_err();
             assert!(
                 error.to_string().contains("require a headless Run"),

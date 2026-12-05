@@ -587,7 +587,16 @@ impl Hosted {
             self.output.title(&name);
         }
         child.forward(&mut self.pending_input);
-        for chunk in child.read(16) {
+        let chunks = child.read(16);
+        if child.pid() != child_pid {
+            self.exit_record = None;
+            self.execution_directory_reported = false;
+            self.execution_directory_requested = false;
+            if let Some(directory) = self.kept.clone() {
+                self.keep_in(directory);
+            }
+        }
+        for chunk in chunks {
             // An exec handoff announces before exec. The provider's first
             // output establishes that it reached its configured directory;
             // confirm asynchronously on the store worker, at most once.
@@ -674,7 +683,12 @@ impl Hosted {
                 terminal: self.id.clone(),
                 pid: child.pid(),
             });
-            if let Some(record) = self.exit_record.take() {
+            let record = self.exit_record.take().filter(|_| {
+                self.kept
+                    .as_ref()
+                    .is_none_or(|directory| directory.join(EXIT_RECORD).exists())
+            });
+            if let Some(record) = record {
                 self.settling = Some(Settling::spawn(
                     record,
                     status,

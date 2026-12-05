@@ -11,10 +11,8 @@ use crate::os_process::ProviderLaunch;
 use serde::{Deserialize, Serialize};
 
 pub const REVISION: u32 = 5;
-/// Revision 3 can replace a child inside its existing PTY.
-pub const CYCLE_REVISION: u32 = 3;
-/// Revision 4 lets the server check whether a replacement is already armed.
-pub const CYCLE_STATE_REVISION: u32 = 4;
+/// Revision 5 can end a child and start another on the same PTY.
+pub const END_REVISION: u32 = 5;
 /// The largest stream frame a holder emits.
 pub const CHUNK: usize = 64 * 1024;
 /// The largest request line a holder accepts; a `start` carries a whole environment.
@@ -31,19 +29,12 @@ pub enum Request {
         terminal: String,
     },
     Start(Start),
-    /// Read the replacement state of exactly this child.
-    CycleState {
+    /// End exactly this child. Keep its PTY while the connection stays open.
+    End {
         terminal: String,
         pid: u32,
     },
-    /// Replace exactly this child. The answer arrives after its replacement
-    /// starts, or after the cycle fails.
-    Cycle {
-        terminal: String,
-        pid: u32,
-        launch: Launch,
-    },
-    /// Cancel a cycle and end the current child and its process group.
+    /// End this terminal and its process group.
     Retire {
         terminal: String,
     },
@@ -110,13 +101,11 @@ pub enum Answer {
         terminals: Vec<Held>,
     },
     Started(ChildIdentity),
-    /// The selected child or its input changed before it could be signalled.
-    CycleSkipped,
-    /// SIGTERM was sent and the holder is still waiting to replace the child.
-    CyclePending,
-    CycleState {
-        state: CycleState,
+    Ended {
+        exit: Exit,
     },
+    /// The selected child or its input changed before it could be signalled.
+    Skipped,
     Child {
         pid: u32,
     },
@@ -128,14 +117,6 @@ pub enum Answer {
     Error {
         message: String,
     },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CycleState {
-    Ready,
-    Cycling,
-    Unavailable,
 }
 
 /// The holder samples the child's birth time before waiting for it.

@@ -3959,6 +3959,76 @@ fn continuing_a_session_starts_one_held_terminal() {
 }
 
 #[test]
+fn antigravity_steer_restarts_the_provider_in_the_same_terminal() {
+    let fixture = Fixture::new();
+    let path = fixture.named_provider(
+        "agy",
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then printf '1.5.13\n'; exit; fi
+printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
+if [ -n "$LF_LAUNCH_STEERS" ]; then
+  [ -z "$LF_WAKE_STEERS" ] || exit 68
+  printf '%s\n' "$@" > "$HOME/wake-argv"
+  printf 'steer opened in the same terminal\r\n'
+fi
+exec python3 "$HOME/bin/agy_fixture.py" "$@"
+"#,
+    );
+    std::fs::write(
+        fixture.home.path().join("bin/agy_fixture.py"),
+        include_bytes!("../../loopflow-execution/tests/support/agy_cli.py"),
+    )
+    .unwrap();
+    std::fs::write(fixture.home.path().join("tui-hold"), "").unwrap();
+    let _service =
+        MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
+    let mut command = fixture.command(&["-a", "agy", "resume"]);
+    command.env("PATH", path);
+    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    let first = fixture.launches(1).pop().unwrap();
+    let session = session_of(&fixture.sql(), &first);
+    let terminal = fixture.terminal_of(&session);
+    let old_pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
+    let (holder, _) = command_line(old_pid);
+    let steer = fixture
+        .command(&["steer", &session, "use the other table"])
+        .output()
+        .unwrap();
+    assert!(steer.status.success(), "{steer:?}");
+
+    view.wait_text("steer opened in the same terminal");
+    let second = fixture.launches(2).pop().unwrap();
+    let arguments = fixture.wait_file("wake-argv");
+    assert!(arguments.lines().any(|arg| arg == "-i"));
+    assert!(arguments.contains("use the other table"));
+    let new_pid: libc::pid_t = second.split(':').next().unwrap().parse().unwrap();
+    assert_ne!(old_pid, new_pid);
+    assert!(!alive(old_pid));
+    assert_eq!(command_line(new_pid).0, holder);
+    assert!(command_line(holder).1.contains("holder run"));
+    assert_eq!(fixture.terminal_of(&session), terminal);
+
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"/exit\n")
+        .unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+    let sql = fixture.sql();
+    let (released, delivered): (bool, bool) = sql
+        .query_row(
+            "SELECT attached_lf_process_id IS NULL, EXISTS(
+           SELECT 1 FROM steer_delivered WHERE session_id=?1 AND delivered_at IS NOT NULL
+         ) FROM agent_sessions WHERE id=?1",
+            [&session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(released && delivered);
+}
+
+#[test]
 fn held_codex_keeps_its_app_server_across_server_restart() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);

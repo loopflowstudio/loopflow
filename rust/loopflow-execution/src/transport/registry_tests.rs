@@ -157,13 +157,10 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
     };
     use crate::terminal_holder::{client::Client, wire::Frame};
-    use crate::transport::{receive_reply, send, wire::Reply};
     use loopflow_model::durable::TaskId;
     use loopflow_storage::work::task::NewTask;
 
     let ledger = TestLedgerGuard::new();
-    let place = holder();
-    let registry = Registry::open(BUILD).unwrap();
     let store = crate::journal::process_ledger().unwrap();
     let capture = SessionRecorder::begin_at(
         ledger.home(),
@@ -229,54 +226,44 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         .command
         .env
         .insert("TTY_OUT".into(), first_tty.display().to_string());
+    let place = holder();
+    let registry = Registry::open(BUILD).unwrap();
     let terminal = registry.start(start).unwrap();
     let listing = || Client::connect(&place).unwrap().list().unwrap().remove(0);
     let pid = listing().child.pid;
-    let hand_off =
-        |pid, attachment: crate::process::SessionAttachment, capture: Option<CaptureHandoff>| {
-            let started = crate::process::os_process::process_started_at(pid)
-                .unwrap()
-                .unwrap();
-            store
-                .record_agent_process_identity(&session.id, &attachment, pid, started)
-                .unwrap();
-            store
-                .record_attachment_holder(&session.id, &attachment, pid, started, false)
-                .unwrap();
-            store
-                .bind_session_terminal(&session.id, &attachment, &terminal)
-                .unwrap();
-            let record = NativeExit {
-                session: session.id.to_string(),
-                attachment,
-                provider: "agy".into(),
-                client: false,
-                cwd: "/".into(),
-                capture,
-                diagnostics: (ledger.home().join("absent.log"), 0),
-            };
-            let mut socket = connect(&terminal).unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
-            send(
-                &mut socket,
-                Request::ExitRecord {
-                    pid,
-                    key: super::Meta::read(&place, &terminal).unwrap().control_key,
-                    record: Box::new(record),
-                },
-            )
+    let record_identity = |pid, attachment: &crate::process::SessionAttachment| {
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
             .unwrap();
-            assert!(matches!(
-                receive_reply(&mut socket).unwrap(),
-                Reply::Accepted
-            ));
+        store
+            .record_agent_process_identity(&session.id, attachment, pid, started)
+            .unwrap();
+        store
+            .record_attachment_holder(&session.id, attachment, pid, started, false)
+            .unwrap();
+    };
+    let write_receipt = |attachment: &crate::process::SessionAttachment,
+                         capture: Option<CaptureHandoff>| {
+        store
+            .bind_session_terminal(&session.id, attachment, &terminal)
+            .unwrap();
+        let record = NativeExit {
+            session: session.id.to_string(),
+            attachment: attachment.clone(),
+            provider: "agy".into(),
+            client: false,
+            cwd: "/".into(),
+            capture,
+            diagnostics: (ledger.home().join("absent.log"), 0),
         };
+        super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &record)
+            .unwrap();
+    };
     let first =
         attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
             .unwrap();
-    hand_off(pid, first.clone(), Some(capture.hand_off()));
+    record_identity(pid, &first);
+    write_receipt(&first, Some(capture.hand_off()));
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
@@ -292,11 +279,27 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         .command
         .env
         .insert("TTY_OUT".into(), second_tty.display().to_string());
-    let crate::terminal_holder::client::CycleOutcome::Started(next) =
-        registry.cycle(&terminal, pid, child.launch).unwrap()
-    else {
-        panic!("the idle child did not cycle");
-    };
+    let kept = registry.end_for_wake(&terminal, pid).unwrap().unwrap();
+    assert!(provider_ended(&first));
+    assert!(capture.artifact_dir().join("terminal.json").is_file());
+    let second =
+        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
+            .unwrap();
+    write_receipt(&second, None);
+    // Publish the replacement's receipt before it can exit.
+    let mut client = Client::connect(&place).unwrap();
+    let next = client
+        .start(crate::terminal_holder::wire::Start {
+            terminal: terminal.to_string(),
+            request: child.request,
+            launch: child.launch,
+            rows: 24,
+            cols: 96,
+        })
+        .unwrap()
+        .pid;
+    record_identity(next, &second);
+    drop(kept);
     assert_ne!(next, pid);
     assert_eq!(
         registry.session_terminal(&session.id),
@@ -321,11 +324,6 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         };
         assert_eq!((cycle.pid, cycle.previous.code), (next, Some(0)));
     }
-    assert!(!provider_ended(&first));
-    let second =
-        crate::process::resume_session_agent_process(&store, &session.id, &store.test_lf_process())
-            .unwrap();
-    hand_off(next, second.clone(), None);
     view.wait_for("size: 24 96");
     assert!(view.position.unwrap() > old_terminal.written);
     assert_eq!(

@@ -1260,24 +1260,6 @@ pub async fn open(
         }
         _ => primary::admit_workspace(store, target).await?,
     };
-    // The holder reaped the old provider and started this launcher in its
-    // place. Its terminal still exists, so the ordinary View intent would
-    // leave the replacement with no provider.
-    if replacing_held_provider() {
-        drop(progress);
-        let resumed = resume_native_session(
-            store,
-            session.input_key()?,
-            &mut Some(launch_lock),
-            crate::harness::LaunchKind::WorkSession,
-        )?;
-        anyhow::ensure!(
-            resumed,
-            "Session {} could not reopen for its steer",
-            session.id
-        );
-        return surface(store, &session).await.map(Opening::Done);
-    }
     let summary = current_summary(store, &session.id)?;
     let intent = invocation_intent(&session, &summary, false, false);
     drop(progress);
@@ -1337,11 +1319,6 @@ pub async fn open(
             None => Opening::Done(result),
         },
     )
-}
-
-fn replacing_held_provider() -> bool {
-    crate::transport::current().is_some()
-        && std::env::var_os(crate::steer::WAKE_STEERS_ENV).is_some()
 }
 
 /// The provider thread this input can resume: the one recorded for it, if the
@@ -1709,7 +1686,7 @@ pub async fn prepare_held_input(
     }
     let handoff = handoff_agent(&session).is_some();
     if session.captured.is_some() && !handoff {
-        if let Some(thread) = native_resume_input(store, &session, false)? {
+        if let Some(thread) = native_resume_input(store, &session)? {
             return Ok(HeldInput::Resume(session, thread));
         }
     }
@@ -2164,8 +2141,7 @@ pub(crate) fn resume_native_session(
     if session.artifact_key.as_ref() != Some(artifact_key) {
         bail!("Session {} changed its input before resume", session.id);
     }
-    let Some(provider_session) = native_resume_input(store, &session, replacing_held_provider())?
-    else {
+    let Some(provider_session) = native_resume_input(store, &session)? else {
         return Ok(false);
     };
     crate::harness::agent_process::stop_session_agent(
@@ -2187,11 +2163,10 @@ pub(crate) fn resume_native_session(
 fn native_resume_input(
     store: &SharedStore,
     session: &LfSession,
-    replacing: bool,
 ) -> Result<Option<Option<crate::session_record::ProviderSessionRef>>> {
     let native = NativeSession::of(session)?;
     let provider_session = saved_thread(store, session.input_key()?, native.provider)?;
-    if provider_session.is_none() && !replacing {
+    if provider_session.is_none() {
         if !loopflow_harness::HarnessKind::parse(native.provider).is_some_and(|kind| {
             crate::harness::launcher(kind)
                 .capabilities()

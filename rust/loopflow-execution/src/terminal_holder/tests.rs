@@ -1,8 +1,8 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use super::client::{Client, CycleOutcome};
-use super::wire::{Answer, CycleState, Frame, Launch, Request, Start};
+use super::client::Client;
+use super::wire::{Answer, Frame, Launch, Request, Start};
 use super::{recorded_exit, serve, Place, Served};
 
 const BUILD: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -219,121 +219,87 @@ fn repeating_a_start_answers_the_same_child() {
 
     assert_eq!(client.start(shell("t1", "r1", "sleep 5")).unwrap(), child);
     let other = client.start(shell("t1", "r2", "sleep 5")).unwrap_err();
-    assert!(other.to_string().contains("another request"), "{other:#}");
+    assert!(
+        other.to_string().contains("is not kept for a start"),
+        "{other:#}"
+    );
     assert_eq!(client.list().unwrap().len(), 1);
 }
 
 #[test]
-fn an_unsuccessful_cycle_reports_a_failure_even_when_the_old_child_quit_cleanly() {
+fn ending_a_child_keeps_its_exit_and_the_reader_until_the_next_start() {
     let fixture = holder();
-    let mut client = Client::connect(&fixture.place).unwrap();
-    let pid = client
+    let place = &fixture.place;
+    let mut client = Client::connect(place).unwrap();
+    let first = client
         .start(shell(
             "t1",
-            "r1",
-            "trap 'exit 0' TERM; printf ready; read line",
+            "first",
+            "trap 'exit 17' TERM; printf ready; read line",
         ))
-        .unwrap()
-        .pid;
-    let mut output = read_ready(&fixture.place, "t1");
-    let mut launch = shell("t1", "r2", "exit 0").launch;
-    let stale = Client::connect(&fixture.place)
-        .unwrap()
-        .cycle("t1", pid + 1, launch.clone())
         .unwrap();
-    assert_eq!(stale, CycleOutcome::Skipped);
-    launch.command.argv[0] = fixture
-        ._directory
-        .path()
-        .join("missing")
-        .display()
-        .to_string();
-    let error = Client::connect(&fixture.place)
-        .unwrap()
-        .cycle("t1", pid, launch)
-        .unwrap_err();
-    assert!(error.to_string().contains("could not replace child"));
-    let Frame::Exit(exit) = output.frame().unwrap() else {
-        panic!("expected the terminal's final exit");
-    };
-    assert_eq!(exit.status(), 1);
-    assert_eq!(recorded_exit(&fixture.place, "t1").unwrap(), Some(exit));
+    let mut output = read_ready(place, "t1");
+
+    assert_eq!(client.end("t1", first.pid + 1).unwrap(), None);
+    let old = client.end("t1", first.pid).unwrap().unwrap();
+    assert_eq!(old.code, Some(17));
+    assert_eq!(recorded_exit(place, "t1").unwrap(), Some(old.clone()));
+    assert_eq!(client.list().unwrap()[0].exit.as_ref(), Some(&old));
+
+    // The replacement keeps the viewer, PTY size, and input queued after End.
+    let mut writer = Client::connect(place).unwrap().write("t1").unwrap();
+    writer.write_all(b"still here\n").unwrap();
+    let replacement = shell(
+        "t1",
+        "next",
+        r#"read line; printf 'new: %s' "$line"; exit 4"#,
+    );
+    let next = client.start(replacement.clone()).unwrap();
+    assert_ne!(first.pid, next.pid);
+    assert_eq!(client.start(replacement).unwrap(), next);
+    drop(client);
+
+    let mut bytes = Vec::new();
+    let mut observed = None;
+    loop {
+        match output.frame().unwrap() {
+            Frame::Out(out) => bytes.extend(out),
+            Frame::Cycle(cycle) => observed = Some(cycle),
+            Frame::Exit(exit) => {
+                assert_eq!(exit.code, Some(4));
+                assert_eq!(recorded_exit(place, "t1").unwrap(), Some(exit));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let cycle = observed.expect("the original reader followed the new child");
+    assert_eq!(cycle.previous, old);
+    assert_eq!(cycle.pid, next.pid);
+    assert!(String::from_utf8_lossy(&bytes).contains("new: still here"));
+    drop((writer, output));
     fixture.holder.join().unwrap();
 }
 
 #[test]
-fn a_child_that_exits_after_a_cycle_timeout_is_replaced_in_the_same_terminal() {
-    finish_timed_out_cycle(false);
-}
-
-#[test]
-fn a_child_that_ignores_sigterm_is_killed_and_replaced_in_the_same_terminal() {
-    finish_timed_out_cycle(true);
-}
-
-fn finish_timed_out_cycle(ignore_sigterm: bool) {
+fn a_failed_replacement_releases_the_pty_when_the_ending_connection_closes() {
     let fixture = holder();
-    let release = fixture._directory.path().join("release");
-    let script = if ignore_sigterm {
-        "trap '' TERM; printf ready; read line"
-    } else {
-        "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line"
-    };
-    let mut start = shell("late", "first", script);
-    start.launch.command.cwd = fixture._directory.path().to_owned();
     let place = &fixture.place;
-    let pid = Client::connect(place).unwrap().start(start).unwrap().pid;
-    let mut output = read_ready(place, "late");
-    let launch = shell(
-        "late",
-        "replacement",
-        "read line; printf 'replacement saw %s' \"$line\"",
-    )
-    .launch;
-    let outcome = Client::connect(place)
-        .unwrap()
-        .cycle("late", pid, launch)
+    let mut client = Client::connect(place).unwrap();
+    let child = client
+        .start(shell(
+            "t1",
+            "first",
+            "trap 'exit 17' TERM; printf ready; read line",
+        ))
         .unwrap();
-    assert_eq!(outcome, CycleOutcome::Pending);
-    assert_eq!(
-        Client::connect(place)
-            .unwrap()
-            .cycle_state("late", pid)
-            .unwrap(),
-        CycleState::Cycling
-    );
-
-    let mut input = Client::connect(place).unwrap().write("late").unwrap();
-    input.write_all(b"the same terminal\n").unwrap();
-    drop(input);
-    if !ignore_sigterm {
-        std::fs::write(release, "").unwrap();
-    }
-    output
-        .socket
-        .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(5)))
-        .unwrap();
-    let mut replacement = None;
-    let mut bytes = Vec::new();
-    let exit = loop {
-        match output.frame().unwrap() {
-            Frame::Out(out) => bytes.extend(out),
-            Frame::Cycle(cycle) => replacement = Some(cycle),
-            Frame::Mode(_) => {}
-            Frame::Exit(exit) => break exit,
-            frame => panic!("unexpected frame during cycle: {frame:?}"),
-        }
-    };
-    let cycle = replacement.expect("the existing reader stayed attached");
-    assert_ne!(cycle.pid, pid);
-    assert_eq!(
-        cycle.previous.signal,
-        ignore_sigterm.then_some(libc::SIGKILL)
-    );
-    assert_eq!(cycle.previous.code, (!ignore_sigterm).then_some(0));
-    assert!(String::from_utf8_lossy(&bytes).contains("replacement saw the same terminal"));
-    assert_eq!(exit.status(), 0);
-    assert_eq!(recorded_exit(place, "late").unwrap(), Some(exit));
+    let mut output = read_ready(place, "t1");
+    let exited = client.end("t1", child.pid).unwrap().unwrap();
+    let mut replacement = shell("t1", "next", "exit 0");
+    replacement.launch.command.argv[0] = "/nonexistent".into();
+    assert!(client.start(replacement).is_err());
+    drop(client);
+    assert_eq!(output.frame().unwrap(), Frame::Exit(exited));
     fixture.holder.join().unwrap();
 }
 

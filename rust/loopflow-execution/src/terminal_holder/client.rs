@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
-use super::wire::{self, Answer, ChildIdentity, Decoder, Held, Launch, Request, Start};
+use super::wire::{self, Answer, ChildIdentity, Decoder, Exit, Held, Request, Start};
 use super::Place;
 
 /// How long one request waits for its answer line.
@@ -23,13 +23,6 @@ pub struct Welcome {
     pub revision: u32,
     pub build: String,
     pub pid: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CycleOutcome {
-    Started(u32),
-    Pending,
-    Skipped,
 }
 
 /// One request connection to a holder.
@@ -140,31 +133,20 @@ impl Client {
         }
     }
 
-    pub fn cycle_state(mut self, terminal: &str, pid: u32) -> Result<wire::CycleState> {
-        match self.request(&Request::CycleState {
-            terminal: terminal.to_owned(),
-            pid,
-        })? {
-            Answer::CycleState { state } => Ok(state),
-            other => bail!("Holder answered cycle state with {other:?}"),
-        }
-    }
-
-    /// Replace the child the caller selected while keeping the PTY.
-    pub fn cycle(mut self, terminal: &str, pid: u32, launch: Launch) -> Result<CycleOutcome> {
+    /// Observe the selected child's exit. Keep this connection until the
+    /// replacement starts so the holder keeps the PTY.
+    pub fn end(&mut self, terminal: &str, pid: u32) -> Result<Option<Exit>> {
         self.socket
             .get_ref()
-            .set_read_timeout(Some(super::CYCLE_GRACE + Duration::from_secs(2)))?;
-        match self.request(&Request::Cycle {
+            .set_read_timeout(Some(super::END_GRACE + Duration::from_secs(5)))?;
+        match self.request(&Request::End {
             terminal: terminal.to_owned(),
             pid,
-            launch,
         })? {
-            Answer::Started(child) => Ok(CycleOutcome::Started(child.pid)),
-            Answer::CyclePending => Ok(CycleOutcome::Pending),
-            Answer::CycleSkipped => Ok(CycleOutcome::Skipped),
-            Answer::Error { message } => bail!("Holder could not cycle: {message}"),
-            other => bail!("Holder answered cycle with {other:?}"),
+            Answer::Ended { exit } => Ok(Some(exit)),
+            Answer::Skipped => Ok(None),
+            Answer::Error { message } => bail!("Holder could not end child: {message}"),
+            other => bail!("Holder answered end with {other:?}"),
         }
     }
 

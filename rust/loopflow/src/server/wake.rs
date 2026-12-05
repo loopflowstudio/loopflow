@@ -30,7 +30,7 @@ use serde_json::json;
 
 use loopflow_execution::harness::{step_lines, StepDisplay};
 use loopflow_execution::steer::{self, IdleConversation, Inbox, Reach};
-use loopflow_execution::transport::registry::{CycleReadiness, Registry};
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -329,11 +329,11 @@ fn wake(
     }
 
     // Connect before claiming, so an unreachable conversation keeps its
-    // news for its next boundary. Antigravity's launcher claims its own input.
+    // news for its next boundary. Held Antigravity claims under the launch lock.
     let (thread, reach) = match (reach, thread.as_deref()) {
         (Reach::Terminal(terminal), _) => {
             if let Some(terminals) = terminals {
-                cycle(store, adapter, terminals, terminal, *pid)?;
+                super::session_runtime::wake(store, adapter, cwd, terminals, terminal, *pid)?;
             }
             return Ok(());
         }
@@ -369,55 +369,6 @@ fn wake(
     }
     store.record_woken(adapter)?;
     steer::delivered(store, session, &steers);
-    Ok(())
-}
-
-fn cycle(
-    store: &SqliteStore,
-    adapter: &steer::SteerAdapter,
-    terminals: &Registry,
-    terminal: &loopflow_model::id::TerminalId,
-    pid: u32,
-) -> Result<()> {
-    use loopflow_execution::terminal_holder::client::CycleOutcome;
-    if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
-        return Ok(());
-    }
-    let session = LfSessionId::from(adapter.session.as_str());
-    let outcome = (|| -> Result<CycleOutcome> {
-        let request = format!(
-            "{}wake:{}",
-            loopflow_execution::ops::recovery::RECOVER_REQUEST,
-            uuid::Uuid::new_v4()
-        );
-        let mut launch = super::service::recovery_launch(&session, &request)?;
-        let Some((steers, claimed_at)) =
-            steer::claim_launch(store, &launch.command.cwd, adapter, true)?
-        else {
-            return Ok(CycleOutcome::Skipped);
-        };
-        launch.command.env.insert(
-            steer::WAKE_STEERS_ENV.into(),
-            serde_json::to_string(&steers)?,
-        );
-        let replacement = terminals.cycle(terminal, pid, launch)?;
-        if replacement == CycleOutcome::Skipped {
-            if let Err(error) =
-                store.release_launch_steers(&adapter.session, &steers.steers, claimed_at)
-            {
-                tracing::warn!(%session, %error, "skipped wake's steer claims could not be released");
-            }
-        }
-        Ok(replacement)
-    })();
-    match outcome {
-        Ok(CycleOutcome::Started(_)) => store.record_woken(adapter)?,
-        Ok(CycleOutcome::Pending | CycleOutcome::Skipped) => {}
-        Err(error) => {
-            store.record_wake_failure(adapter, &format!("{error:#}"))?;
-            return Err(error);
-        }
-    }
     Ok(())
 }
 
@@ -1036,14 +987,8 @@ mod tests {
         }
     }
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum HeldWake {
-        Ready,
-        OpenPaste,
-        SlowExit,
-    }
-
-    fn check_antigravity_wake(case: HeldWake) {
+    #[test]
+    fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
         use loopflow_execution::terminal_holder::{
             client::Client,
             serve,
@@ -1052,26 +997,12 @@ mod tests {
         };
         use loopflow_execution::transport::registry::Start;
         use std::io::Write;
-        use std::os::unix::fs::PermissionsExt;
         use std::sync::mpsc;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let fixture = fixture("waiting-agy");
         let session = &fixture.adapter.session;
         let (_home, _lock) = pin_lf_home(fixture.home.path());
-        let _binary = crate::test_ambient::EnvGuard::clear(&["LF_BIN"]);
-        let replacement = fixture.home.path().join("lf");
-        let opening = fixture.home.path().join("opening.json");
-        std::fs::write(
-            &replacement,
-            format!(
-                "#!/bin/sh\nprintf '%s' \"$LF_WAKE_STEERS\" > '{}'\n",
-                opening.display(),
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&replacement, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("LF_BIN", replacement);
         let build = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
         let place = Place::of(build).unwrap();
         let (ready, listening) = mpsc::channel();
@@ -1079,19 +1010,11 @@ mod tests {
         std::thread::spawn(move || serve(&served, build, move || ready.send(()).unwrap()));
         listening.recv_timeout(Duration::from_secs(10)).unwrap();
         let registry = Registry::open(build).unwrap();
-        let argv = match case {
-            HeldWake::OpenPaste => vec![
-                "/bin/sh".into(),
-                "-c".into(),
-                "stty raw -echo; printf ready; exec cat".into(),
-            ],
-            HeldWake::SlowExit => vec![
-                "/bin/sh".into(),
-                "-c".into(),
-                "trap 'while [ ! -e release ]; do sleep 0.02; done; exit 0' TERM; printf ready; read line".into(),
-            ],
-            HeldWake::Ready => vec!["/bin/sleep".into(), "25".into()],
-        };
+        let argv = vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            "stty raw -echo; printf ready; exec cat".into(),
+        ];
         let terminal = registry
             .start(Start {
                 session: Some(session.as_str().into()),
@@ -1145,143 +1068,54 @@ mod tests {
             .unwrap();
 
         let mut bytes = Vec::new();
-        if case != HeldWake::Ready {
-            while bytes != b"ready" {
-                match output.frame().unwrap() {
-                    Frame::Out(out) => bytes.extend(out),
-                    Frame::Mode(_) => {}
-                    frame => panic!("expected the outgoing child to be ready: {frame:?}"),
-                }
+        while !bytes.ends_with(b"ready") {
+            match output.frame().unwrap() {
+                Frame::Out(out) => bytes.extend(out),
+                Frame::Mode(_) => {}
+                frame => panic!("unexpected frame while waiting for ready: {frame:?}"),
             }
         }
-        if case == HeldWake::OpenPaste {
-            // Input can reach the holder after the server has checked the
-            // relay. Cat echoes it only once the holder observes the paste.
-            let mut writer = Client::connect(&place)
-                .unwrap()
-                .write(terminal.as_str())
-                .unwrap();
-            writer.write_all(b"\x1b[200~draft").unwrap();
-            while !bytes.ends_with(b"\x1b[200~draft") {
-                match output.frame().unwrap() {
-                    Frame::Out(out) => bytes.extend(out),
-                    Frame::Mode(_) => {}
-                    frame => panic!("expected the outgoing child's echo: {frame:?}"),
-                }
+        // Write directly to the holder rather than through the server
+        // relay. Cat echoes it only once the holder observes the paste.
+        let mut writer = Client::connect(&place)
+            .unwrap()
+            .write(terminal.as_str())
+            .unwrap();
+        writer.write_all(b"\x1b[200~draft").unwrap();
+        while !bytes.ends_with(b"\x1b[200~draft") {
+            match output.frame().unwrap() {
+                Frame::Out(out) => bytes.extend(out),
+                Frame::Mode(_) => {}
+                frame => panic!("expected the outgoing child's echo: {frame:?}"),
             }
-            after_turn(store, session, Some(&registry));
-            assert_eq!(
-                store.session_steer_waiter(session).unwrap().start_failure,
-                None
-            );
-            assert_eq!(
-                Client::connect(&place).unwrap().list().unwrap()[0]
-                    .child
-                    .pid,
-                pid
-            );
-            assert!(!opening.exists());
-            let page = SteerDeliveryContext::Server(Some(&registry))
-                .page(store, &session.as_str().into(), 0, 8)
-                .unwrap();
-            assert_eq!(page.pending, 1);
-            assert_eq!(page.items[0].delivered_at, None);
-            assert!(
-                store.has_undelivered_steers(session).unwrap(),
-                "the next hook can claim it"
-            );
-            Client::connect(&place)
-                .unwrap()
-                .request(&Request::Retire {
-                    terminal: terminal.to_string(),
-                })
-                .unwrap();
-            registry.close();
-            return;
-        }
-
-        if case == HeldWake::Ready {
-            store
-                .record_wake_failure(&fixture.adapter, "an earlier wake failed")
-                .unwrap();
         }
         after_turn(store, session, Some(&registry));
         assert_eq!(
             store.session_steer_waiter(session).unwrap().start_failure,
             None
         );
+        assert_eq!(
+            Client::connect(&place).unwrap().list().unwrap()[0]
+                .child
+                .pid,
+            pid
+        );
         let page = SteerDeliveryContext::Server(Some(&registry))
             .page(store, &session.as_str().into(), 0, 8)
             .unwrap();
         assert_eq!(page.pending, 1);
         assert_eq!(page.items[0].delivered_at, None);
-        assert_eq!(page.waiting.as_deref(), Some("is picking it up"));
-
-        if case == HeldWake::SlowExit {
-            let deadline = Instant::now() + Duration::from_secs(7);
-            while store.steer_recipients(&steer.id).unwrap().readers[0].claimed {
-                assert!(
-                    Instant::now() < deadline,
-                    "the original claim did not lapse"
-                );
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            let next = store
-                .save_session_steer(session, "Fixture author", "read this at the next boundary")
-                .unwrap();
-            after_turn(store, session, Some(&registry));
-            let recipients = store.steer_recipients(&next.id).unwrap().readers;
-            assert!(!recipients[0].claimed, "the armed cycle owns the wake");
-            assert_eq!(recipients[0].start_failure, None);
-            let receipt = SteerDeliveryContext::Server(Some(&registry))
-                .read(store, &next.id)
-                .unwrap();
-            assert!(receipt.sessions[0].sentence.ends_with("is picking it up"));
-            let original_claim: bool = store.conn.lock().unwrap().query_row(
-                "SELECT EXISTS(SELECT 1 FROM steer_delivered WHERE session_id=?1 AND steer_id=?2)",
-                rusqlite::params![session, steer.id],
-                |row| row.get(0),
-            ).unwrap();
-            assert!(
-                original_claim,
-                "the late steer must leave the armed claim alone"
-            );
-            std::fs::write(fixture.home.path().join("release"), "").unwrap();
-        }
-
-        let mut cycled = false;
-        loop {
-            match output.frame().unwrap() {
-                Frame::Cycle(cycle) => {
-                    assert_ne!(cycle.pid, pid);
-                    cycled = true;
-                }
-                Frame::Exit(exit) => {
-                    assert_eq!(exit.status(), 0, "the replacement exited normally");
-                    break;
-                }
-                _ => {}
-            }
-        }
-        assert!(cycled, "the existing terminal streamed the replacement");
-        let sent: loopflow_execution::steer::ClaimedSteers =
-            serde_json::from_slice(&std::fs::read(opening).unwrap()).unwrap();
-        assert_eq!(sent.steers, [steer.id]);
-        assert!(sent.text.contains("use the other table"), "{}", sent.text);
-        assert!(store.session_steers(session, 0, 8).unwrap().items[0]
-            .delivered_at
-            .is_none());
+        assert!(
+            store.has_undelivered_steers(session).unwrap(),
+            "the next hook can claim it"
+        );
+        Client::connect(&place)
+            .unwrap()
+            .request(&Request::Retire {
+                terminal: terminal.to_string(),
+            })
+            .unwrap();
         registry.close();
-    }
-
-    #[test]
-    fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
-        check_antigravity_wake(HeldWake::OpenPaste);
-    }
-
-    #[test]
-    fn a_slow_held_wake_keeps_its_original_steer_after_the_claim_expires() {
-        check_antigravity_wake(HeldWake::SlowExit);
     }
 
     #[test]
@@ -1330,7 +1164,6 @@ mod tests {
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
         let chat = wake_at == WakeAt::Chat;
         if harness == HarnessKind::Antigravity && !chat {
-            check_antigravity_wake(HeldWake::Ready);
             return;
         }
         let session = "waiting";

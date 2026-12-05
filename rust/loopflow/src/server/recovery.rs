@@ -666,11 +666,15 @@ mod tests {
             "LF_HOME",
             fixture.home.path().to_str().unwrap(),
         );
-        let binary = std::env::current_exe().unwrap();
-        let _binary = loopflow_execution::config::environment::EnvVarGuard::set(
-            "LF_BIN",
-            binary.to_str().unwrap(),
-        );
+        let shared = std::sync::Arc::new(loopflow_execution::store::Store {
+            sqlite: fixture.store.clone(),
+        });
+        let admit = |session: &LfSessionId| -> anyhow::Result<_> {
+            let record = fixture.store.session(session)?.unwrap();
+            loopflow_execution::runtime::block_on(
+                loopflow_execution::ops::human_session::primary::admit_workspace(&shared, record),
+            )
+        };
         let session_dir = fixture
             .repo
             .create_named_worktree("research")
@@ -695,36 +699,23 @@ mod tests {
                     request,
                     format!("recover:{}:{}:1", fixture.session, fixture.agent)
                 );
-                let launch =
-                    crate::server::service::recovery_launch(&conversation.session, &request)?;
-                assert_eq!(
-                    &launch.command.argv[1..],
-                    [
-                        "session",
-                        "resume",
-                        "--request-id",
-                        &request,
-                        "--",
-                        conversation.session.as_str()
-                    ]
-                );
-                started_cwds.borrow_mut().push(launch.command.cwd);
+                started_cwds
+                    .borrow_mut()
+                    .push(admit(&conversation.session)?.cwd);
                 Ok(())
             },
         )
         .unwrap();
         assert_eq!(started_cwds.into_inner(), [session_dir]);
 
-        // The holder must start lf before resume can relocate a missing worktree.
+        // The server relocates a missing checkout before opening the provider.
         let retired = fixture.repo.path().join("retired");
         fixture.execute(
             "UPDATE agent_sessions SET cwd=?2 WHERE id=?1",
             params![fixture.session.as_str(), retired.to_str().unwrap()],
         );
-        let launch =
-            crate::server::service::recovery_launch(&fixture.session, "recover-retired").unwrap();
         assert_eq!(
-            launch.command.cwd,
+            admit(&fixture.session).unwrap().cwd,
             fixture.repo.path().canonicalize().unwrap()
         );
 

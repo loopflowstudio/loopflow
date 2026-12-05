@@ -2433,55 +2433,6 @@ fn write_output(terminal: &mut Option<ViewerTerminal>, stream: u8, bytes: &[u8])
     }
 }
 
-/// Hand the terminal's host what to record when this process, about to exec
-/// into its provider, exits. A nested launcher keeps its own wait and returns
-/// false.
-pub(crate) fn hand_exit_record(record: &NativeExit) -> Result<bool> {
-    let handoff = HANDOFF
-        .get()
-        .context("this launch has no held terminal to hand its wait to")?;
-    let mut socket = handoff.connect()?;
-    socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-    // A delayed reply does not undo the host's acceptance. Wait for its
-    // decision or a closed connection before choosing who records the exit.
-    send(
-        &mut socket,
-        Request::ExitRecord {
-            key: handoff.key.clone(),
-            pid: std::process::id(),
-            record: Box::new(record.clone()),
-        },
-    )?;
-    match receive_reply(&mut socket)? {
-        Reply::Accepted => Ok(true),
-        Reply::Busy => Ok(false),
-        other => bail!("held terminal refused the exit record: {other:?}"),
-    }
-}
-
-/// The exec failed; the launcher records its own failure.
-pub(crate) fn drop_exit_record() {
-    let dropped = (|| -> Result<()> {
-        let handoff = HANDOFF.get().context("no held terminal")?;
-        let mut socket = handoff.connect()?;
-        socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        send(
-            &mut socket,
-            Request::DropExitRecord {
-                key: handoff.key.clone(),
-            },
-        )?;
-        // Do not let launcher exit overtake cancellation in the host's loop.
-        match receive_reply(&mut socket)? {
-            Reply::Accepted => Ok(()),
-            other => bail!("held terminal refused exit record cancellation: {other:?}"),
-        }
-    })();
-    if let Err(error) = dropped {
-        tracing::warn!(%error, "could not cancel the exit record for a failed exec");
-    }
-}
-
 /// Whether a view of this execution is attached. A closed terminal leaves its
 /// execution running with none, ready for the next view.
 pub fn viewed(id: &TerminalId) -> Result<bool> {

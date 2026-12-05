@@ -99,7 +99,6 @@ const LOOPFLOW_SESSION_ENV: &[&str] = &[
     crate::steer::BARE_STEER_ENV,
     crate::steer::STEER_SEEN_ENV,
     crate::steer::STEP_LINE_ENV,
-    crate::steer::WAKE_STEERS_ENV,
     crate::steer::LAUNCH_STEERS_ENV,
     crate::steer::STEER_SESSION_ENV,
     crate::steer::STEER_TASK_ENV,
@@ -1208,7 +1207,6 @@ mod tests {
             .open(
                 &launch,
                 &crate::harness::provider_launch::LaunchContext::current(
-                    &launch,
                     config.cwd.as_deref().unwrap_or(home.path()),
                 )
                 .unwrap(),
@@ -1759,7 +1757,6 @@ mod tests {
             .open(
                 &value,
                 &crate::harness::provider_launch::LaunchContext::current(
-                    &value,
                     launch.cwd.as_deref().unwrap_or(home.path()),
                 )
                 .unwrap(),

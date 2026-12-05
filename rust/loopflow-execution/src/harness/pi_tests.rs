@@ -410,7 +410,6 @@ fn pi_model_selection_native_resume_and_credentials_keep_their_owners() {
         .open(
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
-                &launch,
                 config.cwd.as_deref().unwrap(),
             )
             .unwrap(),
@@ -566,7 +565,6 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .open(
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
-                &launch,
                 config.cwd.as_deref().unwrap(),
             )
             .unwrap(),
@@ -597,7 +595,6 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .open(
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
-                &launch,
                 config.cwd.as_deref().unwrap(),
             )
             .unwrap(),
@@ -629,7 +626,6 @@ fn bare_pi_names_its_thread_and_resumes_it_by_that_id() {
         .open(
             &launch,
             &crate::harness::provider_launch::LaunchContext::current(
-                &launch,
                 config.cwd.as_deref().unwrap(),
             )
             .unwrap(),

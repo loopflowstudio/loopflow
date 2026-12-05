@@ -230,61 +230,6 @@ pub(super) fn context_environment(
     Ok(env)
 }
 
-/// Become the provider: this process is the AgentProcess, recorded under the
-/// owner's attachment before the exec. Returns only when the exec failed, with
-/// the launch recorded as never spawned.
-pub(crate) fn exec_native(
-    mut command: std::process::Command,
-    owner: &Recording,
-    kind: LaunchKind,
-    launch_lock: Option<std::fs::File>,
-) -> std::io::Error {
-    use std::os::unix::process::CommandExt;
-    let Recording {
-        store,
-        session,
-        attachment,
-    } = owner;
-    crate::agent_input_timing::record("provider_exec_begin", session);
-    let pid = std::process::id();
-    let started_at = match process_started_at(pid) {
-        Ok(Some(started_at)) => started_at,
-        Ok(None) => return std::io::Error::other("AgentProcess birth unavailable before exec"),
-        Err(error) => return error,
-    };
-    let _admission = match admit_worker(owner, kind) {
-        Ok(lock) => lock,
-        Err(error) => return std::io::Error::other(error.to_string()),
-    };
-    let admitted = store.with_session_attachment(session, attachment, || {
-        store.record_agent_process_launch(session, attachment, &command, true)?;
-        store.record_agent_process_identity(session, attachment, pid, started_at)
-    });
-    if let Err(error) = admitted {
-        return std::io::Error::other(error.to_string());
-    }
-    // Identity is visible before another connect can acquire the launch lock.
-    drop(launch_lock);
-    let error = command.exec();
-    crate::agent_input_timing::record("provider_exec_failed", session);
-    if let Err(record) = store.with_session_attachment(session, attachment, || {
-        store.record_agent_process_exit(session, attachment, false)
-    }) {
-        tracing::warn!(error = %record, "failed exec was not recorded");
-    }
-    error
-}
-
-/// Become a client of the provider running beside this process.
-pub(crate) fn exec_client(
-    mut command: std::process::Command,
-    launch_lock: Option<std::fs::File>,
-) -> std::io::Error {
-    use std::os::unix::process::CommandExt;
-    drop(launch_lock);
-    command.exec()
-}
-
 /// Failed terminal setup still owns an admitted child. Serialize its cleanup
 /// with takeover and record only an exact successful wait. A remote client has
 /// no provider attachment; ending it must not settle the surviving provider.

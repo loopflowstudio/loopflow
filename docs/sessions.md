@@ -95,7 +95,11 @@ Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
 A work session runs in its Machine server's environment on every start,
-including recovery and idle wake. A chat runs in your shell's environment.
+including recovery and idle wake. The server starts at login without your
+shell's startup files: it has your home directory and a `PATH` that finds
+providers and common tools, and nothing you export in `.zshrc`. Provider logins
+work because they live in your home directory. A chat runs in your shell's
+environment.
 
 ## Survive updates without interrupting work
 

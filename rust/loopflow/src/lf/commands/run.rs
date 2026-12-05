@@ -644,7 +644,6 @@ pub(crate) fn prepare_held_first_turn(
 
     let (work, named_work) =
         loopflow_execution::runtime::block_on(human_session::launch_work(store, session))?;
-    let named_work = named_work.map(|work| work.to_string());
     let config = loopflow_execution::agent::resolve_session_config(
         session,
         serde_yaml_ng::Value::Null,
@@ -652,8 +651,7 @@ pub(crate) fn prepare_held_first_turn(
     )?;
     let cli = Cli {
         agent: Some(config.agent.to_string()),
-        wave: named_work.clone(),
-        work: named_work,
+        wave: named_work.map(|work| work.to_string()),
         // This Session's workspace was admitted before prompt preparation.
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
@@ -664,19 +662,15 @@ pub(crate) fn prepare_held_first_turn(
         Some(binding) => {
             build_bound_prompt(Mode::Interactive, skill, Some(message), &cli, binding)?
         }
-        None => {
-            let mut built = build_prompt_at(
-                Mode::Interactive,
-                skill,
-                Some(message),
-                &cli,
-                session.cwd.clone(),
-                None,
-                false,
-            )?;
-            built.subjects = cli.work_subject_selector().into_iter().collect();
-            built
-        }
+        None => build_prompt_at(
+            Mode::Interactive,
+            skill,
+            Some(message),
+            &cli,
+            session.cwd.clone(),
+            None,
+            false,
+        )?,
     };
     built.agent_config.cwd = Some(session.cwd.clone());
     let spec = capture_spec(&built, "tui");

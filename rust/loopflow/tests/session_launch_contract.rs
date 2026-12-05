@@ -2118,23 +2118,33 @@ fn held_named_work_starts_with_its_own_scope() {
     let fixture = Fixture::new("claude:sonnet");
     fixture.repo.stage_all();
     fixture.repo.commit("provider settings");
-    let create = fixture
-        .command()
-        .args(["work", "create", "--name", "platform", "--json"])
-        .output()
-        .unwrap();
-    success(&create);
-    let prepared = fixture
-        .command()
-        .args(["resume", "--work", "platform", "--prepare", "--json"])
-        .output()
-        .unwrap();
-    success(&prepared);
-    let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
+    let run = |args: &[&str]| -> Value {
+        let output = fixture.command().args(args).output().unwrap();
+        success(&output);
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    run(&["work", "create", "--name", "platform", "--json"]);
+    let child = run(&[
+        "work",
+        "create",
+        "Review sync",
+        "--parent",
+        "platform",
+        "--json",
+    ]);
+    run(&[
+        "work",
+        "update",
+        child["task"]["id"].as_str().unwrap(),
+        "--name",
+        "sync",
+        "--json",
+    ]);
+    let prepared = run(&["resume", "--work", "platform/sync", "--prepare", "--json"]);
     let session = prepared["id"].as_str().unwrap();
     let work = prepared["work"].as_str().unwrap();
 
-    fixture.run(&["resume", "--work", "platform"]);
+    fixture.run(&["resume", "--work", "platform/sync"]);
 
     let home = fixture.home.path().join("machine");
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
@@ -2143,10 +2153,8 @@ fn held_named_work_starts_with_its_own_scope() {
         loopflow_execution::session_record::record_dir(&home, saved.input_key().unwrap()).unwrap();
     let manifest = loopflow_execution::session_record::read_manifest(&capture).unwrap();
     assert_eq!(manifest.cwd, saved.cwd);
-    assert!(manifest
-        .subjects
-        .iter()
-        .any(|subject| subject.selector == format!("task:{work}")));
+    let scope = manifest.process.unwrap().conversation_context.unwrap().wave;
+    assert_eq!(scope.as_deref(), Some(work));
 }
 
 #[test]

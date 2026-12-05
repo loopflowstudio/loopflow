@@ -272,33 +272,22 @@ impl Output {
 /// Descriptors above stderr, such as a terminal host's pipes to its other
 /// children that this process inherited. Detached work outlives that host, so
 /// it must not hold them: a reader waiting for the host's end to close would
-/// wait for as long as the work runs. Release locks and worktree leases this
-/// process inherited stay: a release's surviving child keeps its target and
-/// checkout exclusive after the release controller dies. Marking an already
-/// close-on-exec or closed number (the listing's own) again is harmless.
+/// wait for as long as the work runs. Marking an already close-on-exec or
+/// closed number (the listing's own) again is harmless.
 pub(crate) fn inherited_descriptors() -> Vec<RawFd> {
     let Ok(entries) = std::fs::read_dir("/dev/fd") else {
         return Vec::new();
     };
-    let held: Vec<RawFd> = ["LF_RELEASE_LOCK_FD", "LF_WORKTREE_LEASE_FD"]
-        .iter()
-        .filter_map(|name| std::env::var(name).ok()?.parse().ok())
-        .collect();
     entries
         .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
-        .filter(|fd| *fd > libc::STDERR_FILENO && !held.contains(fd))
+        .filter(|fd| *fd > libc::STDERR_FILENO)
         .collect()
 }
 
 /// Start `lf` with `argv` in `cwd` as a plain detached process that outlives
 /// this one, and return its Process once it acknowledges. Its output is
 /// appended to `logs/detached.log`.
-pub(crate) fn start_lf(
-    cwd: &Path,
-    argv: &[String],
-    env: &[(&str, &str)],
-    inherit: &dyn Fn(&mut std::process::Command),
-) -> Result<Started> {
+pub(crate) fn start_lf(cwd: &Path, argv: &[String], env: &[(&str, &str)]) -> Result<Started> {
     let context = execution_context()?;
     let environment = launch_environment(env, &context);
     let environment = environment
@@ -322,7 +311,7 @@ pub(crate) fn start_lf(
         .stderr(log)
         .env_remove("LF_SERVER_STATUS")
         .env_remove(crate::transport::STREAM_ENV);
-    spawn(command, inherit)?.acknowledged()
+    spawn(command, &|_| {})?.acknowledged()
 }
 
 fn launch_environment(

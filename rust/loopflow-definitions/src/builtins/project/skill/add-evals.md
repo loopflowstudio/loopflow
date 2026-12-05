@@ -28,13 +28,13 @@ Cover the skills that drive real quality, not only single-shot `implement`:
 ## 2. Author `.lf/evals/<id>/`
 
 For each candidate commit `C` with parent `P = C~1`:
-- **`eval.yaml`:** `id`, `tier` (`small|medium|large`), `task` (skill or `graph:<name>`, default `implement`), `judge` (skill name or relative `.md` path, default `eval-judge`), optional `base_config` (fixed defaults to hold steady unless an experiment overrides them), `base_commit: <P>`, `reference_commit: <C>`, `probe_cmd`, and any `cache_paths` / `symlink_paths`.
+- **`eval.yaml`:** `id`, `base_commit: <P>`, `reference_commit: <C>`, `probe_cmd`, optional `scale` (`unit` default or `unbounded`), optional `judge` (`eval-judge` default for `unit`, `none` for deterministic/unbounded), and optional `base_config` (only for skill-specific evals like `skill: concept-review` or fixed controls). Put shared `cache_paths` / `symlink_paths` once in `.lf/evals/defaults.yaml`.
 - **`prompt.md`:** the unhinted symptom or problem brief someone would write *before* knowing the fix. Never name the solution mechanism, files to edit, or commit details.
 - **`holdout/`:** hidden probe script (plus any holdout test file) that runs outside the agent's sandbox after execution and prints a JSON summary (`score`, `max`, `checks` including `compiled` and `baseline_ok`).
 
 ## 3. Validate before keeping
 
-Run the eval validator on every new eval before committing:
+Run `lf eval validate <id>` on every new eval before committing:
 - At `base_commit` (`P`): compiles/collects cleanly, existing tests pass, and the holdout **fails**.
 - At `reference_commit` (`C`): the holdout **passes**.
 

@@ -411,12 +411,25 @@ pub(crate) fn shell_escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-
     use std::os::unix::process::CommandExt;
     use std::process::Command;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
-    use super::terminate_process_group;
+    use super::{bounded_output, terminate_process_group};
+
+    #[test]
+    fn deadline_covers_child_and_inherited_pipes() {
+        for script in ["sleep 30", "sleep 30 & exit 0"] {
+            let started = Instant::now();
+            let error = bounded_output(
+                Command::new("sh").args(["-c", script]),
+                Duration::from_millis(100),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+            assert!(started.elapsed() < Duration::from_secs(2));
+        }
+    }
 
     #[test]
     fn a_program_is_found_only_as_an_executable_file() {

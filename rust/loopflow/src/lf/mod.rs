@@ -272,15 +272,6 @@ impl Cli {
                 WtCommand::Publish { .. } | WtCommand::Submit(_) | WtCommand::Land { .. } => true,
                 _ => false,
             },
-            Some(Commands::Repo {
-                cmd: Some(RepoCommand::Release { cmd }),
-                ..
-            }) => matches!(
-                cmd,
-                ReleaseCommand::Run { .. }
-                    | ReleaseCommand::Bump { .. }
-                    | ReleaseCommand::Notes { .. }
-            ),
             Some(_) => false,
         }
     }
@@ -512,6 +503,11 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: PageCommand,
     },
+    /// Validate, run, grade, and adopt Loopflow evals and experiments
+    Eval {
+        #[command(subcommand)]
+        cmd: EvalCommand,
+    },
     /// Run an inline prompt
     #[command(name = ":")]
     Inline {
@@ -561,7 +557,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: MachineCommand,
     },
-    /// This repository: its identity and checkout, its tracker, releases, CI and size
+    /// This repository: its identity and checkout, its tracker, CI and size
     #[command(args_conflicts_with_subcommands = true)]
     Repo {
         /// Print the identity as JSON
@@ -637,7 +633,7 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
-/// One repository’s planning exchange, releases, CI, and checkout.
+/// One repository’s planning exchange, CI, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
     /// Show the repository's hub, tracker, and pending changes
@@ -652,11 +648,6 @@ pub enum RepoCommand {
     },
     /// Print the selected repository's checkout on this Machine
     Path,
-    /// Release operations (run, check, notes, bump, tag, status, issues, regress, promote)
-    Release {
-        #[command(subcommand)]
-        cmd: ReleaseCommand,
-    },
     /// Show how failed CI is detected, repaired, and landed across this Machine
     Ci {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
@@ -1069,16 +1060,16 @@ impl Commands {
             Self::Plan { cmd } => cmd.changes_work(),
             Self::Wt { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
-            Self::Server { .. } | Self::Holder { .. } => false,
+            Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
             Self::Steer { .. } => true,
-            Self::Repo { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
             Self::Config { cmd } => cmd.changes_work(),
             Self::Self_ { cmd } => cmd.changes_work(),
             Self::List { .. }
             | Self::Help { .. }
             | Self::Docs { .. }
             | Self::Context { .. }
-            | Self::Page { .. } => false,
+            | Self::Page { .. }
+            | Self::Eval { .. } => false,
             Self::Open(_) | Self::Inline { .. } | Self::ContextBlock { .. } | Self::External(_) => {
                 true
             }
@@ -1241,30 +1232,6 @@ impl DesktopCommand {
     }
 }
 
-impl RepoCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Release { cmd } => cmd.changes_work(),
-            Self::Tracker { .. } | Self::Path | Self::Ci { .. } => false,
-        }
-    }
-}
-
-impl ReleaseCommand {
-    pub fn changes_work(&self) -> bool {
-        match self {
-            Self::Check { .. } | Self::Status { .. } | Self::Issues { .. } => false,
-            Self::Promote { dry_run, .. } => !dry_run,
-            Self::Run { .. }
-            | Self::Notes { .. }
-            | Self::Bump { .. }
-            | Self::Tag { .. }
-            | Self::Publish { .. }
-            | Self::Regress { .. } => true,
-        }
-    }
-}
-
 impl WtCommand {
     pub fn changes_work(&self) -> bool {
         match self {
@@ -1315,6 +1282,115 @@ pub enum PageHost {
     Auto,
     Desktop,
     Browser,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EvalCommand {
+    /// List evals and experiments in this repository (zero LLM spend)
+    List {
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect one eval or experiment by name or path (zero LLM spend)
+    Show {
+        /// Eval ID, experiment name, or YAML path
+        target: String,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify holdout probes fail at base_commit and pass at reference_commit (zero LLM spend)
+    Validate {
+        /// Eval IDs, experiment names, or paths (default: all evals in .lf/evals/)
+        targets: Vec<String>,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run an eval, set of evals, or named experiment in isolated sandboxes
+    Run {
+        /// Experiment name, eval ID(s), "all", or path(s)
+        #[arg(required = true)]
+        targets: Vec<String>,
+        /// Compare <REF>'s .lf/ config against your current working tree's .lf/ config
+        #[arg(long, value_name = "REF")]
+        vs: Option<String>,
+        /// Run this graph (overrides repo default graph)
+        #[arg(long, value_name = "NAME", conflicts_with = "skill")]
+        graph: Option<String>,
+        /// Run this single skill directly instead of a graph
+        #[arg(long, value_name = "NAME", conflicts_with = "graph")]
+        skill: Option<String>,
+        /// Filter to specific config names (experiments only)
+        #[arg(long, num_args = 1..)]
+        configs: Vec<String>,
+        /// Override replicate count (default: 1 for evals, experiment setting for experiments)
+        #[arg(long)]
+        replicates: Option<usize>,
+        /// Maximum parallel sandboxes
+        #[arg(long, default_value_t = 3)]
+        workers: usize,
+        /// Override output directory (default: $LF_HOME/eval-runs/<repo>/<run-id>)
+        #[arg(long, value_name = "PATH")]
+        out: Option<PathBuf>,
+        /// Skip blinded Judge Skill grading after running replicates
+        #[arg(long)]
+        no_grade: bool,
+        /// Override the agent used for Judge Skill grading
+        #[arg(long, value_name = "AGENT")]
+        judge_agent: Option<String>,
+        /// Output final scorecard as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Re-run holdout probes and diff metrics on an existing run (default: latest)
+    Reprobe {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Filter to specific eval IDs
+        #[arg(long, num_args = 1..)]
+        evals: Vec<String>,
+        /// Maximum parallel workers
+        #[arg(long, default_value_t = 1)]
+        workers: usize,
+    },
+    /// Run blinded Judge Skills on an existing run and write scorecard.json (default: latest)
+    Grade {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Maximum parallel judge workers
+        #[arg(long, default_value_t = 3)]
+        workers: usize,
+        /// Override the agent used for Judge Skill grading
+        #[arg(long, value_name = "AGENT")]
+        judge_agent: Option<String>,
+        /// Output scorecard as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the Markdown (or --json) scorecard for a run (default: latest)
+    Report {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Output scorecard as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install the winning candidate config from a run into the repo (default: latest)
+    Apply {
+        /// Run ID or directory path (default: latest run for this repo)
+        run: Option<String>,
+        /// Commit the installed config changes
+        #[arg(long)]
+        commit: bool,
+        /// Commit and publish a PR via `lf publish`
+        #[arg(long)]
+        publish: bool,
+        /// Output result as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -3062,94 +3138,6 @@ pub enum MachineCredentialCommand {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ReleaseCommand {
-    /// Run the full release workflow end-to-end
-    Run {
-        /// Version to release: patch|minor|major|X.Y.Z (default: patch)
-        version: Option<String>,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-        /// Print the outcome
-        #[arg(long)]
-        json: bool,
-    },
-    /// Check if PRs have merged since the last tag
-    Check {
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Generate release notes for a version
-    Notes {
-        /// Version (e.g. 0.9.6)
-        version: String,
-        #[arg(long = "prev-tag")]
-        prev_tag: Option<String>,
-        /// Print notes without updating manifests or release archives
-        #[arg(long)]
-        preview: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Bump version in manifest files
-    Bump {
-        /// Version to bump to (e.g. 0.9.6)
-        version: String,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Create a git tag and push it
-    Tag {
-        /// Version to tag (e.g. 0.9.6)
-        version: String,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// Stage or publish a GitHub Release
-    Publish {
-        /// Release tag (for example v0.12.4)
-        tag: String,
-        /// Release notes used while creating or updating the draft
-        #[arg(long)]
-        notes: Option<PathBuf>,
-        /// Asset to upload; repeat for multiple files
-        #[arg(long = "asset")]
-        assets: Vec<PathBuf>,
-        /// Publish the existing draft and mark it latest
-        #[arg(long)]
-        finalize: bool,
-    },
-    /// Check release workflow status
-    Status {
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// List the regressions reported against a release, and what they hold
-    Issues {
-        /// Release (e.g. v0.15.3); every open regression without one
-        version: Option<String>,
-        #[arg(long)]
-        json: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-    /// File a regression against a release
-    Regress {
-        /// Release it regressed in (e.g. v0.15.3)
-        version: String,
-        /// Issue title
-        title: String,
-    },
-    /// Move stable to the newest soaked release no regression covers
-    Promote {
-        /// Say what would move or what holds it, changing nothing
-        #[arg(long)]
-        dry_run: bool,
-        #[arg(short = 't', long = "target")]
-        target: Option<String>,
-    },
-}
-
-#[derive(Subcommand, Debug)]
 pub enum WtCommand {
     /// Commit changes and push unless on the default branch
     Commit {
@@ -3244,8 +3232,7 @@ pub enum WtCommand {
         /// Reclaim old generated output from completed Tasks; retain checkouts
         #[arg(long)]
         builds: bool,
-        /// Delete origin and local branches tied to merged PRs, finished
-        /// Tasks, or published release candidates
+        /// Delete origin and local branches tied to merged PRs or finished Tasks
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
         /// Emit every checkout's verdict, or build cleanup receipts

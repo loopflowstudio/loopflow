@@ -94,7 +94,6 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/graph_run.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_release.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
@@ -176,7 +175,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "launched",
-        "repo.release",
+        "graph.run",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/launched.json"),
     ),
     (

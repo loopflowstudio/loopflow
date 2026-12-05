@@ -1,5 +1,4 @@
 //! Bounded retries for read-only GitHub operations. Never wrap provider writes.
-use std::process::{Command, Output};
 use std::thread;
 use std::time::Duration;
 
@@ -53,23 +52,10 @@ fn transient(stderr: &str) -> bool {
     .any(|message| text.contains(message))
 }
 
-pub fn bounded_output(command: &mut Command, timeout: Duration) -> OpsResult<Output> {
-    let output = crate::os_process::bounded_output(command, timeout)?;
-    if !output.status.success() {
-        return Err(OpsError::CommandFailed {
-            command: "GitHub read".into(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        });
-    }
-    Ok(output)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{bounded_output, retry_read, transient};
+    use super::{retry_read, transient};
     use crate::ops::OpsError;
-    use std::process::Command;
-    use std::time::{Duration, Instant};
 
     #[test]
     fn retries_only_transient_reads() {
@@ -118,19 +104,5 @@ mod tests {
         .to_string();
         assert_eq!(attempts, 3);
         assert!(!error.contains("secret"));
-    }
-
-    #[test]
-    fn deadline_covers_child_and_inherited_pipes() {
-        for script in ["sleep 30", "sleep 30 & exit 0"] {
-            let started = Instant::now();
-            let error = bounded_output(
-                Command::new("sh").args(["-c", script]),
-                Duration::from_millis(100),
-            )
-            .unwrap_err();
-            assert!(matches!(error, OpsError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut));
-            assert!(started.elapsed() < Duration::from_secs(2));
-        }
     }
 }

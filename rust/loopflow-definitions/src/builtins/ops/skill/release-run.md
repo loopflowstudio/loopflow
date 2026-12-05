@@ -1,38 +1,58 @@
 ---
-requires: optional version input in message text (patch|minor|major|vX.Y.Z)
-produces: RELEASE_NOTES.md, tagged release
+description: Cut a release through the repository's workflow.
 diff_files: false
 ---
-Cut a release end to end with one command.
+Read `release/README.md` and `.github/workflows/release*.yml` for how this
+repository releases. Use their triggers, input names, default branch, tag
+format, and retry instructions. If they provide no way to run the requested
+release, report what is missing.
 
-## Input & run
+## Choose what ships
 
-`lf skill release-run <version>` takes `patch`, `minor`, `major`, or an exact `vX.Y.Z` / `X.Y.Z` (default: `patch`). Never pick a version not in the request or Wave config. `minor` cuts from current `main` with notes covering the cycle since the preceding `.0` tag; `patch` covers only changes since the last patch.
+Take the version and operation from the request, as in
+`lf release-run 'ship 0.17.0'`. Check existing tags, published releases,
+and recent workflow runs before starting. With no version, propose one from
+what merged since the last final. Ask for confirmation interactively.
+When headless, report the proposed version and stop before dispatching.
 
-```bash
-lf repo release run <version>
-```
+Where the repository offers candidates, shipping means promoting the newest
+published candidate for that version. If there is none, start a candidate
+and use its planned commit to draft notes while it builds. Read that commit
+from the workflow's planning output. Wait for the candidate to succeed and
+verify its tag resolves to that commit before promoting. Use a direct final
+where the repository or request calls for it.
 
-That reads the git range, bumps manifests and generates `RELEASE_NOTES.md` (archiving to `release/v<version>/NOTES.md` and promoting `release/unreleased/`), lands the release PR, builds under a provisional candidate ref, prepares/signs publisher artifacts, tags only after workflow and publisher prep succeed, waits for completion, and for `github-release` targets advances `stable` to the newest release ≥ 7 days old with no `regressed-in:v<version>` GitHub issue (leaving `stable` put if issues can't be read). Targets live under `release.targets` in `.lf/config.yaml` (credential-free builds/smoke tests in the workflow; signing/publishing/secrets in the publisher).
+## Land the notes
 
-```bash
-lf repo release regress v0.15.3 "Sessions lose their name"  # file regression (labels regressed-in:v<version>)
-lf repo release issues v0.15.3                              # inspect regressions holding a release
-lf repo release promote --dry-run                           # preview stable promotion
-lf repo release promote                                     # move stable outside a run
-```
+Before any final, create a separate checkout from the remote default branch
+with `lf wt create`. Use the candidate's commit for promotion or pin the
+source commit for a direct final. Confirm existing notes cover that commit.
+To draft or update them, run `lf release-notes VERSION SHA`, preserve edits,
+and check that the reported range ends at the selected SHA.
 
-## Re-entry (fail closed)
+For a new release, include any prep that `release/README.md` requires, such
+as updating a manifest version. Commit the prep, notes and inbox deletions
+together. Run `env -u LF_AS lf land` in the notes checkout so the notes land
+as their own PR, not the Task you may be running in, and verify they reached
+the remote default branch.
+If the workflow builds the release commit, use the landed commit. Otherwise,
+for a direct final with a source-commit input, pass the SHA used to draft the notes.
+For a published release, update the body from the landed notes with
+`gh release edit TAG --notes-file release/TAG/NOTES.md`. Remove the notes
+checkout when finished.
 
-`lf release run` resumes an existing release PR or incomplete latest tag. Never bump the version to escape a failed build, late migration, or interrupted publish — fix with another commit under the same version.
+## Start and watch the run
 
-Process death does not make generated release state temporary. Re-entry picks up:
-- provisional `release-candidate/<target>/<tag>/<commit>` refs
-- generated `prepare-<target>-<tag>-<commit>` and `publish-<target>-<tag>` branch/worktree pairs
-- exact prepared files at `.lf/releases/<tag>/<commit>-<workflow-run-id>`
+For a dispatch workflow, use `gh workflow run` with the documented ref and
+inputs. Take the run ID from the returned URL. If there is no URL, use
+`gh run list --workflow WORKFLOW --branch BRANCH --event workflow_dispatch --user LOGIN`
+with the dispatching login. Match the expected run title and dispatch
+timestamp using `--json databaseId,displayTitle,createdAt,url`. Allow for
+registration delay. If the run is ambiguous, report the matches instead of
+dispatching again.
 
-Before creating, reusing, or removing any of these, the command inspects target, tag, source commit, workflow run, path/ref, Git cleanliness/registration, and stage lease, following **observe → classify → converge or refuse**. Under the exact stage lease it reuses or replaces only matching inactive state. Mismatched, dirty, differently registered, or live-owned state fails closed: it reports what it found and changes nothing.
-
-You must not manually remove a stale generated worktree, ref, or artifact directory as a workaround.
-
-When data is missing (tags, `gh` auth, workflows), report the exact command that failed and what to run. Put repo release conventions in `.lf/config.yaml` or scripts; override this skill only when release judgment itself differs.
+Watch with `gh run watch ID --exit-status` using the explicit ID so it works
+without a TTY. On success, verify the published tag and its commit, and report
+the tag, commit, and URL from Git and `gh release view TAG --json url`. On
+failure, report the run URL and failing step. On retry, inspect the existing
+run and release and follow the repository's retry instructions.

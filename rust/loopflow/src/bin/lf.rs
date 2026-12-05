@@ -818,9 +818,6 @@ fn dispatch_repository(cmd: &loopflow::lf::RepoCommand, args: &[String]) -> anyh
         RepoCommand::Path => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
-        RepoCommand::Release { cmd } => in_repo_runtime(args, "lf release", |_| {
-            loopflow::lf::commands::ops::run_release(cmd)
-        }),
         RepoCommand::Ci {
             since,
             wave,
@@ -2004,8 +2001,7 @@ fn run() -> anyhow::Result<()> {
                     | Commands::Wave { .. }
                     | Commands::Repo {
                         cmd: Some(
-                            loopflow::lf::RepoCommand::Release { .. }
-                                | loopflow::lf::RepoCommand::Ci { .. }
+                            loopflow::lf::RepoCommand::Ci { .. }
                                 | loopflow::lf::RepoCommand::Tracker { .. }
                         ),
                         ..
@@ -2638,11 +2634,6 @@ fn dispatch_here(
                 cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
-            }) | Some(Commands::Repo {
-                cmd: Some(loopflow::lf::RepoCommand::Release {
-                    cmd: loopflow::lf::ReleaseCommand::Run { .. }
-                }),
-                ..
             }) | Some(Commands::Skill {
                 cmd: SkillCommand::External(_)
             }) | Some(Commands::Graph {
@@ -2716,6 +2707,15 @@ fn dispatch_here(
             .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
+    }
+    if let Some(Commands::Eval { cmd }) = &cli.command {
+        let _cwd = cli
+            .wt
+            .as_deref()
+            .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
+            .transpose()?;
+        let repo = configuration_directory(&cli)?;
+        return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
     }
 
     let _worktree_cwd = cli
@@ -3128,8 +3128,13 @@ fn execute_command(
 ) -> anyhow::Result<()> {
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
-        Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. }) => {
-            unreachable!("Desktop, opening, and page dispatch precede Work preparation")
+        Some(
+            Commands::Desktop { .. }
+            | Commands::Open(_)
+            | Commands::Page { .. }
+            | Commands::Eval { .. },
+        ) => {
+            unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")
         }
         Some(Commands::Config { cmd }) => match cmd {
             loopflow::lf::ConfigCommand::Import {

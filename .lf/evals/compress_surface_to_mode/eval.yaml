@@ -1,13 +1,6 @@
 id: compress_surface_to_mode
-tier: large
-task: compress
-judge: eval-judge
 base_commit: e552bdef1e1c3a21ad34b639911c84cb03704590
 reference_commit: af67d7602b3779740338948308464964ebe4e312
-prompt: prompt.md
-holdout_dir: holdout
 probe_cmd: "uv run python {holdout}/probe.py --repo {repo}"
-cache_paths:
-  - target
-symlink_paths:
-  - .venv
+base_config:
+  skill: compress

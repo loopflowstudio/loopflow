@@ -122,7 +122,7 @@ fn observe_github(landing: &PrLanding) -> OpsResult<LandingObservation> {
 }
 
 /// Why this PR has no merge request, judged against its recorded CI repairs.
-pub(crate) fn read_merge_request_removal(
+fn read_merge_request_removal(
     worktree: &Path,
     repo: &str,
     pr_number: u32,
@@ -159,17 +159,9 @@ fn repair_windows(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<
         .collect())
 }
 
-fn ci_fix(
-    release: Option<Arc<(super::release_lock::ReleaseLock, crate::git::WorktreeLease)>>,
-) -> RepairCi {
-    Arc::new(move |landing, incident, checks| {
-        admit_ci_fix(landing, incident, checks, release.as_deref())
-    })
-}
-
 /// The one decision over a PR read, its merge-request removal and its head
 /// checks. Each reader runs only when the decision needs it.
-pub(crate) fn decide_merge(
+fn decide_merge(
     observation: &PrMergeObservation,
     fallback_head: &str,
     removal: impl FnOnce() -> OpsResult<MergeRequestRemoval>,
@@ -259,12 +251,7 @@ pub(crate) fn decide_merge(
     }
 }
 
-fn admit_ci_fix(
-    landing: &PrLanding,
-    incident: &CiIncident,
-    checks: &[CiCheck],
-    release: Option<&(super::release_lock::ReleaseLock, crate::git::WorktreeLease)>,
-) -> OpsResult<()> {
+fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) -> OpsResult<()> {
     crate::runtime::block_on(async {
         let store = landing_store().await?;
         let lock = crate::store::admission::lock_task_checkouts(
@@ -353,18 +340,8 @@ fn admit_ci_fix(
             ("LF_USER_NAME", ""),
             (crate::journal::GRAPH_STEP_ENV, "worker"),
         ];
-        let worker = crate::os_process::detached::start_lf(
-            &landing.worktree,
-            &argv,
-            &environment,
-            &|command| {
-                if let Some((lock, lease)) = release {
-                    lock.inherit(command);
-                    lease.inherit(command);
-                }
-            },
-        )
-        .map_err(repair_error)?;
+        let worker = crate::os_process::detached::start_lf(&landing.worktree, &argv, &environment)
+            .map_err(repair_error)?;
         if !store
             .sqlite
             .handoff_repair(
@@ -801,10 +778,10 @@ impl std::fmt::Debug for LandingIo {
 }
 
 impl LandingIo {
-    fn github(repair: RepairCi) -> Self {
+    fn github() -> Self {
         Self {
             observe: Arc::new(observe_github),
-            repair,
+            repair: Arc::new(admit_ci_fix),
         }
     }
 }
@@ -1150,24 +1127,6 @@ pub(crate) fn record_armed_pr(repo: &Path, pr: &PrInfo) -> OpsResult<PrLanding> 
     })
 }
 
-pub(crate) fn reconcile_armed_pr(
-    repo: &Path,
-    pr: &PrInfo,
-    lock: &super::release_lock::ReleaseLock,
-    lease: &crate::git::WorktreeLease,
-) -> OpsResult<PrLanding> {
-    let landing = record_armed_pr(repo, pr)?;
-    let release = Some(Arc::new((lock.try_clone()?, lease.try_clone()?)));
-    crate::runtime::block_on(async {
-        reconcile_pr_landing(
-            landing_store().await?,
-            landing,
-            LandingIo::github(ci_fix(release)),
-        )
-        .await
-    })
-}
-
 /// Whether a ci-fix run for this PR is running now, whichever landing reserved it.
 pub(crate) fn repair_running(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<bool> {
     Ok(store
@@ -1182,7 +1141,7 @@ pub(crate) fn repair_running(store: &SharedStore, repo: &str, pr_number: u32) ->
 pub(crate) fn wait_for_merge(id: &PrLandingId) -> OpsResult<()> {
     crate::runtime::block_on(async {
         let store = landing_store().await?;
-        wait_for_landing(&store, id, LandingIo::github(ci_fix(None))).await
+        wait_for_landing(&store, id, LandingIo::github()).await
     })
 }
 
@@ -1581,8 +1540,7 @@ mod tests {
     async fn landing_wait_missing_record_is_a_failure_not_a_hold() {
         let (_directory, store, _) = fixture().await;
         let missing = loopflow_storage::pr_landing::PrLandingId::from_raw("missing");
-        let result =
-            wait_for_landing(&store, &missing, LandingIo::github(super::ci_fix(None))).await;
+        let result = wait_for_landing(&store, &missing, LandingIo::github()).await;
         assert!(matches!(result, Err(OpsError::Message(reason)) if reason.contains("disappeared")));
     }
 

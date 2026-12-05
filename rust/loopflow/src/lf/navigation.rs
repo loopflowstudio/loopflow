@@ -62,9 +62,7 @@ pub fn resolve_child(
     if prefix.is_empty() {
         let owner = match name {
             "resume" => Some("session"),
-            // `lf release` stays the release command.
-            "release" => Some("repository"),
-            // These also name Task/Wave planning and repository release commands.
+            // Sync also names Task and Wave planning commands.
             "sync" | "publish" => Some("wt"),
             // `lf set` and `lf unset` stay the everyday spelling of `config set|unset`.
             "set" | "unset" => Some("config"),

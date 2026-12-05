@@ -8,9 +8,8 @@ Expects to run from the repo root. On CI, signing credentials come from
 environment variables (NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER). Locally,
 it uses whatever Developer ID Application identity is in the keychain.
 
-Publisher preparation retains the submitted DMG and Apple submission ID outside
-the generated checkout. Retry the same `lf release run` after a wait timeout;
-it resumes that submission and staples a copy of the exact submitted image.
+Packaging retains the submitted DMG and Apple submission ID. Retrying with
+the retained files resumes the submission and staples the exact submitted image.
 Notarization failures and their fixes: `.github/CI.md`, "Notarization".
 """
 
@@ -54,11 +53,6 @@ def run(
             check=check,
             timeout=timeout,
             env=env,
-            pass_fds=tuple(
-                int(os.environ[name])
-                for name in ("LF_RELEASE_LOCK_FD", "LF_WORKTREE_LEASE_FD")
-                if name in os.environ
-            ),
         )
     except subprocess.TimeoutExpired as exc:
         print(f"Timed out after {timeout}s: {' '.join(cmd)}", flush=True)
@@ -75,11 +69,6 @@ def run_capture(
     try:
         return subprocess.run(
             cmd,
-            pass_fds=tuple(
-                int(os.environ[name])
-                for name in ("LF_RELEASE_LOCK_FD", "LF_WORKTREE_LEASE_FD")
-                if name in os.environ
-            ),
             cwd=cwd,
             capture_output=True,
             text=True,

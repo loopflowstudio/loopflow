@@ -155,7 +155,6 @@ pub fn commit(
             ..CommitOptions::for_task("commit")
         },
         progress,
-        &|_| {},
     )
     .map_err(|error| match error {
         OpsError::PushFailed(_) => Error::new(ErrorCode::Unavailable, error.to_string()),

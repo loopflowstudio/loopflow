@@ -644,7 +644,6 @@ pub fn record_stack_sync(
                         worktree,
                         u64::from(github.number),
                         &crate::git::get_default_branch(worktree)?,
-                        &|_| {},
                     )?;
                 }
             }
@@ -1595,7 +1594,7 @@ async fn restore_task_checkout(
     } else {
         git_output_bytes(&repo, &["worktree", "add", "--force", &path, &task.branch])?;
     }
-    crate::git::mark_lf_created(worktree, &|_| {});
+    crate::git::mark_lf_created(worktree);
     crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
     finish_task_checkout(store, task).await
 }
@@ -1707,7 +1706,7 @@ async fn stack_existing_task(
         .filter(|pr| pr.phase() == PrPhase::Open)
         .and_then(|pr| pr.github().map(|github| u64::from(github.number)));
     if let Some(number) = open_pr {
-        crate::ops::pr::retarget_pr(task.worktree()?, number, &parent.branch, &|_| {}).map_err(
+        crate::ops::pr::retarget_pr(task.worktree()?, number, &parent.branch).map_err(
             |error| {
                 task_error(format!(
                     "{line}, but PR #{number} still targets its old base ({error}); run `gh pr edit {number} --base {}`",
@@ -1852,7 +1851,7 @@ async fn record_stack_parent(
             revoked = stale_merge_request(stored.as_ref(), &head);
             if revoked.is_some() {
                 let checkout = parent.task.worktree()?;
-                delivery::clear_task_pr_merge(store, &parent.task, checkout, true, &|_| {}).await?;
+                delivery::clear_task_pr_merge(store, &parent.task, checkout, true).await?;
             }
             Some(mutation)
         } else {

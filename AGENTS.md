@@ -19,6 +19,7 @@ cargo fmt
 - Stop only processes you started, by PID; never `pkill` or `killall` by pattern.
 - Never run `release/install.sh`, `lf install`, or `lf install promote` on the live Machine — only on a rental or container (promotion can overwrite `/Applications/Loopflow.app` even with temporary homes).
 - Write design docs and plans in `.lf/scratch/`.
+- If a change needs upgrade steps, add a file under `release/unreleased/`.
 
 ## Secrets
 
@@ -58,7 +59,7 @@ cargo fmt
 
 ## Design & Testing
 
-- A redesign deletes what it replaces in the same change.
+- When retiring behavior, remove its implementation, obsolete tests, and their unused helpers and fixtures together.
 - Drop preconditions rather than adding guards or allowlists.
 - Mock side effects, not internal wiring; never add factory traits or test-only production parameters (use closures or `#[cfg(test)]`).
 - Fix root causes of flaky tests instead of retrying or widening timeouts.

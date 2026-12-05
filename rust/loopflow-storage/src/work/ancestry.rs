@@ -331,12 +331,7 @@ pub(crate) fn nearest_area(start: &str) -> String {
 
 /// The released Task DTO can only name areas that also have a Wave row.
 pub(crate) fn nearest_released_wave(start: &str) -> String {
-    format!(
-        "({} SELECT w.id FROM lineage l CROSS JOIN waves w ON w.id=l.id
-          CROSS JOIN tasks t ON t.id=w.id WHERE t.short_name IS NOT NULL
-          ORDER BY l.depth LIMIT 1)",
-        lineage(start),
-    )
+    format!("(SELECT wave_id FROM work_released_waves WHERE work_id={start})")
 }
 
 pub(crate) fn nearest_project_link(start: &str, provider: &str) -> String {

@@ -663,42 +663,39 @@ BEGIN
         (NEW.repo,NEW.owner_table,NEW.owner_id,NEW.field);
 END;
 
+-- Current Session membership follows Work ancestry. A Project can still supply
+-- the Wave for a released writer whose Wave has no Work row yet.
+CREATE VIEW work_released_waves AS
+SELECT t.id AS work_id,
+    (WITH RECURSIVE lineage(id,parent_id,depth) AS (
+        SELECT t.id,t.parent_task_id,0
+        UNION ALL
+        SELECT a.id,a.parent_task_id,l.depth+1
+        FROM lineage l CROSS JOIN tasks a ON a.id=l.parent_id AND a.repository_id=t.repository_id
+    )
+    SELECT l.id FROM lineage l CROSS JOIN waves w ON w.id=l.id
+    CROSS JOIN tasks a ON a.id=l.id WHERE a.short_name IS NOT NULL
+    ORDER BY l.depth LIMIT 1) AS wave_id,
+    (SELECT p.wave_id FROM projects p WHERE p.id=t.project_id
+       AND NOT EXISTS(SELECT 1 FROM tasks w WHERE w.id=p.wave_id)) AS legacy_wave_id
+FROM tasks t;
+
 -- Named Work primaries without a released Wave own their Session through task_id.
 -- Their scope is independent of the Work's released Project membership.
 DROP TRIGGER validate_conversation_ancestry_insert;
 CREATE TRIGGER validate_conversation_ancestry_insert BEFORE INSERT ON agent_sessions
 WHEN NEW.task_id IS NOT NULL AND NEW.primary_scope IS NOT 'wave'
      AND NEW.wave_id IS NOT NULL
-     AND NEW.wave_id IS NOT (
-        WITH RECURSIVE lineage(id,parent_id,repo,depth) AS (
-            SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id=NEW.task_id
-            UNION ALL
-            SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
-            FROM lineage l JOIN tasks t ON t.id=l.parent_id AND t.repository_id=l.repo
-        )
-        SELECT l.id FROM lineage l JOIN waves w ON w.id=l.id JOIN tasks t ON t.id=l.id
-        WHERE t.short_name IS NOT NULL ORDER BY l.depth LIMIT 1)
-     AND NOT EXISTS(SELECT 1 FROM tasks t JOIN projects p ON p.id=t.project_id
-                    WHERE t.id=NEW.task_id AND p.wave_id=NEW.wave_id
-                      AND NOT EXISTS(SELECT 1 FROM tasks w WHERE w.id=p.wave_id))
+     AND NEW.wave_id IS NOT (SELECT COALESCE(wave_id,legacy_wave_id)
+                             FROM work_released_waves WHERE work_id=NEW.task_id)
 BEGIN SELECT RAISE(ABORT,'Session Task and Wave disagree'); END;
 
 DROP TRIGGER validate_conversation_ancestry_update;
 CREATE TRIGGER validate_conversation_ancestry_update BEFORE UPDATE OF task_id,wave_id ON agent_sessions
 BEGIN
     SELECT CASE WHEN NEW.task_id IS NOT NULL AND NEW.wave_id IS NOT NULL
-        AND NEW.wave_id IS NOT (
-            WITH RECURSIVE lineage(id,parent_id,repo,depth) AS (
-                SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id=NEW.task_id
-                UNION ALL
-                SELECT t.id,t.parent_task_id,t.repository_id,l.depth+1
-                FROM lineage l JOIN tasks t ON t.id=l.parent_id AND t.repository_id=l.repo
-            )
-            SELECT l.id FROM lineage l JOIN waves w ON w.id=l.id JOIN tasks t ON t.id=l.id
-            WHERE t.short_name IS NOT NULL ORDER BY l.depth LIMIT 1)
-        AND NOT EXISTS(SELECT 1 FROM tasks t JOIN projects p ON p.id=t.project_id
-                       WHERE t.id=NEW.task_id AND p.wave_id=NEW.wave_id
-                         AND NOT EXISTS(SELECT 1 FROM tasks w WHERE w.id=p.wave_id))
+        AND NEW.wave_id IS NOT (SELECT COALESCE(wave_id,legacy_wave_id)
+                                FROM work_released_waves WHERE work_id=NEW.task_id)
         THEN RAISE(ABORT,'Session Task and Wave disagree') END;
     SELECT CASE WHEN OLD.task_id IS NOT NULL AND NEW.task_id IS NOT OLD.task_id
         THEN RAISE(ABORT,'Session Task binding is permanent') END;
@@ -708,13 +705,40 @@ BEGIN
 END;
 
 DROP TRIGGER task_session_membership;
-CREATE TRIGGER task_session_membership AFTER UPDATE OF project_id ON tasks BEGIN
-    UPDATE agent_sessions SET wave_id=(SELECT wave_id FROM projects WHERE id=NEW.project_id)
-    WHERE task_id=NEW.id AND primary_scope IS NULL;
+CREATE TRIGGER task_session_membership AFTER UPDATE OF parent_task_id,short_name,project_id ON tasks
+WHEN NEW.parent_task_id IS NOT OLD.parent_task_id OR NEW.project_id IS NOT OLD.project_id
+    OR (NEW.short_name IS NULL) IS NOT (OLD.short_name IS NULL)
+BEGIN
+    UPDATE agent_sessions SET wave_id=COALESCE(m.wave_id,m.legacy_wave_id)
+    FROM work_released_waves m
+    WHERE agent_sessions.task_id=m.work_id AND primary_scope IS NULL
+      AND agent_sessions.wave_id IS NOT COALESCE(m.wave_id,m.legacy_wave_id)
+      AND m.work_id IN (
+        WITH RECURSIVE subtree(id) AS (
+            SELECT NEW.id
+            UNION ALL
+            SELECT t.id FROM subtree s CROSS JOIN tasks t ON t.parent_task_id=s.id
+            WHERE t.repository_id=NEW.repository_id
+              AND (NEW.parent_task_id IS NOT OLD.parent_task_id
+                   OR (NEW.short_name IS NULL) IS NOT (OLD.short_name IS NULL))
+        ) SELECT id FROM subtree
+      );
 END;
 
 DROP TRIGGER project_task_session_membership;
-CREATE TRIGGER project_task_session_membership AFTER UPDATE OF wave_id ON projects BEGIN
-    UPDATE agent_sessions SET wave_id=NEW.wave_id
-    WHERE primary_scope IS NULL AND task_id IN (SELECT id FROM tasks WHERE project_id=NEW.id);
+CREATE TRIGGER project_task_session_membership AFTER UPDATE OF wave_id ON projects
+WHEN NEW.wave_id IS NOT OLD.wave_id
+BEGIN
+    UPDATE agent_sessions SET wave_id=COALESCE(m.wave_id,m.legacy_wave_id)
+    FROM work_released_waves m
+    WHERE agent_sessions.task_id=m.work_id AND primary_scope IS NULL
+      AND agent_sessions.wave_id IS NOT COALESCE(m.wave_id,m.legacy_wave_id)
+      AND m.work_id IN (SELECT id FROM tasks WHERE project_id=NEW.id);
 END;
+
+-- Reconcile current membership after backfilling the Work tree. Captures keep
+-- the attribution they had when they were recorded.
+UPDATE agent_sessions SET wave_id=COALESCE(m.wave_id,m.legacy_wave_id)
+FROM work_released_waves m
+WHERE agent_sessions.task_id=m.work_id AND primary_scope IS NULL
+  AND agent_sessions.wave_id IS NOT COALESCE(m.wave_id,m.legacy_wave_id);

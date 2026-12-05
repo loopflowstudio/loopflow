@@ -43,6 +43,7 @@ The checked inventory below stays on this page. The contract lives by area:
 - [Settings ownership and resolution](settings.md): File-backed declarations, source/scope/target, the catalogue and remote preference authority.
 - [Models and vocabulary](reference-models.md): Work, Graph, Process and Session models and their APIs.
 - [Code, persistence and public APIs](reference-code.md): Source territories, persistence and process entry points.
+- [Schema rewrite inventory](schema-inventory.md) maps current tables to target writers and upgrade dependencies.
 - [Launch, Graphs and delivery](reference-runtime.md): Harness launch, Task Graphs, communication and delivery.
 - [Locks, processes and Machines](reference-processes.md): OS locks, process control, Machine topology and promotion.
 

@@ -440,7 +440,7 @@ Wave before filing a Task in it:
 laptop$ lf wave create billing
 laptop$ lf task create --wave billing "Meter usage events"
 Meter usage events · 3e1c9a
-laptop$ lf memory add --wave billing "Round line items before summing taxes."
+laptop$ lf memory add --work billing "Round line items before summing taxes."
 laptop$ lf task sync
 nothing unsent
 laptop$ lf repo tracker
@@ -448,7 +448,7 @@ Hub mini.
 
 mini$ lf task list --wave billing
 3e1c9a · — · Meter usage events
-mini$ lf memory list --wave billing
+mini$ lf memory list --work billing
 mem_4d8b10e7  local  billing  Round line items before summing taxes.
 mini$ lf repo tracker
 Hub this Machine.
@@ -666,7 +666,7 @@ Every nested Wave and Task under it inherits that context.
 
 ```bash
 lf wave create billing --objective "Replace legacy billing with metered usage."
-lf memory add --wave billing "Round line items to minor units before summing taxes."
+lf memory add --work billing "Round line items to minor units before summing taxes."
 lf task create --wave billing --title "Meter usage events"
 ```
 
@@ -786,9 +786,7 @@ the direct link in Loopflow and leaves the tracker Project intact.
 - **Standalone Tasks and unlinked Projects:** a Task with no Wave goes to
   Linear as a team issue with no Project and imports the same way on other
   Machines. Issues in Linear Projects that no Wave links stay out of Loopflow.
-- **Moving Tasks:** `lf task move` updates the Task's parent in the Work tree
-  and moves its tracker issue to the destination's linked Project. A started
-  Task keeps its worktree and PR wherever it moves.
+- Refile Work with `lf work update <item> --parent <destination>`. The selected Work keeps its checkout, Sessions, Graph, and PR. Tracker readback follows the nearest linked ancestor.
 
 ### End Work
 
@@ -821,13 +819,13 @@ Record decisions, constraints, and dead ends on any Work node—a repository,
 Wave, nested Wave, or Task—with `lf memory`:
 
 ```bash
-lf memory add --wave billing "Round line items to minor units before summing taxes."
-lf memory add --task LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
-lf memory list --task LOO-14
+lf memory add --work billing "Round line items to minor units before summing taxes."
+lf memory add --work LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
+lf memory list --work LOO-14
 ```
 
 ```text
-$ lf memory list --task LOO-14
+$ lf memory list --work LOO-14
 mem_9a1c4f02  local  LOO-14  Stripe webhook retries use the same idempotency key for 24h.
 mem_4d8b10e7  inherited  billing  Round line items to minor units before summing taxes.
 mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
@@ -843,8 +841,8 @@ lf memory edit mem_4d8b "Round each line item before summing taxes."
 lf memory promote mem_9a1c                  # Task → parent Task or Wave (keeps ID and source)
 lf memory promote mem_9a1c --repository     # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
-lf memory list --wave billing --local       # only entries owned directly by billing
-lf memory list --wave billing --retired     # include retired entries
+lf memory list --work billing --local       # only entries owned directly by billing
+lf memory list --work billing --retired     # include retired entries
 ```
 
 `lf memory add` and `lf memory edit` also read from `--file <path>` or piped
@@ -855,8 +853,7 @@ Editing and promotion require active entries.
 
 ### Scopes and inheritance
 
-`lf memory` picks its target in order: `--task <ID>`, `--wave <name>`,
-`--repository`, the current checkout or Session owner, then the repository.
+Select a note's scope with `--work <selector>` or `--repository`. Without a flag, `lf memory` uses the current checkout, Session owner, or repository.
 
 With no scope selected, `lf memory list` shows active notes across the
 repository, including notes on Waves. `--local` in that context shows only
@@ -877,7 +874,7 @@ With a scope flag, search reads the same local and inherited entries as
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an
-ancestor with `--task`, `--wave`, or `--repository`), keeping its
+ancestor with `--work` or `--repository`), keeping its
 `mem_…` ID and original source. Promoting at repository scope or to a
 non-ancestor returns an error.
 
@@ -946,10 +943,7 @@ there. See [Orchestration](orchestration.md#where-a-person-takes-part).
 
 **Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) lives
 under its parent Task, inheriting its parent's Wave, settings, memory, and
-tracker link. Moving a parent Task moves its children with it;
-`lf task move LOO-14 --wave billing` (or `--no-wave`) detaches a child from its
-parent Task and places it directly under that Wave (or the repository). Moving
-a Task keeps its Session, checkout, PR, and Graph. A Task keeps one worktree and one current PR at a time, with PRs over time:
+tracker link. A parent's children move with it. Use `lf work update LOO-14 --parent billing` to place Work under `billing` or `--parent none` to place it under the repository. Use `lf work move LOO-14 --machine mini` to transfer its checkout and execution to another Machine. A Task keeps one worktree and one current PR at a time, with PRs over time:
 once a PR merges on a Task that stays open (conducting children, or after
 `lf task reopen`), `lf task run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.

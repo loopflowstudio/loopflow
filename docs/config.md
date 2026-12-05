@@ -313,7 +313,7 @@ on every headless step, nothing is sandboxed and nothing asks.
 one you switch to gets the context block and your steers from its first
 prompt, and `lf resume` reopens the one you quit in.
 
-Reopen an Antigravity Task conversation with `lf resume --task LOO-12`.
+Reopen an Antigravity Task conversation with `lf resume --work LOO-12`.
 If steers or Task updates are waiting, the first turn reads them before you
 type. An already open, idle conversation wakes once its prompt is empty,
 leaving drafts, menus, and dialogs untouched.
@@ -370,8 +370,8 @@ Git commands work under `yolo: false` too.
 
 ```bash
 lf context                         # budgets, sources, and current usage
-lf context --wave billing          # measure one Wave's memory
-lf context --task LOO-14           # measure inherited Task + Wave + repo memory
+lf context --work billing          # measure one area's memory
+lf context --work LOO-14           # measure inherited memory
 ```
 
 ```yaml
@@ -409,7 +409,7 @@ What enters a launch:
   worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf task files`, `lf task find`,
   `lf task grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
-  `lf task move`, `lf session send` and `lf session receive`, and rented runs.
+  `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
   for this clone and its linked worktrees, or `lf set --global scratch.backup true`
   for all clones on this Machine. The preference belongs in

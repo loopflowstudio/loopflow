@@ -116,7 +116,7 @@ struct RegistryQueryTests {
         }
         let move = ServedWrite.taskMove(directory: "/r", issue: "FIX-1", wave: nil, machine: nil)
         #expect(try object(move) == object(#"{"kind":"task.move","directory":"/r","issue":"FIX-1","wave":null,"machine":null}"#))
-        #expect(move.argv == ["task", "move", "FIX-1", "--no-wave", "--json"])
+        #expect(move.argv == ["work", "update", "FIX-1", "--parent", "none", "--json"])
         #expect(move.cwd == "/r")
         let off = ServedWrite.taskAutoOff(directory: "/r", issue: "FIX-1")
         #expect(try object(off) == object(#"{"kind":"task.auto.off","directory":"/r","issue":"FIX-1","reason":null}"#))

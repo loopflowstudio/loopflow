@@ -1127,7 +1127,6 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             pinned,
             tree,
             work,
-            wave,
             project,
             state,
             json,
@@ -1143,10 +1142,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             };
             let args = TaskListArgs {
                 query: query.clone(),
-                work: work
-                    .clone()
-                    .or_else(|| cli.work.clone())
-                    .or_else(|| wave.clone()),
+                work: work.clone(),
                 project: project.clone(),
                 state: state.clone(),
                 named: *named,
@@ -1839,7 +1835,27 @@ fn run() -> anyhow::Result<()> {
         if loopflow::lf::commands::ssh::runs_here(machine, &args[1..])? {
             raw_args = args;
         } else {
-            let cli = loopflow::lf::commands::ssh::parse_remote_command(&args[1..])?;
+            let mut cli = loopflow::lf::commands::ssh::parse_remote_command(&args[1..])?;
+            if !cli.selects_repository()
+                && matches!(
+                    &cli.command,
+                    Some(Commands::Session {
+                        cmd: loopflow::lf::SessionCommand::Resume { id: None, .. }
+                    })
+                )
+            {
+                if let Some(address) = cli
+                    .work
+                    .as_deref()
+                    .or(cli.task.as_deref())
+                    .or(cli.wave.as_deref())
+                {
+                    let cwd = std::env::current_dir()?;
+                    if loopflow::lf::commands::work::lookup(&cwd, address)?.is_some() {
+                        loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
+                    }
+                }
+            }
             validate_desktop_platform(&cli)?;
             let preview = desktop_intent_read(&cli)
                 || cli.context
@@ -1975,6 +1991,7 @@ fn run() -> anyhow::Result<()> {
     let reads_work = cli.may_launch_agent()
         || cli.task.is_some()
         || cli.wave.is_some()
+        || cli.work.is_some()
         || matches!(
             cli.command,
             Some(
@@ -2303,11 +2320,10 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                     rank,
                     assignee,
                     parent,
-                    wave,
                     ..
                 },
         }) => Some((
-            wave.as_deref().or(cli.wave.as_deref()),
+            None,
             loopflow_execution::ops::task::TaskPlanningRequest::Edit {
                 update: task_edit_update(title, notes, *rank, assignee),
                 parent: parent.as_deref(),
@@ -2331,19 +2347,6 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
             loopflow_execution::ops::task::TaskPlanningRequest::Comment {
                 message: Some(message),
                 steer: true,
-            },
-        )),
-        Some(Commands::Task {
-            cmd:
-                TaskCommand::Move {
-                    wave,
-                    machine: None,
-                    ..
-                },
-        }) => Some((
-            cli.wave.as_deref(),
-            loopflow_execution::ops::task::TaskPlanningRequest::Move {
-                wave: wave.as_deref(),
             },
         )),
         Some(Commands::Task {
@@ -2687,6 +2690,13 @@ fn dispatch_here(
             .transpose()?;
         return loopflow::lf::commands::open::run(&cli, open);
     }
+    if let Some(Commands::Context { json, .. }) = &cli.command {
+        return loopflow::lf::commands::context::run(
+            *json,
+            cli.wave.as_deref(),
+            cli.task.as_deref(),
+        );
+    }
     if let Some(Commands::Page { cmd }) = &cli.command {
         let _cwd = cli
             .wt
@@ -2978,7 +2988,12 @@ fn dispatch_here(
         .transpose()?;
     if let Some(wave) = &explicit_wave {
         // Location wins: context may enrich a Task, never change its owner.
-        if direct_binding.is_none() && cli.task.is_none() {
+        if cli.work.is_some() && cli.may_launch_agent() {
+            direct_binding = Some(prepare_work_binding(
+                &format!("wave:{}", wave.id()),
+                &std::env::current_dir()?,
+            )?);
+        } else if direct_binding.is_none() && cli.task.is_none() {
             direct_binding = loopflow::lf::commands::run::implicit_binding(&Cli::default())?
                 .filter(|binding| {
                     matches!(binding.work, loopflow_execution::durable::WorkRef::Task(_))
@@ -3325,9 +3340,7 @@ fn execute_command(
             cmd,
             cli.work.as_deref(),
         ),
-        Some(Commands::Context { json, wave, task }) => {
-            loopflow::lf::commands::context::run(*json, wave.as_deref(), task.as_deref())
-        }
+        Some(Commands::Context { .. }) => unreachable!("context uses its selected Work directly"),
         Some(Commands::List { .. } | Commands::Help { .. } | Commands::Docs { .. }) => {
             unreachable!("inspection returned before execution")
         }

@@ -1,6 +1,6 @@
 # Sessions
 
-You've run `lf resume --task LOO-12` and landed back in a Task's conversation.
+You've run `lf resume --work LOO-12` and landed back in a Task's conversation.
 Every conversation lf starts, interactive or headless, is a Session: it keeps
 its name, its Task and its provider's native history, whichever terminal or
 agent it ran in. This page covers finding them, steering them, what keeps
@@ -56,7 +56,7 @@ managed by the local server vs. bare:
 
 | Kind | Started by | Terminal & lifetime | Server involvement |
 |---|---|---|---|
-| **Work session** | `lf resume --task`, interactive Graph steps, Wave/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
+| **Work session** | `lf resume --work`, interactive Graph steps, Wave/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
 | **Worker** | Headless steps of `lf task run` / `lf task auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
 | **Chat** | `lf`, `lf <skill>`, `lf -i`, interactive `lf graph` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Optional: reports turns and wakes on direct steers while running; works without it and reads transcript at exit |
 | **Batch** | `lf -b <skill>` | Headless child of its caller; prints output and exits | None; reads transcript at exit |
@@ -84,7 +84,7 @@ you there. [Terminal-host variables and viewer placement](dev/environment.md#ter
 ## Survive updates without interrupting work
 
 ```bash
-lf resume --task LOO-12            # terminal 1: agent is mid-turn
+lf resume --work LOO-12            # terminal 1: agent is mid-turn
 lf install                         # terminal 2: upgrade lf
 ```
 
@@ -187,7 +187,7 @@ To adopt a raw conversation into Loopflow, pass its provider ID to `lf resume`:
 lf resume 0199a213-81c0-7800…      # becomes a tracked Session you can rename, bind, and resume
 ```
 
-Filter flags combine: `--wave <name>`, `--primary [task|wave|repository]`,
+Filter flags include `--work <selector>` for a Work subtree and `--primary [task|wave|repository]`,
 `--orphan`, `--on claude[:opus]`, `--search <text>`, and `--page --json` /
 `--after <cursor>` for stable pagination.
 
@@ -213,7 +213,7 @@ call) rather than a lossy summary. The switch sticks: future `lf resume` and
 
 ```bash
 lf steer <session> "use the existing retry helper"   # one Session
-lf --wave billing steer "invoices before refunds"    # every Session on a Wave
+lf --work billing steer "invoices before refunds"    # every Session on a Wave
 lf --repo . steer "freeze merges until 3pm"          # every Session in this repo
 lf session steers <session>                          # deliveries and what's holding up pending steers
 ```
@@ -271,7 +271,7 @@ pending until delivery is recorded.
   Wave steers, and repository steers wait for your next turn. Waking an
   Antigravity chat restarts `agy` in the same terminal and discards any
   unsent draft. Reopen a chat started before the upgrade to enable idle wake.
-- **Reopened work sessions** (`lf resume --task <ID>`) run steers saved while
+- **Reopened work sessions** (`lf resume --work <ID>`) run steers saved while
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
@@ -316,7 +316,7 @@ worker’s own Graph can continue its finished step this way.
 
 ```bash
 lf session rename <session> "Release notes"
-lf session bind <session> --task LOO-12              # make it the Task's primary conversation
+lf session bind <session> --work LOO-12              # make it the Task's primary conversation
 ```
 
 New Sessions take their title from the request, Skill, or Task (a name you set
@@ -358,10 +358,11 @@ See [Native authentication](subscriptions.md).
 - **Preparing a terminal.** `lf resume <session> --prepare --json` prints the
   attach command (SSH for remote Machines) without launching a provider.
 - **Headless sessions.** `lf resume` refuses headless Sessions and points you
-  to `lf resume --task <ID>`.
+  to `lf resume --work <ID>`.
 - **History.** `lf session history <session>` prints recorded turns and events,
   including starts, resumes in a new process, forks, provider switches, and
-  completions.
+  completions. `lf session history search "retry budget" --work platform/sync`
+  searches conversations on that Work and its descendants.
 
 Every flag: [`lf session`](lf-reference.md#lf-session).
 

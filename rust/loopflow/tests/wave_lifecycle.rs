@@ -168,7 +168,7 @@ fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
     );
 
     // An interrupted removal: one Task already moved by hand.
-    lab.lf(&["task", "move", &unstarted, "--no-wave"]);
+    lab.lf(&["work", "update", &unstarted, "--parent", "none"]);
     let removed = lab.lf(&["wave", "remove", "desktop", "--json"]);
     assert_eq!(removed["moved"].as_array().unwrap().len(), 1);
     assert_eq!(

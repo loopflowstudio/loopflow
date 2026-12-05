@@ -347,7 +347,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             rank,
             assignee,
             parent,
-            wave,
             json,
         } => {
             use loopflow_model::plan::PlanField;
@@ -368,14 +367,10 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                     .transpose()?
             };
             let id = match selected {
-                Some(work) if wave.is_none() => work.id,
+                Some(work) => work.id,
                 _ => {
                     let (_, task) = loopflow_execution::runtime::block_on(
-                        loopflow_execution::ops::task::resolve_saved_task(
-                            repo,
-                            wave.as_deref(),
-                            issue,
-                        ),
+                        loopflow_execution::ops::task::resolve_saved_task(repo, None, issue),
                     )?;
                     loopflow_model::id::WorkId::parse(task.id.as_str())?
                 }
@@ -399,7 +394,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
         }
         TaskCommand::Move {
             issue,
-            machine: Some(machine),
+            machine,
             json,
             ..
         } => {
@@ -413,13 +408,6 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 writeln!(io.output, "{}", serde_json::to_string(&ownership)?)?;
             }
             Ok(())
-        }
-        TaskCommand::Move {
-            issue, wave, json, ..
-        } => {
-            let result =
-                loopflow_execution::ops::task::task_move_membership(repo, issue, wave.as_deref())?;
-            print_edit(&result, *json, "membership saved", io)
         }
         _ => unreachable!("accepts selects Task mutations"),
     }
@@ -490,22 +478,6 @@ pub fn selected_task_repository(
 }
 
 /// `--json` prints the edit; text prints `<id>: <done>` and its sync on stderr.
-fn print_edit(
-    edit: &loopflow_execution::ops::task::TaskEdit,
-    json: bool,
-    done: &str,
-    io: &mut CommandIo<'_>,
-) -> Result<()> {
-    if json {
-        writeln!(io.output, "{}", serde_json::to_string_pretty(edit)?)?;
-        return Ok(());
-    }
-    writeln!(io.output, "{}: {done}", edit.id)?;
-    for line in edit.sync.lines() {
-        writeln!(io.error, "{line}")?;
-    }
-    Ok(())
-}
 
 pub fn read_task_draft(input: &mut dyn Read) -> Result<String> {
     let limit = loopflow_execution::ops::task::MAX_FILE_BYTES;

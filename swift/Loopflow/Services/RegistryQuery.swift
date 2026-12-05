@@ -371,8 +371,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .taskUnpause(_, let issue, let run): return ["task", "unpause", issue, "--json"] + (run ? ["--run"] : [])
         case .taskInterrupt(_, let issue): return ["task", "interrupt", issue, "--json"]
         case .taskMove(_, let issue, let wave, let machine):
-            if let machine { return ["task", "move", issue, "--machine", machine, "--json"] }
-            return ["task", "move", issue] + (wave.map { ["--wave", $0] } ?? ["--no-wave"]) + ["--json"]
+            if let machine { return ["work", "move", issue, "--machine", machine, "--json"] }
+            return ["work", "update", issue, "--parent", wave ?? "none", "--json"]
         case .taskSave(_, let issue, let path, let revision, _):
             return ["task", "save", issue, path, "--revision", revision, "--json"]
         case .sessionRename(_, let id, let name): return ["session", "rename", "--json", "--", id, name]

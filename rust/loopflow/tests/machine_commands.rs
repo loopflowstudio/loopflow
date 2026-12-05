@@ -9524,8 +9524,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     };
     for scope in [
         ["--since", "1d"],
+        ["--work", task.identifier.as_str()],
         ["--task", task.identifier.as_str()],
         ["--project", project.slug.as_str()],
+        ["--work", "owners"],
         ["--wave", "owners"],
     ] {
         let hits = search(&scope);
@@ -9538,14 +9540,22 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         );
     }
     for scope in [
-        ["--task", "MISSING-123"],
-        ["--wave", "unrelated"],
         ["--project", "unrelated"],
         ["--since", "2099-01-01T00:00:00Z"],
         ["--limit", "0"],
     ] {
         assert_eq!(search(&scope), json!([]), "{scope:?}");
     }
+    let unknown = fixture.run(&[
+        "session",
+        "history",
+        "search",
+        "MARBLES",
+        "--work",
+        "unrelated",
+    ]);
+    assert!(!unknown.status.success());
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown Work"));
     assert_eq!(
         search(&["--task", &task.identifier, "--since", "30m"]),
         json!([]),

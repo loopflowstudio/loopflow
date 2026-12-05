@@ -2963,7 +2963,8 @@ pub fn task_copied_sessions(
 ) -> OpsResult<Vec<crate::machine_records::CopiedSession>> {
     block_on_task(async {
         let store = task_store().await?;
-        crate::store::machines::copied_sessions(&store.sqlite, Some(task), None).map_err(task_error)
+        crate::store::machines::copied_sessions(&store.sqlite, Some(task), None, None)
+            .map_err(task_error)
     })
 }
 

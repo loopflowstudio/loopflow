@@ -17,8 +17,8 @@ walkthrough examples.
 - `--machine <label-or-id>` runs the command on a saved remote Machine;
   `--repo <name-or-path>` overrides its saved repository; `--forward-agent`
   opts into SSH agent forwarding.
-- `--task <ID>` selects a Task checkout; `--wt <name>` selects a worktree;
-  `--wave <name>` adds Wave context without changing directories.
+- `--work <selector>` selects Work by name, path, ID, or tracker identifier.
+  `--wt <name>` selects a Git worktree.
 - `-a <harness[:model]>` selects an explicit harness/model for the command.
   Headless launches without an explicit pin follow configured `agents`
   failover; interactive launches keep refusals visible.

@@ -58,9 +58,19 @@ pub(crate) fn work_scope(
     }
     if filter.current_repository {
         if let Some(repo) = loopflow_execution::repository::current()? {
-            return Ok(Some(
-                store.work_history_scope(&repo.to_string(), filter.work)?,
-            ));
+            let scope = super::work_route::checkout_owner(store, &std::env::current_dir()?)?;
+            let id = filter
+                .work
+                .map(|address| {
+                    store
+                        .work_at_from(&repo.to_string(), address, scope.as_ref())?
+                        .ok_or_else(|| anyhow!("unknown Work {address:?}"))
+                })
+                .transpose()?;
+            return Ok(Some(store.work_history_scope(
+                &repo.to_string(),
+                id.as_ref().map(|work| work.id.as_str()),
+            )?));
         }
     }
     let Some(address) = filter.work else {

@@ -199,9 +199,9 @@ impl Resolved {
                 argv.push(session.clone());
             }
             match &self.url.target {
-                WorkTarget::Task(id) => argv.extend(["--task".into(), id.clone()]),
+                WorkTarget::Task(id) => argv.extend(["--work".into(), id.clone()]),
                 WorkTarget::Wave(name) if self.session.is_none() => {
-                    argv.extend(["--wave".into(), name.clone()])
+                    argv.extend(["--work".into(), name.clone()])
                 }
                 _ => {}
             }
@@ -709,46 +709,32 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
     ))?;
     let store = std::sync::Arc::new(store);
     let scoped = cli.selects_repository();
-    let wave = cli
-        .wave
+    let work = cli
+        .task
         .as_deref()
-        .map(|wave| super::context::explain(Some(wave), None, None))
-        .transpose()?
-        .and_then(|context| match context.wave {
-            ContextFact::Bound { value, .. } => Some(value),
-            _ => None,
-        });
+        .or(cli.wave.as_deref())
+        .map(loopflow_model::id::WorkId::parse)
+        .transpose()?;
     let records =
         loopflow_execution::runtime::block_on(loopflow_execution::ops::human_session::list(
             &store,
             &loopflow_execution::session::SessionFilter {
-                on: None,
-                orphan: false,
+                work,
                 repo: if scoped {
                     loopflow_execution::repository::current()?.map(|repo| repo.to_string())
                 } else {
                     None
                 },
-                task: cli.task.clone(),
-                wave: None,
-                primary: None,
-                search: None,
-                headless: false,
                 available: true,
-                raw: true,
                 limit: 0,
-                after: None,
+                ..Default::default()
             },
         ))?;
     let caller = loopflow_execution::journal::agent_caller().map(|caller| caller.session_id);
     let mut targets: Vec<Resolved> = Vec::new();
     let mut unknown = Vec::new();
     for record in records {
-        if caller.as_deref() == Some(record.id.as_str())
-            || wave.as_ref().is_some_and(|wave| {
-                record.wave_id.as_ref().map(|id| id.as_str()) != Some(wave.as_str())
-            })
-        {
+        if caller.as_deref() == Some(record.id.as_str()) {
             continue;
         }
         match available_target(&store, &record) {
@@ -1165,7 +1151,7 @@ pub struct OpenSelection {
 
 #[derive(Debug, Clone, clap::Args)]
 #[command(
-    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the repository or Wave overview instead: its started, unfinished Tasks as tabs, each the Task's conversation."
+    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the started, unfinished Work under the selected area as conversation tabs."
 )]
 pub struct OpenArgs {
     #[command(flatten)]
@@ -1179,7 +1165,7 @@ pub struct OpenArgs {
     /// Reveal an existing conversation view; create nothing
     #[arg(long, conflicts_with_all = ["workspace", "available"])]
     pub focus: bool,
-    /// Open the repository or Wave overview: started, unfinished Tasks as tabs
+    /// Open started, unfinished Work in the selected area as tabs
     #[arg(long)]
     pub workspace: bool,
     /// Open every conversation available for you to work with
@@ -1239,7 +1225,7 @@ fn target(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
         Some(text) => {
             anyhow::ensure!(
                 cli.task.is_none() && cli.wave.is_none(),
-                "select Work with either a link or --task/--wave, not both"
+                "select Work with a link or --work"
             );
             url_target(store, &std::env::current_dir()?, text, session)?
         }
@@ -1459,14 +1445,14 @@ fn overview(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
             None => None,
         };
         let instead = match wave {
-            Some(wave) => format!("lf open --wave {wave} --workspace"),
+            Some(wave) => format!("lf open --work {wave} --workspace"),
             None => format!(
                 "lf open --workspace {}",
                 WorkUrl::new(target.url.repository.clone(), WorkTarget::Repository)
             ),
         };
         bail!(
-            "{} is a Task; --workspace opens a Wave or repository. Run {instead}, or lf open --task {} without --workspace",
+            "{} is a Task; --workspace opens a Wave or repository. Run {instead}, or lf open --work {} for its conversation",
             task.identifier,
             task.identifier
         );

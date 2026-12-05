@@ -572,6 +572,17 @@ impl SqliteStore {
         Ok(terminals)
     }
 
+    pub fn task_ids_in_work(
+        &self,
+        work: &loopflow_model::id::WorkId,
+    ) -> StoreResult<std::collections::HashSet<TaskId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let subtree = crate::work::ancestry::subtree("?1");
+        let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
+        let rows = query.query_map([work], |row| row.get::<_, String>(0).map(TaskId::from_raw))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn task_ids_in_wave(
         &self,
         wave: &loopflow_model::id::WaveId,

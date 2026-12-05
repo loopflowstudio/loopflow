@@ -14,14 +14,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Args)]
 pub struct TargetArgs {
     /// Select Work by ID, name, path, or tracker identifier.
-    #[arg(long, conflicts_with_all = ["task", "wave", "repository"])]
+    #[arg(long, aliases = ["task", "wave"], conflicts_with = "repository")]
     work: Option<String>,
-    /// Select a Task by ID or issue identifier.
-    #[arg(long, conflicts_with_all = ["wave", "repository"])]
-    task: Option<String>,
-    /// Select a Wave in this repository.
-    #[arg(long, conflicts_with = "repository")]
-    wave: Option<String>,
     /// Select the repository itself.
     #[arg(long)]
     repository: bool,
@@ -29,6 +23,10 @@ pub struct TargetArgs {
 
 impl TargetArgs {
     fn target(&self, directory: &Path, global_work: Option<&str>) -> Result<Target> {
+        anyhow::ensure!(
+            global_work.is_none() || (self.work.is_none() && !self.repository),
+            "select one Work scope"
+        );
         if let Some(address) = self.work.as_deref().or(global_work) {
             let work = super::work::lookup(directory, address)?
                 .with_context(|| format!("unknown Work {address:?}"))?;
@@ -38,11 +36,11 @@ impl TargetArgs {
                 Target::Repository
             });
         }
-        Ok(Target::from_flags(
-            self.task.as_deref(),
-            self.wave.as_deref(),
-            self.repository,
-        ))
+        Ok(if self.repository {
+            Target::Repository
+        } else {
+            Target::Ambient
+        })
     }
 }
 
@@ -62,24 +60,11 @@ pub enum Target {
 }
 
 impl Target {
-    fn from_flags(task: Option<&str>, wave: Option<&str>, repository: bool) -> Self {
-        if let Some(task) = task {
-            Self::Task(task.into())
-        } else if let Some(wave) = wave {
-            Self::Wave(wave.into())
-        } else if repository {
-            Self::Repository
-        } else {
-            Self::Ambient
-        }
-    }
-
     pub fn flags(&self) -> Vec<String> {
         match self {
             Self::Ambient => vec![],
             Self::Repository => vec!["--repository".into()],
-            Self::Wave(wave) => vec!["--wave".into(), wave.clone()],
-            Self::Task(task) => vec!["--task".into(), task.clone()],
+            Self::Wave(work) | Self::Task(work) => vec!["--work".into(), work.clone()],
         }
     }
 

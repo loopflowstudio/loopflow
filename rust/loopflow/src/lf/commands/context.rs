@@ -61,7 +61,14 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
         repo = binding.cwd.clone();
     }
     let wave = wave
-        .map(str::to_owned)
+        .map(|wave| {
+            loopflow_execution::work::wave::context::resolve_managed_wave_sync(
+                Some(&repo),
+                Some(wave),
+            )
+            .map(|wave| wave.slug().to_string())
+        })
+        .transpose()?
         .or_else(|| {
             binding
                 .as_ref()

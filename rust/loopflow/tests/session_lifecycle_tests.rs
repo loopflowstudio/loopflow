@@ -1289,6 +1289,12 @@ fn ensured_conversation_recovers_native_exit_before_history_is_published() {
 #[test]
 fn a_task_primary_is_one_of_its_own_conversations() {
     let fixture = Fixture::manual_conversations();
+    std::fs::write(
+        fixture.home.path().join("config.yaml"),
+        "default_agent: opencode
+",
+    )
+    .unwrap();
     let sole_path = fixture.repo.create_named_worktree("task-sole");
     let task = support::register_task_with_pr(
         fixture.home.path(),
@@ -1329,7 +1335,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     let primary = |args: &[&str]| -> Value {
         fixture.json(
             &[
-                &["session", "resume", "--prepare", "--json", "--task"],
+                &["session", "resume", "--prepare", "--json", "--work"],
                 args,
             ]
             .concat(),

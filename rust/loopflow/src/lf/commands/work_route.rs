@@ -157,6 +157,8 @@ pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result
 /// belong to the operation that takes up Work, and that command fetches
 /// unknown Tasks from the repository's tracker.
 pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
+    let directory = loopflow_execution::repo::working_directory()?;
+    resolve_navigation(cli, &directory)?;
     if matches!(
         cli.command,
         Some(Commands::Task {
@@ -189,10 +191,16 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
             cmd: TaskCommand::Update { issue, parent, .. },
         }) => (Some(issue), parent.as_mut(), None),
         Some(Commands::Task {
-            cmd: TaskCommand::List { work, wave, .. },
-        }) => (None, None, work.as_mut().or(wave.as_mut())),
+            cmd: TaskCommand::List { work, .. },
+        }) => (None, None, work.as_mut()),
         Some(Commands::Task { cmd }) => (cmd.selector_mut(), None, None),
-        Some(Commands::Context { task, .. }) => (task.as_mut(), None, None),
+        Some(Commands::Session {
+            cmd:
+                SessionCommand::Bind { task, .. }
+                | SessionCommand::Send {
+                    task: Some(task), ..
+                },
+        }) => (Some(task), None, None),
         _ => (None, None, None),
     };
     if cli.task.is_none()
@@ -208,7 +216,7 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
     };
     let repository = loopflow_execution::repository::current()?.map(|repo| repo.to_string());
     let scope = if repository.is_some() {
-        store.task_checkout_owner(&loopflow_execution::repo::working_directory()?)?
+        checkout_owner(&store, &directory)?
     } else {
         None
     };
@@ -241,6 +249,129 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<TaskId>> {
+    let Ok(root) = loopflow_execution::git::worktree_root(directory) else {
+        return Ok(None);
+    };
+    Ok(store.task_checkout_owner(&root)?)
+}
+
+/// Select the existing conversation or execution role from the Work row.
+pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> {
+    let connects = matches!(
+        &cli.command,
+        Some(Commands::Session {
+            cmd: SessionCommand::Resume { .. } | SessionCommand::New { .. }
+        })
+    );
+    if connects && !(cli.task.is_some() && cli.wave.is_some()) {
+        cli.work = cli.work.take().or(cli.task.take()).or(cli.wave.take());
+    }
+    let Some(address) = cli.work.as_deref() else {
+        return Ok(());
+    };
+    let execution = matches!(
+        &cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. } | TaskCommand::Auto { .. }
+        })
+    );
+    if !connects
+        && !execution
+        && !cli.may_launch_agent()
+        && !matches!(
+            &cli.command,
+            Some(
+                Commands::Open(_)
+                    | Commands::Context { .. }
+                    | Commands::Steer { .. }
+                    | Commands::Wt { .. }
+            )
+        )
+    {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        !matches!(
+            &cli.command,
+            Some(Commands::Steer {
+                target: Some(_),
+                ..
+            })
+        ),
+        "select Work with either --work or a positional target"
+    );
+    let exact_session = matches!(
+        &cli.command,
+        Some(Commands::Session {
+            cmd: SessionCommand::Resume { id: Some(_), .. }
+                | SessionCommand::New { id: Some(_), .. }
+        })
+    );
+    let Some(store) = read_registry()? else {
+        if exact_session {
+            cli.work = None;
+            return Ok(());
+        }
+        if cli.explain && connects {
+            cli.task = cli.work.take();
+            return Ok(());
+        }
+        anyhow::bail!("cannot resolve Work {address:?}: planning registry unavailable");
+    };
+    let selected = super::work::select(&store, directory, address, !cli.selects_repository())?;
+    let Some(work) = selected else {
+        // Run and checkout can take up a tracker issue that is not saved here yet.
+        if exact_session {
+            cli.work = None;
+            return Ok(());
+        }
+        if execution || (connects && cli.explain) {
+            cli.task = cli.work.take();
+            return Ok(());
+        }
+        anyhow::bail!("unknown Work {address:?}");
+    };
+    if work.parent_id.is_none() {
+        cli.work = None;
+        anyhow::ensure!(
+            !execution,
+            "the repository root has no Work checkout; select a child to run"
+        );
+        cli.repository = Some(RepositoryId::from_raw(work.id.to_string()));
+        return Ok(());
+    }
+    let id = work.id.to_string();
+    if let Some(task) = &cli.task {
+        let other = super::work::select(&store, directory, task, !cli.selects_repository())?;
+        anyhow::ensure!(
+            other.as_ref().is_some_and(|other| other.id == work.id),
+            "conflicting Work selections: {task} and {address}"
+        );
+    }
+    cli.work = None;
+    let overview = matches!(&cli.command, Some(Commands::Open(args)) if args.workspace);
+    if !execution
+        && work.short_name.is_some()
+        && loopflow_model::id::WaveId::parse(&id).is_ok()
+        && (overview
+            || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
+                && TaskPeer::resolve(&store, &TaskId::from_raw(&id))?.is_none()))
+    {
+        if !connects && cli.may_launch_agent() {
+            cli.work = Some(id.clone());
+        }
+        cli.wave = Some(id);
+    } else {
+        anyhow::ensure!(
+            cli.wt.is_none(),
+            "--work selects a checkout; use --cwd to choose a directory"
+        );
+        cli.task = Some(id);
+    }
+    Ok(())
+}
+
 fn launch_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
         Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. })
@@ -250,11 +381,6 @@ fn launch_task(cli: &Cli) -> Option<&str> {
         Some(Commands::Task {
             cmd: TaskCommand::Run { issue, .. } | TaskCommand::Checkout { issue, .. },
         }) => issue.as_deref().or(cli.task.as_deref()),
-        // `resume [<session>] --task X` opens the Task's conversation where
-        // the Task runs, wherever that Session last moved.
-        Some(Commands::Session {
-            cmd: SessionCommand::Resume { connection, .. },
-        }) if connection.task.is_some() => connection.task.as_deref(),
         Some(Commands::Task {
             cmd:
                 TaskCommand::Find { issue, .. }
@@ -431,13 +557,19 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         if forwarded[i] == "--" {
             break;
         }
-        if forwarded[i] == "--task" && i + 1 < forwarded.len() {
-            forwarded[i + 1] = route.task_id.to_string();
-            found = true;
-            i += 1;
-        } else if forwarded[i].starts_with("--task=") {
-            forwarded[i] = format!("--task={}", route.task_id);
-            found = true;
+        let (name, attached) = forwarded[i]
+            .split_once('=')
+            .map_or((forwarded[i].as_str(), false), |(name, _)| (name, true));
+        if matches!(name, "--work" | "--task") || (name == "--wave" && cli.wave.is_none()) {
+            if attached {
+                forwarded[i] = format!("--task={}", route.task_id);
+                found = true;
+            } else if i + 1 < forwarded.len() {
+                forwarded[i] = "--task".into();
+                forwarded[i + 1] = route.task_id.to_string();
+                found = true;
+                i += 1;
+            }
         }
         i += 1;
     }
@@ -476,13 +608,8 @@ pub(super) fn resumed_session(cli: &Cli) -> Option<&str> {
 pub(super) fn resumed_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
         Some(Commands::Session {
-            cmd:
-                SessionCommand::Resume {
-                    id: None,
-                    connection,
-                    ..
-                },
-        }) => connection.task.as_deref(),
+            cmd: SessionCommand::Resume { id: None, .. },
+        }) => cli.task.as_deref(),
         _ => None,
     }
 }
@@ -641,16 +768,17 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     let mut forwarded = Vec::new();
     let mut iter = args[1..].iter();
     while let Some(arg) = iter.next() {
-        if arg == "--repo" {
+        if matches!(arg.as_str(), "--repo" | "--work" | "--wave" | "--task") {
             iter.next();
-        } else if !arg.starts_with("--repo=") {
+        } else if !["--repo=", "--work=", "--wave=", "--task="]
+            .iter()
+            .any(|flag| arg.starts_with(flag))
+        {
             forwarded.push(arg.clone());
         }
     }
-    if cli.wave.is_none() {
-        if let Some(wave) = &wave {
-            forwarded.splice(0..0, ["--wave".into(), wave.clone()]);
-        }
+    if let Some(wave) = &wave {
+        forwarded.splice(0..0, ["--work".into(), wave.clone()]);
     }
     let repository = repository
         .ok_or_else(|| anyhow!("{scope} runs on Machine {machine}; run `lf repo` here so it can address the repository"))?;

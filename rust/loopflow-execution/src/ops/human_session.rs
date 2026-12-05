@@ -935,16 +935,17 @@ pub async fn list(
     workspace::associate(store, &mut sessions).await?;
     turns::read(&store.sqlite, &mut sessions)?;
     if lists_raw(filter) {
-        let wave_tasks = match &filter.wave {
-            Some(wave) => Some(store.sqlite.task_ids_in_wave(wave)?),
-            None => None,
+        let subtree = match (&filter.work, &filter.wave) {
+            (Some(work), _) => Some(store.sqlite.task_ids_in_work(work)?),
+            (None, Some(wave)) => Some(store.sqlite.task_ids_in_wave(wave)?),
+            (None, None) => None,
         };
         let raw = turns::raw(&store.sqlite, filter.repo.as_deref())?;
         sessions.extend(raw.into_iter().filter(|raw| {
             (!filter.available || raw.availability.is_some())
                 && (!filter.orphan || raw.task_ids.is_empty())
                 && task.as_ref().is_none_or(|id| raw.task_ids.contains(id))
-                && wave_tasks
+                && subtree
                     .as_ref()
                     .is_none_or(|ids| raw.task_ids.iter().any(|id| ids.contains(id)))
         }));

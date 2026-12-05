@@ -87,15 +87,12 @@ pub enum HistoryCommand {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
         #[arg(long, default_value = "7d")]
         since: String,
-        /// Scope to one Wave by name
-        #[arg(long)]
-        wave: Option<String>,
-        /// Scope to one Project by slug
-        #[arg(long)]
+        /// Search Sessions on this Work and its descendants
+        #[arg(long, aliases = ["wave", "task"], conflicts_with = "project")]
+        work: Option<String>,
+        /// Scope to a linked Project by slug
+        #[arg(long, hide = true)]
         project: Option<String>,
-        /// Scope to one Task by Linear identifier
-        #[arg(long)]
-        task: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
         #[arg(long)]
@@ -192,18 +189,17 @@ pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
         HistoryCommand::Search {
             text,
             since,
-            wave,
+            work,
             project,
-            task,
             limit,
             json,
         } => super::history_transcript::search(
             text,
             since,
             super::WorkFilter {
-                wave: wave.as_deref(),
+                work: work.as_deref(),
                 project: project.as_deref(),
-                task: task.as_deref(),
+                current_repository: work.is_some(),
                 ..Default::default()
             },
             *limit,

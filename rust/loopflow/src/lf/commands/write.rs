@@ -1253,8 +1253,9 @@ impl Write {
             _ => anyhow::bail!("not a Session preparation"),
         };
         args.extend(words.into_iter().map(str::to_owned));
-        let cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
+        let mut cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
             .and_then(crate::lf::Cli::checked)?;
+        super::work_route::resolve_navigation(&mut cli, self.directory())?;
         Ok((cli, args))
     }
 

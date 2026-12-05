@@ -322,37 +322,54 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
     for name in ["peer", "sibling", "parent", "taskless"] {
         store.test_session(name, &crate::session_record::new_artifact_key());
     }
-    let root = loopflow_model::id::WaveId::new();
-    let child = loopflow_model::id::WaveId::new();
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+
+    const REPOSITORY: &str = "repo_00000000000040008000000000000001";
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,'/repo',1)",
+            [REPOSITORY],
+        )
+        .unwrap();
+    let root = WorkId::new();
+    let middle = WorkId::new();
+    let child = WorkId::new();
+    for (id, parent, name) in [
+        (&root, WorkId::parse(REPOSITORY).unwrap(), Some("root")),
+        (&middle, root.clone(), None),
+        (&child, middle.clone(), Some("child")),
+    ] {
+        store
+            .save_work(
+                "/repo",
+                id,
+                &[
+                    PlanField::Parent(Some(parent)),
+                    PlanField::ShortName(name.map(str::to_owned)),
+                    PlanField::Title(Some(name.unwrap_or("Deliver the changes").into())),
+                ],
+                None,
+            )
+            .unwrap();
+    }
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO waves(id,name,repo,created_at) VALUES(?1,'root','/repo',1)",
-            [&root],
-        )
-        .unwrap();
-        conn.execute("INSERT INTO waves(id,name,repo,parent_wave_id,created_at) VALUES(?1,'child','/repo',?2,1)", params![child,root]).unwrap();
-        conn.execute(
-            "INSERT INTO projects(id,wave_id,created_at) VALUES('project',?1,1)",
-            [&child],
+            "INSERT INTO tasks(repository_id,id,parent_task_id,issue_identifier,created_at)
+             VALUES(?1,'task',?2,'T-1',1),(?1,'sibling-task',?2,'T-2',1)",
+            params![REPOSITORY, child],
         )
         .unwrap();
         conn.execute_batch(
-            "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
-            INSERT INTO tasks(repository_id,id,project_id,issue_identifier,created_at)
-            SELECT 'repo_00000000000040008000000000000001',t.id,'project',t.identifier,1
-            FROM projects p, (SELECT 'task' AS id,'T-1' AS identifier UNION ALL SELECT 'sibling-task','T-2') t
-            WHERE p.id='project';
-            INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task'),('sibling-task','/sibling');
-            UPDATE agent_sessions SET repo='/repo',cwd='/';",
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE agent_sessions SET task_id=CASE id WHEN 'sibling' THEN 'sibling-task' ELSE 'task' END,
-                wave_id=?1 WHERE id IN ('session','peer','sibling')",
-            [&child],
-        )
-        .unwrap();
+            "INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task'),('sibling-task','/sibling');
+             UPDATE agent_sessions SET repo='/repo',cwd='/';
+             UPDATE agent_sessions SET task_id=CASE id WHEN 'sibling' THEN 'sibling-task' ELSE 'task' END
+             WHERE id IN ('session','peer','sibling');",
+        ).unwrap();
         conn.execute(
             "UPDATE agent_sessions SET wave_id=?1 WHERE id='parent'",
             [&root],
@@ -408,6 +425,16 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
         .unwrap();
     assert_eq!(store.session_steers("peer", 0, 32).unwrap().pending, 3);
     assert_eq!(store.session_steers("session", 0, 32).unwrap().pending, 0);
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET parent_task_id=?1 WHERE id='sibling-task'",
+            [REPOSITORY],
+        )
+        .unwrap();
+    assert_eq!(store.session_steers("sibling", 0, 32).unwrap().pending, 1);
 }
 
 #[test]

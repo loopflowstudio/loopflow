@@ -133,23 +133,23 @@ pub struct Cli {
     #[arg(long, requires = "machine")]
     pub forward_agent: bool,
 
-    /// Add Wave context and identity without changing the working directory
-    #[arg(long, value_name = "WAVE")]
+    /// Released spelling for selecting a named area.
+    #[arg(long, value_name = "WAVE", hide = true)]
     pub wave: Option<String>,
 
     /// Select Work by ID, name, path, or tracker identifier
     #[arg(long, value_name = "SELECTOR", conflicts_with_all = ["wave", "task"])]
     pub work: Option<String>,
 
-    /// Execute in this Task's checkout
-    #[arg(long, value_name = "TASK", conflicts_with = "wt")]
+    /// Released spelling for selecting a checkout.
+    #[arg(long, value_name = "TASK", conflicts_with = "wt", hide = true)]
     pub task: Option<String>,
 
     /// Execute in an existing worktree by name or branch
     #[arg(long, value_name = "NAME", conflicts_with = "task")]
     pub wt: Option<String>,
 
-    /// Run in this directory; Work still comes from `--task` or `--wave`
+    /// Run in this directory; Work still comes from `--work`
     #[arg(long, value_name = "PATH", conflicts_with = "wt")]
     pub cwd: Option<PathBuf>,
 
@@ -307,49 +307,92 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
-        let history_scope = match &self.command {
+        // Container reads and Session navigation accept the same selector in
+        // either flag position. Keep the released checkout routing for callers
+        // that explicitly supply both a Task and its Wave on older commands.
+        let connects = matches!(
+            &self.command,
             Some(Commands::Session {
-                cmd: SessionCommand::Usage(args),
-            }) if args.session.is_none() && !args.binds && args.parent.is_none() => {
-                Some(args.work.is_some() || args.project.is_some())
-            }
-            Some(Commands::Session {
-                cmd:
-                    SessionCommand::History {
-                        id: None,
-                        feed,
-                        cmd: None,
-                        ..
-                    },
-            }) => Some(feed.work.is_some() || feed.project.is_some()),
+                cmd: SessionCommand::Resume { .. } | SessionCommand::New { .. },
+            })
+        );
+        let navigation = connects || matches!(&self.command, Some(Commands::Context { .. }));
+        let local_scope = match &mut self.command {
+            Some(Commands::Task {
+                cmd: TaskCommand::List { work, .. },
+            }) => Some((work, false)),
+            Some(Commands::Context { work, .. }) => Some((work, false)),
+            Some(Commands::Session { cmd }) => match cmd {
+                SessionCommand::Resume { connection, .. }
+                | SessionCommand::New { connection, .. } => Some((&mut connection.work, false)),
+                SessionCommand::List(args) => Some((&mut args.work, args.orphan)),
+                SessionCommand::Usage(args)
+                    if args.session.is_none() && !args.binds && args.parent.is_none() =>
+                {
+                    Some((&mut args.work, args.project.is_some()))
+                }
+                SessionCommand::History {
+                    id: None,
+                    feed,
+                    cmd: None,
+                    ..
+                } => Some((&mut feed.work, feed.project.is_some())),
+                SessionCommand::History {
+                    cmd: Some(commands::history::HistoryCommand::Search { work, project, .. }),
+                    ..
+                } => Some((work, project.is_some())),
+                _ => None,
+            },
             _ => None,
         };
-        if let Some(has_scope) = history_scope {
-            if (self.task.is_some() && self.wave.is_some())
-                || (has_scope
-                    && (self.work.is_some() || self.task.is_some() || self.wave.is_some()))
-            {
+        if let Some((local, incompatible)) = local_scope {
+            let count = [
+                local.is_some(),
+                self.work.is_some(),
+                self.task.is_some(),
+                self.wave.is_some(),
+            ]
+            .into_iter()
+            .filter(|set| *set)
+            .count();
+            if count > 1 || (count != 0 && incompatible) {
                 return Err(clap::Error::raw(
                     clap::error::ErrorKind::ArgumentConflict,
-                    "select a history scope only once",
+                    "select one Work scope",
                 ));
             }
+            let selected = local
+                .take()
+                .or(self.work.take())
+                .or(self.task.take())
+                .or(self.wave.take());
+            if navigation {
+                self.work = selected;
+            } else {
+                *local = selected;
+            }
+        }
+        if matches!(
+            &self.command,
+            Some(Commands::Open(_) | Commands::Steer { .. } | Commands::Memory { .. })
+        ) && !(self.task.is_some() && self.wave.is_some())
+        {
             self.work = self.work.take().or(self.task.take()).or(self.wave.take());
         }
-        if self.work.is_some()
-            && history_scope.is_none()
-            && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration() || matches!(cmd, ConfigCommand::Settings { .. }))
-            && !matches!(
-                &self.command,
-                Some(Commands::Task {
-                    cmd: TaskCommand::List { .. } | TaskCommand::Status { .. }
-                })
+        if matches!(
+            &self.command,
+            Some(
+                Commands::Task {
+                    cmd: TaskCommand::Status { .. }
+                } | Commands::Config {
+                    cmd: ConfigCommand::Settings { .. }
+                }
             )
+        ) || matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration())
         {
-            return Err(clap::Error::raw(
-                clap::error::ErrorKind::ArgumentConflict,
-                "--work is unavailable for this command",
-            ));
+            if !(self.task.is_some() && self.wave.is_some()) {
+                self.work = self.work.take().or(self.task.take()).or(self.wave.take());
+            }
         }
         if let Some(Commands::Open(open)) = &mut self.command {
             if let Some(machine) = self.machine.take() {
@@ -364,22 +407,11 @@ impl Cli {
                 && (open.selection.session.is_none()
                     || self.task.is_some()
                     || self.wave.is_some()
+                    || self.work.is_some()
                     || open.selection.url.is_some())
             {
                 return Err(clap::Error::raw(clap::error::ErrorKind::ArgumentConflict,
-                    "use --machine with --session for a Session on that Machine; a Task selects its own Machine"));
-            }
-        }
-        if let Some(Commands::Session { cmd }) = &self.command {
-            let selected = match cmd {
-                SessionCommand::Resume { id, connection, .. }
-                | SessionCommand::New { id, connection, .. } => Some((id.as_deref(), connection)),
-                _ => None,
-            };
-            if let Some((id, connection)) = selected {
-                connection.target(&self, id).map_err(|error| {
-                    clap::Error::raw(clap::error::ErrorKind::ArgumentConflict, error.to_string())
-                })?;
+                    "use --machine with --session for a Session on that Machine; Work selects its own Machine"));
             }
         }
         // `lf task auto on ISSUE` selects its Task as `--task` does: it runs it.
@@ -403,17 +435,38 @@ impl Cli {
                 self.task = Some(issue);
             }
         }
-        // Work routing consumes the same explicit selector in either flag position.
-        if let Some(Commands::Session {
-            cmd: SessionCommand::Resume { connection, .. } | SessionCommand::New { connection, .. },
-        }) = &mut self.command
+        if self.work.is_some()
+            && !connects
+            && !self.may_launch_agent()
+            && !matches!(
+                &self.command,
+                Some(
+                    Commands::Open(_)
+                        | Commands::Steer { .. }
+                        | Commands::Context { .. }
+                        | Commands::Memory {
+                            cmd: commands::memory::MemoryCommand::Add { .. }
+                                | commands::memory::MemoryCommand::List { .. }
+                                | commands::memory::MemoryCommand::Promote { .. }
+                                | commands::memory::MemoryCommand::Search { .. }
+                        }
+                        | Commands::Config {
+                            cmd: ConfigCommand::Settings { .. }
+                        }
+                        | Commands::Task {
+                            cmd: TaskCommand::Status { .. }
+                                | TaskCommand::Checkout { .. }
+                                | TaskCommand::Auto { .. }
+                        }
+                        | Commands::Wt { .. }
+                )
+            )
+            && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration())
         {
-            if connection.task.is_some() {
-                self.task = connection.task.take();
-            }
-            if connection.wave.is_some() {
-                self.wave = connection.wave.take();
-            }
+            return Err(clap::Error::raw(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--work is unavailable for this command",
+            ));
         }
         if self.json && !self.context && !self.explain {
             return Err(clap::Error::raw(clap::error::ErrorKind::ArgumentConflict,
@@ -523,7 +576,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: TaskCommand,
     },
-    /// Save and read memory on Tasks, Waves, and repositories
+    /// Save and read memory on Work
     Memory {
         #[command(subcommand)]
         cmd: commands::memory::MemoryCommand,
@@ -534,7 +587,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: WaveCommand,
     },
-    /// Direct agents: a Session, a Task's Sessions, or with `--wave` or `--repo` every Session there
+    /// Direct a Session or the Sessions on selected Work
     ///
     /// The steer is saved; each Session it applies to reads it after its next
     /// tool call, or when it is next woken or prompted. A stopped Session it
@@ -544,10 +597,10 @@ pub enum Commands {
     /// `lf session steers SESSION` shows what a Session has read.
     #[command(
         allow_missing_positional = true,
-        after_help = "lf steer SESSION 'skip the vendored code'\nlf -b steer SESSION 'what changed?'\nlf steer LOO-12 'keep the public API'\nlf --wave parser steer 'prioritize the tokenizer'\nlf --repo . steer 'hold merges until the release is cut'"
+        after_help = "lf steer SESSION 'skip the vendored code'\nlf -b steer SESSION 'what changed?'\nlf steer LOO-12 'keep the public API'\nlf --work parser steer 'prioritize the tokenizer'\nlf --repo . steer 'hold merges until the release is cut'"
     )]
     Steer {
-        /// A Session or Task ID; omit it with `--wave` or `--repo`
+        /// Session ID or Work selector. Omit it with `--work` or `--repo`.
         target: Option<String>,
         message: String,
         /// Print the saved steer or the Task delivery receipt
@@ -559,7 +612,7 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: SessionCommand,
     },
-    /// Open one conversation here, in a sibling tab, or a repository/Wave overview
+    /// Open a conversation or workspace for selected Work
     Open(commands::open::OpenArgs),
     /// Build and open interactive review pages
     #[command(
@@ -660,16 +713,13 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Show Wave memory size targets, their sources, and current usage
+    /// Show Work memory targets, their sources, and current usage
     Context {
         #[arg(long)]
         json: bool,
-        /// Inspect a Wave's local authored context
-        #[arg(long, conflicts_with = "task")]
-        wave: Option<String>,
-        /// Inspect a Task's checkout and Wave context
-        #[arg(long)]
-        task: Option<String>,
+        /// Inspect context for this Work
+        #[arg(long, aliases = ["task", "wave"])]
+        work: Option<String>,
     },
     /// Internal provider turn-boundary hook: context at startup and compaction,
     /// steers at tool and prompt boundaries, Linear fetch at turn end.
@@ -1600,10 +1650,9 @@ pub struct SessionConnectionArgs {
     /// Attach without taking the terminal size until focus or input
     #[arg(long)]
     pub unfocused: bool,
-    #[arg(long, conflicts_with = "wave")]
-    pub task: Option<String>,
-    #[arg(long)]
-    pub wave: Option<String>,
+    /// Select the Work whose primary Session to open
+    #[arg(long, aliases = ["task", "wave"])]
+    pub work: Option<String>,
     /// Return connection data without starting the provider
     #[arg(long)]
     pub prepare: bool,
@@ -1617,20 +1666,8 @@ impl SessionConnectionArgs {
         cli: &'a Cli,
         id: Option<&'a str>,
     ) -> anyhow::Result<loopflow_execution::ops::human_session::SessionTarget<'a>> {
-        anyhow::ensure!(
-            self.task.is_none() || cli.task.is_none(),
-            "select a Task only once"
-        );
-        anyhow::ensure!(
-            self.wave.is_none() || cli.wave.is_none(),
-            "select a Wave only once"
-        );
         use loopflow_execution::ops::human_session::SessionTarget;
-        let target = SessionTarget::from_selectors(
-            id,
-            self.task.as_deref().or(cli.task.as_deref()),
-            self.wave.as_deref().or(cli.wave.as_deref()),
-        )?;
+        let target = SessionTarget::from_selectors(id, cli.task.as_deref(), cli.wave.as_deref())?;
         Ok(
             if matches!(target, SessionTarget::Context) && cli.selects_repository() {
                 SessionTarget::Repository
@@ -1669,16 +1706,14 @@ pub struct SessionListArgs {
     /// Previous page's next identity; keep the same filters
     #[arg(long, requires = "page")]
     pub after: Option<String>,
-    #[arg(long)]
-    pub task: Option<String>,
-    /// Conversations attributed to this Wave or to one of its Tasks
-    #[arg(long, id = "session_wave", value_name = "W")]
-    pub wave: Option<String>,
+    /// Conversations on this Work and its descendants
+    #[arg(long, aliases = ["task", "wave"], value_name = "SELECTOR")]
+    pub work: Option<String>,
     /// Current primary conversations; omit the value to include all three scopes
     #[arg(long, value_enum, num_args = 0..=1, default_missing_value = "all", value_name = "task|wave|repository")]
     pub primary: Option<loopflow_execution::session::SessionPrimary>,
     /// Outside the work model: no Task association and no Wave
-    #[arg(long, conflicts_with = "task")]
+    #[arg(long, conflicts_with = "work")]
     pub orphan: bool,
     #[arg(long)]
     pub search: Option<String>,
@@ -1784,7 +1819,7 @@ pub enum SessionCommand {
     )]
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
-        /// `--task`/`--wave` the ID selects and the Work makes it managed
+        /// `--work` the Session ID takes precedence
         id: Option<String>,
         #[command(flatten)]
         connection: SessionConnectionArgs,
@@ -1806,7 +1841,7 @@ pub enum SessionCommand {
         #[arg(long)]
         request_id: Option<String>,
         /// Session ID, Task identifier, or provider conversation ID
-        #[arg(conflicts_with_all = ["task", "wave"])]
+        #[arg(conflicts_with = "work")]
         id: Option<String>,
         #[command(flatten)]
         connection: SessionConnectionArgs,
@@ -1830,8 +1865,8 @@ pub enum SessionCommand {
     Bind {
         /// Session ID or provider conversation ID
         id: String,
-        /// The Task, by its issue identifier (e.g. INF-123) or stable Task ID
-        #[arg(long)]
+        /// Work by ID, name, path, or tracker identifier
+        #[arg(long = "work", alias = "task")]
         task: String,
         /// Resolve the exact target without assigning the Session
         #[arg(long)]
@@ -1849,8 +1884,8 @@ pub enum SessionCommand {
         /// conversation to carry
         #[arg(required_unless_present = "task")]
         id: Option<String>,
-        /// Send this Task with its Session, as `lf task move --machine` does
-        #[arg(long)]
+        /// Send this Work with its Session, as `lf work move --machine` does
+        #[arg(long = "work", alias = "task")]
         task: Option<String>,
         /// The Machine it moves to, by label or id
         #[arg(long)]
@@ -2130,7 +2165,7 @@ impl AutoCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
-    /// Read one Task, its PR, checks, Graphs, comments and current Session
+    /// Read one Work, its PR, checks, Graphs, comments and current Session
     Detail {
         issue: String,
         #[arg(long)]
@@ -2140,7 +2175,7 @@ pub enum TaskCommand {
     },
     /// List open Work in the selected repository
     List {
-        /// Only Tasks whose title or identifier contains this text
+        /// Only Work whose title or identifier contains this text
         query: Option<String>,
         /// List named areas
         #[arg(long)]
@@ -2152,28 +2187,26 @@ pub enum TaskCommand {
         #[arg(long, conflicts_with = "subscribe")]
         tree: bool,
         /// Limit to a Work subtree
-        #[arg(long)]
+        #[arg(long, aliases = ["task", "wave"])]
         work: Option<String>,
-        #[arg(long, hide = true, conflicts_with = "work")]
-        wave: Option<String>,
         /// Project ID, provider ID, slug or name
         #[arg(long)]
         project: Option<String>,
-        /// Only Tasks in this state
+        /// Only Work in this state
         #[arg(long, value_parser = ["unstarted", "idle", "active", "moving", "paused", "done", "abandoned"])]
         state: Option<String>,
         #[arg(long)]
         json: bool,
-        /// Page closed (done or abandoned) Tasks instead, most recently closed first
+        /// Page closed (done or abandoned) Work instead, most recently closed first
         #[arg(long)]
         closed: bool,
-        /// Only Tasks closed since then: 7d, 24h, 30m or RFC3339
+        /// Only Work closed since then: 7d, 24h, 30m or RFC3339
         #[arg(long, requires = "closed")]
         since: Option<String>,
-        /// Previous page's `next` Task; keep the same filters
+        /// Previous page's `next` Work; keep the same filters
         #[arg(long, requires = "closed")]
         after: Option<String>,
-        /// Closed Tasks per page
+        /// Closed Work per page
         #[arg(long, requires = "closed", default_value_t = commands::waves::CLOSED_TASK_PAGE)]
         limit: usize,
         /// Print a JSON line now and each time the list changes, until stdin closes
@@ -2187,21 +2220,21 @@ pub enum TaskCommand {
         issue: String,
         #[arg(long)]
         json: bool,
-        /// Print a JSON line now and each time the Task changes, until stdin closes
+        /// Print a JSON line now and each time the Work changes, until stdin closes
         #[arg(short = 's', long)]
         subscribe: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
 
-    /// Exchange the repository plan with its hub, or sync a selected Task with its tracker
+    /// Exchange the repository plan with its hub, or sync a selected Work with its tracker
     Sync { issue: Option<String> },
-    /// Ensure tracked Task Work and its worktree without launching a Graph
+    /// Ensure tracked Work Work and its worktree without launching a Graph
     Checkout {
         issue: Option<String>,
         #[arg(long)]
         name: Option<String>,
-        /// Fork from another Task's branch; push if absent or an unpublished parent is ahead
+        /// Fork from another Work's branch; push if absent or an unpublished parent is ahead
         #[arg(long = "stack-on", value_name = "PARENT_TASK")]
         stack_on: Option<String>,
         #[arg(long)]
@@ -2209,39 +2242,39 @@ pub enum TaskCommand {
         /// Hand off a child-specific design from the caller's checkout
         #[arg(long, value_name = "PATH")]
         design: Option<PathBuf>,
-        /// Restore a missing Task branch from a deliberately recovered commit; never reset existing work
+        /// Restore a missing Work branch from a deliberately recovered commit; never reset existing work
         #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "name", "directive", "design"])]
         recover_from: Option<String>,
         #[arg(long)]
         json: bool,
     },
-    /// Run the Task's Graph in its worktree until the next interactive step;
+    /// Run the Work's Graph in its worktree until the next interactive step;
     /// returns once it runs (`-b` runs every step headless to `end` and waits)
     #[command(
-        after_help = "A Task keeps the graph it took up. Its first run can select a graph, inherit \
-a `graph` setting from Work, or use `code`. A run stops before each interactive step, where the Task waits for its \
-conversation; the next `lf task run` continues after it. A run that fails starts again at the \
+        after_help = "Work keeps the graph it took up. Its first run can select a graph, inherit \
+a `graph` setting from Work, or use `code`. A run stops before each interactive step, where Work waits for its \
+conversation; the next `lf work run` continues after it. A run that fails starts again at the \
 step that failed; the steps before it stay done, and --from reruns them. `-i` runs every step \
 with you in this terminal instead. A run that reaches a merging step, as `-b` does, may merge the PR \
-unless someone turned auto off; then it waits at the landing step until `lf task auto on`. `-b` turns \
+unless someone turned auto off; then it waits at the landing step until `lf work auto on`. `-b` turns \
 no auto on: a run carried again after it dies stops at its next interactive step. Add --open to open its primary conversation locally when the launch returns, \
 using lf open's ordinary host selection. Preview and --quote open nothing."
     )]
     Run {
         issue: Option<String>,
-        /// A graph to take up in place of the Task's own
+        /// A graph to take up in place of the Work's own
         graph: Option<String>,
         /// Start at this step instead: to go back, skip ahead, or wait at an interactive step
         #[arg(long, value_name = "STEP")]
         from: Option<String>,
         #[arg(long)]
         name: Option<String>,
-        /// Fork from another Task's branch; push if absent or an unpublished parent is ahead
+        /// Fork from another Work's branch; push if absent or an unpublished parent is ahead
         #[arg(long = "stack-on", value_name = "PARENT_TASK")]
         stack_on: Option<String>,
         #[arg(long)]
         directive: Option<String>,
-        /// Direction for this run, published to the Task
+        /// Direction for this run, published to the Work
         #[arg(long)]
         reason: Option<String>,
         /// Run on a free machine you own in this pool
@@ -2253,41 +2286,41 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Print where it would run and the most it could cost; run nothing
         #[arg(long)]
         quote: bool,
-        /// Open the Task's primary conversation locally after launch returns
+        /// Open the Work's primary conversation locally after launch returns
         #[arg(long)]
         open: bool,
         /// Print what the run set out to do, as `task.run` returns it
         #[arg(long)]
         json: bool,
     },
-    /// Complete a Task without moving its Graph; open children need --children
+    /// Complete a Work without moving its Graph; open children need --children
     #[command(
-        after_help = "A Task with open children refuses to complete, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level) where they stay open, or --children abandon to mark merged descendants done and abandon the rest, closing their PRs and deleting their branches. --children abandon refuses while a descendant it would abandon has a running Graph, headless run or active turn; a conversation idle at an interactive step is closed. `lf task reopen` reopens a done or abandoned Task."
+        after_help = "Work with open children refuses to complete, writing nothing, and lists every open descendant. Pass --children rehome to move its direct open children up to the nearest open ancestor (or to the top level) where they stay open, or --children abandon to mark merged descendants done and abandon the rest, closing their PRs and deleting their branches. --children abandon refuses while a descendant it would abandon has a running Graph, headless run or active turn; a conversation idle at an interactive step is closed. `lf work reopen` reopens completed or canceled Work."
     )]
     Complete {
         issue: String,
         /// What happens to open children: rehome keeps them open under the nearest open ancestor; abandon settles them
         #[arg(long, value_enum)]
         children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
-        /// Why, kept in the Task's completion
+        /// Why, kept in the Work's completion
         #[arg(long)]
         reason: Option<String>,
-        /// Print the completed Task
+        /// Print the completed Work
         #[arg(long)]
         json: bool,
     },
-    /// Reopen a done or abandoned Task at its current Graph position
+    /// Reopen a done or abandoned Work at its current Graph position
     Reopen {
         issue: String,
         #[arg(long)]
         reason: Option<String>,
-        /// Print the reopened Task
+        /// Print the reopened Work
         #[arg(long)]
         json: bool,
     },
     /// Create Work; with --run, also start its Graph
     #[command(
-        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the created Task; it does not select work to adopt. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session list --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Task. Main and Wave checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
+        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the new Work. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session list --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Work. Shared checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
     )]
     Create {
         /// Retry a submitted creation with the same identity and content
@@ -2299,7 +2332,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Existing linked checkout to adopt
         #[arg(long)]
         worktree: Option<PathBuf>,
-        /// What you want, in your words: the Task's notes, its first line the title.
+        /// What you want, in your words: the Work's notes, its first line the title.
         /// With --run, also the first turn of its conversation
         #[arg(conflicts_with = "notes")]
         request: Option<String>,
@@ -2324,7 +2357,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Markdown description. Use `-` to read stdin.
         #[arg(long = "description", alias = "notes")]
         notes: Option<String>,
-        /// Start it as `lf task run` does, then open its conversation here
+        /// Start it as `lf work run` does, then open its conversation here
         #[arg(long)]
         run: bool,
         /// The graph it takes up in place of the default
@@ -2333,13 +2366,13 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Claim the Task for you on this Machine
+    /// Claim the Work for you on this Machine
     Claim {
         issue: String,
         #[arg(long)]
         json: bool,
     },
-    /// Unassign the Task: nobody owns it and its tracker shows no assignee; nothing
+    /// Unassign the Work: nobody owns it and its tracker shows no assignee; nothing
     /// moves it until someone claims or runs it. History stays intact
     Unassign {
         issue: String,
@@ -2365,9 +2398,10 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Show durable Task facts and its recorded work
+    /// Show durable Work facts and its recorded work
     Status {
-        /// Task issue; defaults to the Task in this checkout
+        /// Work selector. Defaults to this checkout's Work.
+        #[arg(value_name = "SELECTOR")]
         issue: Option<String>,
         #[arg(long)]
         json: bool,
@@ -2377,7 +2411,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Show this Task's patch
+    /// Show this Work's patch
     Diff {
         issue: String,
         path: Option<String>,
@@ -2395,7 +2429,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long, conflicts_with_all = ["draft", "json"])]
         difftool: bool,
     },
-    /// List this Task's changed paths and comparison revisions
+    /// List this Work's changed paths and comparison revisions
     Changes {
         issue: String,
         #[arg(long, default_value = "parent")]
@@ -2406,13 +2440,13 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// What each of this Task's Session inputs was made of
+    /// What each of this Work's Session inputs was made of
     Context {
         issue: String,
         #[arg(long)]
         json: bool,
     },
-    /// Page the Graphs that ran for this Task
+    /// Page the Graphs that ran for this Work
     Runs {
         issue: String,
         /// Previous page's next identity
@@ -2421,7 +2455,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Find declarations of a name in this Task's checkout
+    /// Find declarations of a name in this Work's checkout
     Symbols {
         issue: String,
         name: String,
@@ -2431,7 +2465,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Search for literal text in this Task's checkout
+    /// Search for literal text in this Work's checkout
     Grep {
         issue: String,
         query: String,
@@ -2441,7 +2475,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Find files anywhere in this Task's checkout, including scratch
+    /// Find files anywhere in this Work's checkout, including scratch
     Find {
         issue: String,
         query: Option<String>,
@@ -2451,7 +2485,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// List one directory in this Task's worktree
+    /// List one directory in this Work's worktree
     Files {
         issue: String,
         #[arg(default_value = ".")]
@@ -2463,7 +2497,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Read one file from the Task checkout
+    /// Read one file from the Work checkout
     File {
         issue: String,
         path: String,
@@ -2485,9 +2519,10 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Cancel the Task in its tracker and locally, close its PRs and delete its branches
+    /// Cancel Work and close any linked issue or PR. Its children keep their placement.
     Abandon {
-        /// Issue ID or branch; defaults to the Task in this checkout
+        /// Work ID, name, path, or tracker identifier. Defaults to this checkout's Work.
+        #[arg(value_name = "SELECTOR")]
         issue: Option<String>,
         #[arg(short = 'f', long)]
         force: bool,
@@ -2510,17 +2545,15 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Open the description in your Git editor
         #[arg(long)]
         edit: bool,
-        /// Zero-based position in the Project's Task order
+        /// Zero-based position in the Project's Work order
         #[arg(long)]
         rank: Option<u32>,
         /// Assignee identity; tracker user ID in connected plans
         #[arg(long)]
         assignee: Option<String>,
-        /// Parent Task ID or identifier, or `none` to clear
-        #[arg(long, value_name = "ID")]
+        /// Parent Work selector, or `none` for the repository root
+        #[arg(long, value_name = "SELECTOR")]
         parent: Option<String>,
-        #[arg(short = 'w', long)]
-        wave: Option<String>,
         /// Print the updated Work as JSON
         #[arg(long)]
         json: bool,
@@ -2552,49 +2585,41 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Change Task membership, or move the Task to another Machine, preserving its recorded work
+    /// Move Work to another Machine, preserving its checkout and recorded work
     #[command(
-        after_help = "`--machine` stops the Task's Graph, commits and pushes its worktree, and moves it with its Session, then continues the Graph on that Machine at the step that was running. The terminal showing the Session prints `lf resume --task <ID>` to open it there. A worktree mid-merge or mid-rebase refuses to move. A move that was sent but did not arrive shows in `lf task status`; the same command delivers it.\n  lf task move LOO-12 --machine mini"
+        after_help = "`--machine` stops the Graph, commits and pushes the checkout, transfers Work and its Session, and continues the Graph at its saved step. A checkout mid-merge or mid-rebase refuses to move. If a transfer fails to arrive, rerun the command to deliver it. Use `lf work update --parent` to change tree placement.
+  lf work move LOO-12 --machine mini"
     )]
     Move {
         issue: String,
-        #[arg(
-            short = 'w',
-            long,
-            required_unless_present_any = ["no_wave", "machine"],
-            conflicts_with_all = ["no_wave", "machine"]
-        )]
-        wave: Option<String>,
-        #[arg(long, conflicts_with = "machine")]
-        no_wave: bool,
-        /// Move the Task to this Machine, by label or id
+        /// Destination Machine label or ID
         #[arg(long, value_name = "LABEL_OR_ID")]
-        machine: Option<String>,
-        #[arg(long, requires = "machine")]
+        machine: String,
+        #[arg(long)]
         json: bool,
     },
-    /// Post progress to the Task's thread; an agent's report carries its Session's provenance
+    /// Post progress to the Work's thread; an agent's report carries its Session's provenance
     Report {
         issue: String,
         message: String,
-        #[arg(short = 'w', long)]
+        #[arg(short = 'w', long, hide = true)]
         wave: Option<String>,
         /// Print the thread with the entry
         #[arg(long)]
         json: bool,
     },
-    /// Turn the Task's auto setting on or off: who takes its interactive steps
+    /// Turn the Work's auto setting on or off: who takes its interactive steps
     Auto {
         #[command(subcommand)]
         cmd: AutoCommand,
     },
-    /// Hold the Task’s Graph at its current step and keep its conversation open
+    /// Hold the Work’s Graph at its current step and keep its conversation open
     Pause {
         issue: String,
         #[arg(long)]
         json: bool,
     },
-    /// Lift the hold on a Task and optionally run its interrupted step
+    /// Lift the hold on a Work and optionally run its interrupted step
     Unpause {
         issue: String,
         /// Resume automatic work. Keep review, an auto-off landing stop, and the end in place.
@@ -2603,7 +2628,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Stop the Task's running Graph or Task run and its scheduled automation
+    /// Stop the Work's running Graph or Work run and its scheduled automation
     Interrupt {
         issue: String,
         #[arg(long)]
@@ -3567,7 +3592,7 @@ mod tests {
                 panic!("session list")
             };
             assert_eq!(args.primary, Some(expected));
-            assert_eq!(args.wave.as_deref(), Some("craft"));
+            assert_eq!(args.work.as_deref(), Some("craft"));
             assert!(!args.headless);
             assert!(args.all);
         }

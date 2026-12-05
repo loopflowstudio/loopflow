@@ -419,6 +419,26 @@ fn inventory_query(
                 AND members.task_id IN (SELECT id FROM work_scope WHERE is_task)
              ) {sql} AND s.id IN wave_sessions"
         );
+    } else if let Some(work) = &filter.work {
+        let work = bind(Value::Text(work.to_string()));
+        let subtree = crate::work::ancestry::subtree(&work);
+        let counts = super::task_work::counts_for_task("members");
+        sql = format!(
+            "{subtree}, work_sessions(id) AS (
+                SELECT members.id FROM agent_sessions members
+                WHERE members.task_id IN (SELECT id FROM subtree) AND {counts}
+                UNION
+                SELECT members.id FROM agent_sessions members
+                WHERE members.wave_id IN (SELECT id FROM subtree)
+                  AND (members.task_id IS NULL OR NOT ({counts}))
+                UNION
+                SELECT members.id FROM agent_sessions members
+                WHERE members.repo IN (
+                    SELECT r.repo FROM subtree t JOIN repository_plans r ON r.id=t.id
+                    WHERE t.parent IS NULL)
+                  AND members.task_id IS NULL AND members.wave_id IS NULL
+            ) {sql} AND s.id IN work_sessions"
+        );
     }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;
@@ -804,6 +824,7 @@ pub enum HistorySelection<'a> {
     Local,
     Input(&'a str),
     Work(&'a WorkHistoryScope),
+    LocalWork(&'a WorkHistoryScope),
 }
 
 /// Current placement of the immutable owners recorded on captures and turns.
@@ -814,6 +835,13 @@ pub struct WorkHistoryScope {
 }
 
 impl WorkHistoryScope {
+    pub(super) fn sql_parameters(&self) -> StoreResult<(String, Option<&str>)> {
+        Ok((
+            serde_json::to_string(&self.members)?,
+            self.root_repository.as_deref(),
+        ))
+    }
+
     pub fn contains(&self, task: Option<&str>, wave: Option<&str>, repo: Option<&str>) -> bool {
         match task.or(wave) {
             Some(owner) => self.members.contains(owner),
@@ -1302,7 +1330,7 @@ impl SqliteStore {
             _ => None,
         };
         let work = match selection {
-            HistorySelection::Work(scope) => Some(scope),
+            HistorySelection::Work(scope) | HistorySelection::LocalWork(scope) => Some(scope),
             _ => None,
         };
         let work_members = work

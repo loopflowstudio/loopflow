@@ -15,13 +15,39 @@ use loopflow_storage::sqlite::work_tree::WorkRow;
 use serde_json::json;
 
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
-    let Ok(repo) = discover(directory) else {
-        return Ok(None);
-    };
     let Some(store) = read_existing_registry()? else {
         return Ok(None);
     };
-    Ok(store.sqlite.work_at(&repo.to_string(), address)?)
+    select(&store.sqlite, directory, address, false)
+}
+
+pub(super) fn select(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    directory: &Path,
+    address: &str,
+    across_repositories: bool,
+) -> Result<Option<WorkRow>> {
+    let repo = loopflow_execution::repository::containing(directory)?;
+    if let Some(repo) = repo {
+        let scope = super::work_route::checkout_owner(store, directory)?;
+        let selected = store.work_at_from(&repo.to_string(), address, scope.as_ref())?;
+        if selected.is_some() || !across_repositories {
+            return Ok(selected);
+        }
+    } else if !across_repositories {
+        return Ok(None);
+    }
+    // A stable ID travels between checkouts. Released issue identifiers also
+    // have a registry-wide lookup when the caller did not choose a repository.
+    if let Ok(id) = WorkId::parse(address) {
+        if let Some(work) = store.work_by_id(&id)? {
+            return Ok(Some(work));
+        }
+    }
+    let Some(id) = loopflow_execution::machine::task::resolve_task_id(store, address, None)? else {
+        return Ok(None);
+    };
+    Ok(store.work_by_id(&WorkId::parse(id.as_str())?)?)
 }
 
 pub fn label(task: &loopflow_storage::work::task::Task) -> Result<String> {

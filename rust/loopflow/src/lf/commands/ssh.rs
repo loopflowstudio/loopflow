@@ -31,12 +31,7 @@ pub fn runs_here(target: &str, lf_args: &[String]) -> anyhow::Result<bool> {
         return Ok(false);
     };
     let Some(crate::lf::Commands::Task {
-        cmd:
-            crate::lf::TaskCommand::Move {
-                issue,
-                machine: Some(machine),
-                ..
-            },
+        cmd: crate::lf::TaskCommand::Move { issue, machine, .. },
     }) = &cli.command
     else {
         return Ok(false);

@@ -1208,6 +1208,64 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         .status
         .success());
     run(&["work", "update", parent_id, "--name", "work-tree"]);
+    let area_link = run(&[
+        "open",
+        "--work",
+        "platform/sync",
+        "--link",
+        "--format",
+        "markdown",
+    ]);
+    assert_eq!(
+        area_link,
+        run(&[
+            "open",
+            "--wave",
+            "platform/sync",
+            "--link",
+            "--format",
+            "markdown"
+        ])
+    );
+    assert_eq!(
+        run(&[
+            "open",
+            "--work",
+            "platform/sync/work-tree",
+            "--link",
+            "--format",
+            "markdown"
+        ]),
+        run(&["open", "--task", parent_id, "--link", "--format", "markdown"])
+    );
+    let local = fixture
+        .command()
+        .current_dir(checkout)
+        .args(["memory", "list", "--work", "sync", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        local.status.success(),
+        "{}",
+        String::from_utf8_lossy(&local.stderr)
+    );
+    let local: serde_json::Value = serde_json::from_slice(&local.stdout).unwrap();
+    assert_eq!(
+        local["entries"][0]["body"],
+        "Transport stays independent of SSH"
+    );
+    let drift = fixture.run(&["work", "move", child_id, "--wave", "platform"]);
+    assert!(!drift.status.success());
+    run(&["work", "update", child_id, "--parent", "platform"]);
+    assert_eq!(
+        json(&["work", "status", child_id, "--json"])["parent"]["id"],
+        platform["work"]["id"]
+    );
+    run(&["work", "update", child_id, "--parent", parent_id]);
+    assert_eq!(
+        json(&["work", "status", child_id, "--json"])["parent"]["id"],
+        parent_id
+    );
     run(&["work", "pin", "platform/sync"]);
     let pinned = json(&[
         "work",

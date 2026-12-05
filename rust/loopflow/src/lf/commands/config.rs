@@ -40,6 +40,10 @@ pub fn declaration(
         };
     let address = work.or(wave);
     anyhow::ensure!(
+        address.is_none_or(|address| !address.trim().is_empty()),
+        "Work selector cannot be empty"
+    );
+    anyhow::ensure!(
         address.is_none() || !(options.global || options.shared),
         "--global and --shared select files at repository or global scope"
     );

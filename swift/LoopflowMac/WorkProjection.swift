@@ -61,9 +61,9 @@ struct WorkProjection {
                 }
             )
         }
-        let visibleAreas = Set(roadmaps.map(\.wave.id))
+        let groupedWork = Set(waves.flatMap { $0.tasks.map(\.task.id) })
         standaloneTasks = inventory.filter { task in
-            task.task.areaId.map { !visibleAreas.contains($0) } ?? true
+            !groupedWork.contains(task.id)
         }.map { task in
             let records = taskSessions[task.id] ?? []
             matched.formUnion(records.map(\.id))

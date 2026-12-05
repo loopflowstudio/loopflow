@@ -1785,7 +1785,9 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
                 Edit::TaskLinearId(task.tracker_id.as_ref().map(|id| id.as_str().to_owned())),
                 Edit::TaskIdentifier(task.identifier.clone()),
                 Edit::TaskTitle(Some(task.title.clone())),
-                Edit::TaskDescription(Some(task.description.clone())),
+                Edit::TaskDescription(
+                    (!task.description.is_empty()).then(|| task.description.clone()),
+                ),
                 Edit::TaskRank(task.rank),
                 Edit::TaskAssignee(task.assignee.clone()),
                 Edit::TaskDueDate(task.due_date.clone()),

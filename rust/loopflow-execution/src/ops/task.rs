@@ -2492,14 +2492,14 @@ async fn file_task_in(
     if let Some(task) = source.task.as_ref() {
         if parent_named && task.parent_task_id.as_ref() != parent.as_ref().map(|p| &p.id) {
             return Err(task_error(format!(
-                "{} already exists; use `lf task update {} --parent <parent|none>` to change its parent",
+                "{} already exists; use `lf work update {} --parent <parent|none>` to change its parent",
                 task.identifier, task.identifier
             )));
         }
         if let Some(selected) = select_task_creation_wave(store, main, wave).await? {
             if task.wave_id.as_ref() != Some(selected.id()) {
                 return Err(task_error(format!(
-                    "{} already belongs to different planning; use `lf task move` or file separate work without --session or --worktree",
+                    "{} already belongs to different planning; file separate Work without --session or --worktree",
                     task.identifier,
                 )));
             }
@@ -2590,7 +2590,7 @@ async fn file_task_in(
 }
 
 pub(crate) async fn resolve_parent_task(store: &SharedStore, named: &str) -> OpsResult<Task> {
-    let unknown = || task_error(format!("--parent names an unknown Task: {named}"));
+    let unknown = || task_error(format!("--parent names an unknown Work: {named}"));
     let id = crate::store::children::resolve_task_id(&store.sqlite, named, None)
         .map_err(task_error)?
         .ok_or_else(unknown)?;
@@ -2623,10 +2623,13 @@ pub fn resolve_task_create_input(
                 truncate_task_title(first_line, 100)
             }
             (None, None) => return Err(task_error(
-                "Task title or piped report is required: `pbpaste | lf task create --wave <wave>`",
+                "Work needs a title or piped text. Use `lf work create --title <title>` or `pbpaste | lf work create`.",
             )),
         };
-    let report = report.unwrap_or(&title).to_string();
+    let report = report
+        .filter(|report| explicit_title.is_some() || *report != title)
+        .unwrap_or_default()
+        .to_string();
     Ok(TaskCreateInput { title, report })
 }
 
@@ -2783,6 +2786,9 @@ pub fn task_status(
     issue: Option<&str>,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskStatus> {
+    if issue.is_some_and(|issue| issue.trim().is_empty()) {
+        return Err(task_error("Work selector cannot be empty"));
+    }
     block_on_task(async {
         let store = task_store().await?;
         super::tracker_events::sync_repository(&store, &repo.to_string_lossy()).await;
@@ -2800,7 +2806,7 @@ pub fn task_status(
         if issue.is_none() {
             if let Some(task) = &task {
                 if store.sqlite.task_deleted(task).map_err(task_error)? {
-                    return Err(task_error("this checkout's Task was deleted; use an explicit Task identifier to read its history"));
+                    return Err(task_error("this checkout's Work was deleted. Use its Work identifier to read its history."));
                 }
             }
         }
@@ -2884,7 +2890,7 @@ pub fn registered_task(store: &SqliteStore, repo: &Path, selector: &str) -> OpsR
         .and_then(|id| id.map(|id| store.task(&id)).transpose())
         .map_err(task_error)?
         .flatten()
-        .ok_or_else(|| task_error(format!("Task {selector} is not registered")))
+        .ok_or_else(|| task_error(format!("Work {selector:?} is not registered")))
 }
 
 pub fn repository_root_work(

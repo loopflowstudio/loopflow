@@ -194,6 +194,7 @@ pub(crate) fn nearest_area(start: &str) -> String {
 pub(crate) fn nearest_released_wave(start: &str) -> String {
     format!(
         "({} SELECT w.id FROM lineage l CROSS JOIN waves w ON w.id=l.id
+          CROSS JOIN tasks t ON t.id=w.id WHERE t.short_name IS NOT NULL
           ORDER BY l.depth LIMIT 1)",
         lineage(start),
     )

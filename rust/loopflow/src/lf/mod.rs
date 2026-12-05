@@ -1987,6 +1987,7 @@ pub enum SessionCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum WaveCommand {
+    /// Alias for `lf work list --named`
     List {
         #[arg(long)]
         json: bool,
@@ -1995,6 +1996,7 @@ pub enum WaveCommand {
         #[command(flatten)]
         selection: Selection,
     },
+    /// Alias for `lf work status`
     Status {
         #[arg(value_name = "WORK")]
         issue: Option<String>,
@@ -2005,6 +2007,7 @@ pub enum WaveCommand {
         #[command(flatten)]
         selection: Selection,
     },
+    /// Alias for `lf work show`
     Show {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2015,6 +2018,7 @@ pub enum WaveCommand {
         #[command(flatten)]
         selection: Selection,
     },
+    /// Alias for `lf work sync`
     Sync {
         #[arg(value_name = "WORK")]
         issue: Option<String>,

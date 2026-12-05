@@ -403,7 +403,7 @@ pub fn selected_task_repository(
         anyhow::ensure!(
             loopflow_execution::repository::discover(directory)?
                 == loopflow_execution::repository::discover(&repo)?,
-            "Task {} does not belong to selected repository {}",
+            "Work {} does not belong to selected repository {}",
             selector.unwrap_or("in this checkout"),
             directory.display()
         );

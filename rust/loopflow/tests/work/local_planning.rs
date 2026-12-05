@@ -596,6 +596,179 @@ fn nested_work_keeps_its_identity_through_rename_and_reparenting() {
 }
 
 #[test]
+fn work_name_sets_area_membership_and_can_be_reused() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    let scratch = run(&["work", "create", "--name", "scratch-a", "--json"]);
+    let scratch_id = scratch["task"]["id"].as_str().unwrap();
+    let row = |id: &str| {
+        run(&["work", "list", "--json"])
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row(scratch_id)["section"], "area");
+    run(&["work", "update", "scratch-a", "--name", "none"]);
+    let replacement = run(&["work", "create", "--name", "scratch-a", "--json"]);
+    assert_ne!(replacement["task"]["id"], scratch_id);
+    assert_eq!(row(scratch_id)["section"], "backlog");
+
+    run(&["work", "create", "--name", "platform"]);
+    let sync = run(&[
+        "work", "create", "--name", "sync", "--parent", "platform", "--json",
+    ]);
+    let filed = run(&[
+        "work",
+        "create",
+        "Check sync",
+        "--parent",
+        "platform/sync",
+        "--json",
+    ]);
+    let id = filed["task"]["id"].as_str().unwrap();
+    assert_eq!(filed["task"]["description"], Value::Null);
+    assert_eq!(row(id)["section"], "backlog");
+    run(&["work", "update", id, "--name", "check"]);
+    assert_eq!(row(id)["section"], "area");
+    let nested = run(&[
+        "work",
+        "create",
+        "--name",
+        "scratch-a",
+        "--parent",
+        "platform/sync/check",
+        "--json",
+    ]);
+    assert_eq!(nested["task"]["parent_id"], id);
+    let plan = run(&["desktop", "plan", "--json"]);
+    let inventory = plan["tasks"]["items"].as_array().unwrap();
+    let named = inventory
+        .iter()
+        .find(|row| row["task"]["id"] == id)
+        .unwrap();
+    assert_eq!(named["task"]["area_id"], sync["task"]["id"]);
+    assert_eq!(named["task"]["parent_id"], sync["task"]["id"]);
+    assert!(!inventory
+        .iter()
+        .any(|row| row["task"]["id"] == sync["task"]["id"]));
+
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let mirror = |id: &str| {
+        db.query_row("SELECT retired_at FROM waves WHERE id=?1", [id], |row| {
+            row.get::<_, Option<i64>>(0)
+        })
+    };
+    assert!(mirror(scratch_id).unwrap().is_some());
+    assert!(matches!(
+        mirror(id),
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    ));
+    assert!(matches!(
+        mirror(nested["task"]["id"].as_str().unwrap()),
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    ));
+    run(&["work", "update", "platform/sync/check", "--name", "none"]);
+    assert_eq!(row(id)["section"], "backlog");
+    run(&["work", "checkout", id, "--json"]);
+    let owned = row(id)["runtime"]["owner"].clone();
+    assert!(owned.is_object());
+    run(&["work", "update", id, "--name", "check"]);
+    assert_eq!(row(id)["section"], "working");
+    assert_eq!(row(id)["runtime"]["owner"], owned);
+    assert!(matches!(
+        mirror(id),
+        Err(rusqlite::Error::QueryReturnedNoRows)
+    ));
+
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let replacement_id = replacement["task"]["id"].as_str().unwrap();
+    let rejected = loopflow_storage::test_fixture::upload(
+        &store,
+        repo.path().canonicalize().unwrap().to_str().unwrap(),
+        vec![loopflow_model::plan::PlanRecord {
+            kind: loopflow_model::plan::PlanRecordKind::Work,
+            id: replacement_id.to_owned(),
+            fields: vec![loopflow_model::plan::PlanField::ShortName(None)],
+        }],
+    )
+    .unwrap();
+    assert!(rejected.is_empty(), "{rejected:?}");
+    assert!(mirror(replacement_id).unwrap().is_some());
+    run(&["work", "create", "--name", "scratch-a"]);
+    assert!(db
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .query([])
+        .unwrap()
+        .next()
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn work_filing_and_checkout_use_work_wording() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| lf(repo.path(), home.path(), args);
+    let created = run(&["work", "create", "--title", "No notes", "--json"]);
+    let id = created["task"]["id"].as_str().unwrap();
+    assert!(created["task"]["description"].is_null());
+    assert_eq!(
+        created["runtime"]["reason"],
+        "No Work Graph has run. Independent Sessions may still be active."
+    );
+    let documented = run(&["work", "create", "First line\n\nMarkdown brief", "--json"]);
+    assert_eq!(documented["task"]["title"], "First line");
+    assert_eq!(
+        documented["task"]["description"],
+        "First line\n\nMarkdown brief"
+    );
+    let described = run(&["work", "create", "--description", "A short brief", "--json"]);
+    assert_eq!(described["task"]["description"], "A short brief");
+
+    for (args, expected) in [
+        (
+            &["--work", "", "config", "set", "agent", "codex"][..],
+            "Work selector cannot be empty",
+        ),
+        (&["work", "status", ""][..], "Work selector cannot be empty"),
+        (
+            &["work", "create", "New work", "--parent", "nope"][..],
+            "--parent names an unknown Work: nope",
+        ),
+    ] {
+        let output = command(repo.path(), home.path(), args).output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(expected),
+            "{args:?}: {error}"
+        );
+    }
+    let help = run(&["wave", "--help"]);
+    let help = help.as_str().unwrap();
+    for alias in ["list --named", "status", "show", "sync"] {
+        assert!(
+            help.contains(&format!("Alias for `lf work {alias}`")),
+            "{help}"
+        );
+    }
+    let checkout = run(&["work", "checkout", id]);
+    let checkout = checkout.as_str().unwrap();
+    assert!(
+        checkout.contains(&format!("\n  work: {id}\n")),
+        "{checkout}"
+    );
+    assert!(
+        checkout.contains("latest Graph: No Work Graph has run"),
+        "{checkout}"
+    );
+}
+
+#[test]
 fn public_task_prefixes_resolve_and_report_ambiguity() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

@@ -608,7 +608,7 @@ pub(super) fn apply_work(
             .query_row(params![parent, repository.as_str()], |row| row.get(0))?;
         if !known {
             return Err(StoreError::InvalidAuthority(
-                "parent Task is not known to this Machine".into(),
+                "parent Work is not known to this Machine".into(),
             ));
         }
         let identifier = format!("lf-{}", id.trim_start_matches("task_").replace('-', ""));
@@ -678,7 +678,7 @@ pub(super) fn apply_work(
         ",planning_revision=planning_revision+1,updated_at=unixepoch()",
     )?;
     if created || !changed.is_empty() {
-        project_for_work(conn, id, name, created, changed.contains(&"parent_id"))?;
+        project_for_work(conn, id, name, created, &changed)?;
     }
     if let Some(previous) = replaced {
         super::wave_definitions::supersede_work_in(conn, repo, &previous, id)?;
@@ -700,10 +700,10 @@ fn project_for_work(
     id: &str,
     name: Option<&str>,
     created: bool,
-    placed: bool,
+    changed: &[&str],
 ) -> StoreResult<()> {
     // Renaming existing Work keeps the released mirrors it already had.
-    if name.is_some()
+    if (name.is_some() || changed.contains(&"short_name"))
         && WaveId::parse(id).is_ok()
         && (created
             || conn
@@ -723,7 +723,7 @@ fn project_for_work(
                        THEN w.planning_state ELSE projects.status END,w.planning_rank)",
         )?.execute([id])?;
     }
-    if created || placed {
+    if created || changed.contains(&"parent_id") {
         conn.prepare_cached(
             "UPDATE tasks AS w SET project_id=COALESCE(
                 (SELECT p.id FROM projects p WHERE p.wave_id=parent.id

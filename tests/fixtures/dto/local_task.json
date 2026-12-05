@@ -40,7 +40,7 @@
       "captured": null,
       "died": null,
       "outlook": null,
-      "reason": "No Task Graph has run; independent Sessions may still be active",
+      "reason": "No Work Graph has run. Independent Sessions may still be active.",
       "state": "idle",
       "step": null
     },
@@ -62,7 +62,7 @@
     "runtime": {
       "completion_pending": null,
       "provider": "codex",
-      "reason": "No Task Graph has run; independent Sessions may still be active",
+      "reason": "No Work Graph has run. Independent Sessions may still be active.",
       "owner": null,
       "status": "unstarted",
       "updated_at": "2026-10-08T00:00:00Z",

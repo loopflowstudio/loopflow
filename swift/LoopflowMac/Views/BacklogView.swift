@@ -185,7 +185,8 @@ struct BacklogList {
     let selection: Set<String>
 
     init(tasks: [RoadmapTask], truncated: Bool, wave: String?, waveNames: [String: String], state: BacklogState) {
-        all = tasks.filter { $0.section == .backlog }.sorted { $0.task.rank < $1.task.rank }
+        // The roadmap keeps an area row here when no Wave entry represents it.
+        all = tasks.filter { $0.section == .backlog || $0.section == .area }.sorted { $0.task.rank < $1.task.rank }
         self.truncated = truncated
         self.wave = wave
         self.waveNames = waveNames

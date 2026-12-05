@@ -128,7 +128,7 @@
         "work_id": "task_0123456789ab40008000000000000001",
         "status": "idle",
         "completion_pending": null,
-        "reason": "No Task Graph has run; independent Sessions may still be active",
+        "reason": "No Work Graph has run. Independent Sessions may still be active.",
         "updated_at": "2026-10-28T00:00:00Z",
         "provider": "claude",
         "owner": {

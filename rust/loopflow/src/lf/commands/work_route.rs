@@ -141,7 +141,7 @@ pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result
     let missing = || {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Task {task} was not found in repository {repository}"),
+            format!("Work {task} was not found in repository {repository}"),
         )
     };
     let id = TaskId::parse(task).map_err(|_| missing())?;

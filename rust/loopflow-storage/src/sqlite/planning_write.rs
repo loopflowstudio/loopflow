@@ -660,8 +660,8 @@ pub(super) fn parent_refusal(
         .query_row(params![task, parent], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     Ok(match found {
-        None => Some("parent Task is not known to this Machine"),
-        Some((false, _)) => Some("parent Task belongs to another repository"),
+        None => Some("parent Work is not known to this Machine"),
+        Some((false, _)) => Some("parent Work belongs to another repository"),
         Some((true, true)) => Some("Work cannot be its own ancestor"),
         Some((true, false)) => None,
     })
@@ -679,16 +679,18 @@ fn registered_repository_in(
 /// expand migration. Name, parent and retirement come from Work. Repository
 /// relocation still owns the released checkout address on an existing row.
 pub(super) fn save_released_wave(conn: &Connection, id: &str) -> StoreResult<()> {
-    conn.prepare_cached(
+    let written = conn.prepare_cached(
         "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at,superseded_by_wave_id,
                            retirement_reason,work_state,work_terminal_at)
-         SELECT w.id,w.short_name,r.repo,w.created_at,(SELECT id FROM waves WHERE id=w.parent_task_id),
+         SELECT w.id,w.short_name,r.repo,w.created_at,parent.id,
                 COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
                 (SELECT id FROM waves WHERE id=w.superseded_by_id),w.abandon_reason,
                 CASE WHEN w.abandoned_at IS NOT NULL THEN 'abandoned'
                      WHEN w.planning_completed_at IS NOT NULL THEN 'done' ELSE 'ready' END,
                 COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at))
-         FROM tasks w JOIN repository_plans r ON r.id=w.repository_id WHERE w.id=?1
+         FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+         LEFT JOIN waves parent ON parent.id=w.parent_task_id
+         WHERE w.id=?1 AND w.short_name IS NOT NULL AND (w.parent_task_id=r.id OR parent.id IS NOT NULL)
          ON CONFLICT(id) DO UPDATE SET
              name=excluded.name,created_at=excluded.created_at,
              parent_wave_id=excluded.parent_wave_id,retired_at=excluded.retired_at,
@@ -698,6 +700,14 @@ pub(super) fn save_released_wave(conn: &Connection, id: &str) -> StoreResult<()>
              work_terminal_at=CASE WHEN excluded.retired_at IS NOT NULL OR waves.retired_at IS NOT NULL
                                    THEN excluded.work_terminal_at ELSE waves.work_terminal_at END",
     )?.execute([id])?;
+    if written == 0 {
+        // A cleared name or a parent without a released row has no legacy locator.
+        // Retain the old row for foreign keys while releasing its address.
+        conn.prepare_cached(
+            "UPDATE waves SET retired_at=unixepoch() WHERE id=?1 AND retired_at IS NULL",
+        )?
+        .execute([id])?;
+    }
     Ok(())
 }
 

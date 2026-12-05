@@ -1857,12 +1857,7 @@ async fn roadmap_snapshot(
     } else {
         store.sqlite.roadmap_work(repository.as_ref())?
     };
-    let inventory = snapshot_tasks(store, tasks, false, &shared).map(|mut rows| {
-        if task.is_none() {
-            rows.retain(|row| row.section != TaskSection::Area);
-        }
-        rows
-    });
+    let inventory = snapshot_tasks(store, tasks, false, &shared);
     let tasks: Evidence<RoadmapTask> = Evidence::from_result(inventory.map(|tasks| (tasks, false)));
     let mut roadmaps = Vec::with_capacity(waves.len());
     for wave in &waves {
@@ -1890,6 +1885,22 @@ async fn roadmap_snapshot(
         });
     }
     roadmaps.sort_by(|a, b| a.wave.name.cmp(&b.wave.name));
+    let tasks = match tasks {
+        Evidence::Ok {
+            mut items,
+            truncated,
+        } if task.is_none() => {
+            let visible_waves: HashSet<_> = roadmaps
+                .iter()
+                .map(|roadmap| roadmap.wave.id.as_str())
+                .collect();
+            items.retain(|row| {
+                row.section != TaskSection::Area || !visible_waves.contains(row.task.id.as_str())
+            });
+            Evidence::Ok { items, truncated }
+        }
+        tasks => tasks,
+    };
     Ok(RoadmapSnapshot {
         generated_at: format_time(evaluation_time).expect("current timestamp formats as RFC 3339"),
         waves: roadmaps,
@@ -2529,16 +2540,10 @@ async fn snapshot_task_detail(
         .work
         .get(&work_id)
         .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
-    let mut section = TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some());
-    if section == TaskSection::Backlog
-        && work.short_name.is_some()
-        && task
-            .wave_id
-            .as_ref()
-            .is_some_and(|wave| wave.as_str() == task.id.as_str())
-    {
-        section = TaskSection::Area;
-    }
+    let section = match TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some()) {
+        TaskSection::Backlog if work.short_name.is_some() => TaskSection::Area,
+        section => section,
+    };
     let owned_by_you = runtime.owner.as_ref().is_some_and(|holder| {
         reads
             .you

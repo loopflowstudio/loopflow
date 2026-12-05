@@ -173,7 +173,7 @@
             "captured": null,
             "died": null,
             "outlook": null,
-            "reason": "No Task Graph has run; independent Sessions may still be active",
+            "reason": "No Work Graph has run. Independent Sessions may still be active.",
             "state": "idle",
             "step": null
           },
@@ -212,7 +212,7 @@
           "runtime": {
             "completion_pending": null,
             "provider": "opencode",
-            "reason": "No Task Graph has run; independent Sessions may still be active",
+            "reason": "No Work Graph has run. Independent Sessions may still be active.",
             "owner": {
               "person": "Jack Heart",
               "person_id": null,

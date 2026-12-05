@@ -690,7 +690,7 @@ fn print_task_snapshot(
             .map(loopflow::lf::commands::task_row::auto_phrase)
             .unwrap_or_default();
         println!(
-            "{}  {}{auto}\n  task: {}\n  body: {}\n  worktree: {}\n  branch: {}\n  tracker writeback: {}",
+            "{}  {}{auto}\n  work: {}\n  body: {}\n  worktree: {}\n  branch: {}\n  tracker writeback: {}",
             snapshot.issue_identifier,
             snapshot.status,
             snapshot.task_id,
@@ -878,7 +878,7 @@ fn run_work_status(
     if subscribe {
         let task = status
             .task
-            .context("only a registered Task can be subscribed")?;
+            .context("only registered Work can be subscribed")?;
         return loopflow::lf::commands::waves::subscribe_task_status(
             repo,
             task.id.to_string(),
@@ -2046,7 +2046,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
         if let (Some(global), Some(subject)) = (cli.task.as_deref(), cmd.selector()) {
             anyhow::ensure!(
                 global == subject,
-                "conflicting Task selections: {global} and {subject}"
+                "conflicting Work selections: {global} and {subject}"
             );
         }
         cmd.selector().or(cli.task.as_deref())
@@ -2393,7 +2393,7 @@ fn run_task_and_open(
         .output()?;
     anyhow::ensure!(
         output.status.success(),
-        "Task launched, but its selection could not be read for opening"
+        "Work launched, but its selection could not be read for opening"
     );
     let selected: loopflow_execution::ops::task::TaskRunExplanation =
         serde_json::from_slice(&output.stdout).context("read the launched Task's selection")?;
@@ -2406,7 +2406,7 @@ fn run_task_and_open(
             ContextFact::Bound { value, .. } => open.extend([flag.into(), value]),
             ContextFact::Unavailable { reason } => anyhow::bail!(reason),
             ContextFact::Unbound => {
-                anyhow::bail!("Task launched, but {flag} is unavailable for opening")
+                anyhow::bail!("Work launched, but {flag} is unavailable for opening")
             }
         }
     }
@@ -2502,7 +2502,7 @@ fn dispatch_here(
         {
             cli.task = Some(
                 checkout_task(&directory, cli.wave.as_deref())?
-                    .context("No Task selected; name a Task or run from its checkout")?,
+                    .context("No Work selected. Name the Work or run from its checkout.")?,
             );
         }
         journal::admit_process(&directory, args);
@@ -2599,7 +2599,7 @@ fn dispatch_here(
                     task.identifier
                 }
                 None => {
-                    anyhow::bail!("No Task selected; name a Task or run from its checkout")
+                    anyhow::bail!("No Work selected. Name the Work or run from its checkout.")
                 }
             },
         );
@@ -2629,7 +2629,7 @@ fn dispatch_here(
             let issue = issue
                 .as_deref()
                 .or(cli.task.as_deref())
-                .context("No Task selected")?;
+                .context("No Work selected")?;
             let directory = loopflow_execution::repo::working_directory()?;
             let repo = selected_task_repository(&cli, &directory, Some(issue))?;
             let placement = loopflow::lf::commands::rental::Placement {
@@ -2656,7 +2656,7 @@ fn dispatch_here(
         if let Some(selected) = cli.task.take() {
             anyhow::ensure!(
                 issue.as_ref().is_none_or(|issue| issue == &selected),
-                "conflicting Task selections"
+                "conflicting Work selections"
             );
             issue.get_or_insert(selected);
         }
@@ -2680,7 +2680,7 @@ fn dispatch_here(
         let issue = issue
             .as_deref()
             .or(cli.task.as_deref())
-            .context("No Task selected")?;
+            .context("No Work selected")?;
         let directory = std::env::current_dir()?;
         let repo = selected_task_repository(&cli, &directory, Some(issue))?;
         let wave = cli
@@ -2728,7 +2728,7 @@ fn dispatch_here(
         let issue = issue
             .as_deref()
             .or(cli.task.as_deref())
-            .context("No Task selected")?;
+            .context("No Work selected")?;
         let directory = loopflow_execution::repo::working_directory()?;
         let repo = selected_task_repository(&cli, &directory, Some(issue))?;
         return loopflow::lf::commands::graph::carry_task_run(
@@ -2764,7 +2764,7 @@ fn dispatch_here(
     }) = &cli.command
     {
         journal::admit_process(&std::env::current_dir()?, args);
-        let issue = cli.task.clone().context("No Task selected")?;
+        let issue = cli.task.clone().context("No Work selected")?;
         let directory = loopflow_execution::repo::working_directory()?;
         let repo = selected_task_repository(&cli, &directory, Some(&issue))?;
         // The Task's run, asked for auto. It stands in at each interactive

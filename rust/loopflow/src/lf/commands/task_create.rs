@@ -196,7 +196,7 @@ pub fn create(
         json,
     } = command
     else {
-        bail!("expected task create");
+        bail!("expected work create");
     };
     let report = match notes.as_deref() {
         Some(text) => Some(super::work::description(text, io.input)?),
@@ -209,7 +209,10 @@ pub fn create(
         let positional_title = request
             .as_deref()
             .and_then(|text| text.lines().map(str::trim).find(|line| !line.is_empty()));
-        let brief = report.filter(|text| title.is_some() || Some(text.trim()) != positional_title);
+        let brief = report.filter(|text| {
+            !text.trim().is_empty()
+                && (notes.is_some() || title.is_some() || Some(text.trim()) != positional_title)
+        });
         let work = super::work::create_named(
             repo,
             name,
@@ -226,6 +229,12 @@ pub fn create(
         }
         return print_filed(&work.id, io);
     }
+    let title = match (title, notes, report.as_deref()) {
+        (None, Some(_), Some(report)) => Some(
+            loopflow_execution::ops::task::resolve_task_create_input(None, Some(report))?.title,
+        ),
+        _ => title.clone(),
+    };
     let id = request_id
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -233,7 +242,7 @@ pub fn create(
         &id,
         TaskCreation {
             directory: repo.into(),
-            title: title.clone(),
+            title,
             request: report,
             wave: if *no_wave { None } else { wave.clone() },
             parent: parent.clone(),
@@ -295,7 +304,7 @@ pub fn create(
                     None,
                 )?
                 .ok_or_else(|| {
-                    anyhow::anyhow!("created Task {} is unknown", receipt.task.identifier)
+                    anyhow::anyhow!("created Work {} is unknown", receipt.task.identifier)
                 })?;
                 // The carrier stays live between attempts. Successful arrival
                 // can clear it before the last Graph records its result.
@@ -321,7 +330,7 @@ pub fn create(
                 };
                 if result != ExecutionResult::Succeeded {
                     bail!(
-                        "Task run ended: Graph {} {}",
+                        "Work run ended: Graph {} {}",
                         last.id(),
                         result.outcome().unwrap_or("running")
                     );

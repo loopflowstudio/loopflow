@@ -190,7 +190,7 @@ fn wave_rows_in(
             FROM repository_plans r CROSS JOIN tasks w ON w.repository_id=r.id
             WHERE w.short_name IS NOT NULL AND w.abandoned_at IS NULL
               AND w.planning_completed_at IS NULL
-              AND EXISTS(SELECT 1 FROM waves legacy WHERE legacy.id=w.id)
+              AND EXISTS(SELECT 1 FROM waves legacy WHERE legacy.id=w.id AND legacy.retired_at IS NULL)
               AND {name} AND {scope} AND {children}
             UNION ALL
             SELECT a.id,a.repo,w.parent_task_id,CASE

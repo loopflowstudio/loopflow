@@ -757,6 +757,42 @@ struct WorkNavigationTests {
         }
     }
 
+    @Test func namedWorkWithoutAWaveEntryRemainsReachable() throws {
+        let roadmap = try self.roadmap()
+        var wire = try #require(JSONSerialization.jsonObject(with: Data(roadmapJSON().utf8)) as? [String: Any])
+        var inventory = try #require(wire["tasks"] as? [String: Any])
+        let rows = try #require(inventory["items"] as? [[String: Any]])
+        var row = try #require(rows.first)
+        var work = try #require(row["task"] as? [String: Any])
+        let id = "11111111-1111-4111-8111-111111111111"
+        let parent = try #require(roadmap.waves.first?.wave.id)
+        work["id"] = id
+        work["short_name"] = "check"
+        work["parent_id"] = parent
+        work["area_id"] = id
+        row["section"] = "area"
+        row["task"] = work
+        let standalone = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        let projection = WorkProjection(roadmaps: roadmap.waves, inventory: [standalone], sessions: [])
+        #expect(projection.standaloneTasks.map(\.id.work) == [.task(id: id)])
+
+        work["area_id"] = parent
+        row["task"] = work
+        let nested = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        let receiving = WorkProjection(roadmaps: roadmap.waves, inventory: [nested], sessions: [])
+        #expect(receiving.breadcrumb(selection: .task(id: id), sessionId: nil)?.task?.task.id == id)
+
+        inventory["items"] = [row]
+        wire["tasks"] = inventory
+        let updated = try JSONDecoder().decode(RoadmapSnapshot.self, from: JSONSerialization.data(withJSONObject: wire))
+        let grouped = WorkProjection(roadmaps: updated.waves, inventory: updated.tasks.items, sessions: [])
+        #expect(grouped.standaloneTasks.isEmpty)
+        #expect(grouped.breadcrumb(selection: .task(id: id), sessionId: nil)?.wave?.roadmap.wave.id == parent)
+        let waveTasks = try #require(updated.waves.first { $0.wave.id == parent }).tasks.items
+        let backlog = BacklogList(tasks: waveTasks, truncated: false, wave: parent, waveNames: [:], state: BacklogState())
+        #expect(backlog.ids == [id])
+    }
+
     @Test("Rust excludes Repo and Wave primary Sessions from Task memberships")
     func explicitScopesStaySeparate() throws {
         let snapshot = try roadmap()

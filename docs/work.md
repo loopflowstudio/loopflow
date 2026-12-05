@@ -179,8 +179,8 @@ LOO-12  moving
 
 Create, status, and list JSON use the same planning fields under `task`.
 `status` is the saved planning status, and `ended_at` is a Unix timestamp in
-seconds or `null`. Status and list put execution facts such as `lifecycle`
-and `runtime` alongside `task`.
+seconds or `null`. A title-only filing has `description: null`. Status and list
+put execution facts such as `lifecycle` and `runtime` alongside `task`.
 
 When turns under a Task or its descendants have recorded provider cost,
 `lf work status` also shows the rolled-up subtree spend;
@@ -672,19 +672,22 @@ or `lf work update platform --edit` to use your Git editor. The update keeps
 the Work's ID and children.
 
 Check out Work with `lf work checkout <address>`. Give existing Work an address
-with `lf work update <address> --name work-tree`, or clear its name with
-`--name none`. Both edits keep the checkout, Graph, PR, and tracker links on
-the same Work. Use `lf work status <address>` or `lf work show <address>` to read
-the brief, placement, links, and any execution details.
+with `lf work update <address> --name work-tree`. Clear it with `--name none`
+to free the address for another Work under the same parent. Both edits keep
+the checkout, Graph, PR, and tracker links on the same Work. Use `lf work status
+<address>` or `lf work show <address>` to read the brief, placement, links,
+and any execution details.
 
 In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
-`row.task.area_id` identifies the closest named Work, including the row itself
-when named. The row also carries `short_name`, the answering Machine's `pinned`
+`row.task.rank_area_id` identifies the closest named Work, including the row
+itself when named. `row.task.area_id` carries placement in the current Desktop
+sidebar. The row also carries `short_name`, the answering Machine's `pinned`
 value, and effective `links`. Each link's `work_id` identifies the Work that
 owns it.
 
-`lf work list` includes named areas, with checked-out Work still shown with its
-execution state. It shows children under their parent, including open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
+`lf work list --json` marks named backlog Work with `section: "area"`.
+Checked-out Work stays in Working. The list shows children under their parent,
+including open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
 Use `lf work list --named` for areas, and `lf work links platform/sync` to see

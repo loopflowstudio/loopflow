@@ -193,7 +193,7 @@ fn unrun_execution(identifier: &str, unrun: Option<&UnrunGraph>) -> TaskExecutio
         }
         None => (
             TaskExecutionState::Idle,
-            "No Task Graph has run; independent Sessions may still be active".to_string(),
+            "No Work Graph has run. Independent Sessions may still be active.".to_string(),
         ),
     };
     TaskExecutionSnapshot {

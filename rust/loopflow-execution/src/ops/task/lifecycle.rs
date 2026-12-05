@@ -86,7 +86,7 @@ pub fn task_abandon(repo: &Path, selector: Option<&str>, force: bool) -> OpsResu
     let selector = match selector {
         Some(selector) => selector.to_string(),
         None => {
-            current_branch(repo)?.ok_or_else(|| task_error("no Task selector or current branch"))?
+            current_branch(repo)?.ok_or_else(|| task_error("no Work selector or current branch"))?
         }
     };
     let repo = task_repository(repo, Some(&selector))?;
@@ -307,5 +307,5 @@ pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<st
             return main_repo_root(&repo).map_err(Into::into);
         }
     }
-    current.ok_or_else(|| task_error("unplaced Task needs a repository; run from its repository"))
+    current.ok_or_else(|| task_error("unplaced Work needs a repository. Run from its repository."))
 }

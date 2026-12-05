@@ -935,22 +935,22 @@ mod tests {
         let repo = TempDir::new().unwrap();
         fs::create_dir_all(home.path().join(".lf/skills")).unwrap();
         fs::write(
-            home.path().join(".lf/skills/realign.md"),
-            "Personal realign method",
+            home.path().join(".lf/skills/concept-review.md"),
+            "Personal concept-review method",
         )
         .unwrap();
         sync_skills(&options_for(&home)).unwrap();
         let global = home.path().join(".claude/skills/pursue/SKILL.md");
         let original = fs::read_to_string(&global).unwrap();
-        assert!(original.contains("Execute the skill `realign` in this conversation."));
+        assert!(original.contains("Execute the skill `concept-review` in this conversation."));
         assert!(original.contains(
             &home
                 .path()
-                .join(".lf/skills/realign.md")
+                .join(".lf/skills/concept-review.md")
                 .display()
                 .to_string()
         ));
-        assert!(!original.contains("Personal realign method"));
+        assert!(!original.contains("Personal concept-review method"));
 
         fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         let graph = repo.path().join(".lf/graphs/pursue.yaml");

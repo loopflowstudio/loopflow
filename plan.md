@@ -163,17 +163,13 @@ Accepted counterexamples: an older `lf task list` sees 149 extra rows (roots, Wa
 
 ## Review targets
 
-Concept review 2026-12-05 #5 (at `b9785f464f`, branch build in a private home, empty repository, no tracker; Desktop and Hub arrival read as code) checked the Pass 5c targets: 1 met (create, status and list carry the same ten fields under `task`), 2 met at a cost (see below), 3 met, 4 met (four aliases: `list`, `status`, `show`, `sync`), 5 mostly, 6 met. Its main finding: the docs say an area is Work with a name; the code says an area is Work *created* with a name. `section: area` (`rust/loopflow/src/lf/commands/waves.rs:2532-2541`) also requires a released `waves` row under the Work's own ID, minted only at `create --name` (`rust/loopflow-storage/src/sqlite/work_records.rs:703-713`) and left live on `--name none`. Replay: `lf work create --name scratch-a`, `lf work update scratch-a --name none`, `lf work create --name scratch-a` → `UNIQUE constraint failed: index 'idx_waves_active_locator'`. Pass 5c tied the section to the Wave row so released Desktop grouping would not drop a Work named after filing; that Desktop limit now sets the CLI row shape that agents read, and `waves` leaves in `LOO-1261`, so the rule cannot survive anyway.
+Concept review 2026-12-05 #6 (at `a893f3b5c4`, branch build in a private home, empty repository, no tracker; Desktop and Hub arrival read as code) met all five Pass 5f targets: un-naming frees the name, area is the name everywhere in the CLI, Desktop keeps named rows with no Wave entry (Swift test read, not run), the last words say Work except one string, and `lf wave --help` gives one line per alias. Question 1 (a) is built (naming makes an area, un-naming makes a Task); a person confirms it at `ship-review`. Three small findings remain in this work's area.
 
-**Question 1 (headless choice (a), for `ship-review`):** naming a filed Work makes it an area; un-naming makes it a Task again. This is the settled "the name is the signal, no `is_wave`" direction. Passed over: (b) a saved "is an area" fact apart from the name (reverses the no-`is_wave` decision); (c) as built until the Desktop redesign.
+What the next `concept-review` must verify (Pass 5g):
 
-What the next `concept-review` must verify (Pass 5f):
-
-1. **The name frees on un-naming.** `lf work create --name scratch-a`, `lf work update scratch-a --name none`, `lf work create --name scratch-a` succeeds. No raw SQLite error anywhere in the replay; the released mirror row retires in the same transaction as the name change, as ending and reopening already do.
-2. **One rule for area: the name.** Delete the `wave_id` clause: a non-root Work with `short_name` and nothing running or claimed is `section: area` in `lf work list --json`, whether named at creation or after; `--name none` returns it to `backlog`; a named Work that is checked out stays in Working with its owner. Naming mints no `waves` row (Session foreign key unchanged).
-3. **Desktop keeps a named Work with no Wave entry.** The Swift projection (`swift/LoopflowMac/WorkProjection.swift`) shows a named row whose ID is not in its Wave inventory (standalone list until `0af6af`) instead of dropping it, and the Task named under `platform/sync` keeps its placement. Checked by a headless Swift test.
-4. **The last words say Work.** `lf --work "" config set …`, `lf work create X --parent nope`, `lf work status ""`, status/checkout `task:` line and `latest Graph: No Task Graph has run` (and `runtime.reason` in JSON) say Work. A Work filed without notes stores `description: null`, not a copy of its title (what Hub v2 and a linked tracker receive).
-5. **`lf wave --help` describes each alias in one line** naming its `lf work` equivalent, not the `--select` sentence. (Keeps Locked Decision 8; the review again recommends deleting the four aliases — for `ship-review`.)
+1. **Every top-level name can be typed from the repository.** With `platform/sync` and a top-level `sync` both open, running from the repository (no Work in scope): `lf work status sync` and `lf work update sync --name sync2` act on the top-level Work, because the repository root is the scope and a bare name means its direct child first, as one level down. A bare name with no direct child and several deeper matches still errors listing paths, and every path the error offers resolves when typed. No new syntax (passed over: a leading `/` meaning "from the root" — a second spelling for a case the scope rule answers).
+2. **The nested-name error says Work and how.** `lf work create --name a/b` fails with a Work message that says to use `--name b --parent a` (`rust/loopflow-storage/src/work/edit.rs:93`; rename the function if it says Wave).
+3. **Docs stop teaching `area_id`** — *done in realign:* `docs/work.md` now documents `parent_id` and `rank_area_id` only; `area_id` stays on the wire for Desktop placement until `0af6af`. Verify nothing else under `docs/` teaches it.
 
 ## Deferred findings
 
@@ -207,7 +203,12 @@ What the next `concept-review` must verify (Pass 5f):
 - **Filing ID rollout (ship-review).** New filings and tracker readback use a marked bare UUID. Upgraded Machines recover that ID even from a tracker-only observation. A released tracker reader could still independently import it under a `task_` prefix before upgrading. Revision 16 excludes older peers from the served read protocol. Exercise provider admission and upgrade the tracker-carrying Machines together before enabling new filings.
 - **Desktop test finding.** The unchanged mounted creation presentation test fails in headless ViewInspector while locating its SwiftUI task modifier. It was excluded from the final focused run. DTOs, revision negotiation, creation recovery, backlog and Work navigation passed.
 - Deleting `.lf/wave/` files on `main` (and removing Manabot's six Waves there) waits for `task_ee98b54cfeb64fe1bff4d6812a9bc41a` (`ee98b5`) after the release ships.
-- **Scope-relative bare names** (surfaced for `ship-review`): resolving bare names relative to current scope first vs repo-wide unique-or-error. Kept per Locked Decision 4; surface at `ship-review`.
+- **Scope-relative bare names:** scope-first resolution stands (Locked Decision 4); Pass 5g makes the repository root a scope too (review #6 finding 1).
+- **Un-naming a parent area (review #6 note, for question 1 at `ship-review`):** `lf work update platform --name none` succeeds silently; `platform` becomes a Backlog row agents may pick, every address under it shortens (`platform/sync` → `sync`), and on a tracked repository it would start carrying an issue. The settled rule doing what it says.
+- **What a name may be (review #6 note, speculative):** only "one path segment" is enforced. `--name "My Area"` needs quoting; `--name 1f4c30` can shadow another Work's short ID. A charset rule is a public-name choice; leave for a person.
+- **`lf work --help` lists 39 commands flat** (opens with `detail`, Desktop file readers beside `run`). Its own small outcome: order and hide; shrinks with the status/show/detail and ending-verb Tasks.
+- **Area rows print two columns, others three;** an area created by name alone prints its name twice. Output detail.
+- **Desktop shows a Work named after filing in Backlog** while the CLI calls it an area, until navigator Task `0af6af`. Accepted leftover of the released Wave mirror.
 - Old `proj_…` IDs (held and unheld) no longer resolve through `WorkSelector` (no alias table).
 - **Area with a PR**: settled by the single-role design — it shows in Working through `TaskSection` where it runs and, by its claim, on the peer. Passed over: making `run` on an area an operating pass over its children.
 - "paused" has two meanings on one node: tracker `status: paused` vs `lf work pause` (execution hold). Print the tracker one as the tracker's; store the `ended_at` time and derive the words. Pass 4 output detail.
@@ -241,7 +242,9 @@ What the next `concept-review` must verify (Pass 5f):
 
 5e. **Finish the remaining retired-command fixtures and Work settings inspection** — *DONE (3b933b7d8e, b9785f464f).* The private nested CLI demo, focused Rust checks, three headless Swift checks, and repository checks passed. Work settings subscriptions follow inherited changes, and linked issue edits stay queued while delivery is disabled.
 
-5f. **Area is the name, everywhere** — *DONE (a893f3b5c4).* The private CLI demo, focused Rust checks and three headless Swift checks passed. Local and Hub-applied name removal free the address, and Desktop retains named rows. See the mixed-build read finding for ship-review.
+5f. **Area is the name, everywhere** — *DONE (a893f3b5c4; review #6 met all five targets).* The private CLI demo, focused Rust checks and three headless Swift checks passed. Local and Hub-applied name removal free the address, and Desktop retains named rows. See the mixed-build read finding for ship-review.
+
+5g. **Close the addressing hole and last strings** — *NEXT.* Repository root as the bare-name scope, the nested-name error, (Review targets 1–2; target 3 fixed in realign). Small: one selector step, one string, one docs paragraph, focused selector tests and a private CLI replay of the `sync` / `platform/sync` case. Teaches whether anything beyond decisions for `ship-review` remains; if review #7 finds only below-bar items, advance.
 
 
 ## Security

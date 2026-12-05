@@ -582,7 +582,10 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     ));
     let parent_id = parent["task"]["id"].as_str().unwrap().to_owned();
     let parent_name = parent["task"]["identifier"].as_str().unwrap().to_owned();
-    assert!(parent["task"]["parent_task_id"].is_null());
+    assert!(parent["task"]["parent_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("repo_"));
 
     // Even inside the parent Task's conversation, plain `lf task create` stays top-level.
     let (session, _, _) = prepare_conversation(home.path(), repo.path(), "claude", "Parent");
@@ -609,8 +612,8 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
         &["task", "create", "--title", "Unrelated", "--json"],
         Some(&caller),
     ));
-    assert!(apart["task"]["parent_task_id"].is_null());
-    assert!(apart["parent"].is_null());
+    assert_eq!(apart["task"]["parent_id"], parent["task"]["parent_id"]);
+    assert_eq!(apart["parent"]["id"], apart["task"]["parent_id"]);
     let apart_name = apart["task"]["identifier"].as_str().unwrap().to_owned();
 
     // Explicit `--parent` links the new Task under the parent.
@@ -626,11 +629,11 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
         ],
         Some(&caller),
     ));
-    assert_eq!(child["task"]["parent_task_id"], parent_id);
+    assert_eq!(child["task"]["parent_id"], parent_id);
     // The receipt names the parent Task as a list would show it.
     assert_eq!(child["parent"]["identifier"], parent_name);
-    assert_eq!(child["parent"]["state"], "unstarted");
-    assert!(parent["parent"].is_null());
+    assert_eq!(child["parent"]["status"], "unstarted");
+    assert_eq!(parent["parent"]["id"], parent["task"]["parent_id"]);
     let child_name = child["task"]["identifier"].as_str().unwrap().to_owned();
 
     // Without `--json` the receipt says where the child went.
@@ -670,22 +673,22 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
 
     lf(&["task", "update", &apart_name, "--parent", "none"], None);
     let cleared = json(lf(&["task", "status", &apart_name, "--json"], None));
-    assert!(cleared["parent"].is_null());
+    assert_eq!(cleared["parent"]["id"], cleared["task"]["parent_id"]);
 
     // `lf task show` carries the same two keys as `lf task status`.
     let shown = json(lf(&["task", "show", &parent_name, "--json"], None));
-    assert!(shown["parent"].is_null());
+    assert_eq!(shown["parent"]["id"], shown["row"]["task"]["parent_id"]);
     assert_eq!(shown["children"][0]["identifier"], child_name);
     let shown = json(lf(&["task", "show", &child_name, "--json"], None));
     assert_eq!(shown["parent"]["identifier"], parent_name);
     assert_eq!(shown["children"], serde_json::json!([]));
 
     let status = json(lf(&["task", "status", &parent_name, "--json"], None));
-    assert!(status["parent"].is_null());
+    assert_eq!(status["parent"]["id"], status["task"]["parent_id"]);
     let children = status["children"].as_array().unwrap();
     assert_eq!(children.len(), 2, "{children:?}");
     assert_eq!(children[0]["identifier"], child_name);
-    assert_eq!(children[0]["state"], "unstarted");
+    assert_eq!(children[0]["lifecycle"], "unstarted");
     let status = json(lf(&["task", "status", &child_name, "--json"], None));
     // The same row the creation receipt carried, wherever a parent is read.
     assert_eq!(status["parent"]["identifier"], parent_name);
@@ -695,9 +698,15 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
 
     let shown = lf(&["task", "status", &parent_name], None);
     assert!(
-        shown.contains(&format!(
-            "child: {child_name}  Retry budget per host  unstarted"
-        )),
+        shown.lines().any(|line| line.split_whitespace().eq([
+            "child:",
+            child_name.as_str(),
+            "Retry",
+            "budget",
+            "per",
+            "host",
+            "unstarted",
+        ])),
         "{shown}"
     );
     let shown = lf(&["task", "status", &child_name], None);
@@ -745,15 +754,10 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         let branch = format!("pr-{number}");
         database
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,?2,?3,'base')
-                 ON CONFLICT(task_id) DO UPDATE SET branch=excluded.branch,base_commit=excluded.base_commit",
+                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug)
+                 VALUES(?1,?2,?3,'base',?3) ON CONFLICT(task_id) DO UPDATE SET
+                 branch=excluded.branch,base_commit=excluded.base_commit,workspace_slug=excluded.workspace_slug",
                 rusqlite::params![task, home.path().join(&branch).to_str(), branch],
-            )
-            .unwrap();
-        database
-            .execute(
-                "UPDATE tasks SET workspace_slug=?2 WHERE id=?1",
-                [task, &branch],
             )
             .unwrap();
         let at = time::OffsetDateTime::UNIX_EPOCH;
@@ -795,10 +799,10 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
 
     // Merged with children open: it says so, and nothing asks to complete it.
     let status = json(lf(&["task", "status", &parent, "--json"]));
-    assert_eq!(status["task"]["pr"]["phase"], "merged");
-    assert_eq!(status["task"]["reason"], "Merged · 3 children open");
-    assert!(status["task"]["next"].is_null(), "{}", status["task"]);
-    assert_ne!(status["task"]["state"], "done");
+    assert_eq!(status["pr"]["phase"], "merged");
+    assert_eq!(status["reason"], "Merged · 3 children open");
+    assert!(status["next"].is_null(), "{}", status["task"]);
+    assert_ne!(status["lifecycle"], "done");
     assert_eq!(status["children"][0]["parent_id"], parent_id);
     let listed = lf(&["task", "list"]);
     let line = |listed: &str, start: String| listed.lines().any(|line| line.starts_with(&start));
@@ -841,20 +845,21 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     );
     assert!(
         refusal.contains(&format!(
-            "lf task complete {parent} --children rehome    # direct children become top-level Tasks"
+            "lf work complete {parent} --children rehome    # direct children move to the repository root"
         )),
         "{refusal}"
     );
     assert!(
-        refusal.contains(&format!("lf task complete {parent} --children abandon")),
+        refusal.contains(&format!("lf work complete {parent} --children abandon")),
         "{refusal}"
     );
     let status = json(lf(&["task", "status", &parent, "--json"]));
-    assert_ne!(status["task"]["state"], "done");
+    assert_ne!(status["lifecycle"], "done");
     let written: (Option<i64>, i64) = database
         .query_row(
-            "SELECT completion_request,(SELECT COUNT(*) FROM task_events WHERE task_id=?1
-                AND json_extract(kind_json,'$.kind') LIKE '%complet%') FROM tasks WHERE id=?1",
+            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1),
+                    (SELECT COUNT(*) FROM task_events WHERE task_id=?1
+                         AND json_extract(kind_json,'$.kind') LIKE '%complet%')",
             [&parent_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -880,7 +885,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
                 (
                     child["task"]["identifier"].as_str().unwrap().to_owned(),
                     child["outcome"].as_str().unwrap().to_owned(),
-                    child["task"]["state"].as_str().unwrap().to_owned(),
+                    child["task"]["lifecycle"].as_str().unwrap().to_owned(),
                 )
             })
             .collect::<Vec<_>>()
@@ -923,7 +928,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
             "abandoned".into()
         )]
     );
-    let state = |task: &str| json(lf(&["task", "status", task, "--json"]))["task"]["state"].clone();
+    let state = |task: &str| json(lf(&["task", "status", task, "--json"]))["lifecycle"].clone();
     assert_eq!(state(&parent), "done");
     assert_eq!(state(&landed), "done");
     assert_eq!(state(&unstarted), "abandoned");
@@ -937,7 +942,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let reopened = json(lf(&["task", "reopen", &parent, "--json"]));
     assert_eq!(reopened["state"], "started");
     assert_eq!(
-        json(lf(&["task", "status", &parent, "--json"]))["task"]["pr"]["phase"],
+        json(lf(&["task", "status", &parent, "--json"]))["pr"]["phase"],
         "merged"
     );
     let reopened = json(lf(&["task", "reopen", &reviewing, "--json"]));
@@ -958,15 +963,12 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         .unwrap();
     lf(&["task", "claim", &planned]);
     let status = json(lf(&["task", "status", &planned, "--json"]));
-    assert_eq!(status["task"]["reason"], "Finished · 1 child open");
-    assert!(status["task"]["next"].is_null(), "{}", status["task"]);
+    assert_eq!(status["reason"], "Finished · 1 child open");
+    assert!(status["next"].is_null(), "{}", status["task"]);
     lf(&["task", "abandon", &follow_up]);
     let status = json(lf(&["task", "status", &planned, "--json"]));
-    assert_eq!(status["task"]["reason"], "Finished; complete the Task");
-    assert_eq!(
-        status["task"]["next"],
-        format!("lf task complete {planned}")
-    );
+    assert_eq!(status["reason"], "Finished; complete the Task");
+    assert_eq!(status["next"], format!("lf work complete {planned}"));
     lf(&["task", "complete", &planned]);
     assert_eq!(state(&planned), "done");
 
@@ -1043,7 +1045,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     }
     let request: Option<i64> = database
         .query_row(
-            "SELECT completion_request FROM tasks WHERE id=?1",
+            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1)",
             [&unmerged_id],
             |row| row.get(0),
         )
@@ -1061,9 +1063,8 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
             [&deleted_id],
         )
         .unwrap();
-    assert!(
-        refused(&["task", "complete", &lone]).contains("direct children become top-level Tasks")
-    );
+    assert!(refused(&["task", "complete", &lone])
+        .contains("direct children move to the repository root"));
     let completed = json(lf(&[
         "task",
         "complete",
@@ -1073,8 +1074,13 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         "--json",
     ]));
     assert_eq!(completed["children"][0]["outcome"], "rehomed");
-    assert!(completed["children"][0]["task"]["parent_id"].is_null());
-    assert!(json(lf(&["task", "status", &freed, "--json"]))["parent"].is_null());
+    let freed = json(lf(&["task", "status", &freed, "--json"]));
+    assert_eq!(
+        completed["children"][0]["task"]["parent_id"],
+        freed["task"]["parent_id"],
+    );
+    assert!(freed["parent"]["parent_id"].is_null());
+    assert_eq!(freed["parent"]["id"], freed["task"]["parent_id"]);
 }
 
 #[cfg(unix)]
@@ -1096,8 +1102,8 @@ fn a_closed_tasks_conversation_resumes_in_the_main_checkout() {
     let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     database
         .execute(
-            "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,workspace_slug,planning_state,planning_completed_at)
-             VALUES('task_00000000000000000000000000000001',?1,'INF-1','Closed work','',1,1,'closed-work','completed','2026-11-03T00:00:00Z')",
+            "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,planning_state,planning_completed_at)
+             VALUES('task_00000000000000000000000000000001',?1,'INF-1','Closed work','',1,1,'completed','2026-11-03T00:00:00Z')",
             [repository.as_str()],
         )
         .unwrap();
@@ -1841,7 +1847,7 @@ fn resume_shorthand_help_and_empty_worktree() {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));
-        assert!(String::from_utf8_lossy(&output.stdout).contains("--task"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("--work"));
     }
     for args in [&["resume"][..], &["session", "resume"]] {
         let output = command(home.path(), args)

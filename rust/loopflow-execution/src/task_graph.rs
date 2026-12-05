@@ -1,8 +1,8 @@
 //! A Task's Graph: the graph it took up, compiled then and fixed from then on,
 //! and where the Task stands on it. A step written `interactive: <skill>` is
-//! where a person takes part. `lf graph` runs that step in place; `lf task run`
+//! where a person takes part. `lf graph` runs that step in place; `lf work run`
 //! stops before it, and the Task waits there for the Task conversation. The
-//! next `lf task run` continues after it, or `--from <step>` starts anywhere.
+//! next `lf work run` continues after it, or `--from <step>` starts anywhere.
 //! Other Graphs run in the Task's checkout never move it.
 
 use std::path::Path;
@@ -715,9 +715,9 @@ pub enum TaskGraphPosition {
     /// The Task stands at `start`, at `end`, or at this interactive step,
     /// waiting on a person in the Task conversation.
     At { step: String },
-    /// `lf task run` (`lf_process_id`) carries the Task on from `step`, and
+    /// `lf work run` (`lf_process_id`) carries the Task on from `step`, and
     /// runs `at`. `running` is read from that Process: a run that ended
-    /// without arriving stopped, and the next `lf task run` starts it again
+    /// without arriving stopped, and the next `lf work run` starts it again
     /// at `at`; the steps before it stay done.
     Run {
         step: String,
@@ -878,7 +878,7 @@ impl TaskGraph {
                         format!("Paused {}. {unpause}", location())
                     }
                 } else if !run.running {
-                    format!("Stopped {}. `lf task run` starts it again.", location())
+                    format!("Stopped {}. `lf work run` starts it again.", location())
                 } else {
                     let running = if label == at {
                         format!("{label} is running.")
@@ -1307,7 +1307,7 @@ pub(crate) mod tests {
         let stopped = read("plan", Some(("implement", false)), None);
         assert_eq!(
             stopped.sentence,
-            "Stopped in build at implement. `lf task run` starts it again."
+            "Stopped in build at implement. `lf work run` starts it again."
         );
         let review = read("ship-review", None, None);
         assert_eq!(review.current_step, Some(2));

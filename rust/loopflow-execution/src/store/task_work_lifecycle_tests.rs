@@ -28,11 +28,13 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
             params![by, loopflow_model::id::TraceId::new()],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO waves(id,name,repo,created_at) VALUES(?1,'proof','/repo',1)",
-            [&wave],
-        )
-        .unwrap();
+    }
+    loopflow_storage::test_fixture::wave(
+        &store,
+        &crate::work::wave::Wave::new(wave.clone(), "proof".into(), "/repo".into()),
+    );
+    {
+        let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO projects(id,wave_id,created_at) VALUES(?1,?2,1)",
             params![project.as_str(), wave],

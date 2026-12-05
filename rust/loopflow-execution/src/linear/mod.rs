@@ -608,14 +608,14 @@ impl LinearClient {
         if let Some(name) = expected_name.filter(|name| !team.name.eq_ignore_ascii_case(name)) {
             return Err(LinearError::Message(format!(
                 "repository {repository} is already bound to Linear Team {} ({}, key {}); \
-                 it cannot rebind through --team-name {name:?}. Run repository-wide `lf reteam` instead.",
+                 it cannot rebind through --team-name {name:?}. A Team migration must include all the repository's tracker items.",
                 team.name, team.id, team.key
             )));
         }
         if let Some(key) = expected_key.filter(|key| !team.key.eq_ignore_ascii_case(key.trim())) {
             return Err(LinearError::Message(format!(
                 "repository {repository} is already bound to Linear Team {} ({}, key {}); \
-                 it cannot rebind through --team-key {key:?}. Run repository-wide `lf reteam` instead.",
+                 it cannot rebind through --team-key {key:?}. A Team migration must include all the repository's tracker items.",
                 team.name, team.id, team.key
             )));
         }
@@ -648,8 +648,8 @@ impl LinearClient {
             ))),
             None => Err(LinearError::Message(format!(
                 "Linear team {} ({}, key {}) has no Loopflow repository claim; \
-                 run `lf wave plan connect --team-key {}` to claim it for {repository}",
-                team.name, team.id, team.key, team.key
+                 select a Team claimed for {repository} with `lf config set --shared repo.tracker.linear.team <TEAM-ID>`",
+                team.name, team.id, team.key
             ))),
         }
     }
@@ -658,7 +658,7 @@ impl LinearClient {
         self.team_id.clone().ok_or_else(|| {
             LinearError::Message(
                 "Linear write requires `repo.tracker.linear.team` in .lf/config.yaml; \
-                 run `lf wave plan connect <wave> --team-key <KEY>`"
+                 run `lf config set --shared repo.tracker.linear.team <TEAM-ID>`"
                     .to_string(),
             )
         })
@@ -1159,7 +1159,7 @@ impl LinearClient {
             .graphql(
                 r#"query FindProject($id: ID!) {
                 projects(filter: { id: { eq: $id } }, first: 2, includeArchived: true) {
-                    nodes { id name updatedAt archivedAt description content status { type }
+                    nodes { id name updatedAt archivedAt description content url status { type }
                         teams(first: 50) { nodes { id } }
                     }
                     pageInfo { hasNextPage endCursor }
@@ -1200,7 +1200,7 @@ impl LinearClient {
             .graphql(
                 r#"query NamedProject($slugId: String!, $name: String!) {
                 projects(filter: { or: [{ slugId: { eq: $slugId } }, { name: { eqIgnoreCase: $name } }] }, first: 3) {
-                    nodes { id name updatedAt archivedAt description content status { type }
+                    nodes { id name updatedAt archivedAt description content url status { type }
                         teams(first: 50) { nodes { id } }
                     }
                     pageInfo { hasNextPage endCursor }
@@ -2924,7 +2924,7 @@ mod tests {
             .unwrap_err();
 
         assert!(error.to_string().contains("already bound"));
-        assert!(error.to_string().contains("lf reteam"));
+        assert!(error.to_string().contains("Team migration"));
         assert_eq!(requests.lock().await.len(), 1);
     }
 

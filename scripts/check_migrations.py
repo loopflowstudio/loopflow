@@ -248,15 +248,20 @@ class Column:
 @dataclass(frozen=True)
 class UniqueIndex:
     table: str
-    columns: tuple[str | None, ...]  # None indexes an expression
     predicate: str | None  # the partial index's WHERE
 
     def admits_older_rows(self, added: dict[str, Column]) -> bool:
         """Whether a row an older writer inserts can enter this index. Such a row
-        carries every added column's default, so an index over only added columns
-        whose WHERE is false for those defaults never sees one."""
-        if self.predicate is None or any(column not in added for column in self.columns):
+        carries every added column's default. If the WHERE excludes those defaults,
+        the indexed expressions are irrelevant."""
+        if self.predicate is None or not added:
             return True
+        predicate = self.predicate
+        # A nullable added column can guard a condition on existing columns.
+        # The parenthesized condition is one term of the AND.
+        guard = re.fullmatch(r"(\w+\s+IS\s+NOT\s+NULL)\s+AND\s+\([^()]*\)", predicate, re.I)
+        if guard:
+            predicate = guard[1]
         names = ", ".join(_quote(name) for name in added)
         values = ", ".join(column.default or "NULL" for column in added.values())
         try:
@@ -264,7 +269,7 @@ class UniqueIndex:
                 sqlite3.connect(":memory:")
                 .execute(
                     f"WITH defaults({names}) AS (SELECT {values})"
-                    f" SELECT COUNT(*) FROM defaults WHERE {self.predicate}"
+                    f" SELECT COUNT(*) FROM defaults WHERE {predicate}"
                 )
                 .fetchone()
             )
@@ -396,9 +401,6 @@ def _schema(conn: sqlite3.Connection) -> Schema:
             predicate = re.search(r"\bWHERE\b(.*)", sql, re.IGNORECASE | re.DOTALL)
             unique_indexes[name] = UniqueIndex(
                 table=table,
-                columns=tuple(
-                    column for _, _, column in conn.execute(f"PRAGMA index_info({_quote(name)})")
-                ),
                 predicate=predicate.group(1).strip() if predicate else None,
             )
     return Schema(tables, views, unique_indexes)

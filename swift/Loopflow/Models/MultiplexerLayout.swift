@@ -39,7 +39,7 @@ public enum PaneContent: Codable, Sendable, Equatable {
         case .session(let id, let location):
             .session(id: id.map(StructuredIdentity.session), location: location)
         case .browser(let id, let tabs, let selected, let location):
-            .browser(taskId: StructuredIdentity.prefixed(id, "task_"), tabs: tabs, selected: selected,
+            .browser(taskId: WorkId(id).rawValue, tabs: tabs, selected: selected,
                      location: location)
         case .shell: self
         }

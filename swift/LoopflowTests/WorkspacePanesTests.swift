@@ -278,7 +278,7 @@ struct WorkspacePanesTests {
         model.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         let registry = SessionsWorkspaceRegistry(localMachineId: location.machineId)
         let workspace = registry.workspace(for: .init(repository: "repo", kind: .task, id: task.id),
-            title: task.task.name, location: location)
+            title: task.task.title, location: location)
         let view = SessionsContentView(model: model, repoPath: task.task.repo,
             workspaces: registry, machineId: location.machineId, repository: "repo", query: query)
         model.select(.task(id: task.id))

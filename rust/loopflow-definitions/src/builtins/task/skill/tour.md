@@ -5,7 +5,7 @@ action_style: procedural
 ---
 Write the reading order for this change so whoever opens the diff starts where it makes sense.
 
-Read the entire change first: in a Task, `lf task changes <ID>` and `lf task diff <ID>` (continuing truncated files via `lf task diff <ID> <path>`); outside a Task, `git diff` against base.
+Read the entire change first: in a Task, `lf work changes <ID>` and `lf work diff <ID>` (continuing truncated files via `lf work diff <ID> <path>`); outside a Task, `git diff` against base.
 
 Order for understanding — docs and outcome first, then data model and public APIs, then logic, then tests, generated files last — leading with whichever file makes the rest click. Hide only mechanical noise (rename fallout, regenerated snapshots, lock files), never anything a reviewer should judge.
 

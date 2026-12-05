@@ -120,7 +120,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         serde_json::from_str(&read(repo.path(), home.path(), args, input)).unwrap()
     };
 
-    let files = query(&["task", "diff", "INF-123", "--files", "--json"], None);
+    let files = query(&["work", "changes", "INF-123", "--json"], None);
     assert_eq!(files["task_id"], task.task.id.as_str());
     assert_eq!(files["base_commit"], base);
     assert_eq!(files["head_commit"], repo.head_sha());
@@ -143,12 +143,12 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
     assert_eq!(
         files,
         query(
-            &["diff", "INF-123", "--files", "--base", &base, "--json"],
+            &["work", "changes", "INF-123", "--base", &base, "--json"],
             None
         )
     );
     let head = query(
-        &["diff", "INF-123", "--files", "--base", "head", "--json"],
+        &["work", "changes", "INF-123", "--base", "head", "--json"],
         None,
     );
     assert_eq!(head["base_commit"], repo.head_sha());

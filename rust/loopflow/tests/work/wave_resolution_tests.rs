@@ -1,10 +1,4 @@
-//! W2-151: every `lf` command must resolve the ambient Wave the same way. The
-//! bug was never that a Wave agent exports `LF_WAVE_ID=<uuid>` — that is correct.
-//! It was that consumers disagreed about how to read it: `status` handled a
-//! UUID, `pm show` ignored the env entirely, others silently dropped a hand-set
-//! name. This drives the ONE resolver directly across the seven environments,
-//! then proves the shared Wave status projection honors the original reproduction
-//! end to end from a Wave agent's environment.
+//! Resolution of saved Wave identities and explicit CLI Work selectors.
 
 use std::path::Path;
 use std::process::Command;
@@ -147,21 +141,6 @@ async fn resolver_matrix_agrees_across_every_environment() {
     ));
 }
 
-/// Register the Wave in the repository the commands run inside.
-fn seed(home: &Path, repo: &Path, wave_name: &str) -> Wave {
-    std::fs::create_dir_all(home).expect("home");
-    std::fs::create_dir_all(repo).expect("repo");
-    let store =
-        loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).expect("open store");
-    let wave = Wave::new(
-        WaveId::new(),
-        wave_name.to_string(),
-        repo.display().to_string(),
-    );
-    loopflow_execution::work::wave::bootstrap::upsert_wave(&store, &wave).expect("register wave");
-    wave
-}
-
 fn lf(home: &Path, repo: &Path, args: &[&str], wave_id: Option<&str>) -> std::process::Output {
     let mut command = Command::new(loopflow_test_support::lf_binary());
     command
@@ -177,103 +156,53 @@ fn lf(home: &Path, repo: &Path, args: &[&str], wave_id: Option<&str>) -> std::pr
     command.output().expect("lf runs")
 }
 
-fn wave_field(output: &std::process::Output) -> String {
-    assert!(
-        output.status.success(),
-        "command failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("stdout is JSON");
-    // `status` nests the wave; `pm show` names it at the top level.
-    json.get("wave")
-        .and_then(|wave| wave.get("name").or(Some(wave)))
-        .and_then(serde_json::Value::as_str)
-        .expect("a wave name")
-        .to_string()
-}
-
 #[test]
-fn cached_status_honors_the_shared_resolution_rules() {
-    let tmp = tempfile::tempdir().expect("tempdir");
+fn work_status_uses_an_explicit_selector_from_a_wave_environment() {
+    let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("home");
-    let repo = tmp.path().join("repo");
-    let wave = seed(&home, &repo, "product");
-    let uuid = wave.id().as_str();
-
-    // Explicit override wins over a wrong ambient UUID.
-    let overridden = lf(
+    let repo = loopflow_test_support::TestRepo::new();
+    let repo = repo.path();
+    let created = lf(
         &home,
-        &repo,
-        &["wave", "status", "product", "--json"],
-        Some(&WaveId::new().to_string()),
+        repo,
+        &["work", "create", "--name", "product", "--json"],
+        None,
     );
-    assert_eq!(wave_field(&overridden), "product");
-
-    // Hand-set name resolves the same wave.
-    let named = lf(&home, &repo, &["wave", "status", "--json"], Some("product"));
-    assert_eq!(wave_field(&named), "product");
-
-    // No context: the classified "pass --wave" error, not a UUID-as-name crash.
-    let missing = lf(&home, &repo, &["wave", "status", "--json"], None);
-    assert!(!missing.status.success());
     assert!(
-        String::from_utf8_lossy(&missing.stderr).contains("no wave in context"),
-        "missing-context stderr: {}",
-        String::from_utf8_lossy(&missing.stderr)
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
     );
+    let created: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let id = created["task"]["id"].as_str().unwrap();
+    let stale = WaveId::new();
 
-    // Stale identity: a real UUID with no registry row is a distinct error that
-    // names the stale id, never a silent fallback.
-    let stale_id = WaveId::new().to_string();
-    let stale = lf(&home, &repo, &["wave", "status", "--json"], Some(&stale_id));
-    assert!(!stale.status.success());
-    let stale_err = String::from_utf8_lossy(&stale.stderr);
-    assert!(
-        stale_err.contains("stale") && stale_err.contains(&stale_id),
-        "stale stderr: {stale_err}"
-    );
-    let _ = uuid;
-}
-
-/// W2-240: an explicit selector naming an unknown wave is rejected with the
-/// same classified error from every consumer — never silently accepted (the
-/// memory bug), never misdirected to a sync command (the PM bug), never given
-/// a generic "not found" (the status bug). The error names the wave and the
-/// safe next action. A valid ambient does not rescue an unknown explicit:
-/// explicit always wins.
-#[test]
-fn unknown_explicit_wave_is_rejected_identically_by_every_consumer() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let home = tmp.path().join("home");
-    let repo = tmp.path().join("repo");
-    let wave = seed(&home, &repo, "product");
-    let uuid = wave.id().as_str();
-
-    let assert_rejected = |output: std::process::Output, label: &str| {
-        assert!(
-            !output.status.success(),
-            "{label}: unknown explicit wave should exit non-zero"
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains("definitely-unknown"),
-            "{label}: stderr should name the unknown wave: {stderr}"
+    for selector in ["product", id] {
+        let output = lf(
+            &home,
+            repo,
+            &["work", "status", selector, "--json"],
+            Some(stale.as_str()),
         );
         assert!(
-            stderr.contains("is not registered on this machine"),
-            "{label}: stderr should classify as unregistered: {stderr}"
+            output.status.success(),
+            "{selector}: {}",
+            String::from_utf8_lossy(&output.stderr)
         );
-    };
-
-    for ambient in [None, Some(uuid)] {
-        assert_rejected(
-            lf(
-                &home,
-                &repo,
-                &["wave", "status", "definitely-unknown"],
-                ambient,
-            ),
-            "Wave status",
-        );
+        let status: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(status["task"]["id"], id);
     }
+
+    let output = lf(
+        &home,
+        repo,
+        &["work", "status", "definitely-unknown"],
+        Some(id),
+    );
+    assert!(output.status.success());
+    let reading = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        reading.contains("No Work saved for this selector."),
+        "{reading}"
+    );
 }

@@ -34,12 +34,6 @@ prefixed_uuid_id!(
     DurableDataError,
     DurableDataError::InvalidId
 );
-prefixed_uuid_id!(
-    TaskId,
-    "task_",
-    DurableDataError,
-    DurableDataError::InvalidId
-);
 // Machine identity retains its released home_ prefix; job labels are separate locators.
 prefixed_uuid_id!(
     MachineId,
@@ -77,8 +71,44 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(from = "String")]
+pub struct TaskId(String);
+
+// The tracker receives the creation UUID without a prefix. Reserve part of
+// UUIDv8 for new filings so tracker-only imports can recover the Work ID and
+// still derive the released task_ ID for older tracker items.
+const WORK_CREATION_MARKER: &[u8; 4] = b"lfw\0";
+
 impl TaskId {
-    /// Linear UUIDs are also the creation UUID used by locally authored Tasks.
+    pub fn new() -> Self {
+        let mut bytes = *uuid::Uuid::new_v4().as_bytes();
+        bytes[12..].copy_from_slice(WORK_CREATION_MARKER);
+        Self(
+            uuid::Builder::from_custom_bytes(bytes)
+                .into_uuid()
+                .to_string(),
+        )
+    }
+
+    pub fn parse(value: &str) -> Result<Self, DurableDataError> {
+        let canonical = value.to_ascii_lowercase();
+        let raw = canonical.strip_prefix("task_").unwrap_or(&canonical);
+        uuid::Uuid::parse_str(raw)
+            .map_err(|error| DurableDataError::InvalidId(error.to_string()))?;
+        Ok(Self(canonical))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Retain historical identifiers read from the store or wire.
+    pub fn from_raw(value: impl Into<String>) -> Self {
+        Self::from(value.into())
+    }
+
+    /// The provider carries the UUID used by locally authored Work.
     pub fn from_issue(id: &str) -> Self {
         let uuid = uuid::Uuid::parse_str(id).unwrap_or_else(|_| {
             uuid::Uuid::new_v5(
@@ -92,7 +122,40 @@ impl TaskId {
 
 impl From<uuid::Uuid> for TaskId {
     fn from(uuid: uuid::Uuid) -> Self {
-        Self(format!("task_{}", uuid.simple()))
+        if uuid.get_version() == Some(uuid::Version::Custom)
+            && uuid.get_variant() == uuid::Variant::RFC4122
+            && uuid.as_bytes()[12..] == *WORK_CREATION_MARKER
+        {
+            Self(uuid.to_string())
+        } else {
+            Self(format!("task_{}", uuid.simple()))
+        }
+    }
+}
+
+impl Default for TaskId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Display for TaskId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::str::FromStr for TaskId {
+    type Err = DurableDataError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::parse(value)
+    }
+}
+
+impl From<String> for TaskId {
+    fn from(value: String) -> Self {
+        Self(Self::parse(&value).map_or(value, |id| id.0))
     }
 }
 

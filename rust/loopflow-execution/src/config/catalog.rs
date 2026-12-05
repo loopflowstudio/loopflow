@@ -156,10 +156,10 @@ impl Definition {
                     if matches!(self.key, "scratch" | "scratch.backup") =>
                 {
                     matches!(layer, ConfigSource::Builtin | ConfigSource::Personal)
-                        && scope != SettingScope::Wave
+                        && scope != SettingScope::Work
                 }
                 Applicability::PersonalScoped => !matches!(layer, ConfigSource::Repository),
-                Applicability::Repository => scope != SettingScope::Wave,
+                Applicability::Repository => scope != SettingScope::Work,
                 _ => true,
             }
     }

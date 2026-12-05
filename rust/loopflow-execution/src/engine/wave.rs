@@ -11,7 +11,7 @@ use crate::ops::Progress;
 
 /// `wave.plan.connect`: link the Project of `wave` (the ambient Wave with
 /// none, every authored Wave with `all`) to `project` in the repository's
-/// tracker Team, or make one there, as `lf wave plan connect` does; one
+/// tracker Team, or make one there. Returns one
 /// receipt per Wave connected.
 pub fn planning_connect(
     directory: &Path,
@@ -46,7 +46,7 @@ pub fn planning_connect(
                 .ok_or_else(|| {
                     Error::new(
                         ErrorCode::Invalid,
-                        "cannot determine wave; run `lf wave plan connect <name>`",
+                        "cannot determine Wave; select a named Work to connect",
                     )
                 })?,
         };
@@ -71,8 +71,7 @@ pub fn planning_connect(
 }
 
 /// `wave.plan.reteam`: reconcile the linked Waves' Projects and Tasks onto
-/// the repository's tracker Team, as `lf wave plan reteam [--apply]`
-/// does. Without `apply` the receipt is the plan and nothing moves.
+/// the repository's Linear Team. A preview returns the proposed moves.
 pub fn planning_reteam(
     directory: &Path,
     apply: bool,

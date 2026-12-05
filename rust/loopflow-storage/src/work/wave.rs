@@ -2,7 +2,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use crate::address::{CanonicalRepo, CanonicalRepoError};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{work_path_segments, WaveId};
 
 /// A Wave's mutable readable address inside one canonical repository.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -23,11 +23,7 @@ impl WaveLocator {
     pub fn new(repo: CanonicalRepo, slug: &str) -> Result<Self, WaveLocatorError> {
         let slug = normalize_wave_name(slug)
             .ok_or_else(|| WaveLocatorError::InvalidSlug(slug.to_string()))?;
-        if slug.contains('\\')
-            || slug
-                .split('/')
-                .any(|component| component.is_empty() || matches!(component, "." | ".."))
-        {
+        if wave_path_prefixes(&slug).is_none() {
             return Err(WaveLocatorError::InvalidSlug(slug));
         }
         Ok(Self { repo, slug })
@@ -40,6 +36,16 @@ impl WaveLocator {
     pub fn slug(&self) -> &str {
         &self.slug
     }
+}
+
+/// Checkout paths from the root Wave to this Wave, including the leaf.
+pub fn wave_path_prefixes(path: &str) -> Option<impl DoubleEndedIterator<Item = &str>> {
+    let _ = work_path_segments(path)?;
+    Some(
+        path.match_indices('/')
+            .map(|(end, _)| &path[..end])
+            .chain([path]),
+    )
 }
 
 #[derive(Debug, Clone, Serialize)]

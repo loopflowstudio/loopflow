@@ -928,8 +928,11 @@ pub fn place(
         if let TaskReading::Unobserved { reason } = &detail.reading {
             return Err(anyhow!("could not read {issue} on {name}: {reason}"));
         }
-        eprintln!("{issue} on {name}: {}", detail.task.standing());
-        return Ok(detail.task.state.is_some_and(|state| state.is_terminal())
+        eprintln!("{issue} on {name}: {}", detail.evidence.standing());
+        return Ok(detail
+            .evidence
+            .lifecycle
+            .is_some_and(|state| state.is_terminal())
             || !detail.graph_processes.is_empty());
     }
     if let Some(label) = free_pool_machine(sqlite, placement)? {

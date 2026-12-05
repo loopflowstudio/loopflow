@@ -17,13 +17,13 @@ use crate::store::SharedStore;
 /// The Task `session` belongs to and the Graph it took up, when it has never
 /// run that Graph.
 pub(super) fn owed(store: &SharedStore, session: &LfSession) -> Result<Option<(TaskId, String)>> {
-    let Some(task) = &session.task_id else {
+    let Some(task) = store.sqlite.session_task(&session.id)? else {
         return Ok(None);
     };
     Ok(store
         .sqlite
-        .unrun_task_graph(task)?
-        .map(|unrun| (task.clone(), unrun.graph)))
+        .unrun_task_graph(&task)?
+        .map(|unrun| (task, unrun.graph)))
 }
 
 /// Set up `task`, which owes `graph`'s start; `request_id` names the creation

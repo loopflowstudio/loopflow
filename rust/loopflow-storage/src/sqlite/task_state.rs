@@ -51,7 +51,7 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,workspace_slug,created_at,updated_at) VALUES(?1,?2,'DONE-1','Done','','done',1,1)",
+                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at) VALUES(?1,?2,'DONE-1','Done','',1,1)",
                 params![task.as_str(), repo.as_str()],
             )
             .unwrap();

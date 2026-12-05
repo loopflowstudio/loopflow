@@ -2,7 +2,7 @@ mod canonical_tests {
     use loopflow_execution::linear::LinearIssueId;
     use loopflow_model::durable::{MachineId, ProjectId, TaskId};
     use loopflow_model::id::{
-        AgentProcessId, AgentSessionId, AttachmentToken, LfSessionId, TaskSelector, WaveId,
+        AgentProcessId, AgentSessionId, AttachmentToken, LfSessionId, WaveId, WorkSelector,
     };
     use loopflow_storage::pr_landing::PrLandingId;
     use loopflow_storage::work::task::TaskPrId;
@@ -86,17 +86,20 @@ mod canonical_tests {
     }
 
     #[test]
-    fn canonical_ids_task_selector_keeps_each_domain_separate() {
-        let ticket = TaskSelector::parse("lOo-506");
-        assert_eq!(ticket.label, "LOO-506");
-        assert_eq!(ticket.external, "lOo-506");
-        let opaque = TaskSelector::parse("issue-1");
+    fn canonical_ids_work_selector_keeps_each_domain_separate() {
+        let ticket = WorkSelector::parse("lOo-506");
+        assert_eq!(ticket.external_identifier, "LOO-506");
+        assert_eq!(ticket.external_id, "lOo-506");
+        let opaque = WorkSelector::parse("issue-1");
         assert!(opaque.matches("issue-1"));
-        assert_eq!(opaque.external, "issue-1");
-        let task = TaskSelector::parse("TASK_ABCDEF");
+        assert_eq!(opaque.external_id, "issue-1");
+        let task = WorkSelector::parse("TASK_ABCDEF");
         assert_eq!(task.local_prefix.as_deref(), Some("abcdef"));
-        let linear = TaskSelector::parse("FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF");
+        let linear = WorkSelector::parse("FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF");
         assert!(linear.matches("ffffffff-ffff-4fff-8fff-ffffffffffff"));
-        assert_eq!(TaskSelector::parse("lf-ABCD").label, "lf-abcd");
+        assert_eq!(
+            WorkSelector::parse("lf-ABCD").external_identifier,
+            "lf-abcd"
+        );
     }
 }

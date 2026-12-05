@@ -149,8 +149,19 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     task.wait_for_graphs();
     drop(service);
     let service = Service::start(&task);
-    let reply = service.connect().request(operation()).unwrap();
-    let replay = receipt(reply.result);
+    let mut connection = service.connect();
+    let replay = connection.request(operation()).unwrap().result;
+    assert_same_creation(&saved, &replay);
+    assert_eq!(replay["row"]["task"]["id"], replay["task"]["id"]);
+    assert!(replay["task"].get("wave_id").is_none());
+    let lookup = connection
+        .request(Operation::Read(
+            loopflow::lf::commands::read::Read::CreationGet {
+                request_id: id.clone(),
+                task: None,
+            },
+        ))
+        .unwrap();
     let mut expected = saved.clone();
     let fields = expected["task"].as_object_mut().unwrap();
     for (released, current) in [
@@ -161,7 +172,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
         let value = fields.remove(released).expect("released receipt format");
         assert!(fields.insert(current.into(), value).is_none());
     }
-    assert_eq!(replay, expected);
+    assert_eq!(lookup.result["result"], expected);
     let output = task.run(&[
         "task",
         "create",
@@ -178,13 +189,16 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(
-        receipt(serde_json::from_slice(&output.stdout).unwrap()),
-        replay
-    );
+    let output: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    for field in ["graph", "session_id", "milestone"] {
+        assert_eq!(output[field], replay[field]);
+    }
+    assert_eq!(output["task"]["id"], replay["task"]["id"]);
+    assert!(output.get("work").is_none());
+    assert!(output.get("row").is_none());
     let counts: (i64, i64, i64) = db
         .query_row(
-            "SELECT (SELECT count(*) FROM tasks),
+            "SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id),
         (SELECT count(*) FROM graph_processes),(SELECT count(*) FROM agent_sessions)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -440,7 +454,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
         .unwrap();
     let reason = |status: &std::process::Output| {
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["task"]["reason"].as_str().unwrap().to_owned()
+        status["reason"].as_str().unwrap().to_owned()
     };
     // While the server is in checkout setup, the Task already has its Graph.
     let before = task.run(&["task", "status", &id, "--json"]);
@@ -465,7 +479,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
             assert!(reason.starts_with("Setup stopped"), "{text}");
             assert!(
                 reason.ends_with(&format!(
-                    "Reopen the conversation or run `lf task run {issue}` to retry."
+                    "Reopen the conversation or run `lf work run {issue}` to retry."
                 )),
                 "{text}"
             );
@@ -833,15 +847,13 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
     task.wait_for_graph_start();
     task.wait_for_graphs();
     let counts = || -> (i64, i64, i64) {
-        db.query_row("SELECT (SELECT count(*) FROM tasks), (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+        db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id), (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
     };
     let after = counts();
     let retry = task.run(&args);
     assert!(retry.status.success());
-    assert_eq!(
-        self::receipt(serde_json::from_slice(&retry.stdout).unwrap()),
-        self::receipt(receipt.clone())
-    );
+    let repeated: serde_json::Value = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_same_creation(&receipt, &repeated);
     assert_eq!(counts(), after);
     let mut changed = args;
     changed[2] = "A different request";
@@ -915,10 +927,8 @@ fn task_create_request_preserves_a_filed_task_after_start_failure() {
         .all(|(outcome, _)| outcome.as_deref() == Some("failed")));
     let retry = task.run(&args);
     assert!(!retry.status.success());
-    assert_eq!(
-        receipt(serde_json::from_slice(&retry.stdout).unwrap()),
-        receipt(outcome)
-    );
+    let repeated = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_same_creation(&outcome, &repeated);
     assert_eq!(support::recorded_graphs(task.home.path()), before);
 }
 
@@ -986,10 +996,9 @@ exec {} "$@"
         "{}",
         String::from_utf8_lossy(&retry.stderr)
     );
-    assert_eq!(
-        receipt(serde_json::from_slice(&retry.stdout).unwrap()),
-        receipt(serde_json::from_slice(&output.stdout).unwrap())
-    );
+    let first = serde_json::from_slice(&output.stdout).unwrap();
+    let repeated = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_same_creation(&first, &repeated);
     assert_eq!(support::recorded_graphs(task.home.path()), before);
 }
 
@@ -1010,7 +1019,11 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
     assert!(!refused.status.success());
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let count: i64 = db
-        .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+        .query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id",
+            [],
+            |row| row.get(0),
+        )
         .unwrap();
     assert_eq!(count, 0);
 
@@ -1028,21 +1041,25 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
         "{}",
         String::from_utf8_lossy(&created.stderr)
     );
-    let answer: loopflow::lf::commands::task_create::TaskCreated =
+    let answer: loopflow::lf::commands::task_create::WorkCreated =
         serde_json::from_slice(&created.stdout).unwrap();
-    let row = &answer.row;
     assert_eq!(answer.receipt.graph.as_deref(), Some("feature"));
-    // The answer's row is the plan's: started, never "Not started".
-    assert_eq!(row.task.id, answer.receipt.task.id.as_str());
-    assert_eq!(
-        row.section,
-        loopflow_execution::durable::TaskSection::Working
+    assert_ne!(
+        answer.evidence.lifecycle,
+        Some(loopflow_execution::durable::TaskState::Unstarted)
     );
     assert_eq!(
-        answer.session.map(|session| session.id),
+        answer.receipt.session.map(|session| session.id),
         answer.receipt.session_id
     );
-    assert_eq!(row.graph_name.as_deref(), Some("feature"));
+    assert_eq!(
+        answer
+            .evidence
+            .position
+            .as_ref()
+            .map(|graph| graph.name.as_str()),
+        Some("feature")
+    );
     task.wait_for_graphs();
 
     let failed = task.run(&[
@@ -1056,18 +1073,481 @@ fn task_create_without_recovery_keeps_the_existing_receipt_and_exit_status() {
         "--json",
     ]);
     assert!(!failed.status.success());
-    let receipt: loopflow_execution::engine::creation::TaskCreateReceipt =
+    let receipt: loopflow::lf::commands::task_create::WorkCreated =
         serde_json::from_slice(&failed.stdout).unwrap();
-    assert_eq!(receipt.task.title, "Ordinary failure");
-    assert_eq!(receipt.graph.as_deref(), Some("gate"));
+    assert_eq!(receipt.receipt.task.title, "Ordinary failure");
+    assert_eq!(receipt.receipt.graph.as_deref(), Some("gate"));
 }
 
-/// An answer's stored receipt: a repeat reads the conversation record and the
-/// Task's row again, so only the receipt repeats exactly.
-fn receipt(mut answer: serde_json::Value) -> serde_json::Value {
-    let fields = answer.as_object_mut().unwrap();
-    for field in ["session", "row", "parent"] {
-        assert!(fields.remove(field).is_some(), "missing {field}");
+fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value) {
+    for field in ["graph", "session_id", "milestone"] {
+        assert_eq!(first[field], repeated[field], "{field}");
     }
-    answer
+    assert_eq!(first["task"]["id"], repeated["task"]["id"]);
+}
+
+#[test]
+fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
+    let fixture = CreationFixture::new();
+    fixture.repo.push();
+    let run = |args: &[&str]| {
+        let output = fixture.run(args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let json = |args: &[&str]| -> serde_json::Value { serde_json::from_slice(&run(args)).unwrap() };
+    let platform = json(&["work", "create", "--name", "platform", "--json"]);
+    assert_eq!(platform["task"]["status"], "unstarted");
+    let area = json(&["work", "status", "platform", "--json"]);
+    assert_eq!(
+        json(&["wave", "status", "platform", "--json"])["task"],
+        area["task"]
+    );
+    assert_eq!(
+        json(&["wave", "show", "platform", "--json"])["task"],
+        json(&["work", "show", "platform", "--json"])["task"],
+    );
+    assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
+    let root = json(&[
+        "work",
+        "status",
+        area["parent"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert!(root["parent"].is_null());
+    let twin = fixture.run(&["work", "create", "--name", "Platform"]);
+    assert!(!twin.status.success());
+    let error = String::from_utf8_lossy(&twin.stderr);
+    assert!(
+        error.contains("Work platform already uses this name"),
+        "{error}"
+    );
+    run(&["--work", "platform", "config", "set", "agent", "codex"]);
+    run(&[
+        "memory",
+        "add",
+        "--work",
+        "platform",
+        "Transport stays independent of SSH",
+    ]);
+    let sync = json(&[
+        "work",
+        "create",
+        "Sync stability",
+        "--parent",
+        "platform",
+        "--name",
+        "sync",
+        "--json",
+    ]);
+    assert_eq!(sync["task"]["title"], "Sync stability");
+    let parent = json(&[
+        "work",
+        "create",
+        "Unify Work tree",
+        "--parent",
+        "platform/sync",
+        "--json",
+    ]);
+    let parent_id = parent["task"]["id"].as_str().unwrap();
+    let uuid = uuid::Uuid::parse_str(parent_id).unwrap();
+    assert_eq!(uuid.to_string(), parent_id);
+    let compact = uuid.simple().to_string();
+    assert_eq!(
+        json(&["work", "show", &compact[..12], "--json"])["task"]["id"],
+        parent_id
+    );
+    let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
+    let filed = inventory
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == parent_id)
+        .unwrap();
+    let status = json(&["work", "status", parent_id, "--json"]);
+    assert_eq!(parent["task"], status["task"]);
+    assert!(status["task"].get("state").is_none());
+    for (field, value) in parent["task"].as_object().unwrap() {
+        assert_eq!(&filed["task"][field], value, "{field}");
+    }
+    assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
+    assert_eq!(filed["task"]["area_id"], sync["task"]["id"]);
+    run(&["--work", parent_id, "config", "set", "graph", "code"]);
+    let child = json(&[
+        "task",
+        "create",
+        "Nearest linked ancestor",
+        "--parent",
+        parent_id,
+        "--json",
+    ]);
+    let child_id = child["task"]["id"].as_str().unwrap();
+    assert_eq!(child["task"]["parent_id"], parent_id);
+    assert_eq!(child["parent"]["id"], parent_id);
+    assert!(child.get("work").is_none());
+    let explain = json(&["--work", child_id, "config", "explain", "graph", "--json"]);
+    assert_eq!(
+        explain["inspections"][0]["settings"]["graph"]["value"],
+        "code"
+    );
+    let notes = json(&["memory", "list", "--work", child_id, "--json"]);
+    assert_eq!(
+        notes["entries"][0]["body"],
+        "Transport stays independent of SSH"
+    );
+    run(&["work", "update", parent_id, "--name", "loose"]);
+    let desktop = json(&["plan", "list", "--all", "--json"]);
+    let tasks = desktop["tasks"]["items"].as_array().unwrap();
+    for id in [parent_id, child_id] {
+        let row = tasks.iter().find(|row| row["task"]["id"] == id).unwrap();
+        assert_eq!(row["task"]["area_id"], sync["task"]["id"]);
+        assert_eq!(
+            row["section"],
+            if id == parent_id { "area" } else { "backlog" }
+        );
+    }
+    run(&["work", "update", parent_id, "--name", "none"]);
+    run(&["work", "checkout", parent_id]);
+    let db = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                external_identifier,created_at,updated_at)
+         SELECT 'project-link',repository_id,id,'tracker','linear','project','external-project',
+                'platform-roadmap',1,1 FROM tasks WHERE id=?1",
+        [platform["task"]["id"].as_str().unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
+        rusqlite::params![parent_id, r#"{"name":"feature","steps":[]}"#],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET planning_pull_request=?2 WHERE id=?1",
+        rusqlite::params![
+            parent_id,
+            r#"{"number":42,"url":"https://example.test/pull/42","phase":"open"}"#
+        ],
+    )
+    .unwrap();
+    let before = json(&["work", "status", parent_id, "--json"]);
+    let checkout = before["worktree"].as_str().unwrap();
+    assert!(before["branch"].is_string());
+    assert!(before["graph"].is_object());
+    assert_eq!(before["pr"]["number"], 42);
+    assert_eq!(before["parent"]["id"], sync["task"]["id"]);
+    assert_eq!(before["lifecycle"], "idle");
+    run(&["work", "create", "--name", "sync"]);
+    let relative = fixture
+        .command()
+        .current_dir(checkout)
+        .args(["work", "status", "sync", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        relative.status.success(),
+        "{}",
+        String::from_utf8_lossy(&relative.stderr)
+    );
+    let relative: serde_json::Value = serde_json::from_slice(&relative.stdout).unwrap();
+    assert_eq!(relative["task"]["id"], sync["task"]["id"]);
+    let saved = json(&[
+        "memory",
+        "add",
+        "--work",
+        parent_id,
+        "Keep retries bounded.",
+        "--json",
+    ]);
+    let note = saved["id"].as_str().unwrap();
+    run(&["work", "update", parent_id, "--name", "work-tree"]);
+    run(&[
+        "work",
+        "update",
+        "work-tree",
+        "--description",
+        "A saved brief",
+    ]);
+    run(&["work", "pin", "work-tree"]);
+    let detail = json(&["work", "show", "work-tree", "--json"]);
+    assert_eq!(detail["task"]["description"], "A saved brief");
+    assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
+    assert_eq!(detail["row"]["task"]["short_name"], "work-tree");
+    assert_eq!(detail["row"]["task"]["pinned"], true);
+    assert_eq!(detail["row"]["task"]["parent_id"], sync["task"]["id"]);
+    assert!(detail["task"].get("wave_id").is_none());
+    assert!(detail["row"]["task"].get("project_id").is_none());
+    assert_eq!(detail["links"], detail["row"]["task"]["links"]);
+    assert_eq!(detail["links"][0]["work_id"], platform["task"]["id"]);
+    assert_eq!(detail["links"][0]["external_id"], "external-project");
+    let child_detail = json(&["work", "show", child_id, "--json"]);
+    assert_eq!(child_detail["row"]["task"]["parent_id"], parent_id);
+    assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
+    assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);
+    assert_eq!(child_detail["links"], detail["links"]);
+    let desktop = json(&["plan", "list", "--all", "--json"]);
+    let inventory = desktop["tasks"]["items"].as_array().unwrap();
+    assert!(inventory
+        .iter()
+        .any(|row| { row["task"]["id"] == parent_id && row["section"] == "working" }));
+    run(&["work", "unpin", "work-tree"]);
+    let inherited = json(&["memory", "list", "--work", child_id, "--json"]);
+    assert_eq!(inherited["selected"], child_id);
+    let entry = &inherited["entries"][0];
+    assert_eq!(entry["owner"], parent_id);
+    assert_eq!(entry["owner_name"], "platform/sync/work-tree");
+    assert_eq!(entry["id"], note);
+    assert_eq!(json(&["memory", "show", note, "--json"]), *entry);
+
+    run(&["memory", "promote", note]);
+    let shown = json(&["memory", "show", note, "--json"]);
+    assert_eq!(shown["id"], note);
+    assert_eq!(shown["owner"], sync["task"]["id"]);
+    assert_eq!(shown["owner_name"], "platform/sync");
+    run(&["memory", "retire", note]);
+    let current = json(&["work", "status", "work-tree", "--json"]);
+    assert_eq!(current["task"]["id"], parent_id);
+    assert_eq!(current["children"][0]["id"], child_id);
+    for fact in ["worktree", "branch", "graph", "parent"] {
+        assert_eq!(current[fact], before[fact], "{fact}");
+    }
+    let rendered = String::from_utf8(run(&["work", "show", "work-tree"])).unwrap();
+    assert!(rendered.contains(checkout), "{rendered}");
+    assert!(rendered.contains("A saved brief"), "{rendered}");
+    assert_eq!(current["pr"], before["pr"]);
+    let scoped = json(&[
+        "work",
+        "list",
+        "--work",
+        "platform/sync",
+        "--state",
+        "idle",
+        "--json",
+    ]);
+    let rows = scoped.as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{scoped}");
+    assert_eq!(rows[0]["task"]["id"], parent_id);
+    assert_eq!(rows[0]["section"], "working");
+
+    run(&["work", "update", "work-tree", "--name", "none"]);
+    let cleared = json(&["work", "status", parent_id, "--json"]);
+    assert!(cleared["task"]["short_name"].is_null());
+    assert_eq!(cleared["worktree"], checkout);
+    assert!(!fixture
+        .run(&["work", "status", "work-tree", "--json"])
+        .status
+        .success());
+    run(&["work", "update", parent_id, "--name", "work-tree"]);
+    let area_link = run(&[
+        "open",
+        "--work",
+        "platform/sync",
+        "--link",
+        "--format",
+        "markdown",
+    ]);
+    assert_eq!(
+        area_link,
+        run(&[
+            "open",
+            "--wave",
+            "platform/sync",
+            "--link",
+            "--format",
+            "markdown"
+        ])
+    );
+    assert_eq!(
+        run(&[
+            "open",
+            "--work",
+            "platform/sync/work-tree",
+            "--link",
+            "--format",
+            "markdown"
+        ]),
+        run(&["open", "--task", parent_id, "--link", "--format", "markdown"])
+    );
+    let local = fixture
+        .command()
+        .current_dir(checkout)
+        .args(["memory", "list", "--work", "sync", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        local.status.success(),
+        "{}",
+        String::from_utf8_lossy(&local.stderr)
+    );
+    let local: serde_json::Value = serde_json::from_slice(&local.stdout).unwrap();
+    assert_eq!(
+        local["entries"][0]["body"],
+        "Transport stays independent of SSH"
+    );
+    let drift = fixture.run(&["work", "move", child_id, "--wave", "platform"]);
+    assert!(!drift.status.success());
+    run(&["work", "update", child_id, "--parent", "platform"]);
+    assert_eq!(
+        json(&["work", "status", child_id, "--json"])["parent"]["id"],
+        platform["task"]["id"]
+    );
+    run(&["work", "update", child_id, "--parent", parent_id]);
+    assert_eq!(
+        json(&["work", "status", child_id, "--json"])["parent"]["id"],
+        parent_id
+    );
+    run(&["work", "pin", "platform/sync"]);
+    let pinned = json(&[
+        "work",
+        "list",
+        "--named",
+        "--pinned",
+        "--state",
+        "unstarted",
+        "--json",
+    ]);
+    assert_eq!(pinned[0]["task"]["short_name"], "sync");
+    assert_eq!(pinned[0]["section"], "area");
+    assert_eq!(pinned.as_array().unwrap().len(), 1);
+    run(&["work", "unpin", "platform/sync"]);
+    assert_eq!(
+        json(&["work", "list", "--pinned", "--json"]),
+        serde_json::json!([])
+    );
+    assert_eq!(run(&["wave", "list"]), run(&["work", "list", "--named"]));
+    let planning_records = |args: &[&str]| {
+        json(args)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["task"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        planning_records(&["wave", "list", "--json"]),
+        planning_records(&["work", "list", "--named", "--json"]),
+    );
+    assert!(!fixture.run(&["work", "list", "--tree"]).status.success());
+    let failed = fixture.run(&["work", "complete", "platform"]);
+    assert!(!failed.status.success());
+    let refusal = String::from_utf8_lossy(&failed.stderr);
+    assert!(refusal.contains("platform has 1 open child"), "{refusal}");
+    assert!(
+        refusal.contains("lf work complete platform --children rehome"),
+        "{refusal}"
+    );
+    let retired = json(&[
+        "work",
+        "retire",
+        "platform/sync",
+        "--reason",
+        "Fold into platform",
+        "--json",
+    ]);
+    assert_eq!(retired["task"]["id"], sync["task"]["id"]);
+    assert_eq!(retired["task"]["status"], "canceled");
+    assert!(retired["task"]["ended_at"].is_number());
+    assert_eq!(retired["task"]["end_reason"], "Fold into platform");
+    let moved = json(&["work", "status", "platform/work-tree", "--json"]);
+    assert_eq!(moved["task"]["id"], parent_id);
+    assert_eq!(moved["task"]["parent_id"], platform["task"]["id"]);
+    assert_eq!(moved["children"][0]["id"], child_id);
+    // Ending frees a name, so receipts print the address the Work had while open.
+    let receipt = String::from_utf8(run(&[
+        "work",
+        "complete",
+        "platform",
+        "--children",
+        "rehome",
+    ]))
+    .unwrap();
+    assert!(receipt.starts_with("platform done\n"), "{receipt}");
+    let completed = json(&[
+        "work",
+        "status",
+        platform["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(completed["task"]["status"], "completed");
+    let moved = json(&["work", "status", "work-tree", "--json"]);
+    assert_eq!(moved["task"]["id"], parent_id);
+    assert_eq!(moved["task"]["parent_id"], platform["task"]["parent_id"]);
+    assert_eq!(moved["children"][0]["id"], child_id);
+    let closed = json(&[
+        "work", "list", "--closed", "--named", "--state", "done", "--json",
+    ]);
+    assert_eq!(closed["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(closed["tasks"][0]["task"]["id"], platform["task"]["id"]);
+    let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
+    let remaining = json(&[
+        "work",
+        "create",
+        "Under A",
+        "--parent",
+        "scratch-a",
+        "--json",
+    ]);
+    let receipt = String::from_utf8(run(&["work", "abandon", "scratch-a"])).unwrap();
+    assert!(receipt.starts_with("scratch-a: canceled"), "{receipt}");
+    let id = remaining["task"]["id"].as_str().unwrap();
+    let retained = json(&["work", "status", id, "--json"]);
+    assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
+    let tree = String::from_utf8(run(&["work", "list"])).unwrap();
+    let ended_heading = format!("{} (ended)", ended["task"]["id"].as_str().unwrap());
+    assert!(
+        tree.lines()
+            .zip(tree.lines().skip(1))
+            .any(|(a, b)| a == ended_heading && b.starts_with("  ") && b.ends_with("Under A")),
+        "{tree}"
+    );
+    run(&["work", "reopen", "scratch-a"]);
+    let reopened = json(&["work", "status", "scratch-a", "--json"]);
+    assert_eq!(reopened["task"]["id"], ended["task"]["id"]);
+    assert!(reopened["task"]["ended_at"].is_null());
+    run(&["work", "abandon", "scratch-a"]);
+    let newer = json(&["work", "create", "--name", "scratch-a", "--json"]);
+    assert_eq!(
+        json(&["work", "status", "scratch-a", "--json"])["task"],
+        newer["task"]
+    );
+    run(&["work", "abandon", "scratch-a"]);
+    let collision = fixture.run(&["work", "reopen", "scratch-a"]);
+    assert!(!collision.status.success());
+    let collision = String::from_utf8_lossy(&collision.stderr);
+    for id in [&newer["task"]["id"], &ended["task"]["id"]] {
+        assert!(collision.contains(id.as_str().unwrap()), "{collision}");
+    }
+    let unnamed = json(&["work", "create", "To retire", "--json"]);
+    let unnamed = unnamed["task"]["id"].as_str().unwrap();
+    let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);
+    let receipt = String::from_utf8(run(&["work", "retire", unnamed])).unwrap();
+    assert!(
+        receipt.contains("moved 1 open child to repository"),
+        "{receipt}"
+    );
+    let lifted = json(&[
+        "work",
+        "status",
+        lifted["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(lifted["task"]["parent_id"], platform["task"]["parent_id"]);
+    let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
+    assert!(!unconfigured.status.success());
+    assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));
+    assert!(
+        loopflow_execution::git::git_stdout(fixture.repo.path(), &["status", "--porcelain"])
+            .unwrap()
+            .is_empty()
+    );
+    let violations: i64 = db
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
 }

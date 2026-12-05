@@ -232,8 +232,10 @@ fn repository_team_matrix() {
     let old_home = std::env::var_os("LF_HOME");
     std::env::set_var("LF_HOME", &home);
     // Discovery lists nested Waves by their full address.
+    let mut waves = list_local_waves(&repo).unwrap();
+    waves.sort();
     assert_eq!(
-        list_local_waves(&repo).unwrap(),
+        waves,
         ["intelligence", "survival", "survival/infrastructure"]
     );
     // SAFETY: restore the process environment before exercising subprocesses.
@@ -249,7 +251,7 @@ fn repository_team_matrix() {
         let show = run_lf(
             &home,
             &repo,
-            &["task", "list", "--done", "--wave", wave, "--json"],
+            &["work", "list", "--closed", "--work", wave, "--json"],
         );
         let stdout = assert_success(&show, "Closed Tasks");
         assert!(
@@ -257,23 +259,23 @@ fn repository_team_matrix() {
             "{wave} snapshot lost {issue}: {stdout}"
         );
 
-        let checkout = run_lf(&home, &repo, &["task", "checkout", issue]);
+        let checkout = run_lf(&home, &repo, &["work", "checkout", issue]);
         let error = String::from_utf8_lossy(&checkout.stderr);
         assert!(!checkout.status.success());
         assert!(
-            error.contains("is done; `lf task reopen"),
+            error.contains("is done; `lf work reopen"),
             "unexpected task result: {error}"
         );
     }
     let status = assert_success(
-        &run_lf(&home, &repo, &["wave", "list", "--json"]),
+        &run_lf(&home, &repo, &["work", "list", "--named", "--json"]),
         "Wave list",
     );
     assert!(status.contains("survival"));
     assert!(status.contains("survival/infrastructure"));
     // Another repository's same-named Wave does not hide this repository's work.
     let roadmap = assert_success(
-        &run_lf(&home, &repo, &["task", "list", "--done", "--json"]),
+        &run_lf(&home, &repo, &["work", "list", "--closed", "--json"]),
         "closed Tasks",
     );
     assert!(roadmap.contains("LOO-1"));
@@ -284,10 +286,9 @@ fn repository_team_matrix() {
     assert_eq!(reopened.list_waves(None).unwrap().len(), 4);
     drop(reopened);
     for args in [
-        &["wave", "list", "--json"][..],
-        &["wave", "status", "survival", "--json"][..],
-        &["wave", "show", "--json"][..],
-        &["wave", "show", "survival", "--json"][..],
+        &["work", "list", "--named", "--json"][..],
+        &["work", "status", "survival", "--json"][..],
+        &["work", "show", "survival", "--json"][..],
     ] {
         let output = assert_success(&run_lf(&home, &repo, args), "retained planning");
         assert!(!output.contains("LOO-4"));

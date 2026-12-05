@@ -87,7 +87,7 @@ fn names(rows: &Value) -> Vec<&str> {
     rows.as_array()
         .unwrap()
         .iter()
-        .map(|row| row["task"]["name"].as_str().unwrap())
+        .map(|row| row["task"]["title"].as_str().unwrap())
         .collect()
 }
 
@@ -132,7 +132,7 @@ fn subscription_sends_changed_rows_and_answers_a_new_query() {
     let mut reader = isolated_lf(
         tasks.repo.path(),
         tasks.home.path(),
-        &["task", "list", "--subscribe"],
+        &["work", "list", "--subscribe", "--json"],
     );
     let stdout = reader.stdout.take().unwrap();
     let (sender, frames) = mpsc::channel::<Value>();
@@ -154,6 +154,10 @@ fn subscription_sends_changed_rows_and_answers_a_new_query() {
     let first = next();
     assert!(first["answers"].is_null());
     assert_eq!(names(&first["body"]), ["Search Sessions"]);
+    let listed = tasks.read(&["work", "list", "--json"]);
+    assert_eq!(first["body"][0]["task"], listed[0]["task"]);
+    assert_eq!(listed[0]["task"]["title"], "Search Sessions");
+    assert!(listed[0]["task"].get("state").is_none());
     assert_eq!(
         frames.recv_timeout(Duration::from_secs(3)),
         Err(mpsc::RecvTimeoutError::Timeout)

@@ -110,7 +110,7 @@
         ]
       },
       "next_move": {
-        "owner": "wave",
+        "owner": "work",
         "reason": "done"
       },
       "pr": {
@@ -180,19 +180,15 @@
           "state": "available"
         },
         "assignee": null,
-        "completed_at": "2026-10-28T02:59:03.042503Z",
         "description": "",
         "due_date": null,
         "id": "task_9d1de6a17408459aa2db78181c5fb02a",
         "identifier": "FIX-1",
         "tracker_id": "source-issue",
-        "parent_id": null,
-        "name": "Deliver the command",
-        "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
+        "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
         "rank": 0,
         "repo": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG",
         "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-        "state": "completed",
         "sync": {
           "actions": [
             {
@@ -268,7 +264,25 @@
             }
           ]
         },
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
+        "area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "rank_area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "project-1",
+            "identifier": "provider-destination",
+            "url": null
+          }
+        ],
+        "title": "Deliver the command",
+        "status": "completed",
+        "ended_at": 1793156343,
+        "end_reason": null
       },
       "lifecycle": "done",
       "working_group": null,
@@ -630,19 +644,6 @@
       },
       "plan_error": null,
       "plan_stale": false,
-      "project": {
-        "created_at": "2026-10-28T02:58:55Z",
-        "description": "",
-        "id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
-        "tracker_id": "project-1",
-        "name": "Provider destination",
-        "tracker_synced_at": 1793156337,
-        "slug": "provider-destination",
-        "status": "started",
-        "summary": "",
-        "updated_at": "2026-10-28T02:58:56Z",
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
-      },
       "row": {
         "actions": {
           "reason": "Task is terminal",
@@ -753,7 +754,7 @@
           ]
         },
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "pr": {
@@ -823,19 +824,15 @@
             "state": "available"
           },
           "assignee": null,
-          "completed_at": "2026-10-28T02:59:03.042503Z",
           "description": "",
           "due_date": null,
           "id": "task_9d1de6a17408459aa2db78181c5fb02a",
           "identifier": "FIX-1",
           "tracker_id": "source-issue",
-          "parent_id": null,
-          "name": "Deliver the command",
-          "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
+          "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
           "rank": 0,
           "repo": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG",
           "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-          "state": "completed",
           "sync": {
             "actions": [
               {
@@ -911,7 +908,25 @@
               }
             ]
           },
-          "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
+          "area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "rank_area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "provider-destination",
+              "url": null
+            }
+          ],
+          "title": "Deliver the command",
+          "status": "completed",
+          "ended_at": 1793156343,
+          "end_reason": null
         },
         "lifecycle": "done",
         "working_group": null,
@@ -995,39 +1010,44 @@
         ]
       },
       "task": {
-        "assignee": null,
-        "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
-        "branch": "main",
-        "completed_at": "2026-10-28T02:59:03.042503Z",
-        "created_at": "2026-10-28T02:58:55Z",
-        "description": "",
-        "due_date": null,
         "id": "task_9d1de6a17408459aa2db78181c5fb02a",
         "identifier": "FIX-1",
-        "tracker_id": "source-issue",
-        "parent_pr_id": null,
-        "tracker_synced_at": 1793156337,
-        "tracker_writeback": {
-          "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
-          "operation": "complete_task",
-          "state": "pending"
-        },
-        "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
-        "parent_task_id": null,
-        "rank": 0,
-        "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-        "revision": 6,
-        "state": "completed",
         "title": "Deliver the command",
-        "updated_at": "2026-10-28T02:59:03Z",
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
-        "workspace_slug": "delivery",
-        "worktree": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG"
+        "short_name": null,
+        "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "description": null,
+        "status": "completed",
+        "ended_at": 1793156343,
+        "end_reason": null,
+        "pinned": false,
+        "state": "done",
+        "reason": "Task has uncommitted work",
+        "graph": {
+          "name": "delivery",
+          "step": "end"
+        },
+        "pr": null,
+        "next": null,
+        "runs_on": null
       },
       "tracker_state": {
         "state": "available",
         "synced_at": 1793156337
-      }
+      },
+      "spend_usd": null,
+      "children": [],
+      "parent": null,
+      "links": [
+        {
+          "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "domain": "tracker",
+          "provider": "linear",
+          "kind": "project",
+          "external_id": "project-1",
+          "identifier": "provider-destination",
+          "url": null
+        }
+      ]
     }
   },
   "completed": {
@@ -1125,7 +1145,7 @@
         ]
       },
       "next_move": {
-        "owner": "wave",
+        "owner": "work",
         "reason": "done"
       },
       "pr": {
@@ -1195,19 +1215,15 @@
           "state": "available"
         },
         "assignee": null,
-        "completed_at": "2026-10-28T02:59:03.042503Z",
         "description": "",
         "due_date": null,
         "id": "task_9d1de6a17408459aa2db78181c5fb02a",
         "identifier": "FIX-1",
         "tracker_id": "source-issue",
-        "parent_id": null,
-        "name": "Deliver the command",
-        "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
+        "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
         "rank": 0,
         "repo": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG",
         "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-        "state": "completed",
         "sync": {
           "actions": [
             {
@@ -1283,7 +1299,25 @@
             }
           ]
         },
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
+        "area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "rank_area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "project-1",
+            "identifier": "provider-destination",
+            "url": null
+          }
+        ],
+        "title": "Deliver the command",
+        "status": "completed",
+        "ended_at": 1793156343,
+        "end_reason": null
       },
       "lifecycle": "done",
       "working_group": null,
@@ -1635,19 +1669,6 @@
       },
       "plan_error": null,
       "plan_stale": false,
-      "project": {
-        "created_at": "2026-10-28T02:58:55Z",
-        "description": "",
-        "id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
-        "tracker_id": "project-1",
-        "name": "Provider destination",
-        "tracker_synced_at": 1793156337,
-        "slug": "provider-destination",
-        "status": "started",
-        "summary": "",
-        "updated_at": "2026-10-28T02:58:56Z",
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
-      },
       "row": {
         "actions": {
           "reason": "Task is terminal",
@@ -1742,7 +1763,7 @@
           ]
         },
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "pr": {
@@ -1812,19 +1833,15 @@
             "state": "available"
           },
           "assignee": null,
-          "completed_at": "2026-10-28T02:59:03.042503Z",
           "description": "",
           "due_date": null,
           "id": "task_9d1de6a17408459aa2db78181c5fb02a",
           "identifier": "FIX-1",
           "tracker_id": "source-issue",
-          "parent_id": null,
-          "name": "Deliver the command",
-          "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
+          "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
           "rank": 0,
           "repo": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG",
           "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-          "state": "completed",
           "sync": {
             "actions": [
               {
@@ -1900,7 +1917,25 @@
               }
             ]
           },
-          "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
+          "area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "rank_area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "provider-destination",
+              "url": null
+            }
+          ],
+          "title": "Deliver the command",
+          "status": "completed",
+          "ended_at": 1793156343,
+          "end_reason": null
         },
         "lifecycle": "done",
         "working_group": null,
@@ -1984,39 +2019,44 @@
         ]
       },
       "task": {
-        "assignee": null,
-        "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
-        "branch": "main",
-        "completed_at": "2026-10-28T02:59:03.042503Z",
-        "created_at": "2026-10-28T02:58:55Z",
-        "description": "",
-        "due_date": null,
         "id": "task_9d1de6a17408459aa2db78181c5fb02a",
         "identifier": "FIX-1",
-        "tracker_id": "source-issue",
-        "parent_pr_id": null,
-        "tracker_synced_at": 1793156337,
-        "tracker_writeback": {
-          "error": "Could not read the credential. Retry the Linear operation; no credential was cleared.",
-          "operation": "complete_task",
-          "state": "pending"
-        },
-        "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
-        "parent_task_id": null,
-        "rank": 0,
-        "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-        "revision": 6,
-        "state": "completed",
         "title": "Deliver the command",
-        "updated_at": "2026-10-28T02:59:03Z",
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
-        "workspace_slug": "delivery",
-        "worktree": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG"
+        "short_name": null,
+        "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "description": null,
+        "status": "completed",
+        "ended_at": 1793156343,
+        "end_reason": null,
+        "pinned": false,
+        "state": "done",
+        "reason": "Step Process ad653185-cde7-4ed4-9c19-d91aa2e1192e is running session serve -- python3 /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpH8HBDJ/hold.py",
+        "graph": {
+          "name": "delivery",
+          "step": "start"
+        },
+        "pr": null,
+        "next": null,
+        "runs_on": null
       },
       "tracker_state": {
         "state": "available",
         "synced_at": 1793156337
-      }
+      },
+      "spend_usd": null,
+      "children": [],
+      "parent": null,
+      "links": [
+        {
+          "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "domain": "tracker",
+          "provider": "linear",
+          "kind": "project",
+          "external_id": "project-1",
+          "identifier": "provider-destination",
+          "url": null
+        }
+      ]
     }
   },
   "merged": {
@@ -2114,7 +2154,7 @@
         ]
       },
       "next_move": {
-        "owner": "task",
+        "owner": "work",
         "reason": "Step Process ad653185-cde7-4ed4-9c19-d91aa2e1192e is running session serve -- python3 /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpH8HBDJ/hold.py"
       },
       "pr": {
@@ -2184,19 +2224,15 @@
           "state": "available"
         },
         "assignee": null,
-        "completed_at": null,
         "description": "",
         "due_date": null,
         "id": "task_9d1de6a17408459aa2db78181c5fb02a",
         "identifier": "FIX-1",
         "tracker_id": "source-issue",
-        "parent_id": null,
-        "name": "Deliver the command",
-        "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
+        "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
         "rank": 0,
         "repo": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG",
         "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-        "state": "unstarted",
         "sync": {
           "actions": [
             {
@@ -2236,7 +2272,25 @@
             }
           ]
         },
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
+        "area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "rank_area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "project-1",
+            "identifier": "provider-destination",
+            "url": null
+          }
+        ],
+        "title": "Deliver the command",
+        "status": "unstarted",
+        "ended_at": null,
+        "end_reason": null
       },
       "lifecycle": "moving",
       "working_group": "active",
@@ -2582,19 +2636,6 @@
       },
       "plan_error": null,
       "plan_stale": false,
-      "project": {
-        "created_at": "2026-10-28T02:58:55Z",
-        "description": "",
-        "id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
-        "tracker_id": "project-1",
-        "name": "Provider destination",
-        "tracker_synced_at": 1793156337,
-        "slug": "provider-destination",
-        "status": "started",
-        "summary": "",
-        "updated_at": "2026-10-28T02:58:56Z",
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
-      },
       "row": {
         "actions": {
           "reason": "Merged; complete the Task",
@@ -2689,7 +2730,7 @@
           ]
         },
         "next_move": {
-          "owner": "task",
+          "owner": "work",
           "reason": "Step Process ad653185-cde7-4ed4-9c19-d91aa2e1192e is running session serve -- python3 /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpH8HBDJ/hold.py"
         },
         "pr": {
@@ -2759,19 +2800,15 @@
             "state": "available"
           },
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_9d1de6a17408459aa2db78181c5fb02a",
           "identifier": "FIX-1",
           "tracker_id": "source-issue",
-          "parent_id": null,
-          "name": "Deliver the command",
-          "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
+          "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
           "rank": 0,
           "repo": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG",
           "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-          "state": "unstarted",
           "sync": {
             "actions": [
               {
@@ -2811,7 +2848,25 @@
               }
             ]
           },
-          "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf"
+          "area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "rank_area_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "provider-destination",
+              "url": null
+            }
+          ],
+          "title": "Deliver the command",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "lifecycle": "moving",
         "working_group": "active",
@@ -2861,37 +2916,44 @@
         ]
       },
       "task": {
-        "assignee": null,
-        "base_commit": "b61ecfe45224df107655f39cb4fb48646e97659a",
-        "branch": "main",
-        "completed_at": null,
-        "created_at": "2026-10-28T02:58:55Z",
-        "description": "",
-        "due_date": null,
         "id": "task_9d1de6a17408459aa2db78181c5fb02a",
         "identifier": "FIX-1",
-        "tracker_id": "source-issue",
-        "parent_pr_id": null,
-        "tracker_synced_at": 1793156337,
-        "tracker_writeback": {
-          "state": "current"
-        },
-        "project_id": "proj_e7b7e8a944a340d0ad66d4701134ce98",
-        "parent_task_id": null,
-        "rank": 0,
-        "repo_id": "repo_e5aa50b1a744490b8ebb7f1b02455c36",
-        "revision": 5,
-        "state": "unstarted",
         "title": "Deliver the command",
-        "updated_at": "2026-10-28T02:59:00Z",
-        "wave_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
-        "workspace_slug": "delivery",
-        "worktree": "/private/var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpVbmsXG"
+        "short_name": null,
+        "parent_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+        "description": null,
+        "status": "unstarted",
+        "ended_at": null,
+        "end_reason": null,
+        "pinned": false,
+        "state": "moving",
+        "reason": "Step Process ad653185-cde7-4ed4-9c19-d91aa2e1192e is running session serve -- python3 /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpH8HBDJ/hold.py",
+        "graph": {
+          "name": "delivery",
+          "step": "start"
+        },
+        "pr": null,
+        "next": null,
+        "runs_on": null
       },
       "tracker_state": {
         "state": "available",
         "synced_at": 1793156337
-      }
+      },
+      "spend_usd": null,
+      "children": [],
+      "parent": null,
+      "links": [
+        {
+          "work_id": "b007dd43-6b65-410d-8a0e-c58be2910faf",
+          "domain": "tracker",
+          "provider": "linear",
+          "kind": "project",
+          "external_id": "project-1",
+          "identifier": "provider-destination",
+          "url": null
+        }
+      ]
     }
   }
 }

@@ -45,15 +45,27 @@ pub fn run(
     }
     let mut built = build_prompt(kind.mode(), repo_root, skill, message, cli)?;
     built.subjects = cli.work_subject_selector().into_iter().collect();
-    // `--wave` resolved its Wave once for this process.
-    built.work = cli.wave.as_ref().and_then(|_| {
-        let id = std::env::var(loopflow_execution::work::wave::context::WAVE_ID_ENV).ok()?;
-        Some(loopflow_execution::session::SessionWork {
-            task_id: None,
-            wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
-            source: loopflow_execution::session::WorkSource::Declared,
+    use loopflow_execution::session::{SessionWork, WorkSource};
+    built.work = if let Some(work) = cli
+        .work
+        .as_ref()
+        .filter(|work| cli.wave.as_ref() == Some(work))
+    {
+        Some(SessionWork {
+            task_id: Some(loopflow_model::durable::TaskId::from_raw(work)),
+            wave_id: None,
+            source: WorkSource::Declared,
         })
-    });
+    } else {
+        cli.wave.as_ref().and_then(|_| {
+            let id = std::env::var(loopflow_execution::work::wave::context::WAVE_ID_ENV).ok()?;
+            Some(SessionWork {
+                task_id: None,
+                wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
+                source: WorkSource::Declared,
+            })
+        })
+    };
 
     print_context_header(&built, cli);
     run_prompt(built, cli, kind, launch_lock)
@@ -353,7 +365,9 @@ fn operator_scope(
             PrimaryScope::Repository(loopflow_execution::repository::discover(cwd)?)
         }
         (Some("wave-operate"), Some(binding)) => match &binding.work {
-            WorkRef::Wave(id) => PrimaryScope::Wave(id.clone()),
+            WorkRef::Wave(id) => {
+                PrimaryScope::Named(loopflow_model::id::WorkId::parse(id.as_str())?)
+            }
             _ => return Ok(None),
         },
         _ => return Ok(None),
@@ -482,7 +496,11 @@ fn build_prompt_at(
             .flatten()
     });
     let config_start = Instant::now();
-    let config = loopflow_execution::config::load_wave_config(Some(&repo_root), wave.as_deref())?
+    let settings_work = task_input
+        .as_ref()
+        .map(|(_, seed)| seed.task.id.as_str())
+        .or(wave.as_deref());
+    let config = loopflow_execution::config::load_wave_config(Some(&repo_root), settings_work)?
         .unwrap_or_default();
     debug!(
         elapsed_ms = config_start.elapsed().as_millis(),
@@ -624,7 +642,9 @@ pub(crate) fn prepare_held_first_turn(
 ) -> Result<(AgentConfig, String)> {
     use loopflow_execution::ops::human_session;
 
-    let work = loopflow_execution::runtime::block_on(human_session::launch_work(store, session));
+    let (work, named_work) =
+        loopflow_execution::runtime::block_on(human_session::launch_work(store, session))?;
+    let named_work = named_work.map(|work| work.to_string());
     let config = loopflow_execution::agent::resolve_session_config(
         session,
         serde_yaml_ng::Value::Null,
@@ -632,6 +652,8 @@ pub(crate) fn prepare_held_first_turn(
     )?;
     let cli = Cli {
         agent: Some(config.agent.to_string()),
+        wave: named_work.clone(),
+        work: named_work,
         // This Session's workspace was admitted before prompt preparation.
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
@@ -642,15 +664,19 @@ pub(crate) fn prepare_held_first_turn(
         Some(binding) => {
             build_bound_prompt(Mode::Interactive, skill, Some(message), &cli, binding)?
         }
-        None => build_prompt_at(
-            Mode::Interactive,
-            skill,
-            Some(message),
-            &cli,
-            session.cwd.clone(),
-            None,
-            false,
-        )?,
+        None => {
+            let mut built = build_prompt_at(
+                Mode::Interactive,
+                skill,
+                Some(message),
+                &cli,
+                session.cwd.clone(),
+                None,
+                false,
+            )?;
+            built.subjects = cli.work_subject_selector().into_iter().collect();
+            built
+        }
     };
     built.agent_config.cwd = Some(session.cwd.clone());
     let spec = capture_spec(&built, "tui");

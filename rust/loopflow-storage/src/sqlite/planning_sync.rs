@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::children::ids_json;
 use super::tracker_actions::{read_action, COLUMNS, IN_REPO};
+use super::work_records::PROJECT_DESTINATION;
 use super::SqliteStore;
 use crate::planning_sync::{TrackerActionStatus, TrackerActions, RETIREMENT_NOTICE_SECONDS};
 use crate::StoreResult;
@@ -12,7 +13,8 @@ use loopflow_model::durable::{ProjectId, TaskId};
 
 // Creations already bound wait only to be resolved.
 const SHOWN: &str = "NOT (e.kind='create' AND (EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND t.external_issue_id IS NOT NULL)
-        OR EXISTS(SELECT 1 FROM projects p WHERE p.id=e.project_id AND p.external_project_id IS NOT NULL)))";
+        OR (e.project_id IS NOT NULL AND EXISTS(SELECT 1 FROM work_links l WHERE l.work_id=e.work_id
+            AND l.domain='tracker' AND l.external_kind='project' AND l.provider=e.tracker AND l.unlinked_at IS NULL))))";
 
 impl SqliteStore {
     pub fn task_tracker_actions(&self, task: &TaskId) -> StoreResult<TrackerActions> {
@@ -28,11 +30,8 @@ impl SqliteStore {
     pub fn project_tracker_actions(&self, project: &ProjectId) -> StoreResult<TrackerActions> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let repo: String = tx.query_row(
-            "SELECT w.repo FROM projects p JOIN waves w ON w.id=p.wave_id WHERE p.id=?1",
-            [project.as_str()],
-            |row| row.get(0),
-        )?;
+        let repo = super::plan_carriers::owner_repo(&tx, "projects", project.as_str())?
+            .ok_or(crate::StoreError::NotFound)?;
         let ids = ids_json([project.as_str()]);
         let actions = owned_actions(&tx, "project_id", &ids, false)?
             .remove(project.as_str())
@@ -44,13 +43,11 @@ impl SqliteStore {
     /// Where the tracker shows the Project, once a read of it saw a URL.
     pub fn project_url(&self, project: &ProjectId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
+        let mut statement =
+            conn.prepare_cached(&format!("SELECT l.external_url {PROJECT_DESTINATION}"))?;
+        Ok(statement
             .query_row(
-                "SELECT t.url FROM projects p JOIN waves w ON w.id=p.wave_id
-                 JOIN tracker_projects t ON t.repo=w.repo AND t.tracker IN ('linear','asana')
-                      AND t.id=p.external_project_id
-                 WHERE p.id=?1",
-                [project.as_str()],
+                rusqlite::params![project.as_str(), Option::<String>::None],
                 |row| row.get(0),
             )
             .optional()?
@@ -90,10 +87,13 @@ pub(super) fn task_tracker_actions_in(
     tasks: &[TaskId],
 ) -> StoreResult<HashMap<TaskId, TrackerActions>> {
     let ids = ids_json(tasks.iter().map(TaskId::as_str));
-    let mut statement = conn.prepare_cached(
-        "SELECT t.id,w.repo,p.id FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
-         LEFT JOIN projects p ON p.id=t.project_id WHERE t.id IN (SELECT value FROM json_each(?1))",
-    )?;
+    let link = crate::work::ancestry::nearest_project_link("t.id", "NULL");
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT t.id,w.repo,(SELECT p.id FROM projects p WHERE p.wave_id=l.work_id
+             ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1)
+         FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
+         LEFT JOIN work_links l ON l.id={link} WHERE t.id IN (SELECT value FROM json_each(?1))",
+    ))?;
     let owners = statement
         .query_map([ids], |row| {
             Ok((

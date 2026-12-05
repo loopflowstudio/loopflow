@@ -12,7 +12,7 @@ the inherited environment. A disposable repo with a bare `origin` and
 `planning: {provider: git, personal: true}` in `.lf/config.yaml` is enough;
 `lf task create '<words>' --json < /dev/null` files the Task.
 
-Drive `lf resume --task <id>` with `pty-drive.py`. Set `TERM=xterm-256color`
+Drive `lf resume --work <id>` with `pty-drive.py`. Set `TERM=xterm-256color`
 for the viewer: with the agent shell's `TERM=dumb` the startup spinner and
 progress lines are suppressed and look missing. For timing, read raw PTY
 chunks rather than the stripped screen.
@@ -30,7 +30,8 @@ chunks rather than the stripped screen.
   exists.
 - Wire: `lf server status` prints the socket; `python3 -I
   .lf/qa/session-open-wire.py <socket> '<request>'` sends the Desktop hello and
-  one `session.open` with the full envelope; `progress` lines precede the
+  one `session.open` with the full envelope, using the checked-in schema's
+  revision. `progress` lines precede the
   `response`. `"settings": "yolo: false\n"` drops
   `--dangerously-skip-permissions` from the started provider; a non-mapping is
   `invalid`, an unknown key `unavailable`. Joining a running terminal sends no

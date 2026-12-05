@@ -80,7 +80,7 @@ public struct WorkReference: Codable, Sendable, Hashable {
         case .repository: StructuredIdentity.prefixed(id, "repo_")
         case .wave: StructuredIdentity.uuid(id)
         case .project: StructuredIdentity.prefixed(id, "proj_")
-        case .task: StructuredIdentity.prefixed(id, "task_")
+        case .task: WorkId(id).rawValue
         }
     }
 

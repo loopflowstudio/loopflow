@@ -4,32 +4,60 @@
 
 | Word | Meaning |
 | --- | --- |
-| **plan** | Durable Tasks, Waves, Projects, comments, and memory for a repository |
-| **Project** | One-to-one tracker container owned by a Wave (Linear Project when connected) |
+| **plan** | A repository's Work tree, links, comments, and memory |
+| **Work** | A node in the plan, identified by a stable Work ID and placed under a parent Work. The repository is the root. |
+| **Project** | A tracker container linked to Work. During the schema transition, the legacy Project row still supplies a destination for tracker actions. |
 | **tracker** | External issue system (Linear or Asana) — never "bridge" or "planning provider" |
 | **carrier** | Hub-sync transport carrying plan records between Machines |
 | **hub** | Machine that exchanges the repository's plan with spokes and contacts the tracker |
 | **unsent** | Local plan fields awaiting hub acknowledgement |
 | **action** | Outbound tracker write queued in `tracker_actions` |
 | **event** | Inbound tracker update |
-| **Work** | Repository, Wave, Project, or Task |
 
 ## Invariants
 
 - Planning mutations (delete, complete, refile, tracker sync) never terminate local execution, delete checkouts, or move a Task's Graph position; started Tasks keep their identity, worktree, and PR across replanning.
-- A Wave's Project is created synchronously on Wave bootstrap (never queued); `lf wave sync` never implicitly creates Projects.
+- An explicit Project request creates the tracker Project synchronously. Wave bootstrap, refresh, and issue delivery use existing links.
 - On lost tracker replies, record uncertainty rather than matching by title; rate-limit cooldowns pause the Home's Linear queue cleanly.
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.
 
-Task and Project rows own identity across trackers. A local Task gets its UUID
-before placement and keeps it when created in the tracker. A Linear Task uses
-the issue UUID on every Machine. An Asana Task keeps its Task ID when Asana
-assigns a GID. Ticket aliases are optional. Task IDs survive repeated imports
-and ticket changes.
+Work owns its identity. Tracker links carry external IDs and optional ticket
+identifiers. New filings use a bare UUID stamped at filing time. Linear uses
+that UUID for the issue ID and Asana stores it as the task's external GID. A
+Machine discovering the item through the tracker recovers the same Work ID.
+The stamp distinguishes new filings from earlier tracker items, which keep
+their existing `task_` identities. Repeated imports and ticket changes preserve
+the Work ID.
+
+The planning writer saves the linked Project's summary, description, status, and
+rank on its Work. Its tracker name, slug, and URL belong to the WorkLink.
+A completed tracker Project leaves its Work addressable by name until the Work
+records its ending. For Linear, the summary maps to `description` and the full
+description maps to `content`. `parse_project_document` preserves earlier
+`## KRs`, `## Metric targets`, and `workflow:` sections when the description changes.
 
 ## Shared plan through a hub
 
-Each Machine is its own hub by default (`loopflow-model::plan`). Spokes exchange pages via `plan.apply`/`plan.changes`/`plan.watch` with increasing sender sequences; hubs assign canonical plan order and deduplicate replays transactionally.
+Each Machine is its own hub by default. Spokes send pages through `plan.apply`
+with increasing sender sequences and read `plan.changes` with a separate
+hub-assigned cursor. The hub assigns plan order and deduplicates replays in the
+transaction that saves the receipt. `plan.watch` signals when the cursor can
+advance. `plan.apply` and `plan.changes` require matching protocol versions.
+
+[Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
+`WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed
+`fields`. Parent and memory owner fields carry Work IDs, including the root ID
+for repository memory. WorkLink carries the external binding. Moving a link
+keeps its ID, while relinking records the old link's removal and creates a new
+one. Work carries the planned branch and last published pull request. Checkout
+paths, checked-out branches, pins, and pending completion requests stay on the
+Machine that holds them.
+
+A named Work at the same address adopts the hub's ID. The spoke ends its former
+Work with a successor and moves open children, memory, settings, pins, and
+links in the import transaction. Running Graphs keep their Task IDs. The Wave
+row carries the address and retirement for released readers and foreign keys
+during the schema transition.
 
 ## Tracker sync
 
@@ -37,10 +65,18 @@ A drain pass starts up to 20 sends or readbacks across four owners at a time.
 The drain confirms an acknowledged field edit before ingesting the returned Task
 or Project, so tracker formatting is accepted as the current value. Follow-up
 edits to a newly created item use the accepted tracker values as their baselines.
+Issue creation takes its Project from the closest ancestor with a link to that
+tracker. A delta that confirms this Project preserves local nesting. A known
+remote parent issue takes precedence over Project placement.
+
+Desktop planning rows carry the direct Work parent, nearest named Work, and
+effective links. The link's owning Work and tracker identify the reorder
+group. When there is no Project link, the nearest named Work or repository
+root supplies that group.
 
 Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
 saves. A linked Wave scans its full Project inventory on first refresh and when
-the saved inventory is an hour old. `lf wave sync` forces the scan. Inventory
+the saved inventory is an hour old. The Desktop Wave refresh can force the scan. Inventory
 pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
 comments, completions, and moves. A tracker event or an exact read confirms removal.
 

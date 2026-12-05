@@ -27,7 +27,7 @@ use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
 use super::subscriptions::{Member, Subscriptions};
-use super::ticket::{Admission, Purpose, Tickets};
+use super::ticket::{Admission, Purpose, Tickets, UploadedRequest};
 use super::wire::{
     ClientIdentity, ClientMessage, ConnectedClient, Hello, Limits, Operation, Sender,
     ServerMessage, ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK,
@@ -921,7 +921,7 @@ pub(super) async fn session<C: Carrier>(
     let writes = Arc::new(Semaphore::new(MAX_WRITES));
     let mut event_seq = 0u64;
     // Requests that arrived on a ticketed connection join this session's.
-    let (uploads, mut uploaded) = mpsc::channel::<(ClientMessage, Arc<Reservation>)>(QUEUE);
+    let (uploads, mut uploaded) = mpsc::channel::<(UploadedRequest, Arc<Reservation>)>(QUEUE);
     // Dropping the set aborts every answer still pending; admitted blocking
     // work finishes on its worker. IDs stay reserved until final delivery.
     let mut tasks: JoinSet<()> = JoinSet::new();
@@ -955,7 +955,13 @@ pub(super) async fn session<C: Carrier>(
                     },
                 }
             }
-            Some((message, reservation)) = uploaded.recv() => (message, Some(reservation)),
+            Some((message, reservation)) = uploaded.recv() => match message {
+                Ok(message) => (message, Some(reservation)),
+                Err((id, refusal)) => {
+                    send(lines, &ServerMessage::error(Some(id), refusal)).await?;
+                    continue;
+                }
+            },
             Some(frame) = queue.recv() => {
                 let Some(entry) = inflight.get(&frame.id).filter(|entry| Some(entry.task.id()) == frame.task) else { continue; };
                 let complete = frame.complete || (frame.response && entry.checkpoints.is_none());
@@ -1977,7 +1983,7 @@ pub(super) async fn ticketed<C: Carrier>(
             match serde_json::from_str::<ClientMessage>(&line) {
                 Ok(message @ ClientMessage::Request { .. }) => {
                     // The issuing session may have ended; its answer then has no reader.
-                    let _ = requests.send((message, reservation)).await;
+                    let _ = requests.send((Ok(message), reservation)).await;
                 }
                 Ok(_) => {
                     send(
@@ -1990,9 +1996,14 @@ pub(super) async fn ticketed<C: Carrier>(
                     )
                     .await?;
                 }
-                Err(parse) => {
-                    send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?
-                }
+                Err(parse) => match refused_plan_version(&line) {
+                    Some(refusal) => {
+                        let _ = requests.send((Err(refusal), reservation)).await;
+                    }
+                    None => {
+                        send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?
+                    }
+                },
             }
             Ok(None)
         }
@@ -2035,6 +2046,9 @@ async fn deliver_or_spill<C: Carrier>(
 /// build does not accept: its id and why. An unknown kind is `invalid` with
 /// `data.kind`; a known kind names the argument it refused.
 fn refused_operation(line: &str) -> Option<(String, Error)> {
+    if let Some(refusal) = refused_plan_version(line) {
+        return Some(refusal);
+    }
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     let kind_of = value.get("type")?.as_str()?;
     if !matches!(kind_of, "request" | "subscribe") {
@@ -2074,6 +2088,37 @@ fn refused_operation(line: &str) -> Option<(String, Error)> {
         ),
     };
     Some((id, refusal.with(serde_json::json!({ "kind": kind }))))
+}
+
+/// Read only the envelope after decoding fails so even an unknown record shape
+/// can get a version refusal. An upload may contain a large page of records.
+fn refused_plan_version(line: &str) -> Option<(String, Error)> {
+    use super::plan_sync::require_version;
+    use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
+
+    #[derive(serde::Deserialize)]
+    struct PlanHeader {
+        kind: String,
+        protocol_version: u32,
+    }
+    #[derive(serde::Deserialize)]
+    struct RequestHeader {
+        #[serde(rename = "type")]
+        message_type: String,
+        id: String,
+        operation: PlanHeader,
+    }
+    let request: RequestHeader = serde_json::from_str(line).ok()?;
+    if request.message_type != "request" || request.id.is_empty() || request.id.len() > 128 {
+        return None;
+    }
+    let version = request.operation.protocol_version;
+    let compatibility = match request.operation.kind.as_str() {
+        "plan.apply" | "plan.changes" => require_version(PLAN_PROTOCOL_VERSION, version),
+        "plan.replica" => require_version(version, PLAN_PROTOCOL_VERSION),
+        _ => return None,
+    };
+    compatibility.err().map(|error| (request.id, error))
 }
 
 /// Hand the connection to the owner protocol. Tokio uses bounded copy buffers;
@@ -3667,7 +3712,7 @@ mod tests {
     async fn no_common_revision_names_the_side_to_update_then_closes() {
         for (revision, min_revision, side) in [
             (REVISION + 1, REVISION + 1, "selected installation"),
-            (MIN_REVISION - 1, MIN_REVISION - 1, "client"),
+            (15, 10, "client"),
         ] {
             let mut client = Client::connect();
             let ServerMessage::Error {
@@ -4058,6 +4103,65 @@ mod tests {
             };
             assert_eq!(id, "next");
         });
+    }
+
+    #[tokio::test]
+    async fn a_plan_with_an_unknown_record_names_the_version_mismatch() {
+        use loopflow_model::durable::{MachineId, RepositoryId};
+        use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
+
+        let server = Server::fixture();
+        let mut client = Client::connect_to(&server);
+        assert!(matches!(
+            client.hello(REVISION, REVISION).await,
+            ServerMessage::Welcome(_)
+        ));
+        let request = serde_json::json!({
+            "type": "request",
+            "id": "plan",
+            "select": null,
+            "sender": null,
+            "request_id": null,
+            "operation": {
+                "kind": "plan.apply",
+                "protocol_version": PLAN_PROTOCOL_VERSION + 1,
+                "repository": RepositoryId::new(),
+                "sender_machine": MachineId::new(),
+                "sender_seq": 1,
+                "records": [{ "kind": "future_record", "id": "work", "fields": [] }]
+            }
+        });
+        let line = format!("{request}\n");
+        for upload in [false, true] {
+            if upload {
+                client
+                    .send(&ClientMessage::Request {
+                        select: None,
+                        id: "upload".into(),
+                        operation: Operation::Server(ServerOperation::RequestUpload {
+                            bytes: line.len(),
+                        }),
+                        sender: None,
+                        request_id: None,
+                    })
+                    .await;
+                let ticket = ticket_reply(&mut client, "upload").await;
+                let mut uploaded = Client::redeem(&server, &ticket).await;
+                uploaded.writer.write_all(line.as_bytes()).await.unwrap();
+                uploaded.ended().await;
+            } else {
+                client.writer.write_all(line.as_bytes()).await.unwrap();
+            }
+            let ServerMessage::Error {
+                id, code, message, ..
+            } = client.receive().await.unwrap()
+            else {
+                panic!("expected a version refusal");
+            };
+            assert_eq!(id.as_deref(), Some("plan"));
+            assert_eq!(code, ErrorCode::Incompatible);
+            assert!(message.contains("upgrade the hub"), "{message}");
+        }
     }
 
     #[test]
@@ -5219,8 +5323,8 @@ mod tests {
                 promoted["body"]["selected"]
             );
             assert_eq!(
-                promoted["body"]["entries"][0]["owner"]["kind"],
-                "repository"
+                promoted["body"]["entries"][0]["owner"],
+                task.repository_id.as_str()
             );
 
             assert_eq!(

@@ -104,7 +104,7 @@ pub struct TaskProcessOptions {
     pub reason: Option<String>,
     pub name: Option<String>,
     pub graph: Option<String>,
-    /// The step `lf task run --from` starts the Task's Graph at.
+    /// The step `lf work run --from` starts the Task's Graph at.
     pub from: Option<String>,
     pub stack_on: Option<String>,
     pub directive: Option<String>,
@@ -186,7 +186,6 @@ pub struct TaskSnapshot {
     pub tracker_synced_at: Option<i64>,
     pub tracker_writeback: loopflow_storage::work::task::LinearWritebackState,
     pub wave: Option<String>,
-    pub project_id: Option<String>,
     #[serde(rename = "repo_id")]
     pub repository_id: String,
     /// Completion and abandonment are independent of the Task's Graph position.
@@ -707,7 +706,7 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
     store.work_status(&work).await.map_err(task_error)
 }
 
-/// What `lf task run` set out to do once the Task was placed.
+/// What `lf work run` set out to do once the Task was placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
@@ -840,7 +839,7 @@ impl TaskRunMode {
     }
 }
 
-/// Where `lf task run` begins, chosen the same way for launch and
+/// Where `lf work run` begins, chosen the same way for launch and
 /// explanation without writing anything.
 #[derive(Debug)]
 pub struct TaskRunSelection {
@@ -868,21 +867,10 @@ impl From<crate::task_graph::Place> for RunStart {
     }
 }
 
-/// The graph a Task takes up when it names none: your `lf set wave.graph`, then its
-/// Wave's and the repository's `graph:`, then the builtin `code`.
+/// The graph a Task takes up when it names none, inherited through Work.
 pub fn task_graph_default(store: &Store, task: &Task) -> OpsResult<(String, ConfigSource)> {
-    let (repo, wave) = task_scope(store, task)?;
-    scope_graph_default(&repo, wave.as_deref())
-}
-
-/// The repository and Wave whose configuration the Task reads.
-fn task_scope(store: &Store, task: &Task) -> OpsResult<(PathBuf, Option<String>)> {
     let repo = repository_for_task(store, task)?;
-    let wave = match &task.wave_id {
-        Some(id) => store.sqlite.get_wave(id).map_err(task_error)?,
-        None => None,
-    };
-    Ok((repo, wave.map(|wave| wave.slug().to_owned())))
+    scope_graph_default(&repo, Some(task.id.as_str()))
 }
 
 /// The graph a new Task in this Wave, or the repository when `wave` is `None`,
@@ -1045,7 +1033,7 @@ pub fn select_task_run(
         (None, None) if step == START => graph.find(START).map(RunStart::from),
         (None, None) if step == END => {
             return Err(task_error(format!(
-                "Task {issue} is at the end of graph {}; `lf task run {issue} --from <step>` runs part of it again, `lf task run {issue} <graph>` takes up another. Steps: {}",
+                "Task {issue} is at the end of graph {}; `lf work run {issue} --from <step>` runs part of it again, `lf work run {issue} <graph>` takes up another. Steps: {}",
                 graph.name,
                 graph.describe_steps()
             )))
@@ -1056,7 +1044,7 @@ pub fn select_task_run(
             None => {
                 let place = graph.interactive_step(step).ok_or_else(|| {
                     task_error(format!(
-                        "Task {issue} is at {step:?}, which graph {} no longer names; `lf task run {issue} --from <step>` chooses where to go on. Steps: {}",
+                        "Task {issue} is at {step:?}, which graph {} no longer names; `lf work run {issue} --from <step>` chooses where to go on. Steps: {}",
                         graph.name,
                         graph.describe_steps()
                     ))
@@ -1078,7 +1066,7 @@ pub fn select_task_run(
     })
 }
 
-/// Put the Task where `lf task run` sets out: on a run carried by this
+/// Put the Task where `lf work run` sets out: on a run carried by this
 /// process, at the interactive step `--from` names, or at `end` when nothing
 /// remains. What the run asks of auto is written once the Task has its Graph.
 /// Two runs setting out together leave one: the other reads the Task again.
@@ -1486,11 +1474,11 @@ async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResul
 fn validate_preparation_status(task: &Task, status: WorkStatus) -> OpsResult<()> {
     match status {
         WorkStatus::Done => Err(task_error(format!(
-            "Task {} is done; `lf task reopen {}` reopens planning without moving its Graph",
+            "Work {} is done; `lf work reopen {}` reopens planning without moving its Graph",
             task.identifier, task.identifier
         ))),
         WorkStatus::Abandoned => Err(task_error(format!(
-            "Task {} is abandoned; `lf task reopen {}` reopens it without moving its Graph",
+            "Work {} is abandoned; `lf work reopen {}` reopens it without moving its Graph",
             task.identifier, task.identifier
         ))),
         WorkStatus::Ready => Ok(()),
@@ -2482,19 +2470,36 @@ async fn file_task_in(
     let parent_named = parent.is_some();
     let parent = match parent.as_deref() {
         None | Some("none") => None,
-        Some(named) => Some(resolve_parent_task(store, named).await?),
+        Some(named) => {
+            let selected = store
+                .sqlite
+                .work_at(&main.to_string_lossy(), named)
+                .map_err(task_error)?;
+            match selected {
+                Some(work) => Some(
+                    store
+                        .get_task(&loopflow_model::durable::TaskId::from_raw(
+                            work.id.to_string(),
+                        ))
+                        .await
+                        .map_err(task_error)?
+                        .ok_or_else(|| task_error("parent Work is missing"))?,
+                ),
+                None => Some(resolve_parent_task(store, named).await?),
+            }
+        }
     };
     if let Some(task) = source.task.as_ref() {
         if parent_named && task.parent_task_id.as_ref() != parent.as_ref().map(|p| &p.id) {
             return Err(task_error(format!(
-                "{} already exists; use `lf task update {} --parent <parent|none>` to change its parent",
+                "{} already exists; use `lf work update {} --parent <parent|none>` to change its parent",
                 task.identifier, task.identifier
             )));
         }
         if let Some(selected) = select_task_creation_wave(store, main, wave).await? {
             if task.wave_id.as_ref() != Some(selected.id()) {
                 return Err(task_error(format!(
-                    "{} already belongs to different planning; use `lf task move` or file separate work without --session or --worktree",
+                    "{} already belongs to different planning; file separate Work without --session or --worktree",
                     task.identifier,
                 )));
             }
@@ -2585,7 +2590,7 @@ async fn file_task_in(
 }
 
 pub(crate) async fn resolve_parent_task(store: &SharedStore, named: &str) -> OpsResult<Task> {
-    let unknown = || task_error(format!("--parent names an unknown Task: {named}"));
+    let unknown = || task_error(format!("--parent names an unknown Work: {named}"));
     let id = crate::store::children::resolve_task_id(&store.sqlite, named, None)
         .map_err(task_error)?
         .ok_or_else(unknown)?;
@@ -2618,10 +2623,13 @@ pub fn resolve_task_create_input(
                 truncate_task_title(first_line, 100)
             }
             (None, None) => return Err(task_error(
-                "Task title or piped report is required: `pbpaste | lf task create --wave <wave>`",
+                "Work needs a title or piped text. Use `lf work create --title <title>` or `pbpaste | lf work create`.",
             )),
         };
-    let report = report.unwrap_or(&title).to_string();
+    let report = report
+        .filter(|report| explicit_title.is_some() || *report != title)
+        .unwrap_or_default()
+        .to_string();
     Ok(TaskCreateInput { title, report })
 }
 
@@ -2646,32 +2654,17 @@ pub fn resolve_task_agent(
     Ok(crate::config::Agent::parse(shared.config.agent()?)?)
 }
 
-fn task_configuration_refusal(
-    task: &Task,
-    repository: &Path,
-    wave: Option<&str>,
-) -> Option<String> {
+fn task_configuration_refusal(task: &Task, repository: &Path) -> Option<String> {
     let worktree = task.worktree.as_deref()?;
     // Each Graph step can select its own agent.
-    match resolve_task_agent(worktree, repository, wave) {
+    match resolve_task_agent(worktree, repository, Some(task.id.as_str())) {
         Ok(_) | Err(OpsError::Load(crate::error::LoadError::AgentSelection)) => None,
         Err(error) => Some(error.to_string()),
     }
 }
 
-/// Why the Task cannot start a process: its configuration, else a
-/// non-resumable failure as its latest event.
-pub fn task_process_refusal_after(
-    task: &Task,
-    repository: &Path,
-    wave: Option<&str>,
-    latest: Option<&loopflow_storage::work::task::TaskEvent>,
-) -> Option<String> {
-    task_configuration_refusal(task, repository, wave)
-        .or_else(|| task_event_process_refusal(latest).map(str::to_string))
-}
-
-pub(crate) fn task_event_process_refusal(
+/// A non-resumable failure in the latest event prevents a new start.
+pub fn task_event_process_refusal(
     event: Option<&loopflow_storage::work::task::TaskEvent>,
 ) -> Option<&str> {
     match event.map(|event| &event.kind) {
@@ -2726,7 +2719,7 @@ pub fn task_worktree_blocker_after(
                 )
             } else {
                 format!(
-                    "Task {} worktree initialization did not complete at {path} on branch {branch:?}; finish or restore that exact path before `lf task run {}`; Task identity and PR history are unchanged",
+                    "Task {} worktree initialization did not complete at {path} on branch {branch:?}; finish or restore that exact path before `lf work run {}`; Task identity and PR history are unchanged",
                     task.identifier, task.identifier
                 )
             };
@@ -2743,7 +2736,7 @@ pub fn task_worktree_blocker_after(
     Ok(Some(TaskWorktreeBlocker {
         initializing: false,
         reason: format!(
-            "Task {} worktree {} is missing; restore that exact path{branch} before `lf task run {}`; Task identity and PR history are unchanged",
+            "Task {} worktree {} is missing; restore that exact path{branch} before `lf work run {}`; Task identity and PR history are unchanged",
             task.identifier,
             task.worktree()?.display(),
             task.identifier,
@@ -2764,7 +2757,6 @@ pub(crate) async fn checkout_owner(store: &SharedStore, dir: &Path) -> OpsResult
 pub struct TaskStatus {
     pub sync: Option<loopflow_storage::planning_sync::TrackerSync>,
     pub task: Option<Task>,
-    pub project: Option<loopflow_storage::work::project::Project>,
     pub tracker_state: crate::store::TrackerState,
     #[serde(rename = "plan_error")]
     pub planning_error: Option<String>,
@@ -2784,21 +2776,27 @@ pub fn task_status(
     issue: Option<&str>,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskStatus> {
+    if issue.is_some_and(|issue| issue.trim().is_empty()) {
+        return Err(task_error("Work selector cannot be empty"));
+    }
     block_on_task(async {
         let store = task_store().await?;
         super::tracker_events::sync_repository(&store, &repo.to_string_lossy()).await;
         let mut task = match issue {
-            Some(issue) => super::planning_sync::find_task(&store, &repo.to_string_lossy(), issue)?,
+            Some(issue) => match repository_root_work(&store.sqlite, repo, issue)? {
+                Some(root) => Some(root),
+                None => super::planning_sync::find_task(&store, &repo.to_string_lossy(), issue)?,
+            },
             None => Some(
                 checkout_owner(&store, repo)
                     .await?
-                    .ok_or_else(|| task_error("this checkout has no Task"))?,
+                    .ok_or_else(|| task_error("this checkout has no Work"))?,
             ),
         };
         if issue.is_none() {
             if let Some(task) = &task {
                 if store.sqlite.task_deleted(task).map_err(task_error)? {
-                    return Err(task_error("this checkout's Task was deleted; use an explicit Task identifier to read its history"));
+                    return Err(task_error("this checkout's Work was deleted. Use its Work identifier to read its history."));
                 }
             }
         }
@@ -2806,7 +2804,7 @@ pub fn task_status(
             && crate::ops::tracker::local_tracker(&store.sqlite, repo)
                 == Some(loopflow_storage::planning_sync::TrackerKind::Linear)
         {
-            let selector = issue.ok_or_else(|| task_error("this checkout has no Task"))?;
+            let selector = issue.ok_or_else(|| task_error("this checkout has no Work"))?;
             let read = super::linear::inspect_task_planning_async(
                 repo,
                 selector,
@@ -2827,7 +2825,6 @@ pub fn task_status(
                 let mut result = TaskStatus {
                     sync: None,
                     task: None,
-                    project: None,
                     tracker_state: crate::store::TrackerState {
                         state: crate::store::PlanningState::Unavailable,
                         synced_at: None,
@@ -2876,11 +2873,34 @@ pub async fn read_task_status(
 }
 
 pub fn registered_task(store: &SqliteStore, repo: &Path, selector: &str) -> OpsResult<Task> {
+    if let Some(root) = repository_root_work(store, repo, selector)? {
+        return Ok(root);
+    }
     crate::store::children::resolve_task_id(store, selector, Some(&repo.to_string_lossy()))
         .and_then(|id| id.map(|id| store.task(&id)).transpose())
         .map_err(task_error)?
         .flatten()
-        .ok_or_else(|| task_error(format!("Task {selector} is not registered")))
+        .ok_or_else(|| task_error(format!("Work {selector:?} is not registered")))
+}
+
+pub fn repository_root_work(
+    store: &SqliteStore,
+    repo: &Path,
+    selector: &str,
+) -> OpsResult<Option<Task>> {
+    if !selector.starts_with("repo_") {
+        return Ok(None);
+    }
+    let canonical = crate::repository::discover(repo).map_err(task_error)?;
+    let root = store
+        .repository_id(&canonical.to_string())
+        .map_err(task_error)?;
+    if root.as_ref().is_some_and(|root| root.as_str() == selector) {
+        return store
+            .task(&loopflow_model::durable::TaskId::from_raw(selector))
+            .map_err(task_error);
+    }
+    Ok(None)
 }
 
 pub async fn registered_task_status(
@@ -2903,10 +2923,6 @@ pub async fn registered_task_status(
     }
     let mut result = TaskStatus {
         sync: Some(store.task_tracker_sync(&task.id).map_err(task_error)?),
-        project: match &task.project_id {
-            Some(id) => store.get_project(id).await.map_err(task_error)?,
-            None => None,
-        },
         tracker_state,
         planning_error: None,
         planning_stale: false,
@@ -2935,13 +2951,16 @@ pub fn task_copied_sessions(
 ) -> OpsResult<Vec<crate::machine_records::CopiedSession>> {
     block_on_task(async {
         let store = task_store().await?;
-        crate::store::machines::copied_sessions(&store.sqlite, Some(task), None).map_err(task_error)
+        crate::store::machines::copied_sessions(&store.sqlite, Some(task), None, None)
+            .map_err(task_error)
     })
 }
 
 #[derive(Debug)]
 pub struct TaskCompletion {
     pub task: Task,
+    /// The address it had while open; ending frees its name.
+    pub label: String,
     pub children: Vec<loopflow_storage::sqlite::children::ChildCompletion>,
     /// Where rehomed children moved; `None` when they became top-level.
     pub rehomed_to: Option<Task>,
@@ -2960,8 +2979,10 @@ pub fn task_complete(
 
     block_on_task(async {
         let (store, mut task) = resolve_saved_task(repo, None, issue).await?;
+        let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
         let done = |task| TaskCompletion {
             task,
+            label: label.clone(),
             children: Vec::new(),
             rehomed_to: None,
         };
@@ -2969,8 +2990,7 @@ pub fn task_complete(
             WorkStatus::Done => return Ok(done(task)),
             WorkStatus::Abandoned => {
                 return Err(refused(format!(
-                    "{} is abandoned; `lf task reopen {}` before completing it",
-                    task.identifier, task.identifier
+                    "{label} is abandoned; `lf work reopen {label}` before completing it"
                 )))
             }
             WorkStatus::Ready => {}
@@ -2999,8 +3019,7 @@ pub fn task_complete(
                 refusal = Some(reason.clone());
             }
         }
-        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &task.identifier))
-        {
+        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &label)) {
             if open > 0 || children.is_some() {
                 return Err(refused(refusal));
             }
@@ -3035,10 +3054,41 @@ pub fn task_complete(
         finish_completion(&store, &task).await?;
         Ok(TaskCompletion {
             task,
+            label,
             children: completion.children,
             rehomed_to: completion.rehomed_to,
         })
     })
+}
+
+/// Retire Work and settle its checkout using the ordinary abandonment cleanup.
+pub async fn retire_work(
+    store: &SharedStore,
+    repo: &Path,
+    id: &loopflow_model::id::WorkId,
+    reason: &str,
+) -> OpsResult<loopflow_storage::sqlite::children::WorkRetirement> {
+    use crate::store::run_sqlite;
+    let reason = reason.to_owned();
+    let work = id.clone();
+    let retired = run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.retire_work(&work, &reason)
+    })
+    .await
+    .map_err(task_error)?;
+    let task = store
+        .get_task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+        .await
+        .map_err(task_error)?
+        .ok_or_else(|| task_error("retired Work is missing"))?;
+    if let Err(error) = lifecycle::finish_abandon(store, &task, false).await {
+        crate::journal::request::diagnostic(format_args!(
+            "{} is canceled; retained checkout/PR: {error}",
+            store.sqlite.work_label(&task.id).map_err(task_error)?
+        ));
+    }
+    super::planning_sync::sync_after_save(store, &repo.to_string_lossy(), None).await;
+    Ok(retired)
 }
 
 /// A completion refusal: nothing was written, so a served client may retry.
@@ -3059,7 +3109,12 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
     use loopflow_storage::sqlite::children::OpenDescendant;
 
     /// One row per descendant: indented identifier, title, standing.
-    fn rows(descendants: &[OpenDescendant], depth: usize, into: &mut Vec<[String; 3]>) {
+    fn rows(
+        store: &SqliteStore,
+        descendants: &[OpenDescendant],
+        depth: usize,
+        into: &mut Vec<[String; 3]>,
+    ) -> OpsResult<()> {
         for descendant in descendants {
             let pr = descendant.pr.as_ref().and_then(|pr| {
                 pr.github()
@@ -3075,7 +3130,11 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
                 .collect::<Vec<_>>()
                 .join(", ");
             into.push([
-                format!("{}{}", "  ".repeat(depth), descendant.task.identifier),
+                format!(
+                    "{}{}",
+                    "  ".repeat(depth),
+                    store.work_label(&descendant.task.id).map_err(task_error)?
+                ),
                 descendant.task.title.clone(),
                 if standing.is_empty() {
                     descendant.state.label().to_string()
@@ -3083,8 +3142,9 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
                     standing
                 },
             ]);
-            rows(&descendant.children, depth + 1, into);
+            rows(store, &descendant.children, depth + 1, into)?;
         }
+        Ok(())
     }
     let descendants = store
         .sqlite
@@ -3094,15 +3154,16 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
         .sqlite
         .rehome_destination(&task.id)
         .map_err(task_error)?;
+    let id = store.sqlite.work_label(&task.id).map_err(task_error)?;
     let open = descendants.len();
     let mut text = vec![format!(
         "{} has {open} open {}; say what happens to {}:",
-        task.identifier,
+        id,
         if open == 1 { "child" } else { "children" },
         if open == 1 { "it" } else { "them" },
     )];
     let mut tree = Vec::new();
-    rows(&descendants, 1, &mut tree);
+    rows(&store.sqlite, &descendants, 1, &mut tree)?;
     let width = |column: usize| {
         tree.iter()
             .map(|row| row[column].chars().count())
@@ -3114,19 +3175,21 @@ fn open_children_refusal(store: &SharedStore, task: &Task) -> OpsResult<String> 
         tree.iter()
             .map(|[id, name, standing]| format!("{id:<lead$}  {name:<title$}  {standing}")),
     );
-    let id = &task.identifier;
     let rehome = match destination {
         Some(destination) => format!(
             "direct children move up to {} and stay open",
-            destination.identifier
+            store
+                .sqlite
+                .work_label(&destination.id)
+                .map_err(task_error)?
         ),
-        None => "direct children become top-level Tasks".to_string(),
+        None => "direct children move to the repository root".to_string(),
     };
     text.push(format!(
-        "  lf task complete {id} --children rehome    # {rehome}"
+        "  lf work complete {id} --children rehome    # {rehome}"
     ));
     text.push(format!(
-        "  lf task complete {id} --children abandon   # merged descendants done, the rest abandoned"
+        "  lf work complete {id} --children abandon   # merged descendants done, the rest abandoned"
     ));
     Ok(text.join("\n"))
 }
@@ -3162,7 +3225,13 @@ fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<St
                         None => false,
                     };
                     if !idle {
-                        into.push((descendant.task.identifier.clone(), work.label()));
+                        into.push((
+                            store
+                                .sqlite
+                                .work_label(&descendant.task.id)
+                                .map_err(task_error)?,
+                            work.label(),
+                        ));
                     }
                 }
             }
@@ -3184,7 +3253,7 @@ fn live_abandon_refusal(store: &SharedStore, task: &Task) -> OpsResult<Option<St
     running.dedup();
     let interrupt = running
         .iter()
-        .map(|id| format!("`lf task interrupt {id}`"))
+        .map(|id| format!("`lf work interrupt {id}`"))
         .collect::<Vec<_>>()
         .join(", ");
     let lines = blocked
@@ -3266,7 +3335,7 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
 }
 
 /// Prepare the Task's conversation beside work that does not open it here:
-/// `lf task run`, `lf task auto on` and `lf task checkout`. The Machine server's
+/// `lf work run`, `lf task auto on` and `lf work checkout`. The Machine server's
 /// recovery pass starts a prepared conversation that never ran. Best-effort.
 pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {
@@ -3317,6 +3386,34 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
         let Some(tracker) = tracker else {
             return Ok(format!("{}: nothing unsent", task.identifier));
         };
+        // Named Work without an issue is a planning refresh, not an issue
+        // publication. A renamed issue keeps its existing issue sync.
+        if task.tracker_id.is_none() {
+            let id = loopflow_model::id::WorkId::parse(task.id.as_str()).map_err(task_error)?;
+            if let Some(work) = store
+                .sqlite
+                .work_by_id(&id)
+                .map_err(task_error)?
+                .filter(|work| work.short_name.is_some())
+            {
+                let wave = match loopflow_model::id::WaveId::parse(id.as_str()) {
+                    Ok(id) => store.get_wave(&id).await.map_err(task_error)?,
+                    Err(_) => None,
+                };
+                if let Some(wave) = wave {
+                    use super::planning_sync::{refresh_wave, WaveInventory};
+                    refresh_wave(&wave, WaveInventory::Force).await?;
+                } else {
+                    super::tracker_events::refresh_repository(
+                        &store,
+                        &repo,
+                        super::tracker::drain::Scope::All,
+                    )
+                    .await;
+                }
+                return Ok(format!("{}: refreshed planning", work.identifier));
+            }
+        }
         sync_tracked_task(&store, &repo, &task, tracker).await
     })
 }

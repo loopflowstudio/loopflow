@@ -2114,6 +2114,42 @@ fn wave_targets_prepare_reuse_and_open_in_the_selected_checkout_in_both_formats(
 }
 
 #[test]
+fn held_named_work_starts_with_its_own_scope() {
+    let fixture = Fixture::new("claude:sonnet");
+    fixture.repo.stage_all();
+    fixture.repo.commit("provider settings");
+    let create = fixture
+        .command()
+        .args(["work", "create", "--name", "platform", "--json"])
+        .output()
+        .unwrap();
+    success(&create);
+    let prepared = fixture
+        .command()
+        .args(["resume", "--work", "platform", "--prepare", "--json"])
+        .output()
+        .unwrap();
+    success(&prepared);
+    let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
+    let session = prepared["id"].as_str().unwrap();
+    let work = prepared["work"].as_str().unwrap();
+
+    fixture.run(&["resume", "--work", "platform"]);
+
+    let home = fixture.home.path().join("machine");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let saved = store.session(session).unwrap().unwrap();
+    let (_, manifest) =
+        loopflow_execution::session_record::resolve_manifest(&home, saved.input_key().unwrap())
+            .unwrap();
+    assert_eq!(manifest.cwd, saved.cwd);
+    assert!(manifest
+        .subjects
+        .iter()
+        .any(|subject| subject.selector == format!("task:{work}")));
+}
+
+#[test]
 fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
     let fixture = Fixture::new("claude:sonnet");
     fixture.repo.create_file(

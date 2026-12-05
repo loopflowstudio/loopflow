@@ -199,9 +199,9 @@ impl Resolved {
                 argv.push(session.clone());
             }
             match &self.url.target {
-                WorkTarget::Task(id) => argv.extend(["--task".into(), id.clone()]),
+                WorkTarget::Task(id) => argv.extend(["--work".into(), id.clone()]),
                 WorkTarget::Wave(name) if self.session.is_none() => {
-                    argv.extend(["--wave".into(), name.clone()])
+                    argv.extend(["--work".into(), name.clone()])
                 }
                 _ => {}
             }
@@ -343,10 +343,21 @@ pub(crate) fn selected_context(
     cli: &crate::lf::Cli,
     session: Option<&str>,
 ) -> Result<ContextExplanation> {
+    let directory = std::env::current_dir()?;
+    let named = if matches!(&cli.command, Some(crate::lf::Commands::Open(args)) if !args.opens_workspace())
+        && cli.task.is_none()
+        && cli.wave.is_none()
+        && session.is_none()
+        && !cli.selects_repository()
+    {
+        checkout_named_work(&directory)?
+    } else {
+        None
+    };
     let mut resolution = work_context(
-        &std::env::current_dir()?,
+        &directory,
         cli.task.as_deref(),
-        cli.wave.as_deref(),
+        cli.wave.as_deref().or(named.as_deref()),
         session,
     )?;
     if cli.selects_repository() {
@@ -363,6 +374,24 @@ pub(crate) fn selected_context(
         }
     }
     Ok(resolution)
+}
+
+fn checkout_named_work(directory: &Path) -> Result<Option<String>> {
+    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    let Some(store) = loopflow_execution::store::read_existing_registry()? else {
+        return Ok(None);
+    };
+    let store = std::sync::Arc::new(store);
+    Ok(
+        match loopflow_execution::runtime::block_on(connection_scope(
+            &store,
+            directory,
+            SessionTarget::Context,
+        )) {
+            Ok(PrimaryScope::Named(work)) => Some(work.to_string()),
+            _ => None,
+        },
+    )
 }
 
 /// Work, its execution location and an optional exact Session, from
@@ -465,15 +494,14 @@ fn describe(
     };
     let wave = match (&task, &context.wave) {
         (None, ContextFact::Bound { value, .. }) => {
-            let id = loopflow_model::id::WaveId::parse(value)?;
-            let store = store.context("Wave records are unavailable on this Machine")?;
+            let id = loopflow_model::id::WorkId::parse(value)?;
+            let store = store.context("Work records are unavailable on this Machine")?;
             Some(
                 store
                     .sqlite
-                    .get_wave(&id)?
-                    .context("Wave is no longer recorded")?
-                    .slug()
-                    .to_owned(),
+                    .work_by_id(&id)?
+                    .context("Work is no longer recorded")?
+                    .identifier,
             )
         }
         _ => None,
@@ -522,7 +550,7 @@ fn describe(
             let scope = match (&task, &context.wave) {
                 (Some(task), _) => PrimaryScope::Task(task.id.clone()),
                 (None, ContextFact::Bound { value, .. }) => {
-                    PrimaryScope::Wave(loopflow_model::id::WaveId::parse(value)?)
+                    PrimaryScope::Named(loopflow_model::id::WorkId::parse(value)?)
                 }
                 _ => PrimaryScope::Repository(loopflow_execution::repository::discover(
                     &repository_path,
@@ -537,14 +565,12 @@ fn describe(
             };
             let machine = match (&scope, &repository_id) {
                 (PrimaryScope::Task(_), _) => execution_machine.clone(),
-                (PrimaryScope::Wave(wave), _) => remote(
-                    loopflow_execution::store::placement::wave_owning_machine(
+                (PrimaryScope::Named(work), _) => {
+                    remote(loopflow_execution::store::placement::work_session_machine(
                         &store.sqlite,
-                        wave,
-                        setting,
-                    )?
-                    .0,
-                ),
+                        work,
+                    )?)
+                }
                 (PrimaryScope::Repository(_), Some(repository)) => remote(
                     loopflow_execution::store::placement::repository_owning_machine(
                         &store.sqlite,
@@ -709,46 +735,32 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
     ))?;
     let store = std::sync::Arc::new(store);
     let scoped = cli.selects_repository();
-    let wave = cli
-        .wave
+    let work = cli
+        .task
         .as_deref()
-        .map(|wave| super::context::explain(Some(wave), None, None))
-        .transpose()?
-        .and_then(|context| match context.wave {
-            ContextFact::Bound { value, .. } => Some(value),
-            _ => None,
-        });
+        .or(cli.wave.as_deref())
+        .map(loopflow_model::id::WorkId::parse)
+        .transpose()?;
     let records =
         loopflow_execution::runtime::block_on(loopflow_execution::ops::human_session::list(
             &store,
             &loopflow_execution::session::SessionFilter {
-                on: None,
-                orphan: false,
+                work,
                 repo: if scoped {
                     loopflow_execution::repository::current()?.map(|repo| repo.to_string())
                 } else {
                     None
                 },
-                task: cli.task.clone(),
-                wave: None,
-                primary: None,
-                search: None,
-                headless: false,
                 available: true,
-                raw: true,
                 limit: 0,
-                after: None,
+                ..Default::default()
             },
         ))?;
     let caller = loopflow_execution::journal::agent_caller().map(|caller| caller.session_id);
     let mut targets: Vec<Resolved> = Vec::new();
     let mut unknown = Vec::new();
     for record in records {
-        if caller.as_deref() == Some(record.id.as_str())
-            || wave.as_ref().is_some_and(|wave| {
-                record.wave_id.as_ref().map(|id| id.as_str()) != Some(wave.as_str())
-            })
-        {
+        if caller.as_deref() == Some(record.id.as_str()) {
             continue;
         }
         match available_target(&store, &record) {
@@ -789,12 +801,15 @@ fn available_target(
         context.repository = ContextFact::bound(id, "selected_plan");
     }
     let primary = record.primary_scope.is_some();
-    match (&session.task_id, &session.wave_id) {
-        (Some(task), _) => context.task = ContextFact::bound(task, "session"),
-        (None, Some(wave)) if record.primary_scope.as_deref() == Some("wave") => {
-            context.wave = ContextFact::bound(wave, "session")
+    match store.sqlite.primary_scope(&session.id)? {
+        Some(PrimaryScope::Named(work)) => {
+            context.wave = ContextFact::bound(work, "session");
         }
-        _ => {}
+        _ => {
+            if let Some(task) = &session.task_id {
+                context.task = ContextFact::bound(task, "session");
+            }
+        }
     }
     let exact = (!primary).then(|| record.id.to_string());
     let mut resolved = describe(
@@ -1165,7 +1180,7 @@ pub struct OpenSelection {
 
 #[derive(Debug, Clone, clap::Args)]
 #[command(
-    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the repository or Wave overview instead: its started, unfinished Tasks as tabs, each the Task's conversation."
+    after_help = "Direct CLI calls attach here; agent calls open a sibling tab. A conversation takes any number of views and each one types: --here and --tab add one, --focus reveals an existing one. --workspace opens the started, unfinished Work under the selected area as conversation tabs."
 )]
 pub struct OpenArgs {
     #[command(flatten)]
@@ -1179,7 +1194,7 @@ pub struct OpenArgs {
     /// Reveal an existing conversation view; create nothing
     #[arg(long, conflicts_with_all = ["workspace", "available"])]
     pub focus: bool,
-    /// Open the repository or Wave overview: started, unfinished Tasks as tabs
+    /// Open started, unfinished Work in the selected area as tabs
     #[arg(long)]
     pub workspace: bool,
     /// Open every conversation available for you to work with
@@ -1239,7 +1254,7 @@ fn target(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
         Some(text) => {
             anyhow::ensure!(
                 cli.task.is_none() && cli.wave.is_none(),
-                "select Work with either a link or --task/--wave, not both"
+                "select Work with a link or --work"
             );
             url_target(store, &std::env::current_dir()?, text, session)?
         }
@@ -1459,14 +1474,14 @@ fn overview(cli: &crate::lf::Cli, args: &OpenSelection) -> Result<Resolved> {
             None => None,
         };
         let instead = match wave {
-            Some(wave) => format!("lf open --wave {wave} --workspace"),
+            Some(wave) => format!("lf open --work {wave} --workspace"),
             None => format!(
                 "lf open --workspace {}",
                 WorkUrl::new(target.url.repository.clone(), WorkTarget::Repository)
             ),
         };
         bail!(
-            "{} is a Task; --workspace opens a Wave or repository. Run {instead}, or lf open --task {} without --workspace",
+            "{} is a Task; --workspace opens a Wave or repository. Run {instead}, or lf open --work {} for its conversation",
             task.identifier,
             task.identifier
         );
@@ -1596,7 +1611,7 @@ mod tests {
         std::env::remove_var(env);
         assert_eq!(
             resolved.resume_argv("lf"),
-            ["lf", "session", "resume", "session_1", "--task", "LOO-1"]
+            ["lf", "session", "resume", "session_1", "--work", "LOO-1"]
         );
         std::env::set_var(env, "codex");
         let moved = resolved.resume_argv("lf");
@@ -1611,7 +1626,7 @@ mod tests {
                 "session",
                 "resume",
                 "session_1",
-                "--task",
+                "--work",
                 "LOO-1",
                 "--agent",
                 "codex"

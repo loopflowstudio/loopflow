@@ -32,7 +32,7 @@ fn edit(
     keys: &[&str],
     value: Option<serde_yaml_ng::Value>,
 ) -> StoreResult<bool> {
-    file.update(crate::config::keys::Root::General, |document| {
+    file.update(|document| {
         if let Some(value) = value {
             crate::config::settings::insert(document, keys, value);
             Ok(true)

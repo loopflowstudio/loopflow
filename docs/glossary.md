@@ -12,14 +12,15 @@ Every term the docs use, in one plain sentence.
 | **Interactive step** | A Graph step written `interactive: <skill>`, where work pauses for human input (`-b` runs it headless). |
 | **Loopflow** | A graph that can go back and try again. Exactly: a graph with at least one backward edge. |
 | **Deciding step** | The final Skill of a `loop:` block, returning `advance`, `iterate`, or `blocked`. |
-| **Task** | One unit of work with its own worktree, branch, persistent conversation, workflow, and pull request. |
-| **Parent** / **child** | A Task linked under another Task (`--parent <ID>`); the parent's conversation hears when a direct child stops, fails or lands. Separate from a stack, which says whose branch a Task starts from. |
-| **Wave** | An ongoing area of work with a `GOAL.md`, curated memory, its Project, and shared defaults for its Tasks. |
-| **Plan** | Shared Waves, Projects, and Tasks (`lf wave plan`, `lf plan list`). |
-| **Project** | A Wave's Tasks as one thing that starts and ends, with a name and a status; each Wave is exactly one, a Linear Project when Linear is connected. |
-| **Memory** | Discrete notes attached to a repository, Wave, Project, or Task (`lf memory`), inherited by descendant work and synced across Machines through the configured hub. |
+| **Work** | A node with an immutable ID, title, and direct parent in a repository tree. The repository root (`repo_…`) has no parent. |
+| **Task** | The name Desktop uses for a deliverable in the Work tree. Work keeps its ID when it acquires a checkout, Graph, or pull request. |
+| **Parent** / **child** | A Work relationship set with `--parent`. Settings, memory, and tracker links inherit along it, and spend rolls up through it. |
+| **Area** | Work with a flat `short_name`, addressable by a name such as `sync` or a path such as `platform/sync`. Desktop calls these Waves. |
+| **Plan** | A repository's Work tree, settings, tracker links, comments, and memory, synced through your hub. |
+| **Project** | A Linear or Asana container attached by a link. Descendants inherit the closest Project linked for that tracker. |
+| **Memory** | Notes attached to Work with `lf memory`, inherited by descendants and synced across your Machines. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
-| **Work session** | A Task, Wave, or repository conversation running in a held terminal; survives window close and `lf install`, and wakes on steers. |
+| **Work session** | A Work conversation in a held terminal that survives window close and `lf install` and wakes on steers. |
 | **Worker** | A headless step of a Task Graph whose turns are reported to the server. |
 | **Chat** | A direct terminal conversation (`lf`, `lf <skill>`) that runs straight in your terminal and ends with it. |
 | **Batch** | A direct headless run (`lf -b <skill>`) that prints its answer and exits. |
@@ -43,7 +44,7 @@ work session). Contributors looking for internal runtime contracts can check
 |---|---|
 | **Worktree** | A separate on-disk checkout of a Git repo on its own branch, so parallel Tasks never overwrite each other. |
 | **Sync** | Merging updates from `main` (or a stack parent) into a feature branch while keeping its commit history. |
-| **Tracker** | Linear or Asana, when a repository shares its Tasks and Wave plans there with coworkers. |
+| **Tracker** | Linear or Asana, where a repository shares linked Work with coworkers. |
 | **Hub** | The Machine that orders the plan and, in a Linear or Asana repository, exchanges it with the tracker. Each Machine is its own hub until you name another with `lf machine hub <machine>`. |
 | **Pull request** (**PR**) | A proposal to merge a branch into `main` (or a stack parent) on GitHub. |
 | **Land** | Merging a PR into its base branch (`lf land` arms auto-merge and repairs CI until it merges). |

@@ -4,13 +4,18 @@ import json
 import socket
 import sys
 import time
+from pathlib import Path
 
-HELLO = {
-    "type": "hello",
-    "revision": 15,
-    "min_revision": 10,
-    "client": {"kind": "desktop", "platform": "macos", "name": "Loopflow", "version": "0.15.1"},
-}
+
+def _hello() -> dict:
+    schema_path = Path(__file__).resolve().parents[2] / "tests/fixtures/dto/server_schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    return {
+        "type": "hello",
+        "revision": schema["x-revision"],
+        "min_revision": schema["x-min-revision"],
+        "client": {"kind": "desktop", "platform": "macos", "name": "Session QA", "version": "0"},
+    }
 
 
 def main() -> None:
@@ -23,7 +28,7 @@ def main() -> None:
         connection.settimeout(30)
         connection.connect(socket_path)
         start = time.monotonic()
-        connection.sendall(f"{json.dumps(HELLO)}\n{json.dumps(request)}\n".encode())
+        connection.sendall(f"{json.dumps(_hello())}\n{json.dumps(request)}\n".encode())
         with connection.makefile(encoding="utf-8") as replies:
             for line in replies:
                 print(f"{time.monotonic() - start:.2f} {line.rstrip()[:300]}", flush=True)

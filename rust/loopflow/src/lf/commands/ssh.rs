@@ -31,12 +31,7 @@ pub fn runs_here(target: &str, lf_args: &[String]) -> anyhow::Result<bool> {
         return Ok(false);
     };
     let Some(crate::lf::Commands::Task {
-        cmd:
-            crate::lf::TaskCommand::Move {
-                issue,
-                machine: Some(machine),
-                ..
-            },
+        cmd: crate::lf::TaskCommand::Move { issue, machine, .. },
     }) = &cli.command
     else {
         return Ok(false);
@@ -116,8 +111,6 @@ pub(super) fn run_with_io(
             cmd: crate::lf::PlanCommand::Board { .. }
         }) | Some(crate::lf::Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Shell { .. }
-        }) | Some(crate::lf::Commands::Wave {
-            cmd: crate::lf::WaveCommand::Show { .. }
         })
     );
     // Only a command that may start an agent carries `forward`; a named value
@@ -224,9 +217,13 @@ pub(super) fn run_with_io(
     if let (Some((mut read, true)), Some(repository), false) = (search, &repository, preview) {
         // Only a resolved selector can use the peer protocol. A CLI selector
         // for a Task we do not hold is resolved by the destination CLI.
-        let exact = read
-            .workspace_task_mut()
-            .is_some_and(|task| TaskId::parse(task).is_ok());
+        let exact = read.workspace_task_mut().is_some_and(|selector| {
+            TaskId::parse(selector).is_ok_and(|id| {
+                work_route.as_ref().is_some_and(|route| route.task_id == id)
+                    || id.as_str().starts_with("task_")
+                    || TaskId::from_issue(selector) == id
+            })
+        });
         if exact {
             use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
             let sender = Sender {
@@ -619,7 +616,7 @@ pub fn parse_remote_command(lf_args: &[String]) -> anyhow::Result<Cli> {
         .chain(lf_args.iter().cloned())
         .collect::<Vec<_>>();
     match Cli::try_parse_from(args) {
-        Ok(cli) => Ok(cli),
+        Ok(cli) => Ok(cli.checked()?),
         Err(error)
             if matches!(
                 error.kind(),

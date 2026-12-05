@@ -103,7 +103,7 @@ struct WorkActivityView: View {
 
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                    Text("\(entry.work.kind.rawValue.capitalized), \(entry.subject)")
+                    Text(entry.subject)
                         .font(Typography.textStrong)
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)

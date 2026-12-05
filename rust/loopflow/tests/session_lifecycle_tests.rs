@@ -503,7 +503,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
     fixture.repo.commit("Configure repository conversation");
     let preview = fixture.json(&["skill", "repo/session", "--context", "--json"]);
     let prompt = preview["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("No Wave, Task, or tracker is required"));
+    assert!(prompt.contains("No saved Work or tracker is required"));
     assert!(prompt.contains("skip setup checklists"));
     assert!(prompt.contains("A first turn without a request is a reading pass"));
     let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
@@ -1112,7 +1112,14 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
     let captures = fixture.count("agent_sessions");
     {
         let command = vec!["history", "usage", "--days", "0", "--json"];
-        let rows = fixture.json(&command);
+        // Read Machine-wide: an unlinked receipt cannot belong to a repository subtree.
+        let output = fixture
+            .command(&command)
+            .current_dir(fixture.home.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let rows: Value = serde_json::from_slice(&output.stdout).unwrap();
         let recovered = rows
             .as_array()
             .unwrap()
@@ -1326,7 +1333,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     let primary = |args: &[&str]| -> Value {
         fixture.json(
             &[
-                &["session", "resume", "--prepare", "--json", "--task"],
+                &["session", "resume", "--prepare", "--json", "--work"],
                 args,
             ]
             .concat(),
@@ -2185,10 +2192,10 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
         .unwrap();
     let completed = fixture.run(&["task", "complete", task]);
     assert!(completed.status.success(), "{completed:?}");
-    let before = fixture.json(&["task", "status", task, "--json"])["task"].clone();
-    assert_eq!(before["state"], "done");
+    let before = fixture.json(&["work", "status", task, "--json"]);
+    assert_eq!(before["lifecycle"], "done");
     assert_eq!(
-        before["graph"],
+        before["position"],
         serde_json::json!({"name": "code", "step": "end"})
     );
     let output = fixture
@@ -2217,8 +2224,8 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
         .join("native-server-config.json")
         .exists());
     assert_eq!(
-        fixture.json(&["task", "status", task, "--json"])["task"],
-        before
+        fixture.json(&["work", "status", task, "--json"])["task"],
+        before["task"]
     );
     assert_eq!(
         support::recorded_graphs(fixture.home.path())[0]
@@ -2235,8 +2242,8 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
     );
     assert_eq!(fixture.count("agent_sessions"), 1);
     assert_eq!(
-        fixture.json(&["task", "status", task, "--json"])["task"],
-        before
+        fixture.json(&["work", "status", task, "--json"])["position"],
+        before["position"]
     );
 }
 
@@ -2615,8 +2622,8 @@ fn promotion_explicit_sources_with_run_keep_the_selected_work() {
                 .unwrap();
             assert!(output.status.success(), "{output:?}");
             let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
-            assert_eq!(receipt["task"]["worktree"], root.to_str().unwrap());
-            assert_eq!(receipt["task"]["branch"], "prototype");
+            assert_eq!(receipt["worktree"], root.to_str().unwrap());
+            assert_eq!(receipt["branch"], "prototype");
             // --run opens the Task's conversation through ordinary admission;
             // the adopted checkout now associates this conversation with it.
             assert_eq!(receipt["session_id"], id);
@@ -2767,7 +2774,15 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         std::fs::read_to_string(origin.join("draft.txt")).unwrap(),
         "keep unfinished work"
     );
-    assert_eq!(fixture.count("tasks"), 1);
+    let work: i64 = fixture
+        .db()
+        .query_row(
+            "SELECT COUNT(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(work, 1);
 }
 
 #[test]
@@ -2885,7 +2900,7 @@ fn promotion_background_run_does_not_claim_primary() {
     assert!(output.status.success(), "{output:?}");
     let returned = serde_json::from_slice::<Value>(&output.stdout).unwrap();
     assert_ne!(returned["task"]["id"], task);
-    assert!(returned["task"]["worktree"].is_null());
+    assert!(returned["worktree"].is_null());
     let primary: Option<String> = fixture
         .db()
         .query_row(
@@ -2905,6 +2920,14 @@ fn promotion_background_run_does_not_claim_primary() {
         )
         .unwrap();
     assert_eq!(bound, None);
-    assert_eq!(fixture.count("tasks"), 2);
+    let work: i64 = fixture
+        .db()
+        .query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(work, 2);
     assert!(fixture.launches().is_empty());
 }

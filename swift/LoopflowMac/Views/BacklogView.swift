@@ -185,7 +185,8 @@ struct BacklogList {
     let selection: Set<String>
 
     init(tasks: [RoadmapTask], truncated: Bool, wave: String?, waveNames: [String: String], state: BacklogState) {
-        all = tasks.filter { $0.section == .backlog }.sorted { $0.task.rank < $1.task.rank }
+        // The roadmap keeps an area row here when no Wave entry represents it.
+        all = tasks.filter { $0.section == .backlog || $0.section == .area }.sorted { $0.task.rank < $1.task.rank }
         self.truncated = truncated
         self.wave = wave
         self.waveNames = waveNames
@@ -193,7 +194,7 @@ struct BacklogList {
         let needle = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
         rows = all.filter { task in
             Self.passes(task, state.filter) && (needle.isEmpty
-                || "\(task.task.identifier) \(task.task.name) \(task.task.description)".localizedCaseInsensitiveContains(needle))
+                || "\(task.task.identifier) \(task.task.title) \(task.task.description)".localizedCaseInsensitiveContains(needle))
         }
         selection = state.selection.intersection(rows.map(\.id))
     }
@@ -226,7 +227,7 @@ struct BacklogList {
 
     /// The Wave a row names when it isn't the one being looked at.
     func waveLabel(_ task: RoadmapTask) -> String? {
-        guard let id = task.task.waveId, id != wave else { return nil }
+        guard let id = task.task.areaId, id != wave else { return nil }
         return waveNames[id]
     }
 
@@ -361,7 +362,7 @@ struct BacklogList {
         // Last first, so each Task's next neighbour is already where it belongs.
         for task in moving.reversed() {
             guard let from = ranks[task.id] else { continue }
-            let project = order.filter { $0.task.projectId == task.task.projectId }
+            let project = order.filter { $0.task.rankScope == task.task.rankScope }
             guard let at = project.firstIndex(where: { $0.id == task.id }) else { continue }
             let rank: Int
             if at + 1 < project.count, let next = ranks[project[at + 1].id] {
@@ -371,7 +372,7 @@ struct BacklogList {
             } else { continue }
             guard rank != from else { continue }
             writes.append((task, rank))
-            Self.apply(&ranks, moving: task, from: from, to: rank, among: all.filter { $0.task.projectId == task.task.projectId })
+            Self.apply(&ranks, moving: task, from: from, to: rank, among: all.filter { $0.task.rankScope == task.task.rankScope })
         }
         return writes
     }
@@ -437,7 +438,7 @@ struct BacklogList {
         if !state.query.isEmpty { lines.append("  search “\(state.query)”") }
         if rows.isEmpty { lines.append("  \(empty.title)") }
         lines += rows.map { task in
-            var line = "  \(task.task.identifier) \(task.task.name)"
+            var line = "  \(task.task.identifier) \(task.task.title)"
             if let standing = Self.standing(task) { line += " · \(standing)" }
             if let ownership = ownership(task) { line += " · \(ownership)" }
             if selection.contains(task.id) { line = "›" + line.dropFirst() }
@@ -828,7 +829,7 @@ struct BacklogView: View {
             .accessibilityIdentifier("backlog-row-brief-\(task.id)")
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                 BacklogIdentifier(identifier: task.task.identifier)
-                Text(task.task.name).font(isOpen ? Typography.textStrong : Typography.text)
+                Text(task.task.title).font(isOpen ? Typography.textStrong : Typography.text)
                     .lineLimit(isOpen ? nil : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if list.state.editing == task.id {
@@ -860,7 +861,7 @@ struct BacklogView: View {
         .frame(maxWidth: .infinity, minHeight: HitTarget.comfortable, alignment: .leading)
         .background(selected && !isOpen ? palette.selectionFill : .clear)
         .modifier(BacklogDrag(enabled: list.canReorder, id: task.id, title: list.targets(task.id).count > 1
-                              ? "\(list.targets(task.id).count) Tasks" : task.task.name,
+                              ? "\(list.targets(task.id).count) Tasks" : task.task.title,
                               targeted: Binding(get: { dropTarget == task.id },
                                                 set: { if $0 { dropTarget = task.id } else if dropTarget == task.id { dropTarget = nil } }),
                               drop: { drop($0, before: task.id, list) }))
@@ -1289,7 +1290,7 @@ struct BacklogMoveItems: View {
             ForEach(model.visibleRoadmaps.filter { roadmap in tasks.allSatisfy { $0.task.repo == roadmap.wave.repo } },
                     id: \.wave.id) { roadmap in
                 Button(roadmap.wave.displayName) { perform(.move(roadmap.wave.id)) }
-                    .disabled(tasks.allSatisfy { $0.task.waveId == roadmap.wave.id })
+                    .disabled(tasks.allSatisfy { $0.task.areaId == roadmap.wave.id })
             }
         }
         Button("To top") { perform(.toTop) }.disabled(!list.canReorder)

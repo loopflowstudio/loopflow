@@ -682,10 +682,18 @@ graphs:
         "claude:cli"
     );
     write_preferences(home.path(), "").unwrap();
-    repo.create_file(
-        ".lf/wave/settings/config.yaml",
-        &format!("id: {}\nagent: claude:wave\n", wave.id()),
-    );
+    success(command(
+        repo.path(),
+        home.path(),
+        &[
+            "--work",
+            "settings",
+            "config",
+            "set",
+            "agent",
+            "claude:wave",
+        ],
+    ));
     assert_eq!(
         launch_pair(&["--wave", "settings"], None, false)[0]["settings"]["agent"]["value"],
         "claude:wave"
@@ -1117,7 +1125,6 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
         "--wave",
         "8ae21a68-8940-4553-a3ab-135133925e35",
         "set",
-        "--shared",
         "chrome",
         "true",
     ]);
@@ -1149,14 +1156,13 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
     check(Some("product"), "claude:wave");
     check(Some("8ae21a68-8940-4553-a3ab-135133925e35"), "claude:wave");
     let private = repo.path().join(".lf/config.local.yaml");
-    std::fs::create_dir_all(private.parent().unwrap()).unwrap();
-    let before = fs::read(&private).unwrap();
+    assert!(!private.exists());
     let rejected = command(&child, home.path(), &["set", "user.name", "Wrong scope"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not apply"));
-    assert_eq!(fs::read(&private).unwrap(), before);
+    assert!(!private.exists());
     run(&["--wave", "product", "unset", "skills.probe.agent"]);
     check(Some("product"), "codex:project");
     run(&["unset", "skills.probe.agent"]);
@@ -1255,8 +1261,107 @@ fn context_namespace_agrees_across_files_flags_and_preparation() {
         .as_array()
         .unwrap()
         .contains(&serde_json::json!("private.md")));
-    let saved = fs::read_to_string(repo.path().join(".lf/config.local.yaml")).unwrap();
-    assert!(saved.contains("context:") && saved.contains("docs:"));
+    let saved: serde_json::Value =
+        serde_json::from_slice(&run(&["config", "get", "context.docs", "--json"]).stdout).unwrap();
+    assert_eq!(saved["value"], serde_json::json!(["private.md", "skip.md"]));
+    assert!(!repo.path().join(".lf/config.local.yaml").exists());
+}
+
+#[test]
+fn work_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.create_file(".lf/graphs/work-settings.yaml", "- cmd: graph show code\n");
+    let run = |args: &[&str]| success(command(repo.path(), home.path(), args));
+    run(&["work", "create", "--name", "platform"]);
+    let task: serde_json::Value = serde_json::from_slice(
+        &run(&[
+            "work",
+            "create",
+            "--parent",
+            "platform",
+            "Read inherited settings",
+            "--json",
+        ])
+        .stdout,
+    )
+    .unwrap();
+    let id = task["task"]["id"].as_str().unwrap();
+    run(&["config", "set", "agent", "codex:root"]);
+    run(&[
+        "config",
+        "set",
+        "--work",
+        "platform",
+        "agent",
+        "claude:parent",
+    ]);
+    run(&[
+        "--work",
+        id,
+        "config",
+        "set",
+        "machine.tasks",
+        "local-machine",
+    ]);
+    let effective = || -> serde_json::Value {
+        serde_json::from_slice(&run(&["config", "settings", "--work", id, "--json"]).stdout)
+            .unwrap()
+    };
+    assert_eq!(
+        effective()[0]["settings"]["agent"]["value"],
+        "claude:parent"
+    );
+    run(&["--work", id, "config", "set", "agent", "codex:child"]);
+    run(&[
+        "--work",
+        id,
+        "config",
+        "set",
+        "--local",
+        "agent",
+        "claude:local",
+    ]);
+    assert_eq!(effective()[0]["settings"]["agent"]["value"], "claude:local");
+    assert!(repo.path().join(".lf/config.local.yaml").is_file());
+    run(&["--work", id, "config", "set", "machine.capacity", "pool"]);
+    run(&[
+        "--work",
+        id,
+        "config",
+        "set",
+        "--local",
+        "machine.tasks",
+        "local-machine",
+    ]);
+    let placement = effective();
+    assert_eq!(
+        placement[0]["settings"]["machine.tasks"]["value"],
+        "local-machine"
+    );
+    assert!(placement[0]["settings"]["machine.capacity"]["value"].is_null());
+    let declaration = run(&["--work", id, "config", "get", "agent"]);
+    assert_eq!(
+        String::from_utf8_lossy(&declaration.stdout).trim(),
+        "codex:child"
+    );
+    run(&["--work", id, "config", "unset", "--local", "agent"]);
+    assert_eq!(effective()[0]["settings"]["agent"]["value"], "codex:child");
+    run(&["--work", id, "config", "unset", "agent"]);
+    assert_eq!(
+        effective()[0]["settings"]["agent"]["value"],
+        "claude:parent"
+    );
+    run(&["--work", "platform", "config", "unset", "agent"]);
+    assert_eq!(effective()[0]["settings"]["agent"]["value"], "codex:root");
+    run(&["config", "set", "--work", id, "graph", "work-settings"]);
+    let listed: Vec<serde_json::Value> =
+        serde_json::from_slice(&run(&["task", "list", "--json"]).stdout).unwrap();
+    let child = listed
+        .iter()
+        .find(|row| row["task"]["id"] == id)
+        .expect("configured child Work is listed");
+    assert_eq!(child["graph_name"], "work-settings");
 }
 
 #[test]

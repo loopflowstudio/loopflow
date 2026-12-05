@@ -15,11 +15,16 @@ never as zero, and a process with no exit record is unknown, not still running.
 ## Cost and context budgets
 
 ```bash
-lf session usage --task LOO-12            # every Session that worked on LOO-12
-lf session usage --days 0 --wave infra    # all-time usage for one Wave (default window: 30 days)
-lf session usage --task LOO-12 --context  # each step's input by source, flagging over-budget items with *
+lf session usage --work LOO-12            # usage recorded under LOO-12 and its children
+lf session usage --days 0 --work platform # all-time usage under platform (default window is 30 days)
+lf session usage --work LOO-12 --context  # each step's input by source, with * for budget overruns
 lf session usage --weekly                 # weekly trend by step, harness, Task, and turn time vs. context size
 ```
+
+From a registered repository, usage and activity default to its Work tree.
+Select a subtree by ID, tracker identifier, bare name, or a path such as
+`platform/sync`. In `lf activity --json`, each entry gives the recorded Work
+ID in `work` and its current address in `subject`.
 
 Each row reports input, output, and cache-read tokens, cost (where the provider
 reports it: Pi and OpenCode report per-turn cost; Claude, Codex and Antigravity
@@ -27,10 +32,14 @@ report tokens, plus Claude's running `total_cost_usd`; an Antigravity row
 counts the conversation lf started, not its subagents'), finished streams (`FINAL`),
 and any recording gaps (`GAPS`).
 
+`lf work status <selector>` sums costs recorded on this Machine for the
+selected Work and its descendants. The `spend_usd` field is `null` when
+no turn recorded a cost.
+
 When a rental disappears, its inputs and provider turns still appear under
 their original Work and date. An input counts the turns recorded for the
-selected Work, so a Task filter leaves out turns from before the Session joined
-the Task. The usage table and Desktop Task History show the Machine as
+selected Work subtree. A turn stays with the Work it was recorded against
+when its Session changes binding. The usage table and Desktop Task History show the Machine as
 `from modal-1`, for example. An input recorded on this Machine too is counted
 once, as this Machine's. `--context` reads the collected Session's copied capture
 and turns.
@@ -54,7 +63,7 @@ targets with `lf context` ([Context budgets](config.md#context-budgets-and-assem
 ## Task summaries
 
 ```bash
-lf task status LOO-12 --json | jq .summary
+lf work status LOO-12 --json | jq .summary
 ```
 
 Once a Task completes or is abandoned, its `summary` records how and when it
@@ -67,7 +76,8 @@ runs across skill edits.
 ## Conversation history and transcripts
 
 ```bash
-lf session history --task LOO-12                              # chronological turns and outcomes
+lf session history --work LOO-12                              # chronological turns and outcomes
+lf activity --work platform                                   # activity across an area
 lf session history show <id> --final                          # the agent's final answer
 lf session history show <id> --context                        # what input was assembled
 lf session history show <id> --transcript                     # full conversation from the provider's files
@@ -118,10 +128,10 @@ can inspect and stop them by PID.
 
 | Command | What it does |
 |---|---|
-| `lf session usage [--task\|--wave] [--days N]` | Recorded token/cost usage per Session |
+| `lf session usage [--work SELECTOR] [--days N]` | Recorded token/cost usage per Session |
 | `lf session usage --context` / `--weekly` | Input breakdown by source / weekly context & latency trend |
 | `lf session usage --parent SESSION` | Usage of child runs issued by one Session |
-| `lf session history [--task\|--wave]` | Chronological Session activity |
+| `lf session history [--work SELECTOR]` | Chronological Session activity |
 | `lf session history show ID` | Inspect one Session (`--final`, `--context`, `--transcript`, `--events`, `--instructions`) |
 | `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
 | `lf replay ID` | Re-run a captured request as new work |

@@ -179,7 +179,7 @@ signed, notarized app from the CI run and reopens it if it was running.
 
 ```bash
 uv run python scripts/install.py local         # build under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf wave list --json
+LF_HOME="$(mktemp -d)" local-bin/lf plan list --all --json
 ```
 
 `lf install` names each package as it downloads. In a terminal, release

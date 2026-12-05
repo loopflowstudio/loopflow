@@ -375,8 +375,7 @@ fn routed_task_session(
     if let Some(exact) = &target.url.session {
         let id = loopflow_model::id::LfSessionId::from(exact.as_str());
         anyhow::ensure!(
-            pane.status
-                .overview
+            pane.overview
                 .is_some_and(|overview| overview.sessions.iter().any(|s| s.id == id)),
             "Session does not belong to the selected Work. Nothing was opened."
         );

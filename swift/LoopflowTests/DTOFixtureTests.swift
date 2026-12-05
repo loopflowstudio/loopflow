@@ -506,7 +506,9 @@ struct DTOFixtureTests {
         } else {
             Issue.record("expected a provider turn")
         }
-        #expect(snapshot.items[2].work.kind == .wave)
+        let area = snapshot.items[2].work
+        #expect(area == WorkId("00000000-0000-4000-8000-000000000001"))
+        #expect(try JSONDecoder().decode(WorkId.self, from: JSONEncoder().encode(area)) == area)
         #expect(snapshot.items[2].fact == .inputCaptured(sessionId: "run_00000000000000000000000000000002", captured: 4))
     }
 
@@ -533,14 +535,14 @@ struct DTOFixtureTests {
 
         #expect(detail.project.present?.sync.actions[1].kind == "order")
         #expect(detail.tasks.items.map(\.task.identifier) == ["INF-123", "INF-124"])
-        #expect(detail.tasks.items[0].task.state == "unstarted")
+        #expect(detail.tasks.items[0].task.status == "unstarted")
         #expect(detail.tasks.items[0].runtime?.provider == nil)
         #expect(detail.tasks.items[0].task.sync.actions[0].kind == "create")
         #expect(detail.tasks.items[0].task.id == detail.tasks.items[0].runtime?.workId)
         #expect(detail.tasks.items[0].task.trackerId == "issue-1")
-        // A Task filed from another names it; top-level work carries null.
-        #expect(detail.tasks.items.map(\.task.parentId) == [nil, detail.tasks.items[0].task.id])
-        #expect(detail.tasks.items[0].task.completedAt == nil)
+        // Both the area and the parent Task are direct Work parents.
+        #expect(detail.tasks.items.map(\.task.parentId) == [detail.wave.id, detail.tasks.items[0].task.id])
+        #expect(detail.tasks.items[0].task.endedAt == nil)
         #expect(detail.tasks.items[0].pr?.publication?.github?.number == 912)
         #expect(detail.tasks.items[0].pr?.id == "pr_33333333333333333333333333333333")
         #expect(detail.tasks.items[0].pr?.publication?.merge?.mode == .user)
@@ -598,12 +600,20 @@ struct DTOFixtureTests {
 
     }
 
+    @Test func workListAreaSectionRoundTrips() throws {
+        let fixture = try loadFixtureData("work_list_area_section.json")
+        let section = try JSONDecoder().decode(TaskSection.self, from: fixture)
+        #expect(section == .area)
+        let encoded = try JSONEncoder().encode(section)
+        #expect(String(decoding: encoded, as: UTF8.self) == String(decoding: fixture, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     @Test("closed Task page carries Wave status rows and their continuation")
     func closedTaskPageCarriesRowsAndContinuation() throws {
         let page = try JSONDecoder().decode(ClosedTaskPage.self, from: loadFixtureData("closed_task_page.json"))
         let task = try #require(page.tasks.first)
         #expect(task.task.isSuccessful)
-        #expect(task.task.completedAt == "2026-07-14T18:30:00Z")
+        #expect(task.task.endedAt == 1_784_053_800)
         #expect(page.next == task.id)
     }
 
@@ -751,6 +761,19 @@ struct DTOFixtureTests {
                 try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: value))
             }
         }
+    }
+
+    @Test("A named Work Session carries its owner without Task membership")
+    func namedWorkSessionWire() throws {
+        let data = try loadFixtureData("session_named_work.json")
+        let record = try JSONDecoder().decode(SessionRecord.self, from: data)
+        let work = WorkId("task_1407a53897ee4efa8cc2fb6d374dcdf6")
+        #expect(record.workId == work)
+        #expect(record.namedWorkId == work)
+        #expect(record.taskIds.isEmpty)
+        #expect(record.waveId == nil)
+        let encoded = try JSONEncoder().encode(record)
+        #expect(try JSONDecoder().decode(SessionRecord.self, from: encoded) == record)
     }
 
     @Test("canonical_ids: structured Session IDs decode canonically; native bytes stay exact")
@@ -913,6 +936,67 @@ struct DTOFixtureTests {
         let encoded = try JSONEncoder().encode(statuses)
         let decoded = try JSONDecoder().decode([WorkStatus].self, from: encoded)
         #expect(decoded == statuses)
+    }
+
+    @Test("CLI creation carries one Work with its name and tree parent")
+    func workCreationReceipt() throws {
+        let data = try loadFixtureData("work_create_receipt.json")
+        let answer = try JSONDecoder().decode(TaskCreated.self, from: data)
+        #expect(answer.receipt.task.identifier == "platform/sync")
+        #expect(answer.receipt.task.shortName == "sync")
+        #expect(answer.receipt.task.parentId == "00000000-0000-4000-8000-000000000001")
+        #expect(answer.row == nil)
+        let encoded = try JSONEncoder().encode(answer.receipt)
+        #expect(try JSONDecoder().decode(TaskCreateReceipt.self, from: encoded) == answer.receipt)
+    }
+
+    @Test("Naming Work preserves its tree parent")
+    func namedWorkPlanningRow() throws {
+        let root = try loadFixture("local_task.json")
+        let detail = try #require(root["task"] as? [String: Any])
+        var task = try #require(detail["task"] as? [String: Any])
+        let parent = "repo_44444444444444444444444444444444"
+        task["parent_id"] = parent
+        task["short_name"] = "billing"
+        task["area_id"] = task["id"]
+        task["pinned"] = true
+        task["links"] = [[
+            "work_id": parent, "domain": "tracker", "provider": "linear", "kind": "project",
+            "external_id": "project-billing", "identifier": "billing",
+            "url": "https://linear.app/loopflow/project/billing",
+        ]]
+        let decoded = try JSONDecoder().decode(TaskPlanningSnapshot.self,
+            from: JSONSerialization.data(withJSONObject: task))
+        #expect(decoded.shortName == "billing")
+        #expect(decoded.parentId == parent)
+        #expect(decoded.area?.rawValue == decoded.id)
+        #expect(decoded.pinned)
+        let link = try #require(decoded.links.first)
+        #expect(link.workId == WorkId(parent))
+        #expect(decoded.rankScope == (WorkId(parent), "linear"))
+        #expect(try JSONDecoder().decode(WorkTrackerLink.self, from: JSONEncoder().encode(link)) == link)
+        #expect(decoded.id == task["id"] as? String)
+    }
+
+    @Test
+    func cachedPlanningRowReadsAsTheCurrentWorkRecord() throws {
+        let page = try loadFixture("closed_task_page.json")
+        let rows = try #require(page["tasks"] as? [[String: Any]])
+        var row = try #require(rows.first)
+        let current = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        var record = try #require(row["task"] as? [String: Any])
+        record["name"] = record.removeValue(forKey: "title")
+        record["state"] = record.removeValue(forKey: "status")
+        record["completed_at"] = "2026-07-14T18:30:00Z"
+        record.removeValue(forKey: "ended_at")
+        record.removeValue(forKey: "end_reason")
+        row["task"] = record
+        var nextMove = try #require(row["next_move"] as? [String: Any])
+        nextMove["owner"] = "wave"
+        row["next_move"] = nextMove
+        let cached = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        #expect(cached.task == current.task)
+        #expect(cached.nextMove.owner == .work)
     }
 
     @Test("Task tracker state is required independently of delivery")

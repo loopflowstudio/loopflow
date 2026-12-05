@@ -1,6 +1,7 @@
 //! Session transactions share the invocation's SQLite transaction and fences.
 
 use loopflow_model::id::AgentSessionId;
+use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -279,7 +280,7 @@ fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreResult<LfSessi
             repo: row.get(8)?,
             task_id: row
                 .get::<_, Option<String>>(9)?
-                .map(|id| TaskId::parse(&id))
+                .map(|id| crate::session_record::recorded_work_id(&id))
                 .transpose()
                 .map_err(invalid)?,
             wave_id: row
@@ -389,26 +390,53 @@ fn inventory_query(
         ));
     }
     if let Some(task) = &filter.task {
-        let value = bind(Value::Text(task.clone()));
-        if TaskId::parse(task).is_ok() {
-            sql.push_str(&format!(
-                " AND {}",
-                super::task_work::session_in_task("s", &value)
-            ));
-        } else {
-            sql.push_str(&format!(
-                " AND {} AND s.task_id IN (SELECT id FROM tasks WHERE id={value} OR issue_identifier={value} OR external_issue_id={value})",
-                super::task_work::counts_for_task("s")
-            ));
-        }
+        let selector = loopflow_model::id::WorkSelector::parse(task);
+        let id = bind(Value::Text(selector.id().to_owned()));
+        let external = bind(Value::Text(selector.external_id));
+        let ticket = bind(Value::Text(selector.external_identifier));
+        sql.push_str(&format!(
+            " AND {} AND s.task_id IN (
+                SELECT id FROM tasks WHERE id={id}
+                UNION ALL
+                SELECT id FROM tasks WHERE (external_issue_id={external} OR issue_identifier={ticket})
+                    AND NOT EXISTS(SELECT 1 FROM tasks WHERE id={id})
+            )",
+            super::task_work::counts_for_task("s")
+        ));
     }
     if let Some(wave) = &filter.wave {
         let wave = bind(Value::Text(wave.to_string()));
-        sql.push_str(&format!(
-            " AND (s.wave_id={wave} OR ({} AND s.task_id IN (
-                SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id={wave})))",
-            super::task_work::counts_for_task("s")
-        ));
+        let subtree = crate::work::ancestry::wave_work_subtree(&wave);
+        sql = format!(
+            "WITH work_scope AS MATERIALIZED ({subtree}), wave_sessions(id) AS (
+                SELECT members.id FROM agent_sessions members
+                WHERE members.wave_id IN (SELECT id FROM work_scope)
+                  AND members.completed_at IS NULL AND members.task_id IS NULL
+                UNION
+                SELECT members.id FROM agent_sessions members
+                WHERE members.task_id IN (SELECT id FROM work_scope)
+                  AND members.completed_at IS NULL
+             ) {sql} AND s.id IN wave_sessions"
+        );
+    } else if let Some(work) = &filter.work {
+        let work = bind(Value::Text(work.to_string()));
+        let subtree = crate::work::ancestry::subtree(&work);
+        sql = format!(
+            "{subtree}, work_sessions(id) AS (
+                SELECT members.id FROM agent_sessions members
+                WHERE members.task_id IN (SELECT id FROM subtree)
+                UNION
+                SELECT members.id FROM agent_sessions members
+                WHERE members.wave_id IN (SELECT id FROM subtree)
+                  AND members.task_id IS NULL
+                UNION
+                SELECT members.id FROM agent_sessions members
+                WHERE members.repo IN (
+                    SELECT r.repo FROM subtree t JOIN repository_plans r ON r.id=t.id
+                    WHERE t.parent IS NULL)
+                  AND members.task_id IS NULL AND members.wave_id IS NULL
+            ) {sql} AND s.id IN work_sessions"
+        );
     }
     if let Some(primary) = filter.primary {
         use crate::session::SessionPrimary;
@@ -421,9 +449,7 @@ fn inventory_query(
         });
     }
     if filter.orphan {
-        sql.push_str(
-            " AND s.wave_id IS NULL AND (s.task_id IS NULL OR s.primary_scope IS NOT NULL)",
-        );
+        sql.push_str(" AND s.wave_id IS NULL AND s.task_id IS NULL");
     }
     if let Some(search) = &filter.search {
         let search = bind(Value::Text(search.clone()));
@@ -508,7 +534,7 @@ fn read_summary(
     Ok((|| {
         let task_id = row
             .get::<_, Option<String>>(6)?
-            .map(|id| TaskId::parse(&id))
+            .map(|id| crate::session_record::recorded_work_id(&id))
             .transpose()
             .map_err(invalid)?;
         let wave_id = row
@@ -552,9 +578,20 @@ fn read_summary(
         };
         let live = agent_process_evidence == crate::ProcessIdentityEvidence::Live;
         let unviewed: bool = row.get(31)?;
+        let primary_scope: Option<String> = row.get(24)?;
         let task_identifier = task_id
             .as_ref()
-            .map(|id| super::children::cached_short_task_id(conn, labels, id))
+            .map(|id| {
+                if primary_scope.as_deref() == Some("wave") {
+                    super::work_tree::label(
+                        conn,
+                        &loopflow_model::id::WorkId::parse(id.as_str()).map_err(invalid)?,
+                    )
+                    .map(Some)
+                } else {
+                    super::children::cached_short_task_id(conn, labels, id)
+                }
+            })
             .transpose()?
             .flatten();
         Ok(crate::session::SessionSummary {
@@ -583,7 +620,7 @@ fn read_summary(
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
-            primary_scope: row.get(24)?,
+            primary_scope,
             agent_process_evidence,
             available: live && row.get(25)?,
             program_status: row
@@ -650,7 +687,22 @@ pub(super) fn primary_session_in(
     };
     match scope {
         PrimaryScope::Repository(repo) => marked("repository", "repo", repo.to_string()),
-        PrimaryScope::Wave(wave) => marked("wave", "wave_id", wave.to_string()),
+        PrimaryScope::Named(work) => conn
+            .query_row(
+                &format!(
+                    "{SESSION_SELECT} WHERE s.id=(
+                       SELECT id FROM agent_sessions
+                       WHERE primary_scope='wave' AND completed_at IS NULL AND task_id=?1
+                       UNION ALL
+                       SELECT id FROM agent_sessions
+                       WHERE primary_scope='wave' AND completed_at IS NULL AND wave_id=?1
+                         AND task_id IS NULL)"
+                ),
+                [work],
+                read_session,
+            )
+            .optional()?
+            .transpose(),
         PrimaryScope::Task(task) => conn
             .query_row(
                 &format!(
@@ -761,7 +813,23 @@ fn ensure_primary_session_in(
     if let Some(current) = primary_session_in(conn, scope)? {
         return Ok(current);
     }
-    let session = reserve_session_in(conn, session, caller_process)?;
+    let mut session = session;
+    if let PrimaryScope::Named(work) = scope {
+        // Released Wave primaries still reference waves. Other named Work
+        // already has a durable owner in tasks and needs no Wave row.
+        let released = conn
+            .prepare_cached("SELECT 1 FROM waves WHERE id=?1")?
+            .exists([work])?;
+        session.task_id = (!released).then(|| TaskId::from_raw(work.as_str()));
+        session.wave_id = if released {
+            Some(loopflow_model::id::WaveId::parse(work.as_str()).map_err(invalid)?)
+        } else {
+            None
+        };
+        insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
+    } else {
+        session = reserve_session_in(conn, session, caller_process)?;
+    }
     if let Some(at) = person_start_at {
         conn.execute(
             "UPDATE agent_sessions SET last_started_at=?2 WHERE id=?1",
@@ -769,12 +837,9 @@ fn ensure_primary_session_in(
         )?;
     }
     let marked = match scope {
+        PrimaryScope::Named(_) => return Ok(session),
         PrimaryScope::Repository(_) => conn.execute(
             "UPDATE agent_sessions SET primary_scope='repository' WHERE id=?1",
-            [&session.id],
-        )?,
-        PrimaryScope::Wave(_) => conn.execute(
-            "UPDATE agent_sessions SET primary_scope='wave' WHERE id=?1",
             [&session.id],
         )?,
         PrimaryScope::Task(task) => mark_task_primary_in(conn, task, &session.id, "")?,
@@ -793,6 +858,31 @@ pub enum HistorySelection<'a> {
     All,
     Local,
     Input(&'a str),
+    Work(&'a WorkHistoryScope),
+    LocalWork(&'a WorkHistoryScope),
+}
+
+/// Current placement of the immutable owners recorded on captures and turns.
+#[derive(Debug, Clone)]
+pub struct WorkHistoryScope {
+    members: HashSet<String>,
+    root_repository: Option<String>,
+}
+
+impl WorkHistoryScope {
+    pub(super) fn sql_parameters(&self) -> StoreResult<(String, Option<&str>)> {
+        Ok((
+            serde_json::to_string(&self.members)?,
+            self.root_repository.as_deref(),
+        ))
+    }
+
+    pub fn contains(&self, task: Option<&str>, wave: Option<&str>, repo: Option<&str>) -> bool {
+        match task.or(wave) {
+            Some(owner) => self.members.contains(owner),
+            None => repo.is_some() && repo == self.root_repository.as_deref(),
+        }
+    }
 }
 
 /// The inputs a history read selected, before their history is decoded.
@@ -801,6 +891,7 @@ pub struct PendingHistory {
     /// Wave, Project and resolved Task the read is scoped to.
     scope: (Option<String>, Option<String>, Option<String>),
     pub inputs: Vec<PendingInput>,
+    work: Option<WorkHistoryScope>,
     pub truncated: bool,
 }
 
@@ -1205,6 +1296,41 @@ impl SqliteStore {
         Ok(ids)
     }
 
+    pub fn work_history_scope(
+        &self,
+        repo: &str,
+        address: Option<&str>,
+    ) -> StoreResult<WorkHistoryScope> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        let Some(root) = super::work_tree::selected(&conn, repo, address)? else {
+            return if let Some(address) = address {
+                Err(invalid(format!("unknown Work {address:?}")))
+            } else {
+                Ok(WorkHistoryScope {
+                    members: HashSet::new(),
+                    root_repository: Some(repo.to_owned()),
+                })
+            };
+        };
+        let subtree = crate::work::ancestry::subtree("?1");
+        let mut query =
+            conn.prepare_cached(&format!("{subtree} SELECT id,depth,parent FROM subtree"))?;
+        let mut rows = query.query([root])?;
+        let mut members = HashSet::new();
+        let mut root_repository = None;
+        while let Some(row) = rows.next()? {
+            members.insert(row.get(0)?);
+            if row.get::<_, i64>(1)? == 0 && row.get::<_, Option<String>>(2)?.is_none() {
+                root_repository = Some(repo.to_owned());
+            }
+        }
+        Ok(WorkHistoryScope {
+            members,
+            root_repository,
+        })
+    }
+
     /// The inputs a conversation history read selects, newest first, before
     /// any history is decoded.
     pub fn pending_conversation_history(
@@ -1238,6 +1364,14 @@ impl SqliteStore {
             HistorySelection::Input(input) => Some(input),
             _ => None,
         };
+        let work = match selection {
+            HistorySelection::Work(scope) | HistorySelection::LocalWork(scope) => Some(scope),
+            _ => None,
+        };
+        let work_members = work
+            .map(|work| serde_json::to_string(&work.members))
+            .transpose()?;
+        let root_repository = work.and_then(|work| work.root_repository.as_deref());
         let task_id = task
             .map(|selector| self.resolve_task_id(selector, None))
             .transpose()?
@@ -1260,7 +1394,8 @@ impl SqliteStore {
             // them, and `CROSS JOIN` keeps the window as the outer loop. A `+`
             // on an arm's output stops SQLite merging the UNION in index order,
             // which it would get by scanning the whole index instead of the range.
-            let mut query = conn.prepare(&format!("WITH windowed(seq) AS (
+            let mut query = conn.prepare(&format!("WITH members AS MATERIALIZED (SELECT value FROM json_each(?14)),
+            windowed(seq) AS (
                 SELECT seq FROM session_events WHERE kind='captured' AND receipt_key=?7
                 UNION SELECT seq FROM session_events WHERE ?7 IS NULL AND task_id=?3 AND kind='captured'
                 UNION SELECT captured_event FROM history.session_history
@@ -1384,7 +1519,9 @@ impl SqliteStore {
                         COALESCE((SELECT MAX(o.observed_at) FROM history.session_history o WHERE o.captured_event=i.seq),0),
                         COALESCE((SELECT MAX(MAX(COALESCE(origin.started_at,0),COALESCE(origin.usage_at,0),
                             COALESCE(origin.ended_at,0))) FROM history.turns origin
-                            WHERE origin.session_id=s.id AND origin.captured_event=i.seq),0)) AS latest
+                            WHERE origin.session_id=s.id AND origin.captured_event=i.seq),0)) AS latest,
+                    CASE WHEN json_valid(m.payload) THEN json_extract(m.payload,'$.evidence.repo')
+                         WHEN s.current_capture=i.seq AND s.bound_at IS NULL THEN s.repo END AS repository
                 FROM windowed CROSS JOIN session_events i ON i.seq=windowed.seq JOIN agent_sessions s ON s.id=i.session_id
                 LEFT JOIN history.turns latest_turn ON latest_turn.id=(
                     SELECT origin.id FROM history.turns origin WHERE origin.session_id=i.session_id
@@ -1406,7 +1543,7 @@ impl SqliteStore {
                     COALESCE(CASE WHEN t.lf_process_id IS NULL THEN NULL
                         WHEN ts.agent_launcher_lf_process_id IS t.lf_process_id THEN ts.agent_ended_at
                         ELSE ts.agent_started_at END,t.ended_at),t.provider_thread,t.provider_turn,
-                    MAX(COALESCE(t.started_at,0),COALESCE(t.usage_at,0),COALESCE(t.ended_at,0))
+                    MAX(COALESCE(t.started_at,0),COALESCE(t.usage_at,0),COALESCE(t.ended_at,0)),t.repository
                 FROM turns CROSS JOIN history.turns t ON t.id=turns.id
                 LEFT JOIN agent_sessions ts ON ts.id=t.session_id
                 WHERE ts.id IS NOT NULL AND t.captured_event IS NULL AND (?6 OR COALESCE(t.started_at,t.usage_at,t.ended_at)>=?5)
@@ -1415,7 +1552,13 @@ impl SqliteStore {
                 , scoped AS (
                 SELECT captured,input_id,session_id,caller_input_id,started,task_id,wave_id,ended,thread,turn,latest,NULL AS copied_record
                 FROM inputs
-                WHERE (?1 IS NULL OR wave_id IN (SELECT id FROM wave_addresses WHERE id=?9 OR slug=?1)
+                WHERE (?14 IS NULL OR COALESCE(task_id,wave_id) IN members
+                    OR (task_id IS NULL AND wave_id IS NULL AND repository=?15)
+                    OR EXISTS (SELECT 1 FROM history.turns origin WHERE origin.session_id=inputs.session_id
+                        AND origin.captured_event=inputs.captured
+                        AND (COALESCE(origin.task_id,origin.wave_id) IN members
+                            OR (origin.task_id IS NULL AND origin.wave_id IS NULL AND origin.repository=?15))))
+                AND (?1 IS NULL OR wave_id IN (SELECT id FROM wave_addresses WHERE id=?9 OR slug=?1)
                     OR EXISTS (SELECT 1 FROM history.turns origin WHERE origin.session_id=inputs.session_id
                         AND inputs.captured IS NOT NULL AND origin.captured_event=inputs.captured
                         AND origin.wave_id IN (SELECT id FROM wave_addresses WHERE id=?9 OR slug=?1)))
@@ -1439,12 +1582,17 @@ impl SqliteStore {
                 FROM copied_window w CROSS JOIN copies c ON c.record_id=w.record_id
                 WHERE ?7 IS NULL AND ?4 IS NULL AND c.kind='turn' AND json_extract(c.row,'$.captured_event') IS NULL
                   AND (c.started>=?5 OR (?6 AND json_extract(c.row,'$.ended_at')>=?5))
+                  AND (?14 IS NULL OR COALESCE(c.task_id,c.wave_id) IN members)
                   AND (?1 IS NULL OR c.scope_wave IN (SELECT id FROM wave_addresses WHERE id=?9 OR slug=?1))
                   AND (?2 IS NULL OR c.project_id=?10 OR c.project_slug=?2 OR c.external_project_id=?11)
                 UNION ALL
                 SELECT captured,input_id,session_id,caller_input_id,started,task_id,wave_id,ended,NULL,NULL,latest,record_id
                 FROM copied_inputs ci
                 WHERE (started>=?5 OR (?6 AND ended>=?5))
+                AND (?14 IS NULL OR COALESCE(task_id,wave_id) IN members
+                    OR EXISTS (SELECT 1 FROM machine_record_inputs t WHERE t.origin_machine_id=ci.origin AND t.kind='turn'
+                        AND t.session_id=ci.session_id AND json_extract(t.row,'$.captured_event')=ci.captured
+                        AND COALESCE(t.task_id,t.wave_id) IN members))
                 AND (?1 IS NULL OR wave_id IN (SELECT id FROM wave_addresses WHERE id=?9 OR slug=?1)
                     OR EXISTS (SELECT 1 FROM machine_record_inputs t WHERE t.origin_machine_id=ci.origin AND t.kind='turn'
                         AND t.session_id=ci.session_id AND json_extract(t.row,'$.captured_event')=ci.captured
@@ -1496,7 +1644,9 @@ impl SqliteStore {
                 project.map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 project.map(loopflow_model::id::canonical_uuid),
                 caller.map(loopflow_model::id::canonical_session),
-                matches!(selection, HistorySelection::All),
+                matches!(selection, HistorySelection::All | HistorySelection::Work(_)),
+                work_members,
+                root_repository,
             ])?;
             let mut inputs = Vec::new();
             let mut labels = std::collections::HashMap::new();
@@ -1550,6 +1700,7 @@ impl SqliteStore {
         };
         Ok(PendingHistory {
             truncated: inputs.iter().any(|input| input.truncated),
+            work: work.cloned(),
             scope: (
                 wave.map(str::to_owned),
                 project.map(str::to_owned),
@@ -1610,7 +1761,7 @@ impl SqliteStore {
                 .map_err(invalid)?,
             task_id: task
                 .as_deref()
-                .map(TaskId::parse)
+                .map(crate::session_record::recorded_work_id)
                 .transpose()
                 .map_err(invalid)?,
             wave_id: wave
@@ -1635,7 +1786,7 @@ impl SqliteStore {
             Some(input) => self.summary_for_input_matching(&session_id, input, scope, origin)?,
             None => Vec::new(),
         };
-        let turns = match &copy {
+        let mut turns = match &copy {
             Some((_, Some(row))) => vec![serde_json::from_str(row)?],
             Some((origin, None)) => self.copied_input_turns(
                 origin,
@@ -1650,6 +1801,16 @@ impl SqliteStore {
                 scope,
             )?,
         };
+        if let Some(scope) = &pending.work {
+            turns.retain(|turn| {
+                let repo = if copy.is_none() {
+                    turn.repository.as_deref()
+                } else {
+                    None
+                };
+                scope.contains(turn.task_id.as_deref(), turn.wave_id.as_deref(), repo)
+            });
+        }
         Ok(HistoryInput {
             session,
             artifact_key: input,
@@ -1786,7 +1947,7 @@ impl SqliteStore {
         let row: Option<(Option<String>, Option<String>)> = conn
             .query_row(
                 "SELECT s.primary_scope, CASE s.primary_scope
-                     WHEN 'wave' THEN s.wave_id WHEN 'repository' THEN s.repo END
+                     WHEN 'wave' THEN COALESCE(s.task_id,s.wave_id) WHEN 'repository' THEN s.repo END
                  FROM agent_sessions s WHERE s.id=?1 AND s.primary_scope IS NOT NULL
                  UNION ALL SELECT 'task', tp.task_id FROM task_primary_sessions tp
                  WHERE tp.session_id=?1",
@@ -1799,10 +1960,10 @@ impl SqliteStore {
         };
         match (kind.as_str(), scope) {
             ("task", Some(task)) => Ok(Some(PrimaryScope::Task(
-                TaskId::parse(&task).map_err(invalid)?,
+                crate::session_record::recorded_work_id(&task).map_err(invalid)?,
             ))),
-            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Wave(
-                loopflow_model::id::WaveId::parse(&wave).map_err(invalid)?,
+            ("wave", Some(wave)) => Ok(Some(PrimaryScope::Named(
+                loopflow_model::id::WorkId::parse(&wave).map_err(invalid)?,
             ))),
             ("repository", Some(repo)) => Ok(Some(PrimaryScope::Repository(
                 crate::address::CanonicalRepo::from_canonical_path(repo.into()),
@@ -2116,7 +2277,7 @@ pub(super) fn repair_task_titles_in(
     task: &TaskId,
     previous: Option<&str>,
 ) -> StoreResult<()> {
-    let mut query = conn.prepare_cached("SELECT id FROM agent_sessions WHERE task_id=?1 AND title_source='generated' AND completed_at IS NULL")?;
+    let mut query = conn.prepare_cached("SELECT id FROM agent_sessions WHERE task_id=?1 AND primary_scope IS NULL AND title_source='generated' AND completed_at IS NULL")?;
     let sessions = query
         .query_map([task.as_str()], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -2200,7 +2361,7 @@ pub(super) fn reserve_session_in(
     caller: Option<&loopflow_model::id::LfProcessId>,
 ) -> StoreResult<LfSession> {
     resolve_ancestry_in(conn, &mut session)?;
-    insert_session_in(conn, &mut session, caller)?;
+    insert_session_in(conn, &mut session, caller, None)?;
     Ok(session)
 }
 
@@ -2313,8 +2474,16 @@ fn capture_in(
         return Ok(seq);
     }
     let wave = match &session.task_id {
-        Some(task) => super::durable::task_wave_in(conn, task)?,
-        None => session.wave_id.clone(),
+        Some(task)
+            if conn
+                .prepare_cached(
+                    "SELECT 1 FROM agent_sessions WHERE id=?1 AND primary_scope IS NULL",
+                )?
+                .exists([&session.id])? =>
+        {
+            super::durable::task_wave_in(conn, task)?
+        }
+        _ => session.wave_id.clone(),
     };
     let payload = serde_json::json!({"artifact_key":session.artifact_key,
         "caller_key":session.caller_artifact_key,"cwd":session.cwd,"skill":session.skill,
@@ -2330,13 +2499,17 @@ fn insert_session_in(
     conn: &Connection,
     session: &mut LfSession,
     process: Option<&loopflow_model::id::LfProcessId>,
+    primary_scope: Option<&str>,
 ) -> StoreResult<()> {
-    session.title = generated_title_in(conn, session, &session.title, session.title_source, None)?;
+    if primary_scope.is_none() {
+        session.title =
+            generated_title_in(conn, session, &session.title, session.title_source, None)?;
+    }
     conn.execute(
         "INSERT INTO agent_sessions(id,title,title_source,completed_at,
         created_at,request,interactive,repo,task_id,wave_id,work_source,bound_at,
-        input_published,cwd,skill,provider,model)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
+        input_published,cwd,skill,provider,model,primary_scope)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
         params![
             session.id,
             session.title,
@@ -2362,7 +2535,8 @@ fn insert_session_in(
             session.cwd.to_string_lossy(),
             session.skill,
             session.provider,
-            session.model
+            session.model,
+            primary_scope,
         ],
     )?;
     session.captured = session

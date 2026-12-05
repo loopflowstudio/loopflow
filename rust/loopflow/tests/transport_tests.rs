@@ -2114,11 +2114,11 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let mut viewer = fixture.held_viewer(&owner);
     viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
     let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
-    fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',workspace_slug='task',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
+    fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
     fixture
         .sql()
         .execute(
-            "UPDATE task_checkouts SET base_commit='head' WHERE task_id=?1",
+            "UPDATE task_checkouts SET base_commit='head',workspace_slug='task' WHERE task_id=?1",
             [task],
         )
         .unwrap();
@@ -4839,11 +4839,11 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     let service = ServerProof::start(&fixture, false);
     let task = "task_5e55105e000040008000000000000008";
     fixture.shell_task(task);
-    fixture.sql().execute("UPDATE tasks SET issue_title='Abandoned held',issue_description='',workspace_slug='task',updated_at=1 WHERE id=?1", [task]).unwrap();
+    fixture.sql().execute("UPDATE tasks SET issue_title='Abandoned held',issue_description='',updated_at=1 WHERE id=?1", [task]).unwrap();
     fixture
         .sql()
         .execute(
-            "UPDATE task_checkouts SET base_commit='head' WHERE task_id=?1",
+            "UPDATE task_checkouts SET base_commit='head',workspace_slug='task' WHERE task_id=?1",
             [task],
         )
         .unwrap();

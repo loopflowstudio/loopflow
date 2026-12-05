@@ -125,10 +125,9 @@ pub enum WaveResolveError {
          run `lf wave list` to list known waves, or pass --wave <known-name>"
     )]
     UnknownExplicit(String),
-    /// More than one repository owns the requested slug and the caller
-    /// supplied no repository context.
-    #[error("wave '{slug}' is ambiguous; it belongs to: {repositories}")]
-    AmbiguousWave { slug: String, repositories: String },
+    /// More than one named Work matches the address.
+    #[error("wave '{address}' is ambiguous; matching paths: {paths}")]
+    AmbiguousWave { address: String, paths: String },
     /// A durable UUID resolved, but not inside the repository invoking the
     /// command.
     #[error("wave {wave_id} belongs to {actual}, not invoking repository {expected}")]
@@ -142,33 +141,32 @@ pub enum WaveResolveError {
     Registry(String),
 }
 
-async fn resolve_slug(
+pub(crate) fn resolve_address(
     store: &crate::store::Store,
     repo: Option<&Path>,
-    slug: &str,
+    address: &str,
 ) -> Result<Wave, WaveResolveError> {
-    if let Some(repo) = repo {
-        let locator = crate::work::wave::discover(repo, slug)
-            .map_err(|error| WaveResolveError::Registry(error.to_string()))?;
-        return store
-            .get_wave_at(&locator)
-            .await
-            .map_err(|error| WaveResolveError::Registry(error.to_string()))?
-            .ok_or_else(|| WaveResolveError::UnknownExplicit(slug.to_string()));
-    }
-
+    let repo = repo
+        .map(crate::repository::discover)
+        .transpose()
+        .map_err(|error| WaveResolveError::Registry(error.to_string()))?;
     let waves = store
-        .find_waves_by_slug(slug)
-        .await
+        .named_waves(repo.as_ref(), address)
         .map_err(|error| WaveResolveError::Registry(error.to_string()))?;
     match waves.as_slice() {
         [wave] => Ok(wave.clone()),
-        [] => Err(WaveResolveError::UnknownExplicit(slug.to_string())),
+        [] => Err(WaveResolveError::UnknownExplicit(address.to_string())),
         _ => Err(WaveResolveError::AmbiguousWave {
-            slug: slug.to_string(),
-            repositories: waves
+            address: address.to_string(),
+            paths: waves
                 .iter()
-                .map(|wave| wave.repo())
+                .map(|wave| {
+                    if repo.is_some() {
+                        wave.slug().to_string()
+                    } else {
+                        format!("{}/{}", wave.repo(), wave.slug())
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", "),
         }),
@@ -217,7 +215,7 @@ pub async fn resolve_managed_wave(
         let store = store.ok_or_else(|| {
             WaveResolveError::Registry("no wave registry on this machine".to_string())
         })?;
-        return resolve_slug(store, repo, &slug).await;
+        return resolve_address(store, repo, &slug);
     }
 
     let raw = env_wave_id
@@ -257,14 +255,10 @@ pub async fn resolve_managed_wave(
 
     let slug = loopflow_storage::work::wave::normalize_wave_name(raw)
         .ok_or(WaveResolveError::NoContext)?;
-    resolve_slug(store, repo, &slug)
-        .await
-        .map_err(|error| match error {
-            WaveResolveError::UnknownExplicit(_) => {
-                WaveResolveError::StaleIdentity(raw.to_string())
-            }
-            other => other,
-        })
+    resolve_address(store, repo, &slug).map_err(|error| match error {
+        WaveResolveError::UnknownExplicit(_) => WaveResolveError::StaleIdentity(raw.to_string()),
+        other => other,
+    })
 }
 
 /// Resolve a durable Wave row from synchronous command and context assembly.

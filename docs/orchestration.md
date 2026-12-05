@@ -190,7 +190,7 @@ Decision pass 3. Iterating repeats 2 steps, back to sync.
 The Skill's rule for the case takes precedence. By default, the decider
 iterates for a substantial next pass, even past five, and stops as `blocked`
 if passes fail to converge, the last pass made no progress, a failure repeats
-with nothing learned, or input is missing. `lf task status` shows the reason.
+with nothing learned, or input is missing. `lf work status` shows the reason.
 If the step succeeds and the Graph then fails, status shows the Graph error.
 
 ### Docs-first (`write-docs`) and QA playbooks (`.lf/qa/`)
@@ -253,11 +253,11 @@ headless. Built-in `feature` puts you in the loop at two high-leverage moments:
 ```
 
 ```bash
-lf task run LOO-12 feature          # stops at explore; opens in the Task conversation
-lf task run LOO-12                  # continues from where it stopped
-lf task run LOO-12 --from explore   # jump back to any step (by id, Skill, or sub-Graph)
-lf -b task run LOO-12               # run headless through all remaining steps
-lf task auto on LOO-12              # auto on: an agent stands in for you at every remaining step
+lf work run LOO-12 feature          # stops at explore; opens in the Task conversation
+lf work run LOO-12                  # continues from where it stopped
+lf work run LOO-12 --from explore   # jump back to any step (by id, Skill, or sub-Graph)
+lf -b work run LOO-12               # run headless through all remaining steps
+lf work auto on LOO-12              # auto on: an agent stands in for you at every remaining step
 ```
 
 At **`ship-review`**, Loopflow builds one comprehension page
@@ -350,7 +350,7 @@ Desktop, and offline.
 ### Built-in Graphs
 
 ```bash
-lf task run LOO-13 quick    # builds from the brief, runs qa, and lands when CI passes
+lf work run LOO-13 quick    # builds from the brief, runs qa, and lands when CI passes
 ```
 
 | Graph | What it does |
@@ -364,14 +364,14 @@ lf task run LOO-13 quick    # builds from the brief, runs qa, and lands when CI 
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no interactive step—Desktop's Start menu marks it **merges without asking**, and
-`lf task auto off <ID>` still pauses before `land`. A brief bigger than one
+`lf work auto off <ID>` still pauses before `land`. A brief bigger than one
 bounded change stops `quick` at `implement`, blocked, before anything is built.
 
 Copy any builtin to customize it for your team:
 
 ```bash
 lf graph customize feature                # writes .lf/graphs/feature.yaml
-lf --wave product set wave.graph feature  # personal override without committing
+lf --work product config set graph feature  # inherited across product
 ```
 
 ### Describe a Graph
@@ -427,26 +427,26 @@ on its own." `workflow` is null for a Graph whose definition does not load.
 
 Auto is a setting on the Task: on, off, or never set. While it is on, the
 Task's runs stand in for you at each interactive step they reach and may merge
-the PR. Turning it on runs the Task: `lf task auto on` and Desktop's **Auto**
+the PR. Turning it on runs the Task: `lf work auto on` and Desktop's **Auto**
 toggle are one operation.
 
 ```bash
-lf task auto on LOO-12              # LOO-12 · code from ship-review running as Graph run …
-lf task status LOO-12               # LOO-12  moving · auto: on by Maya, Nov 18 09:04
-lf task auto off LOO-12             # LOO-12: auto off
+lf work auto on LOO-12              # LOO-12 · code from ship-review running as Graph run …
+lf work status LOO-12               # LOO-12  moving · auto: on by Maya, Nov 18 09:04
+lf work auto off LOO-12             # LOO-12: auto off
 ```
 
 - The run reads auto at each interactive step, not at launch: turn it on while
   `build` runs and that run stands in at `ship-review` when it gets there.
-- `lf task auto off` kills nothing. The run waits at its next interactive step,
+- `lf work auto off` kills nothing. The run waits at its next interactive step,
   or before a merging step (`lf land`): "Waiting at land: auto is
-  off (Maya). `lf task auto on INF-1` lands it." Auto-merge that Loopflow
+  off (Maya). `lf work auto on INF-1` lands it." Auto-merge that Loopflow
   armed is disarmed.
-- Off stands: only `lf task auto on` turns it back on; an `auto: on` in
-  configuration never does. `lf -b task run` stands in for its own run and
+- Off stands: only `lf work auto on` turns it back on; an `auto: on` in
+  configuration never does. `lf -b work run` stands in for its own run and
   writes no auto, so with auto off it still waits at the landing step.
 - Never set, a run that can reach a merging step before stopping lands;
-  `lf task run` prints ``merges: this run may merge the PR; `lf task auto off <ID>` stops it``
+  `lf work run` prints ``merges: this run may merge the PR; `lf work auto off <ID>` stops it``
   (runs on non-merging Graphs such as `pursue` omit it). A failing run leaves
   auto alone.
 - `auto: on` beside `graph:` in a Wave's config turns auto on for every Task
@@ -456,9 +456,9 @@ lf task auto off LOO-12             # LOO-12: auto off
 
 - A failed step is tried again, up to three attempts, starting at that step (earlier steps stay done).
   Pre-launch failures (such as a missing harness CLI) fail immediately so you
-  can fix them and run `lf task run`.
+  can fix them and run `lf work run`.
 - If a headless OpenCode or Pi agent asks a question, the run stops and prints
-  it; answer with `lf steer LOO-12 "…"` and continue with `lf task run LOO-12`.
+  it; answer with `lf steer LOO-12 "…"` and continue with `lf work run LOO-12`.
 
 | Task state | Meaning |
 |---|---|
@@ -466,36 +466,23 @@ lf task auto off LOO-12             # LOO-12: auto off
 | `idle` | Checked out, nothing running, not at an interactive step |
 | `active` | Waiting at an interactive step in its Task conversation |
 | `moving` | Graph running, whatever the auto setting |
-| `paused` | Started Task held by [`lf task pause`](work.md#pause-a-task): Graph held, conversation available, ownership and worktree kept |
+| `paused` | Started Task held by [`lf work pause`](work.md#pause-a-task): Graph held, conversation available, ownership and worktree kept |
 | `done` / `abandoned` | Completed / dropped |
 
 ## Run Tasks on pools or rented machines
 
 ```bash
-lf task run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
-lf task run LOO-12 --pool lab --rent code           # run on a free `lab` box or rent from `code`
+lf work run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
+lf work run LOO-12 --pool lab --rent code           # run on a free `lab` box or rent from `code`
 ```
 
 When the run ends, its Sessions and Graph history copy back to your machine
 before any rented box is returned. See [Machines](ops.md#machines).
 
-## Wave Goals
+## Work briefs
 
-A Wave's `.lf/wave/<name>/GOAL.md` is the operating brief for its conversation
-and Tasks:
-
-```markdown
-<!-- .lf/wave/infra/GOAL.md -->
-## Objective
-
-Keep the runtime architecture legible. Each pass: read the Wave's Tasks and
-memory, pick the next useful move, and fold what shipped into memory.
-
-## Process
-
-Make mechanical changes directly; write a scratch design first when the
-change crosses storage, auth, or public APIs.
-```
+Save an area's operating brief with `lf work update <area> --description -`
+and pipe in Markdown. The area conversation and its descendants inherit it.
 
 Next: [Troubleshooting](troubleshooting.md): what survives crashes and how to
 diagnose anything that stops.

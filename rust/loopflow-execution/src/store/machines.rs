@@ -183,8 +183,9 @@ pub fn copied_sessions(
     store: &SqliteStore,
     task: Option<&loopflow_model::durable::TaskId>,
     repository: Option<&loopflow_model::durable::RepositoryId>,
+    work: Option<&loopflow_storage::sqlite::sessions::WorkHistoryScope>,
 ) -> StoreResult<Vec<crate::machine_records::CopiedSession>> {
-    let mut saved = store.saved_copied_sessions(task, repository)?;
+    let mut saved = store.saved_copied_sessions(task, repository, work)?;
     let labels = origin_labels(store)?;
     for session in &mut saved {
         session.origin_label = labels.get(&session.origin).cloned();

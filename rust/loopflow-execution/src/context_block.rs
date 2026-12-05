@@ -391,19 +391,18 @@ fn order_documents(
     });
 }
 
-/// Named by its content: a hook that runs on every model request with the same
-/// checkout files reuses one manifest instead of writing another.
-fn write_manifest(repo_root: &Path, manifest: &str) -> Result<PathBuf, CoreError> {
-    let digest = hex::encode(Sha256::digest(manifest.as_bytes()));
+/// Unchanged context reuses the same files across hook invocations.
+fn write_context_file(repo_root: &Path, content: &str, kind: &str) -> Result<PathBuf, CoreError> {
+    let digest = hex::encode(Sha256::digest(content.as_bytes()));
     let prompts = repo_root.join(".lf/prompts");
-    let path = prompts.join(format!("{}-context-manifest.md", &digest[..16]));
+    let path = prompts.join(format!("{}-{kind}.md", &digest[..16]));
     if path.exists() {
         return Ok(path);
     }
     fs::create_dir_all(&prompts)?;
     crate::git::exclude(repo_root, ".lf/prompts/")?;
     let mut file = tempfile::NamedTempFile::new_in(&prompts)?;
-    std::io::Write::write_all(&mut file, manifest.as_bytes())?;
+    std::io::Write::write_all(&mut file, content.as_bytes())?;
     file.persist(&path).map_err(|error| error.error)?;
     Ok(path)
 }
@@ -418,9 +417,14 @@ fn render_block(
     let repo_root = &delivery.repo;
     let mut files = Vec::new();
     for doc in &documents {
+        let path = if doc.source == DocumentSource::WorkBrief {
+            write_context_file(repo_root, &doc.content, "work-brief")?
+        } else {
+            repo_root.join(&doc.path)
+        };
         files.push(ContextFile {
             source: doc.path.clone(),
-            path: repo_root.join(&doc.path),
+            path,
             bytes: doc.content.len(),
         });
     }
@@ -460,14 +464,20 @@ fn render_block(
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
         "scratch": repo_root.join(crate::git::scratch::DIRECTORY),
-        "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
+        // Only a checkout that still carries legacy Wave files has a directory to point at;
+        // store-native areas keep goal and memory in the store, so a path would invite writes.
+        "wave": delivery
+            .wave
+            .as_ref()
+            .map(|wave| repo_root.join(".lf/wave").join(wave))
+            .filter(|path| path.is_dir()),
         "files": files,
     });
     let inline_listing = serde_json::to_string_pretty(&listing).expect("listing serializes");
     let mut manifest = listing;
     manifest["memory"] = serde_json::json!(&memory);
     let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
-    let manifest_path = write_manifest(repo_root, &manifest)?;
+    let manifest_path = write_context_file(repo_root, &manifest, "context-manifest")?;
     // A repository-relative pointer leaves room for context even with long roots.
     let pointer = manifest_path
         .strip_prefix(repo_root)
@@ -575,7 +585,7 @@ fn append_whole(text: &mut String, section: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use serde_json::Value;
     use tempfile::tempdir;
@@ -714,6 +724,27 @@ mod tests {
     }
 
     #[test]
+    fn manifest_points_only_at_wave_directories_that_exist() {
+        let repo = tempdir().unwrap();
+        let manifest = |wave: &str| -> Value {
+            let delivery = ContextDelivery::prepare(&crate::prompt::PromptComponents {
+                repo_root: repo.path().display().to_string(),
+                wave: Some(wave.into()),
+                ..Default::default()
+            })
+            .unwrap();
+            let block = delivery.block(ContextMoment::Start).unwrap();
+            serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap()
+        };
+        assert!(manifest("platform")["wave"].is_null());
+        fs::create_dir_all(repo.path().join(".lf/wave/legacy")).unwrap();
+        assert_eq!(
+            Path::new(manifest("legacy")["wave"].as_str().unwrap()),
+            repo.path().canonicalize().unwrap().join(".lf/wave/legacy")
+        );
+    }
+
+    #[test]
     fn context_block_reads_current_files_with_marked_unicode_excerpts() {
         let repo = tempdir().unwrap();
         fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
@@ -790,6 +821,35 @@ mod tests {
         fs::write(repo.path().join(".lf/scratch/plan.md"), "the new plan").unwrap();
         delivery.block(ContextMoment::Tool).unwrap();
         assert_eq!(manifests(), 2);
+    }
+
+    #[test]
+    fn context_manifest_keeps_store_briefs_readable_after_an_edit() {
+        let repo = tempdir().unwrap();
+        let delivery = delivery(repo.path());
+        let source = "work/00000000-0000-4000-8000-000000000001/description";
+        let render = |content| {
+            let block = render_block(
+                &delivery,
+                ContextMoment::Start,
+                vec![document(source, content, DocumentSource::WorkBrief)],
+                None,
+                "",
+            )
+            .unwrap();
+            let manifest: Value =
+                serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap();
+            let entry = &manifest["files"][0];
+            assert_eq!(entry["source"], source);
+            PathBuf::from(entry["path"].as_str().unwrap())
+        };
+        let original = render("previous brief");
+        assert_eq!(original, render("previous brief"));
+        assert_eq!(
+            fs::read_to_string(render("new brief")).unwrap(),
+            "new brief"
+        );
+        assert_eq!(fs::read_to_string(original).unwrap(), "previous brief");
     }
 
     #[test]

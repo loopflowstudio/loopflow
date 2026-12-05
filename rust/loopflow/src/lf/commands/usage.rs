@@ -117,26 +117,24 @@ pub(super) fn session(id: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn task_context(issue: &str, json: bool) -> Result<()> {
+    let filter = WorkFilter {
+        task: Some(issue),
+        ..Default::default()
+    };
+    run(true, json, 0, filter, None)
+}
+
 /// Print Session input usage without inventing completeness or provider finality.
-pub fn run(
+pub(crate) fn run(
     context: bool,
     json: bool,
     days: u32,
-    wave: Option<&str>,
-    project: Option<&str>,
-    task: Option<&str>,
+    filter: WorkFilter,
     parent: Option<&str>,
 ) -> Result<()> {
     let days = if parent.is_some() { 0 } else { days };
-    let runs = sessions(
-        days,
-        WorkFilter {
-            wave,
-            project,
-            task,
-        },
-        parent,
-    )?;
+    let runs = sessions(days, filter, parent)?;
     if context {
         let report = context_report(&runs)?;
         if json {

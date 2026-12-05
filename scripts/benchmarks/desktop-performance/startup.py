@@ -43,8 +43,10 @@ def capture(repo: Path, output: Path) -> None:
         return text
 
     home = json.loads(record("home", "home.json", ["machine", "id", "--json"]))["id"]
-    record("wave", "waves.json", ["wave", "list", "--all", "--json"])
-    record("roadmap", "roadmap.json", ["desktop", "plan", "--all", "--json"])
+    roadmap = json.loads(record("plan", "roadmap.json", ["plan", "list", "--all", "--json"]))
+    waves = json.dumps([row["wave"] for row in roadmap["waves"]])
+    (output / "waves.json").write_text(waves, encoding="utf-8")
+    reads.append({"verb": "wave", "file": "waves.json", "ms": 0, "bytes": len(waves.encode())})
     record("activity", "activity.json", ["history", "--since", "7d", "--limit", "50", "--json"])
     after, page = None, 0
     while True:

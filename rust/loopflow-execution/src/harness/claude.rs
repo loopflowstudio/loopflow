@@ -1366,24 +1366,21 @@ impl super::Launcher for loopflow_harness::Claude {
                 thread.to_string(),
             ]);
         }
-        if let Some(context) = &launch.config.conversation_context {
+        if let Some(delivery) = &launch.config.conversation_context {
             client.launch.env(
                 crate::context_block::CONTEXT_DELIVERY_ENV,
-                context.save_for_launch()?,
+                delivery.save_for_launch()?,
             );
+            let hooks = super::context::claude_args_in(delivery, launch.kind, || {
+                crate::transcript::native_home_in(
+                    Provider::Claude,
+                    &client.launch.env,
+                    &client.launch.cwd,
+                )
+            })?;
+            client.launch.args(hooks);
         }
-        client
-            .launch
-            .args(
-                launch
-                    .config
-                    .conversation_context
-                    .as_ref()
-                    .map(|context| super::context::claude_args(context, launch.kind))
-                    .transpose()?
-                    .unwrap_or_default(),
-            )
-            .args(args);
+        client.launch.args(args);
         if let Some(input) = input {
             // Claude reads its opening message to EOF, then takes keys from
             // the controlling terminal. A file keeps the message out of argv.

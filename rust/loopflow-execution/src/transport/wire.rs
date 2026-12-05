@@ -15,7 +15,7 @@ pub const CHUNK: usize = 64 * 1024;
 pub(super) const MAX_PAYLOAD: usize = 4 * 1024 * 1024;
 /// Events may span stream frames, up to the transport's payload limit.
 const MAX_EVENT: usize = MAX_PAYLOAD;
-const HEADER: usize = 5;
+use crate::terminal_frame::{self, FrameDecoder, HEADER};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -70,9 +70,7 @@ impl Tag {
 
 /// Append `payload` as one frame.
 pub fn encode(tag: Tag, payload: &[u8], into: &mut impl Extend<u8>) {
-    into.extend([tag as u8]);
-    into.extend((payload.len() as u32).to_be_bytes());
-    into.extend(payload.iter().copied());
+    terminal_frame::encode(tag as u8, payload, into);
 }
 
 /// A position frame's payload.
@@ -96,38 +94,15 @@ pub fn frame(tag: Tag, payload: &[u8]) -> Vec<u8> {
 
 /// Reassemble frames from a byte stream.
 #[derive(Debug, Default)]
-pub(super) struct Decoder {
-    buffer: Vec<u8>,
-}
+pub(super) struct Decoder(FrameDecoder);
 
 impl Decoder {
     pub fn extend(&mut self, bytes: &[u8]) {
-        self.buffer.extend_from_slice(bytes);
+        self.0.extend(bytes);
     }
 
     pub fn next(&mut self) -> io::Result<Option<(Tag, Vec<u8>)>> {
-        if self.buffer.len() < HEADER {
-            return Ok(None);
-        }
-        let tag = Tag::parse(self.buffer[0])
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unknown transport frame"))?;
-        let length = u32::from_be_bytes(
-            self.buffer[1..HEADER]
-                .try_into()
-                .expect("header holds four length bytes"),
-        ) as usize;
-        if length > MAX_PAYLOAD {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "transport frame too large",
-            ));
-        }
-        if self.buffer.len() < HEADER + length {
-            return Ok(None);
-        }
-        let payload = self.buffer[HEADER..HEADER + length].to_vec();
-        self.buffer.drain(..HEADER + length);
-        Ok(Some((tag, payload)))
+        self.0.next(Tag::parse, MAX_PAYLOAD, "transport")
     }
 }
 
@@ -199,37 +174,6 @@ pub enum Request {
     },
     /// The viewer is closing on purpose; keep nothing for it.
     Leave,
-    DetachViewers {
-        key: String,
-    },
-    /// An OSC 7501 program status for `program`, relayed to every viewer.
-    Status {
-        key: String,
-        program: String,
-        state: loopflow_model::program_status::State,
-        progress: Option<u8>,
-    },
-    Directory {
-        key: String,
-        cwd: std::path::PathBuf,
-    },
-    /// The direct child's native client began. `exit` replaces the client's own
-    /// exit text; a detaching viewer prints `detach`.
-    NativeStarted {
-        key: String,
-        exit: String,
-        detach: String,
-    },
-    /// The native client exited; acknowledged once its exit line is delivered.
-    NativeEnded {
-        key: String,
-    },
-    /// What a viewer can type, shown when it attaches and while the
-    /// registering connection stays open.
-    InputHint {
-        key: String,
-        hint: String,
-    },
     /// Whether some view is attached and the native client is ready for it.
     /// On an attached connection this also refreshes the viewer's liveness.
     Controlled {
@@ -237,16 +181,6 @@ pub enum Request {
         /// A holder from an earlier build ignores it.
         #[serde(skip_serializing_if = "Option::is_none")]
         ready: Option<String>,
-    },
-    /// Transfer the direct child's exit recording to its host before exec.
-    ExitRecord {
-        key: String,
-        pid: u32,
-        record: Box<crate::harness::native_exit::NativeExit>,
-    },
-    /// Cancel that transfer when exec fails.
-    DropExitRecord {
-        key: String,
     },
 }
 
@@ -592,30 +526,6 @@ mod tests {
         assert_eq!(decoder.next().unwrap(), Some((Tag::Out, b"hello".to_vec())));
         assert_eq!(decoder.next().unwrap(), Some((Tag::Err, Vec::new())));
         assert!(decoder.next().unwrap().is_none());
-    }
-
-    #[test]
-    fn a_status_report_keeps_its_request_id_and_program_apart() {
-        let sent = Incoming {
-            id: 7,
-            request: Request::Status {
-                key: "k".into(),
-                program: "lf/abc/step".into(),
-                state: loopflow_model::program_status::State::Working,
-                progress: Some(40),
-            },
-        };
-        let json = serde_json::to_vec(&sent).unwrap();
-        let received: Incoming = serde_json::from_slice(&json).unwrap();
-        assert_eq!(received.id, 7);
-        let Request::Status {
-            program, progress, ..
-        } = received.request
-        else {
-            panic!("{received:?}");
-        };
-        assert_eq!(program, "lf/abc/step");
-        assert_eq!(progress, Some(40));
     }
 
     #[test]

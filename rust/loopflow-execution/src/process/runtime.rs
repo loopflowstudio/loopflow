@@ -12,8 +12,8 @@ use crate::harness::agent_process::close_session_agent_process;
 use crate::harness::Recording;
 use crate::process::{AttachingLf, SessionAttachment};
 use crate::session_record::{
-    new_artifact_key, record_error, row_store, AgentProcessRequest, CaptureHandoff,
-    SessionCaptureSpec, SessionRecorder, CAPTURE_KEY_ENV,
+    new_artifact_key, record_error, row_store, AgentProcessRequest, SessionCaptureSpec,
+    SessionRecorder, CAPTURE_KEY_ENV,
 };
 use crate::store::{StoreError, StoreResult};
 use loopflow_model::chat::types::ConversationEvent;
@@ -158,12 +158,7 @@ impl LfProcessRuntime {
     /// costs the grouping of this run, never the launch.
     pub fn record_skill_version(&self, version: &str) {
         let runtime = self.0.lock().expect("Process runtime mutex poisoned");
-        let recorded = row_store(&runtime.recorder.dir).and_then(|store| {
-            store.record_skill_version(&runtime.recorder.manifest.artifact_key, version)
-        });
-        if let Err(error) = recorded {
-            tracing::warn!(%error, "could not record the skill version");
-        }
+        runtime.recorder.record_skill_version(version);
     }
 
     /// Claim an admitted conversation and retain the exact provider provenance
@@ -185,9 +180,6 @@ impl LfProcessRuntime {
                 )
             })?;
         let attachment = resume_session_agent_process(&store, &session.id, &lf_process_id)?;
-        if let Some(terminal) = crate::transport::current() {
-            store.bind_session_terminal(&session.id, &attachment, terminal)?;
-        }
         runtime.owner = Some(crate::harness::Recording {
             store,
             session: session.id.to_string(),
@@ -385,11 +377,6 @@ impl LfProcessRuntime {
             .map_err(record_error)
     }
 
-    pub fn hand_off(&self) -> CaptureHandoff {
-        let runtime = self.0.lock().expect("Process runtime mutex poisoned");
-        runtime.recorder.hand_off()
-    }
-
     fn record_best_effort(&self, operation: impl FnOnce(&mut RuntimeState) -> std::io::Result<()>) {
         let mut runtime = self.0.lock().expect("Process runtime mutex poisoned");
         if let Err(error) = operation(&mut runtime) {
@@ -482,23 +469,8 @@ impl RuntimeState {
         }
         // Ending the invocation cannot depend on writing its receipt. A retry
         // may record the same outcome, but cannot reopen or relabel this owner.
-        if let Some(Recording {
-            store,
-            session,
-            attachment,
-        }) = self.owner.take()
-        {
-            match finish_session_attachment(&store, &session, &attachment, outcome) {
-                Ok(_) | Err(StoreError::InvalidAuthority(_)) => {}
-                Err(error) => {
-                    tracing::warn!(%error, %session, "cannot record the Session attachment's end")
-                }
-            }
-            crate::transcript::facts::record_session(
-                &store,
-                &session,
-                crate::transcript::facts::Moment::Exit,
-            );
+        if let Some(owner) = self.owner.take() {
+            crate::harness::exit::finish_attachment(&owner, outcome);
         }
         self.recorder.finish(outcome)
     }

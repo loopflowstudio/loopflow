@@ -9008,38 +9008,45 @@ printf 'ready\r\n'
 read -r answer < /dev/tty
 "#,
     );
-    // The conversation runs in a held terminal, as a Task conversation a
-    // terminal views does.
+    // Start the Task's conversation in a held terminal before moving it.
     let path = format!(
         "{}:/usr/bin:/bin",
         fixture.root.path().join("bin").display()
     );
+    let prepared = fixture
+        .command(&[
+            "-a",
+            "claude",
+            "resume",
+            "--task",
+            &identifier,
+            "--prepare",
+            "--json",
+        ])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert_success(&prepared);
+    let prepared: serde_json::Value = serde_json::from_slice(&prepared.stdout).unwrap();
+    let session = prepared["id"].as_str().unwrap();
     let started = loopflow_execution::machine::client::Connection::open_at(&server_socket(
         &local_home,
         "machine",
     ))
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
-        loopflow::server::wire::ServerOperation::SessionStart {
-            session: None,
+        loopflow::server::wire::ServerOperation::SessionContinue {
+            session: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
-            argv: [lf, "-i", "-a", "claude", ":", "keep going"]
-                .iter()
-                .map(|arg| arg.to_string())
-                .collect(),
-            cwd: worktree.clone(),
-            env: [
-                ("HOME", local_home.to_str().unwrap()),
-                ("LF_HOME", local_home.to_str().unwrap()),
-                ("LF_BIN", lf),
-                ("PATH", path.as_str()),
-                ("RUST_LOG", "off"),
-            ]
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect(),
             rows: 24,
             cols: 80,
+            task: None,
+            machine: None,
+            agent: None,
+            env: Some(vec![
+                ("HOME".into(), local_home.to_string_lossy().into_owned()),
+                ("PATH".into(), path),
+            ]),
             placement: None,
         },
     ))
@@ -9055,22 +9062,14 @@ read -r answer < /dev/tty
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     let local_db = rusqlite::Connection::open(local_home.join("loopflow.db")).unwrap();
-    let (session, task_of): (String, Option<String>) = local_db
+    let task_of: String = local_db
         .query_row(
-            "SELECT id,task_id FROM agent_sessions WHERE held_terminal_id=?1",
-            [&terminal],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "SELECT task_id FROM agent_sessions WHERE held_terminal_id=?1 AND id=?2",
+            [terminal.as_str(), session],
+            |row| row.get(0),
         )
         .unwrap();
-    if task_of.as_deref() != Some(task.as_str()) {
-        assert_success(
-            &fixture
-                .command(&["session", "bind", &session, "--task", task.as_str()])
-                .current_dir(&worktree)
-                .output()
-                .unwrap(),
-        );
-    }
+    assert_eq!(task_of, task.as_str());
     // The transcript Claude would have written for the conversation lf named.
     let args = fs::read_to_string(&args).unwrap();
     let words: Vec<&str> = args.split_whitespace().collect();

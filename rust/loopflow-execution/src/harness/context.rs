@@ -14,6 +14,16 @@ use crate::prompt::write_prompt_log;
 /// Chats and managed launches accept messages through Claude's inbox so the Machine
 /// server can wake idle conversations.
 pub(crate) fn claude_args(context: &ContextDelivery, kind: LaunchKind) -> Result<Vec<String>> {
+    claude_args_in(context, kind, || {
+        crate::transcript::native_home(crate::provider_auth::Provider::Claude)
+    })
+}
+
+pub(crate) fn claude_args_in(
+    context: &ContextDelivery,
+    kind: LaunchKind,
+    home: impl FnOnce() -> PathBuf,
+) -> Result<Vec<String>> {
     let mut hooks = context.hook_settings(kind)?;
     hooks["PostToolUseFailure"] = hooks["PostToolUse"].clone();
     let mut settings = json!({"hooks": hooks});
@@ -25,7 +35,7 @@ pub(crate) fn claude_args(context: &ContextDelivery, kind: LaunchKind) -> Result
         settings["crossSessionInbound"] = json!("accept");
     }
     if kind == LaunchKind::WorkSession {
-        settings["statusLine"] = step_status_line(&context.repo);
+        settings["statusLine"] = step_status_line(&context.repo, &home());
     }
     let bytes = serde_json::to_vec(&settings)?;
     let path = save_hook(&context.home, "claude", "json", &bytes)?;
@@ -35,8 +45,8 @@ pub(crate) fn claude_args(context: &ContextDelivery, kind: LaunchKind) -> Result
 /// A work session's status line: the person's own, unchanged, then the Task's
 /// newest step line from the file the Machine server keeps for this provider
 /// process. A missing file adds nothing; Claude reruns it every 10 s.
-fn step_status_line(repo: &Path) -> Value {
-    let own = person_status_line(repo);
+fn step_status_line(repo: &Path, home: &Path) -> Value {
+    let own = person_status_line(repo, home);
     let step = format!(
         "f=\"${}\"; [ -s \"$f\" ] && cat \"$f\"; true",
         crate::steer::STEP_LINE_ENV
@@ -57,12 +67,11 @@ fn step_status_line(repo: &Path) -> Value {
 
 /// The `statusLine` Claude would run here without lf: local project settings
 /// over shared project settings over the person's own.
-fn person_status_line(repo: &Path) -> Option<Value> {
-    let user = crate::transcript::native_home(crate::provider_auth::Provider::Claude);
+fn person_status_line(repo: &Path, home: &Path) -> Option<Value> {
     [
         repo.join(".claude/settings.local.json"),
         repo.join(".claude/settings.json"),
-        user.join("settings.json"),
+        home.join("settings.json"),
     ]
     .iter()
     .find_map(|path| {

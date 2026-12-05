@@ -5,7 +5,6 @@ mod capture;
 #[cfg(test)]
 mod capture_tests;
 
-pub use capture::CaptureHandoff;
 use loopflow_model::id::AgentSessionId;
 
 use std::fs::{self, File, OpenOptions};

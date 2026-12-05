@@ -92,8 +92,9 @@ pub(crate) fn open_diagnostics(path: &Path) -> Result<File> {
 
 // Holders already running before an upgrade expect name/value pairs.
 mod environment_pairs {
-    use super::*;
-    use serde::{Deserializer, Serializer};
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(
         env: &BTreeMap<String, String>,

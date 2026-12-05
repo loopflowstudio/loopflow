@@ -221,26 +221,6 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// Start the Session's agent in this build's holder and answer
-    /// `{terminal_id}`. `env` is the caller's whole environment; the server's
-    /// is not used. Repeating `request` answers the terminal it started.
-    /// This is the only operation here that creates a process.
-    #[serde(rename = "session.start")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    SessionStart {
-        session: Option<loopflow_model::id::LfSessionId>,
-        request: String,
-        argv: Vec<String>,
-        cwd: std::path::PathBuf,
-        env: Vec<(String, String)>,
-        rows: u16,
-        cols: u16,
-        /// The Desktop pane (`LF_TERMINAL_ID`) the caller's own terminal was
-        /// validated as; the held child continues it on its PTY. Null outside
-        /// a pane.
-        #[serde(deserialize_with = "Option::deserialize")]
-        placement: Option<String>,
-    },
     /// Open an existing Session in a held terminal. Repeating `request`
     /// answers the terminal it started. A Session on another Machine
     /// opens with that Machine's environment.
@@ -607,7 +587,7 @@ pub struct SessionBoundaryAnswer {
     pub waiting: bool,
 }
 
-/// What `session.start` answers.
+/// The terminal opened by `session.continue` or `task.shell.start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionStarted {

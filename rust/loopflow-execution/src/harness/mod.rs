@@ -15,10 +15,10 @@ mod dispatch;
 #[cfg(all(test, unix))]
 mod dispatch_tests;
 pub mod drive;
+pub(crate) mod exit;
 mod fact_writer;
 #[cfg(all(test, unix))]
 mod launch_matrix;
-pub(crate) mod native_exit;
 pub mod native_session;
 pub mod opencode;
 pub mod pi;

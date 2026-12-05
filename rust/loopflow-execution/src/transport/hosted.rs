@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
 
-use crate::harness::native_exit::NativeExit;
+use crate::harness::exit::ExitSettlement;
 use loopflow_model::id::TerminalId;
 
 use super::held::Source;
 use super::input::{self, PendingInput};
-use super::registry::{CycleReadiness, StoreWork};
+use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
     close_viewers, deliver, dimensions, end_viewers, lifetime, native, output, place_events,
@@ -44,8 +44,6 @@ pub enum Pass {
 
 pub(super) struct Hosted {
     id: TerminalId,
-    /// What the execution's own control requests present.
-    control_key: String,
     viewers: Vec<Viewer>,
     /// The view whose input last reached the provider, which ends its paste if
     /// it leaves mid-way.
@@ -55,10 +53,8 @@ pub(super) struct Hosted {
     pending_input: PendingInput,
     output: output::Output,
     exit: Option<(u8, Instant)>,
-    detach: bool,
     client: Option<native::NativeClient>,
     returning: Option<Event>,
-    hint_due: bool,
     announced: bool,
     attached: bool,
     viewing: lifetime::Viewing,
@@ -69,16 +65,14 @@ pub(super) struct Hosted {
     waker: UnixStream,
     settling: Option<Settling>,
     observed_hold: Option<ViewerHold>,
-    exit_record: Option<Box<NativeExit>>,
+    exit_record: Option<Box<ExitSettlement>>,
     /// The exec'd native client's attachment, checked off the byte path.
     attachment: Arc<lifetime::Client>,
     /// Where that client's conversation moved, once the watcher saw it go.
-    departure: Option<crate::harness::native_exit::Settled>,
+    departure: Option<crate::harness::exit::Settled>,
     /// Where a held terminal keeps what its launcher handed off, so a server
     /// that takes it up later has it too.
     kept: Option<std::path::PathBuf>,
-    execution_directory_reported: bool,
-    execution_directory_requested: bool,
     title: crate::terminal_title::OutputTitle,
     /// The Program Status viewers were last sent.
     reported_status: Option<loopflow_model::program_status::Records>,
@@ -110,12 +104,7 @@ impl Watchers {
 impl Hosted {
     /// Host the execution known as `id`. `waker` wakes the host's wait when
     /// a settlement or a moved client has something for it.
-    pub fn new(
-        id: TerminalId,
-        control_key: String,
-        waker: UnixStream,
-        watchers: &Watchers,
-    ) -> Result<Self> {
+    pub fn new(id: TerminalId, waker: UnixStream, watchers: &Watchers) -> Result<Self> {
         let attachment = Arc::new(lifetime::Client::default());
         let viewing =
             watchers
@@ -127,7 +116,6 @@ impl Hosted {
             watchers.titles.clone(),
         );
         Ok(Self {
-            control_key,
             viewers: Vec::new(),
             writer: None,
             sizing: Sizing::default(),
@@ -135,10 +123,8 @@ impl Hosted {
             pending_input: PendingInput::default(),
             output: output::Output::new(true)?,
             exit: None,
-            detach: false,
             client: None,
             returning: None,
-            hint_due: false,
             announced: false,
             attached: false,
             viewing,
@@ -151,8 +137,6 @@ impl Hosted {
             attachment,
             departure: None,
             kept: None,
-            execution_directory_reported: false,
-            execution_directory_requested: false,
             title,
             reported_status: None,
             replayed_through: 0,
@@ -174,9 +158,10 @@ impl Hosted {
     /// Keep the launcher's exit record and native client in `directory`,
     /// taking up what an earlier server kept there.
     pub fn keep_in(&mut self, directory: std::path::PathBuf) {
-        if let Some(record) = read_kept::<Box<NativeExit>>(&directory.join(EXIT_RECORD)) {
-            self.attachment.set(Some(&record));
-            self.exit_record = Some(record);
+        if let Some(receipt) = ProviderReceipt::read(&directory.join(EXIT_RECORD)) {
+            self.output.directory(&receipt.exit.cwd);
+            self.attachment.set(Some(&receipt.exit));
+            self.exit_record = Some(Box::new(receipt.exit));
         }
         if let Some(started) = read_kept::<NativeStarted>(&directory.join(NATIVE_CLIENT)) {
             self.returning = Some(Event::Return {
@@ -223,16 +208,6 @@ impl Hosted {
         }
     }
 
-    /// Record the provider's confirmed directory once the worker verified its
-    /// agent process in the store.
-    pub fn confirm_directory(&mut self, cwd: &std::path::Path) {
-        if !self.execution_directory_reported {
-            self.output.directory(cwd);
-            self.execution_directory_reported = true;
-        }
-    }
-
-    /// Serve every connection, move input and output, and judge the ending.
     pub fn pass(&mut self, child: &mut Source, worker: &mpsc::Sender<StoreWork>) -> Result<Pass> {
         let child_pid = child.pid();
         let previous_owner = self.sizing.id().map(str::to_owned);
@@ -255,19 +230,11 @@ impl Hosted {
             let Self {
                 viewers,
                 writer,
-                control_key,
                 sizing,
                 pending_input,
                 output,
-                detach,
                 client,
-                returning,
-                hint_due,
                 attached,
-                exit_record,
-                attachment,
-                departure,
-                kept,
                 close_notice,
                 draft,
                 ..
@@ -318,48 +285,8 @@ impl Hosted {
                             request,
                         } = request;
                         match request {
-                            Request::Status {
-                                key,
-                                program,
-                                state,
-                                progress,
-                            } if key == *control_key => {
-                                output.report(program, state, progress);
-                            }
-                            Request::DetachViewers { key } if key == *control_key => {
-                                *detach = true;
-                            }
-                            Request::Directory { key, cwd } if key == *control_key => {
-                                output.directory(&cwd);
-                            }
-                            Request::NativeStarted {
-                                key,
-                                exit,
-                                detach: line,
-                            } if key == *control_key => {
-                                *returning = Some(Event::Return {
-                                    detach: line.clone(),
-                                });
-                                // A launcher that execs its provider never
-                                // announces it again; a later server reads this.
-                                if let Some(directory) = kept {
-                                    let started = NativeStarted {
-                                        exit: exit.clone(),
-                                        detach: line.clone(),
-                                    };
-                                    keep(&directory.join(NATIVE_CLIENT), &started);
-                                }
-                                *client = Some(native::NativeClient::new(exit, line));
-                            }
-                            Request::NativeEnded { key } if key == *control_key => {
-                                viewer.ending = Some(answers);
-                            }
                             Request::CloseNotice { text } => {
                                 *close_notice = Some((viewer.id.clone(), answers, text));
-                            }
-                            Request::InputHint { key, hint } if key == *control_key => {
-                                viewer.input_hint = Some(hint);
-                                *hint_due = true;
                             }
                             Request::Focus { focused } if viewer.attached => {
                                 if focused {
@@ -392,42 +319,6 @@ impl Hosted {
                                     },
                                 );
                             }
-                            Request::ExitRecord {
-                                key,
-                                pid,
-                                mut record,
-                            } if key == *control_key => {
-                                // Graph steps share this terminal, but their Graph
-                                // still owns their wait. Only our child can hand it off.
-                                if !child.owns(pid) {
-                                    viewer.reply(answers, Reply::Busy);
-                                    continue;
-                                }
-                                // A cycled launcher reopening the same Session
-                                // can take over settling its existing capture.
-                                if record.capture.is_none() {
-                                    record.capture = exit_record
-                                        .as_mut()
-                                        .filter(|previous| previous.session == record.session)
-                                        .and_then(|previous| previous.capture.take());
-                                }
-                                if let Some(directory) = kept {
-                                    keep(&directory.join(EXIT_RECORD), &record);
-                                }
-                                attachment.set(Some(&record));
-                                *departure = None;
-                                *exit_record = Some(record);
-                                viewer.reply(answers, Reply::Accepted);
-                            }
-                            Request::DropExitRecord { key } if key == *control_key => {
-                                *exit_record = None;
-                                attachment.set(None);
-                                *departure = None;
-                                if let Some(directory) = kept {
-                                    remove_kept(&directory.join(EXIT_RECORD));
-                                }
-                                viewer.reply(answers, Reply::Accepted);
-                            }
                             Request::Attach {
                                 rows,
                                 cols,
@@ -439,9 +330,6 @@ impl Hosted {
                                 viewer.size = dimensions(rows, cols);
                                 viewer.name = name;
                                 viewer.from = from;
-                                // A view continuing its screen showed the hint already.
-                                viewer.wants_hint = from.is_none();
-                                *hint_due = true;
                                 viewer.attached = true;
                                 viewer.heartbeat_at = Instant::now();
                                 attaching.push(viewer.id.clone());
@@ -560,21 +448,6 @@ impl Hosted {
                 viewer.event(event.clone());
             }
         }
-        // The controls reach each view when it attaches and every view when the
-        // execution registers them; a view continuing its screen has them already.
-        if std::mem::take(&mut self.hint_due) {
-            let hint = self.viewers.iter().rev().find_map(|v| v.input_hint.clone());
-            if let Some(hint) = hint {
-                for viewer in self
-                    .viewers
-                    .iter_mut()
-                    .filter(|v| v.attached && v.wants_hint)
-                {
-                    viewer.wants_hint = false;
-                    viewer.event(Event::Hint { text: hint.clone() });
-                }
-            }
-        }
         // The view that sizes the terminal answers the agent's queries. While
         // it catches up it throws its answers away; the retained screen
         // answers live queries meanwhile, and when no view is attached.
@@ -590,26 +463,11 @@ impl Hosted {
         let chunks = child.read(16);
         if child.pid() != child_pid {
             self.exit_record = None;
-            self.execution_directory_reported = false;
-            self.execution_directory_requested = false;
             if let Some(directory) = self.kept.clone() {
                 self.keep_in(directory);
             }
         }
         for chunk in chunks {
-            // An exec handoff announces before exec. The provider's first
-            // output establishes that it reached its configured directory;
-            // confirm asynchronously on the store worker, at most once.
-            if !self.execution_directory_reported && !self.execution_directory_requested {
-                if let Some(record) = &self.exit_record {
-                    self.execution_directory_requested = true;
-                    let _ = worker.send(StoreWork::ConfirmDirectory {
-                        terminal: self.id.clone(),
-                        agent_process_id: record.attachment.agent_process_id.clone(),
-                        cwd: record.cwd.clone(),
-                    });
-                }
-            }
             let answering = answering && chunk.end > self.replayed_through;
             let pty = Span::Pty {
                 start: chunk.end - chunk.bytes.len() as u64,
@@ -633,20 +491,10 @@ impl Hosted {
         // After the reads: a provider that prints once and waits wakes nothing further.
         publish_reports(&mut self.output, &mut self.viewers);
         place_events(&self.output, &mut self.viewers, self.announced);
-        // Output written before the execution detached reaches its viewers first.
-        if self.detach {
-            self.pending_input.finish_paste();
-            self.writer = None;
-            end_viewers(&mut self.viewers, Event::Detached);
-            // The execution's own control connections outlive its viewers.
-            self.viewers.retain(|v| !v.attached);
-            self.detach = false;
-        }
         if let Some(held) = self.client.as_mut().map(native::NativeClient::expire) {
             self.deliver(1, &held, answering, Span::Aside { through: None });
         }
-        // The child wait reports once. A returning launcher announces its
-        // client's end; an exec'd launcher leaves that announcement to our wait.
+        // The holder reports the provider exit.
         let status = child.exited().map(|ended| ended.status());
         if let Some(moved) = self.attachment.take_departure() {
             if moved.moved && self.close_reason != CloseReason::Retired {
@@ -663,22 +511,13 @@ impl Hosted {
         if status.is_some() {
             self.attachment.set(None);
         }
-        if self.viewers.iter().any(|viewer| viewer.ending.is_some())
-            || (status.is_some() && self.exit_record.is_some())
-        {
-            if let Some(ended) = self.client.take() {
-                self.forget_kept(NATIVE_CLIENT);
-                self.finish_client(ended, child, answering);
-            }
-            for viewer in self.viewers.iter_mut() {
-                let Some(answers) = viewer.ending.take() else {
-                    continue;
-                };
-                viewer.reply(answers, Reply::NativeEnded);
-                let _ = viewer.flush();
-            }
-        }
         if let Some(status) = status {
+            if self.exit_record.is_some() {
+                if let Some(ended) = self.client.take() {
+                    self.forget_kept(NATIVE_CLIENT);
+                    self.finish_client(ended, child, answering);
+                }
+            }
             let _ = worker.send(StoreWork::EndShellJobs {
                 terminal: self.id.clone(),
                 pid: child.pid(),
@@ -975,12 +814,6 @@ pub(super) fn write_kept(file: &std::path::Path, value: &impl serde::Serialize) 
     let draft = file.with_extension("json.draft");
     std::fs::write(&draft, serde_json::to_vec(value).map_err(io::Error::from)?)?;
     std::fs::rename(&draft, file)
-}
-
-fn keep(file: &std::path::Path, value: &impl serde::Serialize) {
-    if let Err(error) = write_kept(file, value) {
-        tracing::warn!(%error, file = %file.display(), "handoff not kept beside its terminal");
-    }
 }
 
 pub(super) fn remove_kept(file: &std::path::Path) {

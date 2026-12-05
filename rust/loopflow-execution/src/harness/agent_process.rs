@@ -57,6 +57,9 @@ pub fn spawn(
     owner: &Recording,
     kind: LaunchKind,
 ) -> Result<tokio::process::Child> {
+    if kind.is_managed() {
+        require_server()?;
+    }
     let (child, writer) =
         spawn_with_lifeline(command, lifeline, &crate::store::lf_home_dir(), owner, kind)?;
     crate::os_process::retain_lifeline(child.id().expect("newly spawned child has a PID"), writer);
@@ -126,7 +129,6 @@ pub(crate) fn spawn_native(
         attachment,
     } = owner;
     crate::agent_input_timing::record("provider_spawn_begin", session);
-    let cwd = command.get_current_dir().map(std::path::Path::to_path_buf);
     let _admission = admit_worker(owner, kind)?;
     let child = store
         .with_session_attachment(session, attachment, || {
@@ -148,9 +150,6 @@ pub(crate) fn spawn_native(
             Ok(spawned)
         })?
         .map_err(anyhow::Error::from)?;
-    if let Some(cwd) = cwd {
-        crate::transport::report_directory(&cwd);
-    }
     Ok(child)
 }
 
@@ -195,9 +194,6 @@ pub(super) fn context_environment(
         let mut delivery = crate::context_block::ContextDelivery::load(path)?;
         delivery.identify(store, session)?;
         delivery.save(path)?;
-    }
-    if kind.is_managed() {
-        require_server()?;
     }
     let capability_env = if kind.reports_turns() {
         crate::steer::PROVIDER_CONTEXT_ENV

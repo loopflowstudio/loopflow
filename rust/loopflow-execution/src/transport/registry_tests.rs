@@ -152,10 +152,8 @@ fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
 
 #[test]
 fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
-    use crate::harness::native_exit::NativeExit;
-    use crate::session_record::{
-        CaptureHandoff, SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
-    };
+    use crate::harness::exit::ExitSettlement;
+    use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
     use crate::terminal_holder::{client::Client, wire::Frame};
     use loopflow_model::durable::TaskId;
     use loopflow_storage::work::task::NewTask;
@@ -243,17 +241,17 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             .unwrap();
     };
     let write_receipt = |attachment: &crate::process::SessionAttachment,
-                         capture: Option<CaptureHandoff>| {
+                         capture_key: Option<String>| {
         store
             .bind_session_terminal(&session.id, attachment, &terminal)
             .unwrap();
-        let record = NativeExit {
+        let record = ExitSettlement {
             session: session.id.to_string(),
             attachment: attachment.clone(),
             provider: "agy".into(),
             client: false,
             cwd: "/".into(),
-            capture,
+            capture_key,
             diagnostics: (ledger.home().join("absent.log"), 0),
         };
         super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &record)
@@ -263,7 +261,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
         attachment::claim_session_attachment(&store, &session.id, None, &store.test_lf_process())
             .unwrap();
     record_identity(pid, &first);
-    write_receipt(&first, Some(capture.hand_off()));
+    write_receipt(&first, Some(capture.artifact_key()));
     let mut view = View::attach_sized(&terminal, None, 96);
     view.wait_for("first-ready");
     wait_until("viewer size to reach the PTY", || listing().cols == 96);
@@ -673,13 +671,13 @@ fn kept_exit_record(place: &Place, terminal: &TerminalId) -> crate::process::Ses
     let launcher = store.test_lf_process();
     let attachment =
         attachment::claim_session_attachment(&store, &session.id, None, &launcher).unwrap();
-    let record = crate::harness::native_exit::NativeExit {
+    let record = crate::harness::exit::ExitSettlement {
         session: session.id.to_string(),
         attachment: attachment.clone(),
         provider: "claude".into(),
         client: false,
         cwd: "/".into(),
-        capture: None,
+        capture_key: None,
 
         diagnostics: ("/absent.log".into(), 0),
     };

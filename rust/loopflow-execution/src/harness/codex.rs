@@ -480,7 +480,21 @@ impl Driver {
         self.shutdown_requested.store(false, Ordering::Relaxed);
         self.should_seed_prompt = true;
         if let Some(thread) = self.resume_agent_session.as_ref() {
-            crate::transcript::adopt_native(Provider::Codex, thread)?;
+            if let Some((provider, _)) = native {
+                let home = crate::transcript::native_home_in(
+                    Provider::Codex,
+                    &provider.env,
+                    &provider.cwd,
+                );
+                crate::transcript::adopt_native_at(
+                    &recording.store,
+                    Provider::Codex,
+                    thread,
+                    &home,
+                )?;
+            } else {
+                crate::transcript::adopt_native(Provider::Codex, thread)?;
+            }
         }
         *self
             .agent_session

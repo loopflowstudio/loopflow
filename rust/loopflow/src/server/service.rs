@@ -35,8 +35,7 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::terminal_holder::wire::Launch;
-use loopflow_execution::transport::registry::{Registry, Start as TerminalStart};
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::RepositoryId;
 
 /// How long a connection has to send its first message.
@@ -1096,55 +1095,6 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Request(
-                Operation::Server(ServerOperation::SessionStart {
-                    session,
-                    request,
-                    argv,
-                    cwd,
-                    env,
-                    rows,
-                    cols,
-                    placement,
-                }),
-                None,
-                _,
-            ) => {
-                let start = TerminalStart {
-                    session,
-                    request,
-                    launch: Launch {
-                        command: loopflow_execution::os_process::ProviderLaunch {
-                            argv,
-                            cwd,
-                            env: env.into_iter().collect(),
-                            ..Default::default()
-                        },
-                        placement,
-                    },
-                    rows,
-                    cols,
-                };
-                let (request_id, outgoing, terminals, uploaded_reservation) = (
-                    id.clone(),
-                    outgoing.clone(),
-                    terminals.clone(),
-                    uploaded_reservation.take(),
-                );
-                let task = tasks.spawn(async move {
-                    let Some(reservation) =
-                        reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
-                    else {
-                        return;
-                    };
-                    let message = start_held(request_id, terminals, Ok(start)).await;
-                    let _ = outgoing.deliver(message, reservation).await;
-                });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
-            }
-            Start::Request(
                 Operation::Server(ServerOperation::SessionContinue {
                     session,
                     request,
@@ -1165,7 +1115,8 @@ pub(super) async fn session<C: Carrier>(
                     terminals.clone(),
                     uploaded_reservation.take(),
                 );
-                let local_environment = local_authority.is_some();
+                // SSH peers enter through the same-user socket too.
+                let local_environment = local_authority.is_some() && peers.is_some();
                 let session_starts = listed.server.session_starts.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
@@ -1175,49 +1126,49 @@ pub(super) async fn session<C: Carrier>(
                     };
                     let id = request_id.clone();
                     let (updates, mut progress) = tokio::sync::mpsc::channel(16);
+                    let report = move |step: String, seconds| {
+                        // Task requests can contain controls and exceed a control frame.
+                        let step: String = step.chars().filter(|ch| !ch.is_control()).take(4096).collect();
+                        let _ = updates.try_send((step, seconds));
+                    };
                     let start = async {
-                    match terminal_machine(peers.is_some(), &session, task, machine)
-                        .await
-                    {
-                        Err(refusal) => ServerMessage::error(Some(request_id), refusal),
-                        Ok(Some(machine)) => {
-                            let peers = peers.expect("only a local client's request is sent on");
-                            let operation = ServerOperation::SessionContinue {
-                                session,
-                                request: request.clone(),
-                                rows,
-                                cols,
-                                task: None,
-                                machine: None,
-                                agent,
-                                env: None,
-                                placement: None,
-                            };
-                            // Repeating `request` starts nothing, so a lost pipe retries once.
-                            answered(
-                                request_id,
-                                ask_there_reporting(peers, machine, None, operation, Some(request),
-                                    move |step, seconds| { let _ = updates.try_send((step, seconds)); },
-                                ).await,
-                            )
+                        match terminal_machine(peers.is_some(), &session, task, machine).await {
+                            Err(refusal) => ServerMessage::error(Some(request_id), refusal),
+                            Ok(Some(machine)) => {
+                                let peers = peers.expect("only a local client's request is sent on");
+                                let operation = ServerOperation::SessionContinue {
+                                    session,
+                                    request: request.clone(),
+                                    rows,
+                                    cols,
+                                    task: None,
+                                    machine: None,
+                                    agent,
+                                    env: None,
+                                    placement: None,
+                                };
+                                // Repeating `request` starts nothing, so a lost pipe retries once.
+                                answered(
+                                    request_id,
+                                    ask_there_reporting(peers, machine, None, operation, Some(request), report).await,
+                                )
+                            }
+                            Ok(None) => {
+                                let start = super::session_runtime::Start {
+                                    session,
+                                    request,
+                                    rows,
+                                    cols,
+                                    agent,
+                                    env: local_environment.then_some(env).flatten(),
+                                    placement: local_environment.then_some(placement).flatten(),
+                                };
+                                let started = std::time::Instant::now();
+                                start_session(request_id, terminals, session_starts, start, move |step| {
+                                    report(step, started.elapsed().as_secs());
+                                }).await
+                            }
                         }
-                        Ok(None) => {
-                            let local = local_environment;
-                            let start = super::session_runtime::Start {
-                                session,
-                                request,
-                                rows,
-                                cols,
-                                agent,
-                                env: local.then_some(env).flatten(),
-                                placement: local.then_some(placement).flatten(),
-                            };
-                            let started = std::time::Instant::now();
-                            start_session(request_id, terminals, session_starts, start, move |step| {
-                                let _ = updates.try_send((step, started.elapsed().as_secs()));
-                            }).await
-                        }
-                    }
                     };
                     tokio::pin!(start);
                     reservation.batch();
@@ -1556,41 +1507,6 @@ async fn reserve_answer(
     };
     reservation.hold(slots);
     Some(reservation)
-}
-
-/// Start a held terminal and answer `{terminal_id}`. Starting a holder can
-/// take seconds; nothing else on this connection waits on it.
-async fn start_held(
-    id: String,
-    terminals: Option<Arc<Registry>>,
-    start: Result<TerminalStart, Error>,
-) -> ServerMessage {
-    let Some(terminals) = terminals else {
-        return ServerMessage::error(Some(id), no_held_terminals());
-    };
-    let start = match start {
-        Ok(start) => start,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    match tokio::task::spawn_blocking(move || terminals.start(start)).await {
-        Ok(Ok(terminal_id)) => ServerMessage::Response {
-            id,
-            trace_id: loopflow_model::id::TraceId::default(),
-            result: serde_json::to_value(SessionStarted { terminal_id })
-                .expect("a terminal ID serializes"),
-            revisions: None,
-        },
-        // The child may be running: the caller repeats the same request to
-        // learn which.
-        Ok(Err(failure)) => ServerMessage::error(
-            Some(id),
-            Error::new(ErrorCode::OutcomeUnknown, format!("{failure:#}")),
-        ),
-        Err(join) => ServerMessage::error(
-            Some(id),
-            Error::new(ErrorCode::OutcomeUnknown, join.to_string()),
-        ),
-    }
 }
 
 async fn start_session(
@@ -2451,7 +2367,6 @@ async fn served(
         }
         Operation::Server(
             ServerOperation::SessionAttach { .. }
-            | ServerOperation::SessionStart { .. }
             | ServerOperation::SessionContinue { .. }
             | ServerOperation::TaskShellStart { .. }
             | ServerOperation::TaskShellAttach { .. }

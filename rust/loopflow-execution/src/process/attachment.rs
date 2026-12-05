@@ -171,6 +171,6 @@ pub(super) fn current_start(process: &LfProcessId) -> Option<AttachingLf> {
     crate::journal::current_holder(process).map(|holder| AttachingLf {
         lf_process_id: process.clone(),
         holder,
-        terminal: crate::transport::current().cloned(),
+        terminal: None,
     })
 }

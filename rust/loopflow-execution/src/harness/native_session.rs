@@ -12,7 +12,7 @@ use super::provider_launch::LaunchContext;
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
 use crate::agent::AgentConfig;
-use crate::harness::native_exit::{attachment_lost, departure};
+use crate::harness::exit::{attachment_lost, finish_attachment, finish_capture, observe_exit};
 use crate::harness::Recording;
 use crate::os_process::ProviderLaunch;
 use crate::process::LfProcessRuntime;
@@ -49,6 +49,7 @@ pub fn launch_session(
     kind: LaunchKind,
     context_file: Option<&Path>,
     capture: Option<&LfProcessRuntime>,
+    launch_lock: Option<File>,
 ) -> Result<NativeOutcome> {
     let harness = super::launcher(config.agent.harness);
     let cwd = config
@@ -78,10 +79,7 @@ pub fn launch_session(
                     context_file,
                 },
                 &cwd,
-                config
-                    .launch_lock
-                    .as_ref()
-                    .and_then(crate::ops::human_session::LaunchLock::take),
+                launch_lock,
                 capture.or(created.as_ref()),
             )
         };
@@ -104,6 +102,11 @@ pub fn resume_session_with_env(
     let session = store
         .session_for_artifact(artifact_key)?
         .ok_or_else(|| anyhow!("Session input {artifact_key} is not recorded"))?;
+    anyhow::ensure!(
+        session.artifact_key.as_ref() == Some(artifact_key),
+        "Session {} changed its input before resume",
+        session.id,
+    );
     let mut config = resume_config(&store, &session, provider_session, kind)?;
     let harness = super::launcher(config.agent.harness);
     config.env.extend(extra_environment.clone());
@@ -191,7 +194,7 @@ pub fn resume_config(
 #[derive(Debug)]
 pub struct HeldProvider {
     pub(crate) client: Prepared,
-    pub(crate) exit: crate::harness::native_exit::NativeExit,
+    pub(crate) exit: crate::harness::exit::ExitSettlement,
     pub(crate) store: SqliteStore,
     pub(crate) leave: String,
     pub(crate) detach: String,
@@ -204,15 +207,11 @@ impl HeldProvider {
             session: self.exit.session.clone(),
             attachment: self.exit.attachment.clone(),
         };
-        fail_held_start(&owner, self.exit.capture.as_ref(), self.exit.client);
+        fail_held_start(&owner, self.exit.capture_key.as_deref(), self.exit.client);
     }
 }
 
-fn fail_held_start(
-    owner: &Recording,
-    capture: Option<&crate::session_record::CaptureHandoff>,
-    remote: bool,
-) {
+fn fail_held_start(owner: &Recording, capture: Option<&str>, remote: bool) {
     if !remote {
         let _ = owner
             .store
@@ -223,14 +222,8 @@ fn fail_held_start(
             });
     }
     finish_attachment(owner, "failed");
-    if let Some(capture) = capture {
-        let _ = crate::session_record::SessionRecorder::adopt(capture.clone()).and_then(
-            |mut capture| {
-                capture
-                    .finish("failed")
-                    .map_err(crate::session_record::record_error)
-            },
-        );
+    if let Some(key) = capture {
+        finish_capture(key, "failed");
     }
 }
 
@@ -240,7 +233,7 @@ pub fn prepare_held_provider(
     terminal: &loopflow_model::id::TerminalId,
     mut config: AgentConfig,
     thread: Option<&AgentSessionId>,
-    capture: Option<&crate::process::LfProcessRuntime>,
+    capture_key: Option<&str>,
     context: &LaunchContext,
 ) -> Result<HeldProvider> {
     let pid = std::process::id();
@@ -275,6 +268,11 @@ pub fn prepare_held_provider(
         config
             .env
             .insert(crate::session_record::CAPTURE_KEY_ENV.into(), key.clone());
+        // Providers with a separate app-server also run tools on behalf of
+        // this terminal. Its Graphs keep the checkout held while they run.
+        config
+            .env
+            .insert(crate::transport::WITHIN_ENV.into(), terminal.to_string());
         config.env.insert(
             crate::process::AGENT_CALLER_ENV.into(),
             serde_json::to_string(&owner.attachment.caller(session.id.clone(), None))?,
@@ -297,7 +295,9 @@ pub fn prepare_held_provider(
         remote = client.remote.is_some();
         native_provider_attachment(&launch, client.remote.as_deref())?;
         if let (Some(provider), Some(thread)) = (harness.provider(), client.thread.as_ref()) {
-            crate::transcript::adopt_native(provider, thread)?;
+            let home =
+                crate::transcript::native_home_in(provider, &client.launch.env, &client.launch.cwd);
+            crate::transcript::adopt_native_at(store, provider, thread, &home)?;
         }
         if let Some(thread) = &client.thread {
             crate::session_record::write_provider_session(
@@ -305,9 +305,6 @@ pub fn prepare_held_provider(
                 thread,
                 None,
             )?;
-        }
-        if let Some(capture) = capture {
-            capture.observe_provider(client.thread.clone());
         }
         if !remote {
             let delivery = client
@@ -331,13 +328,13 @@ pub fn prepare_held_provider(
         let (leave, detach) = return_lines(session);
         Ok(HeldProvider {
             client,
-            exit: crate::harness::native_exit::NativeExit {
+            exit: crate::harness::exit::ExitSettlement {
                 session: owner.session.clone(),
                 attachment: owner.attachment.clone(),
                 provider: harness.kind().as_str().to_owned(),
                 client: remote,
                 cwd: session.cwd.clone(),
-                capture: capture.map(LfProcessRuntime::hand_off),
+                capture_key: capture_key.map(str::to_owned),
                 diagnostics: (PathBuf::new(), 0),
             },
             store: store.clone(),
@@ -346,11 +343,7 @@ pub fn prepare_held_provider(
         })
     })();
     if result.is_err() {
-        fail_held_start(
-            &owner,
-            capture.map(LfProcessRuntime::hand_off).as_ref(),
-            remote,
-        );
+        fail_held_start(&owner, capture_key, remote);
     }
     result
 }
@@ -582,9 +575,6 @@ pub fn admit(
         .ok_or_else(|| anyhow!("Native launch has no admitted invocation"))?;
     let attachment = crate::process::resume_session_agent_process(&store, &session.id, &process)?;
     store.make_session_interactive(&session.id, &attachment)?;
-    if let Some(terminal) = crate::transport::current() {
-        store.bind_session_terminal(&session.id, &attachment, terminal)?;
-    }
     environment.insert(
         crate::process::AGENT_CALLER_ENV.into(),
         serde_json::to_string(
@@ -620,25 +610,6 @@ fn finish_admission(
             tracing::warn!(%error, "cannot settle the Session capture at exit");
         }
     }
-}
-
-fn finish_attachment(recording: &Recording, outcome: &str) {
-    let Recording {
-        store,
-        session,
-        attachment,
-    } = recording;
-    match crate::process::finish_session_attachment(store, session, attachment, outcome) {
-        Ok(()) | Err(crate::store::StoreError::InvalidAuthority(_)) => {}
-        Err(error) => {
-            tracing::warn!(%error, %session, "cannot record the Session attachment's end")
-        }
-    }
-    crate::transcript::facts::record_session(
-        store,
-        session,
-        crate::transcript::facts::Moment::Exit,
-    );
 }
 
 /// Claude's folder-trust question is the provider asking a person, before any
@@ -681,6 +652,9 @@ pub(super) fn run(
         .get(crate::session_record::CAPTURE_KEY_ENV)
     {
         require_provider_session_process(&crate::session_record::capture_dir(key)?)?;
+    }
+    if launch.kind.is_managed() {
+        super::agent_process::require_server()?;
     }
     record_direct_placement(owner)?;
     let context = LaunchContext::current(cwd)?;
@@ -727,7 +701,6 @@ fn run_client(
         && launch.kind == LaunchKind::Chat
         && launch.config.conversation_context.is_some()
         && context.steers.is_none()
-        && crate::transport::current().is_none()
     {
         ChatWake::listen()
             .inspect_err(|error| {
@@ -822,13 +795,11 @@ fn replace_chat_provider(
 }
 
 fn record_direct_placement(owner: &Recording) -> Result<()> {
-    if crate::transport::current().is_none() {
-        owner.store.record_session_terminal(
-            &owner.session,
-            &owner.attachment,
-            crate::terminal_host::current_placement().as_deref(),
-        )?;
-    }
+    owner.store.record_session_terminal(
+        &owner.session,
+        &owner.attachment,
+        crate::terminal_host::current_placement().as_deref(),
+    )?;
     Ok(())
 }
 
@@ -919,13 +890,9 @@ fn run_provider(
         }
     })?;
 
-    if owned.is_none() {
-        crate::transport::report_directory(&cwd);
-    }
     if let Some(foreground) = &foreground {
         foreground.lead(child.id());
     }
-    let _native = native_return(&attachment);
     // The process record now owns the launch identity.
     drop(launch_lock);
     let pid = child.id();
@@ -976,35 +943,18 @@ fn run_provider(
             return Err(error.into());
         }
     };
-    if let Some(owner) = owned {
-        if let Err(error) = crate::harness::native_exit::record_exit(owner) {
-            tracing::warn!(%error, "cannot record the provider's exit");
-        }
-    }
     // An armed wake sent SIGTERM itself. Other terminal signals still end the chat.
     let wake_signal = replacement.as_ref().map(|_| libc::SIGTERM);
     let interrupted = (foreground.is_some() || wake_signal.is_some())
         && crate::os_process::foreground::interrupted(&status, wake_signal);
-    // A mover ended this attachment; the conversation's home is now its business.
-    let lost = attachment_lost(&attachment).unwrap_or_else(|error| {
-        tracing::warn!(%error, "cannot read this launch's Session attachment");
-        false
-    });
+    let outcome = observe_exit(Some(&attachment), owned.is_none(), status, interrupted);
     if let (Some(path), Some(capture_dir)) = (&reported_thread, capture_dir.as_deref()) {
         if let Err(error) = record_reported_thread(path, capture_dir) {
             tracing::warn!(%error, "{program} reported no conversation; it cannot be resumed");
         }
     }
-    let moved = lost.then(|| departure(&attachment)).flatten();
-    let replacement = replacement.filter(|_| !lost && !interrupted && !crate::agent::interrupted());
-    Ok((
-        NativeOutcome {
-            status,
-            interrupted: interrupted || lost,
-            moved,
-        },
-        replacement,
-    ))
+    let replacement = replacement.filter(|_| !outcome.interrupted && !crate::agent::interrupted());
+    Ok((outcome, replacement))
 }
 
 /// Record the thread a bare launch's start hook reported as the conversation
@@ -1022,17 +972,6 @@ fn record_reported_thread(path: &Path, capture_dir: &Path) -> Result<()> {
 
 /// How often a native client checks that its Session is still attached here.
 const CLIENT_ATTACHMENT_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// lf's line for leaving a native client. The client's own exit text names
-/// commands outside lf. Leaving ends the invocation and its AgentProcess on
-/// every harness; only detaching keeps it.
-fn native_return(
-    Recording { store, session, .. }: &Recording,
-) -> Option<crate::transport::NativeClient> {
-    let record = store.session(session).ok().flatten()?;
-    let (leave, detach) = return_lines(&record);
-    crate::transport::native_client(leave, detach)
-}
 
 fn return_lines(session: &crate::session::LfSession) -> (String, String) {
     let name = if session.title.is_empty() {
@@ -1742,6 +1681,7 @@ mod tests {
                 ..crate::agent::AgentConfig::default()
             },
             LaunchKind::Batch,
+            None,
             None,
             None,
         )

@@ -180,7 +180,6 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
             .env_remove("LF_AGENT_CALLER")
             .env_remove(loopflow_execution::config::AGENT_OVERRIDE_ENV)
             .current_dir(target.cwd());
-        loopflow_execution::transport::configure_child(&mut command);
         let status = command.status()?;
         anyhow::ensure!(status.success(), "Conversation exited with {status}");
         return Ok(target.receipt(Some(host), None, OpenStatus::Usable, None));

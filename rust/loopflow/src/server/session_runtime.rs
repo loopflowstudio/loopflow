@@ -161,6 +161,7 @@ fn start_locked(
         snapshot,
         &start.request,
         start.agent.as_deref(),
+        &env,
         progress,
     ));
     let started = input.and_then(|input| {
@@ -230,7 +231,7 @@ fn start_locked(
                     terminal,
                     config,
                     thread.as_ref(),
-                    capture.as_ref(),
+                    capture.as_deref(),
                     &context,
                 )
             },

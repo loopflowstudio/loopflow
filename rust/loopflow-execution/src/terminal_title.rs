@@ -256,13 +256,7 @@ impl TerminalTitle {
         }
         let input = environment.get(crate::session_record::CAPTURE_KEY_ENV)?;
         let mut title = match Self::load(input) {
-            Ok(Some(mut title)) => {
-                // Under a retained execution, each viewer names its own host window.
-                if crate::transport::current().is_some() {
-                    title.host = None;
-                }
-                title
-            }
+            Ok(Some(title)) => title,
             Ok(None) => return None,
             Err(error) => {
                 tracing::warn!(%error, "cannot read terminal Session name");

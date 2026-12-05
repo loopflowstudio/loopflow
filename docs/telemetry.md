@@ -88,26 +88,17 @@ Claude removes conversations idle longer than
 `cleanupPeriodDays` (30 days by default in Claude's `settings.json`); Codex,
 OpenCode, and Pi keep everything.
 
-Loopflow stores its own records separately from active state in
+Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
-Session history (captured requests, context breakdowns, terminal receipts,
-retries, failures, and provider switches), pruned hourly by the server or on
-demand with `lf machine prune`. Earlier captures already on disk under
-`~/.lf/runs/` remain readable.
+Session history (retries, failures, provider switches), pruned hourly by the
+server or on demand with `lf machine prune`.
 
-Replay a captured request as new work (same prompt, model, and permissions,
+Replay any captured request as new work (same prompt, model, and permissions,
 current native login) without touching the original record:
 
 ```bash
 lf replay <run-id>
 ```
-
-Captured requests and `--context` / `--instructions` breakdowns follow
-`history.db`'s 90-day retention (older captures still under `~/.lf/runs/`
-remain readable). When a capture has been pruned or is missing, `lf session
-history show <id>` reports `Replay: unavailable` and omits unavailable context
-metrics rather than reporting zero, and `lf replay <run-id>` exits with an
-error naming the missing capture.
 
 ## Live runs and health
 

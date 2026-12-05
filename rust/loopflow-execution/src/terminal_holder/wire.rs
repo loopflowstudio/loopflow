@@ -8,6 +8,8 @@
 
 use crate::os_process::ProviderLaunch;
 
+use crate::terminal_frame::{self, FrameDecoder};
+
 use serde::{Deserialize, Serialize};
 
 pub const REVISION: u32 = 5;
@@ -75,7 +77,7 @@ pub struct Start {
     pub cols: u16,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launch {
     #[serde(flatten)]
     pub command: ProviderLaunch,
@@ -123,7 +125,7 @@ pub enum Answer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChildIdentity {
     pub pid: u32,
-    #[serde(default)]
+    /// Holders before revision 5 omit this field.
     pub started_at: Option<i64>,
 }
 
@@ -214,9 +216,7 @@ pub struct Mode {
 }
 
 pub fn encode(tag: Tag, payload: &[u8], into: &mut impl Extend<u8>) {
-    into.extend([tag as u8]);
-    into.extend((payload.len() as u32).to_be_bytes());
-    into.extend(payload.iter().copied());
+    terminal_frame::encode(tag as u8, payload, into);
 }
 
 pub fn line(value: &impl Serialize) -> Vec<u8> {
@@ -237,34 +237,17 @@ pub enum Frame {
 
 /// Reassemble a `read` stream's frames.
 #[derive(Debug, Default)]
-pub struct Decoder {
-    buffer: Vec<u8>,
-}
+pub struct Decoder(FrameDecoder);
 
 impl Decoder {
     pub fn extend(&mut self, bytes: &[u8]) {
-        self.buffer.extend_from_slice(bytes);
+        self.0.extend(bytes);
     }
 
     pub fn frame(&mut self) -> std::io::Result<Option<Frame>> {
-        let invalid = |message| std::io::Error::new(std::io::ErrorKind::InvalidData, message);
-        if self.buffer.len() < 5 {
+        let Some((tag, payload)) = self.0.next(Tag::parse, CHUNK, "holder")? else {
             return Ok(None);
-        }
-        let tag = Tag::parse(self.buffer[0]).ok_or_else(|| invalid("unknown holder frame"))?;
-        let length = u32::from_be_bytes(
-            self.buffer[1..5]
-                .try_into()
-                .expect("header holds four length bytes"),
-        ) as usize;
-        if length > CHUNK {
-            return Err(invalid("holder frame too large"));
-        }
-        if self.buffer.len() < 5 + length {
-            return Ok(None);
-        }
-        let payload = self.buffer[5..5 + length].to_vec();
-        self.buffer.drain(..5 + length);
+        };
         Ok(Some(match tag {
             Tag::Out => Frame::Out(payload),
             Tag::Gap => Frame::Gap(serde_json::from_slice(&payload)?),

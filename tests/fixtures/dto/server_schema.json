@@ -9564,118 +9564,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "Start the Session's agent in this build's holder and answer\n`{terminal_id}`. `env` is the caller's whole environment; the server's\nis not used. Repeating `request` answers the terminal it started.\nThis is the only operation here that creates a process.",
-          "examples": [
-            {
-              "argv": [
-                "/usr/local/bin/lf",
-                "session",
-                "resume",
-                "session_5e55105e000040008000000000000001"
-              ],
-              "cols": 80,
-              "cwd": "/Users/me/src/app",
-              "env": [
-                [
-                  "PATH",
-                  "/usr/bin:/bin"
-                ],
-                [
-                  "HOME",
-                  "/Users/me"
-                ]
-              ],
-              "kind": "session.start",
-              "placement": "desktop-shell",
-              "request": "0b9c1f0e-6d1c-4a43-9f0e-2f6c8f0f5a11",
-              "rows": 24,
-              "session": "session_5e55105e000040008000000000000001"
-            }
-          ],
-          "properties": {
-            "argv": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "cols": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "cwd": {
-              "type": "string"
-            },
-            "env": {
-              "items": {
-                "maxItems": 2,
-                "minItems": 2,
-                "prefixItems": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "string"
-                  }
-                ],
-                "type": "array"
-              },
-              "type": "array"
-            },
-            "kind": {
-              "const": "session.start",
-              "type": "string"
-            },
-            "placement": {
-              "description": "The Desktop pane (`LF_TERMINAL_ID`) the caller's own terminal was\nvalidated as; the held child continues it on its PTY. Null outside\na pane.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "request": {
-              "type": "string"
-            },
-            "rows": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "session": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LfSessionId"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "session",
-            "request",
-            "argv",
-            "cwd",
-            "env",
-            "rows",
-            "cols",
-            "placement"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/SessionStarted"
-          },
-          "x-result-example": {
-            "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "Open an existing Session in a held terminal. Repeating `request`\nanswers the terminal it started. A Session on another Machine\nopens with that Machine's environment.",
           "examples": [
             {
@@ -9778,6 +9666,9 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
+          },
+          "x-result-example": {
+            "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
           }
         },
         {
@@ -11567,7 +11458,7 @@
     },
     "SessionStarted": {
       "additionalProperties": false,
-      "description": "What `session.start` answers.",
+      "description": "The terminal opened by `session.continue` or `task.shell.start`.",
       "properties": {
         "terminal_id": {
           "$ref": "#/$defs/TerminalId"

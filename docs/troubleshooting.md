@@ -242,9 +242,8 @@ and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `node_modules`, `.venv`, `DerivedData`) not held by any running process.
 
 The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
-files) and removes finished process and provider logs (`terminal-*.log`,
-`graph-*.log`, `*-*.stderr.log`) untouched for 30 days, stale
-`context-deliveries/*.json`, `tmp/skills/`, and `handoffs/` files, old
+files) and removes finished `terminal-*.log` and `graph-*.log` files untouched
+for 30 days, completed `context-deliveries/*.json` files after 7 days, old
 `loopflow.db.backup-*` snapshots once the next schema has been in use for 7
 days, and lock files whose owners have ended.
 

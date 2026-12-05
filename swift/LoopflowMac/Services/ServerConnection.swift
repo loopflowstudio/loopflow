@@ -136,6 +136,8 @@ final class ServerConnection {
         channel.disconnect()
         received.removeAll()
         guard reading.state != .ended else { return }
+        // The launcher drops its startup socket when it becomes the viewer.
+        if reading.state == .connecting, reading.message != nil { return }
         reading = ServerConnectionReading(generation: reading.generation, state: .unavailable, nativeReady: false,
                                           message: "Connection status unavailable. Input paused.")
         changed?(reading)

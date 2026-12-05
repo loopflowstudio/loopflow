@@ -115,12 +115,8 @@ authority.
 
 - Prompts, context, and tool output go to your configured model provider (and
   to GitHub, Linear, Asana, or MCP servers when invoked).
-- Local captures (requests, context breakdowns, and terminal receipts) live in
-  `$LF_HOME/history.db`, and ephemeral runtime files (`logs/`, `handoffs/`,
-  `tmp/skills/`) stay owner-only (`0700` directories, `0600` files); neither
-  is uploaded to Linear or GitHub, and captures leave a Machine only when
-  collected from a rental. Earlier captures already on disk under
-  `$LF_HOME/runs/` remain owner-only and readable.
+- Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
+  `0600` files) and never uploaded to Linear, GitHub, or other Machines.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
   directly. The personal `scratch.backup` setting lets `lf` branch pushes

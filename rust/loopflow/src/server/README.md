@@ -15,10 +15,16 @@ nc -U ~/.lf/machine.sock
 
 - One resident server per Machine (`~/.lf/machine.sock`); `machine.sock` stays stable across upgrades.
 - macOS: SMAppService (`com.loopflow.server.plist`); Linux: systemd; private `LF_HOME` servers exit after 10 min idle.
-- Terminal holders (`lf holder run`) are separate per-build processes and outlive server restarts/upgrades.
+- Terminal holders (`lf holder run`) run providers directly and outlive server
+  restarts and upgrades. The server resolves the Session under its launch lock
+  and keeps the data needed to settle its exit.
 
 ## Client contract invariants
 
+- `session.continue` sends startup updates as `progress` frames with the
+  request ID, followed by a terminal ID or typed error. Repeating the same
+  launch request recovers its terminal ID. A forwarded start uses the
+  destination Machine's environment.
 - Never auto-retry `outcome_unknown` writes; distinguish creation receipts from transport IDs.
 - Event sequence numbers are connection-local with no replay cursor: on a gap or reconnect, fetch a fresh baseline (`resume: null`).
 - `select` is rejected on writes; local-only operations (`page.url`, `mobile.*`) are refused on remote/loopback carriers; routed operations never fall back locally.

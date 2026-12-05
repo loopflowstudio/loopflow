@@ -1,0 +1,127 @@
+<h1>QA: one Work tree (LOO-1199)</h1>
+
+<p>Branch <code data-no-check>lf 0.16.1+6f586829f</code>, debug build, copied to <code>/tmp/lfqa1199/bin/lf</code>. Everything ran with a private <code>LF_HOME</code>, a disposable repository with a bare <code>origin</code>, and a stand-in <code>claude</code>. Two fixes landed in <code data-no-check>0a976894cb</code>.</p>
+
+<h2>What works now</h2>
+<ul>
+  <li>The plan's demo end to end: <code>lf work create --name platform</code>, an inherited <code>agent</code>, inherited memory, <code>sync</code> nested under it, bare and path addresses, Task-level settings inheritance, and a rename that keeps the UUID. <code>git status --short</code> stayed empty throughout.</li>
+  <li>Wrong input refuses clearly: a duplicate or case-only duplicate name, a name with <code>/</code>, an ambiguous bare name (listing both paths), a parent cycle, and the removed <code>lf wave create</code>.</li>
+  <li>Ending: <code>complete</code> without <code>--children</code> refuses and offers both commands. Retire lifts children, abandon keeps them, and reopen restores the name.</li>
+  <li>A launch under an area: <code>lf task create … --parent platform --run</code> inherited the area's <code>agent</code> and memory, then ran the <code>qa</code> Graph to <code>demo</code>.</li>
+  <li>Served creation as Desktop speaks it, at revision 17: <code>task.create</code> works with either <code>parent</code> or <code>wave</code>. A replayed <code>request_id</code> returns the same Task without a duplicate. A revision-16 hello gets <code>incompatible</code>.</li>
+  <li>Returning user: a credential-stripped copy of the live 800 MB store migrated in about 3 s. Areas, children, memory, usage by <code>--work</code>, and <code>LOO-1199</code> status all read.</li>
+</ul>
+
+<h2>Scenarios</h2>
+
+<h3>1. The plan's demo, fresh Home</h3>
+<pre>$ lf work create --name platform
+platform · platform
+  parent: repository
+$ lf --work platform config set agent codex
+work_settings/be98a35c-…: agent saved
+$ lf memory add --work platform "Sync transport stays independent of SSH"
+$ lf work create "Sync stability" --parent platform --name sync
+platform/sync · Sync stability
+$ lf --work sync config explain agent --json   → agent "codex", locator work_settings/be98a35c… (platform)
+$ lf memory list --work platform/sync --json   → owner_name "platform"
+$ lf --work "$CHILD" config explain graph --json → selected from work_settings/$PARENT
+$ lf work update "$PARENT" --name work-tree
+platform/sync/work-tree · Unify Work tree
+$ lf work list
+platform · platform
+  platform/sync · Sync stability
+    platform/sync/work-tree · Unify Work tree
+      0532a0 · — · Nearest linked ancestor</pre>
+
+<h3>2. Wrong input</h3>
+<pre>$ lf work create --name PLATFORM
+Error: invalid data: Work platform already uses this name
+$ lf work create --name a/b
+Error: invalid data: Work name must be one segment: "a/b". Use --name b --parent a
+$ lf work status sync        (after creating other/sync)
+Error: invalid data: Work "sync" is ambiguous: other/sync, platform/sync
+$ lf work update platform --parent $CHILD
+Error: invalid control authority: Work cannot be its own ancestor
+$ lf wave create foo
+error: unrecognized subcommand 'create'</pre>
+
+<h3>3. Ending receipts (fixed)</h3>
+<p>Ending a Work frees its name, so the path printer deliberately falls back to the full ID. The receipts reread the Work after ending it and printed that ID instead of what was typed:</p>
+<lf-component name="before-after">
+  <pre slot="before">$ lf work retire platform/sync
+platform/dc68cf58-ff7b-4ae0-856a-2a4962fb4dbb: retired; moved 1 open child to platform
+$ lf work complete work-tree --children rehome
+platform/3a364516-6766-8eba-ac5b-4b256c667700 done
+$ lf work abandon other/sync
+other/93ff5d53-f55d-4342-b162-83d26f364012: canceled; PRs and branches removed</pre>
+  <pre slot="after">$ lf work retire platform/gone
+platform/gone: retired; moved 1 open child to platform
+$ lf work complete finish --children rehome
+platform/finish done
+  7864d4 moved up to platform
+$ lf work abandon other/drop
+other/drop: canceled; PRs and branches removed</pre>
+</lf-component>
+<p><code>--json</code> still returns the reread row, whose <code>identifier</code> is the address that resolves now.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/task/lifecycle.rs"></lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/work.rs"></lf-diff>
+<lf-diff path="rust/loopflow/src/lf/commands/mutation.rs"></lf-diff>
+
+<h3>4. Launch under an area (fixed)</h3>
+<p>The first launch inherited <code>agent=codex</code> from <code>platform</code>, so a real Codex started. I stopped it after the Graph reached <code>demo</code>. Its context manifest pointed the agent at a directory that doesn't exist:</p>
+<pre>"memory": [{"body": "Sync transport stays independent of SSH", "owner_name": "platform", …}],
+"wave": "/private/tmp/lfqa1199/repo.77608f-prove-a-launched/.lf/wave/platform"
+$ ls repo.77608f-prove-a-launched/.lf/wave
+ls: …/.lf/wave: No such file or directory</pre>
+<p>Store-native areas keep goal and memory in the store, so this pointer invited agents to recreate the Git <code>.lf/wave/</code> files this change retires. The manifest now names the directory only when it exists, which keeps the legacy-file fallback for checkouts that still have one. Relaunched with <code>agent claude</code> set on the area:</p>
+<pre>body: provider claude
+Graph qa: Waiting for you at demo.
+manifest: {"wave":null,"memory":["Sync transport stays independent of SSH"]}</pre>
+<lf-diff path="rust/loopflow-execution/src/context_block.rs"></lf-diff>
+
+<h3>5. Served protocol (Desktop's wire)</h3>
+<pre>→ hello revision 17
+← welcome server_revision 17 build 0.16.1+6f586829f.dirty
+→ plan.board wave "platform"     ← 3 backlog rows
+→ task.create parent "platform"  ← milestone filed, parent.identifier "platform", task 5a9071
+→ task.create wave "other"       ← milestone filed, parent.identifier "other", task 91b4f8
+→ (replay request_id qa-served-1) ← task 5a9071 again; lf work list shows it once
+→ hello revision 16              ← error incompatible: "Server speaks protocol revisions 17–17; the client speaks 16–16; update the client"</pre>
+
+<h3>6. Returning user on a copy of the live store</h3>
+<pre>$ lf work list --named          (2.6 s including migration)
+apps · Desktop handles most of your Loopflow session work for three consecutive working days, … forcing you to move that
+runtime · You can ask a generic lf Session to do something, … whether Tasks landed.
+foundations · foundations
+growth · growth
+flow · flow
+$ lf work status flow           → children LOO-128 … LOO-357, 0.36 s
+$ lf memory list --work flow    → 4 notes owned by flow
+$ lf session usage --work runtime → rows under task/LOO-1259</pre>
+<p>Area titles come from the Linear Project summary, which the plan's description precedence sets deliberately. <code>apps</code>' summary is clipped at 255 characters mid-word.</p>
+
+<h2>What I couldn't reach</h2>
+<ul>
+  <li><b>Desktop UI.</b> <code>scripts/loopflow-dev.py</code> has no isolated bundle; <code>.lf/qa/desktop.md</code> described one that doesn't exist and is now corrected. <code>run</code> replaces <code>~/Applications/Loopflow Dev.app</code>, and a branch build with this migration would upgrade the live <code>~/.lf</code> store. I checked Desktop's served wire instead (scenario 5). No screenshots in either theme.</li>
+  <li><b>Live Linear/Asana.</b> No tracker login in the private Home, and the store copy had its tokens removed. Provider admission of marked UUIDs and a second-Machine discovery stay unverified, as the security review notes.</li>
+  <li><b>Hub v2 between two Machines.</b> One private Home only.</li>
+</ul>
+
+<h2>Still wrong, worst first</h2>
+<ol>
+  <li><b>CI is red on PR #2101 across nearly every suite</b> (rust-lint, all rust-test shards, macOS swift-test, python-test, e2e-smoke). Locally, focused integration tests fail on expectations that predate the branch's renames:
+    <ul>
+      <li><code>session_cli_tests.rs:691</code> reads <code>children[0].state</code> (now <code>lifecycle</code>).</li>
+      <li><code>:965</code> expects <code>lf task complete</code> where <code>next</code> now says <code>lf work complete</code>.</li>
+      <li><code>:1840</code> looks for <code>--task</code> in resume help.</li>
+      <li><code>task_create_tests.rs:1182</code> expects <code>section "backlog"</code> for a now-named row, which is <code>area</code>.</li>
+    </ul>
+    Two terminal-launch tests also failed to start <code>claude/absent</code>. The new receipt assertions sit after line 1182, so they didn't run; the live run above covers them.</li>
+  <li><b>Unknown selector exits 0</b> (<code>lf work status nope</code> prints "No Work saved for this selector."). Already deferred.</li>
+  <li><b><code>lf session usage --work</code> prints <code>task/LOO-1259</code> / <code>wave/&lt;name&gt;</code></b> in its WORK column (<code>session_record.rs:287</code>). The prefixes name the retired split; <code>main</code> prints them too.</li>
+  <li><b>A cycle refusal reads "invalid control authority: Work cannot be its own ancestor"</b>: the error category is wrong for bad input.</li>
+  <li><b><code>--name ''</code></b> answers "Work title cannot be empty".</li>
+  <li><b><code>lf work context</code></b> counts manifest-delivered memory as 0 under MEMORY.</li>
+  <li>Already deferred: <code>lf config explain &lt;key&gt;</code> prints every setting, as JSON even without <code>--json</code> (same as the release). <code>pin</code> and <code>links</code> print nothing. An ended Work's status header shows the full ID path.</li>
+</ol>

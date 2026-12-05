@@ -111,6 +111,7 @@ pub(super) struct ProviderReceipt {
 
 /// Pre-direct-launch receipts nested the capture key in the launcher's
 /// recording state. Held native providers do not start a recorder attempt.
+/// LOO-1265 removes this reader after those holders drain.
 #[derive(Debug, Deserialize)]
 struct LegacyExitRecord {
     key: String,

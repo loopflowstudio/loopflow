@@ -251,10 +251,18 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
             provider: "agy".into(),
             client: false,
             cwd: "/".into(),
-            capture_key,
+            capture_key: None,
             diagnostics: (ledger.home().join("absent.log"), 0),
         };
-        super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &record)
+        let mut receipt = serde_json::to_value(record).unwrap();
+        if let Some(key) = capture_key {
+            // Older launchers stored the capture inside their exit receipt.
+            receipt.as_object_mut().unwrap().remove("capture_key");
+            receipt["capture"] = serde_json::json!({
+                "key": key, "attempt": 1, "attempt_started": false, "event_seq": 0,
+            });
+        }
+        super::super::hosted::write_kept(&super::exit_record_file(&place, &terminal), &receipt)
             .unwrap();
     };
     let first =

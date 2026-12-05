@@ -771,6 +771,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/attached.json"),
             include_str!("../../tests/fixtures/dto/server/bridged.json"),
             include_str!("../../tests/fixtures/dto/server/session_started.json"),
+            include_str!("../../tests/fixtures/dto/server/session_progress.json"),
             include_str!("../../tests/fixtures/dto/server/reading.json"),
             include_str!("../../tests/fixtures/dto/server/event_shipped.json"),
             include_str!("../../tests/fixtures/dto/server/event_steer.json"),

@@ -76,7 +76,7 @@ cargo test -p loopflow --lib server::wake::
 cargo test -p loopflow --lib lf::commands::context::
 ```
 
-In real QA, follow `.lf/qa/native-conversations.md` for the held receipt and copy, and for the remembered approval. The stand-ins write the process record before the hook, so QA still checks when Claude writes it.
+In real QA, follow `.lf/qa/held-sessions.md#a-conversation-from-another-claude-account` for the held receipt and copy, and for the remembered approval. The stand-ins write the process record before the hook, so QA still checks when Claude writes it.
 
 For QA builds in this shallow checkout, set `LOOPFLOW_MIGRATION_ORDER=$PWD/target/loo-1248-migration-order.txt`. The list contains all 52 slugs at the checkout base, using the packaged order followed by first-parent additions.
 
@@ -107,3 +107,9 @@ No change to Claude's account-copy UX or login switching. No proactive `provider
 - `docs/sessions.md` — `Steer and wake idle conversations` (`lf steer` account-mismatch receipt example and Claude login-switch behavior)
 - `docs/subscriptions.md` — `Homes and conversation history` (effect of switching Claude logins on open Claude conversations)
 - 2026-12-05 realign (review finding 2): both pages now say that choosing "Don't ask again" at Claude's account prompt once wakes every other idle conversation from that account.
+
+## Sync onto main
+
+- Resolved the owned merge at `b27f2b964d` onto `3ba7c6859a`. The focused post-sync test `server::wake::tests::an_idle_claude_conversation_on_another_account_waits_for_its_copy` passed. No push from the resolver.
+- For the next QA build in this shallow checkout, use `target/loo-1248-sync-migration-order.txt` if present. It adds main's `unify_work_tree` after the prior list.
+- In the relocated QA probe, read the latest provider transition with `lf session card <id> --json` (`.session.transition`). The old guide's `lf session show` is not a command.

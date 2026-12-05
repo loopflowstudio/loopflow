@@ -12,3 +12,5 @@
 - The inbox directory distinguishes the default Claude home from an ordinary custom config dir. It does not carry a separate `CLAUDE_SECURESTORAGE_CONFIG_DIR` or distinguish explicitly setting `CLAUDE_CONFIG_DIR` to the default directory. Keep the ordinary service names in this pass rather than guessing across two Keychain items.
 
 - 2026-12-05 concept review Q1 (predict vs read Claude's answer): headless choice (b), keep the predictor and file "read Claude's refusal, return the steer to pending" as its own Task at ship-review. Alternative (c) deletes the predictor. Q2 (list held conversations in task status/Desktop): headless choice (a), no Task unless holding persists a week on 2.1.337.
+
+- Sync onto main: keep the QA guide consolidation and move only the Claude account probe into held-sessions QA. Preserve the branch’s boundary notes in the shortened server README.

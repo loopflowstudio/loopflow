@@ -1,17 +1,21 @@
-at: 8561a7d73a36cb7b5ca9ced77f04cd794d0cbaf5
+at: 6a511ff8c091c99f2eee1f514d8b784a8089588b
 first:
-  - path: docs/telemetry.md
-    why: Shows Work selection and recorded spend
+  - path: docs/workspaces.md
+    why: Shows opening and selecting Work from the terminal
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Defines Work flags and Machine transfer
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: Resolves Work before choosing execution or conversation routing
   - path: rust/loopflow-storage/src/sqlite/sessions.rs
-    why: Selects recorded inputs by Work subtree
-  - path: rust/loopflow-storage/src/session_record.rs
-    why: Decodes Work owners in saved Session evidence
-  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
-    why: Totals recorded turn costs under Work
-  - path: rust/loopflow/src/lf/commands/activity.rs
-    why: Applies scope before ordering and limiting activity
-  - path: rust/loopflow/tests/work/local_planning.rs
-    why: Exercises nested scopes, aliases, and spend through CLI
+    why: Selects Sessions using the Work subtree
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+    why: Delivers area steers through current Work ancestry
+  - path: rust/loopflow/src/lf/commands/history_transcript.rs
+    why: Selects local and copied transcripts for Work
+  - path: rust/loopflow-definitions/src/builtins/LOOPFLOW.md
+    why: Teaches the same Work commands in agent prompts
+  - path: rust/loopflow/tests/task_create_tests.rs
+    why: Exercises navigation and placement in the nested demo
 hide:
-  - path: tests/fixtures/dto/server_schema.json
-    why: Generated from the checked Rust wire types
+  - path: tests/goldens/
+    why: Regenerated prompts echo the builtin text changes

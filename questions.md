@@ -130,3 +130,12 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Work status totals the local turn ledger on the Machine answering status. A missing cost stays null. Usage continues to include collected turns and their provenance.
 - Keep the released served Wave, Project, and Task filters until the Pass 5 wire cutover. CLI usage and activity use a single Work scope with hidden Wave and Task flag spellings. Activity aliases the Session history feed.
 - Persisted Session owners and provider history can carry bare Work UUIDs. Their decoder validates Work IDs and keeps the released `task_id` field for this release. Apply the same identity rule as the remaining navigation reads move to Work.
+
+
+## Pass 4c(ii) navigation choices
+
+- Resolve names in the checkout's Work tree before falling back to the registry for portable IDs and released issue aliases. An explicit repository keeps selection inside that tree. This keeps a saved area Session openable by ID from another checkout.
+- Use the Work parent for refiling. The released Desktop write envelope still carries `task.move` membership during the wire transition. Its CLI fallback uses `work update --parent`.
+- Area Session routing still uses the released Wave-shaped primary record. An existing `task_` Work that is later named and has no checkout still enters through its Task conversation. Carry that case into the Pass 5 Session identity review.
+- The private nested demo used a local tracker-free repo. It retained a clean checkout, exercised Work settings and memory, opened links, prepared and listed the area Session, saved a steer, changed a parent, and found zero foreign-key violations.
+- With 10,000 Work rows and 10,000 corresponding Sessions, the 100-member Session selection took 0.17 ms median and used the Work parent and Session-owner indexes. With 10,000 copied inputs and transcripts, a 1,000-input window found 100 candidate transcripts in 0.55 ms median using the input-time and transcript-Session indexes. The copied Session inventory took 21.75 ms median over 10,000 copied Session rows. These are synthetic SQLite query measurements.

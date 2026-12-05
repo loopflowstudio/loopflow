@@ -8,6 +8,7 @@ pub mod context_cost;
 pub mod desktop;
 pub mod docs;
 pub mod doctor;
+pub mod eval;
 pub mod graph;
 pub mod graph_inventory;
 pub mod history;

@@ -1,12 +1,13 @@
 name: skill-agent-routing
 evals:
-  - ../session_hot_scan
-  - ../idempotent_pr_queue
-  - ../stacked_heal_and_halt
+  - session_hot_scan
+  - idempotent_pr_queue
+  - stacked_heal_and_halt
 replicates: 3
 judge_agent: codex
 # Fixed controls applied across every candidate config (never installed by `apply`).
 base_config:
+  skill: implement
   settings:
     context.budgets.memory_tokens: 4000
 # Candidate configs under test — only the winning candidate's delta is installed by `apply`.

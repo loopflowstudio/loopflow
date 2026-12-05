@@ -179,7 +179,7 @@ picker to remove its saved choice and see the inherited value. A picker shows
 | `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | Machine file |
 | `.lf/config.local.yaml` | Your repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults | Git |
-| `.lf/wave/<path>/config.yaml` | Legacy Wave defaults | Git |
+| `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
 ## Which value wins
 
@@ -188,7 +188,7 @@ Each setting resolves independently:
 1. Command-line flags (`-a`, `--setting`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Personal settings (Work declarations, `.lf/config.local.yaml`, `~/.lf/config.yaml`)
-4. Repository config (`.lf/wave/<path>/config.yaml`, `.lf/config.yaml`, Skill frontmatter, Graph step)
+4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
 5. Built-in defaults
 
 Within one source, a child Work wins over its parent, then the repository, then
@@ -375,7 +375,7 @@ lf context --task LOO-14           # measure inherited Task + Wave + repo memory
 ```
 
 ```yaml
-# .lf/config.yaml or .lf/wave/<path>/config.yaml
+# .lf/config.yaml
 context:
   budgets:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
@@ -387,7 +387,7 @@ and bytes. Launches proceed at any size.
 What enters a launch:
 - Providers load `AGENTS.md` natively.
 - Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the scratch directory,
-  the active Wave's `GOAL.md` (plus ancestor Waves), and active
+  the active Wave's brief (plus ancestor Waves), and active
   [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
   Waves → repository` in a refreshed block that survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.

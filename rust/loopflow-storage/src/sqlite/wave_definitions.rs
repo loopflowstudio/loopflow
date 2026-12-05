@@ -1,6 +1,7 @@
 //! Saved Wave bootstrap inputs and atomic hierarchy registration.
 
 use super::repositories::RepositoryRegistration;
+use super::work_records::LegacyWaveImport;
 use super::{plan_carriers, planning_write, SqliteStore};
 use crate::work::edit::WorkEdit;
 use crate::work::wave::{Wave, WaveLocator};
@@ -24,6 +25,8 @@ pub struct WaveBootstrapRow {
 pub struct WaveBootstrapInputs {
     pub repository: RepositoryRegistration,
     pub waves: Vec<WaveBootstrapRow>,
+    pub imported: std::collections::BTreeMap<String, WaveId>,
+    authored: Vec<WaveId>,
 }
 
 const WAVE_BOOTSTRAP_SELECT: &str =
@@ -50,9 +53,20 @@ fn bootstrap_inputs_in(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    let repository = super::repositories::registration_in(conn, repo)?;
+    let mut query =
+        conn.prepare_cached("SELECT path,work_id FROM legacy_wave_imports WHERE repo_id=?1")?;
+    let imported = query
+        .query_map(
+            [repository.selected.as_ref().map(RepositoryId::as_str)],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(WaveBootstrapInputs {
-        repository: super::repositories::registration_in(conn, repo)?,
+        repository,
         waves,
+        imported,
+        authored: authored.to_vec(),
     })
 }
 
@@ -179,6 +193,7 @@ pub(super) fn supersede_work_in(
         plan_carriers::moved(conn, repo, "tasks", "settings", &[winner.to_owned()])?;
     }
     for sql in [
+        "UPDATE legacy_wave_imports SET work_id=?2 WHERE work_id=?1",
         "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
         "INSERT OR IGNORE INTO work_pins(work_id,pinned_at)
          SELECT ?2,pinned_at FROM work_pins WHERE work_id=?1",
@@ -249,6 +264,22 @@ fn move_memory(conn: &Connection, repo: &str, old: &str, new: &str) -> StoreResu
 }
 
 impl SqliteStore {
+    pub fn retired_work_name(
+        &self,
+        repo: &str,
+        parent: Option<&WaveId>,
+        name: &str,
+    ) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT 1 FROM tasks WHERE parent_task_id=COALESCE(?2,
+                 (SELECT id FROM repository_plans WHERE repo=?1 AND selected=1))
+             AND short_name IS NOT NULL AND abandoned_at IS NOT NULL
+             AND lower(short_name)=lower(?3)",
+        )?;
+        Ok(query.exists(params![repo, parent, name])?)
+    }
+
     pub fn wave_bootstrap_inputs(
         &self,
         repo: &str,
@@ -262,14 +293,15 @@ impl SqliteStore {
     pub fn commit_wave_bootstrap(
         &self,
         repo: &str,
-        authored: &[WaveId],
         inputs: &WaveBootstrapInputs,
         registration: Option<(&RepositoryRegistration, &RepositoryId)>,
         additions: &[WaveBootstrapRow],
+        imports: &[LegacyWaveImport],
+        objective: Option<(&WaveId, &str)>,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if bootstrap_inputs_in(&tx, repo, authored)? != *inputs {
+        if bootstrap_inputs_in(&tx, repo, &inputs.authored)? != *inputs {
             return Ok(false);
         }
         if let Some((saved, id)) = registration {
@@ -314,6 +346,20 @@ impl SqliteStore {
             )?;
             // A Wave is made with its one Project.
             super::children::wave_project_in(&tx, &wave.id)?;
+        }
+        for legacy in imports {
+            super::work_records::import_wave(&tx, repo, legacy)?;
+        }
+        if let Some((id, objective)) = objective {
+            super::work_records::apply_work(
+                &tx,
+                repo,
+                id.as_str(),
+                &[loopflow_model::plan::PlanField::Description(Some(
+                    objective.into(),
+                ))],
+                planning_write::WriteOrigin::Local,
+            )?;
         }
         tx.commit()?;
         Ok(true)

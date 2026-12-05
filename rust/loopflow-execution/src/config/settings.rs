@@ -569,7 +569,7 @@ fn leaves(value: &Value, path: &mut Vec<String>, result: &mut Vec<(Vec<String>, 
 
 // File mistakes must not stop unrelated work. Keep usable preferences;
 // explicit setters and invocation overrides remain strict.
-pub(super) fn filter_file_preferences(
+pub(crate) fn filter_file_preferences(
     value: &mut Value,
     file: &std::path::Path,
     source: ConfigSource,

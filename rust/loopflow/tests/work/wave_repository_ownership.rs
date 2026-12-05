@@ -434,7 +434,7 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
         .execute_batch("DROP TRIGGER fail_wave_relocation")
         .unwrap();
 
-    // Store relocation moves addresses only; `lf wave rename` moves files (wave_lifecycle).
+    // Relocation moves the store address.
     let relocation = relocate_wave(&store, alpha.id(), &repo_a, None, Some("platform"))
         .await
         .unwrap();
@@ -585,7 +585,7 @@ async fn missing_repository_wave_can_be_disabled_and_relocated_from_its_target()
     );
     assert_eq!(relocated["id"], wave.id().as_str());
     assert_eq!(relocated["renamed"], true);
-    assert_eq!(relocated["files"]["state"], "uncommitted");
+    assert_eq!(relocated["files"]["state"], "unchanged");
     let retried = lf(
         &home,
         &target,
@@ -600,7 +600,7 @@ async fn missing_repository_wave_can_be_disabled_and_relocated_from_its_target()
     );
     assert_eq!(retried["id"], relocated["id"]);
     assert_eq!(retried["renamed"], false);
-    assert_eq!(retried["files"]["state"], "uncommitted");
+    assert_eq!(retried["files"]["state"], "unchanged");
     let repaired = store.get_wave(wave.id()).await.unwrap().unwrap();
     assert_eq!(
         repaired.repo(),

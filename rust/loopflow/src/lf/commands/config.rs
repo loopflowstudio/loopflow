@@ -38,14 +38,14 @@ pub fn declaration(
             } => (key, *destination, None, true),
             _ => unreachable!("config declaration command"),
         };
+    let address = work.or(wave);
     anyhow::ensure!(
-        work.is_none() || !(options.global || options.shared),
+        address.is_none() || !(options.global || options.shared),
         "--global and --shared select files at repository or global scope"
     );
-    if wave.is_some()
-        || options.global
+    if options.global
         || options.shared
-        || (work.is_none()
+        || (address.is_none()
             && (options.local || loopflow_execution::repo::discover_repo_root(repo)?.is_none()))
     {
         let destination = options.destination(repo, wave)?;
@@ -57,11 +57,17 @@ pub fn declaration(
         };
     }
     let Some(edit) = edit else {
-        let explained = config::explain_work(repo, work, options.local, key)?;
+        let explained = match wave {
+            Some(wave) => config::explain_legacy_work(repo, wave, options.local, key)?,
+            None => config::explain_work(repo, work, options.local, key)?,
+        };
         println!("{}", serde_json::to_string_pretty(&explained)?);
         return Ok(());
     };
-    let saved = config::work_declaration(repo, work, options.local, key, edit)?;
+    if let (Some(address), SettingEdit::Set(_) | SettingEdit::Unset) = (address, edit) {
+        config::import_work_settings(repo, address)?;
+    }
+    let saved = config::work_declaration(repo, address, options.local, key, edit)?;
     match edit {
         SettingEdit::Get => setting::print_declared(&saved, key, json),
         SettingEdit::Set(value) => setting::print_saved(&saved, key, Some(value), json),

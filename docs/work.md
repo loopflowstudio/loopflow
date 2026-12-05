@@ -664,63 +664,41 @@ the [hub](#through-a-hub-machine).
 
 Waves and Tasks form one tree per repository, rooted at the repository itself
 (`repository → Waves → … → Tasks → …`). A Wave groups related work under a
-lasting objective (`GOAL.md`), curated [memory](#memory), and shared defaults.
+lasting objective, curated [memory](#memory), and defaults.
 Every nested Wave and Task under it inherits that context.
 
 ### Goal and memory
 
 ```bash
-lf wave create billing                          # registers it and commits .lf/wave/billing/ on main
-$EDITOR .lf/wave/billing/GOAL.md                # who benefits and what improves
+lf wave create billing --objective "Replace legacy billing with metered usage."
 lf memory add --wave billing "Round line items to minor units before summing taxes."
 lf task create --wave billing --title "Meter usage events"
 ```
 
-```markdown
-<!-- .lf/wave/billing/GOAL.md -->
-## Objective
-
-Replace legacy billing with metered usage so customers pay for what they run.
-
-## Process
-
-Make mechanical changes directly; write a scratch design first when the change
-crosses storage, auth, or public APIs.
-```
-
-`GOAL.md` is ordinary Markdown in Git, reviewed in PRs. Decisions, dead ends,
-and operational facts live in [work memory](#memory). Notes saved with
-`lf memory` appear immediately across worktrees and sync to teammates without
-touching `main`. In the Wave's conversation (`lf resume --wave billing`), you
-can promote lessons from child Tasks and Waves, update stale notes, and
-retire entries that no longer apply.
+The brief lives on the named Work and follows it across your Machines.
+Decisions, dead ends, and operational facts live in [work memory](#memory).
+In the Wave's conversation (`lf resume --wave billing`), you can promote lessons
+from child Tasks and Waves, update stale notes, and retire entries that no
+longer apply.
 
 ### Defaults per Wave
 
-```yaml
-# .lf/wave/billing/config.yaml (committed, inherited by every Task in the Wave)
-graph: code
-agent: claude
-skills:
-  implement:
-    agent: claude:opus
-context:
-  budgets:
-    memory_tokens: 20000
-```
-
 ```bash
-lf --wave billing set machine mini              # private override: your machine for this Wave
-lf --wave billing set agent codex               # private override: your agent; team's stays claude
-lf wave status billing                          # shows every effective setting and where it came from
+lf --work billing config set graph code
+lf --work billing config set agent claude
+lf --work billing config set skill.implement.agent claude:opus
+lf --work billing config set agent codex --local
+lf wave status billing
 ```
 
-Wave `config.yaml` overrides `.lf/config.yaml`, and your private
-`.lf/config.local.yaml` (edited by `lf set`, shared across this clone's
-worktrees) overrides both. Both committed (`.lf/wave/<path>/config.yaml`) and
-personal (`.lf/config.local.yaml`) settings inherit down nested Waves, with
-child Waves beating parent Waves. Use `lf unset <key>` to remove a personal
-override. See [Configuration](config.md) for the complete precedence rules.
+Work settings sync to your Machines and inherit down the tree. Use
+`lf --work billing config unset agent` to remove the saved declaration.
+Use `--local` with `set` or `unset` for this checkout's Machine-file override.
+
+When a repository joins the portfolio or you run `lf wave sync`, Loopflow
+imports the brief from `.lf/wave/<path>/GOAL.md`, settings and identity from
+`config.yaml`, and any Linear initiative link. Older checkouts can still
+provide files for Waves that have yet to be imported.
 
 ### Operate a Wave
 
@@ -776,9 +754,8 @@ LOO-42 · — · Unify Work tree
 LOO-43 · — · Project via nearest linked ancestor
 ```
 
-- **Files on disk:** a nested Wave lives at `.lf/wave/<path>/` (for example,
-  `.lf/wave/platform/sync/GOAL.md` and `config.yaml`). Agents read ancestor
-  `GOAL.md` files from parent to child; sibling Waves stay out.
+- **Briefs:** Agents read saved briefs from ancestor Waves to the selected
+  Wave. A checkout can still supply the brief before its import.
 - **Settings:** every shared and personal setting inherits down the tree, with
   child Waves outranking parent Waves—including across related keys such as
   `machine.tasks` over `machine.capacity` and `default_agent` over `agents`.
@@ -822,7 +799,7 @@ a Wave links to; Loopflow has no separate Project layer of its own.
 ### Rename or remove a Wave
 
 ```bash
-lf wave rename billing payments          # moves files on main; keeps Tasks, ID, memory, and tracker link; renames its linked Project
+lf wave rename billing payments          # keeps Tasks, ID, brief, settings, memory, and tracker link
 lf wave remove payments --preview        # preview what happens to Tasks, Sessions, and active memory
 lf wave remove payments                  # moves open Tasks and carries active memory to the parent Wave or repository
 lf wave remove payments --delete-backlog # delete unstarted Tasks instead; started ones always move

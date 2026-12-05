@@ -245,14 +245,10 @@ impl<'a> Setting<'a> {
     }
 
     pub fn apply(&self, expected: &[Entry], change: &Change) -> Result<Applied> {
-        super::update_settings(
-            &self.destination.path,
-            self.destination.root(),
-            |document| {
-                self.prepare(document, expected, change)
-                    .map_err(|error| Error::refused(&error, ErrorCode::Invalid).into())
-            },
-        )
+        super::update(&self.destination.path, |document| {
+            self.prepare(document, expected, change)
+                .map_err(|error| Error::refused(&error, ErrorCode::Invalid).into())
+        })
     }
 
     pub fn prepare(
@@ -338,7 +334,7 @@ pub(crate) struct Document {
 
 impl Document {
     pub fn read(destination: &ResolvedDestination) -> Result<Self> {
-        let original = SettingsSource::read(&destination.path, destination.root())?;
+        let original = SettingsSource::read(&destination.path)?;
         let value = parse_document(&original.text, &original.path)
             .with_context(|| format!("Read {}", original.path.display()))?;
         Ok(Self { original, value })

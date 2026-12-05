@@ -1502,15 +1502,14 @@ pub enum SkillCommand {
 
 const SETTING_KEYS: &str = "`lf config catalog` lists every preference and where it applies.
 Values use YAML; false disables and [] clears an additive list.
-The default destination is the main checkout's .lf/config.local.yaml, shared across Task worktrees.
---global edits ~/.lf/config.yaml; --shared explicitly edits committed configuration.
-`lf --wave <name> config set` selects a Wave; unset removes only that declaration.
+In a repository, settings sync across your Machines. Use --work <name> to select an area.
+--local edits .lf/config.local.yaml, --global edits ~/.lf/config.yaml, and --shared edits .lf/config.yaml.
 `lf config settings --skill <name> --json` explains effective values and sources.";
 
 #[derive(Subcommand, Debug)]
 pub enum WaveGraphCommand {
     /// Show the graph the Wave's Tasks take up by default; select one with
-    /// `graph:` in `.lf/wave/<name>/config.yaml`
+    /// `lf --work <name> config set graph <graph>`
     Show {
         #[arg(conflicts_with = "no_wave")]
         wave: Option<String>,
@@ -1872,11 +1871,10 @@ pub enum WaveCommand {
         #[command(subcommand)]
         cmd: WaveGraphCommand,
     },
-    /// Create a Wave: register it, then seed and commit .lf/wave/<name>/ on the main
-    /// checkout. Creating an existing Wave changes nothing.
+    /// Create a named area in the Work tree.
     Create {
         wave: String,
-        /// Objective text for the new Wave's GOAL.md
+        /// Brief for the new area
         #[arg(long)]
         objective: Option<String>,
         #[arg(long)]
@@ -1938,8 +1936,7 @@ pub enum WaveCommand {
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// Rename a Wave, moving .lf/wave/<name>/ on the main checkout; its Tasks,
-    /// Project and Sessions keep their identity
+    /// Rename a Wave, keeping its Tasks, Project and Sessions
     Rename {
         wave: String,
         /// The new name; omit to keep it while changing --repo
@@ -1963,7 +1960,7 @@ pub enum WavePlanCommand {
         /// Without one, the Wave's Project is made in Linear.
         #[arg(conflicts_with = "all")]
         project: Option<String>,
-        /// Connect every Wave under .lf/wave/
+        /// Import legacy Wave directories and connect every named area
         #[arg(long, conflicts_with = "wave")]
         all: bool,
         /// Repository Team key = Task prefix (e.g. LOO). Defaults from the repository name.

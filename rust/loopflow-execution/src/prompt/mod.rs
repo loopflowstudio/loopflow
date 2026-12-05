@@ -533,13 +533,32 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
     let Some(wave) = wave else {
         return Ok(docs);
     };
-    let mut prefix = String::new();
-    for segment in wave.split('/') {
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(segment);
-        let directory = repo_root.join(".lf/wave").join(&prefix);
+    let Some(prefixes) = loopflow_storage::work::wave::wave_path_prefixes(wave) else {
+        return Ok(docs);
+    };
+    let saved = saved_wave_briefs(repo_root, wave).unwrap_or_else(|error| {
+        warn!(%error, "Work briefs could not be read for context");
+        Vec::new()
+    });
+    let mut briefs: std::collections::BTreeMap<_, _> = saved
+        .into_iter()
+        .map(|brief| (brief.path.clone(), brief))
+        .collect();
+    for prefix in prefixes {
+        let use_saved = briefs.remove(prefix).is_some_and(|brief| {
+            let stored = brief.description.is_some() || brief.legacy_imported;
+            if let Some(content) = brief.description {
+                docs.push(Document {
+                    path: format!("work/{}/description", brief.id),
+                    content,
+                    source: DocumentSource::Wave,
+                });
+            }
+            stored
+        });
+        let Some(directory) = crate::work::wave::config::legacy_directory(repo_root, prefix) else {
+            continue;
+        };
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -550,13 +569,19 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
             .collect::<Result<Vec<_>, _>>()?;
         paths.sort();
         for path in paths {
-            if !path.is_file() || path.extension().is_none_or(|extension| extension != "md") {
+            if path.is_symlink()
+                || !path.is_file()
+                || path.extension().is_none_or(|extension| extension != "md")
+            {
                 continue;
             }
             let name = path
                 .file_name()
                 .expect("document has a name")
                 .to_string_lossy();
+            if use_saved && name == "GOAL.md" {
+                continue;
+            }
             let content = std::fs::read_to_string(&path)?;
             docs.push(Document {
                 path: format!(".lf/wave/{prefix}/{name}"),
@@ -566,6 +591,22 @@ fn gather_wave_docs(repo_root: &Path, wave: Option<&str>) -> Result<Vec<Document
         }
     }
     Ok(docs)
+}
+
+fn saved_wave_briefs(
+    repo: &Path,
+    wave: &str,
+) -> anyhow::Result<Vec<loopflow_storage::sqlite::WorkBrief>> {
+    let database = crate::store::database_path_from_env()?;
+    if !crate::observe::database_exists(&database)? {
+        return Ok(Vec::new());
+    }
+    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
+        &database,
+        crate::store::token_key::encryption_key,
+    )?;
+    let repo = crate::repository::discover(repo)?;
+    Ok(store.work_briefs(&repo.to_string(), wave)?)
 }
 
 enum ResolvedDocTarget<'a> {

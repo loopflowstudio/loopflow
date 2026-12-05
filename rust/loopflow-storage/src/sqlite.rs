@@ -38,7 +38,7 @@ mod pr_landings;
 mod processes;
 mod work_records;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
-pub use work_records::WorkSettings;
+pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
 mod program_status;
 #[cfg(test)]
 mod project_content_tests;

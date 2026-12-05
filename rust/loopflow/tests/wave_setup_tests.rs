@@ -1,4 +1,4 @@
-//! Set up each area of work once: a Wave's committed `config.yaml` and your
+//! Set up each area of work once: a Wave's imported or stored settings and your
 //! own `lf set` values choose how its work runs, with no flags.
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -337,7 +337,7 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
     };
     let infra = setup("infra");
     assert_eq!(infra["graph"]["value"], "code");
-    assert_eq!(infra["graph"]["source"], "repository");
+    assert_eq!(infra["graph"]["source"], "personal");
     assert_eq!(infra["auto"]["value"], "on");
     assert_eq!(infra["auto"]["scope"], "wave");
     assert_eq!(infra["agent"]["value"], "claude");
@@ -350,7 +350,7 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
     assert_eq!(research["graph"]["value"], "repo-flow");
     assert_eq!(research["graph"]["source"], "repository");
     assert_eq!(research["agent"]["value"], "codex:o3");
-    assert_eq!(research["agent"]["source"], "repository");
+    assert_eq!(research["agent"]["source"], "personal");
     assert_eq!(research["tasks_machine"]["source"], "builtin");
 
     let plain = setup("plain");
@@ -399,7 +399,15 @@ fn your_own_value_wins_for_you_until_you_unset_it() {
     let shared_path = repo.path().join(".lf/wave/research/config.yaml");
     let shared = std::fs::read_to_string(&shared_path).unwrap();
 
-    ok(&["--wave", "research", "set", "agent", "claude:haiku"]);
+    ok(&[
+        "--work",
+        "research",
+        "config",
+        "set",
+        "agent",
+        "claude:haiku",
+        "--local",
+    ]);
     assert_eq!(
         launch_agent(repo.path(), home.path(), Some("research")),
         "claude:haiku"
@@ -407,9 +415,9 @@ fn your_own_value_wins_for_you_until_you_unset_it() {
     assert_eq!(agent()["source"], "personal");
     assert_eq!(std::fs::read_to_string(&shared_path).unwrap(), shared);
 
-    ok(&["--wave", "research", "unset", "agent"]);
+    ok(&["--work", "research", "config", "unset", "agent", "--local"]);
     assert_eq!(agent()["value"], "codex:o3");
-    assert_eq!(agent()["source"], "repository");
+    assert_eq!(agent()["source"], "personal");
     assert!(!lf(repo.path(), home.path(), &["set", "release", "x"])
         .status
         .success());
@@ -427,13 +435,17 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
     );
     repo.stage_all();
     repo.commit("Misplace a repository setting");
+    // A released Work row that has not imported its files can still resolve them.
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
-        &store,
-        repo.path().to_str().unwrap(),
-        "infra",
-    )
-    .unwrap();
+    let repo_key = loopflow_execution::repository::discover(repo.path())
+        .unwrap()
+        .to_string();
+    let wave = loopflow_execution::work::wave::Wave::new(
+        loopflow_model::id::WaveId::new(),
+        "infra".into(),
+        repo_key,
+    );
+    loopflow_execution::work::wave::bootstrap::upsert_wave(&store, &wave).unwrap();
     drop(store);
     let output = lf(
         repo.path(),

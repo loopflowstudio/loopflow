@@ -180,6 +180,14 @@ CREATE TABLE work_settings (
     updated_at INTEGER NOT NULL,
     PRIMARY KEY(work_id,key)
 ) WITHOUT ROWID;
+-- task_ee98b54cfeb64fe1bff4d6812a9bc41a removes these local import receipts.
+CREATE TABLE legacy_wave_imports (
+    repo_id TEXT NOT NULL REFERENCES repository_plans(id),
+    path TEXT NOT NULL,
+    work_id TEXT NOT NULL REFERENCES tasks(id),
+    PRIMARY KEY(repo_id,path)
+) WITHOUT ROWID;
+CREATE INDEX idx_legacy_wave_imports_work ON legacy_wave_imports(work_id);
 CREATE TABLE work_links (
     id TEXT PRIMARY KEY NOT NULL,
     repo_id TEXT NOT NULL,
@@ -509,6 +517,14 @@ WHEN NEW.work_id IS NOT OLD.work_id OR NEW.key IS NOT OLD.key
     OR NEW.value_json IS NOT OLD.value_json OR NEW.updated_at IS NOT OLD.updated_at
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 CREATE TRIGGER store_revision_work_settings_delete AFTER DELETE ON work_settings
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+CREATE TRIGGER store_revision_legacy_wave_imports_insert AFTER INSERT ON legacy_wave_imports
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_legacy_wave_imports_update AFTER UPDATE ON legacy_wave_imports
+WHEN NEW.repo_id IS NOT OLD.repo_id OR NEW.path IS NOT OLD.path OR NEW.work_id IS NOT OLD.work_id
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_legacy_wave_imports_delete AFTER DELETE ON legacy_wave_imports
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
 -- leaving: tasks.workspace_slug LOO-1199

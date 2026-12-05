@@ -93,10 +93,6 @@ fn destinations(repository: Option<&Path>, wave: Option<&str>) -> Result<Vec<Des
             repository: repo.to_owned(),
         });
         if let Some(wave) = wave {
-            destinations.push(Destination::SharedWave {
-                repository: repo.to_owned(),
-                wave: wave.into(),
-            });
             if crate::config::files::wave_key(repo, wave)?.is_some() {
                 destinations.push(Destination::PersonalWave {
                     repository: repo.to_owned(),

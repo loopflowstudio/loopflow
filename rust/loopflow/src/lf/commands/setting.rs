@@ -14,7 +14,7 @@ pub struct DestinationArgs {
     /// Keep the declaration on this Machine in .lf/config.local.yaml
     #[arg(long, conflicts_with_all = ["global", "config_shared"])]
     pub local: bool,
-    /// Edit the committed repository or Wave configuration explicitly
+    /// Edit the committed repository configuration explicitly
     #[arg(long, id = "config_shared", conflicts_with = "global")]
     pub shared: bool,
 }

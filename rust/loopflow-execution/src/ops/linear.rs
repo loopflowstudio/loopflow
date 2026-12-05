@@ -19,8 +19,7 @@ use crate::provider_auth::{
 };
 use crate::repository::RepoId;
 use crate::store::{
-    open_existing_store, LinearIssueState, PlanningState, ProviderToken, ProviderTokenReplacement,
-    StorageConfig, Store,
+    LinearIssueState, PlanningState, ProviderToken, ProviderTokenReplacement, StorageConfig, Store,
 };
 use crate::work::wave::Wave;
 use loopflow_model::id::WaveId;
@@ -1329,34 +1328,6 @@ async fn refresh_async(
     let mut diagnostics = Vec::new();
     let team_id = selected_linear_team(repo)?;
 
-    if let Some(store) = open_existing_store()
-        .await
-        .map_err(|error| OpsError::Message(format!("failed to open Wave registry: {error}")))?
-    {
-        let origin = crate::work::wave::context::wave_origin(repo);
-        for wave in store
-            .list_waves(Some(&origin.display().to_string()))
-            .await
-            .map_err(|error| {
-                OpsError::Message(format!("failed to inspect Wave registry: {error}"))
-            })?
-        {
-            if wave.parent_wave_id().is_some()
-                && wave.promoted_at().is_none()
-                && !origin
-                    .join(".lf/wave")
-                    .join(wave.slug())
-                    .join("GOAL.md")
-                    .is_file()
-            {
-                diagnostics.push(format!(
-                    "prepared child .lf/wave/{} has no GOAL.md; resume or abandon its promotion",
-                    wave.slug()
-                ));
-            }
-        }
-    }
-
     if team_id.is_none() {
         let message = ".lf/config.yaml has no `repo.tracker.linear.team`; run `lf wave plan connect <wave> --team-key <KEY>`".to_string();
         diagnostics.push(message);
@@ -1945,12 +1916,9 @@ mod tests {
                             "{:?}",
                             result.files
                         );
-                        // The Wave lives on the main checkout, committed, never on the Task branch.
                         assert!(!worktree.join(".lf/wave/ops").exists());
-                        assert!(git(&["ls-files", ".lf/wave/ops"], &main).contains("GOAL.md"));
+                        assert!(!main.join(".lf/wave/ops").exists());
                         assert_eq!(git(&["status", "--porcelain"], &main), "");
-                        let log = git(&["log", "--format=%s", "-3"], &main);
-                        assert!(log.contains("lf wave add: ops"), "{log}");
                     })
                     .await;
                 server.abort();

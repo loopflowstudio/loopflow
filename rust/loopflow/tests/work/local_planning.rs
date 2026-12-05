@@ -636,7 +636,7 @@ fn nested_waves_create_files_and_their_tasks_follow_renames_and_moves() {
     )["task"]
         .clone();
     assert!(by_id["id"].as_str().unwrap().starts_with("task_"));
-    assert!(repo.path().join(".lf/wave").exists());
+    assert!(!repo.path().join(".lf/wave").exists());
     assert!(!repo.path().join(".lf/config.yaml").exists());
 }
 
@@ -794,8 +794,10 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     );
     assert_eq!(wave["tasks"]["items"].as_array().unwrap().len(), 2);
     assert_eq!(wave["project"]["value"]["name"], "inbox");
-    let goal = repo.path().join(".lf/wave/inbox/GOAL.md");
-    std::fs::write(&goal, "## Objective\n\nKeep private parser work local.\n").unwrap();
+    repo.create_file(
+        ".lf/wave/inbox/GOAL.md",
+        "## Objective\n\nKeep private parser work local.\n",
+    );
     let memory = lf(
         repo.path(),
         home.path(),
@@ -908,19 +910,15 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     .output()
     .unwrap();
     assert!(!rejected.status.success());
-    assert!(repo.path().join(".lf/wave").exists());
+    assert!(repo.path().join(".lf/wave/inbox/GOAL.md").is_file());
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let changed = Command::new("git")
         .current_dir(repo.path())
-        .args(["diff", "--name-only"])
+        .args(["status", "--porcelain"])
         .output()
         .unwrap();
     assert!(changed.status.success());
-    // Task creation committed the new Wave's files; only this test's own edits remain.
-    assert_eq!(
-        String::from_utf8_lossy(&changed.stdout),
-        ".lf/wave/inbox/GOAL.md\n"
-    );
+    assert_eq!(String::from_utf8_lossy(&changed.stdout), "?? .lf/\n");
 }
 
 #[test]
@@ -1890,12 +1888,12 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
             .unwrap(),
             17
         );
-        assert!(repo.path().join(".lf/wave").exists());
+        assert!(!repo.path().join(".lf/wave").exists());
     }
 }
 
 #[test]
-fn wave_documents_and_graphs_follow_files() {
+fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() {
     for connected in [false, true] {
         let repo = TestRepo::new();
         let home = tempfile::tempdir().unwrap();
@@ -2038,7 +2036,7 @@ fn wave_documents_and_graphs_follow_files() {
             home.path(),
             &["wave", "status", "instruments/parser", "--json"],
         );
-        assert_eq!(status["wave"]["goal"], "");
+        assert_eq!(status["wave"]["goal"], "Preserve tokens.");
         assert_eq!(status["tasks"]["items"][0]["task"]["id"], task_id);
         assert!(!repo.path().join(".lf/wave").exists());
         assert_eq!(
@@ -2498,7 +2496,7 @@ fn wave_planning_distinguishes_missing_registry_from_unreadable_and_removes_old_
 }
 
 #[test]
-fn wave_add_commits_on_main_and_checkout_edits_reach_status() {
+fn wave_create_from_a_worktree_saves_one_brief_for_both_checkouts() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let checkout = repo.create_named_worktree("wave-documents");
@@ -2513,16 +2511,10 @@ fn wave_add_commits_on_main_and_checkout_edits_reach_status() {
     ];
     let added = lf(&checkout, home.path(), &args);
     assert_eq!(added["created"], true);
-    assert_eq!(added["files"]["state"], "committed");
-    assert_ne!(repo.head_sha(), before, "add commits on the main checkout");
-    assert_eq!(
-        std::fs::read_to_string(repo.path().join(".lf/wave/local/GOAL.md")).unwrap(),
-        "## Objective\n\nThe shared objective.\n"
-    );
-    assert!(
-        !checkout.join(".lf/wave/local").exists(),
-        "add must not strand files in the invoking worktree"
-    );
+    assert_eq!(added["files"]["state"], "unchanged");
+    assert_eq!(repo.head_sha(), before);
+    assert!(!repo.path().join(".lf/wave/local").exists());
+    assert!(!checkout.join(".lf/wave/local").exists());
     let again = lf(&checkout, home.path(), &args);
     assert_eq!(again["created"], false);
     assert_eq!(again["id"], added["id"]);
@@ -2550,9 +2542,9 @@ fn wave_add_commits_on_main_and_checkout_edits_reach_status() {
         home.path(),
         &["wave", "status", "local", "--json"],
     );
-    assert_eq!(status["wave"]["goal"], "The checkout objective.");
+    assert_eq!(status["wave"]["goal"], "The shared objective.");
     let listing = lf(&checkout, home.path(), &["wave", "list", "--json"]);
-    assert_eq!(listing[0]["goal"], "The checkout objective.");
+    assert_eq!(listing[0]["goal"], "The shared objective.");
     let main = lf(
         repo.path(),
         home.path(),
@@ -2560,7 +2552,7 @@ fn wave_add_commits_on_main_and_checkout_edits_reach_status() {
     );
     assert_eq!(
         main["wave"]["goal"], "The shared objective.",
-        "each checkout reads its own files"
+        "both checkouts read the saved brief"
     );
     let context = lf(
         &checkout,

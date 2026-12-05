@@ -3296,22 +3296,21 @@ fn served_wave_lifecycle_matches_cli_and_keeps_the_same_wave() {
         assert_eq!(moved["from"], name);
         assert_eq!(moved["to"], renamed);
         assert!(!repo.path().join(format!(".lf/wave/{name}")).exists());
-        let goal = repo.path().join(format!(".lf/wave/{renamed}/GOAL.md"));
-        assert!(goal.exists());
+        assert!(!repo.path().join(".lf/wave").exists());
         let preview = apply(Write::WaveRemove {
             directory: repo.path().into(),
             wave: renamed.clone(),
             preview: true,
         });
         assert_eq!(preview["id"], moved["id"]);
-        assert!(goal.exists(), "preview must keep the Wave's files");
+        assert_eq!(preview["has_files"], false);
         let removed = apply(Write::WaveRemove {
             directory: repo.path().into(),
             wave: renamed,
             preview: false,
         });
         assert_eq!(removed["id"], moved["id"]);
-        assert!(!goal.exists());
+        assert!(!repo.path().join(".lf/wave").exists());
     }
 }
 

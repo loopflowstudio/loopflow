@@ -77,7 +77,7 @@ fn render_wave_context(repo: &Path, wave: &str) -> String {
         Err(error) => format!("Graph catalog unavailable: {error}"),
     };
     format!(
-        "Drive the '{wave}' Wave's goal forward using its checkout-local files.\n\n<lf:goal-context>\nAvailable graphs:\n{graphs}\n</lf:goal-context>\n\n<lf:wave-executive-loop>\n1. What is most important?\n2. What signals are arriving?\n3. What works?\n4. What does not?\n5. What is the current strategy?\n6. How should strategy adjust?\n</lf:wave-executive-loop>"
+        "Drive the '{wave}' Wave's goal forward.\n\n<lf:goal-context>\nAvailable graphs:\n{graphs}\n</lf:goal-context>\n\n<lf:wave-executive-loop>\n1. What is most important?\n2. What signals are arriving?\n3. What works?\n4. What does not?\n5. What is the current strategy?\n6. How should strategy adjust?\n</lf:wave-executive-loop>"
     )
 }
 
@@ -832,13 +832,17 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-            // Source discovery preserves ancestry; diagnostics no longer inline bodies.
+            // Saved briefs keep following their Work while legacy notes follow the checkout.
             let prompt = components
                 .docs
                 .iter()
                 .map(|doc| doc.content.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
+            assert_eq!(
+                prompt.matches("infrastructure/release objective").count(),
+                1
+            );
             let ancestor = if address.starts_with("product/") {
                 "Product memory"
             } else {

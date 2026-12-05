@@ -646,6 +646,7 @@ mod tests {
             "tracker_actions",
             "plan_carriers",
             "plan_changes",
+            "legacy_wave_imports",
             "plan_unsent",
         ] {
             let trigger: String = conn

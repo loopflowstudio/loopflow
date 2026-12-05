@@ -748,15 +748,20 @@ fn file_layers(
         .map(|repo| settings::stored_lineage(repo, wave, home))
         .transpose()?
         .unwrap_or_default();
-    let names = work
+    let named: Vec<_> = work
+        .iter()
+        .filter(|item| item.short_name.is_some())
+        .collect();
+    let names: Vec<_> = named
         .iter()
         .filter_map(|item| item.short_name.as_deref())
-        .collect::<Vec<_>>();
+        .collect();
     let wave = if work.is_empty() {
         selected_wave(repo_root, wave)?
     } else {
         (!names.is_empty()).then(|| names.join("/"))
     };
+    let imported: Vec<_> = named.iter().map(|item| item.legacy_imported).collect();
     if work.is_empty() && wave.is_some() {
         // Released checkouts can have an authored Wave before it has a Work row.
         if let Some(repo) = repository_path {
@@ -776,6 +781,10 @@ fn file_layers(
         }
         if let Some(wave) = wave.as_deref() {
             for (depth, name) in wave_paths(wave)?.enumerate() {
+                // task_ee98b54cfeb64fe1bff4d6812a9bc41a removes the file fallback.
+                if imported.get(depth) == Some(&true) {
+                    continue;
+                }
                 if let Some((path, value)) =
                     crate::work::wave::config::read_wave_layer(repo_root, name)
                         .map_err(|error| LoadError::InvalidGraph(error.to_string()))?

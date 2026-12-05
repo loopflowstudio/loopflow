@@ -164,7 +164,12 @@ pub fn theme(value: Option<&str>) -> Result<ThemeDeclaration> {
     let address = Destination::PersonalGlobal {}.resolve()?;
     if let Some(value) = value {
         let parsed = crate::config::settings::parse_value("theme", value)?;
-        crate::config::files::edit(&address.path, &["theme"], Some(parsed), address.root())?;
+        crate::config::files::edit(
+            &address.path,
+            &["theme"],
+            Some(parsed),
+            crate::config::keys::Root::General,
+        )?;
     }
     let raw = crate::config::files::read(&address.path)?;
     let entries = edit::Setting::catalogued(&address, "theme").entries(&raw)?;
@@ -249,6 +254,49 @@ fn work_address(
                 .unwrap_or_else(|| PathBuf::from("work_settings"))
         },
     })
+}
+
+pub fn explain_legacy_work(
+    repo: &Path,
+    address: &str,
+    local: bool,
+    key: &str,
+) -> Result<Explanation> {
+    if let Some(work) =
+        crate::config::settings::stored_lineage(repo, Some(address), &crate::store::lf_home_dir())?
+            .last()
+    {
+        return explain_at(&work_address(repo, Some(&work.id), local)?, key);
+    }
+
+    let mut destination = work_address(repo, None, false)?;
+    destination.scope = crate::config::settings::SettingScope::Wave;
+    destination.wave = Some(address.into());
+    explain_at(&destination, key)
+}
+
+/// Bootstrap only on a write. Read-only settings can still resolve files on a released checkout.
+pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
+    let main = crate::repository::discover(repo)?;
+    let home = crate::store::lf_home_dir();
+    let lineage = crate::config::settings::stored_lineage(repo, Some(address), &home)?;
+    let names: Vec<_> = lineage
+        .iter()
+        .filter_map(|work| work.short_name.as_deref())
+        .collect();
+    let name = if names.is_empty() {
+        crate::config::files::wave_name(main.as_path(), address)?
+    } else {
+        names.join("/")
+    };
+    if !crate::work::wave::config::legacy_directory(main.as_path(), &name)
+        .is_some_and(|path| path.is_dir())
+    {
+        return Ok(());
+    }
+    let store = crate::store::open_sqlite(&home.join("loopflow.db"))?;
+    crate::work::wave::bootstrap::import_wave(&store, &main.to_string(), &name)?;
+    Ok(())
 }
 
 pub fn explain_work(
@@ -414,12 +462,12 @@ fn declaration_at(
         .transpose()?;
     let mut parts: Vec<_> = destination.prefix.iter().map(String::as_str).collect();
     parts.extend(key.split('.'));
-    let root = destination.root();
+    let root = crate::config::keys::Root::General;
     let path = &destination.path;
     if parsed.is_some() || unset {
         crate::config::files::edit(path, &parts, parsed, root)?;
     }
-    let text = crate::config::files::settings_text(path, root)?;
+    let text = crate::config::files::read_text(path)?;
     let mut document = Value::Mapping(crate::config::reader::parse(&text, path));
     crate::config::keys::fold(&mut document);
     let preference = crate::config::settings::preference_path(key)?;
@@ -680,7 +728,6 @@ mod tests {
         assert_eq!(prepared.config.agent.to_string(), expected);
         assert_eq!(explained.inspections[0].settings["agent"].value, expected);
     }
-
     #[test]
     fn destinations_bind_save_explanation_and_launch_across_worktrees_and_wave_renames() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
@@ -815,18 +862,6 @@ mod tests {
             Some("different"),
             "skills.probe.agent",
             "claude:other",
-        );
-        let shared_wave = Destination::SharedWave {
-            repository: child.clone(),
-            wave: id.into(),
-        };
-        let saved = set(&shared_wave, "chrome", "false").unwrap();
-        assert_eq!(
-            saved.path,
-            child
-                .canonicalize()
-                .unwrap()
-                .join(".lf/wave/new/config.yaml")
         );
         set(
             &private,

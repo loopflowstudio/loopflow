@@ -1988,7 +1988,11 @@ async fn snapshot_wave(store: &SharedStore, wave: &Wave, checkout: &Path) -> Res
         id: wave.id().to_string(),
         name: wave.slug().to_string(),
         status,
-        goal: loopflow_execution::work::wave::config::read_wave_summary(checkout, wave.slug())?,
+        goal: loopflow_execution::work::wave::config::saved_wave_summary(
+            &store.sqlite,
+            wave,
+            checkout,
+        )?,
         repo,
         active_tasks,
         created_at: wave.created_at().and_then(format_time),

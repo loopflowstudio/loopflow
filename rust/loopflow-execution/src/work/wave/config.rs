@@ -1,3 +1,4 @@
+use loopflow_definitions::text::split_frontmatter;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use std::path::{Path, PathBuf};
@@ -23,11 +24,7 @@ pub enum WaveConfigError {
 /// `Config` layered over the repository's (see `crate::config::load_wave_config`).
 const WAVE_ONLY_KEYS: [&str; 1] = ["id"];
 
-/// Keys released lf reads from a Wave's `config.yaml` and nothing here does.
-/// They stay out of the shared layer, where they would warn as unknown
-/// settings in every checkout that still carries them. `linear` held the
-/// Initiative a Wave linked; `chat` held a chat channel. LOO-1121 deletes
-/// the list.
+/// Provider bindings are separate from settings. The import carries the Linear initiative.
 const RETIRED_WAVE_KEYS: [&str; 2] = ["linear", "chat"];
 
 /// The Wave's own identity from its `config.yaml`.
@@ -112,52 +109,138 @@ fn read_wave_file(repo: &Path, name: &str) -> Result<Option<(PathBuf, Mapping)>,
     Ok(Some((path, mapping)))
 }
 
-/// Registering an identity must distinguish an absent id from unreadable YAML.
-pub(super) fn authored_wave_id(
-    repo: &Path,
-    name: &str,
-) -> Result<Option<loopflow_model::id::WaveId>, WaveConfigError> {
-    let Some((path, content)) = wave_yaml(repo, name)? else {
+#[derive(Debug)]
+pub(super) struct LegacyWave {
+    pub id: Option<loopflow_model::id::WaveId>,
+    pub description: Option<String>,
+    pub settings: std::collections::BTreeMap<String, serde_json::Value>,
+    pub initiative: Option<String>,
+}
+
+/// task_ee98b54cfeb64fe1bff4d6812a9bc41a removes the legacy readers and import.
+pub(super) fn legacy_wave(repo: &Path, name: &str) -> Result<Option<LegacyWave>, WaveConfigError> {
+    let Some(directory) = legacy_directory(repo, name) else {
         return Ok(None);
     };
-    let parse_error = |source| WaveConfigError::Parse {
+    let goal = directory.join("GOAL.md");
+    let config = directory.join("config.yaml");
+    let goal_text = read_legacy_file(&goal)?;
+    let config_text = read_legacy_file(&config)?;
+    if goal_text.is_none() && config_text.is_none() {
+        return Ok(None);
+    }
+    let (frontmatter, body) = goal_text
+        .as_deref()
+        .map(|text| split_frontmatter(text).unwrap_or(("", text)))
+        .unwrap_or_default();
+    let (path, text) = config_text
+        .as_deref()
+        .map_or((&goal, frontmatter), |text| (&config, text));
+    let parse = |source| WaveConfigError::Parse {
         path: path.clone(),
         source,
     };
-    let mut document = serde_yaml_ng::from_str::<Value>(&content).map_err(parse_error)?;
-    if document.is_null() {
-        return Ok(None);
-    }
+    let mapping = serde_yaml_ng::from_str::<Option<Mapping>>(text)
+        .map_err(parse)?
+        .unwrap_or_default();
+    let mut document = Value::Mapping(mapping);
     crate::config::keys::fold(&mut document);
-    let config: WaveConfig = serde_yaml_ng::from_value(document).map_err(parse_error)?;
-    Ok(config.id)
-}
-
-fn wave_yaml(repo: &Path, name: &str) -> Result<Option<(PathBuf, String)>, WaveConfigError> {
-    let path = config_path(repo, name);
-    match crate::observe::read_to_string(&path) {
-        Ok(content) => return Ok(Some((path, content))),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(source) => return Err(WaveConfigError::Read { path, source }),
+    let mut identity: WaveConfig = serde_yaml_ng::from_value(document.clone()).map_err(parse)?;
+    let binding = |values: &Value| {
+        values
+            .get("linear")
+            .and_then(|linear| linear.get("initiative"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+    };
+    let mut initiative = binding(&document);
+    if config_text.is_some() && !frontmatter.is_empty() {
+        let goal_metadata = Value::Mapping(parse_goal_settings(&goal, frontmatter));
+        identity.id = identity.id.or_else(|| {
+            serde_yaml_ng::from_value::<WaveConfig>(goal_metadata.clone())
+                .ok()?
+                .id
+        });
+        initiative = initiative.or_else(|| binding(&goal_metadata));
     }
-    goal_yaml(goal_path(repo, name))
-}
-
-pub(crate) fn goal_settings(path: PathBuf) -> Result<Option<(PathBuf, Mapping)>, WaveConfigError> {
-    Ok(goal_yaml(path)?.map(|(path, content)| {
-        let mapping = parse_goal_settings(&path, &content);
-        (path, mapping)
+    let values = document
+        .as_mapping_mut()
+        .expect("folding retains a mapping");
+    for key in WAVE_ONLY_KEYS.iter().chain(&RETIRED_WAVE_KEYS) {
+        values.remove(*key);
+    }
+    crate::config::settings::filter_file_preferences(
+        &mut document,
+        &path,
+        crate::config::ConfigSource::Repository,
+        crate::config::settings::SettingScope::Wave,
+    );
+    let settings = serde_yaml_ng::from_value(document).map_err(parse)?;
+    Ok(Some(LegacyWave {
+        id: identity.id,
+        settings,
+        initiative,
+        description: (!body.trim().is_empty()).then(|| body.to_owned()),
     }))
 }
 
+pub(crate) fn legacy_directory(repo: &Path, name: &str) -> Option<PathBuf> {
+    let parts = loopflow_model::id::work_path_segments(name)?;
+    let mut path = repo.to_owned();
+    for part in [".lf", "wave"].into_iter().chain(parts) {
+        path.push(part);
+        if crate::observe::is_symlink(&path) {
+            return None;
+        }
+    }
+    Some(path)
+}
+
+pub(super) fn has_legacy_files(repo: &Path, name: &str) -> bool {
+    legacy_directory(repo, name).is_some_and(|directory| {
+        ["GOAL.md", "config.yaml"].iter().any(|file| {
+            let path = directory.join(file);
+            !crate::observe::is_symlink(&path) && crate::observe::is_file(&path)
+        })
+    })
+}
+
+fn read_legacy_file(path: &Path) -> Result<Option<String>, WaveConfigError> {
+    if crate::observe::is_symlink(path) {
+        return Ok(None);
+    }
+    match crate::observe::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(WaveConfigError::Read {
+            path: path.to_owned(),
+            source,
+        }),
+    }
+}
+
+fn wave_yaml(repo: &Path, name: &str) -> Result<Option<(PathBuf, String)>, WaveConfigError> {
+    if loopflow_model::id::work_path_segments(name).is_none() {
+        return Err(WaveConfigError::InvalidPath(name.into()));
+    }
+    let Some(directory) = legacy_directory(repo, name) else {
+        return Ok(None);
+    };
+    let path = directory.join("config.yaml");
+    if let Some(content) = read_legacy_file(&path)? {
+        return Ok(Some((path, content)));
+    }
+    goal_yaml(directory.join("GOAL.md"))
+}
+
 fn goal_yaml(path: PathBuf) -> Result<Option<(PathBuf, String)>, WaveConfigError> {
-    let content = match crate::observe::read_to_string(&path) {
-        Ok(content) => content,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => return Err(WaveConfigError::Read { path, source }),
+    let Some(content) = read_legacy_file(&path)? else {
+        return Ok(None);
     };
     let frontmatter = split_frontmatter(&content)
-        .map(|(yaml, _)| yaml)
+        .map(|(yaml, _)| yaml.to_owned())
         .unwrap_or_default();
     Ok(Some((path, frontmatter)))
 }
@@ -185,51 +268,48 @@ fn parse_mapping(path: &Path, content: &str) -> Mapping {
     }
 }
 
-/// One-line Wave objective for status, PM, and API projections.
-///
-/// The checkout goal is the source of truth. The summary is the first paragraph of
-/// `## Objective`, falling back to the first prose paragraph when that section
-/// is absent.
-pub fn read_wave_summary(repo: &Path, name: &str) -> std::io::Result<String> {
-    match std::fs::read_to_string(goal_path(repo, name)) {
-        Ok(content) => Ok(wave_summary(&content)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(error),
+fn goal_description(repo: &Path, name: &str) -> Result<Option<String>, WaveConfigError> {
+    let Some(directory) = legacy_directory(repo, name) else {
+        return Ok(None);
+    };
+    Ok(
+        read_legacy_file(&directory.join("GOAL.md"))?.and_then(|text| {
+            let body = split_frontmatter(&text).map_or(text.as_str(), |(_, body)| body);
+            (!body.trim().is_empty()).then(|| body.to_owned())
+        }),
+    )
+}
+
+pub fn read_wave_summary(repo: &Path, name: &str) -> Result<String, WaveConfigError> {
+    Ok(goal_description(repo, name)?.map_or_else(String::new, |goal| wave_summary(&goal)))
+}
+
+/// Goal projected by the legacy Wave commands while their wire types move to Work.
+pub fn saved_wave_summary(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    wave: &super::Wave,
+    checkout: &Path,
+) -> anyhow::Result<String> {
+    let id = loopflow_model::id::WorkId::parse(wave.id().as_str())?;
+    let (description, imported) = store.work_brief(&id, wave.slug())?;
+    if description.is_some() || imported {
+        return Ok(description.map_or_else(String::new, |body| wave_summary(&body)));
     }
+    Ok(read_wave_summary(checkout, wave.slug())?)
 }
 
 pub(crate) fn wave_summary(content: &str) -> String {
-    let body = split_frontmatter(content)
-        .map(|(_, body)| body)
-        .unwrap_or_else(|| content.to_string());
-    let objective = markdown_section(&body, "Objective");
+    let objective = markdown_section(content, "Objective");
     let summary = first_paragraph(&objective);
     if summary.is_empty() {
-        first_prose_paragraph(&body)
+        first_prose_paragraph(content)
     } else {
         summary
     }
 }
 
-fn split_frontmatter(content: &str) -> Option<(String, String)> {
-    if !content.starts_with("---") {
-        return None;
-    }
-    let mut parts = content.splitn(3, "---");
-    let _ = parts.next();
-    let frontmatter = parts.next()?;
-    let rest = parts.next()?;
-    let body = rest.strip_prefix('\n').unwrap_or(rest).to_string();
-    Some((frontmatter.to_string(), body))
-}
-
 fn goal_path(repo: &Path, name: &str) -> PathBuf {
     repo.join(".lf/wave").join(name).join("GOAL.md")
-}
-
-/// The committed file holding a Wave's shared setup.
-pub fn config_path(repo: &Path, name: &str) -> PathBuf {
-    repo.join(".lf/wave").join(name).join("config.yaml")
 }
 
 fn markdown_section(content: &str, heading: &str) -> String {
@@ -270,29 +350,9 @@ fn first_prose_paragraph(content: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Update the Wave's `config.yaml`. A Wave without one starts from the
-/// values its GOAL.md frontmatter carried, so moving loses nothing.
-pub(crate) fn update_wave_config(
-    repo: &Path,
-    name: &str,
-    update: impl FnOnce(&mut Mapping) -> Result<(), String>,
-) -> Result<(), String> {
-    crate::config::files::update_settings(
-        &config_path(repo, name),
-        crate::config::keys::Root::Wave,
-        |document| {
-            let values = document
-                .as_mapping_mut()
-                .ok_or_else(|| anyhow::anyhow!("Wave config must be a mapping"))?;
-            update(values).map_err(anyhow::Error::msg)
-        },
-    )
-    .map_err(|error| error.to_string())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{read_wave_config, read_wave_layer, read_wave_summary, update_wave_config};
+    use super::{read_wave_config, read_wave_layer, read_wave_summary};
     use std::path::Path;
 
     struct ConfigRepo {
@@ -328,12 +388,7 @@ mod tests {
         std::fs::write(unrelated.join("config.yaml"), original).unwrap();
         assert!(read_wave_config(repo.path(), "scan").is_none());
 
-        repo.write_config("agent: codex\n");
-        update_wave_config(repo.path(), "scan", |map| {
-            map.insert("agent".into(), "claude".into());
-            Ok(())
-        })
-        .unwrap();
+        repo.write_config("agent: claude\n");
         assert_eq!(repo.layer()["agent"].as_str(), Some("claude"));
         assert_eq!(
             std::fs::read_to_string(unrelated.join("config.yaml")).unwrap(),
@@ -372,56 +427,6 @@ mod tests {
             repo.write_config(empty);
             assert!(repo.layer().as_mapping().unwrap().is_empty());
             assert!(read_wave_config(repo.path(), "scan").unwrap().id.is_none());
-        }
-    }
-
-    #[test]
-    fn first_edit_carries_frontmatter_into_config_yaml() {
-        let repo = ConfigRepo::new();
-        let body = "\n## Objective\n\nKeep tokens λ.\n";
-        repo.write(&format!(
-            "---\nagent: codex\nlinear:\n  initiative: lin-123\n---\n{body}"
-        ))
-        .unwrap();
-        update_wave_config(repo.path(), "scan", |_| Ok(())).unwrap();
-        assert!(!repo.path().join(".lf/wave/scan/config.yaml").exists());
-        update_wave_config(repo.path(), "scan", |map| {
-            map.insert("graph".into(), "code".into());
-            Ok(())
-        })
-        .unwrap();
-        let goal = std::fs::read_to_string(repo.path().join(".lf/wave/scan/GOAL.md")).unwrap();
-        assert!(goal.ends_with(body));
-        assert_eq!(repo.layer()["agent"].as_str(), Some("codex"));
-        assert_eq!(repo.layer()["graph"].as_str(), Some("code"));
-        // A Wave-only key nothing reads still moves with the rest.
-        assert!(
-            std::fs::read_to_string(repo.path().join(".lf/wave/scan/config.yaml"))
-                .unwrap()
-                .contains("initiative: lin-123")
-        );
-    }
-
-    #[test]
-    fn first_edit_rechecks_the_source_of_the_wave_settings() {
-        for creates_config in [false, true] {
-            let repo = ConfigRepo::new();
-            repo.write("---\nagent: codex\n---\n").unwrap();
-            let result = update_wave_config(repo.path(), "scan", |map| {
-                if creates_config {
-                    repo.write_config("agent: codex\n");
-                } else {
-                    repo.write("---\nagent: claude\n---\n").unwrap();
-                }
-                map.insert("graph".into(), "code".into());
-                Ok(())
-            });
-            assert!(result.unwrap_err().contains("changed during this edit"));
-            assert_eq!(
-                repo.path().join(".lf/wave/scan/config.yaml").exists(),
-                creates_config
-            );
-            assert!(repo.layer().get("graph").is_none());
         }
     }
 

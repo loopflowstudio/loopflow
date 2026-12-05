@@ -3149,8 +3149,12 @@ fn execute_command(
         Some(Commands::Wave {
             cmd: WaveCommand::Sync { wave, json },
         }) => {
+            let directory = std::env::current_dir()?;
+            loopflow_execution::runtime::block_on(
+                loopflow_execution::ops::wave_lifecycle::register_authored(&directory),
+            )?;
             let refreshed = loopflow::lf::commands::ops::refresh_status(
-                &std::env::current_dir()?,
+                &directory,
                 wave.as_deref(),
                 loopflow_execution::ops::planning_sync::WaveInventory::Force,
             )?;

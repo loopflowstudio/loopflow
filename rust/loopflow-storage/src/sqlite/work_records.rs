@@ -18,7 +18,102 @@ pub struct WorkSettings {
     pub id: WorkId,
     pub short_name: Option<String>,
     pub values: BTreeMap<String, Value>,
+    pub legacy_imported: bool,
 }
+
+#[derive(Debug)]
+pub struct LegacyWaveImport {
+    pub path: String,
+    pub id: WaveId,
+    pub description: Option<String>,
+    pub settings: BTreeMap<String, Value>,
+    pub initiative: Option<String>,
+}
+
+pub(super) fn import_wave(
+    conn: &Connection,
+    repo: &str,
+    legacy: &LegacyWaveImport,
+) -> StoreResult<()> {
+    let id = legacy.id.as_str();
+    let repository: String = conn
+        .prepare_cached("SELECT repository_id FROM tasks WHERE id=?1")?
+        .query_row([id], |row| row.get(0))?;
+    let imported = conn
+        .prepare_cached("SELECT 1 FROM legacy_wave_imports WHERE work_id=?1")?
+        .exists([id])?;
+    let inserted = conn
+        .prepare_cached(
+            "INSERT OR IGNORE INTO legacy_wave_imports(repo_id,path,work_id) VALUES(?1,lower(?2),?3)",
+        )?
+        .execute(params![repository, legacy.path, id])?;
+    if imported || inserted == 0 {
+        return Ok(());
+    }
+    let mut fields = Vec::new();
+    if let Some(description) = &legacy.description {
+        fields.push(PlanField::Description(Some(description.clone())));
+    }
+    let mut settings = legacy.settings.clone();
+    for (key, value) in settings_in(conn, id)? {
+        settings.insert(key, value);
+    }
+    if !settings.is_empty() {
+        fields.push(PlanField::Settings(settings));
+    }
+    apply_work(conn, repo, id, &fields, WriteOrigin::Local)?;
+    if let Some(initiative) = &legacy.initiative {
+        let exists = conn.prepare_cached(
+            "SELECT 1 FROM work_links WHERE work_id=?1
+             AND domain='tracker' AND provider='linear' AND external_kind='initiative'
+             UNION ALL
+             SELECT 1 FROM work_links WHERE repo_id=(SELECT repository_id FROM tasks WHERE id=?1)
+               AND domain='tracker' AND provider='linear' AND external_id=?2 AND unlinked_at IS NULL",
+        )?.exists(params![id, initiative])?;
+        if !exists {
+            let binding = PlanField::Binding(LinkBinding {
+                domain: "tracker".into(),
+                provider: "linear".into(),
+                external_kind: "initiative".into(),
+                external_id: initiative.clone(),
+            });
+            validate(&binding)?;
+            apply_link(
+                conn,
+                repo,
+                &format!("link_{id}_initiative"),
+                &[
+                    PlanField::LinkOwner(WorkId::parse(id).map_err(invalid)?),
+                    binding,
+                ],
+                WriteOrigin::Local,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+pub struct WorkBrief {
+    pub id: WorkId,
+    pub path: String,
+    pub description: Option<String>,
+    pub legacy_imported: bool,
+}
+
+fn named_lineage() -> String {
+    format!(
+        "{}, named_lineage AS (
+        SELECT l.id,l.depth,l.repository,t.short_name,t.issue_description,
+               group_concat(t.short_name,'/') OVER (ORDER BY l.depth DESC) AS path
+        FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+    )",
+        crate::work::ancestry::lineage("?1")
+    )
+}
+
+const LEGACY_IMPORTED: &str = "EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.work_id=l.id)
+    OR EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.repo_id=l.repository AND i.path=lower(l.path))";
 
 fn settings_in(conn: &Connection, id: &str) -> StoreResult<BTreeMap<String, Value>> {
     let mut query =
@@ -65,7 +160,7 @@ impl SqliteStore {
         repo: &str,
         address: Option<&str>,
     ) -> StoreResult<Vec<WorkSettings>> {
-        use crate::work::ancestry::{lineage, select_in};
+        use crate::work::ancestry::select_in;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         // File configuration remains readable against a store before the Work migration.
@@ -86,10 +181,10 @@ impl SqliteStore {
             None => WorkId::parse(root.as_str()).map_err(invalid)?,
         };
         let mut query = tx.prepare_cached(&format!(
-            "{} SELECT l.id,t.short_name,s.key,s.value_json
-             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
-             LEFT JOIN work_settings s ON s.work_id=l.id ORDER BY l.depth DESC",
-            lineage("?1"),
+            "{} SELECT l.id,l.short_name,s.key,s.value_json,{LEGACY_IMPORTED}
+             FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
+             ORDER BY l.depth DESC",
+            named_lineage(),
         ))?;
         let mut rows = query.query([&id])?;
         let mut chain: Vec<WorkSettings> = Vec::new();
@@ -100,6 +195,7 @@ impl SqliteStore {
                     id,
                     short_name: row.get(1)?,
                     values: BTreeMap::new(),
+                    legacy_imported: row.get(4)?,
                 });
             }
             if let Some(key) = row.get::<_, Option<String>>(2)? {
@@ -111,6 +207,56 @@ impl SqliteStore {
             }
         }
         Ok(chain)
+    }
+
+    /// A stored brief takes precedence over an older checkout's GOAL.md.
+    pub fn work_brief(&self, work: &WorkId, path: &str) -> StoreResult<(Option<String>, bool)> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT NULLIF(t.issue_description,''),
+                    EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.work_id=t.id)
+                    OR EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.repo_id=t.repository_id AND i.path=lower(?2))
+             FROM tasks t WHERE t.id=?1",
+        )?;
+        Ok(query
+            .query_row(params![work, path], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// The saved briefs of a named Work and its named ancestors, root first.
+    pub fn work_briefs(&self, repo: &str, address: &str) -> StoreResult<Vec<WorkBrief>> {
+        use crate::work::ancestry::select_in;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        if !tx
+            .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='legacy_wave_imports'")?
+            .exists([])?
+        {
+            return Ok(Vec::new());
+        }
+        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
+            return Ok(Vec::new());
+        };
+        let Some(id) = select_in(&tx, &root, &WorkSelector::parse(address))? else {
+            return Ok(Vec::new());
+        };
+        let mut query = tx.prepare_cached(&format!(
+            "{} SELECT l.id,l.path,NULLIF(l.issue_description,''),{LEGACY_IMPORTED}
+             FROM named_lineage l WHERE l.short_name IS NOT NULL ORDER BY l.depth DESC",
+            named_lineage(),
+        ))?;
+        let briefs = query
+            .query_map([id], |row| {
+                Ok(WorkBrief {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    description: row.get(2)?,
+                    legacy_imported: row.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(briefs)
     }
 
     /// Edit the declaration map inside the same transaction that queues the Hub field.

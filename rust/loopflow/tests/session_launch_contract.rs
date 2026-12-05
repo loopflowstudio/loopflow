@@ -2139,9 +2139,9 @@ fn held_named_work_starts_with_its_own_scope() {
     let home = fixture.home.path().join("machine");
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
     let saved = store.session(session).unwrap().unwrap();
-    let (_, manifest) =
-        loopflow_execution::session_record::resolve_manifest(&home, saved.input_key().unwrap())
-            .unwrap();
+    let capture =
+        loopflow_execution::session_record::record_dir(&home, saved.input_key().unwrap()).unwrap();
+    let manifest = loopflow_execution::session_record::read_manifest(&capture).unwrap();
     assert_eq!(manifest.cwd, saved.cwd);
     assert!(manifest
         .subjects

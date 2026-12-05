@@ -8,9 +8,9 @@ Environment configures a process; it never decides what the process is. Values a
 ## Terminal-host context
 
 A work session runs in its Machine server's environment: the server process's
-variables minus `LF_*`, plus `LF_HOME`/`LF_BIN`, built once in
+variables minus `LF_*`, `TERM` and `COLORTERM`, plus `LF_HOME`/`LF_BIN`, built once in
 `session_runtime::start_locked` for every start. The server starts without shell
 startup files, so that is `HOME`, the `PATH` from `os_process::repair_path`, and
-little else. A chat runs in the shell that opens it.
+little else. The holder sets `TERM=xterm-256color` and `COLORTERM=truecolor`. A chat runs in the shell that opens it.
 
 Detached, headless, and held launches scrub exact host-context variable names (`HOST_CONTEXT` in `terminal_host.rs`) rather than prefixes so unrelated variables such as `TMUX_TMPDIR` pass through. Direct interactive chats retain host context.

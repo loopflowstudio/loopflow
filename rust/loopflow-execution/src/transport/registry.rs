@@ -1041,8 +1041,10 @@ fn record_child(
 pub fn machine_environment(
     machine: &loopflow_storage::child::ChildExecutionContext,
 ) -> std::collections::BTreeMap<String, String> {
+    // The server's TERM describes whatever started the server, not the held
+    // terminal; the holder supplies its own.
     let mut env = crate::os_process::current_environment()
-        .filter(|(name, _)| !name.starts_with("LF_"))
+        .filter(|(name, _)| !name.starts_with("LF_") && name != "TERM" && name != "COLORTERM")
         .collect::<std::collections::BTreeMap<_, _>>();
     env.insert("LF_HOME".into(), machine.lf_home.display().to_string());
     env.insert("LF_BIN".into(), machine.lf_bin.display().to_string());

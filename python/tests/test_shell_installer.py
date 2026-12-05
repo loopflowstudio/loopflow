@@ -46,10 +46,12 @@ if [ -n "$out" ] && [ "$out" != "/dev/null" ]; then
 fi
 case "$url" in
   */releases\?per_page=*)
-    printf '%s' \
-      '[{"tag_name":"v9.10.0-rc.1","draft":false,"prerelease":true},' \
-      '{"tag_name":"v9.9.10","draft":false,"prerelease":false},' \
-      '{"tag_name":"v9.9.9","draft":false,"prerelease":false}]' ;;
+    printf '%s\n' \
+      '[{"tag_name":"v9.10.0","draft":true,"prerelease":false,"published_at":null},' \
+      '{"tag_name":"v9.9.10","draft":false,"prerelease":false,' \
+      '"published_at":"2026-12-01T12:00:00Z"},' \
+      '{"tag_name":"v9.10.0-rc.1","draft":false,"prerelease":true,' \
+      '"published_at":"2026-12-02T12:00:00Z"}]' ;;
 esac
 if [ "$effective" = "1" ]; then
   case "$url" in
@@ -327,7 +329,7 @@ def test_preview_channel_installs_the_newest_release_and_records_it(
     config.write_text("repo_root: /src")
     result = _run(installer, ["--channel", "preview"], env)
     assert result.returncode == 0, result.stderr
-    assert "/releases/download/v9.9.10/lf-" in (tmp_path / "curl.log").read_text()
+    assert "/releases/download/v9.10.0-rc.1/lf-" in (tmp_path / "curl.log").read_text()
     assert config.read_text() == "repo_root: /src\nstream: preview\n"
 
 
@@ -339,7 +341,7 @@ def test_rerun_follows_the_recorded_channel(
     config.write_text("stream: preview\n")
     result = _run(installer, [], env)
     assert result.returncode == 0, result.stderr
-    assert "/releases/download/v9.9.10/" in (tmp_path / "curl.log").read_text()
+    assert "/releases/download/v9.10.0-rc.1/" in (tmp_path / "curl.log").read_text()
     result = _run(installer, ["--channel=stable"], env)
     assert result.returncode == 0, result.stderr
     assert config.read_text() == "stream: stable\n"

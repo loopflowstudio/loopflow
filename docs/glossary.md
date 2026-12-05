@@ -30,7 +30,7 @@ Every term the docs use, in one plain sentence.
 | **Data directory** | Local Loopflow state (`~/.lf` by default; `LF_HOME` overrides it). |
 | **Steer** | A message sent to running or idle work to redirect it at its next turn or step. |
 | **Harness** / **provider** | The coding agent Loopflow drives: Claude Code, Codex, OpenCode, Pi, or Antigravity. |
-| **Scratch** | The checkout's Git-ignored working notes directory. It lives at `.lf/scratch/` and travels with the checkout across Machines. |
+| **Scratch** | The checkout’s Git-ignored working notes at `.lf/scratch/`, carried across Machines and optionally backed up on `origin`. [Working notes](ops.md#working-notes) |
 
 Work session, worker, chat, and batch are launch kinds; a Session can change
 kind between launches (for example, binding a chat to a Task reopens it as a
@@ -46,6 +46,6 @@ work session). Contributors looking for internal runtime contracts can check
 | **Tracker** | Linear or Asana, when a repository shares its Tasks and Wave plans there with coworkers. |
 | **Hub** | The Machine that orders the plan and, in a Linear or Asana repository, exchanges it with the tracker. Each Machine is its own hub until you name another with `lf machine hub <machine>`. |
 | **Pull request** (**PR**) | A proposal to merge a branch into `main` (or a stack parent) on GitHub. |
-| **Land** | Merging a PR into its base branch (`lf land --wait-and-fix` repairs CI until it merges). |
+| **Land** | Merging a PR into its base branch (`lf land` arms auto-merge and repairs CI until it merges). |
 | **CI** | Automated tests and lint checks that run on every PR. |
 | **Token** | The unit LLMs measure text and cost in (roughly three quarters of a word). |

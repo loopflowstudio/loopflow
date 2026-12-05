@@ -8,8 +8,8 @@ use grep_searcher::{sinks::UTF8, SearcherBuilder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::checkout_file::{open_file, parent_directory};
 use super::{file_context, file_store, task_error, TaskFileInventory, MAX_FILE_BYTES};
+use crate::machine::files::{open_file, parent_directory};
 use crate::ops::OpsResult;
 
 pub(super) const MAX_HITS: usize = 100;

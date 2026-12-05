@@ -5,8 +5,11 @@
 
 use crate::name::portable_name;
 
-/// Launcher guidance every launch carries: how to work, Tasks and notes.
+/// Launcher guidance every launch carries: driving lf, Tasks, delegation and notes.
 pub const LOOPFLOW_DOC: &str = include_str!("builtins/LOOPFLOW.md");
+
+/// Default engineering principles and voice; repositories and homes may replace or extend it via SOUL.md.
+pub const SOUL_DOC: &str = include_str!("builtins/SOUL.md");
 
 /// What a headless launch is told: nobody is in the conversation.
 pub const MODE_HEADLESS: &str = include_str!("builtins/modes/headless.md");
@@ -197,7 +200,7 @@ mod tests {
             .contains("cmd: sync"));
         assert!(get_builtin_graph("deliver")
             .expect("Task final graph")
-            .contains("- cmd: land --wait-and-fix"));
+            .contains("- cmd: land"));
         assert!(get_builtin_graph("finish-delivery").is_none());
         assert!(get_builtin_skill("follow-through").is_none());
 
@@ -207,12 +210,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_skills_do_not_name_retired_child_controls() {
+    fn builtin_skills_do_not_name_retired_commands() {
         let retired = [
             "lf session ready",
             "lf session complete",
             "lf handoff",
             "lf reviews",
+            "lf pr ",
+            "lf arm",
+            "--wait-and-fix",
             "lf task receipt",
             "lf task acknowledge",
             "lf task decide",
@@ -313,7 +319,7 @@ mod tests {
     fn optimize_is_a_subroutine_that_leaves_delivery_to_its_caller() {
         let graph = get_builtin_graph("optimize").expect("optimize graph");
         let steps: Vec<_> = graph.lines().filter(|l| !l.starts_with('#')).collect();
-        for delivery in ["deliver", "pr-publish", "land", "interactive:"] {
+        for delivery in ["deliver", "review-and-publish", "land", "interactive:"] {
             assert!(!steps.iter().any(|s| s.contains(delivery)), "{delivery}");
         }
     }
@@ -387,5 +393,32 @@ mod tests {
         }
         assert!(super::get_builtin_doc("reference").is_none());
         assert!(super::get_builtin_doc("missing-topic").is_none());
+    }
+
+    #[test]
+    fn builtin_skills_omit_identity_framing_and_the_user() {
+        for (name, content) in BUILTIN_SKILLS.iter() {
+            for (index, line) in content.lines().enumerate() {
+                let trimmed = line.trim();
+                assert!(
+                    !trimmed.starts_with("You are a ")
+                        && !trimmed.starts_with("This prompt helps with"),
+                    "builtin skill `{name}` line {} uses identity/preamble framing: {trimmed}",
+                    index + 1
+                );
+                let lower = trimmed.to_ascii_lowercase();
+                if let Some(pos) = lower.find("the user") {
+                    let tail = &lower[pos..];
+                    let allowed = tail.starts_with("the user docs")
+                        || tail.starts_with("the user guide")
+                        || tail.starts_with("the user-facing");
+                    assert!(
+                        allowed,
+                        "builtin skill `{name}` line {} refers to 'the user': {trimmed}",
+                        index + 1
+                    );
+                }
+            }
+        }
     }
 }

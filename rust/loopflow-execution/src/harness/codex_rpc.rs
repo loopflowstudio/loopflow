@@ -56,7 +56,7 @@ impl Connection {
             .request(
                 "initialize",
                 json!({"clientInfo": {
-                    "name": "loopflow", "title": "loopflow", "version": env!("CARGO_PKG_VERSION")
+                    "name": "loopflow", "title": "loopflow", "version": crate::build_identity::version()
                 }}),
             )
             .await?;

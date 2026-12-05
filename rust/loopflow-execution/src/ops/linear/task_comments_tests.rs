@@ -44,7 +44,6 @@ async fn deliver(store: &crate::store::Store, repo: &std::path::Path) -> crate::
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::All,
-        crate::ops::tracker::drain::Bound::PASS,
     )
     .await
     .map(|_| ())

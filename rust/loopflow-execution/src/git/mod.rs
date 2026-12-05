@@ -32,19 +32,6 @@ pub struct BranchInfo {
     pub new_branch: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, clap::ValueEnum)]
-#[serde(rename_all = "snake_case")]
-pub enum LandStrategy {
-    SquashMerge,
-    LocalMerge,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct LandResult {
-    pub merged_commit: String,
-    pub branch_deleted: bool,
-}
-
 /// Exclusive use of a release or deletion worktree path while it is created
 /// or removed; ordinary Task checkouts never take one.
 #[derive(Debug)]
@@ -192,6 +179,10 @@ pub fn git_stdout(repo: &Path, args: &[&str]) -> Result<String, GitError> {
 }
 
 fn successful_stdout(args: &[&str], output: Output) -> Result<String, GitError> {
+    Ok(String::from_utf8_lossy(&successful_output(args, output)?).into_owned())
+}
+
+fn successful_output(args: &[&str], output: Output) -> Result<Vec<u8>, GitError> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -209,7 +200,7 @@ fn successful_stdout(args: &[&str], output: Output) -> Result<String, GitError> 
             },
         });
     }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    Ok(output.stdout)
 }
 
 pub(crate) fn git_stdout_inheriting(
@@ -227,21 +218,6 @@ pub(crate) fn find_worktree_for_branch(
     Ok(worktrees::registered_worktrees(repo)?
         .into_iter()
         .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path)))
-}
-
-fn run_gh(repo: &Path, args: &[&str]) -> Result<Output, GitError> {
-    Ok(Command::new("gh").args(args).current_dir(repo).output()?)
-}
-
-fn gh_stdout(repo: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = run_gh(repo, args)?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("gh {}", args.join(" ")),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {
@@ -386,11 +362,15 @@ pub fn stash_pop(repo: &Path) -> Result<(), GitError> {
 }
 
 pub fn ref_exists(repo: &Path, ref_name: &str) -> Result<bool, GitError> {
-    Ok(
-        run_git(repo, &["rev-parse", "--verify", "--quiet", ref_name])?
-            .status
-            .success(),
-    )
+    Ok(ref_tip(repo, ref_name)?.is_some())
+}
+
+pub(crate) fn ref_tip(repo: &Path, ref_name: &str) -> Result<Option<String>, GitError> {
+    let output = run_git(repo, &["rev-parse", "--verify", "--quiet", ref_name])?;
+    Ok(output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned()))
 }
 
 /// Push and set upstream tracking.
@@ -695,6 +675,25 @@ pub fn commit(repo: &Path, message: &str, inherit: &impl Fn(&mut Command)) -> Re
     Ok(())
 }
 
+fn commit_tree(
+    repo: &Path,
+    tree: &str,
+    parent: Option<&str>,
+    message: &str,
+) -> Result<String, GitError> {
+    let name = format!("user.name={FALLBACK_COMMITTER_NAME}");
+    let email = format!("user.email={FALLBACK_COMMITTER_EMAIL}");
+    let mut args = Vec::new();
+    if !has_git_identity(repo) {
+        args.extend(["-c", &name, "-c", &email]);
+    }
+    args.extend(["commit-tree", "--no-gpg-sign", tree, "-m", message]);
+    if let Some(parent) = parent {
+        args.extend(["-p", parent]);
+    }
+    Ok(git_stdout(repo, &args)?.trim().to_string())
+}
+
 /// Agent notes and Loopflow state; changes here are never a checkout's source work.
 pub(crate) const NON_SOURCE_PATHSPECS: [&str; 1] = [":(exclude).lf"];
 
@@ -720,30 +719,7 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
     git_stdout_inheriting(path, &add, &with_index)?;
     let tree = git_stdout_inheriting(path, &["write-tree"], &with_index)?;
     let message = format!("lf wt prune: source changes in {}", path.display());
-    let commit_tree = ["commit-tree", tree.trim(), "-p", "HEAD", "-m", &message];
-    let commit = if has_git_identity(path) {
-        git_stdout(path, &commit_tree)?
-    } else {
-        let name = format!("user.name={FALLBACK_COMMITTER_NAME}");
-        let email = format!("user.email={FALLBACK_COMMITTER_EMAIL}");
-        let mut args = vec!["-c", &name, "-c", &email];
-        args.extend(commit_tree);
-        git_stdout(path, &args)?
-    };
-    Ok(commit.trim().to_string())
-}
-
-pub fn pr_exists(repo: &Path) -> Result<bool, GitError> {
-    let output = run_gh(repo, &["pr", "view", "--json", "state", "-q", ".state"])?;
-    if !output.status.success() {
-        return Ok(false);
-    }
-    Ok(!String::from_utf8_lossy(&output.stdout).trim().is_empty())
-}
-
-pub fn pr_create_draft(repo: &Path) -> Result<String, GitError> {
-    let url = gh_stdout(repo, &["pr", "create", "--draft", "--fill"])?;
-    Ok(url.trim().to_string())
+    commit_tree(path, tree.trim(), Some("HEAD"), &message)
 }
 
 /// Fetch origin/main_branch and reset the local branch to that exact commit.
@@ -1062,6 +1038,7 @@ pub(crate) fn worktree_add_inheriting(
     inherit: &impl Fn(&mut Command),
 ) -> Result<(), GitError> {
     let path_str = path.to_string_lossy();
+    let existing_branch = !matches!(mode, WorktreeBranch::New { .. });
     let args: Vec<&str> = match mode {
         WorktreeBranch::New { start_point } => {
             vec![
@@ -1107,6 +1084,9 @@ pub(crate) fn worktree_add_inheriting(
     }
     mark_lf_created(path, inherit);
     scratch::ensure(path)?;
+    if existing_branch {
+        scratch::restore_if_empty(path, true);
+    }
     Ok(())
 }
 
@@ -1457,47 +1437,6 @@ pub fn push(
     }
     git_stdout_inheriting(worktree, &args, inherit)?;
     Ok(())
-}
-
-pub fn land(
-    worktree: &Path,
-    strategy: LandStrategy,
-    main_branch: &str,
-) -> Result<LandResult, GitError> {
-    let feature_branch = git_stdout(worktree, &["rev-parse", "--abbrev-ref", "HEAD"])?
-        .trim()
-        .to_string();
-    git_stdout(worktree, &["checkout", main_branch])?;
-    match strategy {
-        LandStrategy::SquashMerge => {
-            git_stdout(worktree, &["merge", "--squash", &feature_branch])?;
-            git_stdout(
-                worktree,
-                &["commit", "-m", &format!("Squash merge {}", feature_branch)],
-            )?;
-        }
-        LandStrategy::LocalMerge => {
-            git_stdout(
-                worktree,
-                &[
-                    "merge",
-                    "--no-ff",
-                    &feature_branch,
-                    "-m",
-                    &format!("Merge {}", feature_branch),
-                ],
-            )?;
-        }
-    }
-    let merged_commit = git_stdout(worktree, &["rev-parse", "HEAD"])?
-        .trim()
-        .to_string();
-    let delete_output = run_git(worktree, &["branch", "-d", &feature_branch])?;
-    let branch_deleted = delete_output.status.success();
-    Ok(LandResult {
-        merged_commit,
-        branch_deleted,
-    })
 }
 
 /// List file paths changed between two commits.

@@ -177,18 +177,16 @@ mod tests {
     fn terminal() -> (std::fs::File, std::fs::File) {
         let (mut master, mut slave) = (-1, -1);
         // SAFETY: openpty initializes both descriptors on success.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0);
         // SAFETY: openpty returned two newly owned descriptors.
         unsafe {
             use std::os::fd::FromRawFd;

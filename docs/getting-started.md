@@ -17,7 +17,7 @@ Claude Code, Codex, OpenCode, Pi (1.3+), or Antigravity. Pull requests also need
 in.
 
 Prefer Cargo? `cargo install --git https://github.com/loopflowstudio/loopflow --bin lf`.
-On macOS, [`Loopflow-latest.dmg`](https://downloads.loopflow.studio/Loopflow-latest.dmg)
+On macOS, [`Loopflow.dmg`](https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg)
 bundles `lf` and its local server with Loopflow Desktop.
 
 ## 1. Launch an agent
@@ -133,23 +133,25 @@ lf task auto off <ID>            # wait at the next interactive step and disarm 
 
 `lf task auto on` turns auto on and runs the Task: an agent stands in at each
 remaining interactive step, then `deliver` runs `reflect` (folds your feedback
-into skill improvements) and `lf land --wait-and-fix` (syncs, marks the PR
-ready, pushes once, and repairs failing CI until the PR merges). It returns once
-the run starts, like `lf task run` (`-b` waits until merge). The Task completes
-when its PR merges, and `lf wt prune` cleans up finished worktrees later.
+into skill improvements) and `lf land` (syncs, arms exact-head auto-merge, and
+repairs failing CI until the PR merges). It returns once the run starts, like
+`lf task run` (`-b` waits until merge). The Task completes when its PR merges,
+and `lf wt prune` cleans up finished worktrees later.
 
-The same landing commands work on any branch outside a Task:
+The same delivery verbs work on any branch outside a Task:
 
 ```bash
-lf land                          # request auto-merge and return
-lf land --wait-and-fix           # stay until merged, repairing CI failures along the way
+lf publish                       # push and create or update a ready PR
+lf submit                        # sync and publish the exact head for a person to merge
+lf land                          # sync, arm auto-merge, and repair CI until merged
+lf land --no-wait                # arm auto-merge and return; nothing watches
 ```
 
 ## Keep Loopflow updated
 
 ```bash
 lf install                       # update on the recorded stream (stable by default)
-lf install --preview             # follow every release as it ships
+lf install --preview             # follow candidates and finals
 lf install --dev                 # follow green main builds (needs gh auth)
 lf install --stable              # follow stable again
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)

@@ -8,11 +8,11 @@ use std::process::Command;
 use loopflow_execution::durable::WorkStatus;
 use loopflow_execution::ops::task::{task_complete, task_snapshot, task_status};
 use loopflow_execution::ops::{
-    commit_workflow, current_pr, present_pr_review, CommitOptions, CommitPush, NullProgress,
-    OpsError, PrOptions,
+    commit_workflow, current_pr, CommitOptions, CommitPush, NullProgress, OpsError, PrOptions,
 };
 use loopflow_execution::work::task::{
-    GithubPr, PrMergeMode, PrMergeRequest, PrPhase, PrPresentation, PrPublication,
+    GithubObservation, GithubObservationResult, GithubPr, PrMergeMode, PrMergeRequest, PrPhase,
+    PrPresentation, PrPublication,
 };
 use loopflow_test_support::TestRepo;
 use support::{
@@ -26,7 +26,7 @@ fn create_or_update_pr(
     repo: &std::path::Path,
     options: &PrOptions,
     progress: &impl loopflow_execution::ops::Progress,
-) -> Result<loopflow_execution::ops::PrResult, OpsError> {
+) -> Result<loopflow_execution::ops::Published, OpsError> {
     let home = std::env::var_os("LF_HOME").expect("fixture selects a disposable Machine");
     loopflow_execution::journal::with_test_ledger(
         std::path::PathBuf::from(home).join("loopflow.db"),
@@ -52,15 +52,13 @@ case "$1 $2" in
     printf '[{"url":"https://example.com/pr/1","number":1,"state":"OPEN","isDraft":%s,"headRefOid":"%s"}]\n' "$draft" "$(git rev-parse HEAD)"
     ;;
   'pr create')
-    readiness=open
     while [ "$#" -gt 0 ]; do
       case "$1" in
-        --draft) readiness=draft ;;
         --body) shift; printf '%s' "$1" > "$state.body" ;;
       esac
       shift
     done
-    printf '%s' "$readiness" > "$state"
+    printf open > "$state"
     echo 'https://example.com/pr/1'
     ;;
   'pr edit')
@@ -70,6 +68,7 @@ case "$1 $2" in
     done
     ;;
   'pr ready')
+    if [ "$3" = --undo ]; then printf draft > "$state"; exit 0; fi
     if [ -f "$state.fail-ready" ]; then echo 'promotion failed' >&2; exit 1; fi
     printf open > "$state"
     ;;
@@ -111,10 +110,6 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
         );
         output.stdout
     };
-    assert_eq!(
-        String::from_utf8(run(&["pr"])).unwrap().trim(),
-        "No open PR for the current branch."
-    );
     run(&["commit", "--no-push", "-m", "Record local work"]);
     let committed = repo.head_sha();
     assert_ne!(before, committed);
@@ -131,19 +126,30 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
     let worktrees: serde_json::Value =
         serde_json::from_slice(&run(&["wt", "list", "--json"])).unwrap();
     assert_eq!(worktrees.as_array().unwrap().len(), 1);
-    for verb in ["publish", "open"] {
-        run(&[
-            "pr",
-            verb,
-            "--title",
-            "Ordinary branch",
-            "--body",
-            "No Task required.",
-        ]);
-        assert_eq!(fs::read_to_string(&state).unwrap(), "draft");
-        let status = String::from_utf8(run(&["pr"])).unwrap();
-        assert!(status.contains("#1") && status.contains("https://example.com/pr/1"));
-    }
+    let receipt = String::from_utf8(run(&[
+        "publish",
+        "--title",
+        "Ordinary branch",
+        "--body",
+        "No Task required.",
+    ]))
+    .unwrap();
+    assert_eq!(fs::read_to_string(&state).unwrap(), "open");
+    assert_eq!(
+        receipt.lines().last(),
+        Some("created #1 open https://example.com/pr/1")
+    );
+    assert_eq!(presentation_attempts(&marker), 0);
+    let updated: serde_json::Value = serde_json::from_slice(&run(&[
+        "publish",
+        "--json",
+        "--title",
+        "Ordinary branch",
+        "--body",
+        "No Task required.",
+    ]))
+    .expect("publish --json prints only JSON on stdout");
+    assert_eq!(updated["created"], false);
     let remote = Command::new("git")
         .args(["ls-remote", "origin", "refs/heads/ordinary"])
         .current_dir(repo.path())
@@ -163,73 +169,6 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
 }
 
 #[test]
-fn publish_and_open_keep_existing_pr_readiness() {
-    {
-        let home = tempfile::TempDir::new().unwrap();
-        let state = home.path().join("pr-state");
-        let gh = draft_pr_script(&state);
-        let marker = home.path().join("present.log");
-        let open = counting_open_script(&marker);
-        let _env = EnvGuard::with_lf_home(
-            &[("gh", &gh), ("open", &open), ("xdg-open", &open)],
-            home.path(),
-        );
-        let repo = TestRepo::new();
-        let base = repo.head_sha();
-        create_changed_branch(&repo, "feature");
-        let task = register_task_with_pr(home.path(), repo.path(), "feature", &base);
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-
-        for (command, expected) in [
-            ("open", "draft"),
-            ("open", "draft"),
-            ("publish", "draft"),
-            ("publish", "open"),
-            ("open", "open"),
-        ] {
-            if command == "publish" && expected == "open" {
-                fs::write(&state, "open").unwrap();
-            }
-            let args = [
-                command,
-                "--title",
-                "Review the work",
-                "--body",
-                "Current work.",
-            ];
-            {
-                let output = Command::new(loopflow_test_support::lf_binary())
-                    .args(["pr"])
-                    .args(args)
-                    .current_dir(repo.path())
-                    .output()
-                    .unwrap();
-                assert!(
-                    output.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-            }
-            assert_eq!(current_pr(repo.path()).unwrap().unwrap().state, expected);
-            let pr = runtime
-                .block_on(task.store.active_task_pr(&task.task.id))
-                .unwrap()
-                .unwrap();
-            let publication = pr.publication.unwrap();
-            assert_eq!(publication.github.unwrap().number, 1);
-            let body = fs::read_to_string(state.with_extension("body")).unwrap();
-            assert!(body.contains(if expected == "draft" {
-                "is a draft"
-            } else {
-                "published for review"
-            }));
-            assert_eq!(publication.presentation.unwrap().body, body);
-        }
-        assert_eq!(presentation_attempts(&marker), 3);
-    }
-}
-
-#[test]
 fn failed_draft_promotion_stays_draft_and_can_retry() {
     let home = tempfile::TempDir::new().unwrap();
     let state = home.path().join("pr-state");
@@ -240,23 +179,26 @@ fn failed_draft_promotion_stays_draft_and_can_retry() {
     let base = repo.head_sha();
     create_changed_branch(&repo, "feature");
     let task = register_task_with_pr(home.path(), repo.path(), "feature", &base);
-    let mut options = PrOptions {
+    let options = PrOptions {
         title: Some("Ready work".to_string()),
         body: Some("Current work.".to_string()),
         agent: None,
-        draft: true,
     };
     create_or_update_pr(repo.path(), &options, &NullProgress).unwrap();
-    let draft_body = fs::read_to_string(state.with_extension("body")).unwrap();
-    assert!(draft_body.contains("is a draft"));
-
-    options.draft = false;
+    let published_body = fs::read_to_string(state.with_extension("body")).unwrap();
+    let draft = Command::new("gh")
+        .args(["pr", "ready", "--undo"])
+        .current_dir(repo.path())
+        .status()
+        .unwrap();
+    assert!(draft.success());
+    assert_eq!(current_pr(repo.path()).unwrap().unwrap().state, "draft");
     fs::write(&failure, "fail").unwrap();
     assert!(create_or_update_pr(repo.path(), &options, &NullProgress).is_err());
     assert_eq!(current_pr(repo.path()).unwrap().unwrap().state, "draft");
     assert_eq!(
         fs::read_to_string(state.with_extension("body")).unwrap(),
-        draft_body
+        published_body
     );
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let retained = runtime
@@ -265,7 +207,7 @@ fn failed_draft_promotion_stays_draft_and_can_retry() {
         .unwrap();
     assert_eq!(
         retained.publication.unwrap().presentation.unwrap().body,
-        draft_body
+        published_body
     );
 
     fs::remove_file(failure).unwrap();
@@ -303,7 +245,6 @@ fn existing_draft_without_local_publication_retains_identity_when_promotion_fail
         title: Some("Adopt existing work".into()),
         body: Some("Current work.".into()),
         agent: None,
-        draft: false,
     };
     fs::write(&state, "draft").unwrap();
     fs::write(&failure, "fail").unwrap();
@@ -556,7 +497,6 @@ fn pr_create_calls_gh() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("test title".to_string()),
             body: Some("test body".to_string()),
             agent: None,
@@ -592,7 +532,6 @@ fn publish_makes_no_presentation_attempt() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("test title".to_string()),
             body: Some("test body".to_string()),
             agent: None,
@@ -627,7 +566,6 @@ fn publication_refuses_if_copy_generation_changes_the_pushed_head() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: None,
@@ -650,30 +588,6 @@ fn publication_refuses_if_copy_generation_changes_the_pushed_head() {
 }
 
 #[test]
-fn present_pr_review_opens_the_pr_once() {
-    let marker_dir = tempfile::TempDir::new().expect("marker dir");
-    let marker = marker_dir.path().join("present.log");
-    let open_script = counting_open_script(&marker);
-    let _env = EnvGuard::new(&[
-        ("open", open_script.as_str()),
-        ("xdg-open", open_script.as_str()),
-    ]);
-
-    present_pr_review("https://example.com/pr/1").expect("present");
-
-    assert_eq!(
-        presentation_attempts(&marker),
-        1,
-        "pr open must present exactly once once a PR URL exists"
-    );
-    let log = std::fs::read_to_string(&marker).expect("marker");
-    assert!(
-        log.contains("https://example.com/pr/1"),
-        "the presented URL is the published PR URL: {log}"
-    );
-}
-
-#[test]
 fn github_failure_leaves_publication_intent_observable() {
     let home = tempfile::TempDir::new().expect("temp home");
     let _env = EnvGuard::with_lf_home(
@@ -693,7 +607,6 @@ fn github_failure_leaves_publication_intent_observable() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("Persist publication first".to_string()),
             body: Some("The GitHub call will fail.".to_string()),
             agent: None,
@@ -741,7 +654,6 @@ fn configured_feature_generation_adds_task_intent_and_lifecycle_to_pr_copy() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: Some("codex".to_string()),
@@ -804,7 +716,6 @@ fn task_pr_generation_does_not_require_a_controller() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: Some("codex".to_string()),
@@ -870,7 +781,6 @@ fn task_pr_missing_cached_linear_url_refuses_before_remote_mutation() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("Reviewer context".to_string()),
             body: Some("Proof".to_string()),
             agent: None,
@@ -929,8 +839,9 @@ fn manual_merge_observation_preserves_the_task_and_sole_pr() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as published");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .expect("read PR from GitHub")
+        .expect("registered checkout PR");
     let persisted_task = task_status(
         repo.path(),
         Some("INF-123"),
@@ -1017,8 +928,9 @@ fn changed_head_revokes_auto_merge_and_clears_the_stale_request() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("store auto-merge request");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .expect("read PR from GitHub")
+        .expect("registered checkout PR");
     task_status(
         repo.path(),
         Some("INF-123"),
@@ -1115,7 +1027,7 @@ fn pushed_task_commit_revokes_auto_before_exposing_the_new_head() {
 }
 
 #[test]
-fn observed_merge_does_not_complete_a_task_from_status() {
+fn task_complete_observes_a_manual_merge_despite_a_warm_open_pr_cache() {
     let home = tempfile::TempDir::new().expect("temp home");
     let _env = EnvGuard::with_lf_home(&[("gh", gh_merged_pr_script())], home.path());
     let repo = TestRepo::new();
@@ -1141,29 +1053,38 @@ fn observed_merge_does_not_complete_a_task_from_status() {
             head_sha: head,
         }),
     });
+    pr.github_observation = Some(GithubObservation {
+        checked_at: now,
+        result: GithubObservationResult::Fresh,
+    });
     let runtime = tokio::runtime::Runtime::new().expect("task runtime");
     runtime
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as completing");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
-    let persisted_task = task_status(
+    let before = task_status(
         repo.path(),
         Some("INF-123"),
         crate::lf::navigation::command_merges,
     )
-    .expect("reconcile completing PR")
+    .expect("read cached Task status")
     .execution
     .expect("execution");
-    assert!(
-        matches!(
-            persisted_task.observation,
-            loopflow_execution::work::task::Observation::NotRequired
-        ),
-        "status must only read the observed merge: {persisted_task:?}"
+    assert!(!before.status.is_terminal());
+    assert_eq!(
+        runtime
+            .block_on(task.store.active_task_pr(&task.task.id))
+            .unwrap()
+            .unwrap()
+            .phase(),
+        PrPhase::Open
     );
-    assert!(!persisted_task.status.is_terminal());
+
+    task_complete(repo.path(), "INF-123", None, None).expect("complete hand-merged Task");
+    assert_eq!(
+        task.store.sqlite.task_state(&task.task.id).unwrap(),
+        loopflow_execution::durable::TaskState::Done
+    );
     let prs = runtime
         .block_on(task.store.task_prs(&task.task.id))
         .expect("read completing PR");
@@ -1203,8 +1124,9 @@ fn observed_auto_merge_waits_for_an_explicit_completion_request() {
         .block_on(task.store.update_task_pr(&pr))
         .expect("mark PR as completing");
 
-    let report = loopflow_execution::ops::pr_landing::reconcile_repository(repo.path()).unwrap();
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    loopflow_execution::ops::task::reconcile_checkout_pr(repo.path())
+        .expect("read PR from GitHub")
+        .expect("registered checkout PR");
     let persisted_task = task_status(
         repo.path(),
         Some("INF-123"),
@@ -1312,8 +1234,12 @@ fn repeated_status_of_merged_task_never_completes_work() {
 #[test]
 fn end_is_refused_while_a_published_pr_is_unmerged() {
     let home = tempfile::TempDir::new().expect("temp home");
-    let gh_script = write_gh_script("[]", None);
-    let _env = EnvGuard::with_lf_home(&[("gh", gh_script.as_str())], home.path());
+    let gh_script = r#"#!/bin/sh
+if [ "$1" = "api" ]; then
+    printf '{"merged":false,"state":"open","draft":false,"merge_commit_sha":null,"number":912,"html_url":"https://example.com/pr/912","head":{"sha":"%s"}}\n' "$(git rev-parse HEAD)"
+fi
+"#;
+    let _env = EnvGuard::with_lf_home(&[("gh", gh_script)], home.path());
     let repo = TestRepo::new();
     let base = repo.head_sha();
     let branch = "jack/task-pr-proof";
@@ -1321,6 +1247,7 @@ fn end_is_refused_while_a_published_pr_is_unmerged() {
     repo.create_file("notes.md", "unpublished\n");
     repo.stage_all();
     repo.commit("Unpublished work");
+    point_origin_at_github(&repo);
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
 
     let runtime = tokio::runtime::Runtime::new().expect("read runtime");
@@ -1382,7 +1309,6 @@ fn default_branch_refuses_pr_before_committing_or_pushing() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("must not ship".to_string()),
             body: None,
             agent: None,
@@ -1424,7 +1350,6 @@ fn empty_non_task_range_refuses_before_copy_or_github_mutation() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: Some("codex".to_string()),
@@ -1464,7 +1389,6 @@ fn pr_update_refreshes_body() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("updated title".to_string()),
             body: Some("updated body".to_string()),
             agent: None,
@@ -1495,7 +1419,6 @@ fn pr_create_uses_default_base_when_upstream_matches_head() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("test title".to_string()),
             body: Some("test body".to_string()),
             agent: None,
@@ -1542,7 +1465,6 @@ fn pr_auto_generates_title_when_missing() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: Some("some body".to_string()),
             agent: None,
@@ -1583,7 +1505,6 @@ Body:
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: None,
@@ -1644,7 +1565,6 @@ fn pr_copy_moves_to_the_next_agent_when_codex_is_out_of_quota() {
     let result = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: None,
@@ -1704,7 +1624,6 @@ fn pr_copy_starts_on_the_pr_message_skills_own_agent() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: None,
             body: None,
             agent: None,
@@ -1743,7 +1662,6 @@ fn persistent_publication_pushes_committed_docs_and_preserves_local_files() {
     fs::write(persistent.path.join("memory.md"), "next decision\n").unwrap();
     fs::write(persistent.path.join("unrelated.md"), "unpublished\n").unwrap();
     let options = PrOptions {
-        draft: false,
         title: Some("Document accepted decisions".into()),
         body: Some("Durable repository memory.".into()),
         agent: None,

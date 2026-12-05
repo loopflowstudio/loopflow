@@ -8,4 +8,4 @@ steps:
     - realign               # iterate until "Done when" holds and review targets pass
 - compress
 - qa
-- pr-publish
+- review-and-publish

@@ -41,14 +41,14 @@ Each Task carries:
   pauses at `interactive:` steps for your input and runs the rest headless;
   `lf -b task run` or `lf task auto on` runs every step autonomously.
 - **Its own pull request, branch and tracker issue,** kept together, through
-  stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land --wait-and-fix`).
+  stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
 lf task status <ID>                          # where it stands and what it needs from you
 lf session usage --task <ID>                 # tokens and cost across every run
-lf land --wait-and-fix                       # merge when CI passes; repair failures if not
+lf land                                      # merge when CI passes; repair failures if not
 ```
 
 **2. Write down how work runs.** A Task's workflow is a Graph: a YAML list of
@@ -69,7 +69,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 - interactive: design       # stops for you; writes .lf/scratch/plan.md
 - implement                 # commits its work on the branch
 - audit                     # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix  # syncs, marks ready, and merges when CI passes
+- cmd: land                 # syncs, arms auto-merge, and repairs CI until merged
 ```
 
 ```bash
@@ -118,13 +118,13 @@ lf resume                                  # return to this checkout's conversat
 | Stack a dependent Task on an open Task's branch | `lf sync <parent-ID>` |
 | Adopt a dirty checkout or existing conversation as a Task | `lf task create --worktree . --title "…"` |
 | Open a Task conversation here, or in a sibling tab | `lf open --task <ID>` |
-| Merge when checks pass, repairing CI failures automatically | `lf land --wait-and-fix` |
+| Merge when checks pass, repairing CI failures automatically | `lf land` |
 | Track agent cost and context size by Task, Wave, or week | `lf session usage --weekly` |
 | Run Tasks on your own machine over SSH | `lf --machine mini -b task run <ID>` |
 | Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
-| Cut a release from version bump to tag and GitHub Release | `lf repo release run <version>` |
+| Run your repository's configured release process | `lf repo release run <version>` |
 | Sign any Machine in to Codex, GitHub, or Linear, approved in your browser | `lf machine login codex mini` |
 
 ## Requirements
@@ -141,7 +141,7 @@ lf resume                                  # return to this checkout's conversat
 - `~/.local/bin/lf` and `~/.lf/`: the binary, global config, and local SQLite
   stores (`loopflow.db` for active work, `history.db` for turns and history).
 - Worktrees beside your repo, one per Task (`../<repo>.<task>`).
-- `.lf/scratch/` for Git-ignored working notes (carried with the checkout across Machines); `.lf/` once
+- `.lf/scratch/` for Git-ignored working notes (carried across Machines, with opt-in remote backup); `.lf/` once
   you add custom Skills, Graphs, or Waves.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
   only planning state and work memory sync.
@@ -168,7 +168,9 @@ Markdown at its `.md` URL.
 ## Developing Loopflow
 
 `AGENTS.md` is the style guide, `scripts/README.md` covers the test runner, and
-`RELEASE_NOTES.md` carries the release history.
+[GitHub Releases](https://github.com/loopflowstudio/loopflow/releases) carries
+the release history. To cut a Loopflow candidate from the newest dev build or
+promote it to stable, see the [release guide](release/README.md).
 
 ```bash
 uv run python scripts/install.py local       # build under local-bin/

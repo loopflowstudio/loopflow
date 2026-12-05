@@ -1665,7 +1665,7 @@ checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
 name = "loopflow"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1720,14 +1720,14 @@ dependencies = [
 
 [[package]]
 name = "loopflow-definitions"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "serde_yaml_ng",
 ]
 
 [[package]]
 name = "loopflow-execution"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "loopflow-harness"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -1806,7 +1806,7 @@ dependencies = [
 
 [[package]]
 name = "loopflow-model"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "rusqlite",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "loopflow-storage"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1847,7 +1847,7 @@ dependencies = [
 
 [[package]]
 name = "loopflow-terminal"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "loopflow-model",
  "serde",
@@ -1857,7 +1857,7 @@ dependencies = [
 
 [[package]]
 name = "loopflow-test-support"
-version = "0.16.0"
+version = "0.0.0"
 dependencies = [
  "libc",
  "rusqlite",

@@ -856,18 +856,16 @@ printf '%s' "$answer" > "$LF_HOME/$step.answer"
         let mut master = -1;
         let mut slave = -1;
         // SAFETY: valid output pointers; null selects default terminal settings.
-        assert_eq!(
-            unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            },
-            0
-        );
+        let rc = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(rc, 0);
         // SAFETY: openpty returned two fresh independently owned descriptors.
         let mut master = unsafe { fs::File::from_raw_fd(master) };
         // SAFETY: slave is the other fresh descriptor returned by openpty.
@@ -1730,7 +1728,7 @@ fn command_item_parses_and_expands() {
         "ship-ish",
         r#"
 - implement
-- cmd: pr land
+- cmd: land
 "#,
     );
 
@@ -1741,53 +1739,14 @@ fn command_item_parses_and_expands() {
             target: loopflow_execution::definition::Target::Command(item),
             ..
         } => {
-            assert_eq!(item.command, "pr");
-            assert_eq!(item.args, vec!["land"]);
+            assert_eq!(item.command, "land");
+            assert!(item.args.is_empty());
         }
         other => panic!("expected command item, got {other:?}"),
     }
 
     let expanded = compile_graph(&graph, repo).unwrap();
     assert!(matches!(&expanded[1], ConcreteStep::Command(_)));
-}
-
-#[test]
-fn scheduled_release_graph_propagates_the_operation_failure() {
-    let repo = loopflow_test_support::TestRepo::new();
-    let home = TempDir::new().unwrap();
-    let bin = home.path().join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    write_executable(&bin.join("gh"), "#!/bin/sh\nexit 0\n");
-    write_executable(
-        &bin.join("release-publisher"),
-        "#!/bin/sh\necho 'fixture publisher unavailable' >&2\nexit 27\n",
-    );
-    write_graph(
-        repo.path(),
-        "release-run",
-        include_str!("../../../../.lf/graphs/release-run.yaml"),
-    );
-    fs::write(
-        repo.path().join(".lf/config.yaml"),
-        "release:\n  targets:\n    default:\n      publisher: [release-publisher]\n",
-    )
-    .unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-
-    let output = run_lf(
-        repo.path(),
-        home.path(),
-        &["--batch", "graph", "release-run"],
-        Some(&path),
-    );
-
-    assert!(
-        !output.status.success(),
-        "a failed release must fail its scheduled target"
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("fixture publisher unavailable"), "{stderr}");
-    assert!(!stderr.contains("launching agent"), "{stderr}");
 }
 
 #[test]

@@ -370,8 +370,8 @@ lf checkout INF-123
 lf --task INF-123 research "write .lf/scratch/runtime.md"
 lf --task INF-123 research "write .lf/scratch/prompts.md"
 lf commit -m "Reconcile Task research"
-lf pr publish
-lf pr submit
+lf publish
+lf submit
 lf task status INF-123 --json
 ```
 

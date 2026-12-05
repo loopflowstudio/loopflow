@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import os
 import plistlib
-import re
 import subprocess
 from pathlib import Path
 
@@ -15,16 +14,27 @@ RELEASE_BUNDLE_ID = "com.loopflow.mac"
 
 
 def read_release_version(repo_root: Path) -> str:
-    """Use RELEASE_TAG on CI, otherwise the Cargo workspace version."""
-    tag = os.environ.get("RELEASE_TAG")
+    """Use the release stamp or the checkout's nearest version tag."""
+    tag = os.environ.get("LOOPFLOW_RELEASE_TAG")
     if tag:
-        return tag.lstrip("v")
+        return tag.removeprefix("refs/tags/").removeprefix("v")
 
-    cargo_toml = repo_root / "Cargo.toml"
-    match = re.search(r'^version = "([^"]+)"', cargo_toml.read_text(), re.MULTILINE)
-    if not match:
-        raise RuntimeError(f"workspace version not found in {cargo_toml}")
-    return match.group(1)
+    result = subprocess.run(
+        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    version = result.stdout.strip().removeprefix("v")
+    return version if result.returncode == 0 else "0.0.0"
+
+
+def bundle_version(version: str) -> str:
+    base, _, candidate = version.partition("-rc.")
+    major, minor, patch = map(int, base.split("."))
+    stage = int(candidate) if candidate else 999
+    return str(((major * 1000 + minor) * 1000 + patch) * 1000 + stage)
 
 
 def read_source_revision(repo_root: Path) -> str:
@@ -53,7 +63,7 @@ def stamp_bundle_version(info_plist: Path, version: str, revision: str) -> None:
     """Desktop names its version and source revision in every launch and diagnostic."""
     data = plistlib.loads(info_plist.read_bytes())
     data["CFBundleShortVersionString"] = version
-    data["CFBundleVersion"] = version
+    data["CFBundleVersion"] = bundle_version(version)
     data["LoopflowSourceRevision"] = revision
     info_plist.write_bytes(plistlib.dumps(data))
 

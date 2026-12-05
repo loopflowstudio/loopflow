@@ -383,9 +383,7 @@ fn sidebar_step_follows_the_captured_cursor_and_disappears_without_a_graph() {
             )
             .unwrap();
     };
-    store
-        .set_task_graph_step(&id, "land --wait-and-fix")
-        .unwrap();
+    store.set_task_graph_step(&id, "land").unwrap();
     assert_eq!(row().working_group, Some(Shipping));
     mark(loopflow_storage::sqlite::AutoState::Off);
     assert_eq!(row().working_group, Some(Active));

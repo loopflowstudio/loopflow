@@ -6,32 +6,11 @@ action_style: procedural
 ---
 Write the docs people will use when the change ships, before it is built.
 
-Docs written first are the cheapest prototype: an awkward explanation or a
-surprising prerequisite is design feedback.
+Docs written first are the cheapest prototype: an awkward explanation or surprising prerequisite is design feedback.
 
-1. **Start from the chosen direction.** Don't reopen exploration or plan the
-   implementation. If the change has no user-facing docs, say so and finish.
+1. **Follow the settled direction.** Don't reopen exploration or plan implementation; if the change has no user-facing docs, say so and stop.
+2. **Edit in place:** update the shipping README, guide, or reference directly (no second copy in `.lf/scratch/`). Lead with a realistic example and its result, keep it concise and publishable (describing intended behavior without claiming it's built or released), and keep saved human edits intact.
+3. **Read it as a user:** settle details implied by the direction; if writing exposes a genuine design choice, record the exact question in `.lf/scratch/plan.md` and report it.
+4. **Show it:** present each edited doc via `lf desktop files <path>` (on exit 4, give the paths and continue) and record the changed paths in `plan.md`.
 
-2. **Write in place.** Edit the README, guide or reference that will ship,
-   following the project's structure. Lead with a realistic example and its
-   result: a call site for a library, commands and output for a CLI, actions
-   and what appears for an app. Cover what this experience needs and nothing
-   else. One revised paragraph can be enough. These are publishable docs, not
-   a press release or a list of things to document later, and the scratch directory never
-   holds a second copy.
-
-   They describe intended behavior; don't say it is built or released. Keep
-   edits people have saved, and reuse docs that are already good.
-
-3. **Read it as a user.** Can someone follow the example without knowing the
-   implementation? Settle details the direction implies. If writing exposes a
-   real design choice, write the exact question into the plan and
-   report it.
-
-4. **Show it.** Present each edited document with `lf desktop files <path>`.
-   If Desktop is unattached (exit 4), give the paths and continue. Record the
-   changed paths in the plan so the next step reads them.
-
-Finish with the paths and any open question, and an invitation to edit the
-docs or discuss them while work continues. Don't wait for a review nobody
-asked for; silence is not approval.
+Share the edited paths and any open question, then move on without waiting for an unasked review (silence is not approval).

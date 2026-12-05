@@ -15,7 +15,6 @@ pub use checkout_explain::{
 };
 mod explain;
 pub use explain::{explain_task_run, TaskRunAction, TaskRunExplanation};
-mod checkout_file;
 mod directory;
 mod find;
 mod grep;
@@ -1465,7 +1464,7 @@ fn prepare_task_with<T>(
                     task.worktree()?.display()
                 );
             }
-            restore_task_checkout(&store, &task, recover_from).await?;
+            restore_task_checkout(&store, &task, recover_from, !options.from_last_fetch).await?;
             task
         };
         if let Some(source) = &source {
@@ -1505,6 +1504,7 @@ async fn restore_task_checkout(
     store: &SharedStore,
     task: &Task,
     recover_from: Option<&str>,
+    fetch_from_origin: bool,
 ) -> OpsResult<()> {
     let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
     let worktree = task.worktree()?;
@@ -1547,12 +1547,13 @@ async fn restore_task_checkout(
         return finish_task_checkout(store, task).await;
     }
     validate_checkout_restoration(task, &repo)?;
-    let mut args = vec!["worktree".to_string(), "add".into(), "--force".into()];
+    let path = worktree.to_string_lossy();
     // --force replaces only the stale registration at this absent exact path.
     // A different registered path was rejected above; no branch is reset.
     if !crate::git::worktrees::branch_exists(&repo, &task.branch)? {
         let remote = format!("refs/remotes/origin/{}", task.branch);
-        if recovered.is_none()
+        if fetch_from_origin
+            && recovered.is_none()
             && !ref_exists(&repo, &remote)?
             && store
                 .active_task_pr(&task.id)
@@ -1576,22 +1577,26 @@ async fn restore_task_checkout(
             }
             task.base_commit.clone()
         };
-        if crate::git::worktrees::take_ready_checkout(&repo, worktree, &task.branch, &base) {
-            crate::git::mark_lf_created(worktree, &|_| {});
-            return finish_task_checkout(store, task).await;
+        if !crate::git::worktrees::take_ready_checkout(&repo, worktree, &task.branch, &base) {
+            git_output_bytes(
+                &repo,
+                &[
+                    "worktree",
+                    "add",
+                    "--force",
+                    "--no-track",
+                    "-b",
+                    &task.branch,
+                    &path,
+                    &base,
+                ],
+            )?;
         }
-        args.extend([
-            "--no-track".into(),
-            "-b".into(),
-            task.branch.clone(),
-            worktree.display().to_string(),
-            base,
-        ]);
     } else {
-        args.extend([worktree.display().to_string(), task.branch.clone()]);
+        git_output_bytes(&repo, &["worktree", "add", "--force", &path, &task.branch])?;
     }
-    git_output_bytes(&repo, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
     crate::git::mark_lf_created(worktree, &|_| {});
+    crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
     finish_task_checkout(store, task).await
 }
 
@@ -2212,7 +2217,7 @@ async fn place_prepared_task(
         )));
     }
     if task.worktree.is_some() {
-        restore_task_checkout(store, &task, None).await?;
+        restore_task_checkout(store, &task, None, false).await?;
         return Ok(task);
     }
     let pr = prepared.pr(task_id);
@@ -2230,9 +2235,9 @@ async fn place_prepared_task(
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
-    // A competing reservation may have won. Restore its persisted placement,
-    // never the losing caller's plan or PR.
-    if let Err(error) = restore_task_checkout(store, &task, None).await {
+    // A competing reservation may have won. Restore its persisted placement
+    // using the branch and scratch refs already available to placement.
+    if let Err(error) = restore_task_checkout(store, &task, None, false).await {
         if let Err(event_error) = store
             .append_task_event(
                 &task.id,
@@ -2978,17 +2983,25 @@ pub fn task_complete(
         if open > 0 && children.is_none() {
             return Err(refused(open_children_refusal(&store, &task)?));
         }
-        // Only an existing PR needs reconciliation or a checkout mutation lock.
+        // A manual merge may have landed since the last status read.
         let mut pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
-        if pr.as_ref().is_some_and(|pr| pr.phase() != PrPhase::Merged) {
+        let mut refusal = None;
+        if pr
+            .as_ref()
+            .is_some_and(|pr| pr.publication.is_some() && pr.phase() != PrPhase::Merged)
+        {
             pr = reconcile_task_pr_observation(
                 &store,
                 &mut task,
-                crate::ops::pr::PrReadFreshness::Cached,
+                crate::ops::pr::PrReadFreshness::Fresh,
             )
             .await?;
+            if let Observation::Degraded { reason, .. } = &task.observation {
+                refusal = Some(reason.clone());
+            }
         }
-        if let Some(refusal) = completion_refusal(pr.as_ref(), &task.identifier) {
+        if let Some(refusal) = refusal.or_else(|| completion_refusal(pr.as_ref(), &task.identifier))
+        {
             if open > 0 || children.is_some() {
                 return Err(refused(refusal));
             }
@@ -3322,7 +3335,6 @@ async fn sync_tracked_task(
             store,
             repo,
             super::tracker::drain::Scope::Only(owner),
-            super::tracker::drain::Bound::NOW,
         )
         .await?;
     }
@@ -3473,40 +3485,6 @@ pub(crate) async fn task_completion_refusal(
 ) -> OpsResult<Option<String>> {
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
     Ok(completion_refusal(pr.as_ref(), &task.identifier))
-}
-
-/// Reconcile retained delivery on the repository's existing periodic check.
-/// Merge observation does not request Task completion.
-pub(crate) async fn reconcile_delivered_task(
-    store: &SharedStore,
-    task: &mut Task,
-) -> OpsResult<()> {
-    // Local checkout cleanup is not evidence of delivery or Task completion.
-    if let Some(worktree) = &task.worktree {
-        if !worktree.try_exists()? {
-            return Ok(());
-        }
-    }
-    match task_work_status(store, task).await? {
-        WorkStatus::Abandoned => return Ok(()),
-        WorkStatus::Done => return reconcile_task_completion(store, task).await,
-        WorkStatus::Ready => {}
-    }
-    let Some(pr) = store.active_task_pr(&task.id).await.map_err(task_error)? else {
-        return Ok(());
-    };
-    if !matches!(
-        pr.phase(),
-        PrPhase::Open | PrPhase::Publishing | PrPhase::Merged
-    ) {
-        return Ok(());
-    }
-    reconcile_task_pr_observation(store, task, crate::ops::pr::PrReadFreshness::Fresh).await?;
-    if let Observation::Degraded { reason, .. } = &task.observation {
-        return Err(task_error(reason));
-    }
-    // Observing a merge succeeds independently of the Task completion request.
-    reconcile_task_completion(store, task).await
 }
 
 pub(crate) async fn reconcile_task_completion(

@@ -45,7 +45,6 @@ GRAPH_COMMAND = re.compile(r"^\s*-\s*cmd:\s*([a-z0-9_-]+)\s*$", re.MULTILINE)
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}
 SCAN_ROOTS = (
     Path("README.md"),
-    Path("PROMPTS.md"),
     Path("RELEASE_NOTES.md"),
     Path("AGENTS.md"),
     Path(".github/CI.md"),
@@ -286,6 +285,15 @@ def _ordered_migrations(root: Path) -> list[Path]:
             released.append((key, path))
         elif SLUG_MIGRATION.match(path.name):
             slugs.append(path)
+    shallow = (
+        subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        == "true"
+    )
     log = subprocess.run(
         [
             "git",
@@ -306,7 +314,18 @@ def _ordered_migrations(root: Path) -> list[Path]:
         capture_output=True,
         text=True,
     )
-    merged = [Path(line).name for line in log.stdout.splitlines()] if log.returncode == 0 else []
+    merged: list[str] = []
+    packaged = root / "rust/loopflow-storage/migration-order.txt"
+    if (shallow or log.returncode != 0) and packaged.is_file():
+        for line in packaged.read_text().splitlines():
+            slug = line.strip()
+            if slug:
+                merged.append(f"{slug}.sql")
+    if log.returncode == 0:
+        for line in log.stdout.splitlines():
+            name = Path(line).name
+            if name and name not in merged:
+                merged.append(name)
     slugs.sort(
         key=lambda path: (
             (0, merged.index(path.name), "") if path.name in merged else (1, 0, path.name)

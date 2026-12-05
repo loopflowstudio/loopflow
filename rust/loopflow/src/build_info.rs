@@ -52,12 +52,7 @@ mod tests {
         assert_eq!(parse_provenance("release"), Some(BuildProvenance::Release));
         assert_eq!(parse_provenance("other"), None);
         assert!(!source_revision().is_empty());
-        let package_version = env!("CARGO_PKG_VERSION");
-        assert!(
-            BUILD_VERSION == package_version
-                || BUILD_VERSION.starts_with(&format!("{package_version}+"))
-        );
-        if source_revision() != "unknown" && BUILD_VERSION != package_version {
+        if BUILD_VERSION.contains('+') {
             assert!(BUILD_VERSION.contains(short_revision(source_revision())));
             let label = label().expect("an unreleased build is labeled");
             let kind = if loopflow_execution::store::migrations::unmerged_migrations().is_empty() {

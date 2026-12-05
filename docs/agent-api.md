@@ -4,7 +4,9 @@
 observe other agents. There is no separate SDK: every command is the same
 binary, every read supports `--json` (and `--subscribe --json` for live
 streams), and every agent Loopflow launches receives the operating contract
-(`LOOPFLOW.md`) automatically.
+(`LOOPFLOW.md`) and default principles/voice (`SOUL.md`) automatically. Put a
+`SOUL.md` in `~/.lf/SOUL.md`, a repository root, or `.lf/SOUL.md` to replace
+the builtin (or add `extends: builtin` in YAML frontmatter to extend it).
 
 ## Teach an external coding agent to drive `lf`
 
@@ -114,14 +116,19 @@ Working notes live in the directory named by the context manifest's `scratch`
 field. Git ignores new files there, so agents can commit the project changes
 and publish the branch while keeping their notes with the checkout.
 
+Pick the verb by who merges and whether the branch is synced:
+
 ```bash
-lf pr publish    # draft PR, headless (keeps an already-ready PR ready); defers full CI
-lf pr submit     # synced, marked ready for review and a person's merge click
-lf land          # request auto-merge (add --wait-and-fix to repair CI until merged)
+lf publish           # push, create or update a ready PR targeting the stack parent; no sync
+lf submit            # sync, publish the exact head, mark ready for a person to merge
+lf land              # sync, arm exact-head auto-merge, watch CI and run ci-fix until merged
+lf land --no-wait    # arm the exact head and return; nothing watches
 ```
 
-Reserve `lf pr open` (which opens a browser) for when someone explicitly asked
-to view the PR.
+Use `gh` directly for inspecting or editing the PR itself (`gh pr view`,
+`gh pr checks`, `gh run view --log-failed`, `gh pr edit --add-reviewer`,
+`gh pr ready --undo`, `gh pr close`). Reserve `gh pr view --web` for when
+someone asks to open it in a browser.
 
 ## Observe (`--json` and `--subscribe`)
 

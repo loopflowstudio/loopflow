@@ -317,7 +317,7 @@ fn a_worktree_inside_a_tasks_checkout_becomes_its_own_tasks_checkout() {
         resume(&outer_root).unwrap().0,
         Some(crate::session::PrimaryScope::Task(outer.id.clone()))
     );
-    // Its branch is its own, so `lf pr open` and `lf commit` there deliver no Task.
+    // Its branch is its own, so `lf publish` and `lf commit` there deliver no Task.
     let delivers = |cwd: &Path| match table
         .runtime
         .block_on(super::super::delivery::resolve_managed_task(cwd))

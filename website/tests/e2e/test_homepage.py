@@ -5,6 +5,10 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import Page, expect
 
+MAC_DOWNLOAD_URL = (
+    "https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg"
+)
+
 
 def test_homepage_names_loopflow_and_coding_agents(homepage: Page) -> None:
     expect(homepage.locator("h1")).to_have_attribute(
@@ -23,7 +27,7 @@ def test_homepage_names_loopflow_and_coding_agents(homepage: Page) -> None:
 def test_hero_offers_the_mac_app_or_the_cli(homepage: Page) -> None:
     hero = homepage.locator(".home-hero")
     expect(hero.get_by_role("link", name="Download for Mac")).to_have_attribute(
-        "href", "https://downloads.loopflow.studio/Loopflow-latest.dmg"
+        "href", MAC_DOWNLOAD_URL
     )
     assert "loopflow.studio/install.sh" in hero.locator(".install-row pre").text_content()
     expect(hero.get_by_role("button", name="Copy", exact=True)).to_be_visible()
@@ -52,8 +56,8 @@ def test_pictures_and_sections_tell_the_page(homepage: Page) -> None:
     for command in (
         "lf wt create",
         "--machine mini",
-        "lf pr open",
-        "lf land --wait-and-fix",
+        "lf publish",
+        "lf land",
         "lf usage",
     ):
         assert command in card
@@ -62,7 +66,7 @@ def test_pictures_and_sections_tell_the_page(homepage: Page) -> None:
         expect(link).to_have_attribute("target", "_blank")
     expect(
         homepage.locator(".belief").get_by_role("link", name="Download for Mac")
-    ).to_have_attribute("href", "https://downloads.loopflow.studio/Loopflow-latest.dmg")
+    ).to_have_attribute("href", MAC_DOWNLOAD_URL)
 
 
 def test_no_superseded_or_review_content(homepage: Page) -> None:

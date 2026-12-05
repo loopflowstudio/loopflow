@@ -63,18 +63,16 @@ fn terminal_attachment_requires_the_original_pty() {
     let mut slave = -1;
     let mut name = [0 as libc::c_char; 1024];
     // SAFETY: all output pointers are valid; null termios/winsize use defaults.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                name.as_mut_ptr(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            name.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: successful openpty returns two independently owned descriptors
     // and a NUL-terminated device name in the buffer.
     let (_master, slave, tty) = unsafe {

@@ -4,4 +4,4 @@ steps:
     - cmd: sync
     - step: deep-clean      # works the list, deletes, measures; decides: more, or done
 - qa
-- pr-publish
+- review-and-publish

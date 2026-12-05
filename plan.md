@@ -203,7 +203,6 @@ What the next `concept-review` must verify (Pass 5g):
 - **Filing ID rollout (ship-review).** New filings and tracker readback use a marked bare UUID. Upgraded Machines recover that ID even from a tracker-only observation. A released tracker reader could still independently import it under a `task_` prefix before upgrading. Revision 16 excludes older peers from the served read protocol. Exercise provider admission and upgrade the tracker-carrying Machines together before enabling new filings.
 - **Desktop test finding.** The unchanged mounted creation presentation test fails in headless ViewInspector while locating its SwiftUI task modifier. It was excluded from the final focused run. DTOs, revision negotiation, creation recovery, backlog and Work navigation passed.
 - Deleting `.lf/wave/` files on `main` (and removing Manabot's six Waves there) waits for `task_ee98b54cfeb64fe1bff4d6812a9bc41a` (`ee98b5`) after the release ships.
-- **Scope-relative bare names:** scope-first resolution stands (Locked Decision 4); Pass 5g makes the repository root a scope too (review #6 finding 1).
 - **Un-naming a parent area (review #6 note, for question 1 at `ship-review`):** `lf work update platform --name none` succeeds silently; `platform` becomes a Backlog row agents may pick, every address under it shortens (`platform/sync` → `sync`), and on a tracked repository it would start carrying an issue. The settled rule doing what it says.
 - **What a name may be (review #6 note, speculative):** only "one path segment" is enforced. `--name "My Area"` needs quoting; `--name 1f4c30` can shadow another Work's short ID. A charset rule is a public-name choice; leave for a person.
 - **`lf work --help` lists 39 commands flat** (opens with `detail`, Desktop file readers beside `run`). Its own small outcome: order and hide; shrinks with the status/show/detail and ending-verb Tasks.
@@ -244,7 +243,7 @@ What the next `concept-review` must verify (Pass 5g):
 
 5f. **Area is the name, everywhere** — *DONE (a893f3b5c4; review #6 met all five targets).* The private CLI demo, focused Rust checks and three headless Swift checks passed. Local and Hub-applied name removal free the address, and Desktop retains named rows. See the mixed-build read finding for ship-review.
 
-5g. **Close the addressing hole and last strings** — *NEXT.* Repository root as the bare-name scope, the nested-name error, (Review targets 1–2; target 3 fixed in realign). Small: one selector step, one string, one docs paragraph, focused selector tests and a private CLI replay of the `sync` / `platform/sync` case. Teaches whether anything beyond decisions for `ship-review` remains; if review #7 finds only below-bar items, advance.
+5g. **Close the addressing hole and last strings** — *DONE (9aca7827c0, 198df7c20d).* The private CLI replay covered root-first status and rename, both suggested paths, the corrected create flags, clean Git, and zero foreign-key violations. Four focused checks passed. Indexed open lookups took about 81 µs median with 10,000 other named Work rows. Review #7 verifies the targets above before ship-review.
 
 
 ## Security

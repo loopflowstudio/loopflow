@@ -1,21 +1,11 @@
-at: a893f3b5c43110fef91c8eb3a366a7764b0969ca
+at: 9aca7827c0175bff6f5296de9d5b8114a15e3ca0
 first:
   - path: docs/work.md
-    why: Work names, addressing, and list placement
-  - path: rust/loopflow-storage/src/sqlite/work_records.rs
-    why: Project legacy rows in the name edit transaction
-  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
-    why: Release legacy locators while retaining foreign keys
-  - path: rust/loopflow/src/lf/commands/waves.rs
-    why: Name-based sections and Desktop inventory
-  - path: swift/LoopflowMac/WorkProjection.swift
-    why: Keep Work reachable without a Wave entry
-  - path: swift/LoopflowMac/Views/BacklogView.swift
-    why: Keep named Work in its existing Desktop backlog
-  - path: rust/loopflow-execution/src/ops/task.rs
-    why: Store titles and optional descriptions separately
+    why: Bare names, scoped lookup, and ambiguity suggestions
+  - path: rust/loopflow-storage/src/work/ancestry.rs
+    why: Repository scope, name precedence, and usable addresses
+  - path: rust/loopflow-storage/src/work/edit.rs
+    why: Flat name validation and nested create guidance
   - path: rust/loopflow/tests/work/local_planning.rs
-    why: CLI and Hub name reuse proof
-  - path: swift/LoopflowTests/WorkNavigationTests.swift
-    why: Headless Desktop grouping and backlog proof
+    why: Status and rename against colliding Work names
 hide: []

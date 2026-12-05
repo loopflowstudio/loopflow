@@ -213,3 +213,7 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Desktop keeps a Work row in the nearest available Wave backlog when it has a matching ancestor there. Otherwise it stays reachable from the repository until the navigator Task. The Work list derives Area from the saved name in both cases.
 - Title-only filing stores a NULL description. The upgraded reader already coalesces it for the legacy string-shaped execution record. Explicit descriptions survive even when they supply the title. In a private upgraded store, the installed `lf task list --json` reported `Query returned no rows` after a filing with an explicit brief and again after a title-only filing. Mixed-build reads of new Work remain an upgrade check for ship-review.
 - The mirror upsert and retirement used primary-key probes. In a 10,000-row in-memory SQLite fixture the named upsert took 7.08 µs median and clearing a name took 6.88 µs for both statements.
+
+## Pass 5g addresses
+
+- Bare names check actual children as they climb the scope. Unnamed parents can disappear from a displayed path, so a child behind one must enter the repository-wide fallback instead of tying a direct child. When a displayed path resolves ambiguously or points to a different Work from the current scope, the ambiguity error gives the candidate's ID.

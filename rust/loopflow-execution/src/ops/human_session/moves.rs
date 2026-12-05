@@ -28,7 +28,7 @@ use crate::transcript::Located;
 use loopflow_harness::transcript::Source;
 use loopflow_harness::HarnessKind;
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId, TaskOwnershipEntry};
-use loopflow_model::id::{AgentSessionId, LfSessionId, WaveId};
+use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::graph_process::Execution;
 use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
@@ -119,7 +119,7 @@ pub struct MovedSession {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MovedPrimary {
     Repository,
-    Wave { wave_id: WaveId },
+    Wave { wave_id: loopflow_model::id::WorkId },
 }
 
 /// A pushed commit and the working notes Git leaves in its checkout.
@@ -419,14 +419,9 @@ fn take(
 ) -> Result<(MovedSession, Option<MovedHistory>)> {
     crate::harness::agent_process::stop_session_agent(&store.sqlite, &session.id, departure)?;
     let history = history(&store.sqlite, session)?;
-    let primary = match store.sqlite.session_primary_scope(&session.id)?.as_deref() {
-        Some("repository") => Some(MovedPrimary::Repository),
-        Some("wave") => Some(MovedPrimary::Wave {
-            wave_id: session
-                .wave_id
-                .clone()
-                .ok_or_else(|| anyhow!("Wave Session {} names no Wave", session.id))?,
-        }),
+    let primary = match store.sqlite.primary_scope(&session.id)? {
+        Some(PrimaryScope::Repository(_)) => Some(MovedPrimary::Repository),
+        Some(PrimaryScope::Named(work)) => Some(MovedPrimary::Wave { wave_id: work }),
         _ => None,
     };
     Ok((
@@ -926,7 +921,6 @@ async fn admit(
         iterations: None,
         task_id: task.map(|task| task.id.clone()),
         wave_id: match (&moved.primary, task) {
-            (Some(MovedPrimary::Wave { wave_id }), _) => Some(wave_id.clone()),
             (_, Some(task)) => task.wave_id.clone(),
             _ => None,
         },
@@ -946,7 +940,7 @@ async fn admit(
         (_, Some(task)) => PrimaryScope::Task(task.id.clone()),
         (None, None) => return Ok(store.create_session(session).await?),
         (Some(MovedPrimary::Repository), None) => PrimaryScope::Repository(repo.clone()),
-        (Some(MovedPrimary::Wave { wave_id }), None) => PrimaryScope::Wave(wave_id.clone()),
+        (Some(MovedPrimary::Wave { wave_id }), None) => PrimaryScope::Named(wave_id.clone()),
     };
     let admitted = store.ensure_primary_session(&scope, session).await?;
     anyhow::ensure!(

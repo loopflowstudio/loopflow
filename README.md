@@ -25,9 +25,9 @@ is also the one Machine that talks to the tracker.
 **1. A Task is a conversation with a workflow behind it.**
 
 ```bash
-lf task create "fix the flaky retry test" --run       # files it, starts its workflow, opens its conversation
-lf -b task create "fix the flaky retry test" --run    # straight to a merged PR, no stops
-lf resume --task <ID>                                 # pick up its conversation from any terminal
+lf work create "fix the flaky retry test" --run       # files it, starts its workflow, opens its conversation
+lf -b work create "fix the flaky retry test" --run    # straight to a merged PR, no stops
+lf resume --work <ID>                                 # pick up its conversation from any terminal
 ```
 
 Each Task carries:
@@ -37,17 +37,17 @@ Each Task carries:
   it. Open it in several terminals or Desktop at once; it outlives closed
   windows, `lf install` updates, crashes and reboots.
 - **A workflow (Graph).** Steps like `design`, `implement`, `qa`, `ship-review`,
-  and `deliver`, each running in the Task's own worktree and branch. `lf task run`
+  and `deliver`, each running in the Task's own worktree and branch. `lf work run`
   pauses at `interactive:` steps for your input and runs the rest headless;
-  `lf -b task run` or `lf task auto on` runs every step autonomously.
+  `lf -b work run` or `lf work auto on` runs every step autonomously.
 - **Its own pull request, branch and tracker issue,** kept together, through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
-lf task status <ID>                          # where it stands and what it needs from you
-lf session usage --task <ID>                 # tokens and cost across every run
+lf work status <ID>                          # where it stands and what it needs from you
+lf session usage --work <ID>                 # tokens and cost across every run
 lf land                                      # merge when CI passes; repair failures if not
 ```
 
@@ -75,29 +75,23 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 ```bash
 lf audit                        # run one Skill right now
 lf graph ship-api               # design with you, then run the rest headless
-lf task run <ID> ship-api       # run a Task through it, pausing at design
-lf -b task run <ID> ship-api    # run every step headless to a merged PR
+lf work run <ID> ship-api       # run a Task through it, pausing at design
+lf -b work run <ID> ship-api    # run every step headless to a merged PR
 ```
 
 Built-in Graphs (`feature`, `code`, `quick`, `research`, `optimize`) work out of
 the box and are templates you can customize (`lf graph customize feature`).
 Extend built-in or repository Skills with `extends: lf:<name>` or `extends: <name>` instead of forking them.
 
-**3. Organize Tasks into Waves.** A Wave is an area of work with its own goal
-(`GOAL.md`), memory (`lf memory`) and plan, and its own setup for every Task in
-it: the Graph, the agent, and the machine where it runs. Your repository is the
-Wave for Tasks without one.
-
-```yaml
-# .lf/wave/infrastructure/config.yaml (committed)
-graph: code
-auto: on              # infrastructure Tasks go from request to merged PR
-agent: claude:opus
-```
+**3. Organize Work into named areas.** Group related Work under a durable
+brief and share settings and memory through its descendants.
 
 ```bash
-lf --wave infrastructure set machine mini    # run your infra Tasks on a remote box
-lf wave status infrastructure                # every setting and where it came from
+lf work create --name infrastructure --description "Keep production reliable."
+lf --work infrastructure config set graph code
+lf --work infrastructure config set agent claude:opus
+lf --work infrastructure config set machine.tasks mini
+lf work list --work infrastructure --tree
 ```
 
 **Without a Task,** `lf` still launches any agent or Skill directly:
@@ -113,15 +107,15 @@ lf resume                                  # return to this checkout's conversat
 
 | You want to… | Command |
 |---|---|
-| Run Tasks in parallel, each in its own worktree and branch | `lf task create "…" --run` |
+| Run Tasks in parallel, each in its own worktree and branch | `lf work create "…" --run` |
 | Mix Claude Code, Codex, OpenCode, Pi, and Antigravity, or fail over on rate limits | `lf set --global agents claude,codex` |
 | Stack a dependent Task on an open Task's branch | `lf sync <parent-ID>` |
-| Adopt a dirty checkout or existing conversation as a Task | `lf task create --worktree . --title "…"` |
-| Open a Task conversation here, or in a sibling tab | `lf open --task <ID>` |
+| Adopt a dirty checkout or existing conversation as a Task | `lf work create --worktree . --title "…"` |
+| Open a Task conversation here, or in a sibling tab | `lf open --work <ID>` |
 | Merge when checks pass, repairing CI failures automatically | `lf land` |
 | Track agent cost and context size by Task, Wave, or week | `lf session usage --weekly` |
 | Run Tasks on your own machine over SSH | `lf --machine mini -b task run <ID>` |
-| Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf task run <ID> --rent <template>` |
+| Rent a machine from Daytona, Modal, RunPod, or AWS for one Task | `lf work run <ID> --rent <template>` |
 | Keep your Machines' plans the same through your own hub Machine, which also talks to Linear or Asana | `lf machine hub mini` |
 | Record lessons on a repository, Wave, or Task and sync across Machines | `lf memory add "…"` |
 | Draft release notes and run your repository's release workflow | `lf release-run 'ship <version>'` |
@@ -174,7 +168,7 @@ promote it to stable, see the [release guide](release/README.md).
 
 ```bash
 uv run python scripts/install.py local       # build under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf wave list --json
+LF_HOME="$(mktemp -d)" local-bin/lf work list --json
 ```
 
 ## License

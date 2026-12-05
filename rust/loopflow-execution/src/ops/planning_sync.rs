@@ -36,7 +36,7 @@ pub fn find_task(
 /// runs after its reply; queued actions are durable rows, so a server that
 /// stops before it runs loses nothing. Failure leaves its successful local
 /// mutation and durable pending state intact.
-pub(crate) async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
+pub async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
     let (deferred, owner) = (repo.to_owned(), saved.cloned());
     if crate::journal::request::after_reply(move || {
         after_reply(|store| async move { sync_saved(&store, &deferred, owner.as_ref()).await })
@@ -161,6 +161,10 @@ pub(super) async fn open_planning_store(config: &StorageConfig) -> OpsResult<Sto
 pub(crate) async fn lock_wave_planning(
     wave: &WaveId,
 ) -> OpsResult<Arc<crate::store::PlanningLocks>> {
+    lock_work_planning(wave.as_str()).await
+}
+
+pub(crate) async fn lock_work_planning(work: &str) -> OpsResult<Arc<crate::store::PlanningLocks>> {
     // Keep the existing lock inode namespace shared with already-running callers.
     let path = crate::store::lf_home_dir().join("chapter-locks");
     #[cfg(any(test, feature = "test-support"))]
@@ -173,7 +177,7 @@ pub(crate) async fn lock_wave_planning(
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path.join(format!("{wave}.lock")))
+        .open(path.join(format!("{work}.lock")))
         .map_err(|error| OpsError::Message(error.to_string()))?;
     // The OS releases the lock if the holder exits.
     for _ in 0..300 {

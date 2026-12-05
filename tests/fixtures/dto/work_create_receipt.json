@@ -1,0 +1,39 @@
+{
+  "task": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "identifier": "platform/sync",
+    "title": "Sync stability",
+    "short_name": "sync",
+    "parent_id": "00000000-0000-4000-8000-000000000001",
+    "description": "Sync transport stays independent of SSH.",
+    "status": "unstarted",
+    "ended_at": null,
+    "end_reason": null,
+    "pinned": false
+  },
+  "graph": null,
+  "session_id": null,
+  "milestone": "filed",
+  "session": null,
+  "parent": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "identifier": "platform",
+    "title": "Platform",
+    "short_name": "platform",
+    "parent_id": "repo_44444444444444444444444444444444",
+    "description": null,
+    "status": "unstarted",
+    "ended_at": null,
+    "end_reason": null,
+    "pinned": false
+  },
+  "worktree": null,
+  "branch": null,
+  "lifecycle": "unstarted",
+  "reason": "Not started",
+  "position": null,
+  "pr": null,
+  "next": "lf work run platform/sync",
+  "runs_on": null,
+  "runtime": null
+}

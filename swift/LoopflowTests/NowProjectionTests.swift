@@ -47,7 +47,7 @@ struct NowProjectionTests {
         task.lifecycle = .paused
         #expect(task.condition.localProgress.dirty == true)
         #expect(nowSections(from: [task], waves: []).isEmpty)
-        #expect(taskConditionAccessibilityLabel(task) == "\(task.task.identifier), \(task.task.name).")
+        #expect(taskConditionAccessibilityLabel(task) == "\(task.task.identifier), \(task.task.title).")
     }
 
     @Test("NOW flattens across waves and drops empty groups")
@@ -85,7 +85,7 @@ struct NowProjectionTests {
         #expect(spoken.contains("Next owner: task"))
         // A Task that needs nobody speaks its ID and name, not "ready".
         let backlog = try #require(tasks["clean_backlog"])
-        #expect(taskConditionAccessibilityLabel(backlog) == "\(backlog.task.identifier), \(backlog.task.name).")
+        #expect(taskConditionAccessibilityLabel(backlog) == "\(backlog.task.identifier), \(backlog.task.title).")
     }
 
     // MARK: - Fixtures

@@ -4,39 +4,37 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-use super::planning_write::{self, WriteOrigin};
+use super::planning_write::WriteOrigin;
+use super::work_records;
 use super::SqliteStore;
 use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId, WorkRef};
-use loopflow_model::id::WaveId;
+use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use loopflow_model::plan::{
-    NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanRecord, PlanRecordKind, WorkValue,
-    PLAN_PROTOCOL_VERSION,
+    NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField, PlanRecord, PlanRecordKind,
+    WorkValue, PLAN_PROTOCOL_VERSION,
 };
-use PlanRecordKind::{Comment, Memory, Project, Task, Wave};
+use PlanRecordKind::{Comment, Work, WorkLink, WorkMemory};
 
 /// The person's names for their Machines, which an ownership steer shows.
 pub type MachineNames = HashMap<MachineId, String>;
 
 pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
     match kind {
-        Wave => "waves",
-        Project => "projects",
-        Task => "tasks",
+        Work => "tasks",
+        WorkLink => "work_links",
         Comment => "task_comments",
-        Memory => "work_memories",
+        WorkMemory => "work_memories",
     }
 }
 
 pub(crate) fn kind(table: &str) -> PlanRecordKind {
     match table {
-        "waves" => Wave,
-        "projects" => Project,
-        "tasks" => Task,
+        "tasks" => Work,
+        "work_links" => WorkLink,
         "task_comments" => Comment,
-        "work_memories" => Memory,
+        "work_memories" => WorkMemory,
         _ => unreachable!("Work tables are exhaustive"),
     }
 }
@@ -117,10 +115,11 @@ pub struct Unsent {
 
 pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
     let sql = match table {
-        "waves" => "SELECT repo FROM waves WHERE id=?1",
         "work_memories" => "SELECT repo FROM work_memories WHERE id=?1",
-        "projects" => "SELECT w.repo FROM projects p JOIN waves w ON w.id=p.wave_id WHERE p.id=?1",
-        "tasks" => "SELECT r.repo FROM tasks t JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=?1",
+        "work_links" => "SELECT r.repo FROM work_links l JOIN repository_plans r ON r.id=l.repo_id WHERE l.id=?1",
+        "tasks" | "waves" => "SELECT r.repo FROM tasks t JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=?1",
+        "projects" => "SELECT r.repo FROM projects p JOIN tasks w ON w.id=p.wave_id
+             JOIN repository_plans r ON r.id=w.repository_id WHERE p.id=?1",
         "task_comments" => "SELECT r.repo FROM task_comments c JOIN tasks t ON t.id=c.task_id
              JOIN repository_plans r ON r.id=t.repository_id WHERE c.id=?1",
         _ => return Err(StoreError::InvalidData("unknown Work table".into())),
@@ -132,11 +131,11 @@ pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResul
 }
 
 /// Advance the local sequence and remember what a local save owes the hub.
-pub(crate) fn changed(
+pub(super) fn record_change(
     conn: &Connection,
     table: &str,
     id: &str,
-    fields: &[&WorkValue],
+    fields: &[&str],
     origin: WriteOrigin,
     created: bool,
 ) -> StoreResult<()> {
@@ -159,9 +158,19 @@ pub(crate) fn changed(
             insert.execute(params![repo, table, id, ""])?;
         } else {
             for field in fields {
-                insert.execute(params![repo, table, id, field.field()])?;
+                insert.execute(params![repo, table, id, field])?;
             }
         }
+    }
+    Ok(())
+}
+
+pub(super) fn discard(conn: &Connection, repo: &str, table: &str, id: &str) -> StoreResult<()> {
+    for sql in [
+        "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
+        "DELETE FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND owner_table=?2 AND owner_id=?3",
+    ] {
+        conn.prepare_cached(sql)?.execute(params![repo, table, id])?;
     }
     Ok(())
 }
@@ -229,27 +238,12 @@ fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>>
         .optional()?)
 }
 
-/// What a record cannot be written without: a comment's Task, a Task's
-/// Project and its parent in the same repository, a Project's Wave, a Wave's parent.
-fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, String)>> {
-    let sql = match table {
-        "waves" => "SELECT 'waves',parent_wave_id FROM waves WHERE id=?1",
-        "projects" => "SELECT 'waves',wave_id FROM projects WHERE id=?1",
-        "tasks" => {
-            "SELECT 'projects',project_id FROM tasks WHERE id=?1
-             UNION ALL SELECT 'tasks',p.id FROM tasks t JOIN tasks p ON p.id=t.parent_task_id
-                 AND p.repository_id=t.repository_id WHERE t.id=?1"
-        }
-        "task_comments" => "SELECT 'tasks',task_id FROM task_comments WHERE id=?1",
-        _ => return Ok(Vec::new()),
-    };
-    let mut query = conn.prepare_cached(sql)?;
-    let mut needed = Vec::new();
-    for row in query.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))? {
-        let (table, id): (String, Option<String>) = row?;
-        needed.extend(id.map(|id| (table, id)));
-    }
-    Ok(needed)
+fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
+    fields
+        .iter()
+        .filter_map(work_records::reference)
+        .map(|id| id.as_str())
+        .filter(|id| !id.starts_with("repo_"))
 }
 
 /// Add `table`/`id` to `page` after everything it needs, each record once,
@@ -257,39 +251,56 @@ fn needs(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<(String, S
 fn push_record(
     conn: &Connection,
     page: &mut Vec<PlanRecord>,
-    held: &mut BTreeSet<(String, String)>,
-    table: &str,
-    id: &str,
-    unsent_repo: Option<&str>,
+    held: &mut BTreeSet<(&'static str, String)>,
+    repo: &str,
+    initial: (PlanRecordKind, &str),
+    unsent_only: bool,
 ) -> StoreResult<usize> {
-    if !held.insert((table.to_owned(), id.to_owned())) {
-        return Ok(0);
+    enum Entry {
+        Read(PlanRecordKind, String),
+        Emit(PlanRecord),
     }
-    let pending = unsent_repo
-        .map(|repo| pending_fields(conn, repo, table, id))
-        .transpose()?;
-    if pending.as_ref().is_some_and(BTreeSet::is_empty) {
-        return Ok(0);
-    }
-    let mut fields = match planning_write::read(conn, table, id) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => return Ok(0),
-        Err(error) => return Err(error),
-    };
-    if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
-        fields.retain(|field| pending.contains(field.field()));
-    }
+    let mut stack = vec![Entry::Read(initial.0, initial.1.to_owned())];
     let mut bytes = 0;
-    for (table, id) in needs(conn, table, id)? {
-        bytes += push_record(conn, page, held, &table, &id, unsent_repo)?;
+    while let Some(entry) = stack.pop() {
+        let (kind, id) = match entry {
+            Entry::Read(kind, id) => (kind, id),
+            Entry::Emit(record) => {
+                bytes += serde_json::to_vec(&record)?.len() + 1;
+                page.push(record);
+                continue;
+            }
+        };
+        let table = table(kind);
+        if !held.insert((table, id.clone())) {
+            continue;
+        }
+        if owner_belongs_elsewhere(conn, repo, table, &id)? {
+            continue;
+        }
+        let pending = unsent_only
+            .then(|| pending_fields(conn, repo, table, &id))
+            .transpose()?;
+        if pending.as_ref().is_some_and(BTreeSet::is_empty) {
+            continue;
+        }
+        let mut fields = match work_records::read(conn, table, &id) {
+            Ok(fields) => fields,
+            Err(StoreError::NotFound) => continue,
+            Err(error) => return Err(error),
+        };
+        let required: Vec<_> = needs(&fields)
+            .rev()
+            .map(|id| Entry::Read(Work, id.to_owned()))
+            .collect();
+        if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
+            fields.retain(|field| pending.contains(field.field()));
+        }
+        if !fields.is_empty() {
+            stack.push(Entry::Emit(PlanRecord { kind, id, fields }));
+            stack.extend(required);
+        }
     }
-    let record = PlanRecord {
-        kind: kind(table),
-        id: id.to_owned(),
-        fields,
-    };
-    bytes += serde_json::to_vec(&record)?.len() + 1;
-    page.push(record);
     Ok(bytes)
 }
 
@@ -438,7 +449,7 @@ impl SqliteStore {
         {
             "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1"
         } else {
-            "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1"
+            "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects')"
         };
         let count = snapshot
             .prepare_cached(&format!("SELECT COUNT(*) FROM ({pending})"))?
@@ -524,7 +535,7 @@ impl SqliteStore {
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(
             "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
-             WHERE repo=?1 AND (owner_table,owner_id)>(?2,?3)
+             WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND (owner_table,owner_id)>(?2,?3)
              ORDER BY owner_table,owner_id",
         )?;
         let (table, id) = after.map_or(("", ""), |(table, id)| (table.as_str(), id.as_str()));
@@ -541,7 +552,14 @@ impl SqliteStore {
                 });
             }
             let (table, id): PendingCursor = (row.get(0)?, row.get(1)?);
-            bytes += push_record(&snapshot, &mut page, &mut held, &table, &id, Some(repo))?;
+            bytes += push_record(
+                &snapshot,
+                &mut page,
+                &mut held,
+                repo,
+                (kind(&table), &id),
+                true,
+            )?;
             cursor = Some((table, id));
         }
         Ok(PendingPlanPage {
@@ -587,7 +605,7 @@ impl SqliteStore {
                 if skipped.contains(&(table, record.id.as_str())) {
                     continue;
                 }
-                let current = match planning_write::read(&tx, table, &record.id) {
+                let current = match work_records::read(&tx, table, &record.id) {
                     Ok(fields) => fields,
                     Err(StoreError::NotFound) => Vec::new(),
                     Err(error) => return Err(error),
@@ -700,7 +718,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(
-            "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND seq>?2 ORDER BY seq",
+            "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND seq>?2 ORDER BY seq",
         )?;
         let mut rows = query.query(params![repo, since])?;
         let mut page = PlanChangesResponse {
@@ -718,7 +736,14 @@ impl SqliteStore {
             }
             let (seq, table, id): (i64, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
             page.seq = seq;
-            bytes += push_record(&snapshot, &mut page.records, &mut held, &table, &id, None)?;
+            bytes += push_record(
+                &snapshot,
+                &mut page.records,
+                &mut held,
+                repo,
+                (kind(&table), &id),
+                false,
+            )?;
         }
         Ok(page)
     }
@@ -847,7 +872,7 @@ fn import_hub_page(
         tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
         tx.execute(
             "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
-                 SELECT repo,owner_table,owner_id,'' FROM plan_changes WHERE repo=?1",
+                 SELECT repo,owner_table,owner_id,'' FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects')",
             [repo],
         )?;
         ImportFields::All
@@ -863,7 +888,7 @@ fn import_hub_page(
         )?;
         let mut preserve_publication = tx.prepare_cached(
             "INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
-             SELECT ?1,'tasks',id,'task_pull_request' FROM tasks
+             SELECT ?1,'tasks',id,'pull_request' FROM tasks
              WHERE id=?2 AND planning_pull_request IS NOT NULL",
         )?;
         for record in records {
@@ -873,11 +898,11 @@ fn import_hub_page(
             }
             let cleared = clear.execute(params![repo, table, record.id])?;
             if cleared != 0
-                && record.kind == Task
+                && record.kind == Work
                 && !record
                     .fields
                     .iter()
-                    .any(|field| matches!(field, WorkValue::TaskPullRequest(_)))
+                    .any(|field| matches!(field, PlanField::PullRequest(_)))
             {
                 preserve_publication.execute(params![repo, record.id])?;
             }
@@ -918,36 +943,22 @@ fn owner_belongs_elsewhere(
     table: &str,
     id: &str,
 ) -> StoreResult<bool> {
-    Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
-}
-
-fn validate_reference(conn: &Connection, repo: &str, field: &WorkValue) -> StoreResult<()> {
-    use WorkValue::*;
-    let (table, id) = match field {
-        WaveParent(Some(id)) | ProjectWave(id) => ("waves", id.as_str()),
-        TaskProject(Some(id)) => ("projects", id.as_str()),
-        TaskParent(Some(id)) | CommentTask(id) => ("tasks", id.as_str()),
-        MemoryOwner(WorkRef::Wave(id)) => ("waves", id.as_str()),
-        MemoryOwner(WorkRef::Project(id)) => ("projects", id.as_str()),
-        MemoryOwner(WorkRef::Task(id)) => ("tasks", id.as_str()),
-        MemoryOwner(WorkRef::Repository(id)) => ("repository_plans", id.as_str()),
-        _ => return Ok(()),
-    };
-    let elsewhere = if table == "repository_plans" {
-        !conn
-            .prepare_cached(
-                "SELECT EXISTS(SELECT 1 FROM repository_plans WHERE repo=?1 AND id=?2)",
-            )?
-            .query_row(params![repo, id], |row| row.get::<_, bool>(0))?
-    } else {
-        owner_belongs_elsewhere(conn, repo, table, id)?
-    };
-    if elsewhere {
-        return Err(StoreError::InvalidData(
-            "Work belongs to another repository".into(),
-        ));
+    if table == "tasks" || table == "work_links" {
+        let sql = if table == "tasks" {
+            "SELECT repository_id FROM tasks WHERE id=?1"
+        } else {
+            "SELECT repo_id FROM work_links WHERE id=?1"
+        };
+        let held: Option<String> = conn
+            .prepare_cached(sql)?
+            .query_row([id], |row| row.get(0))
+            .optional()?;
+        let selected = super::repositories::repository_id_in(conn, repo)?;
+        return Ok(
+            held.is_some_and(|held| selected.as_ref().is_none_or(|root| root.as_str() != held))
+        );
     }
-    Ok(())
+    Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
 }
 
 #[derive(Clone, Copy)]
@@ -957,93 +968,48 @@ enum ImportFields {
     KeepUnsent,
 }
 
-fn incoming_edits(
+fn incoming_fields(
     conn: &Connection,
     repo: &str,
-    records: &[&PlanRecord],
+    record: &PlanRecord,
     import: ImportFields,
-) -> StoreResult<Vec<WorkEdit>> {
-    let mut edits = Vec::new();
-    for record in records {
-        let table = table(record.kind);
-        if record.fields.is_empty() {
-            return Err(StoreError::InvalidData("empty plan record".into()));
-        }
-        let target = crate::work::edit::canonical_target(table, &record.id)?;
-        if owner_belongs_elsewhere(conn, repo, table, &target)? {
+) -> StoreResult<(String, Vec<PlanField>)> {
+    let table = table(record.kind);
+    if record.fields.is_empty() {
+        return Err(StoreError::InvalidData("empty plan record".into()));
+    }
+    let target = work_records::target(table, &record.id)?;
+    if owner_belongs_elsewhere(conn, repo, table, &target)? {
+        return Err(StoreError::InvalidData(
+            "Work belongs to another repository".into(),
+        ));
+    }
+    let pending = match import {
+        ImportFields::All => BTreeSet::new(),
+        _ => pending_fields(conn, repo, table, &target)?,
+    };
+    let keep_record = matches!(import, ImportFields::KeepUnsent) && pending.contains("");
+    let mut names = BTreeSet::new();
+    let mut fields = Vec::new();
+    for field in &record.fields {
+        if work_records::table(field) != table || !names.insert(field.field()) {
             return Err(StoreError::InvalidData(
-                "Work belongs to another repository".into(),
+                "invalid or repeated plan field for record".into(),
             ));
         }
-        let pending = match import {
-            ImportFields::All => BTreeSet::new(),
-            _ => pending_fields(conn, repo, table, &target)?,
-        };
-        let keep_record = matches!(import, ImportFields::KeepUnsent) && pending.contains("");
-        let mut fields = BTreeSet::new();
-        for field in &record.fields {
-            if planning_write::table(field) != table || !fields.insert(field.field()) {
+        work_records::validate(field)?;
+        if let Some(id) = work_records::reference(field) {
+            if owner_belongs_elsewhere(conn, repo, "tasks", id.as_str())? {
                 return Err(StoreError::InvalidData(
-                    "invalid or repeated plan field for record".into(),
+                    "Work belongs to another repository".into(),
                 ));
             }
-            let mut change = field.clone();
-            change
-                .canonicalize()
-                .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-            crate::work::edit::validate(&change)?;
-            validate_reference(conn, repo, &change)?;
-            if matches!(change, WorkValue::MemoryOwner(WorkRef::Repository(_))) {
-                let owner = super::repositories::repository_id_in(conn, repo)?
-                    .ok_or(StoreError::NotFound)?;
-                change = WorkValue::MemoryOwner(WorkRef::Repository(owner));
-            }
-            if !keep_record && !pending.contains(field.field()) {
-                edits.push(WorkEdit {
-                    target: target.clone(),
-                    change,
-                });
-            }
+        }
+        if !keep_record && !pending.contains(field.field()) {
+            fields.push(field.clone());
         }
     }
-    Ok(edits)
-}
-
-fn adopt_hub_waves(
-    conn: &Connection,
-    repo: &str,
-    records: &[&PlanRecord],
-    groups: &planning_write::RecordFields<'_>,
-) -> StoreResult<()> {
-    for record in waves_before_children(records) {
-        let Some(fields) = groups.get(&("waves", record.id.as_str())) else {
-            continue;
-        };
-        let name = fields.iter().find_map(|field| match field {
-            WorkValue::WaveName(name) => Some(name.as_str()),
-            _ => None,
-        });
-        let parent = fields.iter().find_map(|field| match field {
-            WorkValue::WaveParent(parent) => Some(parent.as_deref()),
-            _ => None,
-        });
-        if let (Some(name), Some(parent), true) = (
-            name,
-            parent,
-            fields.contains(&&WorkValue::WaveRetired(None)),
-        ) {
-            super::wave_definitions::adopt_wave_in(
-                conn,
-                repo,
-                &WaveId::parse(&record.id)
-                    .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-                name,
-                parent,
-                WriteOrigin::Hub,
-            )?;
-        }
-    }
-    Ok(())
+    Ok((target, fields))
 }
 
 fn apply_records(
@@ -1053,30 +1019,49 @@ fn apply_records(
     import: ImportFields,
     origin: WriteOrigin,
 ) -> StoreResult<Vec<WorkEdit>> {
-    let edits = incoming_edits(conn, repo, records, import)?;
-    let fields = planning_write::grouped(&edits);
-    if origin == WriteOrigin::Hub {
-        adopt_hub_waves(conn, repo, records, &fields)?;
-    }
-    let rank_changes = if matches!(origin, WriteOrigin::Spoke(Some(_))) {
-        let mut current = conn.prepare_cached("SELECT planning_rank FROM tasks WHERE id=?1")?;
-        let mut changed = BTreeSet::new();
-        for edit in &edits {
-            if let WorkValue::TaskRank(rank) = edit.change {
-                if current
-                    .query_row([&edit.target], |row| row.get::<_, u32>(0))
-                    .optional()?
-                    != Some(rank)
-                {
-                    changed.insert(edit.target.as_str());
+    let mut comments = Vec::new();
+    let mut rank_changes = BTreeSet::new();
+    let mut created = Vec::new();
+    for record in dependencies_first(records) {
+        let (id, fields) = incoming_fields(conn, repo, record, import)?;
+        if fields.is_empty() {
+            continue;
+        }
+        match record.kind {
+            Work => {
+                let rank = if matches!(origin, WriteOrigin::Spoke(Some(_))) {
+                    fields.iter().find_map(|field| match field {
+                        PlanField::Rank(rank) => Some(*rank),
+                        _ => None,
+                    })
+                } else {
+                    None
+                };
+                if let Some(rank) = rank {
+                    let before: Option<u32> = conn
+                        .prepare_cached("SELECT planning_rank FROM tasks WHERE id=?1")?
+                        .query_row([&id], |row| row.get(0))
+                        .optional()?;
+                    if before != Some(rank) {
+                        rank_changes.insert(id.clone());
+                    }
+                }
+                if work_records::apply_work(conn, repo, &id, &fields, origin)? {
+                    created.push(id);
                 }
             }
+            WorkLink => work_records::apply_link(conn, repo, &id, &fields, origin)?,
+            WorkMemory => work_records::apply_memory(conn, repo, &id, &fields, origin)?,
+            Comment => comments.extend(work_records::apply_comment(
+                conn, repo, &id, &fields, origin,
+            )?),
         }
-        changed
-    } else {
-        BTreeSet::new()
-    };
-    planning_write::create_records(conn, repo, &fields, origin)?;
+    }
+    if let WriteOrigin::Spoke(tracker) = origin {
+        for id in created {
+            work_records::queue_creation(conn, &id, tracker)?;
+        }
+    }
     if !rank_changes.is_empty() {
         let mut project = conn.prepare_cached("SELECT project_id FROM tasks WHERE id=?1")?;
         let mut projects = BTreeSet::new();
@@ -1092,35 +1077,65 @@ fn apply_records(
             )?;
         }
     }
-    for edit in &edits {
-        if let WorkValue::WaveParent(Some(parent)) = &edit.change {
-            super::validate_wave_ancestry(conn, &edit.target, parent)?;
-        }
-    }
-    Ok(edits)
+    Ok(comments)
 }
 
-fn waves_before_children<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
-    let waves: BTreeMap<_, _> = records
-        .iter()
-        .copied()
-        .filter(|record| record.kind == Wave)
-        .map(|record| (record.id.as_str(), record))
-        .collect();
-    let mut seen = BTreeSet::new();
-    let mut ordered = Vec::new();
-    for wave in waves.values() {
-        let mut current = Some(*wave);
-        let mut ancestors = Vec::new();
-        while let Some(record) = current.filter(|record| seen.insert(record.id.as_str())) {
-            ancestors.push(record);
-            current = record.fields.iter().find_map(|field| match field {
-                WorkValue::WaveParent(Some(parent)) => waves.get(parent.as_str()).copied(),
-                _ => None,
-            });
+/// Order dependencies carried in this page, retaining arrival order where possible.
+/// Leave cycles for the writer to validate so other records can still be saved.
+fn dependencies_first<'a>(records: &[&'a PlanRecord]) -> Vec<&'a PlanRecord> {
+    let mut positions = HashMap::with_capacity(records.len());
+    let mut dependents = vec![Vec::new(); records.len()];
+    let mut waiting = vec![0; records.len()];
+    for (index, record) in records.iter().enumerate() {
+        let table = table(record.kind);
+        if let Ok(id) = work_records::target(table, &record.id) {
+            positions.entry((table, id)).or_insert(index);
         }
-        ordered.extend(ancestors.into_iter().rev());
     }
+    for (index, record) in records.iter().enumerate() {
+        for id in needs(&record.fields) {
+            if let Some(parent) = positions.get(&("tasks", id.to_owned())) {
+                dependents[*parent].push(index);
+                waiting[index] += 1;
+            }
+        }
+    }
+    let priority = |index: usize| {
+        let record = records[index];
+        let order = match record.kind {
+            Work => 0,
+            WorkLink
+                if record
+                    .fields
+                    .iter()
+                    .any(|field| matches!(field, PlanField::UnlinkedAt(Some(_)))) =>
+            {
+                1
+            }
+            WorkLink => 2,
+            _ => 3,
+        };
+        (order, index)
+    };
+    let mut ready: BTreeSet<_> = (0..records.len())
+        .filter(|&index| waiting[index] == 0)
+        .map(priority)
+        .collect();
+    let mut ordered = Vec::with_capacity(records.len());
+    while let Some((_, index)) = ready.pop_first() {
+        ordered.push(records[index]);
+        for &child in &dependents[index] {
+            waiting[child] -= 1;
+            if waiting[child] == 0 {
+                ready.insert(priority(child));
+            }
+        }
+    }
+    ordered.extend(
+        (0..records.len())
+            .filter(|&index| waiting[index] > 0)
+            .map(|index| records[index]),
+    );
     ordered
 }
 
@@ -1137,49 +1152,25 @@ fn apply_each(
         return Ok((written, Vec::new()));
     }
     drop(together);
-    // Retry independent records separately. A Wave and its Projects must
-    // succeed together, with parent Waves committed before children.
-    let waves = waves_before_children(records);
-    let mut units: Vec<_> = waves.iter().map(|wave| vec![*wave]).collect();
-    let wave_positions: HashMap<_, _> = waves
-        .iter()
-        .enumerate()
-        .map(|(index, wave)| (wave.id.as_str(), index))
-        .collect();
-    for kind in [Project, Task, Comment, Memory] {
-        for &record in records.iter().filter(|record| record.kind == kind) {
-            if kind == Project {
-                let wave = record.fields.iter().find_map(|field| match field {
-                    WorkValue::ProjectWave(id) => Some(id.as_str()),
-                    _ => None,
-                });
-                if let Some(position) = wave.and_then(|id| wave_positions.get(id)) {
-                    units[*position].push(record);
-                    continue;
-                }
-            }
-            units.push(vec![record]);
-        }
-    }
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
-    for unit in units {
+    for record in dependencies_first(records) {
         let one = tx.savepoint()?;
-        match apply_records(&one, repo, &unit, fields, origin) {
+        match apply_records(&one, repo, &[record], fields, origin) {
             Ok(edits) => {
                 one.commit()?;
                 written.extend(edits);
             }
             Err(error) => {
                 drop(one);
-                tracing::warn!(id = %unit[0].id, %error, "skipped a plan record that cannot be written here");
-                skipped.extend(unit.into_iter().map(|record| NotTakenRecord {
+                tracing::warn!(id = %record.id, %error, "skipped a plan record that cannot be written here");
+                skipped.push(NotTakenRecord {
                     kind: record.kind,
                     id: record.id.clone(),
                     reason: format!(
                         "{:?} {} could not be written: {error}",
                         record.kind, record.id
                     ),
-                }));
+                });
             }
         }
     }
@@ -1261,13 +1252,16 @@ mod tests {
     use crate::work::wave::Wave;
     use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::id::WaveId;
-    use loopflow_model::plan::{PlanChangesResponse, WorkValue};
+    use loopflow_model::plan::{PlanChangesResponse, PlanField, WorkValue};
 
     const REPO: &str = "/repo";
 
     fn machine(dir: &tempfile::TempDir, name: &str) -> SqliteStore {
         let store = crate::test_fixture::open(&dir.path().join(name)).unwrap();
-        crate::test_fixture::repository(&store, REPO);
+        let id = loopflow_model::durable::RepositoryId::from_raw(
+            "repo_11111111111111111111111111111111",
+        );
+        crate::test_fixture::bind_repository(&store, REPO, &id);
         store
     }
 
@@ -1369,6 +1363,51 @@ mod tests {
     }
 
     #[test]
+    fn work_settings_sync_root_values_overrides_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (wave, task) = task(&laptop, "Inherit settings");
+        exchange(&laptop, &hub);
+        let root = laptop
+            .work_settings_lineage(REPO, None)
+            .unwrap()
+            .pop()
+            .unwrap()
+            .id;
+        let wave = wave.as_str().parse().unwrap();
+        for (id, agent) in [(&root, "codex"), (&wave, "claude")] {
+            laptop
+                .edit_work_settings(REPO, id, |settings| {
+                    settings.insert("agent".into(), agent.into());
+                    Ok(())
+                })
+                .unwrap();
+        }
+        assert_eq!(unsent(&laptop), 2);
+        exchange(&laptop, &hub);
+        let inherited = |store: &SqliteStore| {
+            store
+                .work_settings_lineage(REPO, Some(task.as_str()))
+                .unwrap()
+        };
+        assert_eq!(inherited(&hub), inherited(&laptop));
+        let chain = inherited(&hub);
+        assert_eq!(chain[0].values["agent"], "codex");
+        assert_eq!(chain[1].values["agent"], "claude");
+        assert!(chain[2].values.is_empty());
+
+        hub.edit_work_settings(REPO, &wave, |settings| {
+            settings.remove("agent");
+            Ok(())
+        })
+        .unwrap();
+        exchange(&laptop, &hub);
+        assert!(inherited(&laptop)[1].values.is_empty());
+        assert_eq!(inherited(&laptop)[0].values["agent"], "codex");
+        assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
     fn the_hub_queues_a_spokes_creation_and_only_the_pr_links_it_learns_live() {
         use crate::planning_sync::TrackerKind::{Asana, Linear};
         use crate::sqlite::tracker_actions::{ActionKind, ActionOwner};
@@ -1391,10 +1430,10 @@ mod tests {
                     .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
                     .unwrap()
                     .unwrap();
-                assert!(hub
+                let refused = hub
                     .receive_plan_upload(REPO, &request, &Default::default(), Some(tracker))
-                    .unwrap()
-                    .is_empty());
+                    .unwrap();
+                assert!(refused.is_empty(), "{refused:?}");
                 laptop
                     .acknowledge_plan_upload(
                         REPO,
@@ -1606,11 +1645,11 @@ mod tests {
             tx.commit().unwrap();
         };
         let read = |store: &SqliteStore| {
-            planning_write::read(&store.conn.lock().unwrap(), "tasks", task.as_str()).unwrap()
+            super::work_records::read(&store.conn.lock().unwrap(), "tasks", task.as_str()).unwrap()
         };
         assert!(!read(&hub)
             .iter()
-            .any(|value| matches!(value, WorkValue::TaskPullRequest(_))));
+            .any(|value| matches!(value, PlanField::PullRequest(_))));
         assert!(serde_json::from_value::<WorkValue>(
             serde_json::json!({"field": "task_pull_request", "value": null})
         )
@@ -1620,14 +1659,14 @@ mod tests {
         exchange(&laptop, &hub);
         assert_eq!(unsent(&laptop), 0);
         for store in [&hub, &laptop] {
-            assert!(read(store).contains(&WorkValue::TaskPullRequest(publication(7))));
+            assert!(read(store).contains(&PlanField::PullRequest(publication(7))));
         }
 
         publish(&laptop, 8);
         exchange(&laptop, &hub);
         for store in [&hub, &laptop] {
-            assert!(read(store).contains(&WorkValue::TaskPullRequest(publication(8))));
-            assert!(!read(store).contains(&WorkValue::TaskPullRequest(publication(7))));
+            assert!(read(store).contains(&PlanField::PullRequest(publication(8))));
+            assert!(!read(store).contains(&PlanField::PullRequest(publication(7))));
         }
     }
 
@@ -1737,7 +1776,7 @@ mod tests {
     fn a_cross_wave_follow_up_needs_its_parent_on_the_receiving_machine() {
         let dir = tempfile::tempdir().unwrap();
         let (hub, rental) = (machine(&dir, "hub"), machine(&dir, "rental"));
-        let (_, parent) = task(&hub, "parent in another Wave");
+        let (parent_wave, parent) = task(&hub, "parent in another Wave");
         let project = crate::test_fixture::project(&hub, REPO, "delivery");
         let child = TaskId::new();
         hub.create_task(&NewTask {
@@ -1763,7 +1802,7 @@ mod tests {
         let refused = rental
             .import_hub_records(REPO, &without_parent, page.seq, &Default::default())
             .unwrap();
-        assert_eq!(refused.len(), 1);
+        assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].id, child.as_str());
         assert!(refused[0].reason.contains("parent Task is not known"));
         assert!(rental.task(&child).unwrap().is_none());
@@ -1775,7 +1814,7 @@ mod tests {
         assert!(refused.is_empty());
         let received = rental.task(&child).unwrap().unwrap();
         assert_eq!(received.parent_task_id, Some(parent));
-        assert_eq!(received.wave_id, Some(project.wave_id));
+        assert_eq!(received.wave_id, Some(parent_wave));
     }
 
     fn claim(store: &SqliteStore, task: &TaskId) -> loopflow_model::durable::MachineId {
@@ -1881,14 +1920,55 @@ mod tests {
     }
 
     #[test]
+    fn a_note_uses_its_works_role_when_exchanged() {
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::PlanRecordKind;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (wave, _) = task(&laptop, "A Task");
+        let owner = WorkId::parse(wave.as_str()).unwrap();
+        let id = laptop
+            .add_memory(REPO, &owner, "Remember this", "cli")
+            .unwrap();
+        laptop
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE work_memories SET owner_kind='task' WHERE id=?1",
+                [id.as_str()],
+            )
+            .unwrap();
+
+        let page = laptop.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        let sent = page
+            .records
+            .iter()
+            .find(|record| record.kind == PlanRecordKind::WorkMemory)
+            .unwrap();
+        assert!(sent.fields.contains(&PlanField::MemoryOwner(owner.clone())));
+
+        exchange(&laptop, &hub);
+        let note = hub.show_memory(REPO, id.as_str()).unwrap();
+        assert_eq!(note.owner, owner);
+        assert_eq!(note.body, "Remember this");
+    }
+
+    #[test]
     fn memory_edits_follow_hub_order_with_skewed_saved_times() {
-        use loopflow_model::durable::WorkRef;
+        use loopflow_model::id::WorkId;
 
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (wave, _) = task(&laptop, "A Task");
         let memory = laptop
-            .add_memory(REPO, &WorkRef::Wave(wave), "Initial note", "cli")
+            .add_memory(
+                REPO,
+                &WorkId::parse(wave.as_str()).unwrap(),
+                "Initial note",
+                "cli",
+            )
             .unwrap();
         let note = |store: &SqliteStore| store.show_memory(REPO, memory.as_str()).unwrap();
         let now = note(&laptop).created_at;
@@ -1947,7 +2027,7 @@ mod tests {
         let sent = stage_upload(&laptop);
         assert_eq!(
             sent.records[0].fields,
-            [WorkValue::TaskTitle(Some("send twice".into()))]
+            [PlanField::Title(Some("send twice".into()))]
         );
         let apply = |request| {
             hub.receive_plan_upload(REPO, request, &Default::default(), None)
@@ -2008,7 +2088,7 @@ mod tests {
                 .unwrap()
         };
         let refused = apply();
-        assert_eq!(refused.len(), 3);
+        assert_eq!(refused.len(), 2, "{refused:?}");
         rename_wave(&hub, &conflict, "hub-plan");
         assert_eq!(apply(), refused);
         assert!(hub.task(&mine).unwrap().is_none());
@@ -2016,7 +2096,7 @@ mod tests {
         laptop
             .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &refused)
             .unwrap();
-        assert_eq!(unsent(&laptop), 3);
+        assert_eq!(unsent(&laptop), 2);
         exchange(&laptop, &hub);
         assert_eq!(title(&hub, &mine), "laptop's Task");
         assert_eq!(unsent(&laptop), 0);
@@ -2028,6 +2108,24 @@ mod tests {
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (_, task) = task(&laptop, "initial");
         exchange(&laptop, &hub);
+        let revision = laptop.task(&task).unwrap().unwrap().revision;
+        laptop
+            .edit_task(
+                &task,
+                revision,
+                &TaskUpdate {
+                    title: Some("in flight".into()),
+                    description: Some("in flight".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let sent = stage_upload(&laptop);
+        assert!(hub
+            .receive_plan_upload(REPO, &sent, &Default::default(), None)
+            .unwrap()
+            .is_empty());
+        // The reply was lost. Both sides edit the already accepted record.
         let revision = hub.task(&task).unwrap().unwrap().revision;
         hub.edit_task(
             &task,
@@ -2038,16 +2136,15 @@ mod tests {
             },
         )
         .unwrap();
-        retitle(&laptop, &task, "in flight");
-        let sent = stage_upload(&laptop);
+        retitle(&laptop, &task, "edited again");
+        let retry = stage_upload(&laptop);
+        assert_eq!(retry, sent);
         assert!(hub
-            .receive_plan_upload(REPO, &sent, &Default::default(), None)
+            .receive_plan_upload(REPO, &retry, &Default::default(), None)
             .unwrap()
             .is_empty());
-        retitle(&laptop, &task, "edited again");
-        assert_eq!(stage_upload(&laptop), sent);
         laptop
-            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &[])
+            .acknowledge_plan_upload(REPO, &retry.repository, "hub", retry.sender_seq, &[])
             .unwrap();
         assert_eq!(unsent(&laptop), 1);
         let seen = laptop
@@ -2071,8 +2168,9 @@ mod tests {
     }
 
     #[test]
-    fn repository_memory_accepts_a_local_locator_and_rejects_foreign_owners() {
-        use loopflow_model::durable::{MemoryId, RepositoryId, WorkRef};
+    fn repository_memory_keeps_the_root_work_id_and_rejects_foreign_owners() {
+        use loopflow_model::durable::{MemoryId, RepositoryId};
+        use loopflow_model::id::WorkId;
         use loopflow_model::plan::{PlanRecord, PlanRecordKind};
         let dir = tempfile::tempdir().unwrap();
         let store = machine(&dir, "hub");
@@ -2090,18 +2188,19 @@ mod tests {
         let foreign_wave = Wave::new(WaveId::new(), "foreign".into(), "/foreign".into());
         crate::test_fixture::wave(&store, &foreign_wave);
         let record = |owner| PlanRecord {
-            kind: PlanRecordKind::Memory,
+            kind: PlanRecordKind::WorkMemory,
             id: MemoryId::new().to_string(),
             fields: vec![
-                WorkValue::MemoryOwner(owner),
-                WorkValue::MemoryText("A note".into()),
-                WorkValue::MemorySource("cli".into()),
-                WorkValue::MemoryCreatedAt(123),
+                PlanField::MemoryOwner(owner),
+                PlanField::MemoryText("A note".into()),
+                PlanField::MemorySource("cli".into()),
+                PlanField::MemoryCreatedAt(123),
             ],
         };
         for owner in [
-            WorkRef::Repository(foreign),
-            WorkRef::Wave(foreign_wave.id().clone()),
+            WorkId::parse(foreign.as_str()).unwrap(),
+            WorkId::parse(foreign_wave.id().as_str()).unwrap(),
+            WorkId::parse(alternate.as_str()).unwrap(),
         ] {
             let rejected = crate::test_fixture::upload(&store, REPO, vec![record(owner)]).unwrap();
             assert_eq!(rejected.len(), 1);
@@ -2110,7 +2209,8 @@ mod tests {
                 "{rejected:?}"
             );
         }
-        let record = record(WorkRef::Repository(alternate));
+        let root = WorkId::parse(store.repository_id(REPO).unwrap().unwrap().as_str()).unwrap();
+        let record = record(root.clone());
         assert!(
             crate::test_fixture::upload(&store, REPO, vec![record.clone()])
                 .unwrap()
@@ -2118,11 +2218,7 @@ mod tests {
         );
         let page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
         let saved = page.records.iter().find(|r| r.id == record.id).unwrap();
-        assert!(saved
-            .fields
-            .contains(&WorkValue::MemoryOwner(WorkRef::Repository(
-                store.repository_id(REPO).unwrap().unwrap()
-            ))));
+        assert!(saved.fields.contains(&PlanField::MemoryOwner(root)));
         let rev = store.revisions().unwrap();
         crate::test_fixture::upload(&store, REPO, vec![record]).unwrap();
         assert_eq!(store.revisions().unwrap(), rev);
@@ -2141,9 +2237,14 @@ mod tests {
         let page = || store.plan_records_since(REPO, 0, usize::MAX).unwrap();
         let before = page();
         for (field, reason) in [
-            (WorkValue::WaveName("invalid/name".into()), "one segment"),
             (
-                WorkValue::WaveParent(Some(child.id().to_string())),
+                PlanField::ShortName(Some("invalid/name".into())),
+                "one segment",
+            ),
+            (
+                PlanField::Parent(Some(
+                    loopflow_model::id::WorkId::parse(child.id().as_str()).unwrap(),
+                )),
                 "would create a cycle",
             ),
         ] {
@@ -2151,7 +2252,7 @@ mod tests {
                 &store,
                 REPO,
                 vec![PlanRecord {
-                    kind: PlanRecordKind::Wave,
+                    kind: PlanRecordKind::Work,
                     id: parent.to_string(),
                     fields: vec![field],
                 }],
@@ -2187,8 +2288,180 @@ mod tests {
     }
 
     #[test]
+    fn a_page_carries_a_deep_chain_before_its_changed_leaf() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "hub");
+        let repository = store.repository_id(REPO).unwrap().unwrap();
+        let depth = 10_000_u32;
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "WITH RECURSIVE chain(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM chain WHERE n<?2)
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at,parent_task_id)
+                 SELECT printf('task_%032x',n),?1,printf('lf-%032x',n),1,
+                        CASE WHEN n>1 THEN printf('task_%032x',n-1) END FROM chain",
+                rusqlite::params![repository.as_str(), depth],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,'tasks',?2)",
+                rusqlite::params![REPO, format!("task_{depth:032x}")],
+            )
+            .unwrap();
+        }
+
+        let page = store.plan_records_since(REPO, 0, 1).unwrap();
+
+        assert!(!page.more);
+        assert_eq!(page.records.len(), depth as usize);
+        for (n, record) in (1..=depth).zip(page.records) {
+            assert_eq!(record.id, format!("task_{n:032x}"));
+        }
+    }
+
+    #[test]
+    fn a_partial_page_keeps_valid_tasks_even_when_children_arrive_first() {
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (spoke, hub) = (machine(&dir, "spoke"), machine(&dir, "hub"));
+        let (_, parent) = task(&spoke, "Parent");
+        let parent_task = spoke.task(&parent).unwrap().unwrap();
+        let child = TaskId::new();
+        spoke
+            .create_task(&NewTask {
+                id: child.clone(),
+                repository_id: parent_task.repository_id,
+                project_id: parent_task.project_id,
+                parent_task_id: Some(parent.clone()),
+                title: "Child".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let mut page = spoke
+            .plan_records_since(REPO, 0, usize::MAX)
+            .unwrap()
+            .records;
+        page.reverse();
+        let invalid = WaveId::new();
+        page.push(PlanRecord {
+            kind: PlanRecordKind::Work,
+            id: invalid.to_string(),
+            fields: vec![PlanField::ShortName(Some("invalid/name".into()))],
+        });
+
+        let refused = crate::test_fixture::upload(&hub, REPO, page).unwrap();
+
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].id, invalid.as_str());
+        assert_eq!(
+            hub.task(&child).unwrap().unwrap().parent_task_id,
+            Some(parent)
+        );
+    }
+
+    #[test]
+    fn a_named_works_hub_snapshot_and_retirement_follow_its_work_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (wave, _) = task(&hub, "A Task");
+
+        // A process launched before the upgrade changed the released row
+        // after the Work row was backfilled.
+        hub.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE waves SET name='released-name',retired_at=1 WHERE id=?1",
+                [&wave],
+            )
+            .unwrap();
+
+        exchange(&laptop, &hub);
+        let local = laptop.get_wave(&wave).unwrap().unwrap();
+        assert_eq!(local.name(), hub.list_waves(Some(REPO)).unwrap()[0].name());
+        assert!(!local.is_retired());
+
+        hub.retire_waves(std::slice::from_ref(&wave), "removed")
+            .unwrap();
+        assert_eq!(
+            hub.get_wave(&wave).unwrap().unwrap().retirement_reason(),
+            Some("removed")
+        );
+        exchange(&laptop, &hub);
+        assert!(laptop.get_wave(&wave).unwrap().unwrap().is_retired());
+    }
+
+    #[test]
+    fn relinking_reaches_a_peer_even_when_the_replacement_arrives_first() {
+        use loopflow_model::id::WorkId;
+        use loopflow_model::plan::{LinkBinding, PlanRecord, PlanRecordKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, laptop) = (machine(&dir, "hub"), machine(&dir, "laptop"));
+        let (wave, _) = task(&hub, "Shared work");
+        let owner = WorkId::parse(wave.as_str()).unwrap();
+        let link = |id: &str, external: &str| PlanRecord {
+            kind: PlanRecordKind::WorkLink,
+            id: id.into(),
+            fields: vec![
+                PlanField::LinkOwner(owner.clone()),
+                PlanField::Binding(LinkBinding {
+                    domain: "tracker".into(),
+                    provider: "linear".into(),
+                    external_kind: "project".into(),
+                    external_id: external.into(),
+                }),
+            ],
+        };
+        let first = link("link_11111111-1111-4111-8111-111111111111", "first-project");
+        let next = link("link_22222222-2222-4222-8222-222222222222", "next-project");
+        assert!(crate::test_fixture::upload(&hub, REPO, vec![first.clone()])
+            .unwrap()
+            .is_empty());
+        exchange(&laptop, &hub);
+        let since = laptop
+            .plan_carrier(REPO)
+            .unwrap()
+            .unwrap()
+            .seen_seq
+            .unwrap();
+        assert!(crate::test_fixture::upload(&hub, REPO, vec![next.clone()])
+            .unwrap()
+            .is_empty());
+
+        let page = hub.plan_records_since(REPO, since, usize::MAX).unwrap();
+        let old = page
+            .records
+            .iter()
+            .find(|r| r.id == first.id)
+            .unwrap()
+            .clone();
+        let new = page
+            .records
+            .iter()
+            .find(|r| r.id == next.id)
+            .unwrap()
+            .clone();
+        let arrival = |records: &[PlanRecord]| {
+            laptop
+                .import_hub_records(REPO, records, page.seq, &Default::default())
+                .unwrap()
+        };
+        assert!(arrival(&[new]).is_empty());
+        assert!(arrival(&[old]).is_empty());
+        let conn = laptop.conn.lock().unwrap();
+        let state = |id: &str| super::work_records::read(&conn, "work_links", id).unwrap();
+        assert!(state(&first.id)
+            .iter()
+            .any(|field| matches!(field, PlanField::UnlinkedAt(Some(_)))));
+        assert!(state(&next.id).contains(&PlanField::UnlinkedAt(None)));
+    }
+
+    #[test]
     fn an_interrupted_first_read_keeps_tasks_notes_and_a_running_graph_under_the_hubs_wave() {
-        use loopflow_model::durable::{ProjectId, WorkRef};
+        use loopflow_model::{durable::ProjectId, id::WorkId};
 
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
@@ -2209,19 +2482,15 @@ mod tests {
                 )
                 .unwrap();
         }
-        let notes = [
-            (WorkRef::Wave(old.clone()), WorkRef::Wave(shared.clone())),
-            (
-                WorkRef::Project(old_project),
-                WorkRef::Project(project.clone()),
-            ),
-        ]
-        .map(|(before, after)| {
-            let note = laptop
-                .add_memory(REPO, &before, "Local knowledge", "cli")
-                .unwrap();
-            (note, after)
-        });
+        let note = laptop
+            .add_memory(
+                REPO,
+                &WorkId::parse(old.as_str()).unwrap(),
+                "Local knowledge",
+                "cli",
+            )
+            .unwrap();
+        let owner = WorkId::parse(shared.as_str()).unwrap();
         let graph = loopflow_model::id::LfProcessId::new();
         laptop
             .record_graph(
@@ -2253,10 +2522,10 @@ mod tests {
         assert!(wave_page.more);
         assert_eq!(wave_page.records.len(), 1);
         assert_eq!(wave_page.records[0].id, shared.as_str());
-        assert!(laptop
-            .apply_replica_page(REPO, &wave_page, &Default::default(), "hub",)
-            .unwrap()
-            .is_empty());
+        let refused = laptop
+            .apply_replica_page(REPO, &wave_page, &Default::default(), "hub")
+            .unwrap();
+        assert!(refused.is_empty(), "{refused:?}");
         drop(laptop);
         let laptop = machine(&dir, "laptop");
         let summary = graph_summary(&laptop);
@@ -2298,12 +2567,7 @@ mod tests {
                     "tracker-project"
                 ))
             );
-            for (note, owner) in &notes {
-                assert_eq!(
-                    &store.show_memory(REPO, note.as_str()).unwrap().owner,
-                    owner
-                );
-            }
+            assert_eq!(store.show_memory(REPO, note.as_str()).unwrap().owner, owner);
         }
         assert!(hub.get_wave(&old).unwrap().is_none());
     }

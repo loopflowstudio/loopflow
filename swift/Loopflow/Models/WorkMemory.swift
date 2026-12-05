@@ -37,8 +37,8 @@ public enum MemoryTarget: Hashable, Sendable, Encodable {
 /// One note. Its text is its body; the first line reads as its heading.
 public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     public let id: String
-    public let owner: WorkReference
-    /// `repository`, Wave address, Project name, or Task identifier.
+    public let owner: WorkId
+    /// The owner’s Work address.
     public let ownerName: String
     public let body: String
     public let source: String
@@ -55,7 +55,7 @@ public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
-        owner = try fields.decode(WorkReference.self, forKey: .owner)
+        owner = try fields.decode(WorkId.self, forKey: .owner)
         ownerName = try fields.decode(String.self, forKey: .ownerName)
         body = try fields.decode(String.self, forKey: .body)
         source = try fields.decode(String.self, forKey: .source)
@@ -67,7 +67,7 @@ public struct WorkMemoryEntry: Decodable, Equatable, Identifiable, Sendable {
 
 public struct WorkMemoryReading: Decodable, Equatable, Sendable {
     /// The selected Work, or nil when listing across the repository.
-    public let selected: WorkReference?
+    public let selected: WorkId?
     public let entries: [WorkMemoryEntry]
     public let hub: HubCarrier?
     public let planError: String?
@@ -79,7 +79,7 @@ public struct WorkMemoryReading: Decodable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        selected = try fields.decode(WorkReference?.self, forKey: .selected)
+        selected = try fields.decode(WorkId?.self, forKey: .selected)
         entries = try fields.decode([WorkMemoryEntry].self, forKey: .entries)
         hub = try fields.decode(HubCarrier?.self, forKey: .hub)
         planError = try fields.decode(String?.self, forKey: .planError)

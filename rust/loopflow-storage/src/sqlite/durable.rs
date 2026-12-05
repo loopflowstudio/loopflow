@@ -314,7 +314,7 @@ pub(super) fn map_machine_by_id(
 pub(crate) fn task_state_sql(t: &str) -> String {
     format!(
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
-         WHEN {t}.planning_state='completed' THEN 'done' \
+         WHEN {done} THEN 'done' \
          WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'paused' \
          WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
@@ -324,13 +324,22 @@ pub(crate) fn task_state_sql(t: &str) -> String {
          WHEN NOT EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id={t}.id) \
              AND NOT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
          ELSE 'idle' END",
+        done = ended_as_done(t),
         open_graphs = super::task_work::task_open_graph_pairs(&format!("{t}.id")),
     )
 }
 
 /// SQL: Task row `t` is neither done nor abandoned.
 pub(crate) fn task_open_sql(t: &str) -> String {
-    format!("({t}.abandoned_at IS NULL AND {t}.planning_state IS NOT 'completed')")
+    format!("({t}.abandoned_at IS NULL AND NOT ({}))", ended_as_done(t))
+}
+
+// A Project's tracker status can finish independently of its named Work.
+fn ended_as_done(t: &str) -> String {
+    format!(
+        "{t}.planning_state IS 'completed' AND ({t}.short_name IS NULL
+         OR {t}.external_issue_id IS NOT NULL OR {t}.planning_completed_at IS NOT NULL)"
+    )
 }
 
 /// Abandon an open Task at `at`. `false` when it is already done or abandoned.
@@ -350,6 +359,14 @@ pub(super) fn abandon_task_in(
     if abandoned {
         super::task_pause::clear_in(conn, task)?;
         super::task_state::decide_in(conn, task, "canceled")?;
+        super::plan_carriers::record_change(
+            conn,
+            "tasks",
+            task.as_str(),
+            &["end_reason"],
+            super::planning_write::WriteOrigin::Local,
+            false,
+        )?;
         super::task_summaries::write_in(conn, task, super::task_summaries::TaskEnd::Abandoned)?;
     }
     Ok(abandoned)

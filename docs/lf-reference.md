@@ -17,8 +17,8 @@ walkthrough examples.
 - `--machine <label-or-id>` runs the command on a saved remote Machine;
   `--repo <name-or-path>` overrides its saved repository; `--forward-agent`
   opts into SSH agent forwarding.
-- `--task <ID>` selects a Task checkout; `--wt <name>` selects a worktree;
-  `--wave <name>` adds Wave context without changing directories.
+- `--work <selector>` selects Work by name, path, ID, or tracker identifier.
+  `--wt <name>` selects a Git worktree.
 - `-a <harness[:model]>` selects an explicit harness/model for the command.
   Headless launches without an explicit pin follow configured `agents`
   failover; interactive launches keep refusals visible.
@@ -31,14 +31,14 @@ walkthrough examples.
 ## Graph runs
 
 ```bash
-lf task run EXP-12 pursue
+lf work run EXP-12 pursue
 lf graph show RUN_ID --json
-lf task interrupt EXP-12
-lf task pause EXP-12
-lf task unpause EXP-12 --run
+lf work interrupt EXP-12
+lf work pause EXP-12
+lf work unpause EXP-12 --run
 ```
 
 Each launch starts a new Graph run recording its own PID, steps, exit codes,
 and errors (`--state current|completed|stopped`). A stopped run is history and
-never resumes: inspect it, fix the cause, and run `lf task run` to continue
+never resumes: inspect it, fix the cause, and run `lf work run` to continue
 from the step it stopped on.

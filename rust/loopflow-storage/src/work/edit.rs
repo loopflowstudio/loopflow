@@ -1,6 +1,6 @@
 //! Shared Work values. Execution, Workflow positions, paths and controls are absent.
 use crate::{StoreError, StoreResult};
-use loopflow_model::plan::WorkValue;
+use loopflow_model::{id::work_path_segments, plan::WorkValue};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -65,7 +65,7 @@ pub fn known_values(values: Value) -> StoreResult<Vec<WorkValue>> {
 
 pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
     match value {
-        WorkValue::WaveName(name) => return validate_wave_name(name),
+        WorkValue::WaveName(name) => return validate_work_name(name),
         WorkValue::MemoryText(text) if text.trim().is_empty() => {
             return Err(StoreError::InvalidData("memory body is empty".into()))
         }
@@ -87,11 +87,13 @@ pub(crate) fn validate(value: &WorkValue) -> StoreResult<()> {
     Ok(())
 }
 
-pub(crate) fn validate_wave_name(name: &str) -> StoreResult<()> {
-    if name.is_empty() || name.contains(['/', '\\']) || matches!(name, "." | "..") {
-        return Err(StoreError::InvalidData(format!(
-            "Wave name must be one segment: {name:?}"
-        )));
+pub(crate) fn validate_work_name(name: &str) -> StoreResult<()> {
+    if name.is_empty() || name.contains(['/', '\\', '\0']) || matches!(name, "." | "..") {
+        let mut error = format!("Work name must be one segment: {name:?}");
+        if let Some((parent, name)) = work_path_segments(name).and_then(|_| name.rsplit_once('/')) {
+            error.push_str(&format!(". Use --name {name} --parent {parent}"));
+        }
+        return Err(StoreError::InvalidData(error));
     }
     Ok(())
 }

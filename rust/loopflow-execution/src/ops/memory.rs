@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use anyhow::Result;
-use loopflow_model::durable::{RepositoryId, WorkRef};
+use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
 use crate::store::{children::resolve_task_id, SharedStore};
@@ -13,31 +14,29 @@ pub async fn select_owner(
     repository: RepositoryId,
     task: Option<&str>,
     wave: Option<&str>,
-) -> Result<WorkRef> {
-    if let Some(task) = task {
-        let id = resolve_task_id(&store.sqlite, task, Some(repo))?
-            .ok_or_else(|| anyhow::anyhow!("Task {task} is not registered"))?;
-        return Ok(WorkRef::Task(id));
-    }
-    if let Some(wave) = wave {
-        let wave = super::run::resolve_wave(store, cwd, wave.trim()).await?;
-        return Ok(WorkRef::Wave(wave.id().clone()));
+) -> Result<WorkId> {
+    if let Some(address) = task.or(wave) {
+        return store
+            .sqlite
+            .work_at(repo, address)?
+            .map(|work| work.id)
+            .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered"));
     }
     if let Some(selected) = super::run::select_execution_work(store, cwd).await? {
         if let Some(task) = selected.task {
-            return Ok(WorkRef::Task(task.id));
+            return Ok(WorkId::parse(task.id.as_str())?);
         }
         if let Some(wave) = selected.wave {
-            return Ok(WorkRef::Wave(wave.id().clone()));
+            return Ok(WorkId::parse(wave.id().as_str())?);
         }
     }
     if let Some(wave) = crate::work::wave::context::resolve_ambient_wave_name() {
         let locator = crate::work::wave::discover(cwd, &wave)?;
         if let Some(wave) = store.sqlite.get_wave_at(&locator)? {
-            return Ok(WorkRef::Wave(wave.id().clone()));
+            return Ok(WorkId::parse(wave.id().as_str())?);
         }
     }
-    Ok(WorkRef::Repository(repository))
+    Ok(WorkId::parse(repository.as_str())?)
 }
 
 pub fn source() -> String {
@@ -58,19 +57,20 @@ pub fn for_context(cwd: &Path, task: Option<&str>, wave: Option<&str>) -> Result
     let Some(repository) = store.sqlite.repository_id(&repo)? else {
         return Ok(Vec::new());
     };
-    let repository = WorkRef::Repository(repository);
+    let repository = WorkId::parse(repository.as_str())?;
     let owner = if let Some(id) = task
         .map(|task| resolve_task_id(&store.sqlite, task, Some(&repo)))
         .transpose()?
         .flatten()
     {
-        WorkRef::Task(id)
+        WorkId::parse(id.as_str())?
     } else if let Some(wave) = wave {
         let locator = crate::work::wave::discover(cwd, wave)?;
         store
             .sqlite
             .get_wave_at(&locator)?
-            .map(|wave| WorkRef::Wave(wave.id().clone()))
+            .map(|wave| WorkId::parse(wave.id().as_str()))
+            .transpose()?
             .unwrap_or(repository)
     } else {
         repository

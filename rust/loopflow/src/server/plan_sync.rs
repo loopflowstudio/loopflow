@@ -650,7 +650,7 @@ impl PlanConnection {
     }
 }
 
-fn require_version(hub: u32, client: u32) -> Result<()> {
+pub(super) fn require_version(hub: u32, client: u32) -> Result<(), Error> {
     if hub == client {
         return Ok(());
     }
@@ -662,8 +662,7 @@ fn require_version(hub: u32, client: u32) -> Result<()> {
     Err(Error::new(
         ErrorCode::Incompatible,
         format!("hub speaks plan protocol v{hub}, client speaks v{client}; {upgrade}"),
-    )
-    .into())
+    ))
 }
 
 fn exchange(

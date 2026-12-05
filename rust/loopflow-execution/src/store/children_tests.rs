@@ -36,22 +36,37 @@ fn local_project(store: &SqliteStore) -> ProjectId {
     .id
 }
 
-/// Take `edits` in as another Machine's values, the way a carrier brings them.
-fn import_edits(
-    store: &SqliteStore,
-    edits: &[loopflow_storage::work::edit::WorkEdit],
-) -> crate::store::StoreResult<()> {
+/// Deliver the issue identifier as part of the Task's tracker link.
+fn import_identifier(store: &SqliteStore, task: &TaskId) -> crate::store::StoreResult<()> {
+    use loopflow_model::plan::{LinkBinding, PlanField, PlanRecord, PlanRecordKind};
     let repo = store.home_dir()?.canonicalize().unwrap();
-    loopflow_storage::test_fixture::arrive(store, repo.to_str().unwrap(), edits)
+    let refused = loopflow_storage::test_fixture::upload(
+        store,
+        repo.to_str().unwrap(),
+        vec![PlanRecord {
+            kind: PlanRecordKind::WorkLink,
+            id: format!("link_{task}"),
+            fields: vec![
+                PlanField::LinkOwner(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                PlanField::Binding(LinkBinding {
+                    domain: "tracker".into(),
+                    provider: "linear".into(),
+                    external_kind: "issue".into(),
+                    external_id: uuid::Uuid::new_v4().to_string(),
+                }),
+                PlanField::ExternalIdentifier(Some("ENG-123".into())),
+            ],
+        }],
+    )?;
+    assert!(refused.is_empty(), "{refused:?}");
+    Ok(())
 }
 
 #[test]
 fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_foreign_capture() {
     use crate::process::{AgentCaller, AGENT_CALLER_ENV};
     use crate::session::TitleSource;
-    use loopflow_model::plan::WorkValue;
     use loopflow_storage::sqlite::SessionCaller;
-    use loopflow_storage::work::edit::WorkEdit;
 
     let ledger = crate::journal::TestLedgerGuard::new();
     let _ambient = crate::test_ambient::EnvGuard::new();
@@ -120,13 +135,7 @@ fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_fore
                 crate::session_record::CAPTURE_KEY_ENV,
                 crate::session_record::new_artifact_key(),
             );
-            import_edits(
-                &store,
-                &WorkEdit::for_target(
-                    task.id.as_str(),
-                    &[WorkValue::TaskIdentifier("ENG-123".into())],
-                ),
-            )?;
+            import_identifier(&store, &task.id)?;
             Ok(())
         },
     )
@@ -143,8 +152,6 @@ fn task_identifier_repairs_all_generated_titles_from_a_replaced_editor_with_fore
 #[test]
 fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
     use crate::session::{SessionFilter, TitleSource, WorkSource};
-    use loopflow_model::plan::WorkValue;
-    use loopflow_storage::work::edit::WorkEdit;
     let home = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
     let task = store
@@ -245,14 +252,7 @@ fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
         .iter()
         .all(|input| input.task_identifier.as_deref() == Some("abcdef")));
     {
-        import_edits(
-            &store,
-            &WorkEdit::for_target(
-                task.id.as_str(),
-                &[WorkValue::TaskIdentifier("ENG-123".into())],
-            ),
-        )
-        .unwrap();
+        import_identifier(&store, &task.id).unwrap();
     }
     let mapped = store.task(&task.id).unwrap().unwrap();
     assert_eq!(mapped.identifier, "ENG-123");
@@ -377,7 +377,7 @@ fn task_checkout_reads_this_machines_checkout() {
 
 #[test]
 fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_hub() {
-    use loopflow_model::plan::{Disposition, WorkValue};
+    use loopflow_model::plan::{PlanField, PlanRecord, PlanRecordKind};
 
     let source = tempfile::tempdir().unwrap();
     let target = tempfile::tempdir().unwrap();
@@ -396,22 +396,30 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         .unwrap();
     assert_eq!(task.due_date.as_deref(), Some("2026-10-15"));
     {
-        import_edits(
+        let repo = local_repository_path(&store);
+        let refused = loopflow_storage::test_fixture::upload(
             &store,
-            &loopflow_storage::work::edit::WorkEdit::for_target(
-                task.id.as_str(),
-                &[
-                    WorkValue::TaskRank(7),
-                    WorkValue::TaskAssignee(Some("assignee-1".into())),
-                    WorkValue::Disposition(Disposition {
-                        planning_state: Some("completed".into()),
-                        planning_completed: 1,
-                        planning_completed_at: Some("2026-10-10T12:00:00Z".into()),
-                    }),
+            &repo,
+            vec![PlanRecord {
+                kind: PlanRecordKind::Work,
+                id: task.id.to_string(),
+                fields: vec![
+                    PlanField::Rank(7),
+                    PlanField::Assignee(Some("assignee-1".into())),
+                    PlanField::Status(Some("completed".into())),
+                    PlanField::EndedAt(Some(
+                        time::OffsetDateTime::parse(
+                            "2026-10-10T12:00:00Z",
+                            &time::format_description::well_known::Rfc3339,
+                        )
+                        .unwrap()
+                        .unix_timestamp(),
+                    )),
                 ],
-            ),
+            }],
         )
         .unwrap();
+        assert!(refused.is_empty(), "{refused:?}");
     }
     drop(store);
     let store = crate::store::opening::open_ephemeral(&path).unwrap();
@@ -431,9 +439,15 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         .unwrap();
     let page = store.plan_records_since(wave.repo(), 0, 1 << 20).unwrap();
     assert!(!page.more);
-    let target_repo = local_repository_path(&peer);
+    let target_path = peer.home_dir().unwrap().canonicalize().unwrap();
+    let target_repo = target_path.to_str().unwrap();
+    loopflow_storage::test_fixture::bind_repository(&peer, target_repo, &saved.repository_id);
     for _ in 0..2 {
-        loopflow_storage::test_fixture::upload(&peer, &target_repo, page.records.clone()).unwrap();
+        assert!(
+            loopflow_storage::test_fixture::upload(&peer, target_repo, page.records.clone())
+                .unwrap()
+                .is_empty()
+        );
         let imported = peer.task(&task.id).unwrap().unwrap();
         assert_eq!(imported.id, saved.id);
         assert_eq!(imported.project_id, saved.project_id);

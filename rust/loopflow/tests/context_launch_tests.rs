@@ -684,7 +684,7 @@ exit 23
     let first = invoke("start");
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
-    assert!(first.contains("Memory (Wave fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
+    assert!(first.contains("Memory (fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
     assert!(first.contains("Keep inherited direction"));
     assert!(!first.contains("Saved active skill.\n"));
     assert!(first.contains("UNCHANGED_LARGE_FILE"));

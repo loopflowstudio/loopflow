@@ -21,7 +21,7 @@ use super::graph_inventory;
 use super::machine::machines;
 use super::memory::{self, ListArgs};
 use super::usage;
-use super::waves::list as list_waves;
+use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -54,11 +54,11 @@ pub(crate) fn destination_argv(
     let repository = destination.repository();
     let wave = destination.wave();
     let flag = if destination.is_shared() {
-        Some("--shared")
+        "--shared"
     } else if repository.is_none() {
-        Some("--global")
+        "--global"
     } else {
-        None
+        "--local"
     };
     let mut argv = match repository {
         Some(repository) => at(repository, command),
@@ -67,7 +67,7 @@ pub(crate) fn destination_argv(
     if let Some(wave) = wave {
         argv.splice(0..0, ["--wave".to_owned(), wave.to_owned()]);
     }
-    argv.extend(flag.map(str::to_owned));
+    argv.push(flag.to_owned());
     argv
 }
 
@@ -217,7 +217,7 @@ pub enum Read {
     #[serde(rename = "task.files.watch")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFilesRevision>()))]
     TaskFilesWatch { issue: String },
-    /// `lf wave list --all`: every Wave on this Machine that is not removed.
+    /// The Machine-wide Desktop Wave inventory, excluding removed areas.
     #[serde(rename = "wave.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
     WaveList,
@@ -313,8 +313,7 @@ pub enum Read {
     #[serde(rename = "task.context")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::context_usage::ContextReport>()))]
     TaskContext { task: String },
-    /// `lf --cwd <directory> wave plan <wave>`: one Wave's Project and
-    /// Tasks, after syncing its repository with the tracker.
+    /// One Wave's saved planning and execution evidence for Desktop.
     #[serde(rename = "wave.plan")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::lf::commands::waves::WaveDetailSnapshot>>()))]
     WavePlan { directory: PathBuf, wave: String },
@@ -372,8 +371,7 @@ pub enum Read {
     #[serde(rename = "repo.path")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
     RepoPath { id: RepositoryId },
-    /// `lf --cwd <directory> wave graph show <wave>|--no-wave`: the graph a
-    /// new Task there would take up.
+    /// The graph a new Task in the selected Wave or repository would take up.
     #[serde(rename = "wave.graph")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WaveGraph>()))]
     WaveGraph {
@@ -417,10 +415,10 @@ pub enum Read {
 }
 
 impl Read {
-    /// The `lf` command that prints this read, `--json` included where the
-    /// command takes it. Its subscription is this argv with `--subscribe`.
-    pub fn argv(&self) -> Vec<String> {
-        match self {
+    /// The equivalent CLI read where one exists, including `--json`.
+    pub fn argv(&self) -> Option<Vec<String>> {
+        Some(match self {
+            Self::WaveList | Self::WavePlan { .. } | Self::WaveGraph { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::CreationGet { request_id, task } => {
                 let mut argv = words(&["server", "receipt", request_id]);
@@ -551,7 +549,6 @@ impl Read {
             }
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
-            Self::WaveList => words(&["wave", "list", "--all", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
@@ -632,7 +629,6 @@ impl Read {
                 argv
             }
             Self::TaskContext { task } => words(&["task", "context", task, "--json"]),
-            Self::WavePlan { directory, wave } => at(directory, &["wave", "plan", wave, "--json"]),
             Self::TaskList {
                 directory,
                 wave,
@@ -641,7 +637,7 @@ impl Read {
             } => {
                 let mut argv = at(
                     directory,
-                    &["task", "list", "--closed", "--wave", wave, "--json"],
+                    &["work", "list", "--closed", "--work", wave, "--json"],
                 );
                 argv.extend(optional("--after", after.as_ref()));
                 argv
@@ -686,12 +682,6 @@ impl Read {
                 at(directory, &["open", url, "--link", "--json"])
             }
             Self::RepoPath { id } => words(&["--repo-id", &id.to_string(), "repo", "path"]),
-            Self::WaveGraph { directory, wave } => {
-                let mut argv = at(directory, &["wave", "graph", "show"]);
-                argv.push(wave.clone().unwrap_or_else(|| "--no-wave".into()));
-                argv.push("--json".into());
-                argv
-            }
             Self::SessionRetention => words(&["session", "retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
@@ -727,7 +717,7 @@ impl Read {
                     "--json",
                 ])
             }
-        }
+        })
     }
 
     /// What the command reads from stdin.
@@ -978,7 +968,7 @@ impl Read {
                 Err(invalid("task.files.watch requires a subscription").into())
             }
             Self::WaveList => {
-                let waves = block_on(list_waves(true))??;
+                let waves = block_on(desktop_waves())??;
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
@@ -1003,6 +993,7 @@ impl Read {
             } => value(&loopflow_execution::engine::config::scope(
                 directory.as_deref(),
                 wave.as_deref(),
+                None,
                 target,
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
@@ -1060,6 +1051,7 @@ impl Read {
                     wave: wave.as_deref(),
                     project: project.as_deref(),
                     task: task.as_deref(),
+                    ..Default::default()
                 },
                 None,
             )?),
@@ -1068,6 +1060,7 @@ impl Read {
                     wave: None,
                     project: None,
                     task: Some(task),
+                    ..Default::default()
                 };
                 value(&usage::context_report(&usage::sessions(0, filter, None)?)?)
             }
@@ -1247,7 +1240,7 @@ impl Read {
                 directory,
                 wave,
                 target,
-            } => super::setting::subscribe_scope(directory, wave, target, transport),
+            } => super::setting::subscribe_scope(directory, wave, None, target, transport),
             Self::DesktopViewList { directory } => {
                 super::desktop::subscribe_plans(None, directory, transport)
             }
@@ -1291,11 +1284,11 @@ impl Read {
                 transport,
             ),
             other => {
-                return Err(loopflow_execution::engine::Error::new(
-                    loopflow_execution::engine::ErrorCode::Invalid,
-                    format!("`lf {}` has no --subscribe", other.argv().join(" ")),
-                )
-                .into())
+                let message = match other.argv() {
+                    Some(argv) => format!("`lf {}` has no --subscribe", argv.join(" ")),
+                    None => "This Desktop read does not support subscriptions".into(),
+                };
+                return Err(invalid(&message).into());
             }
         }?;
         Ok(subscription.expect("a pulled subscription returns its handle"))
@@ -1319,7 +1312,12 @@ impl Read {
     /// as the command parses them, defaults included.
     fn session_filter(&self, directory: &Path) -> anyhow::Result<SessionFilter> {
         // Past `--cwd <directory> session list`.
-        let flags = std::iter::once("sessions".to_owned()).chain(self.argv().into_iter().skip(4));
+        let flags = std::iter::once("sessions".to_owned()).chain(
+            self.argv()
+                .expect("session list has a CLI spelling")
+                .into_iter()
+                .skip(4),
+        );
         let command = SessionListArgs::augment_args(clap::Command::new("sessions"));
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
@@ -1438,7 +1436,7 @@ mod tests {
     /// The JSON Desktop's `ServedRead` encodes.
     #[test]
     fn desktop_encodings_name_their_reads() {
-        let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv();
+        let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
         assert_eq!(
             read(
                 r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#

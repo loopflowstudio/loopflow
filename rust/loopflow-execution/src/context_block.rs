@@ -461,7 +461,13 @@ fn render_block(
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
         "scratch": repo_root.join(crate::git::scratch::DIRECTORY),
-        "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
+        // Only a checkout that still carries legacy Wave files has a directory to point at;
+        // store-native areas keep goal and memory in the store, so a path would invite writes.
+        "wave": delivery
+            .wave
+            .as_ref()
+            .map(|wave| repo_root.join(".lf/wave").join(wave))
+            .filter(|path| path.is_dir()),
         "files": files,
     });
     let inline_listing = serde_json::to_string_pretty(&listing).expect("listing serializes");
@@ -711,6 +717,27 @@ mod tests {
         assert_eq!(
             Path::new(file["path"].as_str().unwrap()),
             memory.canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn manifest_points_only_at_wave_directories_that_exist() {
+        let repo = tempdir().unwrap();
+        let manifest = |wave: &str| -> Value {
+            let delivery = ContextDelivery::prepare(&crate::prompt::PromptComponents {
+                repo_root: repo.path().display().to_string(),
+                wave: Some(wave.into()),
+                ..Default::default()
+            })
+            .unwrap();
+            let block = delivery.block(ContextMoment::Start).unwrap();
+            serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap()
+        };
+        assert!(manifest("platform")["wave"].is_null());
+        fs::create_dir_all(repo.path().join(".lf/wave/legacy")).unwrap();
+        assert_eq!(
+            Path::new(manifest("legacy")["wave"].as_str().unwrap()),
+            repo.path().canonicalize().unwrap().join(".lf/wave/legacy")
         );
     }
 

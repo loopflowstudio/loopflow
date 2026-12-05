@@ -334,8 +334,13 @@ fn seed_lf_memory(
     let home_str = lf_home.to_string_lossy().into_owned();
     if let Some(ref wave) = config.wave {
         let mut cmd = Command::new(&lf_bin);
-        cmd.args(["wave", "create", wave])
-            .current_dir(checkout)
+        cmd.args(["work", "create"]);
+        if let Some((parent, name)) = wave.rsplit_once('/') {
+            cmd.args(["--parent", parent, "--name", name]);
+        } else {
+            cmd.args(["--name", wave]);
+        }
+        cmd.current_dir(checkout)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

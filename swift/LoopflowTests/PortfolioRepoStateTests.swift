@@ -131,10 +131,10 @@ struct PortfolioRepoStateTests {
           "machine":{"id":"home_00000000000000000000000000000001","route":"local","created_at":"1970-01-01T00:00:00Z","observed_at":"1970-01-01T00:00:00Z"}
         }]
         """
-        let query = RegistryQuery { args, _ in
-            #expect(args == ["wave", "list", "--all", "--json"])
-            return json
-        }
+        let query = RegistryQuery(serve: { read in
+            #expect(read == .waveList)
+            return ReadOutput(json)
+        }) { _, _ in throw RegistryQueryError("Expected a Wave inventory request") }
         let state = PortfolioRepoState(repo: repo, registryQuery: query)
 
         await state.refresh()

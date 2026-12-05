@@ -16,7 +16,8 @@ use crate::graph::Skill;
 pub enum SettingScope {
     Global,
     Repository,
-    Wave,
+    #[serde(alias = "wave")]
+    Work,
 }
 
 #[derive(
@@ -110,6 +111,35 @@ pub struct ResolvedSettings {
 
 fn invalid(message: impl Into<String>) -> LoadError {
     LoadError::InvalidSetting(message.into())
+}
+
+pub(crate) fn work_locator(id: &loopflow_model::id::WorkId) -> std::path::PathBuf {
+    std::path::Path::new("work_settings").join(id.as_str())
+}
+
+pub fn is_work_locator(locator: &str) -> bool {
+    std::path::Path::new(locator).starts_with("work_settings")
+}
+
+pub(crate) fn stored_lineage(
+    repo: &std::path::Path,
+    address: Option<&str>,
+    home: &std::path::Path,
+) -> Result<Vec<loopflow_storage::sqlite::WorkSettings>, LoadError> {
+    let database = home.join("loopflow.db");
+    if !crate::observe::database_exists(&database).map_err(|error| invalid(error.to_string()))? {
+        return Ok(Vec::new());
+    }
+    let repository =
+        crate::repository::discover(repo).map_err(|error| invalid(error.to_string()))?;
+    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
+        &database,
+        crate::store::token_key::encryption_key,
+    )
+    .map_err(|error| invalid(error.to_string()))?;
+    store
+        .work_settings_lineage(&repository.to_string(), address)
+        .map_err(|error| invalid(error.to_string()))
 }
 
 pub fn validate_scope(
@@ -540,7 +570,7 @@ fn leaves(value: &Value, path: &mut Vec<String>, result: &mut Vec<(Vec<String>, 
 
 // File mistakes must not stop unrelated work. Keep usable preferences;
 // explicit setters and invocation overrides remain strict.
-pub(super) fn filter_file_preferences(
+pub(crate) fn filter_file_preferences(
     value: &mut Value,
     file: &std::path::Path,
     source: ConfigSource,
@@ -837,30 +867,38 @@ pub(crate) fn resolve_with(
             key.default_limit().into(),
         );
     }
-    candidates.push(SettingCandidate {
-        key: String::new(),
-        reason: String::new(),
-        source: ConfigSource::Builtin,
-        scope: SettingScope::Global,
-        locator: "builtin".into(),
-        target: SettingTarget::General,
-        value: defaults,
-    });
+    candidates.push((
+        0,
+        SettingCandidate {
+            key: String::new(),
+            reason: String::new(),
+            source: ConfigSource::Builtin,
+            scope: SettingScope::Global,
+            locator: "builtin".into(),
+            target: SettingTarget::General,
+            value: defaults,
+        },
+    ));
     if let Some(skill) = skill {
         candidates.extend(
-            super::definitions::candidates(skill).map_err(|error| invalid(error.to_string()))?,
+            super::definitions::candidates(skill)
+                .map_err(|error| invalid(error.to_string()))?
+                .into_iter()
+                .map(|candidate| (0, candidate)),
         );
     }
     let invocation = [
         ConfigDeclarations {
             source: ConfigSource::Environment,
             scope: SettingScope::Global,
+            depth: 0,
             path: "environment".into(),
             value: outside.environment.clone(),
         },
         ConfigDeclarations {
             source: ConfigSource::CommandLine,
             scope: SettingScope::Global,
+            depth: 0,
             path: "CLI".into(),
             value: outside.invocation.clone(),
         },
@@ -909,13 +947,16 @@ pub(crate) fn resolve_with(
                 .get("skills")
                 .and_then(|skills| skills.get(&skill.name).or_else(|| skills.get(&portable)))
             {
-                candidates.push(SettingCandidate {
-                    target: SettingTarget::Skill {
-                        name: skill.name.clone(),
+                candidates.push((
+                    layer.depth,
+                    SettingCandidate {
+                        target: SettingTarget::Skill {
+                            name: skill.name.clone(),
+                        },
+                        value: value.clone(),
+                        ..candidate.clone()
                     },
-                    value: value.clone(),
-                    ..candidate.clone()
-                });
+                ));
             }
             if let Some(occurrence) = &skill.occurrence {
                 if let Some(value) = occurrence.id.as_ref().and_then(|id| {
@@ -926,25 +967,37 @@ pub(crate) fn resolve_with(
                         .get("steps")?
                         .get(id)
                 }) {
-                    candidates.push(SettingCandidate {
-                        target: SettingTarget::GraphOccurrence {
-                            graph: occurrence.graph.clone(),
-                            id: occurrence.id.clone(),
+                    candidates.push((
+                        layer.depth,
+                        SettingCandidate {
+                            target: SettingTarget::GraphOccurrence {
+                                graph: occurrence.graph.clone(),
+                                id: occurrence.id.clone(),
+                            },
+                            value: value.clone(),
+                            ..candidate.clone()
                         },
-                        value: value.clone(),
-                        ..candidate.clone()
-                    });
+                    ));
                 }
             }
         }
         candidate.value = layer.value.clone();
-        candidates.push(candidate);
+        candidates.push((layer.depth, candidate));
     }
-    candidates
-        .sort_by_key(|candidate| (candidate.source, candidate.scope, candidate.target.clone()));
+    let priority = |depth, candidate: &SettingCandidate| {
+        (
+            candidate.source,
+            candidate.scope,
+            depth,
+            candidate.target.clone(),
+            !is_work_locator(&candidate.locator),
+        )
+    };
+    candidates.sort_by_key(|(depth, candidate)| priority(*depth, candidate));
     let mut explanations: BTreeMap<String, EffectiveSetting> = BTreeMap::new();
+    let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
-    for mut candidate in candidates {
+    for (depth, mut candidate) in candidates {
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {
             if let Some(value) = map.get_mut("machine") {
@@ -966,6 +1019,7 @@ pub(crate) fn resolve_with(
         leaves(&values, &mut Vec::new(), &mut flat);
         for (path, value) in flat {
             let key = path.join(".");
+            ranks.insert(key.clone(), priority(depth, &candidate));
             let entry = explanations
                 .entry(key.clone())
                 .or_insert_with(|| EffectiveSetting {
@@ -1005,18 +1059,10 @@ pub(crate) fn resolve_with(
     }
     // A Tasks destination and a capacity select the same placement. The same
     // precedence used for all declarations selects which one applies.
-    if let (Some(machine), Some(capacity)) = (
-        explanations.get("machine.tasks"),
-        explanations.get("machine.capacity"),
-    ) {
-        let priority = |setting: &EffectiveSetting| {
-            let candidate = setting
-                .candidates
-                .last()
-                .expect("setting has a declaration");
-            (candidate.source, candidate.scope, candidate.target.clone())
-        };
-        let removed = if priority(machine) > priority(capacity) {
+    if let (Some(machine), Some(capacity)) =
+        (ranks.get("machine.tasks"), ranks.get("machine.capacity"))
+    {
+        let removed = if machine > capacity {
             "machine.capacity"
         } else {
             "machine.tasks"
@@ -1052,13 +1098,9 @@ pub(crate) fn resolve_with(
         }
     }
     // `default_agent` leads only a list that ranks no higher than it by
-    // source, then scope, then target: a higher `agents` is the whole order.
+    // source, scope, Wave depth and target: a higher `agents` is the whole order.
     // The sole installed harness ranks below every authored list.
-    let rank = |key: &str| {
-        let winner = explanations.get(key)?.candidates.last()?;
-        Some((winner.source, winner.scope, winner.target.clone()))
-    };
-    let outranked = !config.agents.is_empty() && rank("default_agent") < rank("agents");
+    let outranked = !config.agents.is_empty() && ranks.get("default_agent") < ranks.get("agents");
     if outranked {
         config.default_agent = None;
     }
@@ -1176,6 +1218,7 @@ pub fn resolve(config: &Config, skill: Option<&Skill>) -> Result<ResolvedSetting
         &[ConfigDeclarations {
             source: ConfigSource::Repository,
             scope: SettingScope::Repository,
+            depth: 0,
             path: PathBuf::from("configuration"),
             value,
         }],
@@ -1314,6 +1357,7 @@ mod tests {
 
     fn layer(kind: ConfigSource, scope: SettingScope, text: &str) -> ConfigDeclarations {
         ConfigDeclarations {
+            depth: 0,
             source: kind,
             scope,
             path: format!("{kind:?}/{scope:?}").into(),
@@ -1350,7 +1394,7 @@ mod tests {
         assert_eq!(order(&[personal.clone(), repo], None), ["codex", "claude"]);
         let wave = layer(
             ConfigSource::Personal,
-            SettingScope::Wave,
+            SettingScope::Work,
             "agents: [claude]",
         );
         assert_eq!(order(&[personal.clone(), wave], None), ["claude"]);
@@ -1389,7 +1433,7 @@ mod tests {
         assert!(reasons(&narrowed).contains(&("agents".into(), "selected".into())));
         let codex_wave = layer(
             ConfigSource::Personal,
-            SettingScope::Wave,
+            SettingScope::Work,
             "agents: [codex]",
         );
         assert_eq!(order(&[fallback, codex_wave], None), ["codex"]);
@@ -1727,7 +1771,7 @@ mod tests {
                 "graphs: {release: {steps: {write-code: {default_agent: claude:personal}}}}"),
             layer(ConfigSource::Personal, SettingScope::Global, "default_agent: codex:global"),
             layer(ConfigSource::Personal, SettingScope::Repository, "default_agent: codex:repo"),
-            layer(ConfigSource::Personal, SettingScope::Wave,
+            layer(ConfigSource::Personal, SettingScope::Work,
                 "default_agent: codex:wave\nskills: {implement: {default_agent: codex:skill}}\ngraphs: {release: {steps: {write-code: {default_agent: codex:step}}}}"),
         ];
         for (count, expected) in [
@@ -1884,7 +1928,7 @@ mod tests {
             assert!(resolve_layers(
                 &[layer(
                     source,
-                    SettingScope::Wave,
+                    SettingScope::Work,
                     "planning: {provider: git}"
                 )],
                 None,
@@ -1907,7 +1951,7 @@ mod tests {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let skill = occurrence();
         let layers = vec![
-            layer(ConfigSource::Repository, SettingScope::Wave, "agent: claude\nyolo: true"),
+            layer(ConfigSource::Repository, SettingScope::Work, "agent: claude\nyolo: true"),
             layer(ConfigSource::Personal, SettingScope::Global, "agent: claude\nskills: {implement: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}"),
             layer(ConfigSource::Personal, SettingScope::Repository, "agent: codex\nyolo: false"),
         ];

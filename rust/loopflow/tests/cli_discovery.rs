@@ -224,7 +224,7 @@ fn removed_run_dispatch_reports_owners_without_launching() {
         assert_eq!(result.status.code(), Some(2));
         let error = String::from_utf8_lossy(&result.stderr);
         assert!(error.contains("ambiguous command 'run'"), "{error}");
-        assert!(error.contains("lf task run"), "{error}");
+        assert!(error.contains("lf work run"), "{error}");
         assert!(result.stdout.is_empty());
     }
     let overview = String::from_utf8(success(run(repo.path(), home.path(), &["help"]))).unwrap();
@@ -425,7 +425,7 @@ fn ambiguous_commands_never_fall_back_to_installed_definitions() {
         assert_eq!(result.status.code(), Some(2));
         let message = String::from_utf8_lossy(&result.stderr);
         assert!(message.contains("lf session rename"), "{message}");
-        assert!(message.contains("lf wave rename"), "{message}");
+        assert!(message.contains("lf machine rename"), "{message}");
     }
     let selected = success(run(
         repo.path(),
@@ -647,7 +647,7 @@ fn history_owns_recorded_reads_and_replay() {
     else {
         panic!("expected the default history feed");
     };
-    assert_eq!(feed.task.as_deref(), Some("LOO-123"));
+    assert_eq!(feed.work.as_deref(), Some("LOO-123"));
     assert_eq!(feed.since, "24h");
     assert!(feed.json);
 
@@ -686,8 +686,14 @@ fn history_help_is_passive_and_saved_commands_keep_their_evidence_selectors() {
             success(run(repo.path(), home.path(), &["help", "history", verb]))
         );
     }
-    let retired = run(repo.path(), home.path(), &["help", "activity"]);
-    assert_eq!(retired.status.code(), Some(2));
+    assert_eq!(
+        success(run(repo.path(), home.path(), &["help", "activity"])),
+        success(run(
+            repo.path(),
+            home.path(),
+            &["help", "session", "history"]
+        )),
+    );
     assert!(!home.path().join(".lf").exists());
 
     for (command, args, expected) in [
@@ -830,7 +836,6 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
         (vec!["land"], vec!["wt", "land"]),
         (vec!["pool"], vec!["machine", "pool"]),
         (vec!["ci"], vec!["repo", "ci"]),
-        (vec!["reteam"], vec!["wave", "plan", "reteam"]),
     ] {
         assert!(tree.find_subcommand(short[0]).is_none(), "{short:?}");
         let help = success(run(

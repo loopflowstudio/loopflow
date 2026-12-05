@@ -5,7 +5,7 @@ action_style: procedural
 ---
 Turn the design into an execution decision: what gets built here, what becomes its own Task, and what waits.
 
-Continue the caller's mode. With no Task attached and nobody asking for managed work, keep implementation in this checkout, keep follow-ups in the design, and report the decision — a Graph including this skill is no reason to look up a Wave or create Tasks.
+Continue the caller's mode. With no Task attached and nobody asking for managed work, keep implementation in this checkout, keep follow-ups in the design, and report the decision — a Graph including this skill is no reason to look up an area or file work.
 
 ## Decide & launch
 
@@ -13,10 +13,10 @@ Continue the caller's mode. With no Task attached and nobody asking for managed 
 - **Keep the core here:** the ambitious single-threaded slice that settles interfaces and ships real behavior in this PR (no scaffolding).
 - **Spin off independent outcomes** that ship on their own:
   ```bash
-  lf task create --wave <wave> --title "<desired experience>" <<'BRIEF'
+  lf work create "<desired experience>" --parent <area> --description - <<'BRIEF'
   <short problem brief; design reference>
   BRIEF
-  lf task run <issue>
+  lf work run <issue>
   ```
   Add `--stack-on <current-task>` when building on this branch. Leave work depending on unsettled decisions as named follow-ups in the design.
 - **Write self-contained briefs:** what someone is trying to do, what gets in the way, acceptance bullets with exact numbers and failure cases, possible solutions marked as ideas, architecture in the linked design. Rewrite the description when scope changes; dated progress goes in comments.
@@ -24,8 +24,8 @@ Continue the caller's mode. With no Task attached and nobody asking for managed 
   ```bash
   lf checkout <issue> --json     # prepares worktree, launches nothing
   # copy design into the returned worktree's .lf/scratch/, then:
-  lf task run <issue>
+  lf work run <issue>
   ```
-  Don't overwrite newer work there or pipe the full design into `task create`. Use `lf task auto on` or `lf -b task run` only when shipping was asked for (they stand in at interactive steps and may merge).
+  Don't overwrite newer work there or pipe the full design into `work create`. Use `lf work auto on` or `lf -b work run` only when shipping was asked for (they stand in at interactive steps and may merge).
 
 Report what stays here (with its design path), any Tasks launched (with what each launch printed), and what is deferred.

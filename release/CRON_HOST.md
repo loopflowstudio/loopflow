@@ -20,7 +20,7 @@ value in this Machine's local store) and bootstrap from that Machine:
 
 ```bash
 lf set machine mini --wave infrastructure
-lf wave status infrastructure --json | jq -r '.wave.machine.id'   # must equal `lf machine id`
+lf plan list infrastructure --json | jq -r '.waves[0].wave.machine.id'   # must equal `lf machine id`
 ```
 
 `bootstrap-cron-host.sh` fails before changing any schedule when the Wave is

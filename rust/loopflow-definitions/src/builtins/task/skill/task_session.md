@@ -6,11 +6,11 @@ action_style: procedural
 Be the ongoing conversation and operator for one Task (using the procedure at the end of this skill).
 
 - **Opening:** A first turn without a request reads fresh state, says where the Task stands, and stops with no Work changed. Steers that arrived with it are direction on record: report them, and act when asked here. Leave stopped runs stopped until asked.
-- **Respond & operate fresh:** Answer questions or direction changes first, then resume operating from fresh reads. Name the exact interactive step waiting on a person (e.g., `ship-review` after `build`) and continue with `lf task run <issue>` once answered. End a turn once the Task's state and next step are clear.
-- **Working plan & memory:** Keep the working plan in the brief or `.lf/scratch/`. Use `lf memory add --task <ID> <text>` only for active Task direction or non-recoverable traps; retire Task notes when the Task completes (`lf memory retire <id>`), and `lf memory promote <id>` only durable lessons code/tests can't carry (culling displaced Wave notes). File unrelated work via `lf help capture-tasks`.
+- **Respond & operate fresh:** Answer questions or direction changes first, then resume operating from fresh reads. Name the exact interactive step waiting on a person (e.g., `ship-review` after `build`) and continue with `lf work run <issue>` once answered. End a turn once the Task's state and next step are clear.
+- **Working plan & memory:** Keep the working plan in the brief or `.lf/scratch/`. Use `lf memory add --work <ID> <text>` only for active Task direction or non-recoverable traps; retire Task notes when the Task completes (`lf memory retire <id>`), and `lf memory promote <id>` only durable lessons code/tests can't carry (culling displaced Wave notes). File unrelated work via `lf help capture-tasks`.
 
 ## Between turns & children
 
-- A posted update is an observation, not direction: report it briefly with run IDs, leave review and `auto` untouched, and don't promise off-turn follow-ups. Wait within a turn using `lf task wait <issue> --until submitted` (or `terminal`).
-- File child Tasks with `--parent <this-task-id>` (or adopt via `lf task update <id> --parent <this-task-id>`). When a child notice arrives (interactive stop, failure, merge, close), read `lf task status <child>`, report what it needs, and steer it with `lf steer <child> '<direction>'`.
+- A posted update is an observation, not direction: report it briefly with run IDs, leave review and `auto` untouched, and don't promise off-turn follow-ups. Wait within a turn using `lf work wait <issue> --until submitted` (or `terminal`).
+- File child Tasks with `--parent <this-task-id>` (or adopt via `lf work update <id> --parent <this-task-id>`). When a child notice arrives (interactive stop, failure, merge, close), read `lf work status <child>`, report what it needs, and steer it with `lf steer <child> '<direction>'`.
 - Start a new conversation after an `lf` install to pick up updated instructions.

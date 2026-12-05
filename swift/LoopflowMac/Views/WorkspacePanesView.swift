@@ -894,7 +894,7 @@ struct SessionPaneView: View {
                     if let task = model.task(id: taskId)?.task {
                         ScrollView {
                             VStack(alignment: .leading, spacing: Spacing.md) {
-                                Text(task.task.name).font(Typography.textStrong)
+                                Text(task.task.title).font(Typography.textStrong)
                                 TaskPlanningFactsView(task: task)
                                 TaskWorkflowHeader(model: model, task: task, work: model.taskWork[taskId])
                                 MarkdownBlocks(source: task.task.description).equatable()

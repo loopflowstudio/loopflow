@@ -888,11 +888,12 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             assert_eq!(snapshot.machine_id, Some(local.clone()));
             assert_eq!(snapshot.task_id, fixture.task.id.as_str());
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
+            let compact = fixture.task.id.as_str().replace('-', "");
             for issue in [
                 "FILES-1",
                 fixture.task.id.as_str(),
-                &fixture.task.id.as_str()[5..9],
-                &fixture.task.id.as_str()[..9],
+                &compact[..4],
+                &compact[..9],
                 fixture.task.tracker_id.as_ref().unwrap().as_str(),
             ] {
                 let file = super::task_file(issue, ".lf/scratch/note.md", None, false).unwrap();

@@ -57,7 +57,7 @@ struct TaskHistoryProofTests {
         notes["provider"] = NSNull()
         notes["open_argv"] = ["must-not-launch"]
         let source = try HistorySource(session: JSONSerialization.data(withJSONObject: [design, notes]))
-        let query = RegistryQuery { args, _ in try await source.respond(args) }
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in try await source.respond(args) }
         let model = WorkModel(query: query, repoPath: repo)
         await model.refresh()
         model.navigation.content = .terminals
@@ -210,7 +210,6 @@ private actor HistorySource {
     func respond(_ args: [String]) async throws -> String {
         switch (args.first, args.dropFirst().first) {
         case ("plan", "list"): return roadmap
-        case ("wave", "list"): return "[]"
         case ("session", "history"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
         case ("graph", "list"): return "[]"

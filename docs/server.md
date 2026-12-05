@@ -14,6 +14,11 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
+Server protocol revision 16 carries Work IDs as strings in Session, memory,
+and activity readings. Planning rows carry direct Work parents and effective
+tracker links. Update the app, CLI, and Machines you connect to
+together so they can negotiate the same revision.
+
 ## Pick the right command
 
 | You want to… | Use |
@@ -73,7 +78,7 @@ to a different repo).
   while stopping the previous provider. Use **Inspect** to check its receipt;
   recovery never repeats the stop.
 
-CLI scripts get the same guarantee with `lf task create --request-id <id>` and
+CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 `lf server receipt <id> --json`.
 
 ## Updates and disabled background access

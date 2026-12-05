@@ -2,15 +2,17 @@
 
 ## Loopflow Dev on the live Machine
 
-Build an isolated `.dev` bundle rather than overwriting `~/Applications/Loopflow Dev.app`:
+`scripts/loopflow-dev.py` has no isolated mode: `run` and `install` build with `swift build` and replace `~/Applications/Loopflow Dev.app` (bundle ID `com.loopflow.mac.dev`), quitting a running Dev app first. `build` only compiles.
 
 ```bash
-uv run python scripts/loopflow-dev.py build --isolated
-open -n <bundle-path>
-LF_DESKTOP=<bundle-id> lf desktop state --json
+uv run python scripts/loopflow-dev.py build     # compile only
+uv run python scripts/loopflow-dev.py run       # replaces and launches ~/Applications/Loopflow Dev.app
+LF_DESKTOP=com.loopflow.mac.dev lf desktop state --json
 ```
 
+- Before `run`, check nobody is using Loopflow Dev and that the installed `lf` is at or past the branch's store frontier. A branch with a new migration would otherwise migrate the live `~/.lf` store from the Dev app.
 - Confirm the bundle's stamped revision matches `HEAD` before launching.
-- For destructive or branch-server tests, pair the app with a disposable `LF_HOME` (`.lf/qa/server.md`) and a disposable repo clone — never run destructive QA against real `~/.lf` Work.
+- For destructive or branch-server tests, pair the app with a disposable `LF_HOME` (`.lf/qa/server.md`) and a disposable repo clone. Never run destructive QA against real `~/.lf` Work.
+- When the Dev app can't be launched safely, drive the wire Desktop speaks instead (`.lf/qa/served-launches.md`, "Speaking the served protocol directly").
 - Never launch the bare app executable under `nohup`; use `open -n` so macOS activates the window properly.
 - Stop only PIDs started for the QA session before removing the runtime root.

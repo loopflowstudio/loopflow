@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 16] = [
+const GROWING: [&str; 17] = [
     "agent_sessions",
     "processes",
     "session_activity",
@@ -21,6 +21,7 @@ const GROWING: [&str; 16] = [
     "steer_delivered",
     "steers",
     "task_checkouts",
+    "task_completion_requests",
     "task_events",
     "task_moves",
     "task_pauses",
@@ -53,6 +54,8 @@ const GROWING: [&str; 16] = [
 /// inputs with an ended turn, rarely two per Session thread.
 /// `session_activity` counts November 18's 20,732 readings, one per Session
 /// of 22,643, on a store where 37 agents had not ended.
+/// The Work name indexes count 58 open names and 14 retired names after the
+/// December 4 upgrade.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','tasks','steer_delivered',
          'steer_adapters','projects','waves',
@@ -156,7 +159,10 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('tasks','tasks_checkout_root','858 401 1'),
          ('tasks','tasks_parent_pr','11 2'),
          ('tasks','tasks_primary_session','319 1'),
+         ('tasks','tasks_repository_work_name','58 2 1'),
+         ('tasks','tasks_retired_names_by_parent','14 4'),
          ('tasks','tasks_ship_process','168 1'),
+         ('tasks','tasks_sibling_work_name','58 2 1'),
          ('waves','idx_waves_active_locator','61 2 2 1'),
          ('waves','idx_waves_parent','61 61'),
          ('waves','idx_waves_superseded_by','0 0'),
@@ -523,13 +529,38 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_lists_its_own_tasks_by_index() {
-        let (_home, store, _task, _viewer) = fixture();
-        let wave = loopflow_model::id::WaveId::new();
+    fn a_wave_lists_tasks_and_sessions_by_index() {
+        let (_home, store, task, _) = crate::test_fixture::task();
+        let wave = task.wave_id.as_ref().unwrap();
         let traced = statements(&store, || {
-            store.open_task_count(&wave).unwrap();
-            store.task_ids_in_wave(&wave).unwrap();
+            store.open_task_count(wave).unwrap();
+            store.task_ids_in_wave(wave).unwrap();
+            store
+                .work_list(
+                    &store.repository_path(&task.repository_id).unwrap().unwrap(),
+                    &crate::sqlite::children::WorkListQuery {
+                        scope: Some(wave.as_str()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            store
+                .projected_sessions(
+                    &crate::session::SessionFilter {
+                        wave: Some(wave.clone()),
+                        ..Default::default()
+                    },
+                    None,
+                    1,
+                    "[]",
+                )
+                .unwrap();
         });
+        // The list also names every Task once to disambiguate short IDs.
+        let traced = traced
+            .into_iter()
+            .filter(|sql| sql.contains("p.wave_id") || sql.contains("subtree"))
+            .collect::<Vec<_>>();
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
     }

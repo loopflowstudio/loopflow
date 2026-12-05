@@ -93,10 +93,6 @@ fn destinations(repository: Option<&Path>, wave: Option<&str>) -> Result<Vec<Des
             repository: repo.to_owned(),
         });
         if let Some(wave) = wave {
-            destinations.push(Destination::SharedWave {
-                repository: repo.to_owned(),
-                wave: wave.into(),
-            });
             if crate::config::files::wave_key(repo, wave)?.is_some() {
                 destinations.push(Destination::PersonalWave {
                     repository: repo.to_owned(),
@@ -110,7 +106,12 @@ fn destinations(repository: Option<&Path>, wave: Option<&str>) -> Result<Vec<Des
     Ok(destinations)
 }
 
-pub fn scope(directory: Option<&Path>, wave: Option<&str>, target: &ScopeTarget) -> Result<Scope> {
+pub fn scope(
+    directory: Option<&Path>,
+    wave: Option<&str>,
+    work: Option<&str>,
+    target: &ScopeTarget,
+) -> Result<Scope> {
     crate::observe::reading(|| {
         let repository = directory
             .map(|directory| -> Result<_> {
@@ -122,9 +123,21 @@ pub fn scope(directory: Option<&Path>, wave: Option<&str>, target: &ScopeTarget)
                 crate::repo::working_directory_in(directory)
             })
             .transpose()?;
+        let work = work
+            .map(|work| {
+                super::select_work(
+                    repository
+                        .as_deref()
+                        .context("select a checkout for Work")?,
+                    work,
+                )
+            })
+            .transpose()?;
+        let work_id = work.as_ref().map(|id| id.as_str());
+        let selection = work_id.or(wave);
         let definitions = catalog();
         let skill = target.skill(repository.as_deref())?;
-        let effective = EffectiveSettings::read(repository.as_deref(), wave, skill.as_ref())?;
+        let effective = EffectiveSettings::read(repository.as_deref(), selection, skill.as_ref())?;
         let settings = definitions
             .iter()
             .map(|definition| {
@@ -148,7 +161,8 @@ pub fn scope(directory: Option<&Path>, wave: Option<&str>, target: &ScopeTarget)
         };
         let mut documents = BTreeMap::new();
         let mut files = Vec::new();
-        for destination in destinations(repository.as_deref(), wave)? {
+        let local = work_id.filter(|id| !id.starts_with("repo_")).or(wave);
+        for destination in destinations(repository.as_deref(), local)? {
             let address = destination.resolve()?;
             let (read_path, raw, normalized) = match documents.entry(address.path.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),

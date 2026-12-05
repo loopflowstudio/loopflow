@@ -130,7 +130,7 @@ struct DashboardView: View {
                             Button {
                                 model.setTile(plan, member, hidden: false)
                             } label: {
-                                Text(model.task(id: member.work.id)?.task.task.name
+                                Text(model.task(id: member.work.id)?.task.task.title
                                     ?? plan.contents.first { $0.work == member.work }?.title ?? member.work.id)
                             }.disabled(model.dashboardSaving).help("Show this occurrence again")
                         }

@@ -236,12 +236,12 @@ struct TaskWorkspaceView: View {
     private func metadata(_ row: RoadmapTask, sessions: [TaskSession]) -> some View {
         Menu {
             Menu("Move to Wave") {
-                Button("No Wave") { move(row, to: nil) }.disabled(row.task.waveId == nil)
+                Button("No Wave") { move(row, to: nil) }.disabled(row.task.areaId == nil)
                 ForEach(feed.waves.filter { $0.repo == row.task.repo }) { wave in
-                    Button(wave.displayName) { move(row, to: wave.id) }.disabled(wave.id == row.task.waveId)
+                    Button(wave.displayName) { move(row, to: wave.id) }.disabled(wave.id == row.task.areaId)
                 }
             }
-            if let wave = row.task.waveId {
+            if let wave = row.task.areaId {
                 Button("Open owning Wave") { feed.wave = wave; dismiss() }
             }
             Button("Copy Task ID") { UIPasteboard.general.string = row.task.identifier }

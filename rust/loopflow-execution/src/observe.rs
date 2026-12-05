@@ -68,6 +68,7 @@ enum Fact {
     Bytes(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
+    FileStamp(PathBuf),
     Process(u32),
     Deadline(i64),
     Clock,
@@ -104,6 +105,7 @@ enum Answer {
     Directory(Result<Vec<PathBuf>, Failure>),
     Bytes(Result<(u64, Vec<u8>), Failure>),
     Metadata(Result<FileMetadata, Failure>),
+    Stamp(StatStamp),
     Bool(bool),
     Time(i64),
     Process(Result<Option<OsProcess>, Failure>),
@@ -123,6 +125,7 @@ impl PartialEq for Answer {
             (Self::Directory(a), Self::Directory(b)) => a == b,
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
             (Self::Metadata(a), Self::Metadata(b)) => a == b,
+            (Self::Stamp(a), Self::Stamp(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
             (Self::Process(a), Self::Process(b)) => a == b,
@@ -189,9 +192,10 @@ fn stat_stamp(path: &Path, include_symlink: bool) -> StatStamp {
 impl Fact {
     fn stat_stamp(&self) -> Option<StatStamp> {
         match self {
-            Self::File(path) | Self::Bytes(path, _) | Self::Directory(path) => {
-                Some(stat_stamp(path, false))
-            }
+            Self::File(path)
+            | Self::Bytes(path, _)
+            | Self::Directory(path)
+            | Self::FileStamp(path) => Some(stat_stamp(path, false)),
             Self::Metadata(path) => Some(stat_stamp(path, true)),
             _ => None,
         }
@@ -254,6 +258,7 @@ impl Fact {
                     symlink: std::fs::symlink_metadata(path)?.file_type().is_symlink(),
                 })
             })())),
+            Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
             Self::Deadline(at) => {
@@ -1253,6 +1258,18 @@ pub fn is_file(path: &Path) -> bool {
 
 pub fn is_symlink(path: &Path) -> bool {
     metadata(path).is_ok_and(|metadata| metadata.symlink)
+}
+
+/// Observe the database and its WAL without opening either as a settings file.
+pub(crate) fn database_exists(path: &Path) -> io::Result<bool> {
+    let wal = path.with_extension("db-wal");
+    read(Fact::FileStamp(absolute(&wal)));
+    match read(Fact::FileStamp(absolute(path))) {
+        Answer::Stamp(StatStamp::Present { .. }) => Ok(true),
+        Answer::Stamp(StatStamp::Missing(io::ErrorKind::NotFound)) => Ok(false),
+        Answer::Stamp(StatStamp::Missing(kind)) => Err(io::Error::from(kind)),
+        _ => unreachable!("file stamp returns metadata"),
+    }
 }
 
 pub fn process(pid: u32) -> io::Result<Option<OsProcess>> {

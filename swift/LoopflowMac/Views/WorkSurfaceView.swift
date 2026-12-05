@@ -109,7 +109,7 @@ struct WorkSurfaceView: View {
             scrollingDetail(identifier: "loopflow-detail-task") {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
-                        Text(task.task.name)
+                        Text(task.task.title)
                             .serif(.title)
                             .foregroundStyle(palette.text)
                             .textSelection(.enabled)

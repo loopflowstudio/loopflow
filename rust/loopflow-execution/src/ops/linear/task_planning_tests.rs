@@ -261,7 +261,7 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
         assert_eq!(head(), before);
 
         let mut issue = runtime.block_on(state.lock()).issues[0].clone();
-        wave_lifecycle::remove(repo, "product", false, false).unwrap();
+        wave_lifecycle::remove(repo, "product", false).unwrap();
         issue["id"] = json!("issue-99");
         issue["identifier"] = json!("FIX-99");
         {
@@ -276,7 +276,7 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
                 super::LinearRefresh::Force,
             ))
             .unwrap_err();
-        assert!(error.to_string().contains("linked by no Wave"), "{error}");
+        assert!(error.to_string().contains("linked by no Work"), "{error}");
         assert!(runtime
             .block_on(fixture.store.get_task_by_issue("issue-99"))
             .unwrap()
@@ -326,7 +326,7 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
         runtime.block_on(async {
             fixture.store.delete_provider_token("linear").await.unwrap();
             // Offline, the Wave is added without its Linear Project.
-            wave_lifecycle::add(repo, "sales", None).await.unwrap_err();
+            wave_lifecycle::add(repo, "sales", None).await.unwrap();
             wave_lifecycle::rename(repo, "sales", Some("payments"), None)
                 .await
                 .unwrap();
@@ -385,9 +385,14 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
                 (None, None),
             ] {
                 item.project_id = external.map(str::to_owned);
-                let observed = crate::ops::tracker::observed_task(&fixture.store, &item)
-                    .await
-                    .unwrap();
+                let observed = crate::ops::tracker::observed_task(
+                    &fixture.store,
+                    repo,
+                    loopflow_storage::planning_sync::TrackerKind::Linear,
+                    &item,
+                )
+                .await
+                .unwrap();
                 assert!(observed.values.contains(&WorkValue::TaskProject(expected)));
             }
         });
@@ -395,12 +400,21 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
 }
 
 #[test]
-fn adding_a_wave_makes_its_linear_project_before_it_returns() {
+fn wave_creation_requires_an_explicit_linear_project_request() {
     with_planning_task(|runtime, fixture, repo, _, state| {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
             let added = wave_lifecycle::add(repo, "billing", None).await.unwrap();
+            assert!(!state
+                .lock()
+                .await
+                .operations
+                .contains_key("DeliverProjectCreation"));
+            let explicit = wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+                .await
+                .unwrap();
+            assert_eq!(added.id, explicit.id);
             let project = fixture
                 .store
                 .project_of_wave(&added.id)
@@ -438,20 +452,15 @@ fn adding_a_wave_makes_its_linear_project_before_it_returns() {
 }
 
 #[test]
-fn adding_a_wave_offline_fails_and_a_second_add_makes_its_project() {
+fn an_offline_project_request_can_be_retried_after_creating_the_wave() {
     with_planning_task(|runtime, fixture, repo, _, state| {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
             fixture.store.delete_provider_token("linear").await.unwrap();
-            let error = wave_lifecycle::add(repo, "billing", None)
+            wave_lifecycle::add_with_tracker(repo, "billing", None, true)
                 .await
-                .unwrap_err()
-                .to_string();
-            assert!(
-                error.contains("Run `lf wave create billing` to make it"),
-                "{error}"
-            );
+                .unwrap_err();
             let wave = fixture
                 .store
                 .sqlite
@@ -479,7 +488,9 @@ fn adding_a_wave_offline_fails_and_a_second_add_makes_its_project() {
                 .is_empty());
 
             fixture.seed(now() + 3600).await;
-            wave_lifecycle::add(repo, "billing", None).await.unwrap();
+            wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+                .await
+                .unwrap();
             let project = fixture
                 .store
                 .project_of_wave(wave.id())
@@ -1535,6 +1546,91 @@ fn linear_on_demand_adopts_new_open_issues_without_allocating_execution() {
                 .task_prs(&adopted.id)
                 .unwrap()
                 .is_empty());
+        });
+    });
+}
+
+#[test]
+fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_project_row() {
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+    use loopflow_storage::planning_sync::TrackerKind::Linear;
+
+    with_export_plan(|runtime, fixture, repo, _, provider| {
+        super::test_fixture::commit_planning_repo(repo);
+        runtime.block_on(async {
+            let sqlite = &fixture.store.sqlite;
+            let path = repo.to_str().unwrap();
+            let root = sqlite.repository_id(path).unwrap().unwrap();
+            let id = WorkId::new();
+            let work = sqlite
+                .save_work(
+                    path,
+                    &id,
+                    &[
+                        PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                        PlanField::ShortName(Some("delivery".into())),
+                        PlanField::Title(Some("Deliver reliably".into())),
+                    ],
+                    None,
+                )
+                .unwrap();
+            let mut landed = planning_project(id.as_str());
+            landed["name"] = json!("Delivery");
+            {
+                let mut state = provider.lock().await;
+                state.extra_projects.push(landed);
+                state.issues.push(json!({
+                    "id":"new-delivery-issue","identifier":"FIX-60","title":"Check the direct read",
+                    "description":"","url":"https://fixture.invalid/issue","prioritySortOrder":0.0,
+                    "updatedAt":"2026-10-01T00:00:00Z",
+                    "sortOrder":0.0,"state":{"type":"unstarted"},"team":{"id":"team-1"},
+                    "completedAt":null,"dueDate":null,"assignee":null,"parent":null,
+                    "project":{"id":id.as_str(),"name":"Delivery"}
+                }));
+            }
+            assert!(crate::ops::tracker::link_work_project(
+                &fixture.store,
+                repo,
+                &work,
+                Linear,
+                None,
+            )
+            .await
+            .unwrap());
+            assert_eq!(
+                sqlite.work_project(&id, Linear).unwrap().as_deref(),
+                Some(id.as_str())
+            );
+            assert_eq!(provider.lock().await.extra_projects.len(), 1);
+            assert!(fixture
+                .store
+                .project_of_wave(&id.as_str().parse().unwrap())
+                .await
+                .unwrap()
+                .is_none());
+            let issue = super::fetch_task(repo, "FIX-60", super::LinearRefresh::Force)
+                .await
+                .unwrap();
+            let issue_work = sqlite.work_at(path, issue.id.as_str()).unwrap().unwrap();
+            assert_eq!(issue_work.parent_id.as_ref(), Some(&id));
+            assert!(issue.project_id.is_none());
+            crate::ops::tracker::unlink_work_project(&fixture.store, repo, &id, Linear)
+                .await
+                .unwrap();
+            assert!(sqlite.work_project(&id, Linear).unwrap().is_none());
+            assert_eq!(provider.lock().await.extra_projects.len(), 1);
+            crate::ops::tracker::link_work_project(&fixture.store, repo, &issue_work, Linear, None)
+                .await
+                .unwrap();
+            let links = sqlite.work_links(&issue_work.id).unwrap();
+            assert!(links
+                .iter()
+                .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
+            assert!(links
+                .iter()
+                .any(|link| link.kind == "project" && link.work_id == issue_work.id));
+            assert_eq!(provider.lock().await.extra_projects.len(), 2);
         });
     });
 }

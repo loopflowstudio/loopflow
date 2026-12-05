@@ -9,7 +9,14 @@
 - Headless vs interactive retirement: completed means idle (not non-continuable); unbound non-primary interactive exits retire while Task/Wave/primary/review sessions stay open.
 - Cleanup, abandon, restore, and repair share one liveness gate with a boot-time cutoff; a stopped Graph is history.
 
+## Planning and Machine-local state
+
+- During the schema transition, `tasks` stores shared Work, including repository roots and named Work.
+- `task_checkouts` holds this Machine's checkout path, workspace slug, branch, base commit, and parent PR.
+- `task_completion_requests` holds this Machine's pending completion and latest error. A request can wait for a merge without a checkout here.
+
 ## Attribution, binding and ownership
 
 - Binding a Session to Work is write-once and applies prospectively (preserving earlier owners; unknown mid-turn splits stay unknown).
+- Activity reports the recorded Work ID in `work` and its current address in `subject`. Memory reads use Work ID strings for `selected` and each note’s `owner`.
 - Closed or headless sessions cannot become primary.

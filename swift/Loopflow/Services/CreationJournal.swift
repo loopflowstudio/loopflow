@@ -113,11 +113,10 @@ public actor CreationSubmissions {
         guard try await currentMachine() == record.destination else {
             throw RegistryQueryError("Waiting for the original Machine \(record.destination)")
         }
-        // A receipt reads the same on every revision; only sending the saved
-        // payload again needs the revision it was written for.
         var receipt = try await receipt(record)
         if receipt == nil || receipt?.disposition == .continue {
-            guard record.version == ServerProtocol.revision else {
+            // Revisions 15 and 16 encode the same creation requests.
+            guard record.version == 15 || record.version == ServerProtocol.revision else {
                 throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
             }
             _ = try await send(record.payload)

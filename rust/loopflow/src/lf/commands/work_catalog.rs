@@ -5,17 +5,17 @@ use std::collections::HashMap;
 use anyhow::{anyhow, Result};
 
 use crate::lf::commands::WorkFilter;
-use loopflow_model::durable::WorkRef;
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkIdentity;
 
 #[derive(Debug, Default)]
 pub(crate) struct WorkCatalog {
-    pub(crate) owners: HashMap<WorkRef, WorkOwner>,
+    pub(crate) owners: HashMap<WorkId, WorkOwner>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct WorkOwner {
-    pub(crate) work: WorkRef,
+    pub(crate) work: WorkId,
     pub(crate) subject: String,
     pub(crate) selectors: Vec<String>,
 }
@@ -32,11 +32,9 @@ impl WorkOwner {
     }
 
     fn has_subject(&self, kind: &str, value: &str) -> bool {
-        (self.work.kind() == kind && self.work.id() == value)
-            || self
-                .selectors
-                .iter()
-                .any(|selector| selector.split_once(':') == Some((kind, value)))
+        self.selectors
+            .iter()
+            .any(|selector| selector.split_once(':') == Some((kind, value)))
     }
 }
 
@@ -49,25 +47,17 @@ impl WorkCatalog {
                 Some(parent) => catalog
                     .owners
                     .get(parent)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "{}:{} has no owning {}:{}",
-                            identity.work.kind(),
-                            identity.work.id(),
-                            parent.kind(),
-                            parent.id()
-                        )
-                    })?
+                    .ok_or_else(|| anyhow!("Work {} has no parent {}", identity.work, parent))?
                     .selectors
                     .clone(),
                 None => Vec::new(),
             };
             selectors.extend([
-                format!("{}:{}", identity.work.kind(), identity.work.id()),
-                format!("{}:{}", identity.work.kind(), identity.subject),
+                format!("{}:{}", identity.kind, identity.work),
+                format!("{}:{}", identity.kind, identity.subject),
             ]);
             if let Some(external_id) = identity.external_id {
-                selectors.push(format!("{}:{external_id}", identity.work.kind()));
+                selectors.push(format!("{}:{external_id}", identity.kind));
             }
             catalog.owners.insert(
                 identity.work.clone(),

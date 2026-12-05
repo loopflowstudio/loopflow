@@ -12,8 +12,11 @@ use base64::Engine as _;
 use tokio::sync::mpsc;
 
 use super::wire::{ClientMessage, TICKET_LIFETIME};
+use loopflow_execution::engine::Error;
 use loopflow_model::durable::Machine;
 use loopflow_model::id::TerminalId;
+
+pub(super) type UploadedRequest = Result<ClientMessage, (String, Error)>;
 
 /// Who a connection was admitted as; a ticket is redeemable by the same party.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +47,7 @@ pub(super) enum Purpose {
     /// One client request too large for the control connection; it joins the
     /// issuing session's requests.
     Upload {
-        requests: mpsc::Sender<(ClientMessage, Arc<Reservation>)>,
+        requests: mpsc::Sender<(UploadedRequest, Arc<Reservation>)>,
         bytes: usize,
         reservation: Arc<Reservation>,
     },

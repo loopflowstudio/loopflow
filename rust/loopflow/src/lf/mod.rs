@@ -369,27 +369,22 @@ impl Cli {
                 *local = selected;
             }
         }
-        if matches!(
-            &self.command,
-            Some(Commands::Open(_) | Commands::Steer { .. } | Commands::Memory { .. })
-        ) && !(self.task.is_some() && self.wave.is_some())
-        {
-            self.work = self.work.take().or(self.task.take()).or(self.wave.take());
-        }
-        if matches!(
+        let uses_work_scope = matches!(
             &self.command,
             Some(
-                Commands::Task {
-                    cmd: TaskCommand::Status { .. }
-                } | Commands::Config {
-                    cmd: ConfigCommand::Settings { .. }
-                }
+                Commands::Open(_)
+                    | Commands::Steer { .. }
+                    | Commands::Memory { .. }
+                    | Commands::Task {
+                        cmd: TaskCommand::Status { .. }
+                    }
+                    | Commands::Config {
+                        cmd: ConfigCommand::Settings { .. }
+                    }
             )
-        ) || matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration())
-        {
-            if !(self.task.is_some() && self.wave.is_some()) {
-                self.work = self.work.take().or(self.task.take()).or(self.wave.take());
-            }
+        ) || matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration());
+        if uses_work_scope && !(self.task.is_some() && self.wave.is_some()) {
+            self.work = self.work.take().or(self.task.take()).or(self.wave.take());
         }
         if let Some(Commands::Open(open)) = &mut self.command {
             if let Some(machine) = self.machine.take() {

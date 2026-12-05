@@ -411,8 +411,6 @@ pub fn selected_task_repository(
     Ok(repo)
 }
 
-/// `--json` prints the edit; text prints `<id>: <done>` and its sync on stderr.
-
 pub fn read_task_draft(input: &mut dyn Read) -> Result<String> {
     let limit = loopflow_execution::ops::task::MAX_FILE_BYTES;
     let mut bytes = Vec::new();

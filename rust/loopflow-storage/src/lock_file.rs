@@ -39,15 +39,24 @@ fn same_inode(_file: &File, path: &Path) -> io::Result<bool> {
     Ok(path.exists())
 }
 
-/// Acquire an exclusive lock on `path`, verifying the locked inode still lives at `path`.
-pub fn lock_exclusive_verified(path: &Path) -> io::Result<File> {
+fn lock_verified(
+    path: &Path,
+    mut acquire: impl FnMut(&File) -> io::Result<bool>,
+) -> io::Result<File> {
     loop {
         let file = open_lock(path)?;
-        file.lock_exclusive()?;
-        if same_inode(&file, path)? {
+        if acquire(&file)? && same_inode(&file, path)? {
             return Ok(file);
         }
     }
+}
+
+/// Acquire an exclusive lock on `path`, verifying the locked inode still lives at `path`.
+pub fn lock_exclusive_verified(path: &Path) -> io::Result<File> {
+    lock_verified(path, |file| {
+        file.lock_exclusive()?;
+        Ok(true)
+    })
 }
 
 /// Try to acquire an exclusive lock without waiting, verifying the inode still lives at `path`.
@@ -74,28 +83,23 @@ pub fn lock_with_timeout_verified(
     poll: Duration,
 ) -> io::Result<File> {
     let deadline = Instant::now() + timeout;
-    loop {
-        let file = open_lock(path)?;
+    lock_verified(path, |file| {
         let locked = if exclusive {
             file.try_lock_exclusive()
         } else {
-            FileExt::try_lock_shared(&file)
+            FileExt::try_lock_shared(file)
         };
         match locked {
-            Ok(()) => {
-                if same_inode(&file, path)? {
-                    return Ok(file);
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                if Instant::now() >= deadline {
-                    return Err(error);
-                }
+            Ok(()) => Ok(true),
+            Err(error)
+                if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
                 std::thread::sleep(poll);
+                Ok(false)
             }
-            Err(error) => return Err(error),
+            Err(error) => Err(error),
         }
-    }
+    })
 }
 
 /// Remove `path` only while holding its exclusive lock on the current inode.
@@ -123,10 +127,7 @@ pub fn try_remove_if_unlocked(path: &Path) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Barrier};
-    use std::time::Duration;
-
-    use super::{lock_exclusive_verified, lock_with_timeout_verified, try_remove_if_unlocked};
+    use super::{lock_exclusive_verified, try_remove_if_unlocked};
 
     #[test]
     fn remove_skips_held_lock_and_removes_released_lock() {
@@ -140,37 +141,25 @@ mod tests {
         assert!(!path.exists());
     }
 
+    #[cfg(unix)]
     #[test]
-    fn waiter_reopens_after_unlink_and_never_splits_inodes() {
+    fn reopens_a_replaced_lock_file_before_returning() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("race.lock");
 
-        // Hold lock on inode 1, unlink it while holding, and release after a short delay.
-        let holder = lock_exclusive_verified(&path).unwrap();
-        let started = Arc::new(Barrier::new(2));
-        let waiter_started = started.clone();
-        let waiter_path = path.clone();
-        let waiter = std::thread::spawn(move || {
-            waiter_started.wait();
-            lock_with_timeout_verified(
-                &waiter_path,
-                true,
-                Duration::from_secs(5),
-                Duration::from_millis(5),
-            )
-            .unwrap()
-        });
-        started.wait();
-        std::thread::sleep(Duration::from_millis(30));
-        std::fs::remove_file(&path).unwrap();
-        // A third taker creates inode 2 and holds it while inode 1 is released.
-        let second = lock_exclusive_verified(&path).unwrap();
-        drop(holder);
-        // Waiter must not acquire while `second` holds inode 2.
-        std::thread::sleep(Duration::from_millis(40));
-        assert!(!waiter.is_finished());
-        drop(second);
-        let acquired = waiter.join().unwrap();
+        let mut replace = true;
+        let acquired = super::lock_verified(&path, |file| {
+            // Replace the path after the waiter opens it and before it acquires the lock.
+            if replace {
+                assert!(try_remove_if_unlocked(&path)?);
+                drop(super::open_lock(&path)?);
+                replace = false;
+            }
+            fs2::FileExt::try_lock_exclusive(file)?;
+            Ok(true)
+        })
+        .unwrap();
         assert!(super::same_inode(&acquired, &path).unwrap());
+        assert!(super::try_lock_exclusive_verified(&path).unwrap().is_none());
     }
 }

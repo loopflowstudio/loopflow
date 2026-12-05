@@ -111,10 +111,9 @@ struct TaskSessionLaunchProofTests {
         }
         evidence["items"] = items; plan["tasks"] = evidence
         let roadmap = String(decoding: try JSONSerialization.data(withJSONObject: plan), as: UTF8.self)
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmap
-            case "wave" where args.dropFirst().first == "list": return "[]"
             case "graph": return "[]"
             case "session" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#

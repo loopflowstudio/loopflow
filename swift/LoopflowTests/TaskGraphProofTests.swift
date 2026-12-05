@@ -442,7 +442,7 @@ struct TaskGraphProofTests {
         session["terminal_ids"] = [shells[0]]
         session["open_argv"] = ["must-not-launch"]
         let source = try GraphSource(session: JSONSerialization.data(withJSONObject: [session]))
-        let query = RegistryQuery { args, _ in try await source.respond(args) }
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in try await source.respond(args) }
         let model = WorkModel(query: query, repoPath: repo)
         await model.refresh()
         model.navigation.content = .terminals
@@ -711,7 +711,6 @@ private actor GraphSource {
         switch (args.first, args.dropFirst().first) {
         case ("plan", "list"):
             return String(decoding: try JSONSerialization.data(withJSONObject: roadmap), as: UTF8.self)
-        case ("wave", "list"): return "[]"
         case ("session", "history"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
         case ("graph", "list"): return catalog

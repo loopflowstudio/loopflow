@@ -261,7 +261,7 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
         assert_eq!(head(), before);
 
         let mut issue = runtime.block_on(state.lock()).issues[0].clone();
-        wave_lifecycle::remove(repo, "product", false, false).unwrap();
+        wave_lifecycle::remove(repo, "product", false).unwrap();
         issue["id"] = json!("issue-99");
         issue["identifier"] = json!("FIX-99");
         {

@@ -295,7 +295,7 @@ pub enum MergeMethod {
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(try_from = "RawTrackerConfig", into = "RawTrackerConfig")]
 pub enum TrackerConfig {
-    /// The Linear Team's ID; `lf wave plan connect` finds or creates it.
+    /// The ID of the repository's Linear Team.
     Linear { team: Option<String> },
     /// The Asana team's gid or URL. Tasks live in the team project named
     /// after the repository; Wave Projects are Asana projects in the team.
@@ -319,7 +319,7 @@ enum RawTrackerConfig {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         personal: bool,
     },
-    /// The Linear Team's ID; `lf wave plan connect` finds or creates it.
+    /// The ID of the repository's Linear Team.
     Linear {
         #[serde(
             default,

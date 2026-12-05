@@ -1076,14 +1076,13 @@ private struct WorkTestFixture {
         let wavesJSON = try #require(String(data: waveData, encoding: .utf8))
         let workActivityJSON = try #require(String(data: workActivityData, encoding: .utf8))
         let activityArguments = ActivityArguments()
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(waveInventory: { wavesJSON }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return roadmapJSON
             case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"hub":null,"actions":[]}"#
             case "desktop" where args.dropFirst().prefix(2) == ["view", "show"]:
                 return String(decoding: try JSONEncoder().encode(fixtureViewPlan(
                     owner: .init(repository: "repo", kind: .repository, id: "repo"), members: [])), as: UTF8.self)
-            case "wave" where args.dropFirst().first == "list": return wavesJSON
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
             case "session" where args.dropFirst().first == "history":
                 await activityArguments.record(args)

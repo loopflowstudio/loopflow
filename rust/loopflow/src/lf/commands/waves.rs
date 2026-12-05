@@ -31,8 +31,7 @@ use loopflow_storage::work::task::{
     CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase, Task, TaskPr,
 };
 
-/// One wave's registry snapshot — the `lf wave list` row and the `wave` field of
-/// `lf wave status`. Wire type consumed by Loopflow: every field is required or
+/// One entry in Desktop's Wave inventory and plan. Every wire field is required or
 /// explicitly Optional, no serde defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WaveSnapshot {
@@ -57,7 +56,7 @@ pub struct WaveSnapshot {
     pub machine: Option<Machine>,
 }
 
-/// `lf wave status <wave>` and `lf wave plan <wave>`: current planning,
+/// Desktop Wave plan with current planning,
 /// Task conditions and Session history. Wire type; no defaults.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WaveDetailSnapshot {
@@ -263,7 +262,7 @@ pub struct TaskConditionSnapshot {
 }
 
 /// Stable references for one Task, shared verbatim by `lf wave status` and
-/// `lf wave show`. The issue URL is cached PM evidence. Workspace evidence comes
+/// `lf plan list`. The issue URL is cached PM evidence. Workspace evidence comes
 /// from the durable Task and outlives its execution and final PR.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskReferenceSnapshot {
@@ -373,7 +372,7 @@ impl PrSnapshot {
     }
 }
 
-/// `lf wave show` — every Wave's plan joined to durable Work and local delivery
+/// `lf plan list` — every Wave's plan joined to durable Work and local delivery
 /// evidence, bucketed by planning section.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct RoadmapSnapshot {
@@ -534,10 +533,7 @@ pub struct RoadmapTask {
     pub(crate) conducting: Option<String>,
 }
 
-/// `lf wave list` — every durable Wave identity the registry knows.
-/// Keep only Waves whose repository matches the current working directory,
-/// collapsing worktrees to their main checkout. `all` (or a cwd outside any git
-/// repo, where there is nothing to scope to) returns every Wave unchanged.
+/// Limit a roadmap to the selected repository unless it spans all repositories.
 fn scope_waves_to_repo(waves: Vec<Wave>, directory: &Path, all: bool) -> Result<Vec<Wave>> {
     if all {
         return Ok(waves);
@@ -578,8 +574,7 @@ async fn wave_snapshots(store: &SharedStore) -> Result<Vec<WaveSnapshot>> {
     Ok(snapshots)
 }
 
-/// `lf --cwd <directory> wave plan <wave>`: one Wave's stored plan; None
-/// without a registry.
+/// One Wave's stored plan for Desktop, or None without a registry.
 pub fn desktop_status(directory: &Path, wave: &str) -> Result<Option<WaveDetailSnapshot>> {
     loopflow_execution::runtime::block_on(read_status(directory, wave))
 }
@@ -628,7 +623,7 @@ pub fn desktop_closed_tasks(
 /// `lf task list --closed`'s default `--limit`.
 pub const CLOSED_TASK_PAGE: usize = 50;
 
-/// One Wave's `lf wave status` reading.
+/// One Wave's stored planning and execution evidence.
 pub(crate) async fn wave_detail(store: &SharedStore, wave: &Wave) -> Result<WaveDetailSnapshot> {
     let repository_waves = store
         .list_waves(Some(wave.repo()))
@@ -660,13 +655,7 @@ pub(crate) async fn wave_detail(store: &SharedStore, wave: &Wave) -> Result<Wave
     })
 }
 
-/// `lf wave show [wave]` — the machine-wide intent plane. Every Wave (or one, when
-/// scoped) with its plan joined to live evidence and each row bucketed into a
-/// section. Deterministic and local: one runtime observation for the whole
-/// read and bounded Git probes for Task Work, after a fresh team check. `lf wave status`
-/// answers "is it healthy"; this answers "what is being worked on and what
-/// could be". `lf wave show` observes the tracker first; `lf plan list`
-/// reads what the store records.
+/// `lf plan list` joins saved planning with execution and delivery evidence.
 pub fn show(
     wave: Option<&str>,
     task: Option<&str>,
@@ -688,7 +677,7 @@ pub fn show(
     Ok(())
 }
 
-/// What `lf wave show` prints in `directory`.
+/// What `lf plan list` prints in `directory`.
 pub(crate) fn show_snapshot(
     directory: &Path,
     wave: Option<&str>,
@@ -702,7 +691,7 @@ pub(crate) fn show_snapshot(
     })
 }
 
-/// `lf wave show --subscribe` in `directory`: `lf wave show --json` now and each
+/// `lf plan list --subscribe` in `directory`: `lf plan list --json` now and each
 /// time it changes. The subscription reads the store; it does not observe the tracker.
 pub fn subscribe_show(
     directory: std::path::PathBuf,
@@ -746,7 +735,7 @@ fn removed_wave_at(
     Ok(store.sqlite.retired_wave_at(&locator)?)
 }
 
-/// What `lf wave show` prints. `observe` first asks the tracker about each
+/// What `lf plan list` prints. `observe` first asks the tracker about each
 /// repository read.
 async fn show_roadmap(
     store: Option<&SharedStore>,
@@ -2974,8 +2963,6 @@ fn format_time(ts: time::OffsetDateTime) -> Option<String> {
         .ok()
 }
 
-/// With no registry on this machine, `lf wave list`/`status` have nothing to read —
-/// emit the empty snapshot (`[]`/`null`) or a User note, and succeed.
 fn work_status_is_terminal(status: &WorkStatus) -> bool {
     matches!(status, WorkStatus::Done | WorkStatus::Abandoned)
 }
@@ -3296,7 +3283,7 @@ mod tests {
     use time::OffsetDateTime;
 
     use super::{
-        derive_task_condition, next_move_for_task, truncate_start, LocalProgressEvidence,
+        derive_task_condition, next_move_for_task, LocalProgressEvidence,
         LocalProgressEvidenceState, NextMove, NextMoveOwner, TaskConditionState,
         TaskRuntimeSnapshot,
     };

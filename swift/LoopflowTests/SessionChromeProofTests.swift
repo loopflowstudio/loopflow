@@ -34,10 +34,9 @@ struct SessionChromeProofTests {
         terminal.createSurface(manager: GhosttyManager.shared)
         defer { registry.surfaces.release(.shell(pane, machineId: fixtureMachineId)) }
         let surface = try #require(terminal.surface)
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": return #"{"generated_at":1,"waves":[]}"#
-            case "wave" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().first == "list": return #"{"entries":[],"next":null}"#
             case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
             default: throw RegistryQueryError("Keybinds must not launch or mutate: \(args)")

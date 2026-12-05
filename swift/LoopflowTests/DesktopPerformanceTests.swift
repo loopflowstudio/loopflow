@@ -1022,13 +1022,12 @@ struct DesktopPerformanceTests {
         let catalogJSON = try String(contentsOf: fixtureRoot.appendingPathComponent("graph_catalog.json"), encoding: .utf8)
         let sessionJSON = String(decoding: sessions, as: UTF8.self)
         let reader = PerformanceReader(planning: planning, sessions: sessionJSON)
-        let query = RegistryQuery(subscribeWork: { await reader.open() }) { args, _ in
+        let query = RegistryQuery(waveInventory: { "[]" }, subscribeWork: { await reader.open() }) { args, _ in
             await planning.count(args)
             switch args.first {
             case "machine" where args.dropFirst().first == "self": return "{\"id\":\"\(fixtureMachineId)\"}"
             case "plan" where args.dropFirst().first == "list": return await planning.read()
             case "graph" where args.dropFirst().first == "list" && args.contains("--json"): return catalogJSON
-            case "wave" where args.dropFirst().first == "list": return "[]"
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessionJSON),"next":null}"#
             case "session" where args.dropFirst().first == "usage": return historyJSON
             case "task" where args.dropFirst().first == "context": return contextJSON

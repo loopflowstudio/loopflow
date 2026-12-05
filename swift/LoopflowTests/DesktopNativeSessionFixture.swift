@@ -27,7 +27,13 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
     }
 
     var query: RegistryQuery {
-        RegistryQuery { args, _ in try await read(args) }
+        RegistryQuery(waveInventory: {
+            let output = try await read(["plan", "list", "--all", "--json"])
+            let plan = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+            let rows = try #require(plan["waves"] as? [[String: Any]])
+            let waves = try rows.map { try #require($0["wave"] as? [String: Any]) }
+            return String(decoding: try JSONSerialization.data(withJSONObject: waves), as: UTF8.self)
+        }) { args, _ in try await read(args) }
     }
 
     func read(_ args: [String]) async throws -> String {
@@ -43,7 +49,7 @@ struct DesktopNativeSessionFixture: Decodable, Sendable {
             record["open_argv"] = isolatedCommand(argv)
             return String(decoding: try JSONSerialization.data(withJSONObject: record), as: UTF8.self)
         }
-        guard ["plan list", "task show", "task detail", "task changes", "wave show", "wave list", "machine self", "session list", "session card", "session history", "task status", "task files", "task file", "task diff", "graph list"].contains(args.prefix(2).joined(separator: " ")) else {
+        guard ["plan list", "task show", "task detail", "task changes", "machine self", "session list", "session card", "session history", "task status", "task files", "task file", "task diff", "graph list"].contains(args.prefix(2).joined(separator: " ")) else {
             throw RegistryQueryError("Fixture does not execute \(args.prefix(2).joined(separator: " "))")
         }
         return try await Task.detached { try capture([cli] + args) }.value

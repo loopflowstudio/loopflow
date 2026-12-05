@@ -29,7 +29,7 @@ pub enum AuthoredFiles {
     Uncommitted { reason: String },
 }
 
-/// `lf wave add --json`: the receipt Desktop and the CLI both show. `summary`
+/// Receipt for creating a Wave in Desktop. `summary`
 /// holds what is left to do after the add, one sentence per line; empty when
 /// nothing is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -102,22 +102,10 @@ async fn sync_wave_project(store: &Store, repo: &str, wave: &WaveId) -> OpsResul
     Ok(())
 }
 
-pub fn render_added(added: &WaveAdded) -> String {
-    let headline = if added.created {
-        format!("Added Wave {}", added.name)
-    } else {
-        format!("{} already exists", added.name)
-    };
-    std::iter::once(headline)
-        .chain(added.summary.iter().cloned())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// Register the authored Wave directories of `repo`'s main checkout that the
 /// planning store does not know yet. Desktop lists only what the store knows, so
-/// this runs when a repository joins the portfolio and before `lf wave connect
-/// --all`; a directory of a removed Wave stays removed.
+/// this runs when a repository joins the portfolio or all its Waves are connected
+/// to Linear. A directory of a removed Wave stays removed.
 pub async fn register_authored(repo: &Path) -> OpsResult<()> {
     let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
     let store = super::planning_sync::planning_store().await?;
@@ -226,15 +214,10 @@ pub struct WaveRemoval {
 }
 
 /// Retire a Wave and its child Waves. Open Tasks move to the parent Wave (or the
-/// repository); `delete_backlog` deletes the unstarted ones instead. Each step is
-/// idempotent, so re-running finishes an interrupted removal. Synchronous because
-/// the Task moves and deletes block on their own runtime.
-pub fn remove(
-    repo: &Path,
-    name: &str,
-    preview: bool,
-    delete_backlog: bool,
-) -> OpsResult<WaveRemoval> {
+/// repository). Retries finish any saved removal, including its backlog policy.
+/// Synchronous because
+/// the Task moves block on their own runtime.
+pub fn remove(repo: &Path, name: &str, preview: bool) -> OpsResult<WaveRemoval> {
     let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
     let repo_key = main.to_string();
     let main = main.as_path().to_path_buf();
@@ -315,7 +298,7 @@ pub fn remove(
             .map(|parent| parent.slug().to_string()),
         None => None,
     };
-    let delete_backlog = saved.map_or(delete_backlog, |operation| operation.delete_backlog);
+    let delete_backlog = saved.is_some_and(|operation| operation.delete_backlog);
     let ids: Vec<WaveId> = subtree.iter().map(|wave| wave.id().clone()).collect();
     let mut moved = Vec::new();
     let mut deleted = Vec::new();
@@ -439,7 +422,7 @@ fn interrupted(
 ) -> OpsError {
     lifecycle_error(format!(
         "{done} of {total} open Tasks moved or deleted; {} could not: {error}. \
-         {wave} is not removed yet; run `lf wave remove {wave}` again to continue.",
+         {wave} is not removed yet; retry Remove Wave in Desktop to continue.",
         task.identifier
     ))
 }
@@ -533,19 +516,7 @@ fn removal_summary(removal: &WaveRemoval) -> Vec<String> {
     lines
 }
 
-pub fn render_removed(removal: &WaveRemoval) -> String {
-    let headline = (!removal.preview && !removal.already_removed)
-        .then(|| format!("Removed Wave {}.", removal.name));
-    headline
-        .into_iter()
-        .chain(removal.summary.iter().cloned())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-// ── Rename ─────────────────────────────────────────────────────────────
-
-/// `lf wave rename --json`: the receipt Desktop and the CLI both show. `summary`
+/// Receipt for renaming a Wave in Desktop. `summary`
 /// holds what is left to do after the rename, one sentence per line; empty when
 /// nothing is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -691,16 +662,4 @@ pub async fn rename(
         files: AuthoredFiles::Unchanged,
         summary: Vec::new(),
     })
-}
-
-pub fn render_renamed(renamed: &WaveRenamed) -> String {
-    let headline = if renamed.renamed {
-        format!("Renamed Wave {} → {}", renamed.from, renamed.to)
-    } else {
-        format!("{} is already {}", renamed.from, renamed.to)
-    };
-    std::iter::once(headline)
-        .chain(renamed.summary.iter().cloned())
-        .collect::<Vec<_>>()
-        .join("\n")
 }

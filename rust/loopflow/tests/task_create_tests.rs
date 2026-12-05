@@ -1132,7 +1132,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(uuid.to_string(), parent_id);
     let compact = uuid.simple().to_string();
     assert_eq!(
-        json(&["desktop", "task", &compact[..12], "--json"])["task"]["id"],
+        json(&["work", "show", &compact[..12], "--json"])["task"]["id"],
         parent_id
     );
     let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
@@ -1174,7 +1174,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "Transport stays independent of SSH"
     );
     run(&["work", "update", parent_id, "--name", "loose"]);
-    let desktop = json(&["desktop", "plan", "--all", "--json"]);
+    let desktop = json(&["plan", "list", "--all", "--json"]);
     let tasks = desktop["tasks"]["items"].as_array().unwrap();
     for id in [parent_id, child_id] {
         let row = tasks.iter().find(|row| row["task"]["id"] == id).unwrap();
@@ -1260,7 +1260,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);
     assert_eq!(child_detail["links"], detail["links"]);
-    let desktop = json(&["desktop", "plan", "--all", "--json"]);
+    let desktop = json(&["plan", "list", "--all", "--json"]);
     let inventory = desktop["tasks"]["items"].as_array().unwrap();
     assert!(inventory
         .iter()

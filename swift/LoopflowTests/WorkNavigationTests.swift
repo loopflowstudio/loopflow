@@ -789,7 +789,7 @@ struct WorkNavigationTests {
         let source = try ReadingSource(
             roadmap: roadmapJSON(),
             sessions: String(decoding: try JSONEncoder().encode([attached, orphan, stray]), as: UTF8.self))
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         var opened: [String] = []
         let view = WorkNavigator(model: model, onOpenSession: { opened.append($0.id) })
@@ -892,7 +892,7 @@ struct WorkNavigationTests {
     @Test("Failed reads keep last-good work and exact Sessions; the Notice says why")
     func unavailableIsNotEmpty() async throws {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         let keys = model.projection.waves[0].tasks.map(\.id)
         model.select(.task(id: "issue-review"))
@@ -910,7 +910,7 @@ struct WorkNavigationTests {
     @Test("Returning to a repository retains its last-good Sessions when refresh fails")
     func lastGoodSessionsSurviveRepositorySwitch() async throws {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.setRepoPath("/src/context")
         #expect(model.sessions.value == nil)
@@ -929,7 +929,7 @@ struct WorkNavigationTests {
     @Test("Incomplete planning preserves the repository's selected Task", arguments: [false, true])
     func unavailablePlanningPreservesRepositorySelection(truncated: Bool) async throws {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.select(.task(id: "issue-review"))
         var snapshot = try #require(JSONSerialization.jsonObject(with: Data(roadmapJSON().utf8)) as? [String: Any])
@@ -1068,7 +1068,7 @@ struct WorkNavigationTests {
         var records = try JSONSerialization.jsonObject(with: Data(sessionsJSON().utf8)) as! [[String: Any]]
         records[0]["availability"] = "available"
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: String(decoding: JSONSerialization.data(withJSONObject: records), as: UTF8.self))
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.select(.task(id: "issue-review"))
         var opened: String?
@@ -1087,11 +1087,10 @@ struct WorkNavigationTests {
         let snapshot = try roadmapJSON()
         let records = try sessionsJSON()
         let gate = PlanningGate()
-        let model = WorkModel(query: RegistryQuery { args, _ in
+        let model = WorkModel(query: RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": await gate.wait(); return snapshot
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(records),"next":null}"#
-            case "wave" where args.dropFirst().first == "list": return "[]"
             default: return #"{"truncated":false,"items":[]}"#
             }
         }, repoPath: "/src/loopflow")
@@ -1122,7 +1121,7 @@ struct WorkNavigationTests {
         snapshot["waves"] = planning == "no-waves" ? [] : waves
         let missing = String(decoding: try JSONSerialization.data(withJSONObject: snapshot), as: UTF8.self)
         let source = ReadingSource(roadmap: original, sessions: String(decoding: try JSONEncoder().encode(records), as: UTF8.self))
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.select(model.projection.subject(for: "first"))
         model.navigation.selectedSessionId = "first"
@@ -1155,7 +1154,7 @@ struct WorkNavigationTests {
 
 
         // Fresh discovery cannot depend on cached planning names or selection.
-        let cold = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let cold = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await cold.refresh()
         cold.select(cold.projection.subject(for: "first"))
         cold.navigation.selectedSessionId = "first"
@@ -1252,7 +1251,7 @@ struct WorkNavigationTests {
         wire["availability"] = "available"
         let source = try ReadingSource(roadmap: navigatorRoadmapJSON(),
             sessions: String(decoding: JSONSerialization.data(withJSONObject: [wire]), as: UTF8.self))
-        let query = RegistryQuery { args, _ in try await source.read(args) }
+        let query = source.query
         let model = WorkModel(query: query, repoPath: "/src/loopflow")
         await model.refresh()
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
@@ -1276,7 +1275,7 @@ struct WorkNavigationTests {
     @Test("In-place navigation, resizing, collapse and history preserve Work and drafts")
     func navigatorContextReturn() async throws {
         let source = try ReadingSource(roadmap: navigatorRoadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: "repo")
@@ -1357,7 +1356,7 @@ struct WorkNavigationTests {
         wire["tasks"] = inventory
         let initial = String(decoding: try JSONSerialization.data(withJSONObject: wire), as: UTF8.self)
         let source = ReadingSource(roadmap: initial, sessions: try sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: "repo")
@@ -1416,7 +1415,7 @@ struct WorkNavigationTests {
 
     private func model() throws -> WorkModel {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        return WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        return WorkModel(query: source.query, repoPath: "/src/loopflow")
     }
     /// Working Tasks [review, now]; wave-1 [now]; Dashboard "Review" [now, later, review] and wave-1.
     private func dashboardModel(claimed: Bool = false) throws -> WorkModel {
@@ -1517,12 +1516,18 @@ private actor ReadingSource {
     func fail() { failed = true }
     func replaceRoadmap(_ value: String) { roadmap = value }
     func replaceSessions(_ value: String) { sessions = value }
+    nonisolated var query: RegistryQuery {
+        RegistryQuery(waveInventory: { try await self.waves() }) { args, _ in try await self.read(args) }
+    }
+    private func waves() throws -> String {
+        if failed { throw RegistryQueryError("offline") }
+        return "[]"
+    }
     func read(_ args: [String]) throws -> String {
         if failed { throw RegistryQueryError("offline") }
         switch args.first {
         case "plan" where args.dropFirst().first == "list": return roadmap
         case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessions),"next":null}"#
-        case "wave" where args.dropFirst().first == "list": return "[]"
         case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
         case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"hub":null,"actions":[]}"#
         case "desktop" where args.dropFirst().prefix(2) == ["view", "show"]:

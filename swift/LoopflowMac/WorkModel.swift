@@ -2026,7 +2026,7 @@ final class WorkModel {
         // Planning refresh owns that reconciliation once its evidence is complete.
     }
 
-    /// Add a Wave through `lf wave create`; the planning stream then delivers its row.
+    /// Add a Wave and let the planning stream deliver its row.
     /// The receipt's `summary` names anything left to finish.
     @discardableResult
     func addWave(name: String, objective: String? = nil, repo: String) async throws -> WaveAdded {
@@ -2035,14 +2035,14 @@ final class WorkModel {
         return added
     }
 
-    /// `lf wave rename`; the Wave keeps its id, so selection stays on it.
+    /// Rename a Wave under its existing ID so selection stays on it.
     func renameWave(id: String, newName: String, repo: String) async throws -> WaveRenamed {
         let renamed = try await query.renameWave(wave: id, newName: newName, cwd: repo)
         await refreshPlanning()
         return renamed
     }
 
-    /// `lf wave remove`; a removal refreshes planning so the row disappears.
+    /// Apply a Wave removal and refresh planning to drop its row.
     func removeWave(name: String, preview: Bool, repo: String) async throws -> WaveRemoval {
         let removal = try await query.removeWave(name: name, preview: preview, cwd: repo)
         if !preview { await refreshPlanning() }

@@ -173,7 +173,7 @@ pub(crate) fn repository_team_id(repo: &Path) -> OpsResult<String> {
     selected_linear_team(repo)?.ok_or_else(|| {
         OpsError::Message(
             ".lf/config.yaml has no `repo.tracker.linear.team`. \
-             Run `lf wave plan connect <wave> --team-key <KEY>` before creating or mutating work."
+             Run `lf config set --shared repo.tracker.linear.team <TEAM-ID>` before creating or mutating work."
                 .to_string(),
         )
     })
@@ -194,13 +194,13 @@ fn repository_id(repo: &Path) -> OpsResult<RepoId> {
     RepoId::discover(repo).map_err(|error| {
         OpsError::Message(format!(
             "cannot establish repository Linear identity from Git origin: {error}. \
-             Configure an origin before running `lf wave plan connect`."
+             Configure the repository's Git origin before connecting Linear."
         ))
     })
 }
 
 /// Team claims this process has validated, by (Team, checkout). A claim changes
-/// only through `lf reteam`, so one `ListTeams` per process suffices; a
+/// infrequently, so one `ListTeams` per process suffices; a
 /// long-lived process learns a rebinding on restart.
 static VALIDATED_TEAM_CLAIMS: std::sync::Mutex<BTreeSet<(String, std::path::PathBuf)>> =
     std::sync::Mutex::new(BTreeSet::new());
@@ -546,7 +546,7 @@ async fn inventory_wave(store: &Store, repo: &Path, wave: &str) -> OpsResult<Wav
         .map_err(|error| OpsError::Message(error.to_string()))?
         .ok_or_else(|| {
             OpsError::Message(format!(
-                "no Wave {wave} here; run `lf wave add {wave}` first"
+                "no Wave {wave} here; create the area with `lf work create --name <NAME>` and use `--parent` to nest it"
             ))
         })
 }
@@ -631,7 +631,7 @@ async fn connect_async(
         super::wave_lifecycle::commit_authored(
             repo,
             &[".lf/config.yaml".to_string()],
-            &format!("lf wave plan connect: {wave} to Linear"),
+            &format!("Connect {wave} to Linear"),
         )
     } else {
         super::wave_lifecycle::AuthoredFiles::Unchanged
@@ -972,7 +972,7 @@ async fn resolve_reteam_context(repo: &Path) -> OpsResult<ResolvedReteamContext>
     let team_id = selected_linear_team(repo)?.ok_or_else(|| {
         OpsError::Message(
             ".lf/config.yaml has no `repo.tracker.linear.team`. \
-             Run `lf wave plan connect <wave> --team-key <KEY>` to establish the migration target."
+             Run `lf config set --shared repo.tracker.linear.team <TEAM-ID>` to establish the migration target."
                 .to_string(),
         )
     })?;
@@ -1340,7 +1340,7 @@ async fn refresh_async(
     let team_id = selected_linear_team(repo)?;
 
     if team_id.is_none() {
-        let message = ".lf/config.yaml has no `repo.tracker.linear.team`; run `lf wave plan connect <wave> --team-key <KEY>`".to_string();
+        let message = ".lf/config.yaml has no `repo.tracker.linear.team`; run `lf config set --shared repo.tracker.linear.team <TEAM-ID>`".to_string();
         diagnostics.push(message);
     }
 
@@ -1382,7 +1382,7 @@ async fn refresh_async(
         if let Some(team_id) = &team_id {
             if project.team_ids.as_slice() != [team_id.as_str()] {
                 diagnostics.push(format!(
-                    "Linear Project `{name}` ({}) in wave/{wave} belongs to Teams [{}]; expected exactly repository Team {team_id}. Run `lf reteam`.",
+                    "Linear Project `{name}` ({}) in wave/{wave} belongs to Teams [{}]; expected exactly repository Team {team_id}. Correct the team assignment in Linear and run `lf work sync`.",
                     project.id,
                     project.team_ids.join(", ")
                 ));
@@ -1405,7 +1405,7 @@ async fn refresh_async(
             if let Some(team_id) = &team_id {
                 if item.team_id.as_deref() != Some(team_id.as_str()) {
                     diagnostics.push(format!(
-                        "Linear task {} belongs to Team {}, expected repository Team {team_id}. Run `lf reteam`.",
+                        "Linear task {} belongs to Team {}, expected repository Team {team_id}. Correct the team assignment in Linear and run `lf work sync`.",
                         item.identifier,
                         item.team_id.as_deref().unwrap_or("unmapped")
                     ));
@@ -1552,7 +1552,7 @@ fn validate_project_ownership(
         ),
     };
     Err(OpsError::Message(format!(
-        "Linear Project `{}` ({}) in wave/{wave} belongs to {expected}. Repair the associations and run `lf wave status {wave} --sync`.",
+        "Linear Project `{}` ({}) in wave/{wave} belongs to {expected}. Repair the associations and run `lf work sync {wave}`.",
         project.name, project.id
     )))
 }

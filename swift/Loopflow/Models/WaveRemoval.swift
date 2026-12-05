@@ -1,8 +1,6 @@
 import Foundation
 
-/// `lf wave remove [--preview] --json`: the consequences Desktop shows before
-/// removal and the receipt after it. `summary` is rendered verbatim so the CLI
-/// and Desktop say the same thing. Optional fields must be present as `null`.
+/// The Desktop removal preview or receipt. Desktop renders its summary verbatim.
 public struct WaveRemoval: Decodable, Sendable, Hashable {
     public let id: String
     public let name: String

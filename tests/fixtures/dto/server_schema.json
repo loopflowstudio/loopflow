@@ -7488,7 +7488,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave list --all`: every Wave on this Machine that is not removed.",
+          "description": "The Machine-wide Desktop Wave inventory, excluding removed areas.",
           "properties": {
             "kind": {
               "const": "wave.list",
@@ -7904,7 +7904,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> wave plan <wave>`: one Wave's Project and\nTasks, after syncing its repository with the tracker.",
+          "description": "One Wave's saved planning and execution evidence for Desktop.",
           "properties": {
             "directory": {
               "type": "string"
@@ -8250,7 +8250,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> wave graph show <wave>|--no-wave`: the graph a\nnew Task there would take up.",
+          "description": "The graph a new Task in the selected Wave or repository would take up.",
           "properties": {
             "directory": {
               "type": "string"
@@ -9180,7 +9180,7 @@
       "type": "object"
     },
     "RoadmapSnapshot": {
-      "description": "`lf wave show` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
+      "description": "`lf plan list` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
       "properties": {
         "generated_at": {
           "description": "RFC3339 time this read was taken.",
@@ -16155,7 +16155,7 @@
       "type": "object"
     },
     "TaskReferenceSnapshot": {
-      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`lf wave show`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
+      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`lf plan list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
       "properties": {
         "issue_url": {
           "type": [
@@ -17567,7 +17567,7 @@
       "type": "object"
     },
     "WaveAdded": {
-      "description": "`lf wave add --json`: the receipt Desktop and the CLI both show. `summary`\nholds what is left to do after the add, one sentence per line; empty when\nnothing is.",
+      "description": "Receipt for creating a Wave in Desktop. `summary`\nholds what is left to do after the add, one sentence per line; empty when\nnothing is.",
       "properties": {
         "created": {
           "type": "boolean"
@@ -17602,7 +17602,7 @@
       "type": "object"
     },
     "WaveDetailSnapshot": {
-      "description": "`lf wave status <wave>` and `lf wave plan <wave>`: current planning,\nTask conditions and Session history. Wire type; no defaults.",
+      "description": "Desktop Wave plan with current planning,\nTask conditions and Session history. Wire type; no defaults.",
       "properties": {
         "history": {
           "$ref": "#/$defs/Evidence3",
@@ -17763,7 +17763,7 @@
       "type": "object"
     },
     "WaveRenamed": {
-      "description": "`lf wave rename --json`: the receipt Desktop and the CLI both show. `summary`\nholds what is left to do after the rename, one sentence per line; empty when\nnothing is.",
+      "description": "Receipt for renaming a Wave in Desktop. `summary`\nholds what is left to do after the rename, one sentence per line; empty when\nnothing is.",
       "properties": {
         "files": {
           "$ref": "#/$defs/AuthoredFiles"
@@ -17860,7 +17860,7 @@
       "type": "object"
     },
     "WaveSnapshot": {
-      "description": "One wave's registry snapshot — the `lf wave list` row and the `wave` field of\n`lf wave status`. Wire type consumed by Loopflow: every field is required or\nexplicitly Optional, no serde defaults.",
+      "description": "One entry in Desktop's Wave inventory and plan. Every wire field is required or\nexplicitly Optional, no serde defaults.",
       "properties": {
         "active_tasks": {
           "description": "Non-terminal Tasks owned by this Wave.",
@@ -19907,7 +19907,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave create <wave> [--objective <objective>] --json`: the Wave and\nits authored files; an existing Wave is unchanged.",
+          "description": "Register a Wave and save its objective. An existing Wave keeps its identity.",
           "properties": {
             "directory": {
               "type": "string"
@@ -19939,7 +19939,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave sync <wave> --json`: the planning refresh.",
+          "description": "Refresh the selected Wave's planning for Desktop.",
           "properties": {
             "directory": {
               "type": "string"
@@ -19971,7 +19971,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave plan connect [<wave> [<project>]|--all] [--team-key <key>]\n[--team-name <name>] --json`: one receipt per Wave connected.",
+          "description": "Connect Waves to the repository's Linear Team. Returns one receipt per Wave.",
           "examples": [
             {
               "all": false,
@@ -20052,7 +20052,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave plan reteam [--apply] --json`: the moves onto the\nrepository's Team; a plan without `apply`.",
+          "description": "Plan or apply the tracker moves onto the repository's Linear Team.",
           "examples": [
             {
               "apply": false,

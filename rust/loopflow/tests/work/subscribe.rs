@@ -731,7 +731,7 @@ fn reads_record_no_process_and_wake_no_reader() {
     let before = processes_revision(home.path());
     for args in [
         &["history", "--json"][..],
-        &["wave", "list", "--all", "--json"],
+        &["work", "list", "--named", "--json"],
         &["desktop", "plan", "--all", "--json"],
     ] {
         let output = lf(home.path(), args).output().unwrap();

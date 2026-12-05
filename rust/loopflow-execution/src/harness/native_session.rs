@@ -64,8 +64,9 @@ impl Prepared {
 }
 
 pub fn launch_session(
-    config: &AgentConfig,
+    mut config: AgentConfig,
     kind: LaunchKind,
+    start: Start<'_>,
     context_file: Option<&Path>,
     capture: Option<&LfProcessRuntime>,
     launch_lock: Option<File>,
@@ -77,31 +78,26 @@ pub fn launch_session(
         .map(Ok)
         .unwrap_or_else(std::env::current_dir)?;
     crate::journal::with_runtime(&cwd, &std::env::args().collect::<Vec<_>>(), || {
-        let mut environment = config.env.clone();
         let (recording, created) = match capture {
             Some(capture) => {
-                environment.extend(capture.environment());
+                config.env.extend(capture.environment());
                 (Recording::from_runtime(capture)?, None)
             }
-            None => admit(&config.agent, &cwd, &mut environment)?,
+            None => admit(&config.agent, &cwd, &mut config.env)?,
         };
-        let result = {
-            let mut config = config.clone();
-            config.env = environment;
-            self::run(
-                &Launch {
-                    config: &config,
-                    harness,
-                    kind,
-                    recording: &recording,
-                    start: Start::New,
-                    context_file,
-                },
-                &cwd,
-                launch_lock,
-                capture.or(created.as_ref()),
-            )
-        };
+        let result = self::run(
+            &Launch {
+                config: &config,
+                harness,
+                kind,
+                recording: &recording,
+                start,
+                context_file,
+            },
+            &cwd,
+            launch_lock,
+            capture.or(created.as_ref()),
+        );
         if capture.is_none() {
             finish_admission(&recording, created, &result);
         }
@@ -110,10 +106,9 @@ pub fn launch_session(
 }
 
 /// Continue a recorded conversation with the lifetime selected by delegation.
-pub fn resume_session_with_env(
-    artifact_key: &String,
-    provider_session: Option<&crate::session_record::ProviderSessionRef>,
-    extra_environment: &BTreeMap<String, String>,
+pub fn resume_session(
+    artifact_key: &str,
+    thread: Option<&AgentSessionId>,
     launch_lock: Option<File>,
     kind: LaunchKind,
 ) -> Result<()> {
@@ -122,53 +117,36 @@ pub fn resume_session_with_env(
         .session_for_artifact(artifact_key)?
         .ok_or_else(|| anyhow!("Session input {artifact_key} is not recorded"))?;
     anyhow::ensure!(
-        session.artifact_key.as_ref() == Some(artifact_key),
+        session.artifact_key.as_deref() == Some(artifact_key),
         "Session {} changed its input before resume",
         session.id,
     );
-    let mut config = resume_config(&store, &session, provider_session, kind)?;
-    let harness = super::launcher(config.agent.harness);
-    config.env.extend(extra_environment.clone());
+    let mut config = resume_config(&store, &session, thread, kind)?;
+    let harness = config.agent.harness;
     config.env.insert(
         crate::session_record::CAPTURE_KEY_ENV.into(),
-        artifact_key.clone(),
+        artifact_key.to_owned(),
     );
     config.env.insert(
         crate::config::USER_NAME_ENV.into(),
         crate::config::participant_name()?.unwrap_or_default(),
     );
     let context_file = crate::agent::write_system_prompt_file(&config, "resume-instructions")?;
-    let cwd = config
-        .cwd
-        .as_deref()
-        .expect("resolved session config has a working directory");
-    crate::journal::with_runtime(cwd, &std::env::args().collect::<Vec<_>>(), || {
-        let mut environment = config.env.clone();
-        let (recording, capture) = admit(&config.agent, cwd, &mut environment)?;
-        let mut config = config.clone();
-        config.env = environment;
-        let result = self::run(
-            &Launch {
-                config: &config,
-                harness,
-                kind,
-                recording: &recording,
-                start: Start::from_thread(provider_session.map(|provider| &provider.agent_session)),
-                context_file: context_file.as_deref(),
-            },
-            cwd,
-            launch_lock,
-            capture.as_ref(),
-        );
-        finish_admission(&recording, capture, &result);
-        result?.result(harness.kind(), provider_session.is_some(), kind)
-    })
+    launch_session(
+        config,
+        kind,
+        Start::from_thread(thread),
+        context_file.as_deref(),
+        None,
+        launch_lock,
+    )?
+    .result(harness, thread.is_some(), kind)
 }
 
 pub fn resume_config(
     store: &SqliteStore,
     session: &crate::session::LfSession,
-    provider_session: Option<&crate::session_record::ProviderSessionRef>,
+    thread: Option<&AgentSessionId>,
     kind: LaunchKind,
 ) -> Result<AgentConfig> {
     let mut config =
@@ -180,7 +158,7 @@ pub fn resume_config(
         config.agent,
         config.agent,
     );
-    if provider_session.is_some() {
+    if thread.is_some() {
         let capabilities = harness.capabilities();
         config.task_prompt = match kind {
             // Only the app-server knows whether the thread already had its first turn.
@@ -352,18 +330,6 @@ pub fn prepare_held_provider(
     result
 }
 
-pub(crate) fn require_provider_session_process(dir: &Path) -> Result<()> {
-    let input = crate::session_record::input_id_from_dir(dir)?;
-    let store = SqliteStore::open_read_only(
-        &crate::store::database_path_from_env()?,
-        crate::store::token_key::encryption_key,
-    )?;
-    let session = store
-        .session_for_artifact(&input)?
-        .ok_or_else(|| anyhow!("Input {input} is not recorded on this Machine"))?;
-    require_session_task(&store, &session)
-}
-
 pub(crate) fn require_session_task(
     store: &SqliteStore,
     session: &crate::session::LfSession,
@@ -472,19 +438,6 @@ impl NativeOutcome {
             ))
         }
     }
-}
-
-fn record_interactive_opened(environment: &BTreeMap<String, String>) -> Result<()> {
-    let Some(input) = environment.get(crate::session_record::CAPTURE_KEY_ENV) else {
-        return Ok(());
-    };
-    let store = crate::store::open_sqlite(&crate::store::database_path_from_env()?)?;
-    let session = store
-        .session_for_artifact(input)?
-        .ok_or_else(|| anyhow!("Session input {input} is not recorded"))?;
-    let now = time::OffsetDateTime::now_utc();
-    store.record_session_opened(&session.id, (now.unix_timestamp_nanos() / 1_000_000) as i64)?;
-    Ok(())
 }
 
 fn validate_launch(launch: &Launch<'_>) -> Result<()> {
@@ -654,7 +607,8 @@ pub(super) fn run(
         .env
         .get(crate::session_record::CAPTURE_KEY_ENV)
     {
-        require_provider_session_process(&crate::session_record::capture_dir(key)?)?;
+        let (_, session) = crate::session_record::resolve_capture(key)?;
+        require_session_task(&owner.store, &session)?;
     }
     if launch.kind.is_managed() {
         super::agent_process::require_server()?;
@@ -862,7 +816,12 @@ fn run_provider(
     if inherit_stderr {
         process.stderr(output.stderr.try_clone()?);
     }
-    record_interactive_opened(environment)?;
+    if capture_dir.is_some() {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+        attachment
+            .store
+            .record_session_opened(&attachment.session, now as i64)?;
+    }
     let reported_thread = &client.reported_thread;
     let foreground = crate::os_process::foreground::hand_to(&mut process);
     if foreground.is_none() && wake.is_some() {
@@ -994,7 +953,7 @@ mod tests {
     use crate::harness::Recording;
     use crate::process::attachment;
 
-    use super::{departure_notice, launch_session, resume_session_with_env};
+    use super::{departure_notice, launch_session, resume_session};
     use super::{Launch, LaunchContext, Prepared, Start};
     use crate::agent::AgentConfig;
     use crate::harness::LaunchKind;
@@ -1288,10 +1247,9 @@ mod tests {
                 None => std::env::remove_var("LF_USER_NAME"),
             }
             let resume = || {
-                resume_session_with_env(
+                resume_session(
                     &capture.artifact_key(),
-                    Some(&session),
-                    &BTreeMap::new(),
+                    Some(&session.agent_session),
                     None,
                     LaunchKind::Batch,
                 )
@@ -1674,7 +1632,7 @@ mod tests {
             .unwrap();
 
         launch_session(
-            &AgentConfig {
+            AgentConfig {
                 agent: crate::config::Agent::parse("opencode").unwrap(),
                 cwd: Some(temp.path().to_path_buf()),
                 task_prompt: "review it".into(),
@@ -1682,6 +1640,7 @@ mod tests {
                 ..crate::agent::AgentConfig::default()
             },
             LaunchKind::Batch,
+            Start::New,
             None,
             None,
             None,

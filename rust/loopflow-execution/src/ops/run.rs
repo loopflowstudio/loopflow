@@ -1020,10 +1020,9 @@ mod tests {
             let resumed = crate::journal::with_test_ledger(
                 crate::store::database_path_from_env().unwrap(),
                 || {
-                    crate::harness::native_session::resume_session_with_env(
+                    crate::harness::native_session::resume_session(
                         &capture.artifact_key(),
-                        Some(&history),
-                        &Default::default(),
+                        Some(&history.agent_session),
                         None,
                         crate::harness::LaunchKind::Batch,
                     )

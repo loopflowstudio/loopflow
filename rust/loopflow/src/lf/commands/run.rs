@@ -7,7 +7,7 @@ use loopflow_execution::agent::ProcessConfig;
 use loopflow_execution::config::settings::select_invocation;
 use loopflow_execution::graph::Skill;
 use loopflow_execution::harness::native_session::{launch_session, NativeOutcome};
-use loopflow_execution::harness::{LaunchKind, Mode};
+use loopflow_execution::harness::{LaunchKind, Mode, Start};
 use loopflow_execution::output::{format_context_header, format_reproducible_command, Colors};
 use loopflow_execution::process::LfProcessRuntime;
 use loopflow_execution::prompt::attribution::attributed_context;
@@ -469,13 +469,7 @@ fn build_prompt_at(
     )>,
     captured: bool,
 ) -> Result<PromptBuild> {
-    // Served opens have already selected their settings. Only install a
-    // supplemental layer when this builder has actual command-line options.
-    let values = cli.setting_values()?;
-    let _settings = values
-        .as_mapping()
-        .is_some_and(|mapping| !mapping.is_empty())
-        .then(|| select_invocation(values));
+    let _settings = select_invocation(cli.setting_values()?);
     let is_interactive = mode == Mode::Interactive;
     let subject = cli.task.as_deref().unwrap_or_default();
     loopflow_execution::agent_input_timing::record("prompt_begin", subject);
@@ -636,13 +630,8 @@ pub(crate) fn prepare_held_first_turn(
         serde_yaml_ng::Value::Null,
         None,
     )?;
-    // Preserve the opener's settings while pinning the resolved continuation
-    // agent for prompt preparation.
-    let _agent = select_invocation(serde_yaml_ng::to_value(std::collections::BTreeMap::from(
-        [("agent", config.agent.to_string())],
-    ))?);
     let cli = Cli {
-        wave: work.as_ref().and_then(|binding| binding.wave_name.clone()),
+        agent: Some(config.agent.to_string()),
         // This Session's workspace was admitted before prompt preparation.
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
@@ -709,16 +698,15 @@ fn run_prompt(
     if kind.mode() == Mode::Interactive {
         info!("launching interactive vendor session");
         let runtime = begin_process_runtime(&built, "tui", None, cli.prepared_capture.as_deref())?;
-        let mut environment = built.agent_config.env.clone();
-        environment.extend(runtime.environment());
+        let config = built.agent_config;
+        let harness = config.agent.harness;
         let result = (|| {
-            let mut config = built.agent_config.clone();
-            config.env = environment.clone();
             let context_file =
                 loopflow_execution::agent::write_system_prompt_file(&config, &built.log_name)?;
             launch_session(
-                &config,
+                config,
                 kind,
+                Start::New,
                 context_file.as_deref(),
                 Some(&runtime),
                 launch_lock,
@@ -736,7 +724,6 @@ fn run_prompt(
                 .map_or("failed", NativeOutcome::capture_outcome),
         )?;
         return result.and_then(|outcome| {
-            let harness = built.agent_config.agent.harness;
             let assigned = loopflow_execution::harness::launcher(harness)
                 .capabilities()
                 .thread

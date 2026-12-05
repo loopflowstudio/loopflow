@@ -607,7 +607,7 @@ pub(crate) fn capture_dir_at(home: &Path, key: &str) -> StoreResult<PathBuf> {
     resolve_capture_at(home, key).map(|(dir, _)| dir)
 }
 
-fn resolve_capture(key: &str) -> StoreResult<(PathBuf, crate::session::LfSession)> {
+pub(crate) fn resolve_capture(key: &str) -> StoreResult<(PathBuf, crate::session::LfSession)> {
     resolve_capture_at(&crate::store::lf_home_dir(), key)
 }
 

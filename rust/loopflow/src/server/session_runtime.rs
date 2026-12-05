@@ -9,7 +9,7 @@ use loopflow_execution::engine::Error;
 use loopflow_execution::harness::native_session;
 use loopflow_execution::harness::provider_launch::LaunchContext;
 use loopflow_execution::harness::LaunchKind;
-use loopflow_execution::ops::human_session::{self, HeldInput};
+use loopflow_execution::ops::human_session::{self, SessionInput};
 use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -168,24 +168,19 @@ fn start_locked(
             start.placement,
             |terminal, directory| {
                 let (session, mut config, thread, capture) = match input {
-                    HeldInput::Fresh(session) => {
+                    SessionInput::Fresh(session) => {
                         let (config, capture) =
                             crate::lf::commands::run::prepare_held_first_turn(&store, &session)?;
                         (session, config, None, Some(capture))
                     }
-                    HeldInput::Resume(session, thread) => {
+                    SessionInput::Resume(session, thread) => {
                         let config = native_session::resume_config(
                             &store.sqlite,
                             &session,
                             thread.as_ref(),
                             LaunchKind::WorkSession,
                         )?;
-                        (
-                            session,
-                            config,
-                            thread.map(|thread| thread.agent_session),
-                            None,
-                        )
+                        (session, config, thread, None)
                     }
                 };
                 if steers.is_some() {

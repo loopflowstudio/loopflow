@@ -7,7 +7,7 @@ title: Architecture
 
 Loopflow is built from two internal primitives — **`Work`** (one recursive tree
 of intent and context) and **`Session`** (a durable agent conversation) — plus
-**External Connections** that project Linear, Asana, GitHub, and docs onto
+**External Connections** that project Linear, Asana, docs, and chat onto
 `Work` without importing their taxonomies into Loopflow.
 
 Everything else — Skills, Graphs, workspaces, multi-Machine routing, and
@@ -50,16 +50,19 @@ repo (root Work)                default Settings + repository Memory
 Context flows **down** the tree; telemetry rolls **up**:
 
 - **Inherited down (synced across your Machines):** `Memory` (durable notes
-  attached to any node, read root-to-leaf), `Settings` (personal agent, model,
-  Graph, and Machine preferences), and `Steers` (ordered human direction).
+  attached to any node, read root-to-leaf) and `Settings` (personal agent,
+  model, Graph, and Machine preferences). `Comments` attach to a `Work` as a
+  synced planning timeline.
 - **Rolled up:** spend, turn history, and activity aggregate over any node's
   descendant subtree, returning `None` when nothing is recorded rather than
   `0.0`.
 - **Acquired lazily (local to one Machine):** any `Work` can be run. Running it
-  lazily attaches a **Workspace** (sibling Git worktree + branch), a frozen
-  **Graph cursor**, an **Ownership** claim, and optional UI **Pins**. Nothing
-  converts a "Wave" into a "Task", and planning edits never kill running
-  execution or delete a workspace.
+  lazily attaches a **Workspace** (sibling Git worktree + branch, backed by Git
+  and GitHub delivery authority), a frozen **Graph cursor**, **Steers**
+  (Machine-local ordered imperatives delivered to active or idle sessions), an
+  **Ownership** claim, and optional UI **Pins**. Nothing converts a "Wave" into
+  a "Task", and planning edits never kill running execution or delete a
+  workspace.
 
 ### Personal Hub sync
 
@@ -68,32 +71,33 @@ through connected external tools. Between your Machines, the Hub syncs only the
 pure planning graph (`PLAN_PROTOCOL_VERSION = 2`):
 
 - **Synced across your Machines:** `Work`, `Connection`, `Memory`, `Settings`,
-  and `Steers`.
+  and `Comments`.
 - **Machine-local only:** `Workspace` paths and branches, `Graph` cursors,
-  `Ownership` claims, UI `Pins`, and live OS processes.
+  `Steers`, `Ownership` claims, UI `Pins`, and live OS processes.
 
 [Follow planning and Hub sync →](planning.md)
 
 ## External connections
 
-Concepts like **Project**, **Issue**, **Task**, **Initiative**, **Pull
-Request**, and **Document** do not exist inside Loopflow's core model. They
-belong to external tools and attach to `Work` through one thin seam: a typed
+Concepts like **Project**, **Issue**, **Task**, **Initiative**, **Document**,
+and **Thread** do not exist inside Loopflow's core model. They belong to
+external tools and attach to `Work` through one thin seam: a typed
 **Connection** (`domain`, `provider`, `kind`, `external_id`, `identifier`,
-`url`, `config`).
+`url`, `config`) across three domains (`tracker`, `docs`, `chat`). Git and
+GitHub are core Workspace delivery authority (branches, commits, Pull Requests,
+checks, and merge settlement), not External Connections.
 
 | Domain | Providers | External shapes mapped onto `Work` |
 | --- | --- | --- |
-| **Tracker** | Linear, Asana | Initiatives, Portfolios, Projects, Issues, Tasks, comments, reorders |
-| **Code** | Git, GitHub | Branches, commits, Pull Requests, checks, merge settlement |
-| **Docs** | Notion, Git side refs | Pages, folders, long-form specs attached to any `Work` |
-| **Chat** | Discord, Slack | Channels and threads linked to a `Work` |
+| **Tracker** (`tracker`) | Linear, Asana | Initiatives, Portfolios, Projects, Issues, Tasks, comments, reorders |
+| **Docs** (`docs`) | Notion, Git side refs | Pages, folders, long-form specs attached to any `Work` |
+| **Chat** (`chat`) | Discord, Slack | Channels and threads linked to a `Work` |
 
 ### Why connectors live outside the core
 
 - **Zero taxonomy lock-in:** A `Work` needs zero connections to exist or run,
   and one `Work` can hold several connections (for example, a Linear Project, a
-  Notion spec, and a GitHub PR) without changing the `Work` schema.
+  Notion spec, and a Slack thread) without changing the `Work` schema.
 - **Anti-flattening tracker projection:** Trackers like Linear and Asana have
   fixed two-level hierarchies (Project → Issue/Task). When creating a remote
   item, the connector looks up the nearest ancestor `Work` linked to a Project
@@ -193,9 +197,10 @@ launch inputs into execution.
   `lf work run` advances from the saved cursor to the next `interactive:` step
   (such as `ship-review`) unless `auto` is enabled. Mechanical steps create no
   `Session`; routing steps read structured answers from their step `Session`.
-- **Steers:** `lf steer <work> "…"` appends ordered input delivered to active
-  workers and conversations after a tool call or before the next turn, waking
-  idle sessions. Receipts report exact reach (`owner`, `shared`, or `here`).
+- **Steers:** `lf steer <work> "…"` appends Machine-local ordered imperatives
+  delivered to active workers and conversations after a tool call or before the
+  next turn, waking idle sessions. Receipts report exact reach (`owner`,
+  `shared`, or `here`).
 - **Workspaces & delivery:** Checkout placement (warm `<repo>.ready` worktree,
   `lf sync` stacking), PR publication (`lf publish`), submission (`lf submit`),
   landing (`lf land`), and Work completion (`lf work complete`) are separate
@@ -213,8 +218,8 @@ launch inputs into execution.
 Local persistence splits into two stores plus immutable payload files on disk:
 
 - **Live state store (`act now`):** the `Work` tree, Connections, Settings,
-  Memory, Steers, local Workspaces, Graph cursors, Pins, and live runtime owner
-  rows.
+  Memory, Comments, Machine-local Steers, Workspaces, Graph cursors, Pins, and
+  live runtime owner rows.
 - **History store + payload files (`read later`):** append-heavy turn logs and
   usage on a separate write lock, with large prompts and transcripts stored as
   immutable files on disk. Deleting history never breaks running Graphs or

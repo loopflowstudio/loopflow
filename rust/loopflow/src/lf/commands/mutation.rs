@@ -21,6 +21,8 @@ pub fn accepts(cli: &Cli) -> bool {
                 | TaskCommand::Save { .. }
                 | TaskCommand::Abandon { .. }
                 | TaskCommand::Update { .. }
+                | TaskCommand::Pin { .. }
+                | TaskCommand::Unpin { .. }
                 | TaskCommand::Move { .. }
                 | TaskCommand::Auto {
                     cmd: crate::lf::AutoCommand::Off { .. }
@@ -292,21 +294,65 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             }
             Ok(())
         }
+        TaskCommand::Pin { issue } => super::work::pin(repo, issue, true),
+        TaskCommand::Unpin { issue } => super::work::pin(repo, issue, false),
         TaskCommand::Update {
             issue,
             title,
+            name,
             notes,
+            edit,
             rank,
             assignee,
             parent,
             wave,
             json,
         } => {
+            use loopflow_model::plan::PlanField;
+            let selected = super::work::lookup(repo, issue)?;
+            let notes = if *edit {
+                Some(super::work::edited_description(
+                    repo,
+                    selected
+                        .as_ref()
+                        .context("unknown Work")?
+                        .description
+                        .as_deref(),
+                )?)
+            } else {
+                notes
+                    .as_deref()
+                    .map(|text| super::work::description(text, io.input))
+                    .transpose()?
+            };
+            if let Some(current) = selected.filter(|work| {
+                (name.is_some()
+                    || work.short_name.is_some()
+                    || work.parent_id.is_none()
+                    || parent.is_some())
+                    && rank.is_none()
+                    && assignee.is_none()
+                    && wave.is_none()
+            }) {
+                let mut fields = Vec::new();
+                if let Some(name) = name {
+                    fields.push(PlanField::ShortName(Some(name.clone())));
+                }
+                if let Some(title) = title {
+                    anyhow::ensure!(!title.trim().is_empty(), "Work title cannot be empty");
+                    fields.push(PlanField::Title(Some(title.clone())));
+                }
+                if let Some(notes) = notes {
+                    fields.push(PlanField::Description(Some(notes)));
+                }
+                let work = super::work::update(repo, &current.id, fields, parent.as_deref())?;
+                return super::work::print(&work, *json, io);
+            }
             let result = loopflow_execution::ops::task::task_edit(
                 repo,
                 issue,
                 wave.as_deref(),
-                task_edit_update(title, notes, *rank, assignee),
+                task_edit_update(title, &notes, *rank, assignee),
                 parent.as_deref(),
             )?;
             print_edit(&result, *json, "updated", io)

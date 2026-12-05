@@ -46,6 +46,7 @@ impl FlagValue {
     }
 }
 
+#[derive(Clone)]
 struct CommandArgTables {
     /// Flags owned directly by this command.
     direct: HashMap<String, FlagValue>,
@@ -94,6 +95,9 @@ fn command_arg_tables(command: &clap::Command, inherited: &HashSet<clap::Id>) ->
         for (flag, &takes) in &child.recursive {
             let entry = recursive.entry(flag.clone()).or_insert(takes);
             *entry = (*entry).max(takes);
+        }
+        for alias in subcommand.get_all_aliases() {
+            subcommands.insert(alias.to_string(), child.clone());
         }
         subcommands.insert(subcommand.get_name().to_string(), child);
     }
@@ -961,6 +965,10 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         }
         TaskCommand::List {
             query,
+            named,
+            pinned,
+            tree,
+            work,
             wave,
             project,
             state,
@@ -972,6 +980,17 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             subscribe,
             ..
         } => {
+            if *named || *pinned || *tree || work.is_some() || cli.work.is_some() {
+                return loopflow::lf::commands::work::list(
+                    repo,
+                    work.as_deref().or(cli.work.as_deref()).or(wave.as_deref()),
+                    *named,
+                    *pinned,
+                    *tree,
+                    query.as_deref(),
+                    *json,
+                );
+            }
             use loopflow::lf::commands::waves::{
                 list_closed_tasks, list_tasks, subscribe_tasks, TaskListArgs,
             };
@@ -1007,8 +1026,26 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             })
         }
         TaskCommand::Show {
-            issue, subscribe, ..
-        } => loopflow::lf::commands::desktop::task_pane(issue, *subscribe),
+            issue,
+            subscribe,
+            json,
+            ..
+        } => {
+            if !*subscribe {
+                if let Some(work) = loopflow::lf::commands::work::lookup(repo, issue)?
+                    .filter(|work| work.short_name.is_some() || work.parent_id.is_none())
+                {
+                    return loopflow::lf::commands::work::describe(work, *json);
+                }
+            }
+            loopflow::lf::commands::desktop::task_pane(issue, *subscribe)
+        }
+        TaskCommand::Links { issue, json } => {
+            loopflow::lf::commands::work::links(repo, issue, *json)
+        }
+        TaskCommand::Pin { .. } | TaskCommand::Unpin { .. } => {
+            unreachable!("shared mutation dispatch precedes this command")
+        }
         TaskCommand::Context { issue, json } => {
             loopflow::lf::commands::usage::run(true, *json, 0, None, None, Some(issue), None)
         }
@@ -1050,6 +1087,15 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             subscribe,
             ..
         } => {
+            if let Some(issue) = issue.as_deref().or(cli.work.as_deref()) {
+                if !*subscribe {
+                    if let Some(work) = loopflow::lf::commands::work::lookup(repo, issue)?
+                        .filter(|work| work.short_name.is_some() || work.parent_id.is_none())
+                    {
+                        return loopflow::lf::commands::work::describe(work, *json);
+                    }
+                }
+            }
             let status = loopflow_execution::ops::task::task_status(
                 repo,
                 issue.as_deref(),
@@ -3281,6 +3327,7 @@ fn execute_command(
         Some(Commands::Memory { cmd }) => loopflow::lf::commands::memory::run(
             &loopflow_execution::repo::working_directory()?,
             cmd,
+            cli.work.as_deref(),
         ),
         Some(Commands::Context { json, wave, task }) => {
             loopflow::lf::commands::context::run(*json, wave.as_deref(), task.as_deref())

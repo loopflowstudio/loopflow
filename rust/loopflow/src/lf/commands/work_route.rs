@@ -166,6 +166,12 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         return Ok(()); // Keep the requested portable ID in the reply envelope.
     }
     let explicit_repository = cli.selects_repository();
+    let takes_checkout = matches!(
+        cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. },
+        })
+    );
     let (command_task, parent_task) = match &mut cli.command {
         Some(Commands::Task {
             cmd:
@@ -183,23 +189,11 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
     if cli.task.is_none() && command_task.is_none() {
         return Ok(());
     }
-    // Compare simultaneous selectors by identity, not spelling, even without
-    // --repo. Keep single unscoped selectors on their ordinary resolution path.
-    if !explicit_repository && (cli.task.is_none() || command_task.is_none()) {
-        return Ok(());
-    }
-    let repo = if explicit_repository {
-        Some(
-            loopflow_execution::repository::current()?
-                .ok_or_else(|| anyhow!("selected repository is unavailable"))?
-                .to_string(),
-        )
-    } else {
-        None
-    };
     let Some(store) = read_registry()? else {
         return Ok(());
     };
+    let repository = loopflow_execution::repository::current()?.map(|repo| repo.to_string());
+    let compare = cli.task.is_some() && command_task.is_some();
     for selector in cli
         .task
         .as_mut()
@@ -207,8 +201,20 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         .chain(command_task)
         .chain(parent_task)
     {
-        if let Some(id) = resolve_task_id(&store, selector, repo.as_deref())? {
-            *selector = id.to_string();
+        if let Some(repo) = &repository {
+            if let Some(work) = store.work_at(repo, selector)? {
+                anyhow::ensure!(
+                    !takes_checkout || work.parent_id.is_some(),
+                    "the repository root has no Work checkout; select a child to run"
+                );
+                *selector = work.id.to_string();
+                continue;
+            }
+        }
+        if explicit_repository || compare {
+            if let Some(id) = resolve_task_id(&store, selector, repository.as_deref())? {
+                *selector = id.to_string();
+            }
         }
     }
     Ok(())

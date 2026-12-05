@@ -1045,3 +1045,108 @@ fn receipt(mut answer: serde_json::Value) -> serde_json::Value {
     }
     answer
 }
+
+#[test]
+fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
+    let fixture = CreationFixture::new();
+    let run = |args: &[&str]| {
+        let output = fixture.run(args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let json = |args: &[&str]| -> serde_json::Value { serde_json::from_slice(&run(args)).unwrap() };
+    let platform = json(&["work", "create", "--name", "platform", "--json"]);
+    run(&["--work", "platform", "config", "set", "agent", "codex"]);
+    run(&[
+        "memory",
+        "add",
+        "--work",
+        "platform",
+        "Transport stays independent of SSH",
+    ]);
+    let sync = json(&[
+        "work",
+        "create",
+        "Sync stability",
+        "--parent",
+        "platform",
+        "--name",
+        "sync",
+        "--json",
+    ]);
+    assert_eq!(sync["work"]["title"], "Sync stability");
+    let parent = json(&[
+        "work",
+        "create",
+        "Unify Work tree",
+        "--parent",
+        "platform/sync",
+        "--json",
+    ]);
+    let parent_id = parent["work"]["id"].as_str().unwrap();
+    run(&["--work", parent_id, "config", "set", "graph", "code"]);
+    let child = json(&[
+        "task",
+        "create",
+        "Nearest linked ancestor",
+        "--parent",
+        parent_id,
+        "--json",
+    ]);
+    let child_id = child["work"]["id"].as_str().unwrap();
+    assert_eq!(child["work"]["parent_id"], parent_id);
+    let explain = json(&["--work", child_id, "config", "explain", "graph", "--json"]);
+    assert_eq!(
+        explain["inspections"][0]["settings"]["graph"]["value"],
+        "code"
+    );
+    let notes = json(&["memory", "list", "--work", child_id, "--json"]);
+    assert_eq!(
+        notes["entries"][0]["body"],
+        "Transport stays independent of SSH"
+    );
+    run(&["work", "update", parent_id, "--name", "work-tree"]);
+    run(&[
+        "work",
+        "update",
+        "work-tree",
+        "--description",
+        "A saved brief",
+    ]);
+    assert_eq!(
+        json(&["work", "show", "work-tree", "--json"])["work"]["description"],
+        "A saved brief"
+    );
+    let current = json(&["work", "status", "work-tree", "--json"]);
+    assert_eq!(current["work"]["id"], parent_id);
+    assert_eq!(current["children"][0]["id"], child_id);
+    run(&["work", "pin", "platform/sync"]);
+    let pinned = json(&["work", "list", "--pinned", "--json"]);
+    assert_eq!(pinned[0]["short_name"], "sync");
+    assert_eq!(pinned.as_array().unwrap().len(), 1);
+    run(&["work", "unpin", "sync"]);
+    assert_eq!(
+        json(&["work", "list", "--pinned", "--json"]),
+        serde_json::json!([])
+    );
+    let tree = json(&["work", "list", "--named", "--tree", "--json"]);
+    assert_eq!(tree[0]["id"], platform["work"]["id"]);
+    assert_eq!(tree[1]["short_name"], "sync");
+    assert_eq!(tree[2]["short_name"], "work-tree");
+    assert!(
+        loopflow_execution::git::git_stdout(fixture.repo.path(), &["status", "--porcelain"])
+            .unwrap()
+            .is_empty()
+    );
+    let db = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
+    let violations: i64 = db
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+}

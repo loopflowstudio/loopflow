@@ -481,7 +481,8 @@ impl Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Concrete work and Task lifecycle
+    /// Create, inspect and run Work in the repository tree
+    #[command(name = "work", alias = "task")]
     Task {
         #[command(subcommand)]
         cmd: TaskCommand,
@@ -492,6 +493,7 @@ pub enum Commands {
         cmd: commands::memory::MemoryCommand,
     },
     /// Manage Wave identity and planning
+    #[command(hide = true)]
     Wave {
         #[command(subcommand)]
         cmd: WaveCommand,
@@ -1122,7 +1124,8 @@ impl TaskCommand {
             | Self::Symbols { .. }
             | Self::Files { .. }
             | Self::File { .. }
-            | Self::Wait { .. } => false,
+            | Self::Wait { .. }
+            | Self::Links { .. } => false,
             Self::Retire { .. } => true,
             Self::Report { .. } => true,
             Self::Sync { .. }
@@ -1137,6 +1140,8 @@ impl TaskCommand {
             | Self::Abandon { .. }
             | Self::Delete { .. }
             | Self::Update { .. }
+            | Self::Pin { .. }
+            | Self::Unpin { .. }
             | Self::Move { .. }
             | Self::Auto { .. }
             | Self::Pause { .. }
@@ -1871,7 +1876,8 @@ pub enum WaveCommand {
         #[command(subcommand)]
         cmd: WaveGraphCommand,
     },
-    /// Create a named area in the Work tree.
+    /// Compatibility spelling for Work creation
+    #[command(hide = true)]
     Create {
         wave: String,
         /// Brief for the new area
@@ -2094,12 +2100,24 @@ pub enum TaskCommand {
         #[command(flatten)]
         selection: crate::lf::Selection,
     },
-    /// List the open Tasks in the selected repository
+    /// List open Work in the selected repository
     List {
         /// Only Tasks whose title or identifier contains this text
         #[arg(conflicts_with = "closed")]
         query: Option<String>,
+        /// List named areas
+        #[arg(long, conflicts_with_all = ["project", "state", "closed", "subscribe"])]
+        named: bool,
+        /// List Work pinned on this Machine
+        #[arg(long, conflicts_with_all = ["project", "state", "closed", "subscribe"])]
+        pinned: bool,
+        /// Show placement in the Work tree
+        #[arg(long, conflicts_with_all = ["project", "state", "closed", "subscribe"])]
+        tree: bool,
+        /// Limit to a Work subtree
         #[arg(long)]
+        work: Option<String>,
+        #[arg(long, hide = true, conflicts_with = "work")]
         wave: Option<String>,
         /// Project ID, provider ID, slug or name
         #[arg(long, conflicts_with = "closed")]
@@ -2230,9 +2248,9 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Create a Task; with --run, also start its Graph
+    /// Create Work; with --run, also start its Graph
     #[command(
-        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent ID to file a Task under another Task (inheriting its Wave unless --wave is set). --run starts the created Task; it does not select work to adopt. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session list --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Task. Main and Wave checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
+        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the created Task; it does not select work to adopt. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session list --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Task. Main and Wave checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
     )]
     Create {
         /// Retry a submitted creation with the same identity and content
@@ -2249,19 +2267,25 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(conflicts_with = "notes")]
         request: Option<String>,
         /// Create without a Wave (the default)
-        #[arg(long, conflicts_with = "wave")]
+        #[arg(long, hide = true, conflicts_with = "wave")]
         no_wave: bool,
-        /// Explicit Wave membership; omitted creates a standalone Task
-        #[arg(long)]
+        /// Released spelling for filing under a Wave
+        #[arg(long, hide = true, conflicts_with = "parent")]
         wave: Option<String>,
-        /// File this Task as a child of another Task (ID or identifier); omitted files top-level work
+        /// File as a child of this Work. Omit to file at the repository root.
         #[arg(long, value_name = "ID")]
         parent: Option<String>,
-        /// Task title; omitted when stdin supplies the report and first line
+        /// Save a name for this area. Its title defaults to the name.
+        #[arg(long, conflicts_with_all = ["wave", "no_wave", "create_session", "worktree", "run", "request_id"])]
+        name: Option<String>,
+        /// Create and link a Project in the repository's tracker
+        #[arg(long, requires = "name")]
+        project: bool,
+        /// Work title; omitted when a name or report supplies it
         #[arg(long)]
         title: Option<String>,
-        /// Description; defaults to a report read from stdin
-        #[arg(long)]
+        /// Markdown description. Use `-` to read stdin.
+        #[arg(long = "description", alias = "notes")]
         notes: Option<String>,
         /// Start it as `lf task run` does, then open its conversation here
         #[arg(long)]
@@ -2430,13 +2454,20 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Cancel unfinished placed work, clean up delivery, then trash the tracker item
     Delete { issue: String },
-    /// Update a Task's title, notes, rank, assignee or parent
+    /// Update the title, description or placement of Work
     Update {
         issue: String,
         #[arg(long)]
         title: Option<String>,
-        #[arg(long)]
+        /// Save a name for this area
+        #[arg(long, conflicts_with_all = ["rank", "assignee", "wave"])]
+        name: Option<String>,
+        /// Markdown description. Use `-` to read stdin.
+        #[arg(long = "description", alias = "notes", conflicts_with = "edit")]
         notes: Option<String>,
+        /// Open the description in your Git editor
+        #[arg(long)]
+        edit: bool,
         /// Zero-based position in the Project's Task order
         #[arg(long)]
         rank: Option<u32>,
@@ -2449,6 +2480,16 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(short = 'w', long)]
         wave: Option<String>,
         /// Print the edited Task's ID and planning sync
+        #[arg(long)]
+        json: bool,
+    },
+    /// Pin Work to this Machine's sidebar
+    Pin { issue: String },
+    /// Remove a Work pin on this Machine
+    Unpin { issue: String },
+    /// Show tracker links on Work and its ancestors
+    Links {
+        issue: String,
         #[arg(long)]
         json: bool,
     },
@@ -2532,7 +2573,10 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
-            Self::Detail { issue, .. }
+            Self::Pin { issue }
+            | Self::Unpin { issue }
+            | Self::Links { issue, .. }
+            | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
@@ -2570,7 +2614,10 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
-            Self::Detail { issue, .. }
+            Self::Pin { issue }
+            | Self::Unpin { issue }
+            | Self::Links { issue, .. }
+            | Self::Detail { issue, .. }
             | Self::Show { issue, .. }
             | Self::Location { issue, .. }
             | Self::Claim { issue, .. }
@@ -3898,7 +3945,12 @@ mod tests {
                 .command,
             Some(Commands::External(_))
         ));
-        assert!(Cli::try_parse_from(["lf", "task", "create", "--name", "placed"]).is_err());
+        for owner in ["work", "task"] {
+            let cli = Cli::try_parse_from(["lf", owner, "create", "--name", "placed"]).unwrap();
+            assert!(matches!(cli.command, Some(Commands::Task {
+                cmd: TaskCommand::Create { name: Some(name), .. }
+            }) if name == "placed"));
+        }
         assert!(Cli::try_parse_from(["lf", "task", "create", "--graph", "proof"]).is_err());
         assert!(
             Cli::try_parse_from(["lf", "graph", "start", "proof"]).is_ok_and(|cli| !matches!(

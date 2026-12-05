@@ -1,0 +1,253 @@
+//! Commands that operate on Work planning independently of checkout and Graph state.
+use std::io::{Read, Write};
+use std::path::Path;
+
+use anyhow::{ensure, Context, Result};
+use loopflow_execution::command::CommandIo;
+use loopflow_execution::ops::{planning_sync, tracker};
+use loopflow_execution::repository::{discover, location};
+use loopflow_execution::runtime::block_on;
+use loopflow_execution::store::{read_existing_registry, Store};
+use loopflow_model::id::{WaveId, WorkId};
+use loopflow_model::plan::PlanField;
+use loopflow_storage::sqlite::work_tree::WorkRow;
+use serde_json::json;
+
+pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
+    let Ok(repo) = discover(directory) else {
+        return Ok(None);
+    };
+    let Some(store) = read_existing_registry()? else {
+        return Ok(None);
+    };
+    Ok(store.sqlite.work_at(&repo.to_string(), address)?)
+}
+
+fn require_work(store: &Store, repo: &str, address: &str) -> Result<WorkRow> {
+    store
+        .sqlite
+        .work_at(repo, address)?
+        .with_context(|| format!("unknown Work {address:?}"))
+}
+
+pub(crate) fn description(value: &str, stdin: &mut dyn Read) -> Result<String> {
+    if value != "-" {
+        return Ok(value.to_owned());
+    }
+    let mut text = String::new();
+    stdin.read_to_string(&mut text)?;
+    Ok(text)
+}
+
+pub(crate) fn create_named(
+    directory: &Path,
+    name: &str,
+    title: Option<&str>,
+    description: Option<String>,
+    parent: Option<&str>,
+    project: bool,
+) -> Result<WorkRow> {
+    let repo = discover(directory)?;
+    block_on(async {
+        let store = planning_sync::planning_store().await?;
+        if project {
+            ensure!(
+                tracker::configured_tracker(repo.as_path())?.is_some(),
+                "configure a tracker before creating a Project"
+            );
+            ensure!(
+                tracker::local_tracker(&store.sqlite, repo.as_path()).is_some(),
+                "create the Project on the repository's plan hub"
+            );
+        }
+        let root = location::ensure_repository(&store.sqlite, &repo.to_string())?;
+        let parent = parent
+            .filter(|parent| *parent != "none")
+            .map(|parent| require_work(&store, &repo.to_string(), parent).map(|work| work.id))
+            .transpose()?
+            .unwrap_or(WorkId::parse(root.as_str())?);
+        let title = title.unwrap_or(name).trim();
+        ensure!(!title.is_empty(), "Work title cannot be empty");
+        let mut fields = vec![
+            PlanField::Parent(Some(parent)),
+            PlanField::ShortName(Some(name.to_owned())),
+            PlanField::Title(Some(title.to_owned())),
+            PlanField::Status(Some("planned".into())),
+        ];
+        if let Some(description) = description {
+            fields.push(PlanField::Description(Some(description)));
+        }
+        let id = WorkId::new();
+        let work = store
+            .sqlite
+            .save_work(&repo.to_string(), &id, &fields, None)?;
+        if project {
+            let wave = WaveId::parse(id.as_str())?;
+            tracker::create_wave_project(&store, repo.as_path(), &wave).await?;
+        }
+        planning_sync::sync_after_save(&store, &repo.to_string(), None).await;
+        Ok(work)
+    })
+}
+
+pub(crate) fn edited_description(directory: &Path, current: Option<&str>) -> Result<String> {
+    let mut draft = tempfile::Builder::new().suffix(".md").tempfile()?;
+    draft.write_all(current.unwrap_or_default().as_bytes())?;
+    draft.flush()?;
+    let editor = loopflow_execution::git::git_stdout(directory, &["var", "GIT_EDITOR"])?;
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("{} \"$1\"", editor.trim()))
+        .arg("lf work update")
+        .arg(draft.path())
+        .current_dir(directory)
+        .status()?;
+    ensure!(status.success(), "editor exited with {status}");
+    Ok(std::fs::read_to_string(draft.path())?)
+}
+
+pub(crate) fn update(
+    directory: &Path,
+    id: &WorkId,
+    mut fields: Vec<PlanField>,
+    parent: Option<&str>,
+) -> Result<WorkRow> {
+    let repo = discover(directory)?;
+    block_on(async {
+        let store = planning_sync::planning_store().await?;
+        if let Some(parent) = parent {
+            let parent = if parent == "none" {
+                let id = store
+                    .sqlite
+                    .repository_id(&repo.to_string())?
+                    .context("repository is not registered")?;
+                WorkId::parse(id.as_str())?
+            } else {
+                require_work(&store, &repo.to_string(), parent)?.id
+            };
+            fields.push(PlanField::Parent(Some(parent)));
+        }
+        ensure!(
+            !fields.is_empty(),
+            "work update requires --name, --title, --description, --edit or --parent"
+        );
+        let tracker = tracker::local_tracker(&store.sqlite, repo.as_path());
+        let work = store
+            .sqlite
+            .save_work(&repo.to_string(), id, &fields, tracker)?;
+        planning_sync::sync_after_save(&store, &repo.to_string(), None).await;
+        Ok(work)
+    })
+}
+
+pub fn list(
+    directory: &Path,
+    address: Option<&str>,
+    named: bool,
+    pinned: bool,
+    tree: bool,
+    query: Option<&str>,
+    json: bool,
+) -> Result<()> {
+    let repo = discover(directory)?;
+    let branches = read_existing_registry()?
+        .map(|store| {
+            store
+                .sqlite
+                .work_tree(&repo.to_string(), address, named, pinned, query)
+        })
+        .transpose()?
+        .unwrap_or_default();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&branches)?);
+    } else {
+        for branch in branches {
+            let indent = "  ".repeat(if tree { branch.depth as usize } else { 0 });
+            println!("{indent}{} · {}", branch.work.label(), branch.work.title);
+        }
+    }
+    Ok(())
+}
+
+pub fn describe(work: WorkRow, json: bool) -> Result<()> {
+    let store = read_existing_registry()?.context("no saved Work")?;
+    let children = store.sqlite.work_children(&work.id)?;
+    let links = store.sqlite.work_links(&work.id)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({
+                "work": work,
+                "children": children,
+                "links": links,
+            }))?
+        );
+    } else {
+        println!("{} · {}", work.label(), work.title);
+        if let Some(status) = work.status {
+            println!("Planning: {status}");
+        }
+        if let Some(description) = work.description.filter(|text| !text.is_empty()) {
+            println!("{description}");
+        }
+        for child in children {
+            println!("  {} · {}", child.label(), child.title);
+        }
+        for link in links {
+            println!(
+                "{}:{} {}",
+                link.provider,
+                link.kind,
+                link.url.unwrap_or(link.external_id)
+            );
+        }
+    }
+    Ok(())
+}
+
+pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+    let repo = discover(directory)?;
+    let store = read_existing_registry()?.context("no saved Work")?;
+    let work = require_work(&store, &repo.to_string(), address)?;
+    let links = store.sqlite.work_links(&work.id)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&links)?);
+    } else {
+        for link in links {
+            let inherited = if link.work_id == work.id {
+                ""
+            } else {
+                " (inherited)"
+            };
+            println!(
+                "{}:{} {}{inherited}",
+                link.provider,
+                link.kind,
+                link.url.unwrap_or(link.external_id)
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn pin(directory: &Path, address: &str, pin: bool) -> Result<()> {
+    let repo = discover(directory)?;
+    block_on(async {
+        let store = planning_sync::planning_store().await?;
+        let work = require_work(&store, &repo.to_string(), address)?;
+        Ok(store.sqlite.set_work_pin(&work.id, pin)?)
+    })
+}
+
+pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {
+    if json {
+        writeln!(
+            io.output,
+            "{}",
+            serde_json::to_string_pretty(&json!({ "work": work }))?
+        )?;
+    } else {
+        writeln!(io.output, "{} · {}", work.label(), work.title)?;
+    }
+    Ok(())
+}

@@ -720,57 +720,39 @@ you to pick, and leaves teammates' Tasks untouched. Run it on a schedule with yo
 On macOS, scheduled commands that need Keychain credentials belong in a
 LaunchAgent under `~/Library/LaunchAgents` rather than cron.
 
-### Nested Waves and inheritance
+### Nested Work and inheritance
 
-Organize large areas into nested Waves at any depth (`platform/sync`,
-`platform/sync/retry`). Settings, `GOAL.md`, [memory](#memory), tracker
-projection, and spend all walk the same Work tree:
+Name a Work to make it an area. Names are unique among siblings. Use a path
+such as `platform/sync` to qualify a name, or a bare name when it resolves
+uniquely. Any Work can be a parent.
 
 ```bash
-lf wave create platform
-lf --wave platform set agent codex
-lf memory add --wave platform "Sync transport stays independent of SSH."
-lf wave create platform/sync                        # inherits platform's settings, memory, and tracker link
-lf --wave platform/sync config explain agent --json # agent=codex, inherited from platform
-lf memory list --wave platform/sync                 # sync → platform → repository
-lf task create --wave platform/sync --title "Unify Work tree"        # prints LOO-42
-lf task create --parent LOO-42 --title "Project via nearest linked ancestor"
-lf task list --wave platform                        # shows both Tasks
-lf task status LOO-42                               # same task ID, checkout, and PR; includes subtree spend
+lf work create --name platform
+lf --work platform config set agent codex
+lf memory add --work platform "Sync transport stays independent of SSH."
+lf work create --name sync --parent platform
+lf --work platform/sync config explain agent --json
+lf memory list --work platform/sync
+lf work create "Unify Work tree" --parent platform/sync
+lf work list --work platform --tree
 ```
 
-```text
-$ lf memory list --wave platform/sync
-mem_4d8b10e7  inherited  platform    Sync transport stays independent of SSH.
-mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
+Settings and memory inherit through every parent up to the repository. Set an
+area's brief with `lf work update platform --description -` for piped Markdown
+or `lf work update platform --edit` to use your Git editor. The update keeps
+the Work's ID and children.
 
-$ lf task list --wave platform
-LOO-42 · — · Unify Work tree
-LOO-43 · — · Project via nearest linked ancestor
-```
-
-- **Briefs:** Agents read saved briefs from ancestor Waves to the selected
-  Wave. A checkout can still supply the brief before its import.
-- **Settings:** every shared and personal setting inherits down the tree, with
-  child Waves outranking parent Waves—including across related keys such as
-  `machine.tasks` over `machine.capacity` and `default_agent` over `agents`.
-- **Memory:** `lf memory list` and agent launches walk up
-  `Task → parent Tasks → Wave → parent Waves → repository`.
-- **Task and Session lists:** `lf task list --wave` and `lf session list --wave`
-  include child Tasks and their Sessions through the parent Task's Wave, even
-  when the tracker places those children in another Project.
-- **Subtree spend:** `lf task status` and `lf wave status` roll up recorded
-  turn cost across the selected Work and all of its descendants (`null` when
-  nothing is recorded, never `$0.00`).
-- **Addressable Waves:** a Wave can nest under the repository or another Wave
-  (not under a Task).
+Use `lf work list --named` for areas, and `lf work links platform/sync` to see
+the nearest tracker link of each kind. A pin is saved on this Machine. Use
+`lf work pin platform/sync`, `lf work list --pinned`, and
+`lf work unpin platform/sync` to manage it.
 
 ### Tracker links
 
 "Project" in Loopflow means only the external Linear Project or Asana project
 a Wave links to; Loopflow has no separate Project layer of its own.
 
-- **Explicit Project creation:** use `lf wave create platform --project` to
+- **Explicit Project creation:** use `lf work create --name platform --project` to
   create `platform` in the configured Linear or Asana tracker. For an existing
   Linear Project, use `lf wave plan connect platform <project>`.
 - **Nested Waves** inherit the nearest Project link. In the example above,

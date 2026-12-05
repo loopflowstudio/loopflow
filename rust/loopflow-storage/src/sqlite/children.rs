@@ -1945,11 +1945,11 @@ pub(super) fn cached_short_task_id(
 }
 
 pub(super) static NEAREST_AREA: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| crate::work::ancestry::nearest_area("t.id"));
+    std::sync::LazyLock::new(|| crate::work::ancestry::nearest_released_wave("t.id"));
 
 static TASK_COLUMNS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!("SELECT t.id,t.external_issue_id,
-    t.issue_title, t.issue_description,
+    t.issue_title, COALESCE(t.issue_description,''),
     {}, c.worktree, COALESCE(c.workspace_slug,''),
     t.created_at, t.updated_at, t.pm_snapshot_synced_at,
     COALESCE((SELECT json_object('state','pending','operation',
@@ -2235,7 +2235,9 @@ fn task_candidates_in(
     let mut statement = conn.prepare_cached(
         "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
          JOIN repository_plans w ON w.id=t.repository_id
-         WHERE t.id<>t.repository_id AND t.short_name IS NULL
+         WHERE t.id<>t.repository_id
+           AND (t.id=?1 OR t.short_name IS NULL OR t.external_issue_id IS NOT NULL
+                    OR EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id=t.id))
            AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
             OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
             -- A Task created here is sent with its own uuid as the provider id.

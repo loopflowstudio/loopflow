@@ -39,6 +39,7 @@ pub mod task_diff;
 pub mod task_row;
 pub mod usage;
 pub mod waves;
+pub mod work;
 pub(crate) mod work_catalog;
 pub mod work_route;
 pub mod write;

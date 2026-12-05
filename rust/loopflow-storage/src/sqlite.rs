@@ -37,6 +37,7 @@ pub mod planning_write;
 mod pr_landings;
 mod processes;
 mod work_records;
+pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
 pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
 mod program_status;
@@ -190,6 +191,7 @@ fn wave_rows_in(
             FROM repository_plans r CROSS JOIN tasks w ON w.repository_id=r.id
             WHERE w.short_name IS NOT NULL AND w.abandoned_at IS NULL
               AND w.planning_completed_at IS NULL
+              AND EXISTS(SELECT 1 FROM waves legacy WHERE legacy.id=w.id)
               AND {name} AND {scope} AND {children}
             UNION ALL
             SELECT a.id,a.repo,w.parent_task_id,CASE
@@ -198,11 +200,11 @@ fn wave_rows_in(
             FROM addresses a CROSS JOIN tasks w ON w.id=a.parent
         )
         SELECT w.id,w.short_name,a.repo,w.created_at,
-               CASE WHEN parent.short_name IS NOT NULL THEN parent.id END,
-               previous.promoted_at,w.abandoned_at,w.superseded_by_id,w.abandon_reason,a.slug
+               parent.id,previous.promoted_at,w.abandoned_at,replacement.id,w.abandon_reason,a.slug
         FROM addresses a CROSS JOIN tasks w ON w.id=a.id
-        LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-        LEFT JOIN waves previous ON previous.id=w.id
+        JOIN waves previous ON previous.id=w.id
+        LEFT JOIN waves parent ON parent.id=w.parent_task_id
+        LEFT JOIN waves replacement ON replacement.id=w.superseded_by_id
         WHERE a.parent IS NULL AND (?2 IS NULL OR lower(a.slug)=lower(?2))
         ORDER BY {order}"
     );

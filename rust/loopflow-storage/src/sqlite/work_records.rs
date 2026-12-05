@@ -521,6 +521,28 @@ macro_rules! field {
     };
 }
 
+pub(super) fn save_work(
+    conn: &Connection,
+    repo: &str,
+    id: &WorkId,
+    fields: &[PlanField],
+    tracker: Option<crate::planning_sync::TrackerKind>,
+) -> StoreResult<()> {
+    let before = match read(conn, "tasks", id.as_str()) {
+        Ok(fields) => fields,
+        Err(StoreError::NotFound) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
+    if let Some(tracker) = tracker {
+        let named = field!(fields, ShortName)
+            .or_else(|| field!(before, ShortName))
+            .is_some_and(Option::is_some);
+        queue_work_changes(conn, id.as_str(), fields, &before, created, named, tracker)?;
+    }
+    Ok(())
+}
+
 pub(super) fn apply_work(
     conn: &Connection,
     repo: &str,
@@ -537,6 +559,15 @@ pub(super) fn apply_work(
     let repository =
         super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
     let created = before.is_empty();
+    if !created
+        && !conn
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2")?
+            .exists(params![id, repository.as_str()])?
+    {
+        return Err(StoreError::InvalidAuthority(
+            "Work belongs to another repository".into(),
+        ));
+    }
     let parent = field!(fields, Parent)
         .or_else(|| field!(before, Parent))
         .ok_or_else(|| invalid("missing Work parent"))?;

@@ -46,7 +46,13 @@ pub fn resolve_child(
 ) -> Result<Option<Vec<String>>, clap::Error> {
     // Hidden callbacks are still exact commands; they never become shortcuts.
     if let Some(child) = command.find_subcommand(name) {
-        return Ok(Some(vec![child.get_name().to_string()]));
+        // Released Task aliases still name their owner in the compatibility table.
+        let owner = if child.get_name() == "work" && name == "task" {
+            name
+        } else {
+            child.get_name()
+        };
+        return Ok(Some(vec![owner.to_owned()]));
     }
     // The retired PR group would otherwise abbreviate commands such as prune.
     if prefix.is_empty() && name == "pr" {

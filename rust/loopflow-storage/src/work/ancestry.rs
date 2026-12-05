@@ -30,6 +30,18 @@ pub(crate) fn lineage(start: &str) -> String {
     LINEAGE.replace("{start}", start)
 }
 
+/// All descendants, including ended Work whose records still belong here.
+pub(crate) fn subtree(root: &str) -> String {
+    format!(
+        "WITH RECURSIVE subtree(id,repository,depth,parent) AS (
+            SELECT id,repository_id,0,parent_task_id FROM tasks WHERE id={root}
+            UNION ALL
+            SELECT t.id,t.repository_id,b.depth+1,t.parent_task_id FROM subtree b
+            CROSS JOIN tasks t ON t.parent_task_id=b.id WHERE t.repository_id=b.repository
+        )"
+    )
+}
+
 /// Resolve a Work inside the selected repository. Only open Work claims a
 /// name; identity and tracker links remain usable after a Work ends.
 pub(crate) fn select_in(
@@ -103,6 +115,17 @@ pub(crate) fn select_in(
             }
         }
     }
+    let identifier = conn
+        .prepare_cached(
+            "SELECT id FROM tasks WHERE repository_id=?1 AND issue_identifier=?2 LIMIT 2",
+        )?
+        .query_map(params![repository, selector.external_identifier], |row| {
+            row.get(0)
+        })?
+        .collect::<Result<Vec<WorkId>, _>>()?;
+    if let [id] = identifier.as_slice() {
+        return Ok(Some(id.clone()));
+    }
     let Some(prefix) = &selector.local_prefix else {
         return Ok(None);
     };
@@ -149,6 +172,15 @@ pub(crate) fn nearest_area(start: &str) -> String {
     )
 }
 
+/// The released Task DTO can only name areas that also have a Wave row.
+pub(crate) fn nearest_released_wave(start: &str) -> String {
+    format!(
+        "({} SELECT w.id FROM lineage l CROSS JOIN waves w ON w.id=l.id
+          ORDER BY l.depth LIMIT 1)",
+        lineage(start),
+    )
+}
+
 pub(crate) fn nearest_project_link(start: &str, provider: &str) -> String {
     format!(
         "({} SELECT l.id FROM lineage a CROSS JOIN work_links l ON l.work_id=a.id
@@ -182,10 +214,8 @@ pub(crate) fn placement_subtree(root: &str, provider: &str) -> String {
 fn work_ref(id: String, root: bool, named: bool) -> StoreResult<WorkRef> {
     if root {
         Ok(WorkRef::Repository(RepositoryId::from_raw(id)))
-    } else if named {
-        WaveId::parse(&id)
-            .map(WorkRef::Wave)
-            .map_err(|error| crate::StoreError::InvalidData(error.to_string()))
+    } else if let Some(wave) = named.then(|| WaveId::parse(&id).ok()).flatten() {
+        Ok(WorkRef::Wave(wave))
     } else {
         Ok(WorkRef::Task(TaskId::from_raw(id)))
     }
@@ -227,6 +257,7 @@ pub(crate) fn wave_lineage(conn: &Connection, id: &WaveId) -> StoreResult<Vec<Wa
          SELECT t.id,t.short_name,r.repo
          FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          JOIN repository_plans r ON r.id=l.repository
+         JOIN waves w ON w.id=t.id
          WHERE t.short_name IS NOT NULL ORDER BY l.depth",
         lineage("?1"),
     ))?;

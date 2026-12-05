@@ -66,6 +66,8 @@ pub fn create(
         wave,
         parent,
         title,
+        name,
+        project,
         notes,
         run,
         graph,
@@ -75,10 +77,28 @@ pub fn create(
     else {
         bail!("expected task create");
     };
-    let report = match request.as_ref().or(notes.as_ref()) {
-        Some(text) => Some(text.clone()),
-        None => read_report(io.input)?,
+    let report = match notes.as_deref() {
+        Some(text) => Some(super::work::description(text, io.input)?),
+        None => match request {
+            Some(request) => Some(request.clone()),
+            None => read_report(io.input)?,
+        },
     };
+    if let Some(name) = name {
+        let positional_title = request
+            .as_deref()
+            .and_then(|text| text.lines().map(str::trim).find(|line| !line.is_empty()));
+        let brief = report.filter(|text| title.is_some() || Some(text.trim()) != positional_title);
+        let work = super::work::create_named(
+            repo,
+            name,
+            title.as_deref().or(positional_title),
+            brief,
+            parent.as_deref(),
+            *project,
+        )?;
+        return super::work::print(&work, *json, io);
+    }
     let id = request_id
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -126,7 +146,11 @@ pub fn create(
     }
     if *json {
         let answer = self::answer(&id, receipt.clone(), session)?;
-        writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
+        let mut json = serde_json::to_value(&answer)?;
+        if let Some(work) = super::work::lookup(repo, receipt.task.id.as_str())? {
+            json["work"] = serde_json::to_value(work)?;
+        }
+        writeln!(io.output, "{}", serde_json::to_string_pretty(&json)?)?;
     } else {
         writeln!(
             io.output,

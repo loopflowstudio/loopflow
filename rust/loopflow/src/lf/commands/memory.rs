@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
 pub struct TargetArgs {
+    /// Select Work by ID, name, path, or tracker identifier.
+    #[arg(long, conflicts_with_all = ["task", "wave", "repository"])]
+    work: Option<String>,
     /// Select a Task by ID or issue identifier.
     #[arg(long, conflicts_with_all = ["wave", "repository"])]
     task: Option<String>,
@@ -25,8 +28,21 @@ pub struct TargetArgs {
 }
 
 impl TargetArgs {
-    fn target(&self) -> Target {
-        Target::from_flags(self.task.as_deref(), self.wave.as_deref(), self.repository)
+    fn target(&self, directory: &Path, global_work: Option<&str>) -> Result<Target> {
+        if let Some(address) = self.work.as_deref().or(global_work) {
+            let work = super::work::lookup(directory, address)?
+                .with_context(|| format!("unknown Work {address:?}"))?;
+            return Ok(if work.parent_id.is_some() {
+                Target::Task(work.id.to_string())
+            } else {
+                Target::Repository
+            });
+        }
+        Ok(Target::from_flags(
+            self.task.as_deref(),
+            self.wave.as_deref(),
+            self.repository,
+        ))
     }
 }
 
@@ -376,14 +392,14 @@ impl MemoryCommand {
     }
 }
 
-pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
+pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<()> {
     let source;
     let selected;
     let text;
     let (change, json) = match cmd {
         MemoryCommand::Add { target, note, json } => {
             source = memory::source();
-            selected = target.target();
+            selected = target.target(directory, work)?;
             text = note.read(directory)?;
             (
                 Change::Add {
@@ -400,7 +416,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
         }
         MemoryCommand::Retire { id, json } => (Change::Retire { id }, json),
         MemoryCommand::Promote { id, target, json } => {
-            selected = target.target();
+            selected = target.target(directory, work)?;
             (
                 Change::Promote {
                     id,
@@ -417,7 +433,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             subscribe,
         } => {
             let args = ListArgs {
-                target: target.target(),
+                target: target.target(directory, work)?,
                 local: *local,
                 retired: *retired,
             };
@@ -438,7 +454,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand) -> Result<()> {
             retired,
             json,
         } => {
-            let target = target.target();
+            let target = target.target(directory, work)?;
             return loopflow_execution::runtime::block_on(async {
                 let repo = loopflow_execution::repository::discover(directory)?.to_string();
                 let store = loopflow_execution::store::read_existing_registry()?.map(Arc::new);

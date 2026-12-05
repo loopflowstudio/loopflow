@@ -2472,7 +2472,24 @@ async fn file_task_in(
     let parent_named = parent.is_some();
     let parent = match parent.as_deref() {
         None | Some("none") => None,
-        Some(named) => Some(resolve_parent_task(store, named).await?),
+        Some(named) => {
+            let selected = store
+                .sqlite
+                .work_at(&main.to_string_lossy(), named)
+                .map_err(task_error)?;
+            match selected {
+                Some(work) => Some(
+                    store
+                        .get_task(&loopflow_model::durable::TaskId::from_raw(
+                            work.id.to_string(),
+                        ))
+                        .await
+                        .map_err(task_error)?
+                        .ok_or_else(|| task_error("parent Work is missing"))?,
+                ),
+                None => Some(resolve_parent_task(store, named).await?),
+            }
+        }
     };
     if let Some(task) = source.task.as_ref() {
         if parent_named && task.parent_task_id.as_ref() != parent.as_ref().map(|p| &p.id) {

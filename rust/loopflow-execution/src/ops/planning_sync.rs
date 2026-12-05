@@ -36,7 +36,7 @@ pub fn find_task(
 /// runs after its reply; queued actions are durable rows, so a server that
 /// stops before it runs loses nothing. Failure leaves its successful local
 /// mutation and durable pending state intact.
-pub(crate) async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
+pub async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
     let (deferred, owner) = (repo.to_owned(), saved.cloned());
     if crate::journal::request::after_reply(move || {
         after_reply(|store| async move { sync_saved(&store, &deferred, owner.as_ref()).await })

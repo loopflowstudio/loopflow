@@ -166,3 +166,14 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - With 10,000 Work rows, a 200-row saved placement read took 1.14 ms median and its effective links took 1.44 ms. Bare UUID prefix lookup took 7 µs. EXPLAIN used the Work, pin, link and identifier indexes. The fixture had zero foreign-key violations.
 - Naming existing Work keeps any released Wave mirror it already has. The canonical UUID alone no longer causes an existing filing to acquire a Wave row and switch its Session foreign key. A fresh named Work still supplies the released reader's mirror during the transition.
 - The private protocol test refused revision 15 before dispatch and accepted revision 16. Replaying the same served creation returned its original Work ID and direct parent. A private store copy preserved 2,158 released Task IDs, 34,844 Sessions and 60,368 events with zero foreign-key violations.
+
+## Concept review #4 at a12a94e755 (headless realign choices, for ship-review)
+
+- **Q1 ending verbs:** fence kept (Locked Decision 6); review recommends two verbs `complete`/`abandon`, both asking about open children, no `retire`.
+- **Q2 JSON record:** chose (a) — one set of field names (`title`, `status`, `ended_at`) under `task`; key becomes `work` with LOO-1261. Alternative (b): `.work` now.
+- **Q3 Desktop placement after naming:** chose (a) — stays where it was until the Desktop redesign (0af6af). Alternative (b): moves to the standalone list, release note.
+- **Q4 `lf wave`:** chose (b) — thin alias to `lf work` handlers, keeping LD8 and the settled shared-handlers memory. Review recommends (a) delete with an error naming `lf work list --named`; LD8 permits it since no script calls `lf wave`.
+
+## Sync with main at 7f8af01eb9
+
+- Kept the imported research agent’s `personal` source after removing the Machine-local override. Main’s dedicated test covers legacy `release` warnings and rejected writes. The legacy area-file fallback keeps its released-row fixture and uses `land` to test a repository-only setting.

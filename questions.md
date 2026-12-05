@@ -217,3 +217,8 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 ## Pass 5g addresses
 
 - Bare names check actual children as they climb the scope. Unnamed parents can disappear from a displayed path, so a child behind one must enter the repository-wide fallback instead of tying a direct child. When a displayed path resolves ambiguously or points to a different Work from the current scope, the ambiguity error gives the candidate's ID.
+
+## Concept review #7 at 9aca7827c0 (headless realign choice, for ship-review)
+
+- **Q1 full address of a named Work under an unnamed one:** chose (a) — the address is the parent chain, an unnamed segment prints as its short ID (`platform/sync/c537a0/deep`); a path segment accepts a child name, then a child ID prefix. Public format, so a person confirms at ship-review. Alternatives: (b) as built, named ancestors only (two open Works can share an address); (c) names unique within the nearest named ancestor (un-naming or moving a parent must refuse).
+- Q2 (name makes an area) and Q3 (ending verbs) asked again; unchanged, already in the plan's deferred findings.

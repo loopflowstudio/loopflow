@@ -1,60 +1,50 @@
-<h1>LOO-1199 concept review: the five targets hold; what is left is small or waits for a person</h1>
+<h1>LOO-1199 concept review #7: the three targets hold; one thing left about addresses</h1>
 
-<p><strong>Area taken:</strong> the Work tree as a person and an agent meet it at <code>a893f3b5c4</code>, with every
-planned pass committed: <code>lf work</code> from an empty repository through create, name, un-name, nest, configure,
-check out, list, read status and retire, what <code>--json</code> carries, and the four hidden <code>lf wave</code>
-spellings.
+<p><strong>Area taken:</strong> the Work tree as a person and an agent meet it at <code>9aca7827c0</code>, every
+planned pass committed: <code>lf work</code> from an empty repository through create, name, nest, address, configure,
+check out and list, with the weight on <em>how you type which Work you mean</em>, since that is what Pass 5g changed.
 <strong>Use it serves:</strong> one person, a laptop and an always-on Machine, about 72 named areas (none nested in
-the live store) over about two thousand Tasks, agents running most of the day and reading <code>--json</code>.
-<strong>Why this area:</strong> the last page (at <code>b9785f464f</code>) found that an area was "Work with a name"
-in the docs and "Work created with a name" in the code. Pass 5f set out to make it one rule; this page checks that
-and then walks the front door again as a first visit.</p>
+the live store) over about two thousand Tasks, 70 of them parents, agents running most of the day.
+<strong>Why this area:</strong> the last page left three targets, two of them about names; this page checks them and
+then walks the address rule again as a first visit.</p>
 
 <p><strong>How it was checked:</strong> the branch build (<code>target/debug/lf</code>, no source newer than it) in a
-private home and an empty repository under <code>/tmp</code>, no tracker, no network, no Graph started. Every
-transcript is from that run; the private home is deleted. Desktop and Hub arrival were read as code, and the Swift
-test was read, not run.</p>
+private home and an empty repository under <code>/tmp</code>, no tracker, no network, no Graph started; one checkout
+prepared to test names from inside a Work. Every transcript is from that run; the private home is deleted. Desktop,
+Hub and tracker behavior were not exercised this time.</p>
 
-<p><strong>Short version.</strong> All five targets are met. A name now does one thing everywhere in the CLI: naming
-makes an area, un-naming makes a Task, and the name comes back free. Nothing found here calls for another large
-pass. Three small things are this work (one addressing hole, one error string, one docs sentence). Everything else
-is a decision already written down for <code>ship-review</code>.</p>
+<p><strong>Short version.</strong> All three targets are met. Nothing here calls for another large pass. One finding
+is left in this work's area: a printed address is not always one Work's address, because it leaves out parents that
+have no name. It takes an unusual tree to meet, but the address format is a public name that gets written into
+notes and skills, so it is cheaper to settle before it ships (question 1). Everything else is already written down
+for <code>ship-review</code>.</p>
 
-<h2>Review targets (from the plan, Pass 5f)</h2>
+<h2>Review targets (from the plan, Pass 5g)</h2>
 
 <table>
   <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What I saw</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>The name frees on un-naming</td><td>yes</td>
-      <td><pre>$ lf work create --name scratch-a
-scratch-a · scratch-a
-$ lf work update scratch-a --name none
-1f4c30 · scratch-a
-$ lf work create --name scratch-a
-scratch-a · scratch-a</pre>
-      No database error. The released mirror row for <code>1f4c30</code> is retired in the store; naming it again
-      later reopens the same row.</td></tr>
-    <tr><td>2</td><td>One rule for area: the name</td><td>yes</td>
-      <td>A Task filed under <code>platform/sync</code> and named a minute later lists as
-      <code>section: area</code>; <code>--name none</code> returns it to <code>backlog</code>; named again and
-      checked out it is <code>working</code> / <code>Active</code> with its owner. Naming after filing wrote no
-      <code>waves</code> row. Local un-naming replayed here; the Hub-applied half is covered by the branch's test,
-      not replayed.</td></tr>
-    <tr><td>3</td><td>Desktop keeps a named Work with no Wave entry</td><td>yes (read)</td>
-      <td>The served roadmap drops an area row only when a visible Wave entry already stands for it, and the Swift
-      backlog list takes <code>.area</code> rows. Test
-      <code>namedWorkWithoutAWaveEntryRemainsReachable</code> exists. Until the navigator Task, such a Work sits in
-      Desktop's Backlog list while the CLI calls it an area (note below).</td></tr>
-    <tr><td>4</td><td>The last words say Work</td><td>yes, one string left</td>
-      <td><code>Work selector cannot be empty</code>; <code>--parent names an unknown Work: nope</code>; status
-      prints <code>work: &lt;uuid&gt;</code> and <code>No Work Graph has run</code> (same in
-      <code>runtime.reason</code>); title-only filing stores <code>"description": null</code>. Left:
-      <code>Wave name must be one segment</code> (finding 2).</td></tr>
-    <tr><td>5</td><td><code>lf wave --help</code>, one line per alias</td><td>yes</td>
-      <td><pre>list    Alias for `lf work list --named`
-status  Alias for `lf work status`
-show    Alias for `lf work show`
-sync    Alias for `lf work sync`</pre></td></tr>
+    <tr><td>1</td><td>Every top-level name can be typed from the repository</td><td>yes</td>
+      <td><pre>$ lf work create --name sync          # platform/sync already open
+sync · sync
+$ lf work status sync
+sync · sync
+  parent: repository
+$ lf work update sync --name sync2
+sync2 · sync
+$ lf work status release              # platform/release and sync/release, no top-level one
+Error: invalid data: Work "release" is ambiguous: platform/release (cf05df5f-…), sync/release (334feacb-…)
+$ lf work status platform/release     # resolves
+$ lf work status sync/release         # resolves</pre>
+      <code>--parent sync</code> follows the same rule. From a checkout under <code>platform/sync</code>,
+      <code>sync</code> is <code>platform/sync</code> and <code>release</code> is <code>platform/release</code>:
+      nearest first, as one level down. No new syntax.</td></tr>
+    <tr><td>2</td><td>The nested-name error says Work and how</td><td>yes</td>
+      <td><pre>$ lf work create --name a/b
+Error: invalid data: Work name must be one segment: "a/b". Use --name b --parent a</pre></td></tr>
+    <tr><td>3</td><td>Docs stop teaching <code>area_id</code></td><td>yes</td>
+      <td>The only <code>area_id</code> left under <code>docs/</code> is <code>rank_area_id</code>
+      (<code>docs/work.md:686</code>).</td></tr>
   </tbody>
 </table>
 
@@ -66,183 +56,182 @@ sync    Alias for `lf work sync`</pre></td></tr>
     <tr><td>Work at any size, nested</td><td>one row in <code>tasks</code>, one parent column, one lineage walk</td>
       <td>yes</td><td>SQL names wait for LOO-1261, as planned.</td></tr>
     <tr><td>An area: Work I gave a name</td>
-      <td><code>short_name IS NOT NULL</code> decides the list section, <code>--named</code>, the address, what a
-      tracker gets and which conversation opens</td>
-      <td>yes</td><td>Was the biggest mismatch; now one rule (below).</td></tr>
-    <tr><td>A name I can type, like a path</td><td><code>short_name</code>; bare or <code>a/b</code>; one resolver</td>
-      <td>mostly</td><td>A top-level name that also exists deeper cannot be typed from the repository
+      <td><code>short_name IS NOT NULL</code> decides section, <code>--named</code>, address, tracker shape, which
+      conversation opens</td><td>yes</td><td>Confirm at ship-review (question 2).</td></tr>
+    <tr><td>A name I type to mean one Work</td>
+      <td>bare name: nearest scope first, then anywhere if unique</td><td>yes</td>
+      <td>Target 1. Reads like a shell: nearest wins.</td></tr>
+    <tr><td>The address printed beside a Work is that Work's address</td>
+      <td><code>work_path</code>: the names of the <em>named</em> ancestors, joined; uniqueness is per actual
+      parent</td><td>no</td>
+      <td>Two ideas under one name: "where it sits" and "what to type". Two open Works can print the same address
       (finding 1).</td></tr>
-    <tr><td>Where this Work sits</td><td><code>parent_id</code>, plus <code>rank_area_id</code> (nearest named Work)
-      and <code>area_id</code> (nearest Work with a released Wave row)</td>
-      <td>mostly</td><td><code>area_id</code> is a record the person never sees, and the docs teach it
-      (finding 3).</td></tr>
     <tr><td>Tell me about this Work</td><td><code>status</code>, <code>show</code>, <code>detail</code></td>
-      <td>no</td><td>One idea, three commands; <code>show</code> still prints what <code>status</code> prints.
-      Separate Task, already in the plan.</td></tr>
+      <td>no</td><td>One idea, three commands. Separate Task, already in the plan.</td></tr>
     <tr><td>I am finished with this / I gave up on this</td>
       <td><code>complete</code>, <code>abandon</code>, <code>retire</code>, <code>delete</code></td><td>no</td>
-      <td>Four endings, three answers for open children. Waiting for a person (question 2).</td></tr>
+      <td>Four endings, three answers for open children. Waiting for a person (question 3).</td></tr>
     <tr><td>One Work in <code>--json</code></td><td>one planning record under <code>task</code></td><td>yes</td>
       <td>The key stays <code>task</code> until LOO-1261.</td></tr>
-    <tr><td>The commands for Work</td><td><code>lf work</code>; <code>lf task</code> and four <code>lf wave</code>
-      spellings route to the same handlers</td><td>yes</td>
+    <tr><td>The commands for Work</td><td><code>lf work</code>; top-level help lists only <code>work</code>;
+      <code>lf task</code> and four <code>lf wave</code> spellings route to the same handlers</td><td>yes</td>
       <td><code>lf work --help</code> is 39 commands in one flat list (note).</td></tr>
-    <tr><td>Which Work this command is about</td><td><code>--work</code> through one selector</td><td>yes</td>
-      <td></td></tr>
     <tr><td>My defaults and notes follow the tree</td><td><code>work_settings</code>,
       <code>work_memories.owner_id</code></td><td>yes</td>
-      <td>Both worked on a Work named after filing: <code>work_settings/251dd4…: agent saved</code>, note listed
-      under <code>platform/sync/loose</code>.</td></tr>
+      <td><code data-no-check>work_settings/25fe30e3-…: agent saved</code>; the note lists as
+      <code>inherited  platform</code> under <code>platform/sync</code>.</td></tr>
     <tr><td>The Linear Project for this area</td><td><code>work_links</code>, nearest linked ancestor</td><td>yes</td>
       <td>Not exercised (no tracker).</td></tr>
-    <tr><td>Keep this in my sidebar</td><td><code>work_pins</code></td><td>yes</td>
-      <td><code>lf work pin</code> still prints nothing.</td></tr>
+    <tr><td>Keep this in my sidebar</td><td><code>work_pins</code></td><td>yes</td><td>Not exercised this time.</td></tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch last time, as it stands now</h2>
+<h2>The biggest mismatch: an address that leaves out a level</h2>
 
-<lf-component name="before-after">
-  <slot name="before">
-    <h3>At b9785f464f</h3>
-    <pre>area (docs, --named, tracker, address)
-  = has a name
+<p>An address is built from the names of a Work's named ancestors. A parent with no name is skipped. The list
+indents under that parent, but the address does not mention it, and names only have to differ among children of the
+same parent. So two open Works can carry one address, and neither can then be reached by it.</p>
 
-area (list row, section, Desktop)
-  = has a name
-    AND a waves row with this ID
-    AND nothing running
-
-un-name, then reuse the name:
-  UNIQUE constraint failed:
-  idx_waves_active_locator</pre>
-  </slot>
-  <slot name="after">
-    <h3>Built at a893f3b5c4</h3>
-    <pre>area = has a name, nothing running
-  one rule for section, --named,
-  tracker, address
-
-waves row = a mirror only:
-  retired when the name is removed,
-  reopened if named again,
-  not minted by naming after filing
-
-un-name, then reuse the name: works</pre>
-  </slot>
-</lf-component>
-
-<lf-diff path="rust/loopflow/src/lf/commands/waves.rs" lines="2536-2550"></lf-diff>
-
-<p>The same replay as last time, after the change:</p>
-
-<pre>$ lf work update 705509 --name work-tree
+<pre>$ lf work create "Loose thing" --parent platform/sync
+c537a0 · Loose thing
+$ lf work create --name deep --parent c537a0
+platform/sync/deep · deep
+$ lf work create --name deep --parent platform/sync
+platform/sync/deep · deep
 $ lf work list
 platform · platform
   platform/sync · Sync stability
-    platform/sync/work-tree · Unify Work tree          # area row, named after filing
-    251dd4 · — · Loose thing
-$ lf work update platform/sync/work-tree --name none   # -> ["705509","backlog"]
-$ lf work update 705509 --name work-tree && lf work checkout work-tree
-    platform/sync/work-tree · Jack Heart · Active · Unify Work tree</pre>
+    platform/sync/deep · deep
+    c537a0 · — · Loose thing
+      platform/sync/deep · deep
+$ lf work status platform/sync/deep
+Error: invalid data: Work "platform/sync/deep" is ambiguous: 27268702-…, b3940423-…
+$ lf work status platform/sync/c537a0/deep
+No Work saved for this selector.</pre>
 
-<p><strong>What the mirror still decides</strong> (and only until the navigator Task <code>0af6af</code> and
-LOO-1261): where released-shape Desktop draws the row. A Work created with a name has a Wave entry and appears as a
-sidebar area; one named after filing has none and appears in Desktop's Backlog list under its nearest area. The CLI
-and <code>--json</code> no longer read it for anything a person or agent acts on. That is the right place for a
-leftover to live.</p>
+<p>The same thing from the other direction: taking the name off a parent shortens every address under it, onto
+whatever is already there.</p>
+
+<pre>$ lf work update platform --name none
+$ lf work list
+25fe30 · — · platform
+  sync · Sync stability            # was platform/sync
+  release · release
+sync · sync                        # the top-level one
+$ lf work status sync              # reaches only the top-level one; the other needs its ID</pre>
+
+<p>Pass 5g already met this and worked around it where the error is written: before offering a path, the error
+re-runs the resolver on it to see whether typing it would work, and falls back to the ID.</p>
+
+<lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="66-95"></lf-file>
+<lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="210-218"></lf-file>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <h3>Built at 9aca7827c0</h3>
+    <pre>address = names of named ancestors
+unnamed parent: left out
+
+platform/sync/deep     (under sync)
+platform/sync/deep     (under c537a0)
+
+unique: per parent
+address: can repeat
+error text: re-resolves each path
+  it is about to suggest</pre>
+  </slot>
+  <slot name="after">
+    <h3>Proposed (not built)</h3>
+    <pre>address = the parent chain
+unnamed parent: shown as the short ID
+  the list already prints for it
+
+platform/sync/deep
+platform/sync/c537a0/deep
+
+unique: per parent (same index)
+address: unique by construction
+error text: prints the paths</pre>
+  </slot>
+</lf-component>
+
+<p><strong>Traced through.</strong> Storage: nothing changes; the sibling-name index already makes each segment
+unique under its parent. Display: <code>work_path</code> stops filtering on <code>short_name IS NOT NULL</code> and
+prints the short ID (or tracker identifier) for an unnamed segment. Resolver: a path segment may be a child's name
+or a child's ID prefix. Recovery: un-naming <code>platform</code> gives <code>25fe30/sync</code>, which is ugly and
+true, and still distinct from <code>sync</code>. The re-resolve loop in the error path goes. The docs sentence
+"Ambiguity errors offer paths and IDs" becomes "offer paths".</p>
+
+<p><strong>Counterexample kept:</strong> today's short form still works for the ordinary case, because a bare
+<code>deep</code> from anywhere resolves when it is the only one. What changes on purpose is only what is
+<em>printed</em> as the full address of a named Work that sits under an unnamed one. In the live store that is no
+Work at all (no area is nested), so nothing a person has typed before changes.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="A top-level name that also exists deeper has no address from the repository" recommendation="Fix here">
-  <p>This work, small. The plan says names resolve "like a filesystem": the current scope first, then anywhere if
-  unique. From a checkout under <code>platform/sync</code>, <code>sync</code> resolves to
-  <code>platform/sync</code>. From the repository itself, the repository is not treated as a scope, so its own
-  child loses to nothing and ties with everything:</p>
-  <pre>$ lf work create --name sync                  # top level; platform/sync already exists
-sync · sync
-$ lf work status sync
-Error: invalid data: Work "sync" is ambiguous: platform/sync (abedc3ef-…), sync (9ba7dbc9-…)
-$ lf work status /sync
-No Work saved for this selector.
-$ lf work update sync --name sync2            # cannot even rename it by name
-Error: invalid data: Work "sync" is ambiguous: …</pre>
-  <p>The error offers <code>sync</code> as one of the two unambiguous paths, and typing it is what failed. Only the
-  UUID reaches that Work. Nested areas are new on this branch (the live store has none), so the first person to
-  nest <code>platform/release</code> beside a top-level <code>release</code> meets this.</p>
-  <lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="89-97"></lf-file>
-  <p><strong>Simpler rule:</strong> with no Work in scope, the repository root is the scope, so a bare name means
-  its direct child first, exactly as it does one level down. No new syntax. Passed over: a leading
-  <code>/</code> for "from the root", which is a second spelling to learn for a case the scope rule already
-  answers.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="The name check still says Wave" recommendation="Fix here">
-  <pre>$ lf work create --name a/b
-Error: invalid data: Wave name must be one segment: "a/b"</pre>
-  <lf-file path="rust/loopflow-storage/src/work/edit.rs" lines="89-96"></lf-file>
-  <p>This work; one string and a function name. It is the first error a person meets when they try to create a
-  nested area in one step, so it could also say how: <code>--name b --parent a</code>.</p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="The docs teach area_id, a field that describes the old Wave table" recommendation="Fix here">
-  <lf-file path="docs/work.md" lines="681-686"></lf-file>
-  <p>This work; a docs cut. In the run, <code>platform/sync/work-tree</code> (named after filing) had
-  <code>area_id</code> = sync and <code>rank_area_id</code> = itself, while <code>platform/sync</code> (created
-  with a name) had both = itself. An agent reading the docs has two "which area" fields and the one named plainly
-  is the one about to go. Keep the field on the wire for Desktop until <code>0af6af</code>; stop documenting it.
-  Passed over: removing it from the wire now (Desktop placement reads it).</p>
+<lf-component name="decision" id="f1" title="Two open Works can print the same address" recommendation="Fix here">
+  <p>This work, small: one SQL expression, one resolver step, one loop deleted, one docs sentence. It makes the rule
+  "the address printed is the address to type" true without a guard. <strong>How likely:</strong> the collision
+  itself needs the same name twice under one area with an unnamed Work between them, or un-naming a parent; neither
+  is common. What is common enough is its precondition: 70 Tasks are parents, and naming a child of one is exactly
+  what this branch newly allows. The reason to do it now is not the collision rate but that the address format is
+  public; notes, skills and scripts will hold addresses once this ships.</p>
+  <p>Passed over: <em>names unique within the nearest named ancestor</em>. It keeps addresses short, but un-naming
+  or moving a parent would then have to refuse or rename, which is a guard where the other option needs none.
+  Passed over: <em>leave as built</em>; the error path already carries code whose only job is to cope with it.</p>
 </lf-component>
 
 <h3>Notes, not findings</h3>
 <ul>
-  <li><strong>Un-naming a parent area</strong> (unlikely; rename does not need it).
-  <code>lf work update platform --name none</code> succeeds silently: <code>platform</code> becomes a Backlog row
-  that agents pick from, and every address under it changes (<code>platform/sync</code> becomes <code>sync</code>,
-  printed beside the top-level <code>sync</code>). By the code's rule, on a tracked repository it would also start
-  carrying an issue. This is the settled "the name is the signal" direction doing what it says; it is the case to
-  have in mind when confirming question 1.</li>
-  <li><strong>What may a name be</strong> (speculative). <code>--name "My Area"</code> is accepted and then needs
-  quoting. <code>--name 1f4c30</code> is accepted while another Work's short ID is <code>1f4c30</code>; the name
-  wins and two list rows start with the same text. The only rule is "one path segment".</li>
-  <li><strong><code>lf work --help</code></strong> lists 39 commands in one flat list that opens with
-  <code>detail</code>; <code>create</code> is ninth, and Desktop's file readers (<code>symbols, grep, find, files,
-  file, save</code>) sit beside <code>run</code>. Six more than released <code>lf task --help</code>. A separate,
-  small outcome: order and hide; it would shrink again with the status/show/detail and ending-verb Tasks.</li>
-  <li><strong>Area rows print two columns, other rows three</strong> (<code>platform · platform</code> against
-  <code>251dd4 · — · Loose thing</code>); an area created by name alone prints its name twice.</li>
-  <li><strong>Carried, each its own small Task:</strong> an unknown selector exits 0
-  (<code>lf work status nope</code>); <code>lf config explain agent</code> answers with every setting;
-  <code>pin</code> and <code>links</code> print nothing; six state words per list row.</li>
+  <li><strong>Status and list print the pair in opposite orders</strong>: list <code>platform/sync · Sync
+  stability</code>, status <code>Sync stability · platform/sync</code>. Output detail; goes with the
+  status/show/detail Task.</li>
+  <li><strong>An unknown selector still exits 0</strong>, now with a second line
+  (<code>No Work saved for this selector.</code> / <code>No execution allocated.</code>). A mistyped path looks
+  like success to an agent reading exit codes. Carried; its own small Task.</li>
+  <li><strong><code>lf work create --help</code></strong> describes the flag as "Save a name for this area". That is
+  the one place a first-time reader learns that a name makes an area; it is enough, and it depends on question 2
+  staying (a).</li>
+  <li><strong>Carried, unchanged:</strong> <code>lf work --help</code> lists 39 commands flat and opens with
+  <code>detail</code>; area rows print two columns, others three; <code>config explain agent</code> answers with
+  every setting; what characters a name may hold (<code>--name 1f4c30</code> can shadow a short ID; this matters a
+  little more if finding 1 is taken, since a segment could then be read as either, name first).</li>
   <li><strong>Still chosen with nobody there, for ship-review:</strong> extend <code>tasks</code> in place and rename
   in 30 days; one root per repository ID; naming a Work that has an issue leaves the issue linked; the JSON key
-  stays <code>task</code>; <code>lf wave</code> kept as four aliases (this review would still delete them: nothing
-  in the repository calls them); the migration checker rule edited with the migration; new filings mint marked bare
-  UUIDs (upgrade both Machines together); first-time Linear Team claim has no public entry point; installed
-  <code>lf task list --json</code> failing against an upgraded store after a new filing.</li>
+  stays <code>task</code>; <code>lf wave</code> kept as four aliases; the migration checker rule edited with the
+  migration; new filings mint marked bare UUIDs (upgrade both Machines together); first-time Linear Team claim has
+  no public entry point; installed <code>lf task list --json</code> failing against an upgraded store after a new
+  filing.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Naming a Task you already filed (now built as a)">
-  <p>1. You filed "Unify Work tree" as an ordinary Task under <code>platform/sync</code>. Later you name it
-  <code>work-tree</code> so you can type <code>platform/sync/work-tree</code>. As built, you just made it an area:
-  with nothing running on it, it lists like <code>platform</code> does and leaves the Backlog that agents pick
-  from. Take the name off and it is a Task again; take the name off <code>platform</code> and
+<div data-choice="q1" data-label="1. What the address of a named Work under an unnamed one looks like">
+  <p>1. You file "Loose thing" under <code>platform/sync</code> and never name it. Later you put a named Work
+  <code>deep</code> under it. What should Loopflow print, and accept, as the full address of <code>deep</code>? This
+  is hard to change once people and agents have saved addresses.</p>
+  <button data-value="a">a. <code>platform/sync/c537a0/deep</code>. The address shows every level; the unnamed one appears by its short ID. Every address means exactly one Work. (recommended)</button>
+  <button data-value="b">b. <code>platform/sync/deep</code>, as built. Shorter; if another <code>deep</code> sits directly under <code>sync</code>, both print the same address and you use an ID.</button>
+  <button data-value="c">c. <code>platform/sync/deep</code>, and Loopflow refuses a second <code>deep</code> anywhere under <code>sync</code> until a named Work comes between them. Short and unique, but removing a parent's name can then be refused.</button>
+</div>
+
+<div data-choice="q2" data-label="2. Naming a Task you already filed (built as a)">
+  <p>2. You filed "Unify Work tree" as an ordinary Task. Later you name it <code>work-tree</code>. As built, you
+  just made it an area: with nothing running on it, it lists like <code>platform</code> does and leaves the Backlog
+  agents pick from. Take the name off and it is a Task again; take the name off <code>platform</code> and
   <code>platform</code> becomes a Backlog Task too. Keep it?</p>
   <button data-value="a">a. Keep it. A name is what makes an area. (built; recommended)</button>
   <button data-value="b">b. A name should only be a handy address. Whether something is an area is a separate thing I say when I create it. This adds a saved "is an area" fact, which reverses the earlier decision against one.</button>
 </div>
 
-<div data-choice="q2" data-label="2. Ending something that has open work under it">
-  <p>2. You are done with the <code>payments</code> area, or with a parent Work, and three things under it are still
-  open. As built: <code>retire</code> moves them up without asking (<code>retired; moved 1 open child to
-  platform/sync</code>), <code>abandon</code> leaves them under the ended thing, <code>complete</code> stops and
-  asks. Asked on earlier pages; nothing else waits on it.</p>
+<div data-choice="q3" data-label="3. Ending something that has open work under it">
+  <p>3. You are done with the <code>payments</code> area, or with a parent Work, and three things under it are still
+  open. As built: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended
+  thing, <code>complete</code> stops and asks. Asked on earlier pages; nothing else waits on it.</p>
   <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No <code>retire</code>. (recommended)</button>
   <button data-value="b">b. As built. Stop asking.</button>
 </div>
 
-<div data-question="q3" data-label="3. Anything this reads wrongly about how you use Work">
+<div data-question="q4" data-label="4. Anything this reads wrongly about how you use Work">
   <textarea></textarea>
 </div>

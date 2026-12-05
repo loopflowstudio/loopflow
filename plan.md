@@ -163,13 +163,15 @@ Accepted counterexamples: an older `lf task list` sees 149 extra rows (roots, Wa
 
 ## Review targets
 
-Concept review 2026-12-05 #6 (at `a893f3b5c4`, branch build in a private home, empty repository, no tracker; Desktop and Hub arrival read as code) met all five Pass 5f targets: un-naming frees the name, area is the name everywhere in the CLI, Desktop keeps named rows with no Wave entry (Swift test read, not run), the last words say Work except one string, and `lf wave --help` gives one line per alias. Question 1 (a) is built (naming makes an area, un-naming makes a Task); a person confirms it at `ship-review`. Three small findings remain in this work's area.
+Concept review 2026-12-05 #7 (at `9aca7827c0`, branch build in a private home, empty repository, no tracker; Desktop, Hub and tracker not exercised) met all three Pass 5g targets: top-level names resolve from the repository (nearest scope first), `--name a/b` says `--name b --parent a`, and `docs/` teaches only `rank_area_id`. One finding meets the bar: **a printed address is not always one Work's address.** `work_path` joins only named ancestors, while names are unique per actual parent, so `platform/sync/deep` under unnamed `c537a0` and `platform/sync/deep` directly under `sync` print the same address and neither resolves by it; un-naming `platform` shortens every address under it onto existing ones. The address format is public (notes, skills, scripts will hold it), so settle it before ship.
 
-What the next `concept-review` must verify (Pass 5g):
+Headless choice (review question 1 (a), for `ship-review`): **the address is the parent chain; an unnamed segment prints as the short ID the list already shows.** Passed over: (b) as built (needs the error path's re-resolve loop to cope); (c) unique within the nearest named ancestor (un-naming or moving a parent would have to refuse — a guard).
 
-1. **Every top-level name can be typed from the repository.** With `platform/sync` and a top-level `sync` both open, running from the repository (no Work in scope): `lf work status sync` and `lf work update sync --name sync2` act on the top-level Work, because the repository root is the scope and a bare name means its direct child first, as one level down. A bare name with no direct child and several deeper matches still errors listing paths, and every path the error offers resolves when typed. No new syntax (passed over: a leading `/` meaning "from the root" — a second spelling for a case the scope rule answers).
-2. **The nested-name error says Work and how.** `lf work create --name a/b` fails with a Work message that says to use `--name b --parent a` (`rust/loopflow-storage/src/work/edit.rs:93`; rename the function if it says Wave).
-3. **Docs stop teaching `area_id`** — *done in realign:* `docs/work.md` now documents `parent_id` and `rank_area_id` only; `area_id` stays on the wire for Desktop placement until `0af6af`. Verify nothing else under `docs/` teaches it.
+What the next `concept-review` must verify (Pass 5h):
+
+1. **Every printed address resolves to exactly the Work it is printed beside.** With unnamed `c537a0` under `platform/sync` holding `deep`, and another `deep` directly under `platform/sync`: `lf work list` prints `platform/sync/c537a0/deep` and `platform/sync/deep`, and `lf work status` on each reaches that Work. After `lf work update platform --name none`, addresses under it print as `25fe30/sync`, distinct from a top-level `sync`, and each resolves.
+2. **A path segment accepts a child's name or a child's short ID prefix (name first)**; bare names keep today's nearest-scope-first rule, so a unique bare `deep` still resolves.
+3. **The ambiguity error prints paths without re-resolving them** — the re-resolve loop added in 5g is gone, and `docs/work.md` "Ambiguity errors offer paths and IDs" reads "offer paths".
 
 ## Deferred findings
 
@@ -243,7 +245,9 @@ What the next `concept-review` must verify (Pass 5g):
 
 5f. **Area is the name, everywhere** — *DONE (a893f3b5c4; review #6 met all five targets).* The private CLI demo, focused Rust checks and three headless Swift checks passed. Local and Hub-applied name removal free the address, and Desktop retains named rows. See the mixed-build read finding for ship-review.
 
-5g. **Close the addressing hole and last strings** — *DONE (9aca7827c0, 198df7c20d).* The private CLI replay covered root-first status and rename, both suggested paths, the corrected create flags, clean Git, and zero foreign-key violations. Four focused checks passed. Indexed open lookups took about 81 µs median with 10,000 other named Work rows. Review #7 verifies the targets above before ship-review.
+5g. **Close the addressing hole and last strings** — *DONE (9aca7827c0, 198df7c20d; review #7 met all three targets).* The private CLI replay covered root-first status and rename, both suggested paths, the corrected create flags, clean Git, and zero foreign-key violations. Four focused checks passed. Indexed open lookups took about 81 µs median with 10,000 other named Work rows.
+
+5h. **One address, one Work** — *NEXT.* Storage unchanged (the sibling-name index already makes each segment unique under its parent). `work_path` (`rust/loopflow-storage/src/work/ancestry.rs`, `sqlite/work_tree.rs`) stops filtering on `short_name IS NOT NULL` and emits the short ID for unnamed non-root segments; the selector resolves a segment as a child name, then a child ID prefix; delete the 5g re-resolve loop in the ambiguity error (`work/edit.rs` / resolver); update `docs/work.md:659`. Check: the review's two transcripts as a private CLI replay, focused resolver tests, and the 10k-row indexed lookup still sub-ms. Teaches whether any reader (Desktop placement, Session routing, `config/files.rs`, `work/link.rs`) relied on named-only paths.
 
 
 ## Security

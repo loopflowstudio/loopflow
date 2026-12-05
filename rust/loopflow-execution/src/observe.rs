@@ -16,6 +16,7 @@ pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
 
+use crate::harness::claude::{self, AccountConfig, LoginAccount};
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;
 
@@ -69,6 +70,8 @@ enum Fact {
     Directory(PathBuf),
     Metadata(PathBuf),
     Process(u32),
+    ClaudeLogin(PathBuf),
+    ClaudeAccountConfig(PathBuf),
     Deadline(i64),
     Clock,
     /// A conversation's current turn from its transcript's end.
@@ -107,6 +110,8 @@ enum Answer {
     Bool(bool),
     Time(i64),
     Process(Result<Option<OsProcess>, Failure>),
+    ClaudeLogin(Option<LoginAccount>),
+    ClaudeAccountConfig(Option<Arc<AccountConfig>>),
     Turn(Option<loopflow_harness::transcript::live::CurrentTurn>),
     Raw(Vec<crate::transcript::raw::RawDirectory>),
 }
@@ -126,6 +131,8 @@ impl PartialEq for Answer {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
             (Self::Process(a), Self::Process(b)) => a == b,
+            (Self::ClaudeLogin(a), Self::ClaudeLogin(b)) => a == b,
+            (Self::ClaudeAccountConfig(a), Self::ClaudeAccountConfig(b)) => a == b,
             (Self::Turn(a), Self::Turn(b)) => a == b,
             (Self::Raw(a), Self::Raw(b)) => a == b,
             _ => false,
@@ -189,9 +196,10 @@ fn stat_stamp(path: &Path, include_symlink: bool) -> StatStamp {
 impl Fact {
     fn stat_stamp(&self) -> Option<StatStamp> {
         match self {
-            Self::File(path) | Self::Bytes(path, _) | Self::Directory(path) => {
-                Some(stat_stamp(path, false))
-            }
+            Self::File(path)
+            | Self::Bytes(path, _)
+            | Self::Directory(path)
+            | Self::ClaudeAccountConfig(path) => Some(stat_stamp(path, false)),
             Self::Metadata(path) => Some(stat_stamp(path, true)),
             _ => None,
         }
@@ -255,6 +263,10 @@ impl Fact {
                 })
             })())),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
+            Self::ClaudeLogin(dir) => Answer::ClaudeLogin(claude::read_login(dir)),
+            Self::ClaudeAccountConfig(path) => {
+                Answer::ClaudeAccountConfig(claude::read_account_config(path).map(Arc::new))
+            }
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
             Self::Deadline(at) => {
                 Answer::Bool(time::OffsetDateTime::now_utc().unix_timestamp() >= *at)
@@ -409,8 +421,6 @@ impl Drop for Hold {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Derived {
-    /// The active organization in a Claude global config file.
-    ClaudeLoginOrg(PathBuf),
     /// Settings resolved for work in a checkout and Wave; `repository` is
     /// the checkout the person's own file is found from.
     Settings {
@@ -1219,6 +1229,21 @@ pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)
         unreachable!("file returns bytes")
     };
     restored(answer)
+}
+
+pub(crate) fn claude_login(dir: &Path) -> Option<LoginAccount> {
+    let Answer::ClaudeLogin(login) = read(Fact::ClaudeLogin(absolute(dir))) else {
+        unreachable!("a Claude login observation returns its account identity")
+    };
+    login
+}
+
+pub(crate) fn claude_account_config(path: &Path) -> Option<Arc<AccountConfig>> {
+    let Answer::ClaudeAccountConfig(config) = read(Fact::ClaudeAccountConfig(absolute(path)))
+    else {
+        unreachable!("a Claude account config observation returns the profile and approvals")
+    };
+    config
 }
 
 fn metadata(path: &Path) -> io::Result<FileMetadata> {

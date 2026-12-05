@@ -291,13 +291,13 @@ fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<
 
 fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Registry>) {
     match steer::idle_conversations(store, session) {
-        Ok(idle) => {
+        Ok(idle) => loopflow_execution::observe::reading(|| {
             for conversation in idle {
                 if let Err(error) = wake(store, &conversation, terminals) {
                     tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
                 }
             }
-        }
+        }),
         Err(error) => tracing::warn!(session, %error, "idle conversations unread"),
     }
 }
@@ -831,11 +831,15 @@ mod tests {
         }
 
         fn claude_login(&self, org: Option<&str>) {
-            let config = org.map_or_else(
+            let credentials = org.map_or_else(
                 || serde_json::json!({}),
-                |org| serde_json::json!({"oauthAccount":{"organizationUuid":org}}),
+                |org| serde_json::json!({"claudeAiOauth":{"accountUuid":"active-account","organizationUuid":org}}),
             );
-            std::fs::write(self.home.path().join(".claude.json"), config.to_string()).unwrap();
+            std::fs::write(
+                self.home.path().join(".credentials.json"),
+                credentials.to_string(),
+            )
+            .unwrap();
         }
 
         fn claude_owner(&self, thread: &str, org: Option<&str>) {
@@ -1614,6 +1618,11 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         fixture.claude_owner("native", Some("previous-org"));
         fixture.claude_login(Some("active-org"));
+        std::fs::write(
+            fixture.home.path().join(".claude.json"),
+            r#"{"oauthAccount":{"organizationUuid":"previous-org"}}"#,
+        )
+        .unwrap();
 
         let steer = store
             .save_session_steer(session, "Fixture author", "add the timeout test")
@@ -1662,7 +1671,7 @@ mod tests {
     #[test]
     fn a_claude_inbox_wakes_when_the_organizations_match_or_are_unknown() {
         for (owner, login) in [
-            (Some("org"), Some("org")),
+            (Some("ORG"), Some("org")),
             (None, Some("org")),
             (Some("org"), None),
             (Some("org"), Some("")),
@@ -1686,6 +1695,76 @@ mod tests {
             assert_eq!(
                 fixture.store.session_steers(session, 0, 8).unwrap().pending,
                 0
+            );
+        }
+    }
+
+    #[test]
+    fn a_claude_inbox_wakes_across_organizations_only_for_the_approved_login_move() {
+        for (case, via, restricted, approved, should_wake) in [
+            ("approved", "login", None, true, true),
+            ("unapproved", "login", None, false, false),
+            ("restricted", "login", Some(["computer-use"]), true, false),
+            ("console", "console", None, true, false),
+        ] {
+            let session = "wake-claude-approved";
+            let fixture = fixture(session);
+            let store = &fixture.store;
+            let (listener, _) = fixture.idle_claude();
+            listener.set_nonblocking(true).unwrap();
+            fixture.claude_login(Some("active-org"));
+            let transcript = Claude
+                .direct_transcript(
+                    fixture.home.path(),
+                    &fixture.home.path().join("repo"),
+                    "native",
+                )
+                .unwrap();
+            std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+            std::fs::write(
+                transcript,
+                format!("{}\n", serde_json::json!({
+                    "type":"session-owner","sessionId":"native","via":via,"restricted":restricted,
+                    "accountUuid":"previous-account","organizationUuid":"previous-org",
+                })),
+            )
+            .unwrap();
+            std::fs::write(
+                fixture.home.path().join(".claude.json"),
+                serde_json::json!({
+                    "oauthAccount":{"accountUuid":"previous-account","organizationUuid":"previous-org"},
+                    "approvedAccountMoves":{"login:previous-account:previous-org>login:active-account:active-org":approved},
+                })
+                .to_string(),
+            )
+            .unwrap();
+
+            let steer = store
+                .save_session_steer(session, "Fixture author", "wake up")
+                .unwrap();
+            let readers = SteerDeliveryContext::Server(None)
+                .read(store, &steer.id)
+                .unwrap();
+            assert_eq!(
+                readers.sessions[0].sentence.contains("is set to wake"),
+                should_wake,
+                "{case}"
+            );
+            after_turn(store, session, None);
+
+            if should_wake {
+                assert_eq!(received(&listener)[1]["session_id"], "native");
+            } else {
+                assert_eq!(
+                    listener.accept().unwrap_err().kind(),
+                    std::io::ErrorKind::WouldBlock,
+                    "{case}"
+                );
+            }
+            assert_eq!(
+                store.has_undelivered_steers(session).unwrap(),
+                !should_wake,
+                "{case}"
             );
         }
     }

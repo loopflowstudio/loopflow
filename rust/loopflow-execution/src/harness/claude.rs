@@ -613,13 +613,15 @@ mod tests {
 
         write(&header.repeat(2));
         assert_eq!(
-            conversation_org(transcript.path()).as_deref(),
+            conversation_owner(transcript.path())
+                .and_then(|owner| owner.account.organization_uuid)
+                .as_deref(),
             Some("owning-org")
         );
         write(&header.repeat(8));
-        assert_eq!(conversation_org(transcript.path()), None);
+        assert!(conversation_owner(transcript.path()).is_none());
         write(&format!("{}\n", " ".repeat(32 * 1024)));
-        assert_eq!(conversation_org(transcript.path()), None);
+        assert!(conversation_owner(transcript.path()).is_none());
     }
 
     #[test]
@@ -635,28 +637,123 @@ mod tests {
     }
 
     #[test]
-    fn the_claude_login_ignores_the_readers_config_override() {
-        let _lock = crate::journal::test_env_lock();
-        let _environment = crate::test_ambient::EnvGuard::clear(&["HOME", "CLAUDE_CONFIG_DIR"]);
-        let home = tempfile::tempdir().unwrap();
-        let claude = home.path().join(".claude");
-        std::env::set_var("HOME", home.path());
-        std::env::set_var("CLAUDE_CONFIG_DIR", &claude);
-        std::fs::create_dir(&claude).unwrap();
-        let login = |path: &Path, org: &str| {
+    fn a_file_backed_login_follows_credential_changes_and_ignores_the_profile() {
+        let claude = tempfile::tempdir().unwrap();
+        std::fs::write(
+            claude.path().join(".claude.json"),
+            r#"{"oauthAccount":{"organizationUuid":"stale-profile"}}"#,
+        )
+        .unwrap();
+        assert_eq!(read_login(claude.path()), None);
+
+        for org in ["active-org", "switched-org"] {
             std::fs::write(
-                path,
-                serde_json::json!({"oauthAccount":{"organizationUuid":org}}).to_string(),
+                claude.path().join(".credentials.json"),
+                serde_json::json!({"claudeAiOauth":{"organizationUuid":org,"accessToken":"fixture"}})
+                    .to_string(),
             )
             .unwrap();
-        };
-        let default = home.path().join(".claude.json");
-        login(&default, "default-org");
-        login(&claude.join(".claude.json"), "override-org");
+            assert_eq!(read_login(claude.path()).unwrap().organization(), Some(org));
+        }
+    }
 
-        assert_eq!(active_login_org(&claude).as_deref(), Some("default-org"));
-        login(&default, "switched-org");
-        assert_eq!(active_login_org(&claude).as_deref(), Some("switched-org"));
+    #[test]
+    fn an_incomplete_claude_login_only_uses_its_own_profile_organization() {
+        let claude = tempfile::tempdir().unwrap();
+        let root = claude.path();
+        let cwd = root.join("repo");
+        let key = root.join("sessions/42.peer.key");
+        let transcript = Claude.direct_transcript(root, &cwd, "thread").unwrap();
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(
+            transcript,
+            r#"{"type":"session-owner","via":"login","accountUuid":"previous-account","organizationUuid":"previous-org"}"#,
+        )
+        .unwrap();
+        let creds = root.join(".credentials.json");
+        std::fs::write(
+            &creds,
+            r#"{"claudeAiOauth":{"accountUuid":"active-account"}}"#,
+        )
+        .unwrap();
+        let config = root.join(".claude.json");
+        let profile = |account: &str, approve: bool| {
+            std::fs::write(
+                &config,
+                serde_json::json!({
+                    "oauthAccount":{"accountUuid":account,"organizationUuid":"active-org"},
+                    "approvedAccountMoves":{"login:previous-account:previous-org>login:active-account:active-org":approve},
+                }).to_string(),
+            ).unwrap();
+        };
+        profile("active-account", false);
+        assert!(inbox_org_mismatch(&key, &cwd, "thread"));
+        profile("active-account", true);
+        assert!(!inbox_org_mismatch(&key, &cwd, "thread"));
+        profile("old-profile", false);
+        assert!(!inbox_org_mismatch(&key, &cwd, "thread"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keychain_login_uses_the_inbox_home_and_takes_precedence_over_the_file() {
+        let _lock = crate::journal::test_env_lock();
+        let _environment = crate::test_ambient::EnvGuard::clear(&["HOME", "USER", "PATH"]);
+        let home = tempfile::tempdir().unwrap();
+        let claude = home.path().join(".claude");
+        let custom = home.path().join("other");
+        let security = home.path().join("security");
+        std::fs::write(&security, crate::test_support::FAKE_SECURITY).unwrap();
+        std::fs::set_permissions(&security, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("HOME", home.path());
+        std::env::set_var("USER", "fixture");
+        std::env::set_var("PATH", home.path());
+        std::fs::create_dir(&claude).unwrap();
+        std::fs::create_dir(&custom).unwrap();
+        std::fs::write(
+            custom.join(".credentials.json"),
+            r#"{"claudeAiOauth":{"organizationUuid":"stale-file"}}"#,
+        )
+        .unwrap();
+        let keychain = |service: &str, credentials: &str| {
+            assert!(std::process::Command::new(&security)
+                .args([
+                    "add-generic-password",
+                    "-s",
+                    service,
+                    "-a",
+                    "fixture",
+                    "-w",
+                    credentials
+                ])
+                .status()
+                .unwrap()
+                .success());
+        };
+
+        use sha2::{Digest, Sha256};
+        let hash = format!("{:x}", Sha256::digest(custom.to_str().unwrap()));
+        let custom_service = format!("Claude Code-credentials-{}", &hash[..8]);
+        keychain(
+            "Claude Code-credentials",
+            r#"{"claudeAiOauth":{"organizationUuid":"default-org"}}"#,
+        );
+        keychain(
+            &custom_service,
+            r#"{"claudeAiOauth":{"organizationUuid":"custom-org","refreshToken":"fixture"}}"#,
+        );
+
+        assert_eq!(
+            read_login(&claude).unwrap().organization(),
+            Some("default-org")
+        );
+        assert_eq!(
+            read_login(&custom).unwrap().organization(),
+            Some("custom-org")
+        );
+        // A Keychain item with no organization must not revive a stale file login.
+        keychain(&custom_service, r#"{"claudeAiOauth":{}}"#);
+        assert_eq!(read_login(&custom).unwrap().organization(), None);
     }
 
     #[tokio::test]
@@ -1317,73 +1414,214 @@ pub(crate) fn config_path(config_dir: Option<&Path>, home: Option<&Path>) -> Opt
 #[serde(tag = "type")]
 enum TranscriptEntry {
     #[serde(rename = "session-owner")]
-    Owner {
-        #[serde(rename = "organizationUuid")]
-        organization: Option<String>,
-    },
+    Owner(ConversationOwner),
     #[serde(other)]
     Other,
 }
 
-fn conversation_org(transcript: &Path) -> Option<String> {
+#[derive(serde::Deserialize)]
+struct ConversationOwner {
+    #[serde(flatten)]
+    account: LoginAccount,
+    via: Option<String>,
+    restricted: Option<serde::de::IgnoredAny>,
+}
+
+fn conversation_owner(transcript: &Path) -> Option<ConversationOwner> {
     const OWNER_LINES: usize = 8;
     const OWNER_BYTES: usize = 16 * 1024;
 
     let (_, head) = crate::observe::file_bytes(transcript, OWNER_BYTES).ok()?;
     for line in head.split(|&byte| byte == b'\n').take(OWNER_LINES) {
-        if let Ok(TranscriptEntry::Owner { organization }) = serde_json::from_slice(line) {
-            return organization.filter(|org| !org.is_empty());
+        if let Ok(TranscriptEntry::Owner(owner)) = serde_json::from_slice(line) {
+            return Some(owner);
         }
     }
     None
 }
 
-fn active_login_org(claude_dir: &Path) -> Option<String> {
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Config {
-        oauth_account: Option<Account>,
-    }
-
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Account {
-        organization_uuid: Option<String>,
-    }
-
-    let home = dirs::home_dir();
-    let default_dir = home
-        .as_ref()
-        .is_some_and(|home| home.join(".claude") == claude_dir);
-    let config_dir = (!default_dir).then_some(claude_dir);
-    let path = config_path(config_dir, home.as_deref())?;
-    crate::observe::derived(
-        crate::observe::Derived::ClaudeLoginOrg(path.clone()),
-        || {
-            let config = crate::observe::read_to_string(&path).ok()?;
-            serde_json::from_str::<Config>(&config)
-                .ok()?
-                .oauth_account?
-                .organization_uuid
-                .filter(|org| !org.is_empty())
-        },
-    )
-    .as_ref()
-    .clone()
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LoginAccount {
+    account_uuid: Option<String>,
+    organization_uuid: Option<String>,
 }
 
-/// Whether this inbox's Claude login and conversation belong to different organizations.
+impl LoginAccount {
+    fn organization(&self) -> Option<&str> {
+        self.organization_uuid
+            .as_deref()
+            .filter(|org| !org.is_empty())
+    }
+
+    fn move_key(&self) -> Option<String> {
+        let account = self
+            .account_uuid
+            .as_deref()
+            .filter(|account| !account.is_empty())?;
+        Some(format!("login:{account}:{}", self.organization()?))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AccountConfig {
+    oauth_account: Option<LoginAccount>,
+    approved_account_moves: Option<HashMap<String, bool>>,
+}
+
+impl AccountConfig {
+    fn approves(&self, from: &LoginAccount, to: &LoginAccount) -> Option<bool> {
+        let key = format!("{}>{}", from.move_key()?, to.move_key()?);
+        self.approved_account_moves.as_ref()?.get(&key).copied()
+    }
+}
+
+// Parse only login identity before handing anything to the observation cache.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCredentials {
+    claude_ai_oauth: Option<LoginAccount>,
+}
+
+fn read_account_file<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> Option<T> {
+    use std::io::{BufReader, Read};
+
+    let file = std::fs::File::open(path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > limit {
+        return None;
+    }
+    serde_json::from_reader(BufReader::new(file.take(limit))).ok()
+}
+
+pub(crate) fn read_account_config(path: &Path) -> Option<AccountConfig> {
+    read_account_file(path, 16 * 1024 * 1024)
+}
+
+pub(crate) fn read_login(claude_dir: &Path) -> Option<LoginAccount> {
+    #[cfg(target_os = "macos")]
+    let keychain = keychain_credentials(claude_dir);
+    #[cfg(not(target_os = "macos"))]
+    let keychain: Option<StoredCredentials> = None;
+
+    // A readable Keychain item wins even if it has no Claude OAuth login.
+    keychain
+        .or_else(|| read_account_file(&claude_dir.join(".credentials.json"), 1024 * 1024))?
+        .claude_ai_oauth
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_credentials(claude_dir: &Path) -> Option<StoredCredentials> {
+    use crate::os_process::bounded_output;
+    use sha2::{Digest, Sha256};
+    use std::process::Command;
+
+    const DEADLINE: Duration = Duration::from_secs(1);
+    const SERVICE: &str = "Claude Code-credentials";
+    let service = if dirs::home_dir().is_some_and(|home| home.join(".claude") == claude_dir) {
+        SERVICE.to_owned()
+    } else {
+        let hash = Sha256::digest(claude_dir.as_os_str().as_encoded_bytes());
+        format!("{SERVICE}-{}", hex::encode(&hash[..4]))
+    };
+
+    let account = std::env::var("USER")
+        .ok()
+        .filter(|user| !user.is_empty())
+        .or_else(|| {
+            crate::observe::record_spawn();
+            let output = bounded_output(Command::new("/usr/bin/id").arg("-un"), DEADLINE).ok()?;
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        });
+    let account = account
+        .as_deref()
+        .filter(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+        })
+        .unwrap_or("claude-code-user");
+
+    crate::observe::record_spawn();
+    let output = bounded_output(
+        Command::new("security").args([
+            "find-generic-password",
+            "-a",
+            account,
+            "-w",
+            "-s",
+            &service,
+        ]),
+        DEADLINE,
+    )
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&output.stdout).ok()
+}
+
+/// Whether a Claude inbox must wait for someone to resolve an organization change.
 pub fn inbox_org_mismatch(key: &Path, cwd: &Path, thread: &str) -> bool {
     let Some(claude_dir) = key.parent().and_then(Path::parent) else {
         return false;
     };
-    let Some(org) = Claude
+    let Some(owner) = Claude
         .direct_transcript(claude_dir, cwd, thread)
-        .and_then(|path| conversation_org(&path))
+        .and_then(|path| conversation_owner(&path))
     else {
         return false;
     };
-    active_login_org(claude_dir).is_some_and(|login| org != login)
+    let Some(owner_org) = owner.account.organization() else {
+        return false;
+    };
+    let Some(stored) = crate::observe::claude_login(claude_dir) else {
+        return false;
+    };
+    let read_config = || {
+        let home = dirs::home_dir();
+        let custom = !home
+            .as_ref()
+            .is_some_and(|home| home.join(".claude") == claude_dir);
+        let path = config_path(custom.then_some(claude_dir), home.as_deref())?;
+        crate::observe::claude_account_config(&path)
+    };
+    let needs_profile = stored.organization().is_none();
+    let config = needs_profile.then(read_config).flatten();
+    let login = if needs_profile {
+        let Some(profile) = config
+            .as_ref()
+            .and_then(|config| config.oauth_account.as_ref())
+        else {
+            return false;
+        };
+        // Claude does not borrow a different account's profile for an incomplete login.
+        if matches!((&stored.account_uuid, &profile.account_uuid), (Some(a), Some(b)) if a != b) {
+            return false;
+        }
+        profile
+    } else {
+        &stored
+    };
+    let Some(login_org) = login.organization() else {
+        return false;
+    };
+    if owner_org.eq_ignore_ascii_case(login_org) {
+        return false;
+    }
+    let approved = owner.via.as_deref() == Some("login")
+        && owner.restricted.is_none()
+        && config
+            .clone()
+            .or_else(read_config)
+            .and_then(|config| config.approves(&owner.account, login))
+            == Some(true);
+    !approved
 }
 
 /// Follow a conversation change confirmed by the Session's own live Claude process.

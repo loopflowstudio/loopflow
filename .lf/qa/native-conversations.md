@@ -209,10 +209,16 @@ different account; compare hashes, never print the UUIDs. No second login is
 needed: start a Task conversation (`lf task checkout`), `/exit` it, rewrite its
 transcript's `session-owner` lines with any other account and organization
 (another transcript's owner or `oauthAccount`), then `lf resume --task`.
-Claude shows "This session belongs to another account" at once; a wake sent
-then waits as "Message from @Loopflow". "Copy to … and continue", then
-Continue, makes the in-place copy: `~/.claude/sessions/<pid>.json` gets the new
-`sessionId` and the old one in `formerNames`, and the copy's first hook moves
-`agent_sessions.provider_thread` (`lf session show` lists a `started`
-transition within the same agent process). Keep the original transcript to
-restore if the repository is reused.
+Claude shows "This session belongs to another account" at once. `lf steer`
+says it will read the steer when you send a message, and `lf session steers`
+keeps it pending. "Copy to … and continue", then Continue, makes the in-place
+copy. Look for the new `sessionId` and the old one in `formerNames` in
+`~/.claude/sessions/<pid>.json`. The copy's first hook moves `agent_sessions.provider_thread`
+(`lf session show` lists a `started` transition within the same agent process).
+The waiting steer arrives on the copy.
+
+On Claude 2.1.337, "Don't ask again" for an unrestricted login-to-login move
+instead keeps the original conversation ID and records the move in
+`approvedAccountMoves`. A subsequent steer should wake that same conversation
+and be marked delivered. Exercise this with a disposable Claude config and
+transcript so the remembered approval does not change the main login's config.

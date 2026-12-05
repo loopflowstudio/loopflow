@@ -30,9 +30,10 @@ Claude uses `~/.claude` (or `CLAUDE_CONFIG_DIR`); Codex uses `~/.codex` (or
 credentials, and reports missing history instead of starting a blank chat.
 
 After you switch Claude organizations, idle conversations on the previous
-account hold pending steers. Send a message in the conversation to let Claude
-copy it to the active account. Loopflow follows the copy for delivery and
-future resumes. See
+account hold pending steers unless Claude already remembers your approval for
+the move. Send a message in the conversation to resolve the account switch.
+If Claude makes a copy, Loopflow follows it for delivery and future resumes.
+See
 [Steer and wake idle conversations](sessions.md#steer-and-wake-idle-conversations).
 
 ## When a provider refuses work

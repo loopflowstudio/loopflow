@@ -118,13 +118,17 @@ impl SteerDeliveryContext<'_> {
         steer: &SteerId,
     ) -> loopflow_storage::StoreResult<SteerReaders> {
         let SteerRecipients { readers, task } = store.steer_recipients(steer)?;
-        let mut read = Vec::with_capacity(readers.len());
-        for reader in &readers {
-            let process = ReaderProcess::observe(reader);
-            let role = process.role(reader);
-            let state = self.state(store, reader, process)?;
-            read.push((role, state, reader));
-        }
+        let mut read = crate::observe::reading(|| {
+            readers
+                .iter()
+                .map(|reader| {
+                    let process = ReaderProcess::observe(reader);
+                    let role = process.role(reader);
+                    let state = self.state(store, reader, process)?;
+                    Ok((role, state, reader))
+                })
+                .collect::<loopflow_storage::StoreResult<Vec<_>>>()
+        })?;
         // Stable: within a rank, the store's Session order stands.
         read.sort_by_key(|(role, ..)| role.rank());
         let total = read.len();

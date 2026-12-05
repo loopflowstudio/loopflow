@@ -58,8 +58,8 @@ struct WorkDestinationTests {
             var inventory = try #require(wire["tasks"] as? [String: Any])
             var task = try #require((inventory["items"] as? [[String: Any]])?.first)
             var summary = try #require(task["task"] as? [String: Any])
-            summary["wave_id"] = NSNull()
-            summary["project_id"] = NSNull()
+            summary["area_id"] = NSNull()
+            summary["links"] = []
             task["task"] = summary
             inventory["items"] = [task]
             wire["tasks"] = inventory

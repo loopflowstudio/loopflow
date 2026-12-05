@@ -1247,8 +1247,8 @@ struct TaskPlanningReadabilityTests {
         task["name"] = "Readable context Task"
         task["repo"] = "/src/context"
         task["repo_id"] = "context-repo"
-        task["wave_id"] = NSNull()
-        task["project_id"] = NSNull()
+        task["area_id"] = NSNull()
+        task["links"] = []
         other["task"] = task
         other["runtime"] = NSNull()
         tasks["items"] = items + [other]

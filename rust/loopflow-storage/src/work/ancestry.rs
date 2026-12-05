@@ -152,25 +152,10 @@ pub(crate) fn select_in_scope(
             (id>=?2 AND id<?2||'~') OR (id>='task_'||?3 AND id<'task_'||?3||'~')
          ) LIMIT 2",
     )?;
-    // UUIDs contain a separator after eight digits. Accept compact prefixes too.
-    let uuid_prefix = if prefix.len() > 8 {
-        [8, 4, 4, 4, 12]
-            .into_iter()
-            .scan(prefix.as_str(), |remaining, len| {
-                if remaining.is_empty() {
-                    return None;
-                }
-                let (part, rest) = remaining.split_at(remaining.len().min(len));
-                *remaining = rest;
-                Some(part)
-            })
-            .collect::<Vec<_>>()
-            .join("-")
-    } else {
-        prefix.clone()
-    };
     let matches = ids
-        .query_map(params![repository, uuid_prefix, prefix], |row| row.get(0))?
+        .query_map(params![repository, selector.uuid_prefix(), prefix], |row| {
+            row.get(0)
+        })?
         .collect::<Result<Vec<WorkId>, _>>()?;
     match matches.as_slice() {
         [id] => Ok(Some(id.clone())),

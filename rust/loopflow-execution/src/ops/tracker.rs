@@ -855,11 +855,12 @@ mod tests {
     /// here keeps its ID, and its notes, on every other Machine.
     #[test]
     fn a_created_task_imports_under_its_own_id() {
-        let task = TaskId::new();
-        assert_eq!(
-            TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
-            task
-        );
+        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
+            assert_eq!(
+                TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
+                task
+            );
+        }
     }
 
     #[test]
@@ -875,11 +876,11 @@ mod tests {
 
     #[test]
     fn local_identifier_matches_the_task_identifier() {
-        let task = loopflow_model::durable::TaskId::new();
-        let uuid = uuid::Uuid::parse_str(task.as_str().trim_start_matches("task_")).unwrap();
+        let task = TaskId::new();
+        let uuid = uuid::Uuid::parse_str(task.as_str()).unwrap();
         assert_eq!(
             crate::linear::local_identifier(&uuid.to_string()),
-            format!("lf-{}", task.as_str().trim_start_matches("task_"))
+            format!("lf-{}", uuid.simple())
         );
     }
 }

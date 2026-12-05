@@ -31,8 +31,10 @@ use loopflow_execution::session_record::SessionHistory;
 use loopflow_execution::store::{open_existing_store, SharedStore};
 use loopflow_execution::work::wave::Wave;
 use loopflow_model::durable::{Machine, TaskRunsOn, WorkRef, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_model::plan::PublishedPullRequest;
 use loopflow_storage::sqlite::selections::{task_selection_states, TaskSelectionReading};
+use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use loopflow_storage::sqlite::TaskPlanLinks;
 use loopflow_storage::work::task::{
     CiObservation, CiState, PrMergeMode, PrMergeRequest, PrPhase, Task, TaskPr,
@@ -139,8 +141,11 @@ pub struct TaskSummary {
     #[serde(rename = "repo_id")]
     pub repository_id: String,
     pub repo: String,
-    pub project_id: Option<String>,
-    pub wave_id: Option<String>,
+    /// The closest named Work on this row's lineage, including itself.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub area_id: Option<String>,
+    pub pinned: bool,
+    pub links: Vec<WorkLink>,
     pub tracker_state: loopflow_execution::store::TrackerState,
     pub sync: loopflow_storage::planning_sync::TrackerSync,
     pub id: String,
@@ -150,7 +155,7 @@ pub struct TaskSummary {
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<String>,
     pub identifier: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "Option::deserialize")]
     pub short_name: Option<String>,
     pub name: String,
     pub description: String,
@@ -385,7 +390,7 @@ impl RoadmapSnapshot {
             Evidence::Ok { items, truncated } => Evidence::Ok {
                 items: items
                     .iter()
-                    .filter(|task| task.task.wave_id.as_deref() == Some(wave.wave.id.as_str()))
+                    .filter(|task| task.task.area_id.as_deref() == Some(wave.wave.id.as_str()))
                     .collect(),
                 truncated: *truncated,
             },
@@ -1358,8 +1363,16 @@ impl WorkPlan {
 /// Desktop row that keeps the pane current after the Task leaves the plan.
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DesktopTaskPane {
-    #[serde(flatten)]
-    pub status: loopflow_execution::ops::task::TaskStatus,
+    pub task: Option<TaskRow>,
+    pub sync: Option<loopflow_storage::planning_sync::TrackerSync>,
+    pub tracker_state: loopflow_execution::store::TrackerState,
+    pub plan_error: Option<String>,
+    pub plan_stale: bool,
+    pub execution: Option<loopflow_execution::ops::task::TaskSnapshot>,
+    pub ownership: Option<loopflow_model::durable::TaskOwnership>,
+    pub overview: Option<loopflow_execution::task_work::TaskOverview>,
+    pub graph_processes: Vec<GraphProcessDetail>,
+    pub comments: Option<loopflow_model::comment::TaskComments>,
     #[serde(flatten)]
     pub plan: WorkPlan,
     pub row: Option<RoadmapTask>,
@@ -1374,17 +1387,23 @@ pub(crate) async fn task_pane(
     store: &SharedStore,
     status: loopflow_execution::ops::task::TaskStatus,
 ) -> Result<DesktopTaskPane> {
-    let (row, parent, children, plan) = match &status.task {
+    let (task, row, parent, children, plan) = match &status.task {
         Some(task) => {
             let family = task_with_family(store, task).await?;
+            let plan = WorkPlan {
+                links: family.roadmap.task.links.clone(),
+                spend_usd: store.sqlite.work_cost(&family.saved.id)?,
+            };
             (
+                Some(family.saved.with_execution(&family.roadmap)),
                 Some(family.roadmap),
                 family.parent,
                 family.children,
-                WorkPlan::read(&store.sqlite, task)?,
+                plan,
             )
         }
         None => (
+            None,
             None,
             None,
             Vec::new(),
@@ -1395,7 +1414,16 @@ pub(crate) async fn task_pane(
         ),
     };
     Ok(DesktopTaskPane {
-        status,
+        task,
+        sync: status.sync,
+        tracker_state: status.tracker_state,
+        plan_error: status.planning_error,
+        plan_stale: status.planning_stale,
+        execution: status.execution,
+        ownership: status.ownership,
+        overview: status.overview,
+        graph_processes: status.graph_processes,
+        comments: status.comments,
         plan,
         row,
         parent,
@@ -1424,7 +1452,7 @@ async fn task_rows(store: &SharedStore, tasks: Vec<&Task>) -> Result<Vec<TaskRow
             let work = saved
                 .remove(&id)
                 .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
-            Ok(TaskRow::from(work).with_execution(row))
+            Ok(TaskRow::from(work).with_execution(&row))
         })
         .collect()
 }
@@ -1463,16 +1491,13 @@ pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result
     let mut saved_relatives = store.sqlite.work_rows(&relatives)?;
     let tasks = std::iter::once(task).chain(relatives);
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
-    let mut row = rows.next().expect("one Work reads one row");
-    row.task.identifier.clone_from(&saved.identifier);
-    row.task.parent_id = saved.parent_id.as_ref().map(ToString::to_string);
-    row.task.short_name.clone_from(&saved.short_name);
+    let row = rows.next().expect("one Work reads one row");
     let mut family = rows.map(|row| {
         let id = loopflow_model::id::WorkId::parse(&row.task.id)?;
         let work = saved_relatives
             .remove(&id)
             .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
-        Ok::<_, anyhow::Error>(TaskRow::from(work).with_execution(row))
+        Ok::<_, anyhow::Error>(TaskRow::from(work).with_execution(&row))
     });
     let parent = parent.as_ref().and_then(|_| family.next()).transpose()?;
     let children = family.collect::<Result<_>>()?;
@@ -1714,7 +1739,7 @@ async fn task_detail(
         stack_parent: status
             .execution
             .and_then(|execution| execution.stack_parent),
-        task: family.saved.with_execution(family.roadmap),
+        task: family.saved.with_execution(&family.roadmap),
         sessions,
         graph,
         graph_processes: status
@@ -1837,19 +1862,9 @@ async fn read_work_list(
     )?;
     if let Some(page) = page.filter(|page| entries.len() > page.limit) {
         entries.truncate(page.limit);
-        reading.next = entries.last().map(|entry| entry.task.id.to_string());
+        reading.next = entries.last().map(|task| task.id.to_string());
     }
-    let mut placements = HashMap::new();
-    let tasks: Vec<_> = entries
-        .into_iter()
-        .map(|entry| {
-            placements.insert(
-                entry.task.id.to_string(),
-                (entry.parent_id, entry.short_name.zip(entry.named_path)),
-            );
-            entry.task
-        })
-        .collect();
+    let tasks = entries;
     if tasks.is_empty() {
         return Ok(reading);
     }
@@ -1859,7 +1874,7 @@ async fn read_work_list(
     } else {
         snapshot_tasks(store, tasks, false, &shared)?
     };
-    for mut row in details {
+    for row in details {
         if page.is_none()
             && args.state.as_deref().is_some_and(|state| {
                 row.lifecycle
@@ -1868,19 +1883,6 @@ async fn read_work_list(
             })
         {
             continue;
-        }
-        let (parent_id, name) = placements
-            .remove(&row.task.id)
-            .expect("each Work has a placement");
-        row.task.parent_id = parent_id;
-        if let Some((name, path)) = name {
-            row.task.identifier = path;
-            row.task.short_name = Some(name);
-            if row.section == TaskSection::Backlog && row.working_group.is_none() {
-                row.section = TaskSection::Area;
-                row.selection_states
-                    .remove(&loopflow_storage::work::selection::SelectionState::Backlog);
-            }
         }
         reading.tasks.push(row);
     }
@@ -1907,39 +1909,55 @@ async fn roadmap_snapshot(
     let mut checkouts = Checkouts::default();
     validate_linear_ownership(store, &ownership_waves, &mut checkouts).await?;
     let shared = SharedTaskReads::read(store).await?;
-    // The plan carries open Tasks; closed ones are paged by `lf task list --done`.
-    // An exact Task lookup still finds a closed Task.
-    let mut tasks = match task {
-        Some(_) => store.list_tasks(None).await?,
-        None => store.list_open_tasks(None).await?,
-    };
-    if let Some(repo) = repo_scope {
-        let repo = loopflow_execution::repository::discover(repo)?;
-        let repository = store.sqlite.repository_id(&repo.to_string())?;
-        tasks.retain(|task| Some(&task.repository_id) == repository.as_ref());
-    }
-    if let Some(selector) = task {
+    let repository = repo_scope
+        .map(loopflow_execution::repository::discover)
+        .transpose()?
+        .map(|repo| store.sqlite.repository_id(&repo.to_string()))
+        .transpose()?
+        .flatten();
+    let tasks = if repo_scope.is_some() && repository.is_none() {
+        Vec::new()
+    } else if let Some(selector) = task {
         // Identifiers may repeat across repositories. Resolve within each owner,
         // including cached repositories whose Git checkout is unavailable.
-        let mut selected = std::collections::HashSet::new();
-        let repositories: std::collections::HashSet<_> =
-            tasks.iter().map(|task| &task.repository_id).collect();
-        for repository in repositories {
-            let path = store
+        let paths: HashSet<_> = match &repository {
+            Some(repo) => store.sqlite.repository_path(repo)?.into_iter().collect(),
+            None => store
                 .sqlite
-                .repository_path(repository)?
-                .ok_or_else(|| anyhow!("Task repository {repository} has no local path"))?;
-            if let Some(id) = loopflow_execution::store::children::resolve_task_id(
+                .task_identity_candidates(selector)?
+                .into_iter()
+                .filter_map(|(_, _, repo)| repo)
+                .collect(),
+        };
+        let mut selected = HashSet::new();
+        for path in paths {
+            selected.extend(loopflow_execution::store::children::resolve_task_id(
                 &store.sqlite,
                 selector,
                 Some(&path),
-            )? {
-                selected.insert(id);
+            )?);
+        }
+        let mut tasks = Vec::new();
+        for id in selected {
+            if let Some(task) = store.sqlite.task(&id)? {
+                let in_scope = repository
+                    .as_ref()
+                    .is_none_or(|repo| repo == &task.repository_id);
+                if in_scope && !store.sqlite.task_deleted(&task)? {
+                    tasks.push(task);
+                }
             }
         }
-        tasks.retain(|task| selected.contains(&task.id));
-    }
-    let inventory = snapshot_tasks(store, tasks, false, &shared);
+        tasks
+    } else {
+        store.sqlite.roadmap_work(repository.as_ref())?
+    };
+    let inventory = snapshot_tasks(store, tasks, false, &shared).map(|mut rows| {
+        if task.is_none() {
+            rows.retain(|row| row.section != TaskSection::Area);
+        }
+        rows
+    });
     let tasks: Evidence<RoadmapTask> = Evidence::from_result(inventory.map(|tasks| (tasks, false)));
     let mut roadmaps = Vec::with_capacity(waves.len());
     for wave in &waves {
@@ -1956,7 +1974,7 @@ async fn roadmap_snapshot(
         }
         if task.is_some()
             && matches!(&tasks, Evidence::Ok { items, .. }
-                if !items.iter().any(|task| task.task.wave_id.as_deref() == Some(wave.id().as_str())))
+                if !items.iter().any(|task| task.task.area_id.as_deref() == Some(wave.id().as_str())))
         {
             continue;
         }
@@ -2611,7 +2629,15 @@ async fn snapshot_task_detail(
         .get(&task.id)
         .cloned()
         .ok_or_else(|| anyhow!("Task {} has no graph", task.id))?;
-    let section = TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some());
+    let work_id = WorkId::parse(task.id.as_str())?;
+    let work = facts
+        .work
+        .get(&work_id)
+        .ok_or_else(|| anyhow!("Work {work_id} is unavailable"))?;
+    let mut section = TaskSection::of(lifecycle, runtime.owner.is_some(), runs_on.is_some());
+    if section == TaskSection::Backlog && work.short_name.is_some() {
+        section = TaskSection::Area;
+    }
     let owned_by_you = runtime.owner.as_ref().is_some_and(|holder| {
         reads
             .you
@@ -2621,6 +2647,8 @@ async fn snapshot_task_detail(
     Ok(RoadmapTask {
         task: task_summary(
             task,
+            work,
+            facts.work_links.get(&work_id).cloned().unwrap_or_default(),
             facts
                 .tracker_actions
                 .get(&task.id)
@@ -2945,6 +2973,8 @@ fn task_pr_empty(task: &Task, pr: &TaskPr) -> Option<bool> {
 
 fn task_summary(
     task: &Task,
+    work: &WorkRow,
+    links: Vec<WorkLink>,
     sync: loopflow_storage::planning_sync::TrackerSync,
     tracker_state: loopflow_execution::store::TrackerState,
     repo: String,
@@ -2952,16 +2982,17 @@ fn task_summary(
     TaskSummary {
         repository_id: task.repository_id.to_string(),
         repo,
-        project_id: task.project_id.as_ref().map(ToString::to_string),
-        wave_id: task.wave_id.as_ref().map(ToString::to_string),
+        area_id: work.area_id.as_ref().map(ToString::to_string),
+        pinned: work.pinned,
+        links,
         tracker_state,
         due_date: task.due_date.clone(),
         sync,
         id: task.id.to_string(),
         tracker_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
-        identifier: task.identifier.clone(),
-        parent_id: task.parent_task_id.as_ref().map(ToString::to_string),
-        short_name: None,
+        identifier: work.identifier.clone(),
+        parent_id: work.parent_id.as_ref().map(ToString::to_string),
+        short_name: work.short_name.clone(),
         name: task.title.clone(),
         description: task.description.clone(),
         rank: task.rank,

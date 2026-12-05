@@ -2052,7 +2052,6 @@
           ]
         },
         "graph_processes": {
-          "description": "`lf graph show` for each of `overview`'s Graphs, in order.",
           "items": {
             "$ref": "#/$defs/GraphProcessDetail"
           },
@@ -2072,8 +2071,7 @@
             {
               "type": "null"
             }
-          ],
-          "description": "Its Sessions, Graphs and Workflow; `null` for an unregistered Task."
+          ]
         },
         "ownership": {
           "anyOf": [
@@ -2105,16 +2103,6 @@
         "plan_stale": {
           "type": "boolean"
         },
-        "project": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Project"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "row": {
           "anyOf": [
             {
@@ -2145,7 +2133,7 @@
         "task": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Task"
+              "$ref": "#/$defs/TaskRow"
             },
             {
               "type": "null"
@@ -2157,9 +2145,8 @@
         }
       },
       "required": [
-        "sync",
         "task",
-        "project",
+        "sync",
         "tracker_state",
         "plan_error",
         "plan_stale",
@@ -3186,9 +3173,13 @@
           "$ref": "#/$defs/GraphProcessSummaryState"
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "updated_at": {
@@ -3450,7 +3441,7 @@
     "HeldTask": {
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "identifier": {
           "type": "string"
@@ -6499,67 +6490,6 @@
       ],
       "type": "object"
     },
-    "Project": {
-      "properties": {
-        "created_at": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "slug": {
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/ProjectStatus"
-        },
-        "summary": {
-          "type": "string"
-        },
-        "tracker_id": {
-          "description": "The record’s ID in the repository's tracker.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tracker_synced_at": {
-          "description": "Time of the last successful tracker refresh.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "updated_at": {
-          "type": "string"
-        },
-        "wave_id": {
-          "$ref": "#/$defs/WaveId",
-          "description": "Current ownership. Wave name and checkout are resolved from this id."
-        }
-      },
-      "required": [
-        "id",
-        "summary",
-        "slug",
-        "name",
-        "description",
-        "status",
-        "tracker_id",
-        "tracker_synced_at",
-        "wave_id",
-        "created_at",
-        "updated_at"
-      ],
-      "type": "object"
-    },
     "ProjectStatus": {
       "description": "Shared Project status, independent of a provider’s display label.",
       "enum": [
@@ -6668,9 +6598,13 @@
           ]
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "usage": {
@@ -11051,7 +10985,7 @@
               "type": "string"
             },
             "task": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             }
           },
           "required": [
@@ -11561,9 +11495,13 @@
           "type": "string"
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "task_identifier": {
@@ -11937,7 +11875,7 @@
         },
         "task_ids": {
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/TaskId"
           },
           "type": "array"
         },
@@ -12328,9 +12266,13 @@
           "type": "string"
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "unavailable": {
@@ -13118,7 +13060,7 @@
               "type": "string"
             },
             "task_id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             },
             "url": {
               "type": "string"
@@ -13156,7 +13098,7 @@
               "$ref": "#/$defs/Steer"
             },
             "task_id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             }
           },
           "required": [
@@ -13181,7 +13123,7 @@
               "$ref": "#/$defs/GraphStepProcess"
             },
             "task_id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             }
           },
           "required": [
@@ -13520,7 +13462,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "identifier": {
           "type": "string"
@@ -13532,11 +13474,15 @@
           ]
         },
         "parent_task_id": {
-          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from."
         },
         "project_id": {
           "type": [
@@ -13994,7 +13940,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "identifier": {
           "type": "string"
@@ -14006,11 +13952,15 @@
           ]
         },
         "parent_task_id": {
-          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from."
         },
         "project_id": {
           "type": [
@@ -14471,7 +14421,7 @@
           "$ref": "#/$defs/TaskEventKind"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         }
       },
       "required": [
@@ -15257,7 +15207,7 @@
           "type": "array"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         }
       },
       "required": [
@@ -15454,6 +15404,9 @@
       ],
       "type": "object"
     },
+    "TaskId": {
+      "type": "string"
+    },
     "TaskOverview": {
       "description": "Workspace facts without the Task's full history.",
       "properties": {
@@ -15619,7 +15572,7 @@
           ]
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "writer_machine_id": {
           "description": "Absent from entries lf before `task_machine_local` wrote, which name no writer.",
@@ -15850,7 +15803,7 @@
           "type": "string"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "updated_at": {
           "maxItems": 9,
@@ -16468,12 +16421,6 @@
             "null"
           ]
         },
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "provider": {
           "type": [
             "string",
@@ -16554,7 +16501,6 @@
         "tracker_synced_at",
         "tracker_writeback",
         "wave",
-        "project_id",
         "repo_id",
         "status",
         "completion_pending",
@@ -16646,6 +16592,13 @@
     },
     "TaskSummary": {
       "properties": {
+        "area_id": {
+          "description": "The closest named Work on this row's lineage, including itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "assignee": {
           "type": [
             "string",
@@ -16673,6 +16626,12 @@
         "identifier": {
           "type": "string"
         },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WorkLink"
+          },
+          "type": "array"
+        },
         "name": {
           "type": "string"
         },
@@ -16683,11 +16642,8 @@
             "null"
           ]
         },
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "pinned": {
+          "type": "boolean"
         },
         "rank": {
           "format": "uint32",
@@ -16723,25 +16679,21 @@
         },
         "tracker_state": {
           "$ref": "#/$defs/TrackerState"
-        },
-        "wave_id": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
         "repo_id",
         "repo",
-        "project_id",
-        "wave_id",
+        "area_id",
+        "pinned",
+        "links",
         "tracker_state",
         "sync",
         "id",
         "tracker_id",
         "parent_id",
         "identifier",
+        "short_name",
         "name",
         "description",
         "rank",
@@ -18224,7 +18176,7 @@
           "additionalProperties": false,
           "properties": {
             "id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             },
             "kind": {
               "const": "task",
@@ -20796,8 +20748,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 10,
-  "x-revision": 15,
+  "x-min-revision": 16,
+  "x-revision": 16,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

@@ -540,8 +540,8 @@ struct DTOFixtureTests {
         #expect(detail.tasks.items[0].task.sync.actions[0].kind == "create")
         #expect(detail.tasks.items[0].task.id == detail.tasks.items[0].runtime?.workId)
         #expect(detail.tasks.items[0].task.trackerId == "issue-1")
-        // A Task filed from another names it; top-level work carries null.
-        #expect(detail.tasks.items.map(\.task.parentId) == [nil, detail.tasks.items[0].task.id])
+        // Both the area and the parent Task are direct Work parents.
+        #expect(detail.tasks.items.map(\.task.parentId) == [detail.wave.id, detail.tasks.items[0].task.id])
         #expect(detail.tasks.items[0].task.completedAt == nil)
         #expect(detail.tasks.items[0].pr?.publication?.github?.number == 912)
         #expect(detail.tasks.items[0].pr?.id == "pr_33333333333333333333333333333333")
@@ -958,10 +958,23 @@ struct DTOFixtureTests {
         let parent = "repo_44444444444444444444444444444444"
         task["parent_id"] = parent
         task["short_name"] = "billing"
+        task["area_id"] = task["id"]
+        task["pinned"] = true
+        task["links"] = [[
+            "work_id": parent, "domain": "tracker", "provider": "linear", "kind": "project",
+            "external_id": "project-billing", "identifier": "billing",
+            "url": "https://linear.app/loopflow/project/billing",
+        ]]
         let decoded = try JSONDecoder().decode(TaskPlanningSnapshot.self,
             from: JSONSerialization.data(withJSONObject: task))
         #expect(decoded.shortName == "billing")
         #expect(decoded.parentId == parent)
+        #expect(decoded.area?.rawValue == decoded.id)
+        #expect(decoded.pinned)
+        let link = try #require(decoded.links.first)
+        #expect(link.workId == WorkId(parent))
+        #expect(decoded.rankScope == (WorkId(parent), "linear"))
+        #expect(try JSONDecoder().decode(WorkTrackerLink.self, from: JSONEncoder().encode(link)) == link)
         #expect(decoded.id == task["id"] as? String)
     }
 

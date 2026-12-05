@@ -151,7 +151,7 @@ pub fn board(
             items.retain(|row| {
                 plan.waves
                     .iter()
-                    .any(|wave| row.task.wave_id.as_deref() == Some(wave.wave.id.as_str()))
+                    .any(|wave| row.task.area_id.as_deref() == Some(wave.wave.id.as_str()))
             });
         }
     }
@@ -243,7 +243,6 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
         .transpose()?
         .flatten();
     let checks = pane
-        .status
         .execution
         .and_then(|execution| execution.pr)
         .and_then(|pr| pr.ci_observation)
@@ -264,8 +263,8 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
         task: row.task,
         pr: row.pr,
         checks,
-        graph_processes: pane.status.graph_processes,
-        comments: pane.status.comments,
+        graph_processes: pane.graph_processes,
+        comments: pane.comments,
         current_session,
     })
 }

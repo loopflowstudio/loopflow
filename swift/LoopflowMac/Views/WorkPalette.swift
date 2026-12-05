@@ -34,7 +34,7 @@ extension WorkModel {
             rows.append(.init(id: .wave(wave.wave.id), title: wave.wave.name, detail: "Wave · \(wave.wave.repo)", key: wave.wave.name))
         }
         for task in roadmap.value?.tasks.items ?? [] {
-            let home = roadmap.value?.waves.first { $0.wave.id == task.task.waveId }?.wave.name ?? "No Wave"
+            let home = roadmap.value?.waves.first { $0.wave.id == task.task.areaId }?.wave.name ?? "No Wave"
             rows.append(.init(id: .task(task.id), title: task.task.name,
                               detail: "Task · \(home) · \(task.task.identifier) · \(task.task.repo)", key: task.task.identifier))
         }
@@ -123,7 +123,7 @@ extension WorkModel {
             let waves = visibleRoadmaps.map { WorkPaletteRow(id: .wave($0.wave.id), title: $0.wave.displayName, detail: "Wave", key: $0.wave.name) }
             guard !query.isEmpty else { return waves }
             let tasks = visibleTasks.map { task in
-                let home = visibleRoadmaps.first { $0.wave.id == task.task.waveId }?.wave.displayName ?? "No Wave"
+                let home = visibleRoadmaps.first { $0.wave.id == task.task.areaId }?.wave.displayName ?? "No Wave"
                 return WorkPaletteRow(id: .task(task.id), title: task.task.name,
                     detail: "Task · \(home) · \(task.task.identifier)", key: task.task.identifier)
             }
@@ -274,7 +274,7 @@ struct TaskLinkView: View {
                 if result.tasks.items.isEmpty { Text("No exact Task found in available planning.") }
                 if let reason = result.tasks.unavailableReason { FailureLine("Planning is unavailable.", machine: reason) }
                 ForEach(result.tasks.items) { task in
-                    let wave = result.waves.first { $0.wave.id == task.task.waveId }
+                    let wave = result.waves.first { $0.wave.id == task.task.areaId }
                     Button("\(task.task.identifier) · \(task.task.name)\n\(task.task.repo)") {
                         Task { await model.chooseLinkedTask(wave: wave, task: task) }
                     }.buttonStyle(.plain)

@@ -34,7 +34,7 @@ struct TaskConceptTests {
                          "items": try #require(source.first { $0["name"] as? String == phase.name }?["tasks"])]
         var waves = try #require(wire["waves"] as? [[String: Any]])
         var wave = try #require(waves[0]["wave"] as? [String: Any])
-        wave["id"] = try #require(phase.tasks.first?.task.waveId)
+        wave["id"] = try #require(phase.tasks.first?.task.areaId)
         wave["repo"] = "/repo"
         waves[0]["wave"] = wave
         wire["waves"] = [waves[0]]
@@ -282,7 +282,7 @@ struct TaskConceptTests {
         var row = try activeTaskWire()
         row["runtime"] = NSNull()
         var planning = try #require(row["task"] as? [String: Any])
-        planning["wave_id"] = NSNull()
+        planning["area_id"] = NSNull()
         row["task"] = planning
         let task = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
         let phase = try #require(self.phases().first)

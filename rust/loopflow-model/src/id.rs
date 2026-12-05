@@ -98,6 +98,25 @@ impl<'a> WorkSelector<'a> {
         work_path_segments(self.input).map(|_| self.input)
     }
 
+    /// The abbreviated address in the punctuation used by bare UUIDs.
+    pub fn uuid_prefix(&self) -> Option<String> {
+        let prefix = self.local_prefix.as_deref()?;
+        Some(
+            [8, 4, 4, 4, 12]
+                .into_iter()
+                .scan(prefix, |remaining, len| {
+                    if remaining.is_empty() {
+                        return None;
+                    }
+                    let (part, rest) = remaining.split_at(remaining.len().min(len));
+                    *remaining = rest;
+                    Some(part)
+                })
+                .collect::<Vec<_>>()
+                .join("-"),
+        )
+    }
+
     pub fn matches(&self, value: &str) -> bool {
         value == self.id() || value == self.external_id || value == self.external_identifier
     }

@@ -212,7 +212,7 @@ pub(super) fn create_task_in(
 
         revision: 0,
         tracker_id: None,
-        identifier: format!("lf-{}", input.id.as_str().trim_start_matches("task_")),
+        identifier: format!("lf-{}", work_hex(input.id.as_str())),
         title: input.title.clone(),
         description: input.description.clone(),
         tracker_synced_at: None,
@@ -896,7 +896,26 @@ impl SqliteStore {
         let conn = conn.savepoint()?;
         let open = super::durable::task_open_sql("t");
         let scope = task_wave_scope(wave_id, "?1");
-        list_tasks_in(&conn, wave_id, &format!("{scope} AND {open}"))
+        list_tasks_in(
+            &conn,
+            wave_id.map(WaveId::as_str),
+            &format!("{scope} AND {open} AND {TASK_VISIBLE}"),
+        )
+    }
+
+    /// The Desktop inventory includes open named Work with execution.
+    pub fn roadmap_work(&self, repository: Option<&RepositoryId>) -> StoreResult<Vec<Task>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let lifecycle = super::durable::task_open_sql("t");
+        let scope = repository.map_or("?1 IS NULL", |_| "t.repository_id=?1");
+        list_tasks_in(
+            &snapshot,
+            repository.map(RepositoryId::as_str),
+            &format!(
+                "{scope} AND t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND {lifecycle}"
+            ),
+        )
     }
 
     /// The Tasks filed from `parent`, in filing order, open or closed.
@@ -908,11 +927,7 @@ impl SqliteStore {
 
     /// A page of the selected Work subtree, including named rows and traversing
     /// ended ancestors. Execution-state filtering uses the same facts as the rows.
-    pub fn work_list(
-        &self,
-        repo: &str,
-        query: &WorkListQuery<'_>,
-    ) -> StoreResult<Vec<WorkListEntry>> {
+    pub fn work_list(&self, repo: &str, query: &WorkListQuery<'_>) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         let Some(root) = super::work_tree::selected(&conn, repo, query.scope)? else {
@@ -953,10 +968,8 @@ impl SqliteStore {
         } else {
             format!("AND {open} AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL AND ?10 IS NULL")
         };
-        let path = crate::work::ancestry::work_path("t.id");
         let sql = format!(
-            "{} {columns}, t.parent_task_id AS tree_parent, t.short_name,
-             CASE WHEN t.short_name IS NOT NULL THEN {path} END AS named_path
+            "{} {columns}
              FROM subtree b CROSS JOIN tasks t ON t.id=b.id {TASK_JOINS}
              WHERE (b.depth>0 OR ?2) AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL
              AND (NOT ?3 OR t.short_name IS NOT NULL)
@@ -981,14 +994,7 @@ impl SqliteStore {
                 query.closed.then_some(query.state).flatten(),
                 query.closed.then_some(query.limit.saturating_add(1) as i64),
             ],
-            |row| {
-                Ok(WorkListEntry {
-                    task: map_task_row(&conn, row)?,
-                    parent_id: row.get("tree_parent")?,
-                    short_name: row.get("short_name")?,
-                    named_path: row.get("named_path")?,
-                })
-            },
+            |row| map_task_row(&conn, row),
         )?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -2269,6 +2275,7 @@ fn task_candidates_in(
                     OR EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id=t.id))
            AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
             OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
+            OR (t.id >= ?5 AND t.id < ?5||'~')
             -- A Task created here is sent with its own uuid as the provider id.
             OR t.id='task_'||replace(lower(?3),'-',''))
          ORDER BY t.id",
@@ -2280,6 +2287,7 @@ fn task_candidates_in(
                 selector.local_prefix,
                 selector.external_id,
                 selector.external_identifier,
+                selector.uuid_prefix(),
             ],
             |row| {
                 Ok((
@@ -3044,7 +3052,11 @@ pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResu
     } else {
         "?1 IS NULL".into()
     };
-    list_tasks_in(conn, wave_id, &filter)
+    list_tasks_in(
+        conn,
+        wave_id.map(WaveId::as_str),
+        &format!("{filter} AND {TASK_VISIBLE}"),
+    )
 }
 
 fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
@@ -3059,18 +3071,16 @@ fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
 
 fn list_tasks_in(
     conn: &Connection,
-    wave_id: Option<&WaveId>,
+    scope: Option<&str>,
     condition: &str,
 ) -> StoreResult<Vec<Task>> {
     let query = format!(
-        "{cols} WHERE ({condition}) AND {TASK_VISIBLE} ORDER BY t.updated_at DESC",
+        "{cols} WHERE ({condition}) ORDER BY t.updated_at DESC",
         cols = *TASK_COLUMNS
     );
     let identifiers = TaskIdentifiers::read(conn)?;
     let mut statement = conn.prepare(&query)?;
-    let rows = statement.query_map([wave_id.map(WaveId::as_str)], |row| {
-        map_listed_task_row(&identifiers, row)
-    })?;
+    let rows = statement.query_map([scope], |row| map_listed_task_row(&identifiers, row))?;
     rows.collect::<rusqlite::Result<_>>()
         .map_err(StoreError::from)
 }
@@ -3100,14 +3110,6 @@ pub struct WorkListQuery<'a> {
     pub after: Option<&'a str>,
     pub state: Option<&'a str>,
     pub limit: usize,
-}
-
-#[derive(Debug)]
-pub struct WorkListEntry {
-    pub task: Task,
-    pub parent_id: Option<String>,
-    pub short_name: Option<String>,
-    pub named_path: Option<String>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

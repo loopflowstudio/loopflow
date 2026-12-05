@@ -135,7 +135,7 @@ fn roadmap_wave(roadmap: &serde_json::Value, wave: &serde_json::Value) -> serde_
     let mut view = wave.clone();
     let mut tasks = roadmap["tasks"].clone();
     if let Some(items) = tasks["items"].as_array_mut() {
-        items.retain(|task| task["task"]["wave_id"] == wave["wave"]["id"]);
+        items.retain(|task| task["task"]["area_id"] == wave["wave"]["id"]);
     }
     view["tasks"] = tasks;
     view

@@ -1120,6 +1120,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         .find(|row| row["task"]["id"] == parent_id)
         .unwrap();
     assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
+    assert_eq!(filed["task"]["area_id"], sync["task"]["id"]);
     run(&["--work", parent_id, "config", "set", "graph", "code"]);
     let child = json(&[
         "task",
@@ -1145,6 +1146,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     );
     run(&["work", "checkout", parent_id]);
     let db = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                external_identifier,created_at,updated_at)
+         SELECT 'project-link',repository_id,id,'tracker','linear','project','external-project',
+                'platform-roadmap',1,1 FROM tasks WHERE id=?1",
+        [platform["task"]["id"].as_str().unwrap()],
+    )
+    .unwrap();
     db.execute(
         "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
         rusqlite::params![parent_id, r#"{"name":"feature","steps":[]}"#],
@@ -1196,10 +1205,28 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--description",
         "A saved brief",
     ]);
-    assert_eq!(
-        json(&["work", "show", "work-tree", "--json"])["task"]["description"],
-        "A saved brief"
-    );
+    run(&["work", "pin", "work-tree"]);
+    let detail = json(&["work", "show", "work-tree", "--json"]);
+    assert_eq!(detail["task"]["description"], "A saved brief");
+    assert_eq!(detail["row"]["task"]["area_id"], parent_id);
+    assert_eq!(detail["row"]["task"]["short_name"], "work-tree");
+    assert_eq!(detail["row"]["task"]["pinned"], true);
+    assert_eq!(detail["row"]["task"]["parent_id"], sync["task"]["id"]);
+    assert!(detail["task"].get("wave_id").is_none());
+    assert!(detail["row"]["task"].get("project_id").is_none());
+    assert_eq!(detail["links"], detail["row"]["task"]["links"]);
+    assert_eq!(detail["links"][0]["work_id"], platform["task"]["id"]);
+    assert_eq!(detail["links"][0]["external_id"], "external-project");
+    let child_detail = json(&["work", "show", child_id, "--json"]);
+    assert_eq!(child_detail["row"]["task"]["parent_id"], parent_id);
+    assert_eq!(child_detail["row"]["task"]["area_id"], parent_id);
+    assert_eq!(child_detail["links"], detail["links"]);
+    let desktop = json(&["desktop", "plan", "--all", "--json"]);
+    let inventory = desktop["tasks"]["items"].as_array().unwrap();
+    assert!(inventory
+        .iter()
+        .any(|row| { row["task"]["id"] == parent_id && row["section"] == "working" }));
+    run(&["work", "unpin", "work-tree"]);
     let inherited = json(&["memory", "list", "--work", child_id, "--json"]);
     assert_eq!(inherited["selected"], child_id);
     let entry = &inherited["entries"][0];

@@ -186,7 +186,6 @@ pub struct TaskSnapshot {
     pub tracker_synced_at: Option<i64>,
     pub tracker_writeback: loopflow_storage::work::task::LinearWritebackState,
     pub wave: Option<String>,
-    pub project_id: Option<String>,
     #[serde(rename = "repo_id")]
     pub repository_id: String,
     /// Completion and abandonment are independent of the Task's Graph position.
@@ -2766,7 +2765,6 @@ pub(crate) async fn checkout_owner(store: &SharedStore, dir: &Path) -> OpsResult
 pub struct TaskStatus {
     pub sync: Option<loopflow_storage::planning_sync::TrackerSync>,
     pub task: Option<Task>,
-    pub project: Option<loopflow_storage::work::project::Project>,
     pub tracker_state: crate::store::TrackerState,
     #[serde(rename = "plan_error")]
     pub planning_error: Option<String>,
@@ -2832,7 +2830,6 @@ pub fn task_status(
                 let mut result = TaskStatus {
                     sync: None,
                     task: None,
-                    project: None,
                     tracker_state: crate::store::TrackerState {
                         state: crate::store::PlanningState::Unavailable,
                         synced_at: None,
@@ -2931,10 +2928,6 @@ pub async fn registered_task_status(
     }
     let mut result = TaskStatus {
         sync: Some(store.task_tracker_sync(&task.id).map_err(task_error)?),
-        project: match &task.project_id {
-            Some(id) => store.get_project(id).await.map_err(task_error)?,
-            None => None,
-        },
         tracker_state,
         planning_error: None,
         planning_stale: false,

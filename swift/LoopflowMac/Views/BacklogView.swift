@@ -226,7 +226,7 @@ struct BacklogList {
 
     /// The Wave a row names when it isn't the one being looked at.
     func waveLabel(_ task: RoadmapTask) -> String? {
-        guard let id = task.task.waveId, id != wave else { return nil }
+        guard let id = task.task.areaId, id != wave else { return nil }
         return waveNames[id]
     }
 
@@ -361,7 +361,7 @@ struct BacklogList {
         // Last first, so each Task's next neighbour is already where it belongs.
         for task in moving.reversed() {
             guard let from = ranks[task.id] else { continue }
-            let project = order.filter { $0.task.projectId == task.task.projectId }
+            let project = order.filter { $0.task.rankScope == task.task.rankScope }
             guard let at = project.firstIndex(where: { $0.id == task.id }) else { continue }
             let rank: Int
             if at + 1 < project.count, let next = ranks[project[at + 1].id] {
@@ -371,7 +371,7 @@ struct BacklogList {
             } else { continue }
             guard rank != from else { continue }
             writes.append((task, rank))
-            Self.apply(&ranks, moving: task, from: from, to: rank, among: all.filter { $0.task.projectId == task.task.projectId })
+            Self.apply(&ranks, moving: task, from: from, to: rank, among: all.filter { $0.task.rankScope == task.task.rankScope })
         }
         return writes
     }
@@ -1289,7 +1289,7 @@ struct BacklogMoveItems: View {
             ForEach(model.visibleRoadmaps.filter { roadmap in tasks.allSatisfy { $0.task.repo == roadmap.wave.repo } },
                     id: \.wave.id) { roadmap in
                 Button(roadmap.wave.displayName) { perform(.move(roadmap.wave.id)) }
-                    .disabled(tasks.allSatisfy { $0.task.waveId == roadmap.wave.id })
+                    .disabled(tasks.allSatisfy { $0.task.areaId == roadmap.wave.id })
             }
         }
         Button("To top") { perform(.toTop) }.disabled(!list.canReorder)

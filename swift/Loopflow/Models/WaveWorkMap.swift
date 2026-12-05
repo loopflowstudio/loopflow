@@ -71,17 +71,34 @@ public struct TrackerState: Decodable, Sendable, Hashable {
     }
 }
 
+public struct WorkTrackerLink: Codable, Sendable, Hashable {
+    public let workId: WorkId
+    public let domain: String
+    public let provider: String
+    public let kind: String
+    public let externalId: String
+    public let identifier: String?
+    public let url: String?
+
+    enum CodingKeys: String, CodingKey {
+        case workId = "work_id", externalId = "external_id"
+        case domain, provider, kind, identifier, url
+    }
+}
+
 public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable {
     public let trackerState: TrackerState
     public let sync: TrackerSync
     public let id: String
     public let repositoryId: String
     public let repo: String
-    public let projectId: String?
-    public internal(set) var waveId: String?
+    public internal(set) var area: WorkId?
+    public var areaId: String? { area?.rawValue }
+    public let pinned: Bool
+    public let links: [WorkTrackerLink]
     public let trackerId: String?
     /// The direct Work parent.
-    public let parentId: String?
+    public internal(set) var parentId: String?
     /// The flat name segment when this Work is a named area.
     public let shortName: String?
     public let identifier: String
@@ -94,7 +111,8 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
     public let assignee: String?
 
     enum CodingKeys: String, CodingKey {
-        case repositoryId = "repo_id", projectId = "project_id", waveId = "wave_id"
+        case repositoryId = "repo_id", area = "area_id"
+        case pinned, links
         case repo
         case id, identifier, name, description, rank, state, assignee, sync
         case trackerState = "tracker_state"
@@ -112,11 +130,12 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
         id = try values.decode(String.self, forKey: .id)
         repositoryId = try values.decode(String.self, forKey: .repositoryId)
         repo = try values.decode(String.self, forKey: .repo)
-        projectId = try values.decode(String?.self, forKey: .projectId)
-        waveId = try values.decode(String?.self, forKey: .waveId)
+        area = try values.decode(WorkId?.self, forKey: .area)
+        pinned = try values.decode(Bool.self, forKey: .pinned)
+        links = try values.decode([WorkTrackerLink].self, forKey: .links)
         trackerId = try values.decode(String?.self, forKey: .trackerId)
         parentId = try values.decode(String?.self, forKey: .parentId)
-        shortName = try values.decodeIfPresent(String.self, forKey: .shortName)
+        shortName = try values.decode(String?.self, forKey: .shortName)
         identifier = try values.decode(String.self, forKey: .identifier)
         name = try values.decode(String.self, forKey: .name)
         description = try values.decode(String.self, forKey: .description)
@@ -128,6 +147,14 @@ public struct TaskPlanningSnapshot: Decodable, Sendable, Identifiable, Hashable 
     }
 
     public var isSuccessful: Bool { state == "completed" }
+
+    /// The rank group used by the planning store.
+    public var rankScope: (WorkId, String?) {
+        if let project = links.first(where: { $0.domain == "tracker" && $0.kind == "project" }) {
+            return (project.workId, project.provider)
+        }
+        return (area ?? WorkId(repositoryId), nil)
+    }
 }
 
 public struct TaskRuntimeSnapshot: Decodable, Sendable, Hashable {

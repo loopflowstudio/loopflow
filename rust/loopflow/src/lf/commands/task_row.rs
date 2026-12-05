@@ -234,19 +234,24 @@ impl From<WorkRow> for TaskRow {
 }
 
 impl TaskRow {
-    pub(crate) fn with_execution(mut self, task: RoadmapTask) -> Self {
+    pub(crate) fn with_execution(mut self, task: &RoadmapTask) -> Self {
         self.state = task.lifecycle.observed_here(task.runs_on.is_some());
-        self.next = next_command(&self.identifier, &task);
-        self.reason = task.conducting.unwrap_or(task.next_move.reason);
+        self.next = next_command(&self.identifier, task);
+        self.reason = task
+            .conducting
+            .as_ref()
+            .unwrap_or(&task.next_move.reason)
+            .clone();
         self.graph = task
             .graph_name
+            .clone()
             .filter(|_| self.state.is_some())
             .map(|name| TaskRowGraph {
                 name,
-                step: task.step,
+                step: task.step.clone(),
             });
-        self.pr = task.reference.pull_request;
-        self.runs_on = task.runs_on;
+        self.pr.clone_from(&task.reference.pull_request);
+        self.runs_on.clone_from(&task.runs_on);
         self
     }
 }

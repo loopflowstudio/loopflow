@@ -390,18 +390,19 @@ fn inventory_query(
         ));
     }
     if let Some(task) = &filter.task {
-        let value = bind(Value::Text(task.clone()));
-        if TaskId::parse(task).is_ok() {
-            sql.push_str(&format!(
-                " AND {}",
-                super::task_work::session_in_task("s", &value)
-            ));
-        } else {
-            sql.push_str(&format!(
-                " AND {} AND s.task_id IN (SELECT id FROM tasks WHERE id={value} OR issue_identifier={value} OR external_issue_id={value})",
-                super::task_work::counts_for_task("s")
-            ));
-        }
+        let selector = loopflow_model::id::WorkSelector::parse(task);
+        let id = bind(Value::Text(selector.id().to_owned()));
+        let external = bind(Value::Text(selector.external_id));
+        let ticket = bind(Value::Text(selector.external_identifier));
+        sql.push_str(&format!(
+            " AND {} AND s.task_id IN (
+                SELECT id FROM tasks WHERE id={id}
+                UNION ALL
+                SELECT id FROM tasks WHERE (external_issue_id={external} OR issue_identifier={ticket})
+                    AND NOT EXISTS(SELECT 1 FROM tasks WHERE id={id})
+            )",
+            super::task_work::counts_for_task("s")
+        ));
     }
     if let Some(wave) = &filter.wave {
         let wave = bind(Value::Text(wave.to_string()));

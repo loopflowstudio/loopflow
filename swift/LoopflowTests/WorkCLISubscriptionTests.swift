@@ -279,7 +279,7 @@ struct WorkCLISubscriptionTests {
         model.moveTask(before, toWave: "product")
         #expect(model.navigation.notices.current == nil,
                 "\(model.repositoryPlan.failure ?? "") · \(model.workActivity.failure ?? "")")
-        try await eventually { model.task(id: id)?.task.task.waveId != nil }
+        try await eventually { model.task(id: id)?.task.task.areaId != nil }
         #expect(model.visibleWork.standaloneTasks.isEmpty)
         model.moveTask(try #require(model.task(id: id)?.task), toWave: nil)
         #expect(model.navigation.notices.current == nil,

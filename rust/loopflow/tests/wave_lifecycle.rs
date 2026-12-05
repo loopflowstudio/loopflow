@@ -90,7 +90,7 @@ impl Lab {
     }
 
     fn wave_of(&self, task: &str) -> Value {
-        self.lf(&["desktop", "task", task, "--json"])["task"]["wave_id"].clone()
+        self.lf(&["desktop", "task", task, "--json"])["row"]["task"]["area_id"].clone()
     }
 }
 

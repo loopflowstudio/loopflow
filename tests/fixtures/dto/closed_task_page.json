@@ -98,15 +98,27 @@
           ]
         },
         "tracker_id": "issue-1",
-        "parent_id": null,
+        "parent_id": "wave-1",
         "tracker_state": {
           "state": "available",
           "synced_at": null
         },
         "repo_id": "repo_00000000000040008000000000000001",
         "repo": "/src/loopflow",
-        "project_id": "proj_0123456789ab40008000000000000001",
-        "wave_id": "wave-1"
+        "area_id": "wave-1",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "wave-1",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "external-wave-1",
+            "identifier": null,
+            "url": null
+          }
+        ]
       },
       "reference": {
         "issue_url": "https://linear.app/loopflow/issue/INF-123/surface-nightly-failures",

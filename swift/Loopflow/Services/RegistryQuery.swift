@@ -1299,7 +1299,7 @@ public struct WaveRoadmap: Sendable, Hashable {
         let wave = try container.decode(WaveSnapshot.self, forKey: .wave)
         self.wave = wave
         project = try container.decode(WorkReading<ProjectPlanningSnapshot?>.self, forKey: .project)
-        tasks = roadmapTasks.filter { $0.task.waveId == wave.id }
+        tasks = roadmapTasks.filter { $0.task.areaId == wave.id }
     }
 }
 

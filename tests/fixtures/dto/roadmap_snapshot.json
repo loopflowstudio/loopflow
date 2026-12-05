@@ -85,15 +85,27 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": null,
+          "parent_id": "wave-1",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "project_id": "proj-project-current",
-          "wave_id": "wave-1"
+          "area_id": "wave-1",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "wave-1",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "loopflow-api",
+              "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
+            }
+          ]
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-144/make-lf-roadmap-the-machine-wide-view",
@@ -345,15 +357,27 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": null,
+          "parent_id": "wave-1",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "project_id": "proj-project-current",
-          "wave_id": "wave-1"
+          "area_id": "wave-1",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "wave-1",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "loopflow-api",
+              "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
+            }
+          ]
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-131/show-the-all-wave-roadmap",
@@ -646,15 +670,27 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": null,
+          "parent_id": "wave-1",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "project_id": "proj-project-current",
-          "wave_id": "wave-1"
+          "area_id": "wave-1",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "wave-1",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "loopflow-api",
+              "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
+            }
+          ]
         },
         "reference": {
           "issue_url": null,
@@ -726,15 +762,27 @@
             "actions": []
           },
           "tracker_id": null,
-          "parent_id": null,
+          "parent_id": "wave-1",
           "tracker_state": {
             "state": "available",
             "synced_at": null
           },
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/src/loopflow",
-          "project_id": "proj-project-current",
-          "wave_id": "wave-1"
+          "area_id": "wave-1",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "wave-1",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "project-1",
+              "identifier": "loopflow-api",
+              "url": "https://linear.app/loopflow/project/current-1a2b3c4d5e6f"
+            }
+          ]
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/W2-141/now-available-work-views-research",

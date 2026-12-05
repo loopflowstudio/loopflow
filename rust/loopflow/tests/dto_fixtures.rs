@@ -106,7 +106,10 @@ fn wave_detail_preserves_graph_and_machine() {
     assert_eq!(tasks[0].task.id, tasks[0].runtime.as_ref().unwrap().work_id);
     assert!(tasks[0].runtime.as_ref().unwrap().provider.is_none());
     assert_eq!(tasks[0].task.tracker_id.as_deref(), Some("issue-1"));
-    assert_eq!(tasks[0].task.parent_id, None);
+    assert_eq!(
+        tasks[0].task.parent_id.as_deref(),
+        Some(snapshot.wave.id.as_str())
+    );
     assert_eq!(tasks[1].task.parent_id.as_ref(), Some(&tasks[0].task.id));
     let Evidence::Ok { items: runs, .. } = &snapshot.history else {
         panic!("fixture contains recorded Runs");
@@ -390,11 +393,7 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
     use loopflow::lf::commands::waves::DesktopTaskPane;
     let json = include_str!("../../../tests/fixtures/dto/task_status.json");
     let wire: serde_json::Value = serde_json::from_str(json).unwrap();
-    for (record, field) in [
-        ("tracker_state", "synced_at"),
-        ("task", "tracker_id"),
-        ("project", "tracker_id"),
-    ] {
+    for (record, field) in [("tracker_state", "synced_at"), ("task", "parent_id")] {
         let mut missing = wire.clone();
         missing[record].as_object_mut().unwrap().remove(field);
         assert!(
@@ -404,31 +403,28 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
     }
     let pane: DesktopTaskPane = serde_json::from_value(wire).unwrap();
     assert_eq!(pane.plan.spend_usd, None);
-    // A follow-up names the Task it was filed from and lists its own.
-    assert_eq!(pane.parent.as_ref().unwrap().identifier, "LOO-1");
-    assert_eq!(
-        pane.children[0].parent_id.as_ref().map(|id| id.as_str()),
-        Some("task_11111111111111111111111111111111")
-    );
+    let parent = pane.parent.as_ref().unwrap();
+    let task = pane.task.as_ref().unwrap();
+    assert_eq!(parent.identifier, "LOO-1");
+    assert_eq!(task.parent_id.as_ref(), Some(&parent.id));
+    assert_eq!(pane.children[0].parent_id.as_ref(), Some(&task.id));
     assert_eq!(pane.children[0].identifier, "LOO-3");
-    let status = &pane.status;
-    let task = status.task.as_ref().unwrap();
-    let project = status.project.as_ref().unwrap();
     assert_eq!(task.title, "Route incoming mail");
-    assert_eq!(task.project_id, Some(project.id.clone()));
-    assert_ne!(task.id.as_str(), task.tracker_id.as_ref().unwrap().as_str());
-    assert_eq!(project.description, "Retained authored prose.");
-    assert_eq!(status.tracker_state.synced_at, Some(1790683200));
+    let link = &pane.plan.links[0];
+    assert_eq!(link.kind, "project");
+    assert_eq!(link.external_id, "project-gmail");
+    assert_ne!(link.work_id, task.id);
+    assert_eq!(pane.tracker_state.synced_at, Some(1790683200));
     assert_eq!(
-        status.tracker_state.state,
+        pane.tracker_state.state,
         loopflow_execution::store::PlanningState::Available
     );
-    assert!(!status.planning_stale);
-    assert!(status.planning_error.is_none());
-    assert!(status.execution.is_none());
-    assert_eq!(status.overview.as_ref().unwrap().sessions.len(), 1);
-    assert_eq!(status.comments.as_ref().unwrap().comments.len(), 1);
-    let ownership = status.ownership.as_ref().unwrap();
+    assert!(!pane.plan_stale);
+    assert!(pane.plan_error.is_none());
+    assert!(pane.execution.is_none());
+    assert_eq!(pane.overview.as_ref().unwrap().sessions.len(), 1);
+    assert_eq!(pane.comments.as_ref().unwrap().comments.len(), 1);
+    let ownership = pane.ownership.as_ref().unwrap();
     assert_eq!(
         ownership.owner.as_ref().unwrap().to_string(),
         "Jack Heart on mini"
@@ -758,15 +754,14 @@ fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
 
 #[test]
 fn composed_lifecycle_preserves_completion_before_graph_arrival() {
-    use loopflow::lf::commands::waves::RoadmapTask;
-    use loopflow_execution::ops::task::TaskStatus;
+    use loopflow::lf::commands::waves::{DesktopTaskPane, RoadmapTask};
     let captures: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/task_lifecycle.json"
     ))
     .unwrap();
     for phase in ["merged", "completed", "arrived"] {
         let capture = &captures[phase];
-        let status: TaskStatus = serde_json::from_value(capture["status"].clone()).unwrap();
+        let status: DesktopTaskPane = serde_json::from_value(capture["status"].clone()).unwrap();
         let row: RoadmapTask = serde_json::from_value(capture["row"].clone()).unwrap();
         let overview = status.overview.unwrap();
         assert_eq!(overview.graph_processes.len(), status.graph_processes.len());

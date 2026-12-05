@@ -51,7 +51,7 @@ public struct WorkWorkspaceKey: Codable, Hashable, Sendable {
         self.id = switch kind {
         case .repository: StructuredIdentity.prefixed(id, "repo_")
         case .wave: StructuredIdentity.uuid(id)
-        case .task: StructuredIdentity.prefixed(id, "task_")
+        case .task: WorkId(id).rawValue
         }
     }
 

@@ -745,7 +745,11 @@ fn print_task_snapshot(
                 log(&graph.summary.id),
             );
         }
-        if let Some(project) = &snapshot.project_id {
+        if let Some(project) = snapshot
+            .project
+            .as_ref()
+            .or(snapshot.external_project_id.as_ref())
+        {
             println!("  project: {project}");
         }
         if let Some(pr) = &snapshot.pr {

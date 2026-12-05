@@ -1,7 +1,7 @@
 use crate::test_linear_input::{IssueFixture, SeedLinear};
 use std::process::Command;
 
-use loopflow_execution::ops::task::TaskStatus;
+use loopflow::lf::commands::waves::DesktopTaskPane;
 use loopflow_execution::store::{open_ephemeral_store, PlanningState, StorageConfig};
 use loopflow_test_support::TestRepo;
 use serde_json::json;
@@ -98,9 +98,9 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let status: TaskStatus = serde_json::from_slice(&output.stdout).unwrap();
+        let status: DesktopTaskPane = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(status.task.is_some(), expected.is_some(), "{selector}");
-        assert!(status.project.is_none());
+        assert!(status.plan.links.is_empty());
         assert_eq!(
             status.tracker_state.synced_at,
             expected.map(|record| record.observed_at)

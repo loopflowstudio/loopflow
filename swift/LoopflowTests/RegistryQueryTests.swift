@@ -329,14 +329,13 @@ struct RegistryQueryTests {
         "task": {
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/tmp/repo-a",
-          "project_id": "project-1",
-          "wave_id": "goals",
+          "area_id": "goals",
           "id": "issue-1",
           "identifier": "INF-123",
           "name": "Wire it",
           "description": "",
           "rank": 1,
-          "state": "unstarted", "completed_at": null, "due_date": null, "tracker_state": {"state": "available", "synced_at": null}, "tracker_id": null, "parent_id": null, "sync": {"actions": []},
+          "state": "unstarted", "completed_at": null, "due_date": null, "tracker_state": {"state": "available", "synced_at": null}, "tracker_id": null, "parent_id": "goals", "short_name": null, "pinned": false, "links": [], "sync": {"actions": []},
           "assignee": null
         },
         "reference": {

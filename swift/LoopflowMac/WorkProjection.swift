@@ -63,7 +63,10 @@ struct WorkProjection {
                 }
             )
         }
-        standaloneTasks = inventory.filter { $0.task.waveId == nil }.map { task in
+        let visibleAreas = Set(roadmaps.map(\.wave.id))
+        standaloneTasks = inventory.filter { task in
+            task.task.areaId.map { !visibleAreas.contains($0) } ?? true
+        }.map { task in
             let records = taskSessions[task.id] ?? []
             matched.formUnion(records.map(\.id))
             return TaskProjection(id: WorkNodeKey(repo: task.task.repo, work: .task(id: task.id)), task: task, sessions: records)

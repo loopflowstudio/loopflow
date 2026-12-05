@@ -91,7 +91,7 @@ impl WorkCreated {
                 None => (None, None, "filed".into()),
             };
             Ok(Self {
-                task: family.saved.with_execution(family.roadmap),
+                task: family.saved.with_execution(&family.roadmap),
                 graph,
                 session_id,
                 milestone,

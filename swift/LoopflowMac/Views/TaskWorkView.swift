@@ -225,11 +225,11 @@ private struct TaskMetadataItems: View {
         Button("New conversation") { newConversation?() }.disabled(newConversation == nil || unavailable)
         Menu("Move to Wave") {
             Button("No Wave") { model.moveTask(task, toWave: nil) }
-                .disabled(task.task.waveId == nil)
+                .disabled(task.task.areaId == nil)
             ForEach(model.visibleRoadmaps.filter { $0.wave.repo == task.task.repo }, id: \.wave.id) { destination in
                 Button(destination.wave.displayName) {
                     model.moveTask(task, toWave: destination.wave.id)
-                }.disabled(destination.wave.id == task.task.waveId)
+                }.disabled(destination.wave.id == task.task.areaId)
             }
         }.disabled(unavailable).accessibilityIdentifier("task-move-wave")
         if let wave { Button("Open owning Wave") { model.select(.wave(id: wave.id)) } }

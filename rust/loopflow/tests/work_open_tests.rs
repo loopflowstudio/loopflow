@@ -126,7 +126,7 @@ fn named_work_without_checkout_keeps_its_primary_after_rename() {
         "--json",
     ]);
     let id = filed["task"]["id"].as_str().unwrap();
-    assert!(id.starts_with("task_"));
+    assert!(uuid::Uuid::parse_str(id).is_ok());
     run(&["work", "update", id, "--name", "sync", "--json"]);
 
     let first = run(&["resume", "--work", "platform/sync", "--prepare", "--json"]);

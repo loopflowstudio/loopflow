@@ -53,7 +53,7 @@ public func nowSections(from tasks: [RoadmapTask], waves: [WaveRoadmap]) -> [Now
     var rowsByGroup: [TaskConditionState: [NowRow]] = [:]
     for task in tasks {
         guard let group = task.need else { continue }
-        let wave = waves.first { $0.wave.id == task.task.waveId }?.wave
+        let wave = waves.first { $0.wave.id == task.task.areaId }?.wave
         rowsByGroup[group, default: []].append(NowRow(wave: wave, task: task))
     }
     return [TaskConditionState.blocked, .waiting, .unknown].compactMap { group in

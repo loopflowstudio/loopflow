@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::repositories::repository_id_in;
 use super::{work_records, SqliteStore};
 use crate::planning_sync::TrackerKind;
-use crate::work::ancestry::{lineage, select_in};
+use crate::work::ancestry::select_in;
 use crate::{StoreError, StoreResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +18,7 @@ pub struct WorkRow {
     pub id: WorkId,
     pub parent_id: Option<WorkId>,
     pub short_name: Option<String>,
+    pub area_id: Option<WorkId>,
     pub identifier: String,
     pub title: String,
     pub description: Option<String>,
@@ -61,6 +62,7 @@ fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
         ended_at: row.get(7)?,
         pinned: row.get(8)?,
         end_reason: row.get(9)?,
+        area_id: row.get(10)?,
     })
 }
 
@@ -102,8 +104,11 @@ pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
 }
 
 fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
+    let area = crate::work::ancestry::nearest_area("w.id");
     let mut work = conn
-        .prepare_cached(&format!("SELECT {COLUMNS} FROM tasks w WHERE w.id=?1"))?
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS}, {area} FROM tasks w WHERE w.id=?1"
+        ))?
         .query_row([id], row)
         .optional()?;
     if let Some(work) = &mut work {
@@ -167,25 +172,7 @@ impl SqliteStore {
         tasks: &[&crate::work::task::Task],
     ) -> StoreResult<HashMap<WorkId, WorkRow>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let identifiers: HashMap<_, _> = tasks
-            .iter()
-            .map(|task| (task.id.as_str(), task.identifier.as_str()))
-            .collect();
-        let ids = super::children::ids_json(identifiers.keys().copied());
-        let path = crate::work::ancestry::work_path("w.id");
-        let mut statement = conn.prepare_cached(&format!(
-            "SELECT {COLUMNS}, CASE WHEN w.parent_task_id IS NULL THEN 'repository'
-                 WHEN w.short_name IS NOT NULL THEN {path} END
-             FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value"
-        ))?;
-        let rows = statement.query_map([ids], |record| {
-            let mut work = row(record)?;
-            work.identifier = record
-                .get::<_, Option<String>>(10)?
-                .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
-            Ok((work.id.clone(), work))
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        work_rows_in(&conn, tasks)
     }
 
     pub fn work_cost(&self, id: &WorkId) -> StoreResult<Option<f64>> {
@@ -343,29 +330,78 @@ impl SqliteStore {
 
     pub fn work_links(&self, id: &WorkId) -> StoreResult<Vec<WorkLink>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare_cached(&format!(
-            "{}, links AS (
-                 SELECT l.work_id,l.domain,l.provider,l.external_kind,l.external_id,
-                        l.external_identifier,l.external_url,row_number() OVER (
-                     PARTITION BY l.domain,l.provider,l.external_kind ORDER BY a.depth
-                 ) AS nearest
-                 FROM lineage a CROSS JOIN work_links l ON l.work_id=a.id
-                 WHERE l.unlinked_at IS NULL
-             ) SELECT work_id,domain,provider,external_kind,external_id,external_identifier,external_url
-               FROM links WHERE nearest=1 ORDER BY domain,provider,external_kind",
-            lineage("?1"),
-        ))?;
-        let links = statement.query_map([id], |row| {
-            Ok(WorkLink {
-                work_id: row.get(0)?,
-                domain: row.get(1)?,
-                provider: row.get(2)?,
-                kind: row.get(3)?,
-                external_id: row.get(4)?,
-                identifier: row.get(5)?,
-                url: row.get(6)?,
-            })
-        })?;
-        Ok(links.collect::<rusqlite::Result<_>>()?)
+        let ids = super::children::ids_json([id.as_str()]);
+        Ok(work_links_in(&conn, &ids)?.remove(id).unwrap_or_default())
     }
+}
+
+/// Read the saved rows for a selected family using the same snapshot as its links.
+pub(super) fn work_rows_in(
+    conn: &Connection,
+    tasks: &[&crate::work::task::Task],
+) -> StoreResult<HashMap<WorkId, WorkRow>> {
+    let identifiers: HashMap<_, _> = tasks
+        .iter()
+        .map(|task| (task.id.as_str(), task.identifier.as_str()))
+        .collect();
+    let ids = super::children::ids_json(identifiers.keys().copied());
+    let path = crate::work::ancestry::work_path("w.id");
+    let area = crate::work::ancestry::nearest_area("w.id");
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS}, {area}, CASE WHEN w.parent_task_id IS NULL THEN 'repository'
+             WHEN w.short_name IS NOT NULL THEN {path} END
+         FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value"
+    ))?;
+    let rows = statement.query_map([ids], |record| {
+        let mut work = row(record)?;
+        work.identifier = record
+            .get::<_, Option<String>>(11)?
+            .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
+        Ok((work.id.clone(), work))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Read effective links for a set of Work rows without scanning other subtrees.
+pub(super) fn work_links_in(
+    conn: &Connection,
+    ids: &str,
+) -> StoreResult<HashMap<WorkId, Vec<WorkLink>>> {
+    let mut statement = conn.prepare_cached(
+        "WITH RECURSIVE lineage(root,id,parent,repo,depth) AS (
+             SELECT w.id,w.id,w.parent_task_id,w.repository_id,0
+             FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value
+             UNION ALL
+             SELECT a.root,w.id,w.parent_task_id,a.repo,a.depth+1
+             FROM lineage a CROSS JOIN tasks w ON w.id=a.parent AND w.repository_id=a.repo
+         ), links AS (
+             SELECT a.root,a.depth,l.work_id,l.domain,l.provider,l.external_kind,l.external_id,
+                    l.external_identifier,l.external_url,row_number() OVER (
+                 PARTITION BY a.root,l.domain,l.provider,l.external_kind ORDER BY a.depth,l.id
+             ) AS nearest
+             FROM lineage a CROSS JOIN work_links l ON l.work_id=a.id
+             WHERE l.unlinked_at IS NULL
+         ) SELECT root,work_id,domain,provider,external_kind,external_id,external_identifier,external_url
+           FROM links WHERE nearest=1 ORDER BY root,depth,domain,provider,external_kind",
+    )?;
+    let rows = statement.query_map([ids], |row| {
+        Ok((
+            row.get(0)?,
+            WorkLink {
+                work_id: row.get(1)?,
+                domain: row.get(2)?,
+                provider: row.get(3)?,
+                kind: row.get(4)?,
+                external_id: row.get(5)?,
+                identifier: row.get(6)?,
+                url: row.get(7)?,
+            },
+        ))
+    })?;
+    let mut links = HashMap::<_, Vec<_>>::new();
+    for row in rows {
+        let (id, link) = row?;
+        links.entry(id).or_default().push(link);
+    }
+    Ok(links)
 }

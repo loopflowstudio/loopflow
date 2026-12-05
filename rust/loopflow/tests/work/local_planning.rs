@@ -437,7 +437,7 @@ fn task_unassign_clears_the_assignee() {
     );
     assert!(unassigned["owner"].is_null());
     let status = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
-    assert!(status["task"]["assignee"].is_null());
+    assert!(status["row"]["task"]["assignee"].is_null());
 }
 
 #[test]
@@ -465,7 +465,7 @@ fn task_unassign_clears_the_assignee_of_an_unowned_task() {
     );
     assert!(unassigned["owner"].is_null());
     let status = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
-    assert!(status["task"]["assignee"].is_null());
+    assert!(status["row"]["task"]["assignee"].is_null());
 }
 
 #[test]
@@ -523,9 +523,9 @@ fn stored_fields_preserve_order_and_assignment() {
         &["task", "edit", id, "--notes", ""],
     );
     let status = lf(repo.path(), home.path(), &["desktop", "task", id, "--json"]);
-    assert!(status["task"]["assignee"].is_null());
+    assert!(status["row"]["task"]["assignee"].is_null());
     assert_eq!(status["task"]["description"], "");
-    assert_eq!(status["task"]["rank"], 0);
+    assert_eq!(status["row"]["task"]["rank"], 0);
     let wave = lf(
         repo.path(),
         home.path(),
@@ -578,9 +578,8 @@ fn nested_waves_create_files_and_their_tasks_follow_renames_and_moves() {
         home.path(),
         &["desktop", "task", again["id"].as_str().unwrap(), "--json"],
     );
-    // Both are in the Wave's one Project, made with the Wave.
-    assert_eq!(status["project"]["name"], "parser");
-    assert_eq!(status["project"]["id"], other["project"]["id"]);
+    assert_eq!(status["parent"]["short_name"], "parser");
+    assert_eq!(status["task"]["parent_id"], other["task"]["parent_id"]);
     lf(
         repo.path(),
         home.path(),
@@ -635,7 +634,7 @@ fn nested_waves_create_files_and_their_tasks_follow_renames_and_moves() {
         ],
     )["task"]
         .clone();
-    assert!(by_id["id"].as_str().unwrap().starts_with("task_"));
+    assert!(uuid::Uuid::parse_str(by_id["id"].as_str().unwrap()).is_ok());
     assert!(!repo.path().join(".lf/wave").exists());
     assert!(!repo.path().join(".lf/config.yaml").exists());
 }
@@ -877,7 +876,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
         &["desktop", "task", other_id, "--json"],
     );
     assert_eq!(canceled["execution"]["status"], "abandoned");
-    assert_eq!(canceled["task"]["state"], "canceled");
+    assert_eq!(canceled["task"]["status"], "canceled");
     for _ in 0..2 {
         lf(repo.path(), home.path(), &["task", "delete", other_id]);
     }
@@ -1051,7 +1050,7 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         &["desktop", "task", backlog["id"].as_str().unwrap(), "--json"],
     );
     assert_eq!(retained["execution"]["wave"], "inbox");
-    assert_eq!(retained["project"]["name"], "inbox");
+    assert_eq!(retained["parent"]["short_name"], "inbox");
     let retry = lf(
         repo.path(),
         home.path(),
@@ -1411,7 +1410,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         if mapped {
             for (id, alias) in [(&first, "FIX-1"), (&second, "FIX-2")] {
                 let mut item = observed_issue(
-                    id.as_str().strip_prefix("task_").unwrap(),
+                    id.as_str(),
                     &project.id,
                     "Independent same title",
                     "Original notes",
@@ -1524,8 +1523,8 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         );
         assert_eq!(status["task"]["title"], "Saved offline");
         assert_eq!(status["task"]["description"], "");
-        assert_eq!(status["task"]["rank"], 0);
-        assert_eq!(status["task"]["assignee"], "person-id");
+        assert_eq!(status["row"]["task"]["rank"], 0);
+        assert_eq!(status["row"]["task"]["assignee"], "person-id");
         let sync = loopflow_execution::store::Store {
             sqlite: store.clone(),
         }
@@ -2616,9 +2615,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     )
     .unwrap();
     let db = rusqlite::Connection::open(&path).unwrap();
-    let issue_id = uuid::Uuid::parse_str(id.as_str().strip_prefix("task_").unwrap())
-        .unwrap()
-        .to_string();
+    let issue_id = id.to_string();
     db.execute(
         "UPDATE tasks SET external_issue_id=?2,issue_identifier='FIX-1' WHERE id=?1",
         [id.as_str(), &issue_id],
@@ -2680,12 +2677,9 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
         assert_eq!(status["task"]["id"], id.as_str());
         assert_eq!(status["task"]["title"], "Saved locally");
         assert_eq!(status["task"]["description"], "Saved Task prose");
-        assert_eq!(status["task"]["due_date"], "2026-10-20");
-        assert_eq!(
-            status["project"]["id"],
-            saved.project_id.as_ref().unwrap().as_str()
-        );
-        assert_eq!(status["project"]["description"], "Saved Project prose");
+        assert_eq!(status["row"]["task"]["due_date"], "2026-10-20");
+        assert_eq!(status["row"]["task"]["area_id"], saved.wave_id.as_ref().unwrap().as_str());
+        assert_eq!(status["links"], initial["links"]);
         assert_eq!(status["execution"], initial["execution"]);
         let wave = lf(
             repo.path(),
@@ -2717,7 +2711,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
         removed["execution"]["execution"],
         initial["execution"]["execution"]
     );
-    assert_eq!(removed["task"]["due_date"], "2026-10-20");
+    assert_eq!(removed["row"]["task"]["due_date"], "2026-10-20");
     assert_eq!(removed["task"]["title"], "Saved locally");
     let after_removal = store.task(&id).unwrap().unwrap();
     assert_eq!(after_removal.worktree, saved.worktree);
@@ -2919,7 +2913,7 @@ fn waveless_task_lifecycle() {
     lf(repo.path(), home.path(), &["task", "move", id, "--no-wave"]);
     let detached = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(detached[0]["task"]["id"], id);
-    assert!(detached[0]["task"]["wave_id"].is_null());
+    assert!(detached[0]["task"]["area_id"].is_null());
     lf(repo.path(), home.path(), &["task", "complete", id]);
     assert_eq!(
         lf(repo.path(), home.path(), &["desktop", "task", id, "--json"])["execution"]["status"],
@@ -2948,7 +2942,7 @@ fn waveless_task_lifecycle() {
     );
     assert_eq!(completed["execution"]["status"], "done");
     assert!(completed["execution"]["wave"].is_null());
-    assert!(completed["execution"]["project_id"].is_null());
+    assert!(completed["execution"]["external_project_id"].is_null());
 }
 
 #[test]

@@ -30,7 +30,7 @@ struct TaskHistoryFilterTests {
         var rows = try historyRows().map { row in
             var row = row
             var plan = try #require(row["task"] as? [String: Any])
-            plan["wave_id"] = waveId
+            plan["area_id"] = waveId
             row["task"] = plan
             return row
         }

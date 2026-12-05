@@ -32,8 +32,8 @@ struct BacklogViewTests {
         plan["name"] = "Task \(id)"
         plan["rank"] = rank
         plan["description"] = brief
-        plan["wave_id"] = wave
-        plan["project_id"] = "project-\(wave)"
+        plan["area_id"] = wave
+        plan["links"] = []
         plan["state"] = NSNull()
         plan["completed"] = false
         plan["completed_at"] = NSNull()
@@ -216,7 +216,7 @@ struct BacklogViewTests {
     }
 
     @Test func reorderWritesRankAndUndoWritesItBack() async throws {
-        let tasks = try tasks().filter { $0.task.waveId == "wave-a" }
+        let tasks = try tasks().filter { $0.task.areaId == "wave-a" }
         let writes = Recorder()
         let model = WorkModel(query: RegistryQuery { args, _ in
             if args.starts(with: ["task", "update"]) { await writes.add(args); return "{}" }
@@ -238,7 +238,7 @@ struct BacklogViewTests {
     }
 
     @Test func anUndoneReorderThatIsRefusedSaysSo() async throws {
-        let tasks = try tasks().filter { $0.task.waveId == "wave-a" }
+        let tasks = try tasks().filter { $0.task.areaId == "wave-a" }
         let writes = Recorder()
         let model = WorkModel(query: RegistryQuery { args, _ in
             guard args.starts(with: ["task", "update"]) else { throw RegistryQueryError("passive") }

@@ -2,10 +2,10 @@
 
 use super::{
     block_on_task, comparison_context, completion_pending, completion_refusal, file_context,
-    file_save, file_store, owning_wave, repository_for_task, resolve_task_agent,
-    task_configuration_refusal, task_error, task_event_process_refusal, task_store,
-    task_worktree_blocker, ChangedLines, TaskChangedFile, TaskChangesSnapshot, TaskCommit,
-    TaskComparison, TaskDiffSnapshot, TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
+    file_save, file_store, repository_for_task, resolve_task_agent, task_configuration_refusal,
+    task_error, task_event_process_refusal, task_store, task_worktree_blocker, ChangedLines,
+    TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison, TaskDiffSnapshot,
+    TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
 };
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -17,6 +17,7 @@ use crate::ops::task_actions::{derive_task_actions, TaskActionEvidence, TaskActi
 use crate::store::SharedStore;
 use base64::Engine as _;
 use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
 use sha2::{Digest, Sha256};
 
@@ -48,18 +49,17 @@ pub(super) async fn snapshot_here(
     local: MachineId,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskSnapshot> {
-    let wave = owning_wave(store, &task).await?;
-    let repo = repository_for_task(store, &task)?;
-    let project = match &task.project_id {
-        Some(id) => Some(
-            store
-                .get_project(id)
-                .await
-                .map_err(task_error)?
-                .ok_or_else(|| task_error(format!("owning Project {id} is missing")))?,
-        ),
+    let id = WorkId::parse(task.id.as_str()).map_err(task_error)?;
+    let work = store.sqlite.work_by_id(&id).map_err(task_error)?;
+    let wave = match work.and_then(|work| work.area_id) {
+        Some(area) => store.sqlite.work_by_id(&area).map_err(task_error)?,
         None => None,
     };
+    let repo = repository_for_task(store, &task)?;
+    let links = store.sqlite.work_links(&id).map_err(task_error)?;
+    let project = links
+        .iter()
+        .find(|link| link.domain == "tracker" && link.kind == "project");
     let latest_event = store
         .latest_task_event(&task.id)
         .await
@@ -186,15 +186,11 @@ pub(super) async fn snapshot_here(
         issue_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
         issue_identifier: task.identifier,
         task_id: task.id.to_string(),
-        external_project_id: project
-            .as_ref()
-            .and_then(|p| p.tracker_id.as_ref())
-            .map(|id| id.as_str().to_string()),
-        project: project.map(|p| p.slug),
+        external_project_id: project.map(|link| link.external_id.clone()),
+        project: project.and_then(|link| link.identifier.clone()),
         tracker_synced_at: task.tracker_synced_at,
         tracker_writeback: task.tracker_writeback,
-        wave: wave.as_ref().map(|w| w.slug().to_string()),
-        project_id: task.project_id.as_ref().map(ToString::to_string),
+        wave: wave.map(|area| area.identifier),
         repository_id: task.repository_id.to_string(),
         status,
         completion_pending,

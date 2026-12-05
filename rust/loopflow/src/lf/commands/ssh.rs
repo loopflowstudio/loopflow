@@ -219,9 +219,13 @@ pub(super) fn run_with_io(
     if let (Some((mut read, true)), Some(repository), false) = (search, &repository, preview) {
         // Only a resolved selector can use the peer protocol. A CLI selector
         // for a Task we do not hold is resolved by the destination CLI.
-        let exact = read
-            .workspace_task_mut()
-            .is_some_and(|task| TaskId::parse(task).is_ok());
+        let exact = read.workspace_task_mut().is_some_and(|selector| {
+            TaskId::parse(selector).is_ok_and(|id| {
+                work_route.as_ref().is_some_and(|route| route.task_id == id)
+                    || id.as_str().starts_with("task_")
+                    || TaskId::from_issue(selector) == id
+            })
+        });
         if exact {
             use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
             let sender = Sender {

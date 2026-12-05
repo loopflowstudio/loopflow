@@ -672,6 +672,12 @@ with `lf work update <address> --name work-tree`, or clear its name with
 the same Work. Use `lf work status <address>` or `lf work show <address>` to read
 the brief, placement, links, and any execution details.
 
+In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
+`row.task.area_id` identifies the closest named Work, including the row itself
+when named. The row also carries `short_name`, the answering Machine's `pinned`
+value, and effective `links`. Each link's `work_id` identifies the Work that
+owns it.
+
 `lf work list` includes named areas, with checked-out Work still shown with its
 execution state. Add `--tree` to see children under their parent, including
 open children of ended Work. Combine `--named`, `--pinned`, `--state`, and

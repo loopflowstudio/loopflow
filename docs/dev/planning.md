@@ -22,10 +22,12 @@
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.
 
 Work owns its identity. Tracker links carry external IDs and optional ticket
-identifiers. Locally created Work gets its UUID before tracker placement and
-keeps it through tracker creation. A newly imported Linear issue uses its issue
-UUID on every Machine. Loopflow keeps the Work ID when Asana assigns a GID.
-Repeated imports and ticket changes preserve the Work ID.
+identifiers. New filings use a bare UUID stamped at filing time. Linear uses
+that UUID for the issue ID and Asana stores it as the task's external GID. A
+Machine discovering the item through the tracker recovers the same Work ID.
+The stamp distinguishes new filings from earlier tracker items, which keep
+their existing `task_` identities. Repeated imports and ticket changes preserve
+the Work ID.
 
 The planning writer saves the linked Project's summary, description, status, and
 rank on its Work. Its tracker name, slug, and URL belong to the WorkLink.
@@ -66,6 +68,11 @@ edits to a newly created item use the accepted tracker values as their baselines
 Issue creation takes its Project from the closest ancestor with a link to that
 tracker. A delta that confirms this Project preserves local nesting. A known
 remote parent issue takes precedence over Project placement.
+
+Desktop planning rows carry the direct Work parent, nearest named Work, and
+effective links. The link's owning Work and tracker identify the reorder
+group. When there is no Project link, the nearest named Work or repository
+root supplies that group.
 
 Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
 saves. A linked Wave scans its full Project inventory on first refresh and when

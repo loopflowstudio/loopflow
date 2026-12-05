@@ -14,15 +14,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
@@ -313,15 +315,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
@@ -610,15 +614,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
@@ -907,15 +913,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
@@ -987,15 +995,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
@@ -1067,15 +1077,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
@@ -1366,15 +1378,17 @@
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,

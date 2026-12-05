@@ -14,6 +14,10 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
+Server protocol revision 16 carries Work IDs as strings in Session, memory,
+and activity readings. Update the app, CLI, and Machines you connect to
+together so they can negotiate the same revision.
+
 ## Pick the right command
 
 | You want to… | Use |

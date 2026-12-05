@@ -169,7 +169,7 @@ extension SessionWorkspace {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         machineId = StructuredIdentity.prefixed(try values.decode(String.self, forKey: .machineId), "home_")
         worktree = try values.decode(String.self, forKey: .worktree)
-        taskId = (try values.decodeIfPresent(String.self, forKey: .taskId)).map { StructuredIdentity.prefixed($0, "task_") }
+        taskId = (try values.decodeIfPresent(String.self, forKey: .taskId)).map { WorkId($0).rawValue }
         unavailable = try values.decodeIfPresent(String.self, forKey: .unavailable)
     }
 }

@@ -3789,7 +3789,7 @@ mod tests {
     async fn no_common_revision_names_the_side_to_update_then_closes() {
         for (revision, min_revision, side) in [
             (REVISION + 1, REVISION + 1, "selected installation"),
-            (MIN_REVISION - 1, MIN_REVISION - 1, "client"),
+            (15, 10, "client"),
         ] {
             let mut client = Client::connect();
             let ServerMessage::Error {

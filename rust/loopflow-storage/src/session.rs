@@ -487,7 +487,7 @@ pub fn task_session_title(
     label: &str,
     previous: Option<&str>,
 ) -> String {
-    let hex = id.as_str().trim_start_matches("task_");
+    let hex = id.as_str().trim_start_matches("task_").replace('-', "");
     let purpose = title
         .split_whitespace()
         .filter(|word| {

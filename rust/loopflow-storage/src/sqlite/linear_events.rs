@@ -745,8 +745,8 @@ fn apply_items(
         tracker_actions::attach_in(tx, repo, tracker, &item.id)?;
     }
     let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
-    // Admission and refresh share one accepted observation. A Linear issue
-    // determines its Task ID. An Asana item can be attached to a Task created here.
+    // Admission and refresh share one accepted observation. Linear sends the
+    // issue UUID. Asana sends its external UUID after acquisition.
     let handle = super::work_records::project_handle("binding.work_id");
     let mut query = tx.prepare_cached(&format!(
         "WITH arriving AS (SELECT DISTINCT value FROM json_each(?3))
@@ -1016,13 +1016,7 @@ mod tests {
         .unwrap();
 
         let mut issue = inventory().items.remove(0);
-        issue.id = task
-            .as_str()
-            .strip_prefix("task_")
-            .unwrap()
-            .parse::<uuid::Uuid>()
-            .unwrap()
-            .to_string();
+        issue.id = task.to_string();
         issue.project_id = Some(uuid::Uuid::new_v4().to_string());
         issue.description = "* First".into();
         super::accept_linear_issue_in(&store, repo, &issue, None, 1, Linear).unwrap();
@@ -1038,6 +1032,61 @@ mod tests {
             .unwrap();
         assert_eq!(edit.base.as_ref().unwrap()["value"]["value"], "* First");
         assert_eq!(store.task(&task).unwrap().unwrap().description, "Next edit");
+    }
+
+    #[test]
+    fn tracker_only_replay_preserves_new_and_released_filing_ids() {
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+        use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+        use crate::work::task::NewTask;
+        use loopflow_model::durable::TaskId;
+        use uuid::Uuid;
+
+        for tracker in [Linear, Asana] {
+            for task in [TaskId::new(), TaskId::from(Uuid::new_v4())] {
+                let dir = tempfile::tempdir().unwrap();
+                let sender = crate::test_fixture::open(&dir.path().join("sender")).unwrap();
+                let receiver = crate::test_fixture::open(&dir.path().join("receiver")).unwrap();
+                let repo = "/repo";
+                sender
+                    .create_task(&NewTask {
+                        id: task.clone(),
+                        repository_id: crate::test_fixture::repository(&sender, repo),
+                        project_id: None,
+                        parent_task_id: None,
+                        title: "File from the first Machine".into(),
+                        description: String::new(),
+                        due_date: None,
+                    })
+                    .unwrap();
+                crate::test_fixture::repository(&receiver, repo);
+                sender.enqueue_tracker_creations(repo, tracker).unwrap();
+                let action = sender
+                    .tracker_actions_for(&ActionOwner::Task(task.clone()))
+                    .unwrap()
+                    .remove(0);
+                assert!(sender.attempt_tracker_action(&action).unwrap());
+
+                let mut item = inventory().items.remove(0);
+                let raw = task.as_str().strip_prefix("task_").unwrap_or(task.as_str());
+                item.id = Uuid::parse_str(raw).unwrap().to_string();
+                item.project_id = None;
+                for store in [&sender, &receiver] {
+                    for at in [1, 2] {
+                        super::accept_linear_issue_in(store, repo, &item, None, at, tracker)
+                            .unwrap();
+                    }
+                    let tasks = store.list_tasks(None).unwrap();
+                    assert_eq!(tasks.len(), 1, "{tracker:?}");
+                    assert_eq!(tasks[0].id, task);
+                    assert_eq!(tasks[0].tracker_id.as_ref().unwrap().as_str(), item.id);
+                }
+                assert_eq!(
+                    sender.tracker_action(&action.id).unwrap().unwrap().phase,
+                    ActionPhase::Confirmed
+                );
+            }
+        }
     }
 
     #[test]
@@ -1395,8 +1444,15 @@ mod tests {
         assert_eq!(
             listed
                 .into_iter()
-                .filter(|entry| entry.short_name.is_none())
-                .map(|entry| entry.task.id)
+                .filter(|task| {
+                    store
+                        .work_by_id(&loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap())
+                        .unwrap()
+                        .unwrap()
+                        .short_name
+                        .is_none()
+                })
+                .map(|task| task.id)
                 .collect::<std::collections::HashSet<_>>(),
             [parent.id.clone(), child.id.clone()].into_iter().collect()
         );
@@ -1435,14 +1491,7 @@ mod tests {
             .unwrap();
         assert!(store.attempt_tracker_action(&create).unwrap());
         let mut issue = inventory().items.remove(0);
-        issue.id = parent
-            .id
-            .as_str()
-            .strip_prefix("task_")
-            .unwrap()
-            .parse::<uuid::Uuid>()
-            .unwrap()
-            .to_string();
+        issue.id = parent.id.to_string();
         issue.project_id = Some(remote.id.clone());
         super::accept_linear_issue_in(&store, repo, &issue, Some(&remote), 2, Linear).unwrap();
         assert_eq!(
@@ -1507,8 +1556,7 @@ mod tests {
                 .remove(0);
             assert!(store.attempt_tracker_action(&creation).unwrap());
             let mut issue = inventory().items.remove(0);
-            issue.id = task.id.as_str().strip_prefix("task_").unwrap().into();
-            issue.id = uuid::Uuid::parse_str(&issue.id).unwrap().to_string();
+            issue.id = task.id.to_string();
             issue.project_id = Some(platform_remote.id.clone());
             issue.parent_observed = true;
             let observe = |issue: &TrackerItem, at| {

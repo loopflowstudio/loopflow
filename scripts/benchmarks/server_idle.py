@@ -322,7 +322,9 @@ def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, 
     return repos[0], first_task_id, db_path
 
 
-def _wait_ready(binary: Path, env: dict[str, str], server: subprocess.Popen) -> Path:
+def _wait_ready(
+    binary: Path, env: dict[str, str], server: subprocess.Popen
+) -> tuple[Path, int, int]:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if server.poll() is not None:
@@ -337,7 +339,7 @@ def _wait_ready(binary: Path, env: dict[str, str], server: subprocess.Popen) -> 
         if proc.returncode == 0 and proc.stdout.strip():
             status = json.loads(proc.stdout)
             if status.get("ready"):
-                return Path(status["socket"])
+                return Path(status["socket"]), status["revision"], status["min_revision"]
         time.sleep(0.1)
     raise TimeoutError("lf server run did not become ready within 30s")
 
@@ -501,13 +503,13 @@ def main() -> int:
             viewers: list[HeldViewer] = []
             stop_terminals = home / "stop-terminals"
             try:
-                sock_path = _wait_ready(binary, env, server)
+                sock_path, revision, min_revision = _wait_ready(binary, env, server)
                 peer = ServerPeer(sock_path)
                 peer.send(
                     {
                         "type": "hello",
-                        "revision": 11,
-                        "min_revision": 10,
+                        "revision": revision,
+                        "min_revision": min_revision,
                         "client": {
                             "kind": "benchmark",
                             "platform": platform.system().lower(),

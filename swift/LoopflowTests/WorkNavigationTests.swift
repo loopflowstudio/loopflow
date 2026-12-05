@@ -1344,10 +1344,10 @@ struct WorkNavigationTests {
         var task = try #require((inventory["items"] as? [[String: Any]])?.first)
         var summary = try #require(task["task"] as? [String: Any])
         let taskId = try #require(summary["id"] as? String)
-        let projectId = summary["project_id"]
-        let waveId = summary["wave_id"]
-        summary["project_id"] = NSNull()
-        summary["wave_id"] = NSNull()
+        let links = summary["links"]
+        let waveId = summary["area_id"]
+        summary["links"] = []
+        summary["area_id"] = NSNull()
         task["task"] = summary
         inventory["items"] = [task]
         wire["tasks"] = inventory
@@ -1366,8 +1366,8 @@ struct WorkNavigationTests {
         let layout = workspace.multiplexer.layout
         #expect(model.visibleWork.standaloneTasks.map(\.task.id).contains(taskId))
         for attached in [true, false] {
-            summary["project_id"] = attached ? projectId : NSNull()
-            summary["wave_id"] = attached ? waveId : NSNull()
+            summary["links"] = attached ? links : []
+            summary["area_id"] = attached ? waveId : NSNull()
             task["task"] = summary
             inventory["items"] = [task]
             wire["tasks"] = inventory
@@ -1379,7 +1379,7 @@ struct WorkNavigationTests {
             #expect(workspace.multiplexer.layout == layout)
             #expect(draft.editor.string == "Keep this thought")
             #expect(model.visibleWork.standaloneTasks.map(\.task.id).contains(taskId) == !attached)
-            #expect(model.task(id: taskId)?.task.task.waveId == (attached ? waveId as? String : nil))
+            #expect(model.task(id: taskId)?.task.task.areaId == (attached ? waveId as? String : nil))
         }
     }
 

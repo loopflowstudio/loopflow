@@ -14,9 +14,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 15;
-/// Revision 10 requires Task and Machine selectors on Session attach and continue.
-pub const MIN_REVISION: u32 = 10;
+pub const REVISION: u32 = 16;
+/// Revision 16 carries Work IDs in Session, memory, and activity readings and
+/// reads planning placement from the Work tree.
+pub const MIN_REVISION: u32 = 16;
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;

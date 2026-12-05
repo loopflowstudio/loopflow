@@ -2057,11 +2057,10 @@ async fn binding_target(store: &SharedStore, id: &str, task: &str) -> Result<(Lf
         session.interactive && session.completed_at.is_none(),
         "Select an unfinished interactive Session to become the Task conversation"
     );
-    let task = match loopflow_model::durable::TaskId::parse(task) {
-        Ok(id) => store.get_task(&id).await?,
-        Err(_) => store.get_task_by_issue(task).await?,
-    }
-    .ok_or_else(|| anyhow!("Task {task:?} is not registered"))?;
+    let task = store
+        .get_task_by_issue(task)
+        .await?
+        .ok_or_else(|| anyhow!("Task {task:?} is not registered"))?;
     Ok((session, task))
 }
 

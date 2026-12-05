@@ -436,7 +436,7 @@ final class WorkModel {
             taskLinkReading = .loading
             let result = try await query.taskDestination(issue: link.issue, repo: link.repo)
             guard !Task.isCancelled, destinationGeneration == generation else { return }
-            let matches = result.tasks.items.map { task in (result.waves.first { $0.wave.id == task.task.waveId }, task) }
+            let matches = result.tasks.items.map { task in (result.waves.first { $0.wave.id == task.task.areaId }, task) }
             let unavailable = result.tasks.unavailableReason != nil
             if let expectedTaskID {
                 guard matches.allSatisfy({ $0.1.id == expectedTaskID && $0.1.task.repo.normalizedFilePath == link.repo?.normalizedFilePath }) else {
@@ -500,7 +500,7 @@ final class WorkModel {
         guard let snapshot = roadmap.current else { return nil }
         let matches = snapshot.tasks.items.filter {
             $0.task.repo.normalizedFilePath == repo && ($0.task.identifier == link.issue || $0.id == link.issue || $0.runtime?.workId == link.issue)
-        }.map { task in (snapshot.waves.first { $0.wave.id == task.task.waveId }, task) }
+        }.map { task in (snapshot.waves.first { $0.wave.id == task.task.areaId }, task) }
         return matches.count == 1 ? matches[0] : nil
     }
 
@@ -918,7 +918,7 @@ final class WorkModel {
     func openPaletteTask(_ id: String) async {
         if let task = roadmap.value?.tasks.items.first(where: { $0.id == id }),
            repoPath?.normalizedFilePath != task.task.repo.normalizedFilePath {
-            let wave = roadmap.value?.waves.first { $0.wave.id == task.task.waveId }
+            let wave = roadmap.value?.waves.first { $0.wave.id == task.task.areaId }
             openTaskDestination(wave: wave, task: task)
             return
         }
@@ -1228,7 +1228,7 @@ final class WorkModel {
             for navigation in navigationByRepo.values {
                 guard let selection = navigation.selection, selection.kind == .task else { continue }
                 if let task = roadmap.value?.tasks.items.first(where: { $0.id == selection.id || $0.runtime?.workId == selection.id }) {
-                    let wave = roadmap.value?.waves.first { $0.wave.id == task.task.waveId }
+                    let wave = roadmap.value?.waves.first { $0.wave.id == task.task.areaId }
                     // A tuple is not Equatable, so an unchanged write would still notify.
                     if navigation.selectedTaskEvidence?.task != task || navigation.selectedTaskEvidence?.wave != wave {
                         navigation.selectedTaskEvidence = (wave, task)
@@ -2700,7 +2700,7 @@ final class WorkModel {
             await openTaskLink(TaskLink(issue: task.identifier, repo: repoPath, conversation: true), expectedTaskID: task.id)
             return
         }
-        let found = task(id: row.id) ?? (row.task.waveId.flatMap { taskIndex.waves[$0] }, row)
+        let found = task(id: row.id) ?? (row.task.areaId.flatMap { taskIndex.waves[$0] }, row)
         guard let record = created.session, let registry = workspaceRegistry, let repository = workspaceRepository else {
             openTaskDestination(wave: found.wave, task: found.task)
             return
@@ -3172,7 +3172,7 @@ final class WorkModel {
         let index = taskIndex
         guard let position = index.positions[id] else { return nil }
         let task = index.tasks[position]
-        return (task.task.waveId.flatMap { index.waves[$0] }, task)
+        return (task.task.areaId.flatMap { index.waves[$0] }, task)
     }
 
     func task(id: String) -> (wave: WaveRoadmap?, task: RoadmapTask)? {
@@ -3203,7 +3203,7 @@ final class WorkModel {
         }
         if let row = subscribedTaskRow.value, row.id == id || row.runtime?.workId == id,
            repoPath.map({ repoIdentity(row.task.repo) == repoIdentity($0) }) ?? true {
-            records.append((row.task.waveId.flatMap { taskIndex.waves[$0] }, row,
+            records.append((row.task.areaId.flatMap { taskIndex.waves[$0] }, row,
                             subscribedTaskRow.failure != nil ? "Last known" : nil))
         }
         if let retained = navigation.selectedTaskEvidence, retained.task.id == id || retained.task.runtime?.workId == id {
@@ -3221,7 +3221,7 @@ final class WorkModel {
         case .project:
             waveForProject(projectId: work.id)?.wave.id
         case .task:
-            task(id: work.id)?.task.task.waveId
+            task(id: work.id)?.task.task.areaId
         }
     }
 

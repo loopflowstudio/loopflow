@@ -870,9 +870,8 @@ pub fn location(
         (repository, Some(repo))
     };
     // A full unknown Task ID remains an unavailable observation, not creation input.
-    let task = TaskId::parse(selector)
-        .ok()
-        .or(resolve_task_id(&store, selector, repo.as_deref())?)
+    let task = resolve_task_id(&store, selector, repo.as_deref())?
+        .or_else(|| TaskId::parse(selector).ok())
         .ok_or_else(|| anyhow!("Task {selector} is unavailable"))?;
     if let Some(global) = cli.task.as_deref() {
         anyhow::ensure!(

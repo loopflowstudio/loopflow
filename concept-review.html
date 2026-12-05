@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1199 concept review: the upgrade has two homes for one Task</title>
+<title>LOO-1199 concept review: one record, two readers, chosen by whether it has a name</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,242 +847,277 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1199 concept review: the upgrade has two homes for one Task</h1>
+<h1>LOO-1199 concept review: one record, two readers, chosen by whether it has a name</h1>
 
-<p><strong>Area taken:</strong> the upgrade itself: how a store that agents are writing to right now becomes one
-Work tree, and what the conversations and Graph runs started before the install see afterwards. Read at
-<code>68de5b3ff0</code>, with the rest of <code>.lf/scratch/plan.md</code> built.
-<strong>Use it serves:</strong> one person, a laptop and an always-on Machine, installing from main about daily
-while agents run. <code>lf doctor</code> on this Machine today lists 24 <code>lf</code> processes on two older builds.
-<strong>Why this area:</strong> no code changed since the last page. The plan did: it ran an older <code>lf</code>
-against the rehearsed cutover, found it saving a note nobody can read, and stopped Pass 2 until the transition is
-redesigned.</p>
+<p><strong>Area taken:</strong> the Work tree as a person meets it through <code>lf work</code> at
+<code>03a5dcf5c5</code>: create, name, nest, list, read status, check out, end. With Passes 4b(ii), 4c and 5 still
+to build. <strong>Use it serves:</strong> one person, a laptop and an always-on Machine, a few dozen named areas
+(72 Waves in the live store, none nested) over about two thousand Tasks, agents running most of the day.
+<strong>Why this area:</strong> the last page reviewed the upgrade; storage, Hub v2, settings, the legacy import
+and the first <code>lf work</code> commands are now committed. What has not been looked at is the front door.</p>
 
-<p><strong>Built and committed, on today's tables:</strong> nested Wave inheritance; bare and path names for
-<code>--wave</code>; Wave lists that follow parent Tasks; hub pages that send parents first; checkout slug and
-pending completion in their own Machine-local tables. <strong>Rehearsal only:</strong> the <code>works</code>
-schema and backfill, 1,468 lines of SQL under test fixtures. <strong>Not built:</strong> any reader or writer on
-<code>works</code>, Hub v2, store settings, <code>lf work</code>.</p>
+<p><strong>How it was checked:</strong> the branch build, in a private home and an empty repository under
+<code>/tmp</code>, with no tracker and no network. Every transcript below is from that run. No Graph was started.
+The private home is deleted.</p>
 
-<p>Short version. The plan names two ways out: keep older writers' commits visible, or shut older writers out.
-There is a third that is smaller than both: do not move the rows. Add Wave and root rows to the table Tasks
-already live in, and rename that table a month later as the staged drop the repository's rule already describes.
-I ran it on a private copy of the live store: 0.5 s, no table rebuilt, zero foreign-key violations. The copy is
-deleted.</p>
+<p><strong>Built and committed:</strong> one row per Work in <code>tasks</code>, named lookup by bare name or path,
+inherited settings and memory, <code>work_links</code>, Hub v2, the <code>.lf/wave/</code> import, and
+<code>lf work create | update | list | status | links | link | unlink | pin | retire</code>.
+<strong>Not built:</strong> <code>--work</code> outside <code>config</code> and <code>memory</code>, telemetry by
+Work, builtin skills on <code>lf work</code>, DTO and Swift alignment, docs.</p>
 
-<h2>Review targets</h2>
+<p>Short version. Storage did collapse: a Wave, a Task and the repository are one row. The commands did not. Each
+verb looks at whether the row has a name and then runs either the old Task code or a new, smaller Work printer.
+So giving a Task a name, which the plan's own demo does as a rename, removes it from the Task list and from its
+own status reading, and cannot be undone. The fix is deletion: four forks go, and each verb reads every Work the
+same way.</p>
+
+<h2>Review targets (Pass 2, from the plan)</h2>
 
 <table>
   <thead><tr><th>#</th><th>Target</th><th>Met</th><th>What I saw</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>Runtime migration creates <code>works</code> and three more tables, backfills;
-      <code>ancestry.rs</code> walks <code>works</code>; <code>WorkRef</code> gone</td><td>no</td>
-      <td>Runtime migration is 25 lines (slug and completion split). <code>ancestry.rs</code> reads
-      <code>waves</code>, <code>projects</code>, <code>tasks</code>. The target as written is the shape the plan's
-      own counterexample breaks; finding 1 restates it.</td></tr>
-    <tr><td>2</td><td>One root per repository ID; rebound Task stays under its own root</td><td>no</td>
-      <td>The CLI test at <code>68de5b3ff0</code> pins today's behavior. The rehearsal SQL still folds IDs under
-      the selected root. The private-copy run below used one root per ID: 77 roots, no Task under a Wave of
-      another ID.</td></tr>
-    <tr><td>3</td><td>Storage and Hub v2 switch together</td><td>no</td>
-      <td><code>PLAN_PROTOCOL_VERSION</code> is 1; no v2 record type exists.</td></tr>
-    <tr><td>4</td><td><code>adopt_hub_waves</code> replaced by one supersede operation</td><td>no</td>
-      <td>Still the live function.</td></tr>
-    <tr><td>5</td><td><code>WorkSelector</code> reads the Work table; Wave lists walk one parent column</td><td>partly</td>
-      <td>Behavior is live and tested, over <code>waves</code> and <code>tasks.parent_task_id</code>.</td></tr>
-    <tr><td>6</td><td>Lists hold what they held after a populated upgrade, checked against the runtime
-      migration</td><td>no</td><td>Checked against the fixture only.</td></tr>
+    <tr><td>1</td><td>Runtime migration is additive on <code>tasks</code>; no table rebuilt; rehearsal fixture
+      deleted</td><td>mostly</td>
+      <td><code>tasks</code> gains two columns and is not rebuilt; <code>work_tree_cutover.sql</code> is gone. One
+      table is rebuilt: <code>plan_changes</code> is dropped and recreated to renumber the hub log (choice 13 in
+      <code>questions.md</code>). <code>scripts/check_migrations.py</code> was edited on this branch so the
+      sibling-name index passes; see the note at the end.</td></tr>
+    <tr><td>2</td><td>An older <code>lf</code> against an upgraded store creates Tasks, saves notes and completes</td>
+      <td>not re-run</td>
+      <td>The plan records the run on a private upgrade. The transition triggers it depends on are in the
+      migration (<code>task_insert_work_parent</code>, <code>task_update_legacy_completion</code>,
+      <code>plan_unsent_released_task_field</code>).</td></tr>
+    <tr><td>3</td><td><code>ancestry.rs</code> walks one parent column; <code>WorkRef</code> gone;
+      <code>WorkSelector</code> reads <code>short_name</code></td><td>partly</td>
+      <td>The walk is one <code>lineage</code> over <code>parent_task_id</code>. <code>WorkRef</code> is still
+      declared in <code>loopflow-model/src/durable.rs</code> and used 221 times in 30 files;
+      <code>wave_lineage</code> and <code>nearest_released_wave</code> still join <code>waves</code>, and the
+      <code>WorkRef::Project</code> branch still reads <code>projects</code>.</td></tr>
+    <tr><td>4</td><td><code>adopt_hub_waves</code> replaced by one supersede operation</td><td>yes</td>
+      <td>No occurrence left; the interrupted-first-read test is at <code>plan_carriers.rs:2460</code>.</td></tr>
+    <tr><td>5</td><td>One root per repository ID</td><td>yes</td>
+      <td>The private store holds one <code>repo_…</code> row with every area and Task under it. The rebound
+      test from <code>68de5b3ff0</code> is in <code>global_commands.rs</code>; not re-run.</td></tr>
+    <tr><td>6</td><td>Contract Task filed</td><td>yes</td><td>LOO-1261, unstarted.</td></tr>
   </tbody>
 </table>
 
 <h2>Do the concepts line up?</h2>
 
 <table>
-  <thead><tr><th>What a person knows</th><th>What the code (built, rehearsed or planned) has</th><th>Match</th><th>What is off</th></tr></thead>
+  <thead><tr><th>What a person knows</th><th>What the code has</th><th>Match</th><th>What is off</th></tr></thead>
   <tbody>
-    <tr><td>Work at any size, nested</td><td>rehearsed: a new <code>works</code> table beside <code>tasks</code>,
-      <code>waves</code>, <code>projects</code></td><td>no</td>
-      <td>After the upgrade one Task exists as two rows in two tables, and which one counts depends on which
-      <code>lf</code> is asking. The biggest mismatch, below.</td></tr>
-    <tr><td>I upgraded; my running agents carry on</td><td><code>MIGRATIONS.md</code>: an older <code>lf</code>
-      opens a newer store, so a migration must leave it working</td><td>no</td>
-      <td>The rehearsed cutover lets the older <code>lf</code> open and write, to rows the new one never reads.</td></tr>
-    <tr><td>A note belongs to a piece of work</td><td>rehearsed: new <code>work_memories.work_id</code> beside
-      <code>owner_kind</code>, <code>owner_id</code></td><td>no</td>
-      <td>One idea, two columns. All 235 notes in the live store already hold the Work's ID in
-      <code>owner_id</code>. Finding 2.</td></tr>
-    <tr><td>This Task is waiting to complete after its merge</td><td><code>task_completion_requests</code>
-      (committed); older <code>lf</code> writes <code>tasks.completion_request</code></td><td>no</td>
-      <td>Same split, already on the branch. Finding 3.</td></tr>
-    <tr><td>This repository</td><td>one root per repository ID (plan, after the last review)</td><td>yes</td><td>Not yet in the SQL.</td></tr>
-    <tr><td>A lasting area agents operate</td><td>a row with a name, synced</td><td>yes</td><td></td></tr>
-    <tr><td>The name you type</td><td>bare or <code>a/b</code>, any case, ambiguity lists paths</td><td>yes</td>
-      <td>Live for Waves. Stored uniqueness is still question 3.</td></tr>
-    <tr><td>What I am working on / what is waiting</td><td><code>TaskSection</code>, unchanged</td><td>yes</td><td></td></tr>
-    <tr><td>The Linear issue or Project for this work</td><td><code>work_links</code>, nearest linked ancestor</td><td>yes</td><td>Rehearsed.</td></tr>
-    <tr><td>This is finished / I gave up on this</td><td>one ended time, a reason, the word in <code>status</code></td><td>partly</td>
-      <td>Three verbs or two is still question 2.</td></tr>
-    <tr><td>My defaults, my other Machine</td><td><code>work_settings</code>, Hub v2</td><td>yes</td><td>Not built.</td></tr>
-    <tr><td>Keep this in my sidebar</td><td><code>work_pins</code>, this Machine</td><td>yes</td><td>No reader until the Desktop Task.</td></tr>
+    <tr><td>Work at any size, nested</td><td>one row in <code>tasks</code>, one parent column</td><td>yes</td><td></td></tr>
+    <tr><td>I gave this Work a name so I can type it</td>
+      <td><code>short_name IS NOT NULL</code> picks the reader for <code>list</code>, <code>status</code>,
+      <code>show</code>, <code>update</code></td><td>no</td>
+      <td>One field, two ideas: an address and a kind. The biggest mismatch, below.</td></tr>
+    <tr><td>What is open, and where it stands</td>
+      <td><code>list_tasks</code> (state, owner, PR) for unnamed rows; <code>work::list</code> (label and title)
+      when any of <code>--named --pinned --tree --work</code> is passed</td><td>no</td>
+      <td>Two lists behind one command. Neither shows everything with its state.</td></tr>
+    <tr><td>The state of one Work</td>
+      <td>Task status for unnamed; <code>work::describe</code> for named</td><td>no</td>
+      <td>A named Work with a checkout prints no worktree, branch or Graph.</td></tr>
+    <tr><td>One Work in <code>--json</code></td>
+      <td><code>WorkRow</code> and the Task DTO, both returned by <code>create</code></td><td>no</td>
+      <td>They disagree in one reply: <code>task.parent_task_id: null</code>, <code>work.parent_id</code> the area.
+      Finding 2.</td></tr>
+    <tr><td>Which Work this command is about</td>
+      <td>global <code>--task</code>, <code>--wave</code>, <code>--work</code>; <code>move --wave</code>,
+      <code>update --parent</code></td><td>no</td>
+      <td>Three selectors with different reach. Planned for Pass 4c; finding 4 says what done looks like.</td></tr>
+    <tr><td>I am finished with this / I gave up on this</td>
+      <td><code>complete</code>, <code>abandon</code>, <code>retire</code>, <code>delete</code>,
+      <code>lf wave remove</code></td><td>no</td>
+      <td>Five endings, three answers for open children. Question 2, now with a transcript.</td></tr>
+    <tr><td>Create an area</td><td><code>lf work create --name platform</code>; hidden
+      <code>lf wave create</code> writes the same row</td><td>yes</td>
+      <td>Three builtin skills and the docs still teach the hidden one (Pass 4c, Pass 5).</td></tr>
+    <tr><td>The name I type</td><td>bare or <code>a/b</code>; ambiguity lists paths</td><td>yes</td>
+      <td><code>Work "sync" is ambiguous: platform/sync, sync</code> reads well.</td></tr>
+    <tr><td>My defaults follow the tree and my Machines</td><td><code>work_settings</code>, Hub v2</td><td>yes</td>
+      <td><code>agent saved</code> on <code>platform</code> is read from <code>sync</code>; Git stays clean.</td></tr>
+    <tr><td>Notes follow the tree</td><td><code>work_memories.owner_id</code>, one lineage</td><td>yes</td><td></td></tr>
+    <tr><td>The Linear Project for this area</td><td><code>work_links</code>, nearest linked ancestor</td><td>yes</td>
+      <td>Not exercised here (no tracker).</td></tr>
+    <tr><td>Keep this in my sidebar</td><td><code>work_pins</code></td><td>yes</td><td>No reader until the Desktop Task.</td></tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: after the upgrade a Task lives in two tables</h2>
+<h2>The biggest mismatch: a name decides which code reads the Work</h2>
 
-<p>What the plan found, in its own words:</p>
+<p>The plan's demo names a Work it is about to run and expects only the name to change:</p>
 
-<div class="lf-codeblock" data-path=".lf/scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/scratch/plan.md:157-163</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>### Pass 2 counterexample: an admitted v1 writer can save an ownerless note</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td></td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td>At `68de5b3ff0`, ran the checkout&#39;s v1 `lf` in a private home seeded with the build&#39;s `test-store.db`. Before migration, `lf task create --title &#39;Before Work cutover&#39;` and `lf memory add &#39;A note before the cutover&#39;` succeeded. Applied `tests/fixtures/migrations/work_tree_cutover.sql` in a migration transaction and appended the migration to the copied store&#39;s ledger. The same binary listed the earlier Task, then failed to create a Task with `CHECK constraint failed: owner_table IN (&#39;works&#39;,&#39;work_links&#39;,&#39;work_memories&#39;,&#39;task_comments&#39;)`. In a second copy, `lf memory add &#39;A note after the cutover&#39;` exited 0. The earlier note had a `work_id`, the new note had `NULL`, and `PRAGMA foreign_key_check` reported zero violations. A Work-only memory read would omit the new note and Hub v2 could not send it with the required owner.</td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td></td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>`pending_migrations` admits a newer ledger tail and `validate_applied_schema` skips its schema comparison. `carry_reader_floor` merely copies an older value for pre-floor-removal builds. There is no reader-floor transition for this v1 binary. Hub protocol version checks govern peer exchange, while these writes use the shared local store. The build-beside shape therefore breaks existing writers even with the old tables retained. Restoring v1&#39;s allowed plan kinds alone would leave the successful ownerless-note write.</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td></td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>Replan the shared-store transition before enabling the runtime SQL and Hub v2. The two premises to reconcile are the staged overlap described in `rust/loopflow-storage/src/MIGRATIONS.md` and the atomic cutover with no mirror writes. An expand must keep overlapping writers&#39; commits visible or follow a release that can exclude old writers at the switch. No runtime activation was committed in this pass. Pass 2 and its six review targets remain open.</td></tr>
+<div class="lf-codeblock" data-path=".lf/scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/scratch/plan.md:60-61</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>lf work update &quot;$PARENT&quot; --name work-tree          # name syncs; UUID/children/links unchanged</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>lf work status work-tree --json                       # UUID, children, subtree spend, inherited Linear Project</td></tr>
 </tbody></table></div></div>
 
-<p>The rule it collides with:</p>
+<p>What the branch build does, in order, in the private repository:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/MIGRATIONS.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/MIGRATIONS.md:101-109</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>## Older lf keeps opening a newer store</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td></td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>Every build opens any store whose history extends its own. A store a newer lf</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>migrated has more ledger rows than this build knows; this build checks the rows</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>it knows and runs against the superset. Nothing is compared past its own</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>frontier, and nothing a migration does decides whether an older lf opens.</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td></td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>So a migration must leave older lf working: destructive change is staged.</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>Jack Heart&#39;s rule (2026-10-27): expand, wait for older lf to exit, export, drop.</td></tr>
+<pre>$ lf work create "Unify Work tree" --parent platform/sync
+$ lf work list
+6e4cdb · — · Unify Work tree
+
+$ lf work update 6e4cdb --name work-tree
+work-tree · Unify Work tree
+$ lf work list
+(gone; `lf task list --wave platform` no longer has it either)
+
+$ lf work checkout work-tree
+  branch: x/6e4cdb-unify-work-tree
+  latest Graph: No Task Graph has run; independent Sessions may still be active
+  action: run  (run the next work with `lf task run` …)
+$ lf work status work-tree
+work-tree · Unify Work tree
+Planning: unstarted
+Unify Work tree
+
+$ lf work checkout ee495a          # its unnamed sibling, for comparison
+$ lf work status ee495a
+ee495a  idle
+  worktree: /private/tmp/lfcr/repo.ee495a-nearest-linked-ancestor
+  branch: x/ee495a-nearest-linked-ancestor
+  latest Graph: No Task Graph has run; …
+$ lf work list
+ee495a · x · Active · Nearest linked ancestor      # work-tree, also checked out, is not listed
+
+$ lf work update work-tree --name ""
+Error: invalid data: Wave name must be one segment: ""</pre>
+
+<p>The same checked-out Work answers with a worktree, branch and Graph when it has no name and with three lines
+when it has one. The plan says a running named Work shows in Working:</p>
+
+<div class="lf-codeblock" data-path=".lf/scratch/plan.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">.lf/scratch/plan.md:142</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>- **What I see** stays `TaskSection::of` over every non-root Work, as today: Backlog shows unnamed Work; Working shows what is running or claimed here or elsewhere, named or not. No start fact, no write point, no backfill for one.</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/MIGRATIONS.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/MIGRATIONS.md:187-192</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>New code must accept what an older writer leaves behind. While older lf still</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>runs, it writes rows without the new columns, so read `NULL` there sensibly, and</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>avoid `INSERT OR REPLACE` on extended tables: an older writer&#39;s replace drops</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>the newer columns. Runtime SQL names its columns — `check_migrations.py` rejects</td></tr>
-<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>positional `INSERT ... VALUES` and `SELECT *` outside tests — and JSON persisted</td></tr>
-<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>in the store tolerates fields it does not know.</td></tr>
+
+<p>It does not, because the fork sits in front of that code. Four places decide by the name:</p>
+
+<div class="lf-codeblock" data-path="rust/loopflow/src/bin/lf.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/bin/lf.rs:983-992</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="983"><td class="lf-ln lf-ln-single">983</td><td>            if *named || *pinned || *tree || work.is_some() || cli.work.is_some() {</td></tr>
+<tr class="lf-code-row" data-line="984"><td class="lf-ln lf-ln-single">984</td><td>                return loopflow::lf::commands::work::list(</td></tr>
+<tr class="lf-code-row" data-line="985"><td class="lf-ln lf-ln-single">985</td><td>                    repo,</td></tr>
+<tr class="lf-code-row" data-line="986"><td class="lf-ln lf-ln-single">986</td><td>                    work.as_deref().or(cli.work.as_deref()).or(wave.as_deref()),</td></tr>
+<tr class="lf-code-row" data-line="987"><td class="lf-ln lf-ln-single">987</td><td>                    *named,</td></tr>
+<tr class="lf-code-row" data-line="988"><td class="lf-ln lf-ln-single">988</td><td>                    *pinned,</td></tr>
+<tr class="lf-code-row" data-line="989"><td class="lf-ln lf-ln-single">989</td><td>                    *tree,</td></tr>
+<tr class="lf-code-row" data-line="990"><td class="lf-ln lf-ln-single">990</td><td>                    query.as_deref(),</td></tr>
+<tr class="lf-code-row" data-line="991"><td class="lf-ln lf-ln-single">991</td><td>                    *json,</td></tr>
+<tr class="lf-code-row" data-line="992"><td class="lf-ln lf-ln-single">992</td><td>                );</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/bin/lf.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/bin/lf.rs:1094-1101</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1094"><td class="lf-ln lf-ln-single">1094</td><td>            if let Some(issue) = issue.as_deref().or(cli.work.as_deref()) {</td></tr>
+<tr class="lf-code-row" data-line="1095"><td class="lf-ln lf-ln-single">1095</td><td>                if !*subscribe {</td></tr>
+<tr class="lf-code-row" data-line="1096"><td class="lf-ln lf-ln-single">1096</td><td>                    if let Some(work) = loopflow::lf::commands::work::lookup(repo, issue)?</td></tr>
+<tr class="lf-code-row" data-line="1097"><td class="lf-ln lf-ln-single">1097</td><td>                        .filter(|work| work.short_name.is_some() || work.parent_id.is_none())</td></tr>
+<tr class="lf-code-row" data-line="1098"><td class="lf-ln lf-ln-single">1098</td><td>                    {</td></tr>
+<tr class="lf-code-row" data-line="1099"><td class="lf-ln lf-ln-single">1099</td><td>                        return loopflow::lf::commands::work::describe(work, *json);</td></tr>
+<tr class="lf-code-row" data-line="1100"><td class="lf-ln lf-ln-single">1100</td><td>                    }</td></tr>
+<tr class="lf-code-row" data-line="1101"><td class="lf-ln lf-ln-single">1101</td><td>                }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/mutation.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/mutation.rs:359-368</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>                    .transpose()?</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>            if let Some(current) = selected.filter(|work| {</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>                (name.is_some()</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>                    || work.short_name.is_some()</td></tr>
+<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>                    || work.parent_id.is_none()</td></tr>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>                    || parent.is_some())</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>                    &amp;&amp; rank.is_none()</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>                    &amp;&amp; assignee.is_none()</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                    &amp;&amp; wave.is_none()</td></tr>
 </tbody></table></div></div>
 
-<p>The rehearsal copies every Task into a new table and rebuilds each table that pointed at the old one. The
-smallest of 21:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-storage/tests/fixtures/migrations/work_tree_cutover.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/tests/fixtures/migrations/work_tree_cutover.sql:651-658</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="651"><td class="lf-ln lf-ln-single">651</td><td>CREATE TABLE task_primary_sessions_by_work (</td></tr>
-<tr class="lf-code-row" data-line="652"><td class="lf-ln lf-ln-single">652</td><td>    task_id TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,</td></tr>
-<tr class="lf-code-row" data-line="653"><td class="lf-ln lf-ln-single">653</td><td>    session_id TEXT NOT NULL UNIQUE REFERENCES agent_sessions(id) ON DELETE CASCADE</td></tr>
-<tr class="lf-code-row" data-line="654"><td class="lf-ln lf-ln-single">654</td><td>);</td></tr>
-<tr class="lf-code-row" data-line="655"><td class="lf-ln lf-ln-single">655</td><td>INSERT INTO task_primary_sessions_by_work(task_id,session_id)</td></tr>
-<tr class="lf-code-row" data-line="656"><td class="lf-ln lf-ln-single">656</td><td>SELECT task_id,session_id FROM task_primary_sessions;</td></tr>
-<tr class="lf-code-row" data-line="657"><td class="lf-ln lf-ln-single">657</td><td>DROP TABLE task_primary_sessions;</td></tr>
-<tr class="lf-code-row" data-line="658"><td class="lf-ln lf-ln-single">658</td><td>ALTER TABLE task_primary_sessions_by_work RENAME TO task_primary_sessions;</td></tr>
-</tbody></table></div></div>
-
-<p>From that moment <code>tasks</code> still exists, an older <code>lf</code> still opens the store, and its Graph
-runs keep updating <code>tasks</code> rows (PR, state, completion) that no new reader looks at. Nothing errors.
-That is the failure this setup meets at every install: the processes are there today.</p>
-
-<p>The last review proposed renaming <code>tasks</code> to <code>works</code> in one statement. That shuts older
-writers out loudly, which is better than silently, but it is the lockout the staging rule was written to end.
-Staging the rename gives the same end state without it:</p>
+<p>(The fourth is <code>show</code>, at <code>lf.rs:1036</code>, the same filter.) Wave and Task were deleted as
+types and came back as two readers.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Rehearsed (build beside)</h3>
-    <pre>CREATE TABLE works; copy roots, Waves, Tasks
-rebuild 21 tables to point at works
-re-declare 110 triggers by hand
-new work_memories.work_id column
-plan log owners rewritten, CHECK narrowed
+    <h3>Built</h3>
+    <pre>lf work list
+  unnamed Work only, with state and owner
+lf work list --tree | --named | --work X
+  a second printer: label · title
+  no state; --state and --closed ignored
 
-older lf after install:
-  opens the store
-  updates tasks rows nobody reads
-  saves a note with no owner
-  lf task create: CHECK constraint failed</pre>
+lf work status X
+  X unnamed: state, owner, worktree,
+             branch, Graph, PR, children
+  X named:   title, planning word,
+             brief, children, links
+
+lf work update X --name n
+  X leaves the first list and the first
+  status; no way back</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed (extend in place, rename later)</h3>
-    <pre>this release, additive:
-  tasks gains short_name, superseded_by_id
-  one row added per repository ID and per Wave
-  parent_task_id is the one parent, for every row
-  new: work_links, work_settings, work_pins
-  no table rebuilt; 28 references untouched
+    <h3>Proposed</h3>
+    <pre>lf work list
+  every open Work under the scope, one row
+  shape; state and owner where they exist
+  --tree indents it; --named, --pinned,
+  --state, --work only filter it
 
-older lf after install:
-  reads and updates the same rows new lf reads
-  its notes carry an owner new lf resolves
+lf work status X
+  one reading for every Work:
+  name or ID, title, parent path, brief,
+  children, links
+  + owner, worktree, branch, Graph, PR
+    when this Work has them
 
-30 days later, the contract (its own Task):
-  ALTER TABLE tasks RENAME TO works
-  rename issue_title, parent_task_id, ...
-  drop waves, projects, owner_kind</pre>
+lf work update X --name n | --name none
+  changes how X is addressed, and nothing
+  about where it is listed or how it reads</pre>
   
   </div>
 </div>
 
 
-<p>In Rust the type is <code>Work</code> and its fields are <code>title</code>, <code>parent_id</code>,
-<code>ended_at</code> from the first commit; only the SQL text says <code>tasks</code> and
-<code>issue_title</code> until the contract. A person never sees a table name.</p>
+<p><strong>What the name still decides, and only this:</strong> the address, and what Linear or Asana gets when
+you create it (a Work created with a name gets no issue; an issue a Work already has stays). That is the synced
+signal the earlier decision asked for (<code>lf work list --named</code>, read by the operating skills), and it
+stays. What goes is the name choosing local readers.</p>
 
-<p><strong>Run on a private copy of the live store</strong> (one root per repository ID, Waves under their
-parent Wave or root, each Task under its parent Task, else its Wave, else its root): 2,265 rows from 77 roots, 72
-Waves and 2,116 Tasks; every row reachable from a root, depth 4; zero foreign-key violations; 0.5 s; all 235
-notes' <code>owner_id</code> already names a row.</p>
-
-<p><strong>What survives:</strong> every Task row, ID, checkout, Graph and PR, untouched rather than copied; an
-older Graph run's writes; the Wave walk from <code>90630c08a2</code>, which already follows
-<code>parent_task_id</code> and becomes the one walk once Waves are rows; <code>plan_changes</code> owners
-(<code>'tasks'</code> stays a true name, and a Wave's ID is its row's ID).
-<strong>What changes on purpose:</strong> the plan's <code>works</code> columns <code>ended_at</code> and
-<code>end_reason</code> are read from <code>abandoned_at</code>, <code>abandon_reason</code> and the completion
-time until the contract renames them, so an older <code>lf</code> that abandons a Task is seen. The Hub v2 record
-carries one <code>ended_at</code> either way. Target 1 reads "extends <code>tasks</code>" and target 3 no longer
-needs storage and protocol in one commit.</p>
-
-<p><strong>Counterexamples kept:</strong></p>
-<ul>
-  <li>An older <code>lf</code> that <em>lists</em> Tasks sees 149 extra rows (roots and Waves) as Tasks; its row
-  reader takes any ID. The only long-lived lister is a Desktop whose app a CLI-only install did not replace; it
-  clears when the app updates. Accepted.</li>
-  <li>An older <code>lf</code> that <em>creates</em> a Task writes a Project and no parent. One insert trigger
-  fills the parent from <code>projects.wave_id</code>, else the root; it goes at the contract. The plan's "no
-  mirror triggers" line was about copying between two tables; this fills a column on the row being written.</li>
-  <li>The trigger that requires a <code>task_</code> ID on <code>tasks</code> must admit root and Wave IDs.
-  Replacing a trigger is additive under the rule.</li>
-  <li>An older <code>lf</code> that edits a Wave writes <code>waves</code>, which nothing reads. Wave edits come
-  from fresh commands, which run the installed <code>lf</code>. Speculative.</li>
-</ul>
-<p><strong>Not checked:</strong> the installed <code>lf</code> run end to end against the reshaped copy (it holds
-live credentials); <code>check_migrations.py</code> on the trigger replacement and the sibling-name index.
-<strong>Passed over:</strong> rename now (smallest SQL, but every older process fails its next Task write, an
-exception to the rule); a <code>tasks</code> view with write triggers over <code>works</code> (SQLite views
-refuse upserts); requiring every agent to be stopped before the install (a gate, and the install cannot see
-both Machines).</p>
+<p><strong>Tested on the normal path:</strong> file a Task, run it, read status: unchanged, it is the unnamed
+case today. <strong>On the likely failure:</strong> naming a Task that is running, which is what a person does
+the first time typing a hex prefix gets old, and what the demo does. Today it vanishes from the list its owner
+is watching. Under the proposal nothing moves.
+<strong>What must survive:</strong> the Task list's row for unnamed Work, byte for byte, since Desktop and
+<code>--subscribe --json</code> read it; the operating skills' area inventory.
+<strong>What changes on purpose:</strong> <code>lf work list</code> gains the 72 area rows. A person who wants
+the old view passes a filter.
+<strong>Counterexample kept:</strong> Backlog. The plan says Backlog shows unnamed Work, so an unstarted area is
+not a backlog item. With one list an unstarted area is a row somewhere. I would show it as a parent row with its
+children under it and never as something to pick up. Question 1 asks which.
+<strong>Passed over:</strong> keeping two readers and making naming reversible with a receipt that says "this
+left the Task list". It keeps the trap and adds a sentence about it. Also passed over: a stored kind. The
+decision against <code>is_wave</code> stands; nothing here needs one.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The Work table is the tasks table for this release; the rename is the staged contract</span>
+    <span class="lf-decision-title">Each verb reads every Work the same way; the four name forks are deleted</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, Pass 2; replaces "Table shape at cutover" and answers the plan's "replan the shared-store
-  transition". The runtime migration adds two columns, three tables, the root and Wave rows, one fill trigger and
-  the sibling-name index. The 1,468-line fixture and its 21 rebuilds are deleted, with the read-position
-  renumbering kept only if Hub v2 still needs it. File the contract Task now, beside <code>ee98b5</code>:
-  rename the table and columns, drop <code>waves</code>, <code>projects</code>, the trigger and
-  <code>owner_kind</code>, 30 days after this merges. Pass 2 stops being "rewrite every reader onto a new table":
-  Task queries stay valid, and the Wave and Project readers move onto rows.</p>
+  <p>This work. Pass 4b(ii) already says "finish primary list/show/status execution projections"; this says how:
+  by removing the forks above, not by adding a third projection beside them. <code>status</code> and
+  <code>show</code> print plan facts for every Work and execution facts when a checkout, Graph or PR exists.
+  <code>list</code> is one query over the subtree with one row shape. <code>update</code> takes the Work path for
+  every field. <code>--name none</code> clears a name, the way <code>--parent none</code> clears a parent.
+  The check: the transcript above, with <code>work-tree</code> still listed as Active and its status showing the
+  worktree.</p>
 </div>
-  <div data-choice="f1" data-label="The Work table is the tasks table for this release; the rename is the staged contract">
+  <div data-choice="f1" data-label="Each verb reads every Work the same way; the four name forks are deleted">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1092,18 +1127,44 @@ both Machines).</p>
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">A note&#39;s owner is owner_id; no work_id column</span>
+    <span class="lf-decision-title">One wire shape for a Work</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, Pass 2. The counterexample's ownerless note exists only because the rehearsal added a second
-  owner column the older writer does not fill. In the live store every note's <code>owner_id</code> is already
-  the ID its Work row has (211 Waves, 24 Tasks; a repository note holds NULL, which reads as the root). New code
-  reads <code>owner_id</code> and stops reading <code>owner_kind</code>, still writing a kind the old
-  <code>CHECK</code> accepts until the contract drops the column. Hub v2 <code>WorkMemory</code> gets its
-  required owner from the same value.</p>
+  <p>This work, Pass 5, and the part that is hard to change once Desktop mirrors it. <code>lf work create
+  --json</code> returns the record twice:</p>
+  <pre>"task": { "parent_task_id": null, "project_id": null,
+          "wave_id": "71d1bc09-…", "state": "unstarted", … },
+"work": { "parent_id": "71d1bc09-…", "short_name": null,
+          "status": "unstarted", … }</pre>
+  <p><code>lf work detail platform</code> returns a Task DTO whose <code>wave_id</code> is its own ID. And
+  <code>lf work status --json</code> on a Task under an ended area says <code>parent: null, wave: null</code>
+  while the row's parent is that area. Pass 5 plans <code>WorkRef → WorkId</code>; it should also leave one
+  record: the Task DTO gains <code>short_name</code> and a <code>parent_id</code> that is the tree parent, and
+  <code>WorkRow</code> stops being a second public shape. <code>wave_id</code> and <code>project_id</code> on it
+  go with the Swift mirror in the same pass.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_tree.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_tree.rs:14-31</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>pub struct WorkRow {</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    pub id: WorkId,</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    pub parent_id: Option&lt;WorkId&gt;,</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>    pub short_name: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    pub identifier: String,</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    pub title: String,</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    pub description: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    pub status: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>    pub ended_at: Option&lt;i64&gt;,</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    pub end_reason: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    pub pinned: bool,</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td></td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>impl WorkRow {</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    pub fn label(&amp;self) -&gt; &amp;str {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        self.short_name.as_deref().unwrap_or(&amp;self.identifier)</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>}</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f2" data-label="A note&#39;s owner is owner_id; no work_id column">
+  <div data-choice="f2" data-label="One wire shape for a Work">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1113,29 +1174,30 @@ both Machines).</p>
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">The committed completion split loses an older Graph run&#39;s request</span>
+    <span class="lf-decision-title">Ending: five verbs, and one of them hides open work</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, already on the branch (<code>157b547d4e</code>). Moving the pending request off the synced row
-  is right. But no code outside tests reads <code>tasks.completion_request</code> any more:</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/migrations/unify_work_tree.sql"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/migrations/unify_work_tree.sql:6-13</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>-- Completion can wait for a merge on a Machine without a checkout.</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>CREATE TABLE task_completion_requests (</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>    task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>    request INTEGER NOT NULL,</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>    error TEXT</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>) WITHOUT ROWID;</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>INSERT INTO task_completion_requests(task_id,request,error)</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>SELECT id,completion_request,completion_error FROM tasks WHERE completion_request IS NOT NULL;</td></tr>
-</tbody></table></div></div>
-  <p>A Graph run started before the install that reaches <code>end</code> afterwards writes the old column, and
-  its Task stays open after the merge until someone runs <code>lf task complete</code>. Same rule, same fix as
-  finding 1: one update trigger on <code>tasks.completion_request</code> that writes the new table, dropped with
-  the column. The alternative is to accept it and say so in the release note; it is one visible Task per run in
-  flight.</p>
+  <p>This work, once question 2 is answered. Today: <code>complete</code> refuses with open children and asks;
+  <code>retire</code> moves them up without asking; <code>abandon</code> leaves them under the ended Work;
+  <code>delete</code>; and <code>lf wave remove</code>, still public, moves Tasks and carries memory.
+  What <code>abandon</code> leaves behind:</p>
+  <pre>$ lf work create --name scratch-a
+$ lf work create "under a" --parent scratch-a
+$ lf work abandon scratch-a
+lf-810304e59d9f44f1ac80fed75e0d723e: canceled; PRs and branches removed
+$ lf work list --tree
+  platform · platform
+    sync · Sync stability
+      work-tree · Unify Work tree
+  sync · sync
+    lf-aac88c2e50a340b5b3d2dd7ea9e32214 · under a      # its parent is scratch-a, not sync</pre>
+  <p>The open Task is drawn under an unrelated area, and its JSON says it has no parent. The live store already
+  holds 4 open Tasks under an ended parent. If both verbs ask what happens to open children, this state cannot
+  be made. <code>retire</code> also accepted an unnamed Task and printed its title with no word about what
+  happened.</p>
 </div>
-  <div data-choice="f3" data-label="The committed completion split loses an older Graph run&#39;s request">
+  <div data-choice="f3" data-label="Ending: five verbs, and one of them hides open work">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1145,17 +1207,53 @@ both Machines).</p>
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Next commit is still the switch, and it got smaller</span>
+    <span class="lf-decision-title">One selector: the same address works after --work on every command</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, the order of Pass 2. No review target has moved in two reviews. With finding 1 the switch is the
-  migration above, <code>ancestry.rs</code> dropping its <code>waves</code>/<code>projects</code> branches,
-  <code>WorkSelector</code> reading <code>short_name</code>, the writers for Waves and Projects moving onto rows,
-  and the supersede operation. Hub v2 can follow in its own commit, since both protocols can be built from the
-  same rows and peers already refuse a version mismatch (<code>bfc0ba7568</code>).</p>
+  <p>This work, Pass 4c as planned. What done looks like, from what fails today:</p>
+  <pre>$ lf session usage --work platform
+error: --work selects Work for config get, set, unset, explain, or settings
+$ lf memory add --task work-tree "y"
+Error: Task work-tree is not registered
+$ lf work move ee495a --wave platform        # one way to place a Work
+$ lf work update ee495a --parent platform    # the other</pre>
+  <p>Every command that takes <code>--task</code> or <code>--wave</code> resolves the same address through
+  <code>--work</code>, and the two old flags are that flag under another name. Placement is
+  <code>update --parent</code>; <code>move</code> keeps only <code>--machine</code>.</p>
 </div>
-  <div data-choice="f4" data-label="Next commit is still the switch, and it got smaller">
+  <div data-choice="f4" data-label="One selector: the same address works after --work on every command">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">What lf work prints still says Task, Wave and Issue</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>This work, with the help pass in 4c. From the run:</p>
+  <ul>
+    <li>30 of 39 <code>lf work</code> subcommands describe "the Task"; the argument is <code>[ISSUE]</code>;
+    <code>abandon</code> on an area says "Cancel the Task in its tracker".</li>
+    <li>Refusals teach the hidden command and a 32-digit label:
+    <pre>$ lf work complete platform/sync
+Error: lf-71d1bc0926ef4949bac87df6fab7e170 has 1 open child; say what happens to it:
+  lf task complete lf-71d1bc0926ef4949bac87df6fab7e170 --children rehome   # … move up to lf-9249e143262948adbfc32fb0de787350</pre>
+    Every one of those has a name: <code>platform/sync</code>, <code>platform</code>. One label function:
+    path when named, tracker identifier, else the six-digit prefix the Task list already prints.</li>
+    <li><code>lf work create --name Platform</code> beside <code>platform</code> prints
+    <code>UNIQUE constraint failed: index 'tasks_sibling_work_name'</code>. Whichever way question 3 goes, the
+    refusal names the existing Work.</li>
+    <li>An area is created <code>planned</code> and <code>lf wave list</code> prints it <code>ready</code>; a
+    Task is <code>unstarted</code>. One word for "nothing has happened yet".</li>
+  </ul>
+</div>
+  <div data-choice="f5" data-label="What lf work prints still says Task, Wave and Issue">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1165,56 +1263,61 @@ both Machines).</p>
 
 <h3>Notes, not findings</h3>
 <ul>
-  <li><strong>Chosen with nobody there, still for ship-review:</strong> one root per repository ID, earlier Tasks
-  stay under the old ID; <code>lf work create --name platform</code> makes an area; a frozen upload is dropped at
-  upgrade and current values resent; naming a Work that has a Linear issue leaves the issue linked; an area run to
-  a PR shows in Working where it runs; bare names resolve in the current scope first; "a Wave is a Work you
-  named".</li>
-  <li><strong>Docs on the branch</strong> still teach <code>lf wave create platform/sync</code> and
-  <code>.lf/wave/</code> files. Pass 5 rewrites them; do not ship between.</li>
-  <li><strong>Speculative, no store holds them:</strong> a Task whose Wave belongs to another repository ID; an
-  unheld Project's Tasks moving in Linear; case-only twin names.</li>
-  <li><strong>Carried:</strong> 136 Tasks are both completed and abandoned and read <code>canceled</code>; ended
-  names free at upgrade; pins have no reader in this Task.</li>
+  <li><strong>The migration checker changed with the migration.</strong> <code>check_migrations.py</code> now
+  treats <code>short_name IS NOT NULL AND (…)</code> as excluding older rows. The reasoning holds for this index;
+  a person should see that the rule was edited here before it merges.</li>
+  <li><strong>Target 3 leftovers</strong> (<code>WorkRef</code>, the <code>waves</code> joins) are Pass 5 and
+  LOO-1261 work, not new scope. <code>nearest_released_wave</code> exists only to feed the Task DTO's
+  <code>wave_id</code>; it leaves with finding 2.</li>
+  <li><strong>Docs</strong> (<code>docs/work.md</code>) say <code>lf wave</code> or <code>--wave</code> on 50
+  lines and <code>lf work</code> or <code>--work</code> on 31, and teach both ways to create an area. Pass 5; do
+  not ship between.</li>
+  <li><strong>Speculative, nobody has it:</strong> nested areas (none in the live store); case-only twin names;
+  a peer joining from old <code>.lf/wave/</code> files after an unset.</li>
+  <li><strong>Still chosen with nobody there, for ship-review:</strong> extend <code>tasks</code> in place and
+  rename in 30 days; one root per repository ID; a frozen upload dropped at upgrade; naming a Work that has a
+  Linear issue leaves the issue linked; bare names resolve in the current scope first.</li>
 </ul>
 
 <h2>Questions</h2>
 
-<div data-choice="q1" data-label="1. Agents that were already running when you upgrade">
-  <p>1. You run <code>lf install</code> while two dozen conversations and Graph runs are open on the previous
-  build. For the release that carries this change, what should happen to them?</p>
-  <button data-value="a">a. They carry on. What they record about Tasks lands where the new <code>lf</code> reads it. The database keeps its old internal names for a month, then a follow-up Task renames them. Follows the 30-day rule as written. (recommended)</button>
-  <button data-value="b">b. They stop being able to record Task changes at once: a running Graph fails at its next step and you rerun it; open conversations continue. No follow-up rename. A one-time exception to the 30-day rule.</button>
-  <button data-value="c">c. As rehearsed: they carry on, but Task changes they record are not seen by the new <code>lf</code>. The plan's own test found this; listed only because it is what is written today.</button>
+<div data-choice="q1" data-label="1. Naming a Work you already filed">
+  <p>1. You filed "Unify Work tree" and it sits in your list as <code>6e4cdb</code>. You give it the name
+  <code>work-tree</code> so it is easier to type. What should happen to it in <code>lf work list</code> and in
+  its status?</p>
+  <button data-value="a">a. Nothing. It stays in the list and its status still shows its checkout, Graph and PR. Areas you created, like <code>platform</code>, appear in the same list as parent rows with their Work under them. (recommended)</button>
+  <button data-value="b">b. As (a), but areas that have no checkout stay out of the plain list; you see them with <code>--tree</code> or <code>--named</code>.</button>
+  <button data-value="c">c. As built: naming it makes it an area. It leaves the Task list and its status shows only its title, brief and children. Add a way to remove the name.</button>
 </div>
 
 <div data-choice="q2" data-label="2. Ending something that has open work under it">
   <p>2. You are finished with the <code>payments</code> area, or with a parent Task, and three things under it are
   still open. What should the command do?</p>
-  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No separate <code>retire</code>. (recommended)</button>
-  <button data-value="b">b. As planned: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended thing, <code>complete</code> asks.</button>
+  <button data-value="a">a. Two verbs, <code>complete</code> and <code>abandon</code>. Both stop and ask: move the open ones up, or settle them too. No <code>retire</code>; <code>lf wave remove</code> becomes "abandon and move them up". (recommended)</button>
+  <button data-value="b">b. As built: <code>retire</code> moves them up without asking, <code>abandon</code> leaves them under the ended thing (where the tree view misplaces them today), <code>complete</code> asks.</button>
   <button data-value="c">c. Two verbs, but always move open work up without asking.</button>
 </div>
 
 <div data-choice="q3" data-label="3. Two areas whose names differ only by capitals">
-  <p>3. You already have an area <code>platform</code> and create another named <code>Platform</code> beside it.
-  What should happen?</p>
+  <p>3. You have an area <code>platform</code> and create another named <code>Platform</code> beside it. What
+  should happen? (Built today: refused, with a database error.)</p>
   <button data-value="a">a. It is created. Typing either exact name finds it; typing <code>PLATFORM</code> lists both. Matches what is released, so no upgrade ever has to merge two areas. (recommended)</button>
-  <button data-value="b">b. It is refused. An old store holding such a pair has them merged into the older one during upgrade.</button>
+  <button data-value="b">b. It is refused, with a message naming the existing area. An old store holding such a pair has them merged into the older one during upgrade.</button>
 </div>
 
 <div data-choice="q4" data-label="4. The word for a named Work">
-  <p>4. In help, docs and what agents are told, what are the two kinds called? (Chosen (a) with nobody there.)</p>
-  <button data-value="a">a. "A Wave is a Work you named; a Task is one you have not." Skills keep their names. (recommended)</button>
-  <button data-value="b">b. An area and a Task. Wave leaves the vocabulary; the wave-* skills get renamed in a later Task.</button>
-  <button data-value="c">c. Work everywhere; neither word.</button>
+  <p>4. In help, docs and what agents are told, what are the two called? (Chosen (a) with nobody there. If
+  question 1 is answered (a) or (b), the difference between them is only the name.)</p>
+  <button data-value="a">a. "A Wave is a Work you named; a Task is one you have not." Skills keep their names.</button>
+  <button data-value="b">b. An area and a Task. Wave leaves the vocabulary; the wave-* skills are renamed in a later Task.</button>
+  <button data-value="c">c. Work everywhere; "named" is an adjective, not a kind. (recommended if 1 is (a))</button>
 </div>
 
-<div data-question="q5" data-label="5. Anything this reads wrongly about how you upgrade with agents running">
+<div data-question="q5" data-label="5. Anything this reads wrongly about how you name and list Work">
   <textarea></textarea>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1199"},"directory":"/Users/jack/src/loopflow.loo-1199-unify-waves-projects","base":"fc354199a4bbbb8cf5b557ba2438478ab9e48d26","head":"68de5b3ff0","path":".lf/scratch/concept-review.html","build_id":"a4ec0e5d0fded35e","protocol":{"revision":15,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1199"},"directory":"/Users/jack/src/loopflow.loo-1199-unify-waves-projects","base":"a99a2834dc0217080743647a5c034bc907fc216e","head":"03a5dcf5c5","path":".lf/scratch/concept-review.html","build_id":"45e91f4acd56b00a","protocol":{"revision":15,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

@@ -106,3 +106,13 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - Project links can be removed without tracker access on the plan hub. The remote Project and its existing issue memberships remain, and later creations use their nearest active link.
 - Retire ends the selected Work and lifts only its direct open children to its immediate parent in one transaction. In-flight cleanup uses the existing abandonment machinery. The installed `lf task retire` cleanup schedule keeps its released meaning.
 - A direct SQL insert with only `tracker_actions.work_id` failed the released one-owner CHECK. Reusing `task_id` makes older drains treat a Project order as an unsupported Task action and retire it. Do not move the Project edit and order queue until the writer transition accounts for both readers.
+
+## Concept review at 03a5dcf5c5 (headless realign choices)
+
+- **Name selects no reader:** question 1 (a) — naming changes the address only; one list, one status. Passed over (b) areas out of the plain list, (c) as built.
+- **Vocabulary:** switched to "Work everywhere; named is an adjective" (question 4 (c)), since one reader leaves no difference to name. Passed over (a) Wave/Task-by-name, (b) "area".
+- **Ending verbs and case twins:** fences kept (retire/abandon; `lower()` uniqueness with upgrade merge); review re-recommends two verbs and an exact index. For a person at ship-review.
+
+## Sync onto 7051c2da8e
+
+- Kept the Project field mapping in `docs/dev/planning.md` and expressed the incoming tracker identity rules in terms of Work and its links.

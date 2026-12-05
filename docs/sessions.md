@@ -274,12 +274,13 @@ pending until delivery is recorded.
   Wave steers, and repository steers wait for your next turn. Waking an
   Antigravity chat restarts `agy` in the same terminal and discards any
   unsent draft. Reopen a chat started before the upgrade to enable idle wake.
-- **Claude conversations on another account** keep waking if Claude remembers
-  your approval for the move. Otherwise steers, Task comments, and settled Graph
-  runs wait until you open the conversation (`lf resume <ID>`) and send a message,
-  or switch back to that login. If Claude copies the conversation onto your
-  active account, Loopflow delivers the waiting steers on the copy and uses its
-  ID for future resumes.
+- **Claude conversations on another account** wait: steers, Task comments,
+  and settled Graph runs stay pending until you open the conversation
+  (`lf resume <ID>`) and send a message, or switch back to that login. Claude
+  asks which account to use. Choose "Don't ask again" once and every idle
+  conversation from that account wakes again, without a visit. If Claude
+  copies the conversation onto your active account instead, Loopflow delivers
+  the waiting steers on the copy and uses its ID for future resumes.
 - **Reopened work sessions** (`lf resume --task <ID>`) run steers saved while
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the

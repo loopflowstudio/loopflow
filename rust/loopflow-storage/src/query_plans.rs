@@ -159,7 +159,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('tasks','tasks_checkout_root','858 401 1'),
          ('tasks','tasks_parent_pr','11 2'),
          ('tasks','tasks_primary_session','319 1'),
-         ('tasks','tasks_repository_work_name','58 2 1'),
+         ('tasks','tasks_repository_work_name','72 2 1'),
          ('tasks','tasks_retired_names_by_parent','14 4'),
          ('tasks','tasks_ship_process','168 1'),
          ('tasks','tasks_sibling_work_name','58 2 1'),
@@ -692,6 +692,52 @@ mod tests {
         assert!(traced.iter().any(|sql| sql.contains("parent_task_id")));
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
+    fn work_name_and_link_selectors_resolve_by_index() {
+        let (_home, store, task_id) = crate::test_fixture::store_with_task();
+        let task = store.task(&task_id).unwrap().expect("fixture task");
+        let repo = store
+            .repository_path(&task.repository_id)
+            .unwrap()
+            .expect("fixture repository path");
+        let traced = statements(&store, || {
+            let _ = store.work_at(&repo, "LOO-999999").unwrap();
+            let _ = store.work_at(&repo, "platform/sync").unwrap();
+            let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
+            let _ = store.work_links(&work_id).unwrap();
+            let _ = store.work_settings_lineage(&repo, None).unwrap();
+        });
+        assert!(
+            traced
+                .iter()
+                .any(|sql| sql.contains("lower(w.short_name)=lower(?2)") && sql.contains("NOT (")),
+            "expected ended-name lookup in traced SQL"
+        );
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+
+        // Verify the ended-name pass uses tasks_repository_work_name rather than scanning
+        // every row in idx_tasks_repository on bare ticket misses like LOO-999999.
+        let ended_sql = traced
+            .iter()
+            .find(|sql| sql.contains("lower(w.short_name)=lower(?2)") && sql.contains("NOT ("))
+            .expect("ended-name lookup");
+        let conn = store.conn.lock().unwrap();
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {ended_sql}"))
+            .unwrap()
+            .query_map(rusqlite::params!["r", "LOO-999999", "r"], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("USING INDEX tasks_repository_work_name")),
+            "ended-name lookup missed tasks_repository_work_name:\n{}",
+            plan.join("\n")
+        );
     }
 
     #[test]

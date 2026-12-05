@@ -1240,3 +1240,425 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
     font-variant-ligatures: no-common-ligatures;
     letter-spacing: -.03em;
 }
+
+/* Architecture page — Work tree and Session primitives */
+.arch-pillars {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-20);
+    margin: var(--space-24) 0 var(--space-32);
+    padding: var(--space-20) 0;
+    border-top: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
+}
+.arch-pillar h3 {
+    margin: 0 0 var(--space-8);
+    font-size: var(--t-text);
+    font-weight: 600;
+    color: var(--text);
+}
+.arch-pillar p {
+    margin: 0;
+    font-size: var(--t-small);
+    line-height: 1.55;
+    color: var(--text-secondary);
+}
+
+.arch-figure {
+    margin: var(--space-24) 0 var(--space-32);
+    padding: var(--space-20);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    overflow-x: auto;
+}
+.arch-figure:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.arch-figure figcaption {
+    margin-top: var(--space-12);
+    padding-top: var(--space-12);
+    border-top: 1px solid var(--border);
+    font-size: var(--t-small);
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+.arch-svg {
+    display: block;
+    width: 100%;
+    min-width: 580px;
+    height: auto;
+    font-family: var(--font-sans);
+}
+.arch-svg .svg-box {
+    fill: var(--surface);
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-muted {
+    fill: var(--surface-muted);
+    stroke: var(--border-strong);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-accent {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 1.5;
+}
+.arch-svg .svg-box-working {
+    fill: var(--working-fill);
+    stroke: var(--working-ink);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-success {
+    fill: var(--success-fill);
+    stroke: var(--success-ink);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-warning {
+    fill: var(--warning-fill);
+    stroke: var(--warning-ink);
+    stroke-width: 1.25;
+}
+.arch-svg .svg-box-dashed {
+    fill: var(--background);
+    stroke: var(--border-active);
+    stroke-width: 1.25;
+    stroke-dasharray: 5 4;
+}
+.arch-svg .svg-title {
+    fill: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+.arch-svg .svg-mono {
+    fill: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+.arch-svg .svg-mono-accent {
+    fill: var(--accent-ink);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+}
+.arch-svg .svg-sub {
+    fill: var(--text-secondary);
+    font-size: 12px;
+}
+.arch-svg .svg-edge {
+    fill: none;
+    stroke: var(--border-active);
+    stroke-width: 1.4;
+}
+.arch-svg .svg-edge-accent {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.6;
+}
+.arch-svg .svg-edge-dashed {
+    fill: none;
+    stroke: var(--border-active);
+    stroke-width: 1.25;
+    stroke-dasharray: 4 3;
+}
+.arch-svg .svg-arrow {
+    fill: var(--border-active);
+}
+.arch-svg .svg-arrow-accent {
+    fill: var(--accent);
+}
+
+.arch-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-16);
+    margin: var(--space-20) 0 var(--space-32);
+}
+.arch-panel {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: var(--space-16) var(--space-20);
+}
+.arch-panel.is-accent {
+    border-color: var(--accent);
+}
+.arch-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-12);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-8);
+}
+.arch-panel h3,
+.arch-panel h4 {
+    margin: 0;
+    font-size: var(--t-text);
+    font-weight: 600;
+    color: var(--text);
+}
+.arch-panel p {
+    margin: 0 0 var(--space-12);
+    font-size: var(--t-small);
+    line-height: 1.55;
+    color: var(--text);
+    max-width: none;
+}
+.arch-panel p:last-child {
+    margin-bottom: 0;
+}
+.arch-panel ul {
+    margin: 0;
+    padding-left: var(--space-20);
+    font-size: var(--t-small);
+    line-height: 1.55;
+    max-width: none;
+}
+.arch-panel li {
+    margin-bottom: var(--space-4);
+}
+.arch-panel li:last-child {
+    margin-bottom: 0;
+}
+
+.arch-badge {
+    display: inline-block;
+    padding: 2px var(--space-8);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans);
+    font-size: var(--t-meta);
+    font-weight: 500;
+    line-height: 1.3;
+    background: var(--surface-muted);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+}
+.arch-badge.is-sync {
+    background: var(--working-fill);
+    color: var(--working-ink);
+    border-color: var(--working-ink);
+}
+.arch-badge.is-local {
+    background: var(--warning-fill);
+    color: var(--warning-ink);
+    border-color: var(--warning-ink);
+}
+.arch-badge.is-external {
+    background: var(--success-fill);
+    color: var(--success-ink);
+    border-color: var(--success-ink);
+}
+.arch-badge.is-accent {
+    background: var(--tint-row);
+    color: var(--accent-ink);
+    border-color: var(--border-need);
+}
+
+.arch-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    margin: var(--space-16) 0 var(--space-16);
+}
+.arch-filter-btn {
+    appearance: none;
+    margin: 0;
+    padding: var(--space-4) var(--space-12);
+    min-height: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: var(--t-small);
+    font-weight: 500;
+    line-height: 1.3;
+    cursor: pointer;
+    width: auto;
+}
+.arch-filter-btn:hover {
+    background: var(--surface-muted);
+    border-color: var(--border-active);
+}
+.arch-filter-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-text);
+}
+.arch-filter-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.arch-tree {
+    list-style: none;
+    margin: var(--space-20) 0 var(--space-24);
+    padding: var(--space-16) var(--space-20);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    max-width: none;
+}
+.arch-tree ul {
+    list-style: none;
+    margin: var(--space-8) 0 0 var(--space-20);
+    padding: 0 0 0 var(--space-16);
+    border-left: 1px solid var(--border-strong);
+    max-width: none;
+}
+.arch-tree li {
+    margin: 0 0 var(--space-12);
+    list-style: none;
+}
+.arch-tree li:last-child {
+    margin-bottom: 0;
+}
+.arch-node {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-12);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--background);
+}
+.arch-node-title {
+    font-weight: 600;
+    font-size: var(--t-small);
+    color: var(--text);
+}
+.arch-node-meta {
+    width: 100%;
+    font-size: var(--t-small);
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+.arch-boundary-list {
+    display: grid;
+    gap: var(--space-12);
+    margin: var(--space-16) 0 var(--space-24);
+}
+.arch-boundary-row {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--space-16);
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+.arch-boundary-row[hidden] {
+    display: none;
+}
+.arch-boundary-label {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
+}
+.arch-boundary-body {
+    font-size: var(--t-small);
+    line-height: 1.55;
+    color: var(--text);
+}
+.arch-boundary-body p {
+    margin: 0 0 var(--space-8);
+    font-size: var(--t-small);
+    max-width: none;
+}
+.arch-boundary-body p:last-child {
+    margin-bottom: 0;
+}
+
+.arch-callout {
+    margin: var(--space-20) 0 var(--space-24);
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    font-size: var(--t-small);
+    line-height: 1.6;
+    color: var(--text);
+}
+.arch-callout p {
+    margin: 0;
+    font-size: var(--t-small);
+    max-width: none;
+}
+
+.arch-pipeline {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-12);
+    margin: var(--space-20) 0 var(--space-32);
+    list-style: none;
+    padding: 0;
+    max-width: none;
+}
+.arch-pipeline li {
+    margin: 0;
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+}
+.arch-step-num {
+    display: inline-block;
+    margin-right: var(--space-8);
+    font-family: var(--font-mono);
+    font-size: var(--t-meta);
+    color: var(--accent-ink);
+    font-weight: 700;
+}
+.arch-pipeline strong {
+    font-size: var(--t-small);
+    color: var(--text);
+}
+.arch-pipeline p {
+    margin: var(--space-8) 0 0;
+    font-size: var(--t-small);
+    line-height: 1.45;
+    color: var(--text-secondary);
+    max-width: none;
+}
+
+.arch-details {
+    margin: var(--space-16) 0 var(--space-24);
+    padding: var(--space-12) var(--space-16);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+.arch-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: var(--t-small);
+    color: var(--text);
+}
+.arch-details[open] summary {
+    margin-bottom: var(--space-12);
+    padding-bottom: var(--space-8);
+    border-bottom: 1px solid var(--border);
+}
+.arch-details pre {
+    margin: var(--space-8) 0 0;
+}
+
+@media (max-width: 820px) {
+    .arch-pillars,
+    .arch-grid-2,
+    .arch-pipeline {
+        grid-template-columns: 1fr;
+    }
+    .arch-boundary-row {
+        grid-template-columns: 1fr;
+        gap: var(--space-8);
+    }
+}

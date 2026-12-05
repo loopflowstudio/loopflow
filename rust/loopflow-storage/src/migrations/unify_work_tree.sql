@@ -306,7 +306,7 @@ WHERE w.parent_task_id=s.wave_id AND s.wave_id<>s.work_id AND w.abandoned_at IS 
 CREATE UNIQUE INDEX tasks_sibling_work_name ON tasks(parent_task_id,lower(short_name))
     WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_completed_at IS NULL);
 CREATE INDEX tasks_repository_work_name ON tasks(repository_id,lower(short_name))
-    WHERE short_name IS NOT NULL AND (abandoned_at IS NULL AND planning_completed_at IS NULL);
+    WHERE short_name IS NOT NULL;
 CREATE INDEX tasks_retired_names_by_parent ON tasks(parent_task_id)
     WHERE short_name IS NOT NULL AND abandoned_at IS NOT NULL;
 CREATE INDEX work_memories_work_owner ON work_memories(repo,owner_id,retired_at);

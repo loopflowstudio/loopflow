@@ -2272,16 +2272,27 @@ fn task_candidates_in(
     selector: &WorkSelector<'_>,
 ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
     let mut statement = conn.prepare_cached(
-        "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
+        "WITH matched(id) AS (
+             SELECT id FROM tasks WHERE id=?1
+             UNION
+             SELECT id FROM tasks WHERE external_issue_id=?3
+             UNION
+             SELECT id FROM tasks WHERE issue_identifier=?4
+             UNION
+             SELECT id FROM tasks WHERE id >= 'task_'||?2 AND id < 'task_'||?2||'~'
+             UNION
+             SELECT id FROM tasks WHERE id >= ?5 AND id < ?5||'~'
+             UNION
+             -- A Task created here is sent with its own uuid as the provider id.
+             SELECT id FROM tasks WHERE id='task_'||replace(lower(?3),'-','')
+         )
+         SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo
+         FROM matched m
+         CROSS JOIN tasks t ON t.id=m.id
          JOIN repository_plans w ON w.id=t.repository_id
          WHERE t.id<>t.repository_id
            AND (t.id=?1 OR t.short_name IS NULL OR t.external_issue_id IS NOT NULL
                     OR EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id=t.id))
-           AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
-            OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
-            OR (t.id >= ?5 AND t.id < ?5||'~')
-            -- A Task created here is sent with its own uuid as the provider id.
-            OR t.id='task_'||replace(lower(?3),'-',''))
          ORDER BY t.id",
     )?;
     let tasks = statement

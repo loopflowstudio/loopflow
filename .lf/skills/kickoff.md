@@ -3,23 +3,21 @@ extends: builtin
 ---
 ## In this repository
 
-**Read the code's history before patching it.** Find the subsystem's earlier
-Tasks and PRs (`git log` on its files). If it was built for a replaced model,
-or this would be its third patch, plan a redesign instead and say so.
+Check earlier Tasks and PRs. Plan a redesign for a superseded model or a third
+patch. Start the redesign with workflows people use and what they leave to
+other tools. Sketch the records, commands and busiest reads those workflows
+would need from scratch. Then plan the migration.
 
-**Check sibling variants.** Trace the reported case, then cover its peers
-across providers, harnesses, trackers or hosts. Explain where behavior differs.
-For Sessions, include how they launched (chat or work session).
+Trace the reported case across sibling providers, harnesses, trackers or hosts.
+Explain differences, including chat versus work session launches.
 
-Before lf claims or ignores a checkout path, try a repo that already uses it.
-Use `git add -A` with an edited tracked file and a new project file there.
-Check that both stage.
+Before lf claims or ignores a checkout path, verify `git add -A` stages both
+a tracked edit and a new file in a repo already using that path.
 
 When replacing an engine, keep its supported languages, formats and cases.
 
-For sync, include a lost reply in the acceptance check. One Machine saves an
-edit, its reply is lost, and someone edits the same field before the sender
-retries. Both Machines must finish with the newer value.
+For sync, lose the reply to a saved edit. Edit the same field before retry.
+Verify both Machines keep the newer value.
 
 Cover Modal and Daytona credential forwarding, telemetry and outbound data,
 mobile and Tailscale server auth, and install and release publishing in the

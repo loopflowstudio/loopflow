@@ -1644,7 +1644,9 @@ fn run() -> anyhow::Result<()> {
                         cmd: loopflow::lf::ConfigCommand::Scope(scope),
                     }) => {
                         journal::mark_effect_free_read();
-                        return scope.run(cli.wave.as_deref(), || configuration_directory(&cli));
+                        return scope.run(cli.wave.as_deref(), cli.work.as_deref(), || {
+                            configuration_directory(&cli)
+                        });
                     }
                     Some(Commands::Config {
                         cmd: loopflow::lf::ConfigCommand::Catalog { json },
@@ -2965,7 +2967,9 @@ fn execute_command(
                 loopflow_execution::config::migrate::run(*accept)
             }
             loopflow::lf::ConfigCommand::Scope(scope) => in_directory_runtime(args, |repo| {
-                scope.run(cli.wave.as_deref(), || Ok(repo.to_owned()))
+                scope.run(cli.wave.as_deref(), cli.work.as_deref(), || {
+                    Ok(repo.to_owned())
+                })
             }),
             loopflow::lf::ConfigCommand::Catalog { json } => {
                 loopflow::lf::commands::config::catalog(*json)

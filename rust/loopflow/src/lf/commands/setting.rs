@@ -119,6 +119,7 @@ impl ScopeArgs {
     pub fn run(
         &self,
         wave: Option<&str>,
+        work: Option<&str>,
         checkout: impl FnOnce() -> anyhow::Result<PathBuf>,
     ) -> anyhow::Result<()> {
         let directory = (!self.global).then(checkout).transpose()?;
@@ -131,10 +132,16 @@ impl ScopeArgs {
             (!self.selection.select.is_empty()).then(|| self.selection.select.clone()),
         );
         if self.subscribe {
-            return subscribe_scope(directory, wave.map(str::to_owned), target, Transport::Stdio)
-                .map(drop);
+            return subscribe_scope(
+                directory,
+                wave.map(str::to_owned),
+                work.map(str::to_owned),
+                target,
+                Transport::Stdio,
+            )
+            .map(drop);
         }
-        let reading = scope(directory.as_deref(), wave, &target)?;
+        let reading = scope(directory.as_deref(), wave, work, &target)?;
         println!(
             "{}",
             serde_json::to_string_pretty(&read_stream::selected_answer(&reading)?)?
@@ -146,13 +153,25 @@ impl ScopeArgs {
 pub(super) fn subscribe_scope(
     directory: Option<PathBuf>,
     wave: Option<String>,
+    work: Option<String>,
     target: ScopeTarget,
     transport: Transport,
 ) -> anyhow::Result<Option<Subscription>> {
     read_stream::start(
-        Watch::Files,
+        if directory.is_some() {
+            Watch::Planning
+        } else {
+            Watch::Files
+        },
         (),
-        move |_, ()| std::future::ready(scope(directory.as_deref(), wave.as_deref(), &target)),
+        move |_, ()| {
+            std::future::ready(scope(
+                directory.as_deref(),
+                wave.as_deref(),
+                work.as_deref(),
+                &target,
+            ))
+        },
         transport,
     )
 }

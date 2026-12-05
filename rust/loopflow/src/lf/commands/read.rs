@@ -993,6 +993,7 @@ impl Read {
             } => value(&loopflow_execution::engine::config::scope(
                 directory.as_deref(),
                 wave.as_deref(),
+                None,
                 target,
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
@@ -1239,7 +1240,7 @@ impl Read {
                 directory,
                 wave,
                 target,
-            } => super::setting::subscribe_scope(directory, wave, target, transport),
+            } => super::setting::subscribe_scope(directory, wave, None, target, transport),
             Self::DesktopViewList { directory } => {
                 super::desktop::subscribe_plans(None, directory, transport)
             }

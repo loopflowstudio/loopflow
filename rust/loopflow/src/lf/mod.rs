@@ -448,7 +448,7 @@ impl Cli {
                                 | commands::memory::MemoryCommand::Search { .. }
                         }
                         | Commands::Config {
-                            cmd: ConfigCommand::Settings { .. }
+                            cmd: ConfigCommand::Settings { .. } | ConfigCommand::Scope(_)
                         }
                         | Commands::Task {
                             cmd: TaskCommand::Status { .. }

@@ -56,12 +56,25 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     let home = tempfile::tempdir().unwrap();
     repo.create_file(".lf/config.yaml", "agent: claude\n");
     repo.create_file(".git/info/exclude", "/.lf/config.local.yaml\n");
-    loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    for args in [
+        &["work", "create", "--name", "frontend"][..],
+        &["work", "create", "--name", "design", "--parent", "frontend"],
+    ] {
+        let created = command(repo.path(), home.path(), args).output().unwrap();
+        assert!(created.status.success(), "{created:?}");
+    }
     let mut subscription = Subscription(
         command(
             repo.path(),
             home.path(),
-            &["config", "scope", "--json", "--subscribe"],
+            &[
+                "--work",
+                "frontend/design",
+                "config",
+                "scope",
+                "--json",
+                "--subscribe",
+            ],
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -115,7 +128,7 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     let written = command(
         repo.path(),
         home.path(),
-        &["config", "set", "agent", "codex"],
+        &["--work", "frontend", "config", "set", "agent", "codex"],
     )
     .output()
     .unwrap();

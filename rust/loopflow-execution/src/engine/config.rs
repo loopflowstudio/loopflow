@@ -632,8 +632,9 @@ mod tests {
         let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
         let cache = crate::observe::Cache::shared();
         let key = "context.diff";
-        let read =
-            || cache.capture(|| super::scope(None, None, &super::ScopeTarget::General).unwrap());
+        let read = || {
+            cache.capture(|| super::scope(None, None, None, &super::ScopeTarget::General).unwrap())
+        };
         let (mut scope, mut dependencies) = read();
         for enabled in [true, false, true] {
             let file = &scope.files[0];

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LOO-1259 concept review 5: opening a work session, as built</title>
+<title>LOO-1259 concept review 6: opening a work session, after Pass 5</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,84 +847,59 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>LOO-1259 concept review 5: opening a work session, as built</h1>
+<h1>LOO-1259 concept review 6: opening a work session, after Pass 5</h1>
 
 <p><strong>Area taken:</strong> opening a work session and keeping it open: every door that opens one
 (<code>lf resume</code>, a Desktop pane, the phone, recovery, an idle wake, a credential restart), the one server
-operation behind them, the launch the holder runs, and the records that survive a server restart.
+operation behind them, the launch the holder runs, and the environment that launch gets.
 <strong>Use it serves:</strong> one person with a laptop and an always-on Machine, opening and steering Task
 conversations across five harnesses, mostly from Desktop, sometimes from a shell, running <code>lf install</code>
-now and then. <strong>Why this area:</strong> the cutover is built, so this is the first review of the whole
-change against its base rather than of a plan.</p>
+now and then. <strong>Why this area:</strong> Pass 5 changed what a person gets when they open a Task conversation
+from a shell, so the review is of the whole branch with that in it.</p>
 
-<p><strong>State at <code>94d29db40b</code>, against base <code>a99a2834dc</code>.</strong> Passes 1 and 4 are
-committed: the server prepares the provider and the holder runs it; <code>session.start</code> and the in-terminal
-launcher are gone; progress and errors come back on the request. This page replaces review 4. I read the code and
-ran greps; I did not rerun tests, and the targets table says which answers rest on a test I saw and which on
-reading.</p>
+<p><strong>State at <code>1e2e992b20</code>, against base <code>43d3bde230</code>.</strong> Passes 1, 4 and 5 are
+committed. Nothing proposed on this page is built. This page replaces review 5. I read the code, the docs and the
+tests; I ran greps, not tests.</p>
 
 <h2>Verdict</h2>
 
-<p>The launch itself now lines up: one operation, one launch value, one place that settles an exit. The remaining
-mismatch is the thing the plan deferred to ship review as "environment per door". Built, it is not a property of a
-door. <strong>A work session's environment belongs to whichever start happened last</strong>, and the server goes
-on acting for the provider with its own environment either way. That is finding 1 and the only question. The
-other findings are deletions and names.</p>
+<p>All six review targets hold. The launch lines up: one operation (<code>session.open</code>), one launch value,
+one lock, one settlement, one environment. What is left is at the front door, not in the machinery. The docs now
+say a work session runs in "its Machine server's environment", and <strong>that is a name for something a person
+cannot see, and that holds almost nothing</strong>: the server is started at login as a background service, with your home
+directory, Loopflow's own variables and a repaired <code>PATH</code>. That is finding 1 (a doc change, this work) and the one
+question.</p>
 
 <h2>Review targets from the plan</h2>
 
 <table>
   <thead><tr><th>#</th><th>Target</th><th>Met?</th><th>What was seen</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>Launch under an explicit environment and a resolved cwd</td><td>Mostly</td>
-      <td><code>ProviderLaunch::into_command</code> clears the environment and sets cwd; the server reads its
-      own environment once, in <code>session_runtime.rs</code>. Still read from the process:
-      <code>PI_CODING_AGENT_DIR</code> in <code>pi.rs</code> <code>conversation_file</code> (used by
-      <code>validate_resume</code> and <code>locate_transcript</code>; the launch arguments themselves use the
-      passed environment), and <code>PATH</code> in <code>configure_vendor_std_env</code>
-      (<code>harness/mod.rs</code>; callers not traced). See finding 1.</td></tr>
-    <tr><td>2</td><td>Held Claude takes a 400 KB first message, then a viewer's keys, through a served start</td>
-      <td>Mechanism</td>
-      <td>Holder test <code>prepared_launch_reads_initial_input_and_keeps_its_controlling_tty</code>. I found
-      no served-start test by name.</td></tr>
-    <tr><td>3</td><td>Quitting held Codex stops its app-server; a server restart does not</td><td>Yes</td>
-      <td><code>held_codex_keeps_its_app_server_across_server_restart</code> in
-      <code>transport_tests.rs</code> (seen, not rerun).</td></tr>
-    <tr><td>4</td><td>Holder is the child the holder reported, for all five; agent differs only for Codex</td>
-      <td>Yes</td>
-      <td><code>record_child</code> writes <code>record_attachment_holder(…, pid, birth, !exit.client)</code>;
-      <code>prepared_launch_reports_identity_even_for_an_immediate_exit</code>.</td></tr>
-    <tr><td>5</td><td>A server stopped between claim and <code>Started</code> leaves an openable
-      conversation</td><td>By construction</td>
-      <td><code>prepare_held_provider</code> claims with the server's own pid and birth, so a dead server is a
-      dead holder. No test found by name.</td></tr>
-    <tr><td>6</td><td>A failed first open: one error, same text, three surfaces, no terminal left</td>
-      <td>By construction</td>
-      <td><code>start_session</code> removes the receipt and ends the terminal on every failure branch;
-      <code>start_locked</code> records the failure; the CLI, the Desktop status socket and
-      <code>TerminalLink</code> each print the reply's error. No three-surface test found.</td></tr>
-    <tr><td>7</td><td>One launch lock</td><td>Yes, with one seam</td>
-      <td><code>session_runtime::start</code> and <code>wake</code> take <code>lock_session_process</code>, as
-      <code>open_waiting</code> does. <code>restart_provider</code> takes it, stops the agent, drops it, then
-      asks the server (note B).</td></tr>
-    <tr><td>8</td><td>A forwarded <code>session.continue</code> carries no caller environment</td>
-      <td>By construction</td>
-      <td>The forward builds a new operation with <code>env: None, placement: None</code>; a non-local origin
-      has both discarded. No fixture test found by name.</td></tr>
-    <tr><td>9</td><td>No production <code>transport::current()</code>; provider is the holder's child</td>
-      <td>Yes</td>
-      <td>No hits for <code>transport::current</code>, <code>LF_TRANSPORT_*</code>,
-      <code>LF_WAKE_STEERS</code>, <code>exec_native</code>, <code>CaptureHandoff</code> or
-      <code>session.start</code> outside tests;
-      <code>holder_launches_every_prepared_provider_in_the_supplied_environment</code>.</td></tr>
-    <tr><td>10</td><td>The served claim uses an ID minted for the start</td><td>Yes at the claim</td>
-      <td><code>prepare_held_provider</code> mints an <code>LfProcessId</code> and calls
-      <code>resume_session_as</code>. Callees under each harness's <code>open</code> were not traced.</td></tr>
-    <tr><td>11</td><td>Antigravity wake ends the old attachment before the new one; a skipped wake changes
-      nothing</td><td>Yes</td>
-      <td><code>antigravity_steer_restarts_the_provider_in_the_same_terminal</code>,
-      <code>ending_a_child_keeps_its_exit_and_the_reader_until_the_next_start</code>; <code>wake</code>
-      releases claimed steers on every outcome but an unknown one.</td></tr>
+    <tr><td>1</td><td>The Machine's environment from every door; no <code>env</code> on the wire; no origin
+      branch for it; one doc sentence; Pi's lookup and the launch read the same environment</td><td>Yes</td>
+      <td><code>SessionOpen</code> has no <code>env</code> field (wire, fixture, Swift case). The only origin
+      check left in the handler is for <code>placement</code>. <code>start_locked</code> builds the environment
+      from the server process; <code>pi.rs::conversation_file</code> reads the same process. Docs:
+      <code>docs/sessions.md</code> and <code>docs/dev/environment.md</code>.</td></tr>
+    <tr><td>2</td><td>Progress is <code>{id, step}</code> everywhere</td><td>Yes</td>
+      <td><code>ServerMessage::Progress { id, step }</code>, <code>session_progress.json</code>, Swift
+      <code>.progress(id:step:)</code>; callbacks take one string.</td></tr>
+    <tr><td>3</td><td>One name, <code>session.open</code></td><td>Yes</td>
+      <td>No <code>session.continue</code>, <code>SessionContinue</code>, <code>continue_session</code> or
+      <code>delegates_session</code> in <code>rust/</code>, <code>swift/</code>, <code>docs/</code> or fixtures.
+      Inside the server the launch is still called "start" (note A).</td></tr>
+    <tr><td>4</td><td>Held Claude takes a 400 KB first message with nothing in argv or env, then a viewer's
+      keys, through a served start</td><td>Yes</td>
+      <td><code>session_open_feeds_claude_a_large_first_message_then_viewer_input</code>: the stub exits 11 or
+      12 if the marker is in argv or env, reads stdin to a file, then reads <code>/dev/tty</code>.</td></tr>
+    <tr><td>5</td><td>A failed first open answers one error and leaves no held terminal, through a served
+      start</td><td>Yes</td>
+      <td><code>session_open_failure_answers_once_and_leaves_no_live_terminal</code>: one progress, one error
+      on the request ID, the connection still answers, zero live <code>held_terminals</code>,
+      <code>start_failure</code> equals the message.</td></tr>
+    <tr><td>6</td><td>The PR body describes the launch lock as it is</td><td>Yes</td>
+      <td><code>.lf/scratch/pr.md</code>: "still passes an owned <code>Option&lt;File&gt;</code> through six
+      functions … deferred to LOO-1263".</td></tr>
   </tbody>
 </table>
 
@@ -935,227 +910,174 @@ other findings are deletions and names.</p>
   <tbody>
     <tr>
       <td>Open my Task's conversation, from wherever I am</td>
-      <td><code>session.continue</code> → <code>session_runtime::start</code> →
-      <code>Registry::start_session</code>, answering <code>SessionStarted</code></td>
-      <td><strong>Yes, under four names.</strong> One action, one owner. The person says "resume", the wire
-      says "continue", the code says "start", the doc comment says "open". Finding 3.</td>
+      <td><code>session.open</code> → <code>session_runtime::start</code> → <code>Registry::start_session</code></td>
+      <td><strong>Yes.</strong> One action, one owner, one wire name.</td>
     </tr>
     <tr>
       <td>"It's getting ready" / "it failed, here is why"</td>
-      <td><code>ServerMessage::Progress { id, step, seconds }</code>, then the result or an error on the same
-      request</td>
-      <td><strong>Yes.</strong> One field has no reader. Finding 2.</td>
-    </tr>
-    <tr>
-      <td>My agent, ready to run</td>
-      <td><code>ProviderLaunch</code>: argv, cwd, the whole environment, three optional paths; spawned by chat,
-      sent to the holder</td>
+      <td><code>Progress { id, step }</code>, then the result or an error on the same request</td>
       <td><strong>Yes.</strong></td>
     </tr>
     <tr>
-      <td>The environment my agent runs in</td>
-      <td>A field of one start request (<code>session.continue.env</code>), honoured from a local shell only;
-      the Machine server's environment for every other start; the server's own for everything it does afterwards</td>
-      <td><strong>No.</strong> One idea, no owner. The biggest mismatch, below.</td>
+      <td>My agent, ready to run</td>
+      <td><code>ProviderLaunch</code>: argv, cwd, the whole environment, three optional paths</td>
+      <td><strong>Yes.</strong></td>
+    </tr>
+    <tr>
+      <td>The environment my agent and its commands run in</td>
+      <td>The server process's variables minus <code>LF_*</code>, plus <code>LF_HOME</code>/<code>LF_BIN</code>,
+      built in one place for every start</td>
+      <td><strong>In the code, yes: one owner. At the front door, no.</strong> "The Machine server's
+      environment" is not something a person has seen, can list, or has a place to add to. Below.</td>
+    </tr>
+    <tr>
+      <td>A chat and a Task conversation are the same conversation in two modes</td>
+      <td><code>LaunchContext::current</code> (the shell) for chat; the server's for a work session; "a Session
+      can change kind between launches"</td>
+      <td><strong>Mostly.</strong> A conversation that changes kind changes environment with it. Counterexample
+      below.</td>
     </tr>
     <tr>
       <td>One start at a time</td>
-      <td><code>lock_session_process</code> flock, taken by the server, by chat, by wake</td>
-      <td><strong>Yes.</strong> On the chat path it still travels as <code>Option&lt;File&gt;</code> through six
-      function signatures. Finding 4.</td>
-    </tr>
-    <tr>
-      <td>The program in my terminal; my agent</td>
-      <td><code>attached_pid</code> + birth; <code>agent_pid</code> + birth</td>
-      <td><strong>Yes</strong>, as review 4 proposed: same process for four harnesses, client and app-server for
-      Codex.</td>
+      <td><code>lock_session_process</code>, taken by the server, chat and wake</td>
+      <td><strong>Yes.</strong> Chat still carries it through six signatures (LOO-1263, stated in the PR).</td>
     </tr>
     <tr>
       <td>My terminal survives a server restart and an install</td>
-      <td><code>meta.json</code>, <code>exit-record.json</code>, <code>native-client.json</code> per terminal,
-      written together by <code>start_session</code></td>
-      <td><strong>Yes; more files than ideas.</strong> Note A.</td>
+      <td>Three files per terminal, written and removed together</td>
+      <td><strong>Yes; more files than ideas</strong> (LOO-1265).</td>
     </tr>
     <tr>
       <td>A steer woke my idle Antigravity conversation in place</td>
       <td><code>session_runtime::wake</code>: end, then the same <code>start_locked</code> with the kept terminal</td>
-      <td><strong>Yes.</strong> One start path; the wake is a start that keeps its PTY.</td>
+      <td><strong>Yes.</strong></td>
     </tr>
     <tr>
       <td>Quitting ends the conversation cleanly</td>
-      <td><code>ExitSettlement</code>, one settle path for chat and held</td>
+      <td><code>ExitSettlement</code>, one settle path</td>
       <td><strong>Yes.</strong></td>
     </tr>
   </tbody>
 </table>
 
-<h2>The biggest mismatch: the environment has no owner</h2>
+<h2>The biggest mismatch: "the Machine's environment" is a name without a handle</h2>
 
-<p>The plan's decision 1 kept "both doors' answers": a shell open carries the shell's variables, every other door
-uses the Machine's. The wire says it that way:</p>
+<p>Pass 5 made the rule uniform, which review 5 asked for. Here is the whole of it in code:</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/wire.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/wire.rs:224-251</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -221,31 +221,9 @@ pub enum ServerOperation {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="224"><td class="lf-ln lf-ln-old">224</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Start the Session&#39;s agent in this build&#39;s holder and answer</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="225"><td class="lf-ln lf-ln-old">225</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// `{terminal_id}`. `env` is the caller&#39;s whole environment; the server&#39;s</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="226"><td class="lf-ln lf-ln-old">226</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// is not used. Repeating `request` answers the terminal it started.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="227"><td class="lf-ln lf-ln-old">227</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// This is the only operation here that creates a process.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="228"><td class="lf-ln lf-ln-old">228</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    #[serde(rename = &quot;session.start&quot;)]</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="229"><td class="lf-ln lf-ln-old">229</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    #[schemars(extend(&quot;x-result&quot; = generator.subschema_for::&lt;SessionStarted&gt;()))]</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="230"><td class="lf-ln lf-ln-old">230</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    SessionStart {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="231"><td class="lf-ln lf-ln-old">231</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        session: Option&lt;loopflow_model::id::LfSessionId&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="232"><td class="lf-ln lf-ln-old">232</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        request: String,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="233"><td class="lf-ln lf-ln-old">233</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        argv: Vec&lt;String&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="234"><td class="lf-ln lf-ln-old">234</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        cwd: std::path::PathBuf,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="235"><td class="lf-ln lf-ln-old">235</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        env: Vec&lt;(String, String)&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="236"><td class="lf-ln lf-ln-old">236</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        rows: u16,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="237"><td class="lf-ln lf-ln-old">237</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        cols: u16,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="238"><td class="lf-ln lf-ln-old">238</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        /// The Desktop pane (`LF_TERMINAL_ID`) the caller&#39;s own terminal was</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="239"><td class="lf-ln lf-ln-old">239</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        /// validated as; the held child continues it on its PTY. Null outside</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="240"><td class="lf-ln lf-ln-old">240</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        /// a pane.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="241"><td class="lf-ln lf-ln-old">241</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="242"><td class="lf-ln lf-ln-old">242</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        placement: Option&lt;String&gt;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="243"><td class="lf-ln lf-ln-old">243</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    },</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="244"><td class="lf-ln lf-ln-old">244</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Continue an existing Session in a held terminal: `lf session resume`</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="245"><td class="lf-ln lf-ln-old">245</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// of exactly `session`, in its directory, with the server&#39;s environment.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="246"><td class="lf-ln lf-ln-old">246</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Answers `{terminal_id}`; repeating `request` answers the terminal it</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="247"><td class="lf-ln lf-ln-old">247</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// started. For a client with no environment of its own to send. A</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="248"><td class="lf-ln lf-ln-old">248</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Session another Machine runs continues there.</td></tr>
-<tr class="lf-add lf-code-row" data-line="224"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">224</td><td class="lf-sign">+</td><td>    /// Open an existing Session in a held terminal. Repeating `request`</td></tr>
-<tr class="lf-add lf-code-row" data-line="225"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">225</td><td class="lf-sign">+</td><td>    /// answers the terminal it started. A Session on another Machine</td></tr>
-<tr class="lf-add lf-code-row" data-line="226"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">226</td><td class="lf-sign">+</td><td>    /// opens with that Machine&#39;s environment.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="249" data-line="227"><td class="lf-ln lf-ln-old">249</td><td class="lf-ln lf-ln-new">227</td><td class="lf-sign"> </td><td>    #[serde(rename = &quot;session.continue&quot;)]</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="250" data-line="228"><td class="lf-ln lf-ln-old">250</td><td class="lf-ln lf-ln-new">228</td><td class="lf-sign"> </td><td>    #[schemars(extend(&quot;x-result&quot; = generator.subschema_for::&lt;SessionStarted&gt;()))]</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="251" data-line="229"><td class="lf-ln lf-ln-old">251</td><td class="lf-ln lf-ln-new">229</td><td class="lf-sign"> </td><td>    SessionContinue {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -264,6 +242,12 @@ pub enum ServerOperation {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="264" data-line="242"><td class="lf-ln lf-ln-old">264</td><td class="lf-ln lf-ln-new">242</td><td class="lf-sign"> </td><td>        /// Session&#39;s own.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="265" data-line="243"><td class="lf-ln lf-ln-old">265</td><td class="lf-ln lf-ln-new">243</td><td class="lf-sign"> </td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="266" data-line="244"><td class="lf-ln lf-ln-old">266</td><td class="lf-ln lf-ln-new">244</td><td class="lf-sign"> </td><td>        agent: Option&lt;String&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="245"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">245</td><td class="lf-sign">+</td><td>        /// The local terminal&#39;s environment, or null for the server&#39;s.</td></tr>
-<tr class="lf-add lf-code-row" data-line="246"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">246</td><td class="lf-sign">+</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="247"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">247</td><td class="lf-sign">+</td><td>        env: Option&lt;Vec&lt;(String, String)&gt;&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="248"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">248</td><td class="lf-sign">+</td><td>        /// The local terminal&#39;s validated Desktop pane, when present.</td></tr>
-<tr class="lf-add lf-code-row" data-line="249"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">249</td><td class="lf-sign">+</td><td>        #[serde(deserialize_with = &quot;Option::deserialize&quot;)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="250"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">250</td><td class="lf-sign">+</td><td>        placement: Option&lt;String&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="267" data-line="251"><td class="lf-ln lf-ln-old">267</td><td class="lf-ln lf-ln-new">251</td><td class="lf-sign"> </td><td>    },</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/session_runtime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/session_runtime.rs:144-153</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    let mut env: BTreeMap&lt;_, _&gt; = std::env::vars_os()</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        .filter_map(|(name, value)| {</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            let name = name.into_string().ok()?;</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>            (!name.starts_with(&quot;LF_&quot;)).then_some((name, value.into_string().ok()?))</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        })</td></tr>
+<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>        .collect();</td></tr>
+<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>    let machine = loopflow_execution::os_process::execution_context()?;</td></tr>
+<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>    env.insert(&quot;LF_HOME&quot;.into(), machine.lf_home.display().to_string());</td></tr>
+<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>    env.insert(&quot;LF_BIN&quot;.into(), machine.lf_bin.display().to_string());</td></tr>
+<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>    loopflow_execution::transport::registry::held_environment(&amp;mut env);</td></tr>
 </tbody></table></div></div>
 
-<p>But a provider is started more than once in a conversation's life, and only one of the starts has a shell
-behind it. A wake and a recovery start with no environment, so they get the server's:</p>
+<p>And what that process is born with on the default Machine. The service definition sets only Loopflow's own
+variables (the Linux unit is shown; on macOS the server is a registered background item, whose definition I did
+not read), the OS supplies the little a login service gets, and <code>lf</code> appends the usual tool directories
+to <code>PATH</code> (<code>os_process::repair_path</code>: <code>~/.local/bin</code>, Homebrew,
+<code>~/.cargo/bin</code>, …):</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/session_runtime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/session_runtime.rs:73-83</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        let request = format!(</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>            &quot;{}wake:{}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>            loopflow_execution::ops::recovery::RECOVER_REQUEST,</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>            uuid::Uuid::new_v4()</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        start_locked(</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            terminals,</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>            Start::new(session, request),</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            &amp;|_| {},</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>            Some((kept, steers)),</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>        )?;</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/session_runtime.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/session_runtime.rs:146-154</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>    let mut env: BTreeMap&lt;_, _&gt; = match start.env {</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        Some(env) =&gt; env.into_iter().collect(),</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        None =&gt; std::env::vars_os()</td></tr>
-<tr class="lf-code-row" data-line="149"><td class="lf-ln lf-ln-single">149</td><td>            .filter_map(|(name, value)| {</td></tr>
-<tr class="lf-code-row" data-line="150"><td class="lf-ln lf-ln-single">150</td><td>                let name = name.into_string().ok()?;</td></tr>
-<tr class="lf-code-row" data-line="151"><td class="lf-ln lf-ln-single">151</td><td>                (!name.starts_with(&quot;LF_&quot;)).then_some((name, value.into_string().ok()?))</td></tr>
-<tr class="lf-code-row" data-line="152"><td class="lf-ln lf-ln-single">152</td><td>            })</td></tr>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>            .collect(),</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    };</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server/linux.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server/linux.rs:92</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="92"><td class="lf-ln lf-ln-single">92</td><td>            &quot;[Unit]\nDescription=Loopflow server\n[Service]\nExecStart={executable_argument} server run\nEnvironment={home_environment}\nEnvironment={binary_environment}\nRestart=on-failure\nKillMode=process\n[Install]\nWantedBy=default.target\n&quot;</td></tr>
 </tbody></table></div></div>
 
-<p><strong>Normal path.</strong> Desktop opens the conversation: the Machine's environment, every time. Nothing
-to learn.</p>
+<p>So in practice "the Machine's environment" is: your home, a <code>PATH</code> that finds the providers,
+<code>git</code>, <code>gh</code> and <code>cargo</code>, and nothing from your shell startup files. The docs say
+it in one sentence that reads as if there were more to it:</p>
 
-<p><strong>Likely case that breaks the rule a person was taught.</strong> Open LOO-12 from a shell with an
-<code>.envrc</code> loaded. The agent's tools see the project's variables. Then any of: a steer wakes an idle
-Antigravity conversation; the server recovers it after a crash; <code>lf machine</code> credentials change and
-<code>restart_provider</code> runs; you quit and reopen it from Desktop. Same conversation, same terminal for the
-wake, a different environment, and nothing says so. The doc sentence "opening from a terminal passes that shell's
-environment" is true for one start out of several.</p>
-
-<p><strong>What the server does afterwards.</strong> Having launched a provider with someone else's environment,
-the server still looks things up with its own. Pi is the one I traced: the launch arguments use the passed
-environment, the later transcript lookup does not.</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/pi.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/pi.rs:109-117</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>/// The file holding a recorded Pi thread. A managed launch records the file Pi</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>/// reports; a bare launch records the `--session-id` lf gave it, which Pi</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>/// keeps as `&lt;agent dir&gt;/sessions/&lt;cwd&gt;/&lt;time&gt;_&lt;id&gt;.jsonl`.</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>pub(crate) fn conversation_file(token: &amp;AgentSessionId) -&gt; PathBuf {</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    let agent_dir = std::env::var_os(&quot;PI_CODING_AGENT_DIR&quot;)</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        .map(PathBuf::from)</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        .or_else(|| dirs::home_dir().map(|home| home.join(&quot;.pi/agent&quot;)));</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>    find_conversation_file(token, agent_dir)</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="docs/sessions.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/sessions.md:94-99</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -81,6 +94,9 @@ lf -b : &#39;printf &quot;rex=%s tmux=%s\n&quot; &quot;${REX_BLOCK:-}&quot; &quot;${TMUX_PANE:-}&quot;&#39;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="81" data-line="94"><td class="lf-ln lf-ln-old">81</td><td class="lf-ln lf-ln-new">94</td><td class="lf-sign"> </td><td>Reopen a held work session in another pane and `lf open --focus` follows</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="82" data-line="95"><td class="lf-ln lf-ln-old">82</td><td class="lf-ln lf-ln-new">95</td><td class="lf-sign"> </td><td>you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="83" data-line="96"><td class="lf-ln lf-ln-old">83</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="97"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign">+</td><td>A work session runs in its Machine server&#39;s environment on every start,</td></tr>
+<tr class="lf-add lf-code-row" data-line="98"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign">+</td><td>including recovery and idle wake. A chat runs in your shell&#39;s environment.</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td></td></tr>
 </tbody></table></div></div>
 
-<p>This is narrow in itself (it needs <code>PI_CODING_AGENT_DIR</code> set only in the shell). It is here because
-it is the shape of every future bug under "per door": each server-side read about a running provider has to be
-handed the opener's environment, which the server does not keep.</p>
+<p><strong>Normal path.</strong> Desktop, phone, recovery, wake: unchanged from the base, where
+<code>session.continue</code> already said "with the server's environment". Providers sign in through their own
+login files under <code>HOME</code>, so they work. This is how the setup this work serves has been running.</p>
+
+<p><strong>What changes for the shell door.</strong> On the base, <code>session.start</code> carried "the
+caller's whole environment; the server's is not used". Now it carries none. Three likely meetings with that:</p>
+
+<ul>
+  <li><strong>A key exported in <code>.zshrc</code>.</strong> <code>docs/config.md</code> still says of Pi "API
+  keys in your environment or Doppler work automatically". For a Pi work session that is now true only of
+  Doppler.</li>
+  <li><strong>A per-shell provider home.</strong> Start a chat with <code>CLAUDE_CONFIG_DIR</code> or
+  <code>CODEX_HOME</code> pointing somewhere other than the default (an account switcher does this), bind it to a
+  Task, reopen it. It is now a work session, started without that variable; the provider looks for the
+  conversation under the default home. On the base this failed only from Desktop; now it fails from the shell
+  too. I did not run this.</li>
+  <li><strong>A version manager.</strong> <code>nvm</code>, <code>mise</code> or <code>direnv</code> put tools on
+  <code>PATH</code> from shell startup. The agent's own shell commands in a work session will not see them unless
+  they are also set in a file every shell reads (<code>.zshenv</code>).</li>
+</ul>
+
+<p>None of these argues for putting <code>env</code> back on the wire: review 5's reason stands (only the first
+start has a shell behind it). They argue for telling the person what they have.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Built now.</strong></p>
-    <pre>session.continue { …, env: [[name, value]…] | null, placement }
-
-start from a shell      -> shell's variables
-start from Desktop      -> Machine's
-phone, recovery         -> Machine's
-idle wake, same pane    -> Machine's
-credential restart      -> Machine's
-Task on another Machine -> that Machine's (env dropped)
-server-side lookups     -> Machine's, always</pre>
-    <p>Docs teach the split. The server filters an incoming <code>env</code> by where the connection came from.</p>
+    <p><strong>Docs at HEAD.</strong></p>
+    <pre>A work session runs in its Machine server's
+environment on every start, including recovery
+and idle wake. A chat runs in your shell's
+environment.</pre>
+    <p>True, and it leaves the reader to discover what the server's environment lacks by having a command fail
+    inside an agent.</p>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
     <p><strong>Proposed (not built).</strong></p>
-    <pre>session.continue { …, placement }
-
-every start             -> the Machine's environment
-server-side lookups     -> the same one</pre>
-    <p>Docs lose a paragraph: "a work session runs in its Machine's environment; a chat runs in your shell's".
-    The <code>env</code> field, the local-origin filter, the forwarding rule and security-review item go.
-    <code>LaunchContext.env</code> stays, because chat still launches from a shell.</p>
+    <pre>A work session runs in its Machine server's
+environment on every start, including recovery
+and idle wake. The server starts at login
+without your shell's startup files: it has your
+home directory and a PATH that finds providers
+and common tools, and nothing you export in
+.zshrc. Provider logins work because they live
+in your home directory. A chat runs in your
+shell's environment.</pre>
+    <p>Plus one clause in <code>docs/config.md</code> (Pi's "API keys in your environment … work automatically"
+    applies to chats and headless runs started from a shell). No code.</p>
   
   </div>
 </div>
 
 
-<p><strong>What must survive:</strong> the provider is found. Desktop opens already depend on the Machine's
-<code>PATH</code> finding <code>claude</code> and the rest, so this holds wherever Desktop works today.
-<strong>What changes on purpose:</strong> variables that exist only in a shell (direnv, an exported API key) stop
-reaching a work session opened from that shell. <strong>What would break the proposal:</strong> someone whose only
-door is the shell and whose providers authenticate from a shell-only variable. They would need that variable in
-the Machine's environment or in <code>lf</code> settings. <strong>Passed over:</strong> remembering the first
-open's environment on the Session (secrets at rest; the plan already rejected it); keeping the split and
-documenting the restarts (true, but it documents a surprise instead of removing it). Removing <code>env</code>
-later is still possible; nothing here is permanent for a product with no stable wire.</p>
+<p><strong>What must survive:</strong> one environment for every start. <strong>What changes on purpose:</strong>
+nothing in behavior; the docs stop implying there is more. <strong>Passed over here, asked below:</strong> giving
+the Machine's environment real content by having the server read the login shell's environment once at startup.
+That is new behavior with its own failure mode (a slow or interactive startup file), so it is a question and a
+separate outcome, not a fix inside this PR.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. A work session runs in its Machine&#39;s environment, from every door</span>
+    <span class="lf-decision-title">1. Say what the Machine&#39;s environment holds, where the docs name it</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work, pending question 1: it reverses a choice the plan took for ship review. Drop <code>env</code>
-  from <code>session.continue</code> (Rust, Swift <code>encodeNil</code>, fixture, schema), the
-  <code>local_environment</code> filter in <code>service.rs</code>, the <code>from_terminal</code> branch in
-  <code>continue_session</code>, and the two doc paragraphs. <code>placement</code> stays: it names the pane, not
-  the process.</p>
+  <p>This work: Pass 5 introduced the phrase and removed the door that used to hide the gap. Three sentences in
+  <code>docs/sessions.md</code> as above, the same fact in <code>docs/dev/environment.md</code>, and the Pi clause
+  in <code>docs/config.md</code>. Docs claim only what exists, so no "set it here" instruction is proposed: there
+  is no supported place today.</p>
 </div>
-  <div data-choice="f1" data-label="1. A work session runs in its Machine&#39;s environment, from every door">
+  <div data-choice="f1" data-label="1. Say what the Machine&#39;s environment holds, where the docs name it">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1165,81 +1087,16 @@ later is still possible; nothing here is permanent for a product with no stable 
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Progress carries seconds that nothing reads</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. A place to put a variable for Task conversations</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>This work. Every consumer discards it: the CLI closure is <code>|step, _|</code>, the phone's is
-  <code>step, _</code>, the Desktop status socket takes the text. The steps that have a duration already say it
-  ("Checkout ready 1.2 s"). Make the frame <code>Progress { id, step }</code>; the fixture, the Swift case and
-  both callback types shrink with it.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport.rs:295-311</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    if let Some(desktop) = &amp;mut desktop {</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        desktop.preparing(&quot;Preparing conversation&quot;);</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>    let terminal_environment = desktop.is_none() &amp;&amp; !streaming;</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>    let terminal = continue_session(</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>        session,</td></tr>
-<tr class="lf-code-row" data-line="301"><td class="lf-ln lf-ln-single">301</td><td>        request,</td></tr>
-<tr class="lf-code-row" data-line="302"><td class="lf-ln lf-ln-single">302</td><td>        agent,</td></tr>
-<tr class="lf-code-row" data-line="303"><td class="lf-ln lf-ln-single">303</td><td>        terminal_environment,</td></tr>
-<tr class="lf-code-row" data-line="304"><td class="lf-ln lf-ln-single">304</td><td>        &amp;mut |step, _| {</td></tr>
-<tr class="lf-code-row" data-line="305"><td class="lf-ln lf-ln-single">305</td><td>            if let Some(desktop) = &amp;mut desktop {</td></tr>
-<tr class="lf-code-row" data-line="306"><td class="lf-ln lf-ln-single">306</td><td>                desktop.preparing(&amp;step);</td></tr>
-<tr class="lf-code-row" data-line="307"><td class="lf-ln lf-ln-single">307</td><td>            } else if streaming {</td></tr>
-<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>                eprintln!(&quot;{step}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>            } else if let Some(startup) = &amp;startup {</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>                startup.note(step.clone());</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>                startup.stage(step);</td></tr>
-</tbody></table></div></div>
+  <p>A separate outcome, and only if question 1 says someone needs it. What it would take: at startup the server
+  runs the login shell once to print its environment and uses that as the base for every work session; restarting
+  the server refreshes it; a startup file that hangs or prompts needs a deadline and a fallback to today's
+  environment. That is machinery for a use nobody has reported, so the recommendation is to not build it now.</p>
 </div>
-  <div data-choice="f2" data-label="2. Progress carries seconds that nothing reads">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Name the operation for what it does: session.open</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>This work, and cosmetic enough that it is not a question. With <code>session.start</code> gone, one
-  operation makes sure a Session has a held terminal and answers it; its own doc comment begins "Open an existing
-  Session". Today that single action reads as resume (CLI), continue (wire), start
-  (<code>session_runtime::start</code>, <code>start_session</code>, <code>SessionStarted</code>) and open (docs).
-  This PR already edits the Swift case, the fixture and the schema for this operation, so the rename costs one
-  more line in each. <strong>Passed over:</strong> leaving it for later, which means touching all three clients
-  again for a name. Also stale after the cutover: <code>transport::delegates_session</code> (nothing is delegated;
-  it answers "does the Machine open this one").</p>
-</div>
-  <div data-choice="f3" data-label="3. Name the operation for what it does: session.open">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Say what happened to the launch lock</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>The plan's "Done when" says no five-layer <code>Option&lt;File&gt;</code> threading. The struct fields are
-  gone, but the chat path still passes <code>launch_lock: Option&lt;File&gt;</code> through
-  <code>dispatch_launch</code>, <code>execute_target</code>, <code>run</code>, <code>run_prompt</code>,
-  <code>launch_session</code> and <code>native_session::run</code>. The reason is real: chat resolves the Session
-  under the lock in <code>open_waiting</code> and spawns six calls later. This work: state it that way in the PR
-  instead of claiming the deletion. A separate outcome: chat resolves and launches inside one function that owns
-  the lock, as <code>session_runtime::start</code> does. It fits LOO-1263, which already merges the modules those
-  six functions cross.</p>
-</div>
-  <div data-choice="f4" data-label="4. Say what happened to the launch lock">
+  <div data-choice="f2" data-label="2. A place to put a variable for Task conversations">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1250,43 +1107,47 @@ later is still possible; nothing here is permanent for a product with no stable 
 <h2>Notes (not findings)</h2>
 
 <ul>
-  <li><strong>A. Three files and a flag per terminal.</strong> <code>meta.json</code> (session, request,
-  <code>direct</code>), <code>exit-record.json</code> (request again, the settlement) and
-  <code>native-client.json</code> are written by one function and removed together. One receipt would do, once
-  terminals from older builds have drained. <code>Meta.direct</code> exists only to tell those terminals apart and
-  carries no removal marker; add it to LOO-1265 beside <code>LegacyExitRecord</code>.</li>
-  <li><strong>B. Credential restart stops, unlocks, then asks.</strong> <code>restart_provider</code> takes the
-  launch lock, stops the agent, drops the lock and sends <code>session.continue</code>. The server's start
-  re-checks under its own lock, so nothing breaks; it is the one remaining drop-and-retake. No machinery
+  <li><strong>A. "Open" on the wire, "start" in the server.</strong> <code>session.open</code> answers
+  <code>SessionStarted</code>, handled by <code>session_runtime::start</code> with a <code>Start</code>. Read as
+  two ideas it is fine: open is the request (which may find a terminal already there), start is the launch. The
+  one odd spot is <code>SessionStarted</code> as the answer to an open that started nothing; it is shared with
+  <code>task.shell.start</code>, so leave it.</li>
+  <li><strong>B. <code>request</code> carries two ideas.</strong> It is the repeat-safe key for an open, and its
+  <code>recover:</code> prefix marks a server-initiated start (<code>ops/recovery.rs</code>); a wake's is
+  <code>recover:wake:&lt;uuid&gt;</code>. Works; a typed origin would say it. Not asked for.</li>
+  <li><strong>C. A custom <code>LF_HOME</code> server</strong> is an ordinary detached process, so its
+  "Machine's environment" is whatever shell first needed it. Test and development setups only; no change
   proposed.</li>
-  <li><strong>C. The server builds a <code>Cli</code> to say "this agent".</strong> <code>start_locked</code>
-  constructs <code>crate::lf::Cli { agent, ..Default::default() }</code> for its settings and installs them
-  thread-locally on the blocking thread. It works because the start stays on that thread. Speculative: a callee
-  that hops threads would read no override.</li>
-  <li><strong>D. <code>record_start_failure(session, None)</code> means "clear it".</strong> A name that hides
-  what happens on the success path of <code>wake</code>.</li>
-  <li><strong>E. Taken for ship review, not re-asked:</strong> an Antigravity conversation left open across
-  <code>lf install</code> takes its steer on the next turn until reopened (plan decision 0, a).</li>
-  <li><strong>F. Tests I looked for and did not find by name:</strong> targets 2, 5, 6 and 8 as served-start
-  tests. They may exist under other names; the plan reports the isolated runs as passing.</li>
+  <li><strong>D. Desktop's base behavior, as read.</strong> Review 5 said always-the-Machine's "is what Desktop
+  already does". The Swift link sent <code>session.continue</code> on the base; the pane's own
+  <code>lf session resume</code> ran under the app's environment, which is as bare as the server's. I did not
+  run a Desktop build to compare them.</li>
+  <li><strong>E. Carried from review 5, unchanged:</strong> credential restart drops and retakes the launch
+  lock; the server builds a <code>Cli</code> to select agent settings; <code>record_start_failure(session,
+  None)</code> means "clear"; an Antigravity conversation left open across <code>lf install</code> takes its steer
+  on the next turn until reopened. All are in the plan's deferred list.</li>
 </ul>
 
 <h2>Question</h2>
 
-<div data-choice="q1" data-label="1. Which environment does a Task conversation's agent get?">
-  <p><strong>1. Which environment does a Task conversation's agent get?</strong> Today, if you open a Task
-  conversation from a shell, the agent sees that shell's variables (a loaded <code>.envrc</code>, an exported
-  key). If you open it from Desktop or the phone, it sees the Machine's. And whenever Loopflow restarts the agent
-  for you (waking an idle one for a steer, recovering after a crash, a credentials change), it switches to the
-  Machine's without saying so.</p>
-  <button data-value="a">a. Keep it: shell opens carry the shell's variables, restarts fall back to the Machine's</button>
-  <button data-value="b">b. Always the Machine's. A Task conversation behaves the same from every door; shell-only variables no longer reach it</button>
-  <p>Recommendation: <strong>b</strong>. It is what Desktop already does, it removes a rule people would have to
-  learn and that restarts break, and plain chats (<code>lf</code> in a shell) keep the shell's environment. It
-  changes what someone who only uses the shell gets, which is why it is asked.</p>
+<div data-choice="q1" data-label="1. What should a Task conversation's agent find in its environment?">
+  <p><strong>1. What should a Task conversation's agent find in its environment?</strong> After this change, a
+  Task conversation gets the same environment however you open it: your home directory and a PATH that finds the
+  providers and common tools. Nothing you export in your shell's startup files reaches it, even when you open it
+  from that shell. Before, opening from a shell passed that shell's variables along (until the first automatic
+  restart). This matters if you rely on a shell-exported API key, switch Claude or Codex accounts per shell with
+  <code>CLAUDE_CONFIG_DIR</code> / <code>CODEX_HOME</code>, or get tools from <code>nvm</code>, <code>mise</code>
+  or <code>direnv</code>.</p>
+  <button data-value="a">a. Ship it this way and say so plainly in the docs (finding 1)</button>
+  <button data-value="b">b. Also make the server read your login shell's environment when it starts, so a Task conversation has what a new terminal on that Machine would have (its own Task)</button>
+  <button data-value="c">c. Go back: opening from a shell passes that shell's variables; automatic restarts fall back to the Machine's</button>
+  <p>Recommendation: <strong>a</strong>. It is how Desktop, the phone and recovery have been working, and it is
+  the only rule that stays true across restarts. Choose b if any of the three cases above is part of how you
+  work; it can be added later without touching this change. c brings back the surprise review 5 removed. Nothing
+  here is permanent.</p>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1259"},"directory":"/Users/jack/src/loopflow.loo-1259-collapse-held-terminal","base":"a99a2834dc0217080743647a5c034bc907fc216e","head":"94d29db40b","path":".lf/scratch/concept-review.html","build_id":"71569afedd575804","protocol":{"revision":15,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1259"},"directory":"/Users/jack/src/loopflow.loo-1259-collapse-held-terminal","base":"43d3bde23080fd985c2c4eacea5e864a58c86b69","head":"1e2e992b20","path":".lf/scratch/concept-review.html","build_id":"85d9ba2f6724cb34","protocol":{"revision":15,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

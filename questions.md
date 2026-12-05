@@ -54,3 +54,5 @@ Reversible choices made during headless kickoff (marked for review in `.lf/scrat
 19. **Legacy receipt cleanup.** LOO-1265 tracks removal of the compatibility reader after pre-direct-launch holders have drained.
 
 20. **Rename `session.continue` → `session.open` (concept review 5, finding 3).** Taken headless; the wire has no stability promise and Rust and Swift ship together. Alternative: keep the name; passed over because this PR already edits the Swift case, fixture and schema for the operation.
+
+10. **What a work session's environment holds (concept review 6, Q1) — taken (a), for ship-review.** The server starts at login without shell startup files: `HOME`, a repaired `PATH`, Loopflow's variables. Docs now say so. (b) have the server read the login shell's environment at startup (own Task; needs a deadline/fallback); (c) shell opens pass shell variables again (restart surprise returns). Affects shell-exported API keys, per-shell `CLAUDE_CONFIG_DIR`/`CODEX_HOME`, `nvm`/`mise`/`direnv`.

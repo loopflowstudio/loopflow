@@ -296,17 +296,13 @@ Implemented in `1e2e992b20`. Rust, Swift, and the schema use `session.open` with
 
 ## Review targets
 
-For the review after Pass 5. Concept review 5 found the earlier targets met or met by construction (3, 4, 7, 9, 10, 11 yes; 1 mostly; 5 by construction).
-
-1. A work session's provider gets the Machine server's environment from every door: no start operation carries `env`, no server code branches on the client's origin to accept one, and the docs say so in one sentence. `pi.rs::conversation_file` and the launch read the same environment.
-2. Progress frames are `{id, step}` in Rust, Swift and the fixture; no caller receives a duration it discards.
-3. One name for the action across the wire, the server and the docs: `session.open`; no `session.continue`, `SessionContinue`, `continue_session` or `delegates_session` remains outside history.
-4. Claude in a held terminal receives a 400 KB first message with no prompt in argv or env, then accepts a viewer's keys — through a real served start (test).
-5. A failed first open answers one error on the request and leaves no held terminal — through a real served start (test).
-6. The PR body describes the launch lock as it is: struct-field threading deleted, the chat path still passes the owned `Option<File>` from `open_waiting` to spawn (collapse deferred to LOO-1263).
+Concept review 6 (at `1e2e992b20`) found all six Pass 5 targets met: no `env` on `session.open`; `Progress {id, step}` in Rust, Swift and the fixture; one name `session.open`; the served 400 KB Claude first-message test; the served failed-open test; the PR's launch-lock wording. Its one finding (the docs named "the Machine server's environment" without saying what it holds) is fixed in this realign: `docs/sessions.md`, `docs/dev/environment.md`, and the Pi clause in `docs/config.md`. No targets remain for another pass.
 
 ## Deferred findings
 
+- **Server reads the login shell's environment at startup** (review 6, question 1 option b). Would give work sessions shell-exported keys, per-shell `CLAUDE_CONFIG_DIR`/`CODEX_HOME`, and `nvm`/`mise`/`direnv` tools. Needs a deadline and fallback for slow or interactive startup files; its own Task, only if someone relies on those cases.
+- **Inside the server the open is called "start"** (review 6, note A): `SessionStarted` answers an open that may start nothing; shared with `task.shell.start`, leave it.
+- **`request` doubles as origin marker** (review 6, note B): `recover:`/`recover:wake:` prefixes; a typed origin would say it. Not asked for.
 - **Preparation panic or hang inside the server** (note E, speculative). `spawn_blocking` and the per-Session lock contain it to that Session; held agents do not depend on the server. No machinery.
 - **Rex still shows `lf`** (note D). The viewer relay stays the pane's foreground program; the 2026-11-05 agent-in-terminal sketch is neither revived nor foreclosed.
 - **Older holder silently ignores a launch path** (review 2, note B). Moot once the server sends starts only to its own build's holder and wake uses `End`+`Start`.
@@ -330,7 +326,7 @@ For the review after Pass 5. Concept review 5 found the earlier targets met or m
 **Loop status:** Passes 1, 4, and 5 are implemented. Concept review 5 assessed Passes 1 and 4. Pass 5 passed eight focused Rust transport tests and the generated schema check. The two focused Swift suites passed all 35 tests in an isolated package built from the repository's Loopflow and LoopflowMobile targets, with Desktop and the full suites left to CI.
 
 0. **Antigravity wake for terminals open across `lf install`** (review 3, question 1) — taken as (a): the steer waits for the next turn; reopening restores idle wake. Matches recorded direction that old-peer support is rejected; lasts only until each old conversation is reopened. (b) close and reopen in a new terminal (loses scrollback); (c) keep the in-PTY launcher for old terminals (defers the Task's main deletion). For `ship-review`; not undoable for a shipped release.
-1. **Environment per door** — taken headless as (b) always the Machine's, reversing the kickoff's (a) on concept review 5 (restarts made (a) untrue after the first start). For `ship-review`; reverting is re-adding one nullable field.
+1. **Environment per door** — taken headless as (b) always the Machine's, reversing the kickoff's (a) on concept review 5 (restarts made (a) untrue after the first start). For `ship-review`; reverting is re-adding one nullable field. **Review 6 question 1** (what that environment holds) taken headless as (a): ship it and say plainly in the docs that the server has `HOME` and a repaired `PATH` but nothing from shell startup files. Passed over (b) server reads the login shell's environment at startup (deferred, own Task) and (c) shell opens pass the shell's variables again (brings back the restart surprise). For `ship-review`: a shell-exported API key, per-shell provider home, or version-manager tool no longer reaches a work session opened from that shell.
 2. **Capture and replay retention — decided: (a) 90 days for both prompts/replay and `--context`/`--instructions`** (`turns` stay permanent; dates legacy `$LF_HOME/runs/` reader removal). Recorded in Wave `runtime` memory and carried into `LOO-1264`.
 3. **One PR or three — decided: (b) three Tasks/PRs.** LOO-1259 ships Passes 1, 4, and 5 (direct start, shared framing, and Machine-owned startup environment). Pass 2 filed as `LOO-1264`; Pass 3 filed as `LOO-1263`.
 
@@ -338,7 +334,7 @@ For the review after Pass 5. Concept review 5 found the earlier targets met or m
 
 ## User-facing docs written
 
-- `docs/sessions.md` — startup progress and error reporting from the server across terminal/Desktop/phone, and rev-≤4 Antigravity wake note (added with step 2b.6). Pass 5 documents the Machine server's environment for work sessions.
+- `docs/sessions.md` — startup progress and error reporting from the server across terminal/Desktop/phone, and rev-≤4 Antigravity wake note (added with step 2b.6). Pass 5 documents the Machine server's environment for work sessions; realign after review 6 says what it holds (home, repaired `PATH`, no shell startup files) there, in `docs/dev/environment.md`, and in `docs/config.md`'s Pi paragraph.
 - `docs/troubleshooting.md` — direct provider-under-`lf holder run` process tree in `ps`. (Trim Pass 2 hourly pruning / `history.db` capture paragraphs from `docs/telemetry.md`, `docs/security.md`, and `docs/troubleshooting.md` so they ship with `LOO-1264`, not ahead of code.)
 
 ---

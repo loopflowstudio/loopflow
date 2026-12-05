@@ -250,3 +250,7 @@ The release-upgrade proof compares the prior tagged Work ID with the candidate's
 ### CI repair for 8fafe35f44
 
 Use the Work CLI's title-only filing, status evidence, and synced settings contracts in tests. Keep the released served creation envelope intact. A peer resume still has to normalize its selector before deciding whether the Work moves. Keep the planning performance limits unchanged and batch settings ancestry for saved Work. Desktop's legacy Wave scope can read authored files but does not offer a shared Wave edit.
+
+### CI repair for 33ffbfc682
+
+Keep the released Session Wave column as a current-membership projection during the expand window. Recompute it from the moved Work subtree and use the Project fallback only for Waves with no Work row. Do not rewrite capture history or relax the ancestry check to allow the old tracker placement.

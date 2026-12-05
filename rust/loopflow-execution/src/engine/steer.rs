@@ -266,7 +266,7 @@ impl SteerDeliveryContext<'_> {
             return Delivery::NextChatTurn;
         }
         if let (Reach::Inbox(Inbox::Claude(key)), Some(thread)) = (&idle.reach, &idle.thread) {
-            if crate::harness::claude::inbox_org_mismatch(key, &idle.cwd, thread) {
+            if crate::harness::claude::inbox_would_refuse(key, &idle.cwd, thread) {
                 return Delivery::AccountMismatch;
             }
         }

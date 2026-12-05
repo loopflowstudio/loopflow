@@ -429,8 +429,8 @@ fn open_inbox(key: &Path, cwd: &Path, thread: &str) -> Result<Option<(UnixStream
     if record.session_id != thread {
         return Ok(None);
     }
-    if claude::inbox_org_mismatch(key, cwd, thread) {
-        tracing::debug!(thread, "Claude inbox wake waiting for its account to match");
+    if claude::inbox_would_refuse(key, cwd, thread) {
+        tracing::debug!(thread, "Claude inbox wake held by account switch");
         return Ok(None);
     }
     let socket = record
@@ -782,10 +782,9 @@ mod tests {
         }
 
         fn claude_login(&self, org: Option<&str>) {
-            let credentials = org.map_or_else(
-                || serde_json::json!({}),
-                |org| serde_json::json!({"claudeAiOauth":{"accountUuid":"active-account","organizationUuid":org}}),
-            );
+            let credentials = serde_json::json!({
+                "claudeAiOauth":{"accountUuid":"active-account","organizationUuid":org}
+            });
             std::fs::write(
                 self.home.path().join(".credentials.json"),
                 credentials.to_string(),
@@ -1524,10 +1523,25 @@ mod tests {
             listener.set_nonblocking(true).unwrap();
             fixture.claude_owner("native", owner);
             fixture.claude_login(login);
-            fixture
+            // An incomplete stored login must not inherit a foreign organization
+            // from the profile, even when the account IDs match.
+            std::fs::write(
+                fixture.home.path().join(".claude.json"),
+                r#"{"oauthAccount":{"accountUuid":"active-account","organizationUuid":"stale-org"}}"#,
+            )
+            .unwrap();
+            let steer = fixture
                 .store
                 .save_session_steer(session, "Fixture author", "wake up")
                 .unwrap();
+            let readers = SteerDeliveryContext::Server(None)
+                .read(&fixture.store, &steer.id)
+                .unwrap();
+            assert!(
+                readers.sessions[0].sentence.contains("is set to wake"),
+                "owner {owner:?}, login {login:?}: {}",
+                readers.sessions[0].sentence
+            );
 
             after_turn(&fixture.store, session, None);
 

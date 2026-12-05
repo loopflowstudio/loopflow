@@ -660,57 +660,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_incomplete_claude_login_only_uses_its_own_profile_organization() {
-        let claude = tempfile::tempdir().unwrap();
-        let root = claude.path();
-        let cwd = root.join("repo");
-        let key = root.join("sessions/42.peer.key");
-        let transcript = Claude.direct_transcript(root, &cwd, "thread").unwrap();
-        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
-        std::fs::write(
-            transcript,
-            r#"{"type":"session-owner","via":"login","accountUuid":"previous-account","organizationUuid":"previous-org"}"#,
-        )
-        .unwrap();
-        let creds = root.join(".credentials.json");
-        std::fs::write(
-            &creds,
-            r#"{"claudeAiOauth":{"accountUuid":"active-account"}}"#,
-        )
-        .unwrap();
-        let config = root.join(".claude.json");
-        let profile = |account: &str, approve: bool| {
-            std::fs::write(
-                &config,
-                serde_json::json!({
-                    "oauthAccount":{"accountUuid":account,"organizationUuid":"active-org"},
-                    "approvedAccountMoves":{"login:previous-account:previous-org>login:active-account:active-org":approve},
-                }).to_string(),
-            ).unwrap();
-        };
-        profile("active-account", false);
-        assert!(inbox_org_mismatch(&key, &cwd, "thread"));
-        profile("active-account", true);
-        assert!(!inbox_org_mismatch(&key, &cwd, "thread"));
-        profile("old-profile", false);
-        assert!(!inbox_org_mismatch(&key, &cwd, "thread"));
-    }
-
     #[cfg(target_os = "macos")]
     #[test]
     fn keychain_login_uses_the_inbox_home_and_takes_precedence_over_the_file() {
-        let _lock = crate::journal::test_env_lock();
-        let _environment = crate::test_ambient::EnvGuard::clear(&["HOME", "USER", "PATH"]);
-        let home = tempfile::tempdir().unwrap();
-        let claude = home.path().join(".claude");
-        let custom = home.path().join("other");
-        let security = home.path().join("security");
-        std::fs::write(&security, crate::test_support::FAKE_SECURITY).unwrap();
-        std::fs::set_permissions(&security, std::fs::Permissions::from_mode(0o755)).unwrap();
-        std::env::set_var("HOME", home.path());
-        std::env::set_var("USER", "fixture");
-        std::env::set_var("PATH", home.path());
+        const PROBE: &str = "LOOPFLOW_TEST_CLAUDE_KEYCHAIN_PROBE";
+        // Use the test binary's own isolated home and fake security without
+        // changing HOME or PATH for sibling tests.
+        if std::env::var_os(PROBE).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "harness::claude::tests::keychain_login_uses_the_inbox_home_and_takes_precedence_over_the_file",
+                ])
+                .env(PROBE, "1")
+                .env("USER", "fixture")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let home = dirs::home_dir().unwrap();
+        let claude = home.join(".claude");
+        let custom = home.join("other");
         std::fs::create_dir(&claude).unwrap();
         std::fs::create_dir(&custom).unwrap();
         std::fs::write(
@@ -719,7 +690,7 @@ mod tests {
         )
         .unwrap();
         let keychain = |service: &str, credentials: &str| {
-            assert!(std::process::Command::new(&security)
+            assert!(std::process::Command::new("security")
                 .args([
                     "add-generic-password",
                     "-s",
@@ -1469,7 +1440,6 @@ impl LoginAccount {
 #[derive(Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AccountConfig {
-    oauth_account: Option<LoginAccount>,
     approved_account_moves: Option<HashMap<String, bool>>,
 }
 
@@ -1569,8 +1539,8 @@ fn keychain_credentials(claude_dir: &Path) -> Option<StoredCredentials> {
     serde_json::from_slice(&output.stdout).ok()
 }
 
-/// Whether a Claude inbox must wait for someone to resolve an organization change.
-pub fn inbox_org_mismatch(key: &Path, cwd: &Path, thread: &str) -> bool {
+/// Whether Claude would refuse an inbox message because of an organization switch.
+pub fn inbox_would_refuse(key: &Path, cwd: &Path, thread: &str) -> bool {
     let Some(claude_dir) = key.parent().and_then(Path::parent) else {
         return false;
     };
@@ -1583,33 +1553,8 @@ pub fn inbox_org_mismatch(key: &Path, cwd: &Path, thread: &str) -> bool {
     let Some(owner_org) = owner.account.organization() else {
         return false;
     };
-    let Some(stored) = crate::observe::claude_login(claude_dir) else {
+    let Some(login) = crate::observe::claude_login(claude_dir) else {
         return false;
-    };
-    let read_config = || {
-        let home = dirs::home_dir();
-        let custom = !home
-            .as_ref()
-            .is_some_and(|home| home.join(".claude") == claude_dir);
-        let path = config_path(custom.then_some(claude_dir), home.as_deref())?;
-        crate::observe::claude_account_config(&path)
-    };
-    let needs_profile = stored.organization().is_none();
-    let config = needs_profile.then(read_config).flatten();
-    let login = if needs_profile {
-        let Some(profile) = config
-            .as_ref()
-            .and_then(|config| config.oauth_account.as_ref())
-        else {
-            return false;
-        };
-        // Claude does not borrow a different account's profile for an incomplete login.
-        if matches!((&stored.account_uuid, &profile.account_uuid), (Some(a), Some(b)) if a != b) {
-            return false;
-        }
-        profile
-    } else {
-        &stored
     };
     let Some(login_org) = login.organization() else {
         return false;
@@ -1617,13 +1562,17 @@ pub fn inbox_org_mismatch(key: &Path, cwd: &Path, thread: &str) -> bool {
     if owner_org.eq_ignore_ascii_case(login_org) {
         return false;
     }
-    let approved = owner.via.as_deref() == Some("login")
-        && owner.restricted.is_none()
-        && config
-            .clone()
-            .or_else(read_config)
-            .and_then(|config| config.approves(&owner.account, login))
-            == Some(true);
+    if owner.via.as_deref() != Some("login") || owner.restricted.is_some() {
+        return true;
+    }
+    let home = dirs::home_dir();
+    let custom = !home
+        .as_ref()
+        .is_some_and(|home| home.join(".claude") == claude_dir);
+    let approved = config_path(custom.then_some(claude_dir), home.as_deref())
+        .and_then(|path| crate::observe::claude_account_config(&path))
+        .and_then(|config| config.approves(&owner.account, &login))
+        == Some(true);
     !approved
 }
 

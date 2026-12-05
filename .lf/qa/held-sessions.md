@@ -75,8 +75,8 @@ says it will read the steer when you send a message, and `lf session steers`
 keeps it pending. "Copy to … and continue", then Continue, makes the in-place
 copy. Look for the new `sessionId` and the old one in `formerNames` in
 `$CLAUDE_CONFIG_DIR/sessions/<pid>.json`. The copy's first hook moves
-`agent_sessions.provider_thread`. `lf session show` lists a `started`
-transition within the same agent process.
+`agent_sessions.provider_thread`. In `lf session card <session-id> --json`, check
+`.session.transition` for a `started` transition within the same agent process.
 The waiting steer arrives on the copy.
 
 On Claude 2.1.337, "Don't ask again" for an unrestricted login-to-login move

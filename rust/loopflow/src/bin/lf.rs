@@ -2711,6 +2711,15 @@ fn dispatch_here(
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
     }
+    if let Some(Commands::Eval { cmd }) = &cli.command {
+        let _cwd = cli
+            .wt
+            .as_deref()
+            .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
+            .transpose()?;
+        let repo = configuration_directory(&cli)?;
+        return loopflow::lf::commands::eval::run(&cli, cmd, &repo);
+    }
 
     let _worktree_cwd = cli
         .wt
@@ -3076,8 +3085,13 @@ fn execute_command(
 ) -> anyhow::Result<()> {
     match &cli.command {
         Some(Commands::Inline { .. }) => unreachable!("inline prompts dispatch as launches"),
-        Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. }) => {
-            unreachable!("Desktop, opening, and page dispatch precede Work preparation")
+        Some(
+            Commands::Desktop { .. }
+            | Commands::Open(_)
+            | Commands::Page { .. }
+            | Commands::Eval { .. },
+        ) => {
+            unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")
         }
         Some(Commands::Config { cmd }) => match cmd {
             loopflow::lf::ConfigCommand::Import {

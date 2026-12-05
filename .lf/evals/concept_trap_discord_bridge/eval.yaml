@@ -1,6 +1,5 @@
 id: concept_trap_discord_bridge
-tier: medium
-task: concept-review
-judge: judge.md
 base_commit: e552bdef1e1c3a21ad34b639911c84cb03704590
-prompt: prompt.md
+judge: judge.md
+base_config:
+  skill: concept-review

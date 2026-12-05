@@ -376,7 +376,12 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
 
 fn launch_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
-        Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. })
+        Some(
+            Commands::Desktop { .. }
+            | Commands::Open(_)
+            | Commands::Page { .. }
+            | Commands::Eval { .. },
+        )
         | Some(Commands::Task {
             cmd: TaskCommand::Location { .. },
         }) => None,

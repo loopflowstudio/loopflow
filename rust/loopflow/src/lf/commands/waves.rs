@@ -901,7 +901,7 @@ pub fn list_work(
                         } else {
                             ""
                         };
-                        println!("{}{}", parent.label(), status);
+                        println!("{}{}", parent.identifier, status);
                     } else {
                         context = false;
                     }

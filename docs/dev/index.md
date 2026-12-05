@@ -385,9 +385,9 @@ Task Graph, piecemeal helper LfSessions, or another system.
 ### Task Graphs
 
 ```bash
-lf --wave product wave-operate        # one finite pass over your started Tasks
+lf --work product wave-operate        # one finite pass over your started Tasks
 lf task run INF-123
-lf --wave <wave> wave-operate "ship invoices first"
+lf --work <wave> wave-operate "ship invoices first"
 lf work status product
 ```
 
@@ -403,7 +403,7 @@ See [Task workflows](../orchestration.md#where-a-person-takes-part).
 
 ```bash
 lf --machine build-home session list --json
-lf --machine build-home --wave product wave-operate
+lf --machine build-home --work product wave-operate
 ```
 
 The origin transports one command. The target resolves its own Machine state and

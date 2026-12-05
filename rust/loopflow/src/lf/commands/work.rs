@@ -118,8 +118,8 @@ pub(crate) fn create_named(
                 .with_context(|| {
                     format!(
                         "Work {} was saved. Retry with `{}`",
-                        work.label(),
-                        tracker::make_project_command(work.label(), provider)
+                        work.identifier,
+                        tracker::make_project_command(&work.identifier, provider)
                     )
                 })?;
             require_work(&store, &repo.to_string(), id.as_str())?
@@ -266,7 +266,7 @@ pub(crate) fn retire(
             writeln!(
                 io.output,
                 "{}: retired; no open children moved",
-                work.label()
+                work.identifier
             )?;
         } else {
             let parent = store
@@ -278,7 +278,7 @@ pub(crate) fn retire(
             writeln!(
                 io.output,
                 "{}: retired; moved {count} open {unit} to {parent}",
-                work.label()
+                work.identifier
             )?;
         }
         Ok(())
@@ -304,7 +304,7 @@ pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Resul
             )?
         )?;
     } else {
-        writeln!(io.output, "{} · {}", work.label(), work.title)?;
+        writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     }
     Ok(())
 }

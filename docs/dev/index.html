@@ -1890,10 +1890,10 @@ scratch paths. Any caller may then use the ordinary Work and delivery commands.
 Those commands act on delivery facts, not on Graph-driving authority. <code>submit</code> and <code>land</code> therefore work the same whether the Task was pursued by a
 Task Graph, piecemeal helper LfSessions, or another system.</p>
 <h3 id="task-graphs">Task Graphs<a class="anchor-link" href="#task-graphs" title="Link to this section">#</a></h3>
-<pre tabindex="0"><code class="language-bash">lf --wave product wave-operate        # one finite pass over your started Tasks
+<pre tabindex="0"><code class="language-bash">lf --work product wave-operate        # one finite pass over your started Tasks
 lf task run INF-123
-lf --wave &lt;wave&gt; wave-operate &quot;ship invoices first&quot;
-lf wave status product
+lf --work &lt;wave&gt; wave-operate &quot;ship invoices first&quot;
+lf work status product
 </code></pre>
 <p><code>task run</code> places the Task and starts a fresh Graph process from its saved
 position, returning once the process registers. It stops at the next interactive
@@ -1904,7 +1904,7 @@ Task's graph position. Replanning keeps existing Task identity and execution.
 See <a href="https://loopflow.studio/docs/orchestration#where-a-person-takes-part">Task workflows</a>.</p>
 <h3 id="another-machine">Another machine<a class="anchor-link" href="#another-machine" title="Link to this section">#</a></h3>
 <pre tabindex="0"><code class="language-bash">lf --machine build-home session list --json
-lf --machine build-home --wave product wave-operate
+lf --machine build-home --work product wave-operate
 </code></pre>
 <p>The origin transports one command. The target resolves its own Machine state and
 runs the same <code>lf</code>. Reads are local unless this hop is explicit.</p>

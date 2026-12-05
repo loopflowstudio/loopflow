@@ -28,12 +28,6 @@ pub struct WorkRow {
     pub pinned: bool,
 }
 
-impl WorkRow {
-    pub fn label(&self) -> &str {
-        &self.identifier
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct WorkLink {
     pub work_id: WorkId,
@@ -168,16 +162,6 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         at(&snapshot, id)
-    }
-
-    /// Read the saved rows for an already selected family. The caller holds
-    /// each unnamed row's short identifier from the same task projection.
-    pub fn work_rows(
-        &self,
-        tasks: &[&crate::work::task::Task],
-    ) -> StoreResult<HashMap<WorkId, WorkRow>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        work_rows_in(&conn, tasks)
     }
 
     pub fn work_cost(&self, id: &WorkId) -> StoreResult<Option<f64>> {

@@ -188,7 +188,7 @@ pub async fn link_work_project(
     require_project_tracker(store, repo, provider)?;
     let _lock = super::planning_sync::lock_work_planning(work.id.as_str()).await?;
     if work.ended_at.is_some() {
-        return Err(message(format!("Work {} has ended", work.label())));
+        return Err(message(format!("Work {} has ended", work.identifier)));
     }
     if existing.is_none()
         && store

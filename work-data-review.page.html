@@ -1,0 +1,242 @@
+<h1>LOO-1199 Data Model, Hot Queries &amp; API Map</h1>
+<p>Focused review of the actual SQLite schema introduced by <code>unify_work_tree.sql</code>, the queries most likely to bottleneck as a Machine's store grows (backed by real <code>EXPLAIN QUERY PLAN</code> runs), and how CLI commands, server RPCs, and Hub v2 map onto these tables.</p>
+
+<h2>1. New &amp; changed tables</h2>
+<p><code>LOO-1199</code> extended <code>tasks</code> additively instead of rebuilding 21 foreign-key tables so pre-upgrade binaries stay compatible during rollout. Five new tables were added, <code>plan_changes</code> was rebuilt to carry <code>work_links</code>, and <code>tasks</code> / <code>tracker_actions</code> gained additive Work columns.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Table</th>
+      <th>Primary key / key indexes</th>
+      <th>Role</th>
+      <th>Sync boundary</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>work_links</code> <br><small>new</small></td>
+      <td>PK <code>id</code>; <code>idx_work_links_work(work_id)</code>; partial unique <code>(work_id, domain, provider, external_kind)</code>; partial unique <code>(repo_id, external_id, domain, provider)</code>; partial <code>(repo_id, external_identifier)</code></td>
+      <td>Generalized external bindings (<code>domain</code>: <code>tracker | docs | chat</code>) with <code>config_json</code>, <code>external_url</code>, soft-delete <code>unlinked_at</code>.</td>
+      <td>Synced via Hub v2 (<code>WorkLink</code>)</td>
+    </tr>
+    <tr>
+      <td><code>work_settings</code> <br><small>new</small></td>
+      <td><code>WITHOUT ROWID</code> PK <code>(work_id, key)</code></td>
+      <td>Personal typed config per Work node (<code>agent</code>, <code>model</code>, <code>machine</code>, etc.), inherited root-to-leaf.</td>
+      <td>Synced via Hub v2 (on <code>Work</code> / personal store)</td>
+    </tr>
+    <tr>
+      <td><code>work_pins</code> <br><small>new</small></td>
+      <td>PK <code>work_id</code></td>
+      <td>Sidebar pin bookmark on this Machine only.</td>
+      <td>Machine-local only (off Hub v2)</td>
+    </tr>
+    <tr>
+      <td><code>task_completion_requests</code> <br><small>new</small></td>
+      <td><code>WITHOUT ROWID</code> PK <code>task_id</code></td>
+      <td>Pending merge-wait completion request extracted off <code>tasks</code> so completion works without a local checkout.</td>
+      <td>Machine-local only</td>
+    </tr>
+    <tr>
+      <td><code>legacy_wave_imports</code> <br><small>new · temporary</small></td>
+      <td><code>WITHOUT ROWID</code> PK <code>(repo_id, path)</code>; <code>idx_legacy_wave_imports_work(work_id)</code></td>
+      <td>One-time <code>.lf/wave/</code> import receipt; scheduled for removal in follow-up Task <code>ee98b5</code>.</td>
+      <td>Machine-local only</td>
+    </tr>
+    <tr>
+      <td><code>plan_changes</code> <br><small>rebuilt</small></td>
+      <td>PK <code>seq</code>; unique <code>(owner_table, owner_id)</code>; <code>plan_changes_repo(repo, seq)</code></td>
+      <td>Hub v2 change cursor; <code>CHECK</code> expanded to include <code>'work_links'</code> alongside <code>tasks</code>, <code>work_memories</code>, <code>task_comments</code>.</td>
+      <td>Hub replication log</td>
+    </tr>
+    <tr>
+      <td><code>tasks</code> <br><small>extended</small></td>
+      <td>Added <code>short_name</code>, <code>superseded_by_id</code>; partial unique <code>tasks_sibling_work_name(parent_task_id, lower(short_name))</code>; partial <code>tasks_repository_work_name(repository_id, lower(short_name))</code>; partial <code>tasks_retired_names_by_parent(parent_task_id)</code>; <code>tasks_superseded_by</code></td>
+      <td>Physical host for all Work nodes (repo roots, named areas, leaf Work) during transition. Dual-writes to legacy <code>waves</code>/<code>projects</code> remain active for older readers.</td>
+      <td>Synced via Hub v2 (<code>Work</code>)</td>
+    </tr>
+    <tr>
+      <td><code>tracker_actions</code> <br><small>extended</small></td>
+      <td>Added <code>work_id</code>; <code>tracker_actions_work(work_id, subject, seq)</code></td>
+      <td>Outbound tracker mutation queue keyed by Work ID.</td>
+      <td>Hub / tracker queue</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Schema definitions on disk</h3>
+<lf-file path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="172-210"></lf-file>
+<lf-file path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="306-313"></lf-file>
+<lf-file path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="364-369"></lf-file>
+
+<h2>2. Most important queries &amp; performance bottlenecks</h2>
+<p>Every statement below was checked against the full migrated schema using SQLite <code>EXPLAIN QUERY PLAN</code> with bound parameters. Five queries dominate Work reads and writes — two have real scaling hazards on a live Machine store.</p>
+
+<h3>Bottleneck A · <code>select_in_scope</code> / <code>named_matches</code> scans all repo rows on every ticket lookup</h3>
+<p>When any CLI command or server RPC resolves a bare selector like <code>LOO-1199</code>, <code>select_in_scope</code> tries <code>named_matches</code> <strong>before</strong> checking <code>work_links</code>. Pass 1 (open names) hits <code>tasks_repository_work_name</code>. When that misses, Pass 2 checks ended names (<code>NOT (OPEN_WORK)</code>) — which does <strong>not</strong> match the partial index predicate, so SQLite scans <strong>every row in <code>idx_tasks_repository</code></strong> (1,219+ rows on a real Machine) before falling through to <code>work_links.external_identifier</code>.</p>
+
+<lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="54-153"></lf-file>
+
+<pre><code>=== EXPLAIN QUERY PLAN: named_matches (OPEN) ===
+  SEARCH w USING INDEX tasks_repository_work_name (repository_id=? AND &lt;expr&gt;=?)
+
+=== EXPLAIN QUERY PLAN: named_matches (ENDED — runs on every ticket miss like LOO-1199) ===
+  SEARCH w USING INDEX idx_tasks_repository (repository_id=?)   &lt;-- scans ALL repo rows!
+  SEARCH s USING AUTOMATIC PARTIAL COVERING INDEX (id=? AND repository=?) LEFT-JOIN
+  USE TEMP B-TREE FOR ORDER BY</code></pre>
+
+<p><strong>Fix:</strong> Index <code>tasks(repository_id, lower(short_name)) WHERE short_name IS NOT NULL</code> (drop the open-only filter — named Work rows are tiny, ~72 total on Jack's Machine) and/or resolve active <code>work_links.external_identifier</code> before falling back to retired names.</p>
+
+<h3>Bottleneck B · <code>work_rows_in</code> runs 2 correlated recursive CTEs + up to 3 <code>EXISTS</code> probes per ancestor per row</h3>
+<p>Compare <code>work_rows_in</code> against <code>work_links_in</code> right below it in the same file. <code>work_links_in</code> batches all selected IDs via <code>json_each(?1)</code> into a single recursive CTE. <code>work_rows_in</code> still runs <code>nearest_area("w.id")</code> and <code>work_path("w.id")</code> as <strong>per-row correlated scalar subqueries</strong> — and <code>work_path</code> itself runs up to three correlated <code>EXISTS</code> / <code>NOT EXISTS</code> collision checks against <code>tasks</code> for every ancestor segment.</p>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="327-351"></lf-file>
+<lf-file path="rust/loopflow-storage/src/work/ancestry.rs" lines="289-330"></lf-file>
+
+<pre><code>=== EXPLAIN QUERY PLAN: work_rows_in (with correlated nearest_area) ===
+  SCAN ids VIRTUAL TABLE INDEX 1:
+  SEARCH w USING INDEX sqlite_autoindex_tasks_1 (id=?)
+  CORRELATED SCALAR SUBQUERY 1
+    SEARCH p USING COVERING INDEX sqlite_autoindex_work_pins_1 (work_id=?)
+  CORRELATED SCALAR SUBQUERY 4                 &lt;-- re-runs recursive CTE per row!
+    CO-ROUTINE lineage
+    SEARCH tasks USING INDEX sqlite_autoindex_tasks_1 (id=?)
+    USE TEMP B-TREE FOR ORDER BY</code></pre>
+
+<p>On a 200-row board at depth 4, a single snapshot executes ~400 recursive CTEs plus up to 2,400 correlated collision probes. Batching <code>lineage</code> once over <code>json_each(?1)</code> (just like <code>work_links_in</code>) eliminates the per-row recursion.</p>
+
+<h3>Hot Query C · <code>work_links_in</code> batched effective-link resolution</h3>
+<p>Used by Desktop planning rows and <code>lf work links</code> to inherit tracker Projects and other links up the tree in one round trip. Well-structured overall, with two watch points: <code>idx_work_links_work(work_id)</code> includes soft-deleted tombstones (<code>unlinked_at IS NOT NULL</code>) and isn't covering, and the query builds two temp B-trees for windowing + final sort.</p>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="353-375"></lf-file>
+
+<pre><code>=== EXPLAIN QUERY PLAN: work_links_in ===
+  SCAN ids VIRTUAL TABLE INDEX 1:
+  SEARCH w USING INDEX sqlite_autoindex_tasks_1 (id=?)
+  SEARCH l USING INDEX idx_work_links_work (work_id=?)
+  USE TEMP B-TREE FOR ORDER BY   (window partition)
+  USE TEMP B-TREE FOR ORDER BY   (final order)</code></pre>
+
+<h3>Hot Query D · <code>work_cost</code> downward subtree spend rollup into <code>history.turns</code></h3>
+<p>Walks descendants via <code>tasks_parent(parent_task_id)</code> and sums <code>history.turns.cost_usd</code>. Notably strips CTE column affinity with <code>SELECT +id</code> so SQLite can seek the expression index on <code>COALESCE(task_id, wave_id, repository)</code>. Caveats: local Machine only (no peer fan-out), <code>tasks_parent</code> doesn't include <code>repository_id</code>, and attached <code>history.db</code> queries aren't checked by <code>query_plans::growing_scans</code>.</p>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="167-187"></lf-file>
+
+<h3>Hot Query E · <code>work_settings_lineage</code> &amp; <code>query_plans.rs</code> coverage blind spot</h3>
+<p><code>work_settings_lineage</code> seeks cleanly on the <code>WITHOUT ROWID</code> primary key <code>work_settings(work_id, key)</code>, though it runs <code>SELECT 1 FROM sqlite_schema WHERE name='work_settings'</code> on every call for pre-migration safety. More importantly, <code>query_plans.rs::GROWING</code> does <strong>not</strong> yet list <code>work_links</code>, <code>work_settings</code>, <code>work_pins</code>, or <code>plan_changes</code> — so future regressions on those tables won't fail the query-plan guard.</p>
+
+<lf-file path="rust/loopflow-storage/src/sqlite/work_records.rs" lines="158-210"></lf-file>
+<lf-file path="rust/loopflow-storage/src/query_plans.rs" lines="15-35"></lf-file>
+
+<h2>3. CLI &amp; Server API → Data Object map</h2>
+<p>The CLI (<code>lf work …</code>) and Hub v2 wire protocol (<code>PlanRecordKind</code>) are now Work-native, while the local/Desktop server RPC surface (<code>Read</code> / <code>Write</code>) still uses <code>task.*</code> and <code>wave.*</code> operation kinds (with only one <code>work.*</code> RPC: <code>work.resolve</code>).</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>CLI command</th>
+      <th>Server RPC <code>kind</code></th>
+      <th>Tables read / written</th>
+      <th>Hub v2 / external effect</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>lf work create --name … [--parent] [--project]</code></td>
+      <td><code>task.create</code> / <code>wave.create</code></td>
+      <td>Writes <code>tasks</code> (via <code>save_work</code>), <code>plan_changes</code>, <code>plan_unsent</code>; optional <code>work_links</code> + legacy <code>waves</code>/<code>projects</code></td>
+      <td>Hub v2 <code>Work</code> (+ <code>WorkLink</code>); synchronous tracker Project creation only if <code>--project</code></td>
+    </tr>
+    <tr>
+      <td><code>lf work list [--named] [--pinned] [--work]</code></td>
+      <td><code>task.list</code> / <code>wave.list</code> / <code>plan.board</code></td>
+      <td>Reads <code>tasks</code>, <code>work_pins</code>, <code>work_links</code> (<code>work_links_in</code>), <code>task_checkouts</code>, <code>task_ownership</code>, <code>task_graphs</code></td>
+      <td>Read-only (local store + live revision)</td>
+    </tr>
+    <tr>
+      <td><code>lf work status / show / detail &lt;sel&gt;</code></td>
+      <td><code>task.status</code> / <code>task.detail</code> / <code>work.resolve</code></td>
+      <td><code>select_in_scope</code> → <code>tasks</code>, <code>work_links</code>, <code>work_pins</code>, <code>task_checkouts</code>, <code>task_graphs</code>, <code>agent_sessions</code>, <code>history.turns</code> (<code>work_cost</code>)</td>
+      <td>Read-only; spend rollup is local-Machine subtree CTE</td>
+    </tr>
+    <tr>
+      <td><code>lf work update &lt;sel&gt; [--name|--title|--description|--parent|--rank]</code></td>
+      <td><code>task.update</code> / <code>wave.rename</code></td>
+      <td>Writes <code>tasks</code> (<code>update_work</code>), <code>plan_changes</code>, <code>plan_unsent</code>, <code>tracker_actions</code></td>
+      <td>Hub v2 <code>Work</code>; queues outbound tracker edit if linked</td>
+    </tr>
+    <tr>
+      <td><code>lf work links / link / unlink &lt;sel&gt;</code></td>
+      <td><code>wave.plan.connect</code> <em>(no <code>work.link</code> RPC yet)</em></td>
+      <td>Reads/writes <code>work_links</code>, <code>tracker_projects</code>, <code>plan_changes</code></td>
+      <td>Hub v2 <code>WorkLink</code>; synchronous tracker Project link/create</td>
+    </tr>
+    <tr>
+      <td><code>lf work pin / unpin &lt;sel&gt;</code></td>
+      <td><em>CLI direct only (no RPC yet)</em></td>
+      <td><code>INSERT OR IGNORE</code> / <code>DELETE</code> on <code>work_pins</code></td>
+      <td>Strictly Machine-local (off Hub v2)</td>
+    </tr>
+    <tr>
+      <td><code>lf work retire / abandon / complete &lt;sel&gt;</code></td>
+      <td><code>wave.remove</code> / <code>task.abandon</code> / <code>task.complete</code></td>
+      <td>Writes <code>tasks</code> (<code>abandoned_at</code> / <code>planning_completed_at</code> / <code>superseded_by_id</code>), lifts children's <code>parent_task_id</code> on <code>retire</code>, writes <code>task_completion_requests</code> / <code>task_retirements</code></td>
+      <td>Hub v2 <code>Work</code>; queues tracker state update if linked</td>
+    </tr>
+    <tr>
+      <td><code>lf config set &lt;k&gt; &lt;v&gt; [--work &lt;sel&gt;]</code></td>
+      <td><code>config.set</code> / <code>config.settings</code></td>
+      <td>Reads/writes <code>work_settings</code> (inherited via <code>work_settings_lineage</code>); <code>.lf/config.local.yaml</code> for local overrides</td>
+      <td>Synced across your Machines via Hub</td>
+    </tr>
+    <tr>
+      <td><code>lf work checkout / run / pause / move</code></td>
+      <td><code>checkout.create</code> / <code>task.run</code> / <code>task.pause</code> / <code>task.move</code></td>
+      <td>Writes <code>task_checkouts</code>, <code>task_graphs</code>, <code>task_ownership</code>, <code>task_pauses</code>, <code>task_moves</code>, <code>agent_sessions</code></td>
+      <td>Local execution + ownership log; planned branch/PR syncs via Hub v2</td>
+    </tr>
+    <tr>
+      <td><code>lf steer &lt;sel&gt; "…"</code></td>
+      <td><code>task.steer</code> / <code>session.steer</code></td>
+      <td>Writes <code>task_comments</code>, <code>steers</code>, <code>steer_delivered</code>, <code>plan_changes</code>, <code>tracker_actions</code></td>
+      <td>Hub v2 <code>Comment</code>; forwards to owning Machine &amp; tracker</td>
+    </tr>
+    <tr>
+      <td><code>lf session usage / history / activity --work &lt;sel&gt;</code></td>
+      <td><code>session.usage</code> / <code>session.history</code></td>
+      <td><code>subtree</code> CTE on <code>tasks</code> joined to <code>agent_sessions</code>, <code>session_events</code>, <code>history.turns</code></td>
+      <td>Read-only, local Machine</td>
+    </tr>
+    <tr>
+      <td><em>Machine ↔ Hub replication</em></td>
+      <td><code>plan.apply</code> / <code>plan.changes</code> / <code>plan.watch</code> / <code>plan.sync</code></td>
+      <td>Reads/writes <code>plan_changes</code>, <code>plan_unsent</code>, <code>plan_outgoing</code>, <code>plan_received</code>, <code>plan_carriers</code> → dispatches into <code>work_records::apply_*</code></td>
+      <td><code>PLAN_PROTOCOL_VERSION = 2</code>: <code>Work</code>, <code>WorkLink</code>, <code>WorkMemory</code>, <code>Comment</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Key CLI, Server &amp; Hub v2 entrypoints</h3>
+<lf-file path="rust/loopflow/src/lf/commands/work.rs" lines="74-132"></lf-file>
+<lf-file path="rust/loopflow/src/server/wire.rs" lines="10-31"></lf-file>
+<lf-file path="rust/loopflow-model/src/plan.rs" lines="45-70"></lf-file>
+
+<h2>4. Decisions</h2>
+<p>Four concrete calls surfaced by this audit. Pick what belongs in <code>LOO-1199</code> before landing vs what becomes a follow-up Task.</p>
+
+<lf-component name="decision" id="f1" title="1. Fix named_matches ended-name repo scan + guard work_links in query_plans.rs" recommendation="Fix here">
+  <p>Every ticket lookup (<code>LOO-1199</code>) currently scans all rows in <code>idx_tasks_repository</code> during the ended-name pass of <code>named_matches</code> before checking <code>work_links</code>. Widening <code>tasks_repository_work_name</code> to <code>WHERE short_name IS NOT NULL</code> (and adding <code>work_links</code>, <code>work_settings</code>, <code>work_pins</code> to <code>query_plans::GROWING</code>) is small, safe, and eliminates a hot-path scan.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Batch work_rows_in (nearest_area + work_path) into one lineage CTE" recommendation="File Task">
+  <p><code>work_rows_in</code> runs 2 correlated recursive CTEs per row plus up to 3 <code>EXISTS</code> probes per ancestor segment inside <code>work_path</code>. Refactoring it to match <code>work_links_in</code>'s single batched CTE will cut board-read SQLite work dramatically on larger trees, but touches path-disambiguation logic and is cleaner as a focused perf Task.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Collapse server RPC wire kinds (task.* + wave.* → work.*) and add work.pin / work.link / work.retire" recommendation="File Task">
+  <p>The CLI and Hub v2 are Work-native, while <code>Read</code>/<code>Write</code> RPCs still expose <code>task.*</code> and <code>wave.*</code> with only <code>work.resolve</code>. Consolidating server RPCs alongside the Desktop Vision D UI Task (<code>0af6af</code>) avoids breaking current Desktop clients in <code>LOO-1199</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Post-release schema contraction (retire tasks/waves/projects dual-writes and legacy_wave_imports)" recommendation="File Task">
+  <p><code>tasks</code> still physically hosts Work and dual-writes <code>waves</code>/<code>projects</code> so pre-upgrade binaries don't break. File a staged contraction Task (paired with <code>ee98b5</code>) to drop dual-writes and legacy tables after one released upgrade cycle.</p>
+</lf-component>

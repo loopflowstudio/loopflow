@@ -1,11 +1,59 @@
-at: 9aca7827c0175bff6f5296de9d5b8114a15e3ca0
+at: 835cdfabca8b06e25b245ed95e02707fc933b175
 first:
+  - path: release/unreleased/work-readings.md
+    why: Upgrade steps, revision 17 wire, and new Work CLI
   - path: docs/work.md
-    why: Bare names, scoped lookup, and ambiguity suggestions
+    why: User guide for nested Work, addressing, settings, and links
+  - path: docs/dev/index.md
+    why: Architecture guide rewritten around Work, Connections, and Sessions
+  - path: docs/dev/planning.md
+    why: Hub v2 records, nearest-link projection, and tracker mapping
+  - path: rust/loopflow-model/src/plan.rs
+    why: Hub protocol 2 PlanRecordKind and typed PlanField schema
+  - path: rust/loopflow-model/src/id.rs
+    why: WorkId, marked bare UUIDv8, and WorkSelector parsing
+  - path: rust/loopflow-storage/src/migrations/unify_work_tree.sql
+    why: Expand migration extending tasks in place with Work tables
+  - path: rust/loopflow-storage/SCHEMA.md
+    why: Full schema documentation with leaving markers for LOO-1261
   - path: rust/loopflow-storage/src/work/ancestry.rs
-    why: Repository scope, name precedence, and usable addresses
-  - path: rust/loopflow-storage/src/work/edit.rs
-    why: Flat name validation and nested create guidance
-  - path: rust/loopflow/tests/work/local_planning.rs
-    why: Status and rename against colliding Work names
-hide: []
+    why: Lineage CTEs, scoped selector resolution, and full path printer
+  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
+    why: Batched Work rows, effective links, and subtree spend rollup
+  - path: rust/loopflow-storage/src/sqlite/work_records.rs
+    why: Hub v2 record application, supersede move, and settings lineage
+  - path: rust/loopflow-storage/src/sqlite/planning_write.rs
+    why: Work mutations, cycle checks, and transition mirror writes
+  - path: rust/loopflow-storage/src/query_plans.rs
+    why: Indexed query-plan guards for Work name, link, and settings
+  - path: rust/loopflow-execution/src/work/
+    why: Tracker link management and one-time legacy .lf/wave/ import
+  - path: rust/loopflow-execution/src/ops/planning_sync.rs
+    why: Hub v2 sync loop and tracker delta placement
+  - path: rust/loopflow-execution/src/ops/task/lifecycle.rs
+    why: Work retire, complete, and abandon with child handling
+  - path: rust/loopflow-execution/src/context_block.rs
+    why: Omit missing .lf/wave/ paths from agent launch manifests
+  - path: rust/loopflow/src/lf/commands/work.rs
+    why: Unified lf work CLI handlers and --name creation
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: Shared routing for lf work, lf task, and Wave aliases
+  - path: rust/loopflow/src/server/schema.rs
+    why: Protocol revision 17 negotiation and Work planning DTOs
+  - path: swift/Loopflow/Services/ServerProtocol.swift
+    why: Revision 17 Desktop protocol and rev-16 cache decoding
+  - path: rust/loopflow-definitions/src/builtins/
+    why: Builtin skills migrated from lf wave to lf work
+  - path: rust/loopflow-storage/tests/fixtures/migrations/
+    why: Populated upgrade fixtures for colliding names and held Projects
+  - path: rust/loopflow/tests/work/
+    why: End-to-end CLI tests for nesting, paths, links, and settings
+hide:
+  - path: tests/fixtures/dto/server_schema.json
+    why: Regenerated revision 17 JSON schema snapshot
+  - path: docs/dev/index.html
+    why: Rendered HTML output of docs/dev/index.md
+  - path: website/architecture.html
+    why: Rendered website copy of the architecture guide
+  - path: tests/goldens/
+    why: Regenerated builtin skill prompt goldens after lf work rename

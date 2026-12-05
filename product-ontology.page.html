@@ -1,0 +1,200 @@
+<h1>Loopflow Product Map &amp; User Ontology</h1>
+<p>A first-principles map of the <strong>6 user-facing nouns</strong> and every capability Loopflow enables — split into <strong>Table Stakes</strong>, <strong>Unique to Loopflow</strong>, and <strong>Explicitly Externalized</strong> — so we can tear into the product boundary before locking the target database and API redesign.</p>
+
+<h2>1. The User Ontology (6 Core Nouns)</h2>
+<p>Everything a person holds in their head reduces to six words:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Noun</th>
+      <th>What it means to a person</th>
+      <th>Key properties / verbs</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong><code>Work</code></strong></td>
+      <td>One node in a nested tree of things you care about — an area of responsibility (<code>platform/sync</code>, <code>coverage</code>), an experiment, a feature, or a bug.</td>
+      <td>Brief (<code>title</code> + Markdown <code>description</code>), inherited <code>Memory</code> &amp; <code>Settings</code>, <code>Scratch</code>, optional external <code>Links</code>; lazily acquires checkout, Graph, PR on run.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Session</code></strong></td>
+      <td>A durable conversation with a coding agent on any harness/model. Survives closing windows, switching devices, upgrading <code>lf</code>, and switching models mid-thread.</td>
+      <td><code>resume</code>, <code>open</code>, <code>fork</code>, <code>new</code>, write-once <code>bind</code> to a <code>Work</code>; tracks immutable turns &amp; usage.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Skill</code></strong></td>
+      <td>One reusable step: Markdown instructions + declared context.</td>
+      <td>Repo-defined or builtin; per-Skill model &amp; fallback routing.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Graph</code></strong></td>
+      <td>A composable workflow of Skills, commands, <code>loop:</code> cycles, <code>xor:</code> branches, and <code>interactive:</code> human stops that drives a <code>Work</code> forward off the main thread.</td>
+      <td><code>run</code>, <code>pause</code>, <code>unpause</code>, <code>auto</code>; supports PR-less research &amp; experiment workflows.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Steer</code></strong></td>
+      <td>Direction sent to a running or idle <code>Work</code> or <code>Session</code>, delivered before its next tool call, turn, or Graph step without sharing a terminal window.</td>
+      <td><code>lf steer</code>, teammate tracker comments, idle wake, crash-safe delivery receipts.</td>
+    </tr>
+    <tr>
+      <td><strong><code>Machine</code></strong></td>
+      <td>A computer you own or rent (<code>mini</code>, laptop, Modal/RunPod box) where checkouts, terminals, and agents actually run.</td>
+      <td>One Machine acts as your <strong>Hub</strong> to sync your personal <code>Work</code> plan; explicit <code>--machine</code>, <code>work move</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Deliberately NOT core nouns:</strong> <code>Wave</code>, <code>Project</code>, <code>Task</code>, <code>Issue</code>, <code>Initiative</code>, <code>PR</code>, <code>Doc</code>, <code>Channel</code> (either UI labels on <code>Work</code> or external tool objects) and <code>Server</code>, <code>Holder</code>, <code>Worktree</code> (runtime plumbing).</p>
+
+<div data-question="ontology-notes" data-label="Ontology pushback">
+  <p>Which of the 6 nouns feels redundant, missing, or misnamed? Should anything in the "NOT core" list be promoted — or anything in the 6 demoted?</p>
+  <textarea rows="3" placeholder="e.g. 'Area' needs to be a real concept, or 'Hub' should be hidden, or 'Workspace' belongs in the core 7..."></textarea>
+</div>
+
+<h2>2. Table Stakes — What everyone in coding-agent tools does</h2>
+<p>Must be fast, invisible, and rock-solid — never where we spend novel architectural complexity:</p>
+
+<ol>
+  <li><strong>Direct interactive &amp; headless agent runs</strong> (<code>lf</code>, <code>lf &lt;skill&gt;</code>, <code>lf -b &lt;skill&gt;</code>) with faithful native terminal UX (resize, paste, Ghostty/tmux/Rex).</li>
+  <li><strong>Parallel isolated Git worktrees</strong> so concurrent agents don't clobber each other (instant via warm <code>.ready</code> worktree).</li>
+  <li><strong>Persistent, multi-view sessions</strong> — close a tab, come back next week, attach from terminal, Desktop, or phone (<code>lf resume</code>, <code>lf open</code>).</li>
+  <li><strong>Survive app/CLI upgrades &amp; reconnects</strong> — <code>lf install</code> or server restart keeps live agents streaming without losing screen or replaying input.</li>
+  <li><strong>Native multi-harness access on your own accounts</strong> — Claude Code, Codex, OpenCode, Pi, Antigravity with no custom proxy or key middleman.</li>
+  <li><strong>Standard Git &amp; PR mechanics</strong> — commit, sync/stack onto <code>main</code> or another open Work, publish/submit PR, view diffs and files.</li>
+  <li><strong>Session &amp; branch usage visibility</strong> — tokens, cost, and conversation history (<code>lf session usage</code>, <code>lf session history</code>).</li>
+</ol>
+
+<div data-multiselect="flaky-table-stakes" data-label="Table stakes that still hurt today">
+  <p>Which table-stakes capabilities still feel flaky, slow, or over-complicated today?</p>
+  <button data-value="terminal-ux">1. Native terminal UX / resize / paste</button>
+  <button data-value="worktrees">2. Worktree setup &amp; cleanup</button>
+  <button data-value="multi-view">3. Persistent multi-view attach (CLI / Desktop / phone)</button>
+  <button data-value="upgrade-survival">4. Upgrade &amp; reconnect survival</button>
+  <button data-value="multi-harness">5. Multi-harness parity (Claude / Codex / Agy / OpenCode)</button>
+  <button data-value="git-pr">6. Git / stack / PR mechanics</button>
+  <button data-value="usage-visibility">7. Usage &amp; history visibility</button>
+</div>
+
+<h2>3. Unique to Loopflow — Where our architecture earns its complexity</h2>
+<p>These nine capabilities are Loopflow's moat. Every database table, sync rule, and API should justify itself by powering one of these cleanly:</p>
+
+<ol>
+  <li><strong>One recursive <code>Work</code> tree (downward inheritance + upward rollup):</strong> Named areas (<code>manabot</code>'s <code>academy</code>, <code>coverage</code>, <code>ml-research</code>, <code>self-play</code>; <code>loopflow</code>'s <code>platform/sync</code>) and leaf deliverables are the same object. Memory, Settings (default Graph, agent/model, Machine), Steers, and Tracker links inherit down; spend &amp; activity roll up — with zero forced 1:1 Project and zero Wave-vs-Task conversion.</li>
+  <li><strong>Composable, human-in-the-loop <code>Graphs</code> with real loops &amp; PR-less workflows:</strong> True <em>loopflows</em> with backward edges and conditional routing (<code>implement → concept-review → realign</code>, <code>coverage</code>'s <code>card-perf → engine-optimization</code>, <code>experiment.yaml</code> ending cleanly with no PR). Background workers run off the main thread and stop only at <code>interactive:</code> boundaries (<code>explore</code>, <code>ship-review</code>, <code>experiment-review</code>).</li>
+  <li><strong>Per-Skill / per-step harness &amp; model routing + quota fallback + efficiency accounting:</strong> Mix 5+ models across 3+ harnesses inside one Graph with per-skill fallback chains, plus <code>lf config explain</code> and attribution by <code>(Work, Skill, Model)</code> to answer <em>"where did my Fable usage go?"</em> and <em>"why did qa run on the wrong model?"</em></li>
+  <li><strong>Async <code>Steer</code> + idle wake across workers, conversations, and teammates:</strong> Redirect in-flight work (<code>lf steer</code>) or let a teammate comment in Linear/Asana and deliver cleanly before the next tool call/turn/step with crash-safe claims and delivery receipts.</li>
+  <li><strong>Evidence-backed interactive review pages (<code>lf page</code>):</strong> Compiled HTML pages anchored to real diffs/files (<code>&lt;lf-diff&gt;</code>, <code>&lt;lf-file&gt;</code>), numbered choices, and confirmed actions (<code>⌘↩</code>).</li>
+  <li><strong>Autonomous <code>lf land</code> with generation-fenced CI repair:</strong> Arms merge, watches checks without transferring green verdicts across SHAs, repairs real CI failures (<code>ci-fix</code>), and fails closed on human dequeue or Linear Project moves.</li>
+  <li><strong>Personal multi-Machine fabric (owned + rented compute) with Hub sync:</strong> Laptop, home server (<code>mini-heart</code>), and Modal/RunPod rentals share your personal <code>Work</code>/Memory/Settings/Links via Hub while keeping checkouts, PTYs, and processes local.</li>
+  <li><strong>Mid-thread harness switching &amp; late write-once binding:</strong> Start ad-hoc in an unowned worktree on <code>agy</code>, switch to <code>claude:fable</code> mid-conversation (<code>lf resume -a claude:fable</code>), and bind to a <code>Work</code> later without losing continuity or rewriting past spend.</li>
+  <li><strong>Inspectable, honest evidence boundaries:</strong> Exact captured launch prompts/manifests on disk (<code>history.db</code> + payloads), full file indexes without silent truncation/ranking, distinct absence states (<code>empty</code> / <code>truncated</code> / <code>unavailable</code> / <code>stale</code> / <code>unknown</code>), and <code>RecordingGap</code> that never breaks a live turn.</li>
+</ol>
+
+<div data-multiselect="core-moat" data-label="Non-negotiable moat (check the must-haves)">
+  <p>Which of these 9 are truly non-negotiable for the ground-up redesign (and leave unchecked anything we should simplify or drop)?</p>
+  <button data-value="work-tree">1. Recursive Work tree + inheritance/rollups</button>
+  <button data-value="graphs">2. Composable Graphs (loops, xor, PR-less)</button>
+  <button data-value="skill-routing">3. Per-Skill model routing, fallback &amp; usage accounting</button>
+  <button data-value="async-steer">4. Async Steer + idle wake + tracker comments</button>
+  <button data-value="review-pages">5. Compiled interactive review pages (lf page)</button>
+  <button data-value="auto-land">6. Autonomous lf land + CI repair</button>
+  <button data-value="multi-machine">7. Multi-Machine fabric + Hub sync + rentals</button>
+  <button data-value="harness-switch">8. Mid-thread harness switch &amp; late bind</button>
+  <button data-value="honest-evidence">9. Exact immutable traces &amp; honest absence states</button>
+</div>
+
+<h2>4. Explicitly Externalized — What we refuse to build or own</h2>
+<p>External tools remain the authority here; Loopflow connects via typed links/adapters and never imports their taxonomies into core <code>Work</code>:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Externalized area</th>
+      <th>Authority</th>
+      <th>How Loopflow connects</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Team project management &amp; multiplayer plans</strong></td>
+      <td>Linear, Asana</td>
+      <td><code>work_links</code> + Hub-drained outbox + anti-flattening delta sync. Loopflow stays personal across your Machines; teammates collaborate in Linear/Asana.</td>
+    </tr>
+    <tr>
+      <td><strong>Code hosting, reviews, CI runners, merge truth</strong></td>
+      <td>Git, GitHub</td>
+      <td><code>publish</code> / <code>submit</code> / <code>land</code> drive Git/GitHub; local observations never override remote truth.</td>
+    </tr>
+    <tr>
+      <td><strong>Shared long-form docs, specs, roadmaps</strong></td>
+      <td>Notion (and repo files / Git side refs)</td>
+      <td><code>work_links(domain='docs')</code> + local Markdown read cache; no Loopflow collaborative doc editor.</td>
+    </tr>
+    <tr>
+      <td><strong>Team chat &amp; notifications</strong></td>
+      <td>Discord, Slack</td>
+      <td><code>work_links(domain='chat')</code>; no multi-user chat app or channel-member bot bridge.</td>
+    </tr>
+    <tr>
+      <td><strong>Agent runtime, LLM inference, auth/billing</strong></td>
+      <td>Claude Code, Codex, OpenCode, Pi, Antigravity</td>
+      <td>Native provider launch + boundary hooks; never an LLM proxy or custom agent loop.</td>
+    </tr>
+    <tr>
+      <td><strong>Cloud VM/GPU lifecycle &amp; experiment tracking</strong></td>
+      <td>Modal / RunPod, Etude</td>
+      <td>Rented Machine SSH + on-host/provider TTL; <code>experiment</code> Graphs call Etude rather than absorbing ML run tracking.</td>
+    </tr>
+    <tr>
+      <td><strong>Vector stores, semantic RAG, remote telemetry SaaS</strong></td>
+      <td>None (explicit non-goal)</td>
+      <td>Full file indexes + authored Memory locally; zero hidden context ranking or remote telemetry collectors.</td>
+    </tr>
+  </tbody>
+</table>
+
+<div data-question="externalize-notes" data-label="Boundary adjustments">
+  <p>Anything we're externalizing that Loopflow should actually own — or anything we currently own that should be pushed out into an external tool?</p>
+  <textarea rows="3" placeholder="e.g. should GitHub PRs be core delivery or a connector? should Notion docs be first-class?"></textarea>
+</div>
+
+<h2>5. Sharp Tensions to Settle</h2>
+
+<div data-choice="q1-cross-repo" data-label="1. Cross-repository Work">
+  <h3>1. Cross-repository Work</h3>
+  <p>Today every <code>Work</code> tree is rooted at a repository (<code>repo_&lt;hex&gt;</code>), keeping names and Git/tracker links unambiguous — but real efforts span <code>loopflow</code>, <code>etude</code>, and <code>manabot</code>.</p>
+  <button data-value="1a">1a. Strictly per-repo root; connect cross-repo Work with links</button>
+  <button data-value="1b">1b. Personal Work tree above repositories (repos attach to subtrees)</button>
+  <button data-value="1c">1c. Keep per-repo for now; revisit when a real multi-repo flow hurts</button>
+</div>
+
+<div data-choice="q2-vocabulary" data-label="2. User-facing vocabulary (Work vs Wave/Task)">
+  <h3>2. User-facing vocabulary: pure <code>Work</code> vs informal UI words</h3>
+  <p>CLI moved to <code>lf work</code>, while Desktop, <code>website/home.html</code>, and <code>docs/glossary.md</code> still mix "Waves", "Areas", and "Tasks".</p>
+  <button data-value="2a">2a. Pure Work everywhere (CLI, Desktop, docs, marketing)</button>
+  <button data-value="2b">2b. Work as the core concept; informal "Area" / "Task" labels allowed in prose &amp; Desktop UI</button>
+  <button data-value="2c">2c. Keep Waves &amp; Tasks in marketing/Desktop; unify only in CLI &amp; storage</button>
+</div>
+
+<div data-choice="q3-machine-inheritance" data-label="3. Child Machine placement rule">
+  <h3>3. Child Machine placement when parent and siblings run on different Machines</h3>
+  <p>Astra &amp; Fable flagged that routing a child by a parent's replicated runtime claim causes split-brain when two Machines launch offline.</p>
+  <button data-value="3a">3a. Explicit inherited <code>machine</code> setting only (resolved once at first launch; never moves existing Work)</button>
+  <button data-value="3b">3b. Inherited <code>machine</code> setting + explicit <code>children_machine</code> / <code>capacity</code> override on parent</button>
+  <button data-value="3c">3c. Inherit parent's live Machine when unconfigured (accepting explicit conflict/tie-break rules)</button>
+</div>
+
+<div data-choice="q4-graph-vs-flow" data-label="4. Graphs vs Flows">
+  <h3>4. Naming: <code>Graph</code> vs going back to <code>Flow</code></h3>
+  <p><code>Flow</code> matches the product name (<em>Loopflow</em> = a flow with loops) and reads naturally in prose (<code>lf flow code</code>, <code>.lf/flows/</code>); <code>Graph</code> is mathematically explicit about loops and <code>xor:</code> branches and avoids colliding with the verb "flow" or the <code>flow</code> area.</p>
+  <button data-value="4a">4a. Go back to <code>Flow</code> (user-facing everywhere: CLI, docs, YAML, Desktop)</button>
+  <button data-value="4b">4b. Keep <code>Graph</code> (crisp CS noun; distinct from "workflow" and the <code>flow</code> area)</button>
+  <button data-value="4c">4c. <code>Flow</code> in user-facing copy/CLI, keep <code>Graph</code> only for internal DAG/loop engine types</button>
+</div>
+
+<div data-question="q5-cut-list" data-label="5. Anything else to add, cut, or reframe">
+  <p>Any other product promise, pain point, or non-goal missing from this map?</p>
+  <textarea rows="3" placeholder="Free-text direction for the redesign guiding line..."></textarea>
+</div>

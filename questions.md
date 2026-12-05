@@ -226,3 +226,7 @@ Chosen in headless realign after the third 2026-12-04 concept review (surface at
 - **Pass 5h addressing edge cases for ship-review:** Qualified paths try the repository first, then the checkout's Work and its ancestors. Bare names still start at the checkout. An exact child ID always identifies that row; open names win over abbreviated IDs, and old names remain a fallback. Printed paths use a full ID for ended named segments and when another child owns the short spelling. Standalone unnamed labels retain the existing tracker identifier or short Task ID. This keeps ordinary path reads on the current indexes without expanding the migration.
 
 - **Compress (2026-12-05):** `scripts/render_architecture_html.py` reads the ignored `website/docs/` copy before `docs/`, so a stale local copy renders old text and `--check` reports stale against it. Rendered `docs/dev/index.html` from canonical `docs/` only; left the local copy alone.
+
+## Reflection scope
+
+Treat the request to keep going until ship-review as a delegated checkpoint for this run. The reusable instruction applies when someone explicitly names a review.

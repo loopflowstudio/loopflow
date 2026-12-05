@@ -1,0 +1,248 @@
+<h1>Ship review: Unify Waves, Projects, and Tasks into one nested Work tree (LOO-1199)</h1>
+
+<p><strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2101">#2101</a> · <strong>HEAD:</strong> <code>835cdfabca</code> · <strong>Reading order:</strong> <code>.lf/scratch/tour.yaml</code></p>
+
+<p><strong>Headless ship-review note:</strong> Nobody was present for interactive sign-off, so this pass built the review record, updated <code>.lf/scratch/tour.yaml</code>, filed three grouped follow-up Tasks for the untracked findings that clear the bar (<code>8accc8</code>, <code>03e691</code>, <code>0202d1</code>), and advanced to delivery. No promised behavior is missing or broken; the open product choices below remain yours to settle after merge (all reversible without a migration or Hub bump except the address format in Question 1).</p>
+
+<h2>1. What was built</h2>
+
+<p>Repository, Wave, Project, and Task collapse into one recursive <strong>Work</strong> tree in SQLite, synced across your own Machines over Hub protocol 2. Instead of managing Waves through checked-in <code>.lf/wave/</code> directories, forced 1:1 Linear Projects, and separate <code>lf wave</code> / <code>lf task</code> commands, you create and nest Work at any depth with <code>lf work</code>:</p>
+
+<ul>
+  <li><strong>One store-native tree, zero Git churn:</strong> <code>lf work create --name platform</code> creates a named area in SQLite; nesting <code>sync</code> underneath it and editing settings or memory leaves <code>git status --short</code> completely empty. Existing <code>.lf/wave/&lt;path&gt;/{GOAL.md,config.yaml}</code> files import once and stop being written (the files stay on <code>main</code> until follow-up Task <code>LOO-1252</code> removes them with the read fallback).</li>
+  <li><strong>Filesystem-like addressing:</strong> Bare names resolve in the nearest scope first (then repo-wide if unique, listing disambiguating paths on collision); full paths walk every parent segment using names where set and 6-character ID prefixes for unnamed parents (<code>platform/sync/12edc3/deep</code>). Every address printed by <code>lf work list</code> resolves back to that exact Work.</li>
+  <li><strong>One inheritance walk for settings, memory, telemetry, and tracker placement:</strong> <code>lf --work platform config set agent codex</code> writes <code>work_settings</code> (synced across your Machines via Hub v2) and inherits down to every descendant, including children of ordinary deliverables. <code>lf memory list --work …</code>, <code>lf session usage --work …</code>, <code>lf activity --work …</code>, and <code>lf work status …</code> (subtree spend rollup) all traverse the same tree.</li>
+  <li><strong>Explicit tracker links, not forced 1:1 Projects:</strong> Plain and nested Work stays unlinked by default and projects onto Linear or Asana through its nearest linked ancestor in <code>work_links</code>. Pass <code>--project</code> on create or run <code>lf work link &lt;w&gt; linear:project</code> when you explicitly want a tracker Project.</li>
+  <li><strong>Unified CLI and Desktop compatibility:</strong> <code>lf work</code> is primary across help, docs, and builtin skills (<code>s1</code>–<code>s5</code>, <code>capture-tasks</code>, <code>init</code>, <code>split-wave</code>, <code>repo-session</code>); <code>lf wave create</code> is removed from the public surface while <code>lf task</code> and four <code>lf wave</code> read/sync aliases route to the same handlers. Desktop reads protocol revision 17 and still reopens cached revision 16 rows.</li>
+</ul>
+
+<p><strong>How to try it:</strong> <code>lf work create --name platform &amp;&amp; lf --work platform config set agent codex &amp;&amp; lf work create "Sync stability" --parent platform --name sync &amp;&amp; lf work list &amp;&amp; lf --work sync config explain agent --json</code></p>
+
+<h3>Real output from QA (branch build, private <code>LF_HOME</code>, empty repository)</h3>
+<pre>$ lf work create --name platform
+platform · platform
+  parent: repository
+$ lf --work platform config set agent codex
+work_settings/be98a35c-…: agent saved
+$ lf memory add --work platform "Sync transport stays independent of SSH"
+$ lf work create "Sync stability" --parent platform --name sync
+platform/sync · Sync stability
+$ lf --work sync config explain agent --json   → agent "codex", locator work_settings/be98a35c… (platform)
+$ lf memory list --work platform/sync --json   → owner_name "platform"
+$ lf work update "$PARENT" --name work-tree
+platform/sync/work-tree · Unify Work tree
+$ lf work list
+platform · platform
+  platform/sync · Sync stability
+    platform/sync/work-tree · Unify Work tree
+      0532a0 · — · Nearest linked ancestor
+$ git status --short                           # empty — main untouched</pre>
+
+<h3>Real output on a credential-stripped copy of the 800 MB live store</h3>
+<pre>$ lf work list --named                         # ~2.6 s including first-time migration
+apps · Desktop handles most of your Loopflow session work for three consecutive working days, …
+runtime · You can ask a generic lf Session to do something, …
+foundations · foundations
+growth · growth
+flow · flow
+$ lf work status flow                          # children LOO-128 … LOO-357 (0.36 s)
+$ lf memory list --work flow                   # 4 notes owned by flow
+$ lf session usage --work runtime              # rows rolled up over the runtime subtree</pre>
+
+<h2>2. How it works</h2>
+
+<h3>Hub protocol 2 collapses five record kinds to four</h3>
+<p><code>PlanRecordKind</code> drops <code>Wave</code>, <code>Project</code>, and <code>Task</code> into <code>Work</code> plus generalized <code>WorkLink</code>, keeping <code>WorkMemory</code> (now keyed by <code>WorkId</code> instead of tagged <code>WorkRef</code>) and <code>Comment</code>. <code>PlanField</code> carries the Work tree, settings map, and external bindings without Machine-local state.</p>
+
+<lf-diff path="rust/loopflow-model/src/plan.rs" lines="4-68">
+  <lf-note line="9">Protocol bumps from 1 to 2; v1 peers receive the existing version-mismatch refusal.</lf-note>
+  <lf-note line="59">Four synced record kinds: Work, WorkLink, WorkMemory, Comment. Machine-local pins, checkouts, and pending completions never enter this enum.</lf-note>
+</lf-diff>
+
+<h3>Staged expand migration extends <code>tasks</code> in place</h3>
+<p>Rather than rebuilding 21 foreign-key tables or stranding already-running pre-upgrade <code>lf</code> processes, <code>unify_work_tree.sql</code> extends <code>tasks</code> additively (adding <code>short_name</code> and <code>superseded_by_id</code>), inserts one root row per <code>repository_plans</code> identity plus Wave rows merged with their held Project, and adds five tables (<code>work_links</code>, <code>work_settings</code>, <code>work_pins</code>, <code>task_completion_requests</code>, and temporary <code>legacy_wave_imports</code>). Transition triggers keep older binaries' Task/memory/tracker writes visible until contraction Task <code>LOO-1261</code> renames the physical table 30 days after merge.</p>
+
+<lf-diff path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="172-215">
+  <lf-note line="172">Sidebar pins live strictly in local SQLite (off Hub v2) and backfill from non-retired waves on upgrade.</lf-note>
+  <lf-note line="191">work_links carries domain (tracker | docs | chat) and config_json so Notion docs (LOO-1250/1093) and chat adapters plug in with zero migration or Hub v3 bump.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/migrations/unify_work_tree.sql" lines="304-314">
+  <lf-note line="306">Sibling uniqueness applies to open named Work; commit 835cdfabca widened tasks_repository_work_name to cover ended names so bare ticket lookups do not scan idx_tasks_repository.</lf-note>
+</lf-diff>
+
+<h3>Deterministic path resolution and full-parent path printing</h3>
+<p><code>select_in_scope</code> resolves exact ID → path or bare name (nearest scope first, repository-wide if unique) → active <code>work_links</code> (<code>external_identifier</code>, <code>external_id</code>) → legacy <code>issue_identifier</code> → unambiguous hex prefix. Each path segment checks exact child ID, open child name, child ID prefix, then ended child name. <code>work_path</code> prints every ancestor segment (short ID for unnamed parents; full ID for ended names or prefix collisions) so every printed address resolves unambiguously.</p>
+
+<lf-diff path="rust/loopflow-storage/src/work/ancestry.rs" lines="199-242">
+  <lf-note line="208">Exact child ID always wins even if a sibling picks that string as a name.</lf-note>
+  <lf-note line="233">Ended names remain addressable as a fallback when no open name or ID prefix matches.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="353-380">
+  <lf-note line="359">Effective tracker links resolve in one batched recursive CTE over json_each(?1), picking nearest depth per (domain, provider, external_kind).</lf-note>
+</lf-diff>
+
+<h3>Unified CLI and launch-manifest hygiene</h3>
+<p><code>lf work create --name …</code> creates named Work directly in SQLite (with optional <code>--project</code> for explicit tracker Project creation). During QA, two rough edges were fixed in <code>0a976894cb</code>: ending receipts now print the Work's open address rather than its post-ending UUID path, and agent launch manifests emit <code>"wave": null</code> when no legacy <code>.lf/wave/&lt;name&gt;</code> directory exists so agents are never invited to recreate retired Git files.</p>
+
+<lf-diff path="rust/loopflow-execution/src/context_block.rs" lines="461-474">
+  <lf-note line="466">Legacy checkouts that still contain .lf/wave/&lt;name&gt; keep their directory pointer until LOO-1252 removes the fallback.</lf-note>
+</lf-diff>
+
+<h2>3. Key data structures and APIs</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Layer</th>
+      <th>Table / Type / Wire</th>
+      <th>Contract &amp; Sync Boundary</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Storage: Work tree</strong></td>
+      <td><code>tasks</code> (physical host for <code>works</code> until <code>LOO-1261</code>)</td>
+      <td><code>id</code> (immutable UUID; existing <code>repo_&lt;hex&gt;</code>, Wave UUID, <code>task_&lt;hex&gt;</code> remain valid; new filings mint marked bare UUIDv8), <code>parent_task_id</code> (NULL only on repo root), <code>short_name</code> (nullable flat segment; <code>IS NOT NULL</code> = synced named area), <code>issue_title</code>, <code>issue_description</code>, <code>planning_branch_name</code>, <code>planning_state</code>, <code>abandoned_at</code> / <code>planning_completed_at</code>, <code>superseded_by_id</code>. Synced via Hub v2 <code>Work</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Storage: External links</strong></td>
+      <td><code>work_links</code></td>
+      <td><code>(id, repo_id, work_id, domain, provider, external_kind, external_id, external_identifier, external_url, external_scope_id, config_json, synced_at, unlinked_at)</code>. Partial uniques: active <code>(work_id, domain, provider, external_kind)</code> for <code>domain='tracker'</code> (lets one Work carry both a Linear Project and Initiative) and active <code>(repo_id, domain, provider, external_id)</code>. Synced via Hub v2 <code>WorkLink</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Storage: Inherited config</strong></td>
+      <td><code>work_settings</code> (<code>WITHOUT ROWID</code>)</td>
+      <td>PK <code>(work_id, key)</code>, <code>value_json</code>, <code>updated_at</code>. Written by <code>lf config set</code> (root or <code>--work</code>); inherited root → leaf along <code>parent_task_id</code>. Synced via Hub v2 on <code>Work</code> (personal across your Machines). Machine-only overrides live in <code>.lf/config.local.yaml</code>; repo-shared defaults stay in <code>.lf/config.yaml</code> via <code>--shared</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Storage: Local-only state</strong></td>
+      <td><code>work_pins</code>, <code>task_completion_requests</code>, <code>legacy_wave_imports</code></td>
+      <td>Strictly Machine-local (off Hub v2). <code>work_pins</code> stores personal sidebar bookmarks; <code>task_completion_requests</code> stores pending completions without requiring a checkout; <code>legacy_wave_imports</code> tracks one-time <code>.lf/wave/</code> import receipts (removed in <code>LOO-1252</code>).</td>
+    </tr>
+    <tr>
+      <td><strong>Model: Identity &amp; Hub v2</strong></td>
+      <td><code>WorkId</code>, <code>WorkSelector</code>, <code>PLAN_PROTOCOL_VERSION = 2</code>, <code>PlanRecordKind</code>, <code>PlanField</code></td>
+      <td><code>WorkId</code> accepts legacy prefixed IDs and bare UUIDs; new filings mint marked bare UUIDv8 so upgraded Machines recover identity from tracker-only observations. Hub v2 exchanges <code>Work</code>, <code>WorkLink</code>, <code>WorkMemory</code>, <code>Comment</code>.</td>
+    </tr>
+    <tr>
+      <td><strong>Server wire &amp; CLI JSON</strong></td>
+      <td>Server protocol <strong>revision 17</strong></td>
+      <td>Incompatible clients (&lt; 17) are refused before dispatch; Desktop can still decode cached revision 16 planning rows. CLI create/status/list share canonical Work fields under <code>task</code> (<code>title</code>, <code>status</code>, <code>ended_at</code>, <code>parent_id</code>, <code>short_name</code>, <code>pinned</code>, <code>links</code>, <code>rank_area_id</code>) with top-level <code>lifecycle</code>. Key renames to <code>work</code> in <code>LOO-1261</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<lf-file path="rust/loopflow-model/src/plan.rs" lines="221-252"></lf-file>
+
+<h2>4. Trade-offs and invariants going forward</h2>
+
+<h3>Choices made on your behalf (headless passes 2–5h)</h3>
+<ul>
+  <li><strong>In-place table extension instead of immediate rename:</strong> Extending <code>tasks</code> keeps already-running pre-upgrade <code>lf</code> processes writing rows the new binary reads (24 older <code>lf</code> processes were live during rehearsal; build-beside silently hid their writes). Trade-off: an older <code>lf task list</code> briefly sees root and Wave rows until upgraded, and SQL names + the JSON <code>task</code> key wait 30 days for <code>LOO-1261</code>.</li>
+  <li><strong>One derived synced role (<code>short_name IS NOT NULL</code>):</strong> Naming a Work makes it an area across Machines (deciding section, <code>--named</code>, tracker issue vs Project behavior, and Session skill); <code>--name none</code> turns it back into an unnamed Backlog item and switches descendant paths to its short ID. Naming a Work that already has a linked Linear issue leaves that issue linked and syncing; only newly created named Work skips issue creation.</li>
+  <li><strong>Full parent chain in printed addresses:</strong> Unnamed intermediate parents print as 6-character ID prefixes (<code>platform/sync/12edc3/deep</code>), or full UUIDs on collision/ending, guaranteeing every printed path resolves to one Work (Question 1).</li>
+  <li><strong>Ending verbs fence kept:</strong> Kept Locked Decision 6 (<code>retire</code> lifts children, <code>abandon</code> keeps children, <code>complete</code> asks <code>--children</code>) despite four concept reviews recommending collapsing to two verbs (<code>complete</code> / <code>abandon</code>, both asking <code>--children</code>). Stored fields are identical either way (Question 2).</li>
+  <li><strong>Case-only twin names:</strong> Kept <code>UNIQUE(parent_task_id, lower(short_name))</code> on open Work; upgrade merges any case-only twins with the supersede operation (live store had none). Concept review recommended an exact-case index with case-folded lookup instead (Question 3).</li>
+  <li><strong>One root per repository identity (not per checkout path):</strong> A rebind selects the new root; earlier Tasks under the old identity stay reachable via <code>--repo-id</code> rather than silently folding in (tracked separately in <code>LOO-1240</code>).</li>
+  <li><strong>Hub upgrade cutover:</strong> Drops any frozen v1 <code>plan_outgoing.page</code> at upgrade and resends current values under a new sequence (exact in the normal offline case; only reverts a field if a reply was lost, the hub edited that field, and both Machines upgraded before retry). <code>plan_changes</code> was rebuilt once to renumber slots <code>2n</code> / <code>2n+1</code> so unread links stay reachable. Upgrade after <code>lf repo tracker</code> shows nothing unsent.</li>
+  <li><strong>Legacy <code>.lf/wave/</code> import receipts are local:</strong> A spoke starting from older files after another Machine unset a setting can propose the unset value once; a hub receiving an imported brief from a spoke before importing its own checkout can treat it as an authored tracker edit.</li>
+  <li><strong>Migration checker adjusted with the migration:</strong> <code>scripts/check_migrations.py</code> now recognizes <code>short_name IS NOT NULL AND (…)</code> as excluding pre-existing rows for the sibling-name unique index.</li>
+  <li><strong>Four <code>lf wave</code> aliases kept hidden:</strong> <code>wave list</code>, <code>wave status</code>, <code>wave show</code>, and <code>wave sync</code> route to <code>lf work</code>; <code>wave create</code>, cross-repo rename, and setup handlers are removed (Question 4).</li>
+  <li><strong>Upgrade rollout caveats:</strong> Update CLI, Machine servers, and Desktop together (see <code>release/unreleased/work-readings.md</code>). On a private upgraded store, a pre-upgrade installed <code>lf task list --json</code> returned <code>Query returned no rows</code> after a new branch filing. Upgrade tracker-carrying Machines together before enabling marked bare UUIDv8 filings so a released reader does not import a new issue under a <code>task_</code> prefix first.</li>
+</ul>
+
+<h3>Invariants that must hold</h3>
+<ul>
+  <li><strong>Concept Collapse:</strong> Never reintroduce <code>is_wave</code>, <code>lf wave create</code>, forced 1:1 Projects, or separate Wave/Task telemetry or setting hierarchies.</li>
+  <li><strong>Sync boundary:</strong> <code>work_pins</code>, <code>task_checkouts</code>, <code>task_completion_requests</code>, Sessions, local paths, and credentials never enter Hub v2 records.</li>
+  <li><strong>One lineage walk:</strong> Memory, settings, spend, telemetry, and tracker projection all traverse <code>tasks.parent_task_id</code> within one repository; cycles and cross-repo parents fail at write time.</li>
+  <li><strong>No silent writes to <code>.lf/wave/</code>:</strong> Store-native areas never create or modify files under <code>.lf/wave/</code>; agent launch manifests omit nonexistent <code>.lf/wave/</code> paths.</li>
+</ul>
+
+<h3>Security review &amp; unverified areas</h3>
+<p>This branch modifies peer Work read checks, protocol revision negotiation (revision 17), <code>WorkEdit::validate</code> (name segments, link bindings, HTTP(S) URLs), read-only <code>.lf/wave/</code> path lookup, Hub v2 record exchange, and tracker creation/readback using marked bare UUIDv8 IDs. An earlier <code>lf security-review</code> (<code>.lf/scratch/security-review.md</code>) found <strong>no new authority or credential paths</strong>: peer reads enforce exact repository ID matching before reading a pane, revision negotiation rejects incompatible clients before dispatch, pins and local state stay off Hub v2, and tracker readback confirms creations only on matching repository, tracker, and expected UUID. <strong>Before final release</strong>, exercise live Linear/Asana admission of marked UUIDv8 filings plus discovery on a second upgraded Machine (and re-run <code>lf security-review</code> if any further changes touch sync, tracker, or auth).</p>
+
+<p><strong>Not exercised in this run (deferred to CI / post-merge verification):</strong> live Desktop <code>Loopflow Dev.app</code> UI (would upgrade live <code>~/.lf</code>; served revision-17 wire was tested directly instead), unchanged SwiftUI mounted creation test (<code>ViewInspector</code> task-modifier lookup failure), live Linear/Asana APIs, two-Machine live Hub v2 sync, and routine CI test updates handled by <code>land --wait-and-fix</code>.</p>
+
+<h2>5. Findings</h2>
+
+<p>Untracked findings that cleared the bar were filed into three grouped Tasks during this headless pass (<code>8accc8</code>, <code>03e691</code>, <code>0202d1</code>). Product/design questions wait for your call below. Routine CI failures on PR #2101 (stale test assertions expecting pre-rename fields/copy) are left to <code>land --wait-and-fix</code>.</p>
+
+<lf-component name="decision" id="f1" title="First-time Linear Team claim, Work-owned Project actions, and live UUIDv8 verification — FILED as task 8accc8" recommendation="File Task">
+  <p><strong>Filed in wave <code>flow</code> as <code>task_8accc80dee8e427682a47b385b454f86</code> (<code>8accc8</code>).</strong> Retiring <code>lf wave</code> setup removed the public entry point for claiming an unmarked Linear Team (<code>lf config set</code> only accepts an already-claimed Team). Separately, writing Work-only Project order actions to <code>tracker_actions.work_id</code> still trips the released one-owner <code>CHECK</code>, linking a Project onto an issue-bearing Work needs descendant-only membership delivery, and marked bare UUIDv8 creation/discovery still needs live Linear/Asana verification. Also tracks whether area-scoped <code>lf work sync</code> or cross-repo Work moves warrant counterparts.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Unknown selector exit 0, flat 39-command lf work --help, and QA CLI output polish — FILED as task 03e691" recommendation="File Task">
+  <p><strong>Filed in wave <code>flow</code> as <code>task_03e691bf38874dc995b0bc6deba96f89</code> (<code>03e691</code>).</strong> Groups the CLI ergonomics defects found in review and QA: <code>lf work status nope</code> exits 0 in text mode (and <code>--json</code> exits 1 saying "Task"), <code>lf work --help</code> lists 39 commands flat starting with <code>detail</code>, <code>lf session usage --work</code> still prints <code>task/</code> and <code>wave/</code> prefixes (<code>session_record.rs:287</code>), <code>lf work context</code> counts manifest memory as 0, <code>lf config explain &lt;key&gt;</code> dumps all settings as JSON even without <code>--json</code>, <code>pin</code> and unlinked <code>links</code> print nothing, <code>list --named</code> omits titles on unnamed context parents, <code>--name ''</code> says "Work title cannot be empty", cycle refusal uses <code>invalid control authority</code> instead of <code>invalid data</code>, and <code>--state</code> filter words disagree with printed state labels.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Batch work_rows_in lineage CTE and guard new Work tables in query_plans.rs — FILED as task 0202d1" recommendation="File Task">
+  <p><strong>Filed in wave <code>flow</code> as <code>task_0202d1a817c8431d8e516b02a686518d</code> (<code>0202d1</code>).</strong> Commit <code>835cdfabca</code> fixed the ended-name ticket scan (Bottleneck A), but <code>work_rows_in</code> (<code>work_tree.rs:328</code>) still executes two per-row correlated recursive CTEs (<code>nearest_area</code> + <code>work_path</code> with per-ancestor <code>EXISTS</code> checks) instead of batching over <code>json_each(?1)</code> like <code>work_links_in</code> (~400 CTEs on a 200-row board at depth 4). Also adds <code>work_links</code>, <code>work_settings</code>, <code>work_pins</code>, and <code>plan_changes</code> to <code>query_plans.rs::GROWING</code> and removes the per-call <code>sqlite_schema</code> check in <code>work_settings_lineage</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Collapse four ending verbs (complete / retire / abandon / delete) to two + delete" recommendation="File Task">
+  <p>Four concept reviews flagged this as the largest remaining mismatch between intent and CLI: <code>complete</code> stops and asks <code>--children</code>, <code>retire</code> silently lifts children, and <code>abandon</code> silently leaves open children under an ended parent. The stored Hub v2 record is identical either way, so removing <code>retire</code> and making both <code>complete</code> and <code>abandon</code> ask <code>--children rehome | abandon</code> (with <code>lf wave remove</code> aliased to <code>abandon --children rehome</code>) is a pure CLI follow-up once you reverse Locked Decision 6 (Question 2).</p>
+  <button data-lf='{"kind":"task.create","wave":"flow","title":"Collapse Work ending verbs to complete and abandon with uniform --children handling","request":"Follow-up from LOO-1199 ship-review Q2. Remove lf work retire; make both complete and abandon refuse with open children and prompt for --children rehome | abandon; keep delete for filing mistakes and alias lf wave remove to abandon --children rehome."}'>File ending-verbs Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Name charset rules (spaces, hex prefixes) and exact-case vs lower() uniqueness" recommendation="Drop">
+  <p><code>short_name</code> currently enforces only "single path segment", so spaces (<code>"My Area"</code>) and hex strings matching a sibling's 6-char ID prefix are allowed (the path printer falls back to full UUIDs on collision, while standalone row labels do not). Separately, <code>lower(short_name)</code> uniqueness merges case-only twins at upgrade rather than using an exact-case index with case-folded lookup. No live store hits either case; leave as built unless you pick a rule in Question 3.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Mixed-build installed lf task list --json failure against an upgraded store" recommendation="Drop">
+  <p>In a private upgraded store, pre-upgrade installed <code>lf task list --json</code> returned <code>Query returned no rows</code> after a new branch filing (while upgraded Work CLI and headless Desktop reads succeeded). Handled operationally by upgrading CLI, server, and Desktop together per <code>release/unreleased/work-readings.md</code> rather than adding further legacy-reader shims.</p>
+</lf-component>
+
+<h3>Already tracked in existing follow-up Tasks (not re-filed)</h3>
+<table>
+  <thead>
+    <tr><th>Task</th><th>Scope carried outside LOO-1199</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>LOO-1261</code></td><td>30-day schema contraction: rename <code>tasks</code> → <code>works</code>, drop <code>waves</code>/<code>projects</code> dual-writes, drop <code>WorkRef</code>/<code>ProjectId</code> and legacy triggers, rename JSON key <code>task</code> → <code>work</code>.</td></tr>
+    <tr><td><code>LOO-1252</code> (<code>ee98b5</code>)</td><td>Delete checked-in <code>.lf/wave/</code> files on <code>main</code>, <code>legacy_wave_imports</code>, and read-only fallback together after release.</td></tr>
+    <tr><td><code>LOO-1251</code> (<code>0af6af</code>)</td><td>Desktop Vision D <code>WorkNavigator</code> &amp; <code>WorkDetail</code>: read <code>work_pins</code>, drop <code>area_id</code> in favor of <code>rank_area_id</code>, show Work named after filing as an area instead of Backlog.</td></tr>
+    <tr><td><code>LOO-1258</code></td><td>Consolidate server RPC wire kinds (<code>task.*</code> / <code>wave.*</code> → <code>work.*</code>) and retire CLI-argv round-tripping.</td></tr>
+    <tr><td><code>LOO-1226</code></td><td>Collapse overlapping <code>status</code> / <code>show</code> / <code>detail</code> read commands into one read verb.</td></tr>
+    <tr><td><code>LOO-1240</code></td><td>Keep earlier Tasks visible after <code>lf config repo --bind</code> (rebound repository roots).</td></tr>
+    <tr><td><code>LOO-1194</code> / <code>LOO-1216</code> / <code>LOO-1250</code></td><td>Budget caps (<code>work_budgets</code>), Hub-owned Work schedules (<code>cadence</code>), and tree-level scratch / Notion docs over <code>work_links(domain='docs')</code>.</td></tr>
+  </tbody>
+</table>
+
+<h2>6. Questions (still yours to confirm)</h2>
+
+<div data-choice="q1" data-label="1. Full-parent address format for named Work under unnamed parents (built as a)">
+  <p>1. When a named Work <code>deep</code> sits under an unnamed Work <code>12edc3</code> under <code>platform/sync</code>, Loopflow prints and accepts <code>platform/sync/12edc3/deep</code> (and un-naming <code>platform</code> turns descendants into <code>503936/sync/…</code>). People and agents will save these paths, so this is the hardest choice to change after release. Keep it?</p>
+  <button data-value="a">a. Keep it — every printed address resolves to exactly one Work (built; recommended)</button>
+  <button data-value="b">b. Skip unnamed levels (<code>platform/sync/deep</code>) and fall back to IDs on collision</button>
+</div>
+
+<div data-choice="q2" data-label="2. Ending verbs for Work with open children (built as b)">
+  <p>2. As built (Locked Decision 6): <code>complete</code> stops and asks <code>--children</code>, <code>retire</code> silently lifts open children, and <code>abandon</code> silently keeps them under the ended Work. No schema or Hub v2 change is needed to switch later.</p>
+  <button data-value="a">a. Collapse to <code>complete</code> and <code>abandon</code> (both ask <code>--children rehome | abandon</code>), drop <code>retire</code>, alias <code>lf wave remove</code> (file Task via button above; recommended by concept review)</button>
+  <button data-value="b">b. Keep <code>retire</code> / <code>abandon</code> / <code>complete</code> as built</button>
+</div>
+
+<div data-choice="q3" data-label="3. short_name case rules and allowed characters (built as a)">
+  <p>3. Open sibling names use a case-insensitive unique index (<code>lower(short_name)</code>; upgrade merges any case-only twins via supersede) and allow any single path segment (including spaces or 6-char hex strings).</p>
+  <button data-value="a">a. Keep as built (case-insensitive sibling uniqueness, single-segment validation)</button>
+  <button data-value="b">b. Restrict <code>short_name</code> to slug characters (e.g. <code>[a-z0-9_-]</code>) and/or switch to exact-case unique index with case-folded lookup</button>
+</div>
+
+<div data-choice="q4" data-label="4. Four hidden lf wave aliases (built as a)">
+  <p>4. <code>lf wave list</code>, <code>status</code>, <code>show</code>, and <code>sync</code> remain as hidden aliases to <code>lf work</code>, while <code>lf wave create</code> is removed.</p>
+  <button data-value="a">a. Keep the four hidden aliases until scripts finish migrating (built)</button>
+  <button data-value="b">b. Delete <code>lf wave</code> entirely with an error pointing to <code>lf work list --named</code></button>
+</div>
+
+<div data-choice="q5" data-label="5. Single rule for areas: short_name IS NOT NULL (built as a)">
+  <p>5. Naming a Work makes it an area (<code>--name none</code> turns it back into a Backlog item), and naming a Work that already has a Linear issue keeps that issue linked while only new named Work skips issue creation. Confirm this matches how you expect to use Work?</p>
+  <button data-value="a">a. Yes — one rule (<code>short_name IS NOT NULL</code>), no separate area flag (built)</button>
+  <button data-value="b">b. Change how naming or un-naming interacts with Backlog / linked issues (explain below)</button>
+</div>
+
+<div data-question="q6" data-label="6. Anything else to adjust before or after landing">
+  <textarea rows="3" placeholder="Any overrides on the three filed Tasks (8accc8, 03e691, 0202d1), release notes, or follow-up priority..."></textarea>
+</div>

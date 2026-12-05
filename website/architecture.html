@@ -49,10 +49,10 @@
     <text x="124" y="184" class="svg-sub">retire | abandon</text>
     <text x="36" y="208" class="svg-sub">Same schema at every depth</text>
 
-    <!-- Branch 1: Inherited & synced -->
+    <!-- Branch 1: Synced planning -->
     <rect x="320" y="14" width="420" height="66" rx="8" class="svg-box-working"></rect>
-    <text x="336" y="38" class="svg-title">Inherited context · synced across your Machines</text>
-    <text x="336" y="58" class="svg-sub">Memory (root → leaf) · Settings · Comments · Subtree spend</text>
+    <text x="336" y="38" class="svg-title">Planning · synced across your Machines</text>
+    <text x="336" y="58" class="svg-sub">Inherited Memory and Settings · Comments on this Work</text>
 
     <!-- Branch 2: External connections -->
     <rect x="320" y="96" width="420" height="66" rx="8" class="svg-box-success"></rect>
@@ -69,7 +69,7 @@
     <line x1="268" y1="129" x2="314" y2="129" class="svg-edge-accent" marker-end="url(#w-accent)"></line>
     <path d="M 268 162 L 294 162 L 294 211 L 314 211" class="svg-edge" marker-end="url(#w-arrow)"></path>
   </svg>
-  <figcaption>One Work primitive holds the tree. Context flows down and syncs across your Machines; external tools attach by link; execution state attaches lazily on the Machine where you run it.</figcaption>
+  <figcaption>Children inherit Memory and Settings. Spend rolls up over descendants. Each Work keeps its own comment timeline.</figcaption>
 </figure>
 
 <h3>Same object at every depth</h3>
@@ -174,7 +174,7 @@
       <strong><code>Connection</code> links</strong>
     </div>
     <div class="arch-boundary-body">
-      <p>Typed bindings (<code>domain</code>, <code>provider</code>, <code>kind</code>, <code>external_id</code>, <code>identifier</code>, <code>url</code>, <code>config</code>) across <code>tracker</code>, <code>docs</code>, and <code>chat</code> linking a <code>Work</code> to Linear, Asana, Notion, or chat. Synced across your Machines so every Machine sees the same links.</p>
+      <p>Each binding identifies the external object by <code>domain</code>, <code>provider</code>, <code>kind</code>, and <code>external_id</code>, with an <code>identifier</code>, <code>url</code>, and <code>config</code>. The Hub syncs these links across your Machines.</p>
     </div>
   </div>
 
@@ -184,7 +184,7 @@
       <strong>Execution &amp; UI state</strong>
     </div>
     <div class="arch-boundary-body">
-      <p><strong>Workspace</strong> (worktree path, branch, base commit, Git/GitHub delivery state), frozen <strong>Graph cursor</strong>, <strong>Steers</strong> (ordered local imperatives delivered to active or idle sessions), append-only <strong>Ownership</strong> claims, pending merge-wait completions, sidebar <strong>Pins</strong>, and live OS processes never leave the Machine that owns them.</p>
+      <p>Each Machine owns its <strong>Workspace</strong> (worktree path, branch, base commit), frozen <strong>Graph cursor</strong>, <strong>Steers</strong>, append-only <strong>Ownership</strong> claims, pending merge-wait completions, sidebar <strong>Pins</strong>, and live OS processes.</p>
     </div>
   </div>
 </div>
@@ -198,7 +198,7 @@ lf work run LOO-1199</code></pre>
 
 <h2 id="external-connections">External connections<a class="anchor-link" href="#external-connections" title="Link to this section">#</a></h2>
 
-<p><strong>Project</strong>, <strong>Issue</strong>, <strong>Task</strong>, <strong>Initiative</strong>, <strong>Document</strong>, and <strong>Thread</strong> are shapes belonging to external tools, not Loopflow concepts. Loopflow externalizes them behind one <strong>Connection</strong> boundary across three domains (<code>tracker</code>, <code>docs</code>, <code>chat</code>) so the core <code>Work</code> tree stays tiny and uniform. Git and GitHub are core Workspace delivery authority (branches, commits, Pull Requests, checks, and merge settlement), not External Connections.</p>
+<p>A <strong>Connection</strong> links a <code>Work</code> to a tracker item, document, or chat thread. Workspace delivery uses Git for branches and commits and GitHub for pull requests, checks, and merge settlement.</p>
 
 <figure class="arch-figure" tabindex="0">
   <svg class="arch-svg" viewBox="0 0 760 248" role="img" aria-label="Boundary diagram showing Loopflow's single Work tree connected across a strict adapter wall to Linear, Asana, Docs, and Chat">

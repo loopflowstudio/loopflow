@@ -4,8 +4,8 @@
 //! `-- leaving: <table>[.<column>] <Task ID>`, and a later migration retracts
 //! the mark with `-- keeping: <table>[.<column>] <Task ID>`. Once a member is
 //! marked, store tests fail with the member's name when production SQL touches
-//! it, except for the remaining readers listed below. Triggers still name leaving columns until
-//! the contract drops them, so access from inside a trigger is allowed. So are
+//! it, except for members listed in `STILL_READ`. Triggers still name leaving
+//! columns until the contract drops them, so trigger access is allowed. So are
 //! reads of foreign-key columns and deletes from tables a parent cascades into:
 //! SQLite's own key checks and cascades report those when a parent row changes,
 //! with nothing to tell them apart from a query.
@@ -24,7 +24,7 @@ const STILL_READ: &[(&str, &str)] = &[
     ("processes", "LOO-965"),
     // Released peers still exchange a Project's Initiatives in plan records.
     ("projects.planning_initiatives", "LOO-995"),
-    // Transcript lookup joins a historical thread's account to its old home.
+    // Transcript lookup needs the account home. Adoption clears the thread's isolated flag.
     ("provider_accounts", "LOO-928"),
     ("provider_session_accounts", "LOO-928"),
     ("tasks.regressed_in", "LOO-730"),
@@ -141,7 +141,9 @@ pub(crate) fn install(conn: &Connection) {
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::{params, Connection};
+    use std::path::Path;
+
+    use rusqlite::Connection;
 
     use crate::{provider::Provider, test_fixture};
 
@@ -151,22 +153,18 @@ mod tests {
         let path = home.path().join("store.db");
         let store = test_fixture::open(&path).unwrap();
         let provider = Provider::Codex;
-        let thread = "0199a213-81c0-7800-8aa1-bbab2a035a53".into();
+        let thread = "thread".into();
 
         // Seed released rows outside the guarded connection.
-        let released = Connection::open(path).unwrap();
-        released.execute(
-            "INSERT INTO provider_accounts(provider,account_id,home,credential_state,created_at,updated_at)
-             VALUES(?1,'old',?2,'missing',1,1)",
-            params![provider.as_str(), home.path().to_str().unwrap()],
-        )
-        .unwrap();
-        released.execute(
-            "INSERT INTO provider_session_accounts(provider,provider_session_id,account_id,created_at,isolated)
-             VALUES(?1,?2,'old',1,1)",
-            params![provider.as_str(), thread],
-        )
-        .unwrap();
+        Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO provider_accounts(provider, account_id, home, credential_state, created_at, updated_at)
+                 VALUES ('codex', 'old', '/old-home', 'missing', 1, 1);
+                 INSERT INTO provider_session_accounts(provider, provider_session_id, account_id, created_at, isolated)
+                 VALUES ('codex', 'thread', 'old', 1, 1);",
+            )
+            .unwrap();
 
         let account = store
             .provider_session_account_home(provider, &thread)
@@ -176,7 +174,7 @@ mod tests {
             .provider_account_row(provider.as_str(), &account)
             .unwrap()
             .unwrap();
-        assert_eq!(row.home.as_deref(), Some(home.path()));
+        assert_eq!(row.home.as_deref(), Some(Path::new("/old-home")));
 
         store
             .record_native_conversation_home(provider, &thread)

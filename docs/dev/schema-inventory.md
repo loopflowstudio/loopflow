@@ -5,12 +5,11 @@ It accounts for 121 tables in `loopflow.db` (120 application tables and the
 migration ledger) and four in `history.db`. The two stores each have a
 `session_export_changes` table. Views and SQLite-maintained tables are not counted.
 
-The destinations and single writers below are the rewrite targets, not a claim
-about what has already shipped. A writer is the operation that owns the fact,
-not every caller. For columns and active leaving marks, see the [generated store
-schema](../../rust/loopflow-storage/SCHEMA.md). For the release window, run
-`uv run python scripts/due_removals.py`. A date clears the age floor only. It
-does not prove readers, triggers, or foreign keys are gone.
+Destinations and writers describe the rewrite target. Each writer is the
+operation that owns the fact. The [generated store schema](../../rust/loopflow-storage/SCHEMA.md)
+lists columns and active leaving marks. Run `uv run python scripts/due_removals.py`
+to check their age. Before dropping a member, check its readers, triggers, and
+foreign keys.
 
 ## Main store — planning and connections
 
@@ -72,7 +71,6 @@ does not prove readers, triggers, or foreign keys are gone.
 | `desktop_shells` | Retained shell recovery | Desktop shell lifecycle | Preserve holder references and checkout cleanup obligations. |
 | `machines` | `machines` | Machine registration | Keep stable ID independent of SSH route. Released pool reference still needs removal. |
 | `people` | `people` | Person registration | Preserve claim/authorship identities. |
-| `access_profiles` | `access_profiles` | Local profile configuration | Keep browser profile identity, not provider routing authority. |
 | `provider_tokens` | `provider_tokens` | Connector credential store | Retain local encrypted credentials in place. Never copy to Hub planning rows. |
 | `rentals` | Retained rental ledger | Rental guardian | Carry deadline, cost, and provider-side resource identity. |
 | `rental_repositories` | Retained rental scope | Rental admission | Preserve repository scope and rekey audited aliases before removing the old registry. |
@@ -114,6 +112,7 @@ both trigger directions plus dependent foreign keys in the contract migration.
 
 | Table | Destination | Single writer | Upgrade source or blocker |
 | --- | --- | --- | --- |
+| `access_profiles` | Retirement pending | None | No runtime reader or writer. LOO-928 still needs to mark the table leaving. |
 | `blob_tokens` | No table | None | Recompute token counts from source when needed. |
 | `git_tracker_changes` | Hub carriers | None | Retire released Git-tracker mutation and mirror paths together. |
 | `git_tracker_conflicts` | Hub refusals | None | Remove the conflict mirror after the last Git carrier. |

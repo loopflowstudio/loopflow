@@ -49,20 +49,14 @@ repo (root Work)                default Settings + repository Memory
 
 Context flows **down** the tree; telemetry rolls **up**:
 
-- **Inherited down (synced across your Machines):** `Memory` (durable notes
-  attached to any node, read root-to-leaf) and `Settings` (personal agent,
-  model, Graph, and Machine preferences). `Comments` attach to a `Work` as a
-  synced planning timeline.
+- **Inherited down:** `Memory` (durable notes read root-to-leaf) and `Settings`
+  (personal agent, model, Graph, and Machine preferences).
 - **Rolled up:** spend, turn history, and activity aggregate over any node's
   descendant subtree, returning `None` when nothing is recorded rather than
   `0.0`.
-- **Acquired lazily (local to one Machine):** any `Work` can be run. Running it
-  lazily attaches a **Workspace** (sibling Git worktree + branch, backed by Git
-  and GitHub delivery authority), a frozen **Graph cursor**, **Steers**
-  (Machine-local ordered imperatives delivered to active or idle sessions), an
-  **Ownership** claim, and optional UI **Pins**. Nothing converts a "Wave" into
-  a "Task", and planning edits never kill running execution or delete a
-  workspace.
+- **Local execution:** any `Work` can acquire a **Workspace** (sibling Git
+  worktree and branch), a frozen **Graph cursor**, an **Ownership** claim, and
+  optional UI **Pins**. Planning edits preserve running execution and its workspace.
 
 ### Personal Hub sync
 
@@ -71,7 +65,7 @@ through connected external tools. Between your Machines, the Hub syncs only the
 pure planning graph (`PLAN_PROTOCOL_VERSION = 2`):
 
 - **Synced across your Machines:** `Work`, `Connection`, `Memory`, `Settings`,
-  and `Comments`.
+  and each Work's `Comments` timeline.
 - **Machine-local only:** `Workspace` paths and branches, `Graph` cursors,
   `Steers`, `Ownership` claims, UI `Pins`, and live OS processes.
 
@@ -79,19 +73,16 @@ pure planning graph (`PLAN_PROTOCOL_VERSION = 2`):
 
 ## External connections
 
-Concepts like **Project**, **Issue**, **Task**, **Initiative**, **Document**,
-and **Thread** do not exist inside Loopflow's core model. They belong to
-external tools and attach to `Work` through one thin seam: a typed
-**Connection** (`domain`, `provider`, `kind`, `external_id`, `identifier`,
-`url`, `config`) across three domains (`tracker`, `docs`, `chat`). Git and
-GitHub are core Workspace delivery authority (branches, commits, Pull Requests,
-checks, and merge settlement), not External Connections.
+A **Connection** links a `Work` to an external object by `domain`, `provider`,
+`kind`, and `external_id`, with an `identifier`, `url`, and `config`.
+Workspace delivery uses Git for branches and commits and GitHub for pull
+requests, checks, and merge settlement.
 
 | Domain | Providers | External shapes mapped onto `Work` |
 | --- | --- | --- |
-| **Tracker** (`tracker`) | Linear, Asana | Initiatives, Portfolios, Projects, Issues, Tasks, comments, reorders |
-| **Docs** (`docs`) | Notion, Git side refs | Pages, folders, long-form specs attached to any `Work` |
-| **Chat** (`chat`) | Discord, Slack | Channels and threads linked to a `Work` |
+| `tracker` | Linear, Asana | Initiatives, Portfolios, Projects, Issues, Tasks, comments, reorders |
+| `docs` | Notion, Git side refs | Pages, folders, long-form specs attached to any `Work` |
+| `chat` | Discord, Slack | Channels and threads linked to a `Work` |
 
 ### Why connectors live outside the core
 

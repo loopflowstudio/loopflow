@@ -243,7 +243,9 @@ SELECT w.id,p.id FROM waves w JOIN projects p ON p.id=COALESCE(
 INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,issue_title,
                   issue_description,workspace_slug,planning_rank,planning_state,abandoned_at,abandon_reason,
                   planning_completed_at,created_at,updated_at,pm_snapshot_synced_at)
-SELECT w.id,r.id,COALESCE(w.parent_wave_id,r.id),w.name,w.id,
+-- Named Work uses its name for addressing; this legacy label is only a
+-- placeholder and must not interpret historical Wave IDs as issue identifiers.
+SELECT w.id,r.id,COALESCE(w.parent_wave_id,r.id),w.name,'work:' || w.id,
        COALESCE(NULLIF(p.project_summary,''),w.name),COALESCE(p.description,''),'',COALESCE(p.planning_rank,0),
        CASE WHEN w.retired_at IS NOT NULL OR w.work_state='abandoned' THEN 'canceled'
             WHEN w.work_state='done' THEN 'completed' ELSE COALESCE(p.status,'planned') END,
@@ -666,9 +668,23 @@ END;
 DROP TRIGGER validate_conversation_ancestry_insert;
 CREATE TRIGGER validate_conversation_ancestry_insert BEFORE INSERT ON agent_sessions
 WHEN NEW.task_id IS NOT NULL AND NEW.primary_scope IS NOT 'wave'
-     AND NOT EXISTS(SELECT 1 FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
-                    WHERE t.id=NEW.task_id AND p.wave_id IS NEW.wave_id)
+     AND NEW.wave_id IS NOT NULL
+     AND NOT EXISTS(SELECT 1 FROM tasks t JOIN tasks w ON w.id=NEW.wave_id
+                    WHERE t.id=NEW.task_id AND w.repository_id=t.repository_id)
 BEGIN SELECT RAISE(ABORT,'Session Task and Wave disagree'); END;
+
+DROP TRIGGER validate_conversation_ancestry_update;
+CREATE TRIGGER validate_conversation_ancestry_update BEFORE UPDATE OF task_id,wave_id ON agent_sessions
+BEGIN
+    SELECT CASE WHEN NEW.task_id IS NOT NULL AND NEW.wave_id IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM tasks t JOIN tasks w ON w.id=NEW.wave_id
+                       WHERE t.id=NEW.task_id AND w.repository_id=t.repository_id)
+        THEN RAISE(ABORT,'Session Task and Wave disagree') END;
+    SELECT CASE WHEN OLD.task_id IS NOT NULL AND NEW.task_id IS NOT OLD.task_id
+        THEN RAISE(ABORT,'Session Task binding is permanent') END;
+    SELECT CASE WHEN OLD.task_id IS NULL AND OLD.wave_id IS NOT NULL AND NEW.wave_id IS NOT OLD.wave_id
+        THEN RAISE(ABORT,'Wave Session binding is permanent') END;
+END;
 
 DROP TRIGGER task_session_membership;
 CREATE TRIGGER task_session_membership AFTER UPDATE OF project_id ON tasks BEGIN

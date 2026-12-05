@@ -132,7 +132,7 @@ fn task_status_reads_projectless_planning_without_allocating_execution() {
             text.contains(&format!("Tracker state: {evidence}")),
             "{text}"
         );
-        assert!(text.contains("No saved Task"), "{text}");
+        assert!(text.contains("No Work saved for this selector"), "{text}");
         assert!(text.contains("No execution allocated."), "{text}");
         assert_eq!(text.contains("\nPlanning: "), error, "{text}");
     }

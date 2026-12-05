@@ -1161,7 +1161,15 @@ mod tests {
             let tasks = store.list_tasks(None).unwrap();
             assert_eq!(tasks.len(), 1);
             assert_eq!(tasks[0].id, task);
-            assert_eq!(tasks[0].project_id.as_ref(), Some(&project.id));
+            let id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+            let placement = store.work_by_id(&id).unwrap().unwrap();
+            assert_eq!(
+                placement
+                    .parent_id
+                    .as_ref()
+                    .map(loopflow_model::id::WorkId::as_str),
+                Some(project.wave_id.as_str())
+            );
         }
         assert!(laptop
             .plan_carrier(repo)
@@ -2046,7 +2054,7 @@ mod tests {
             ),
         );
         assert!(
-            matches!(&refused, Err(crate::StoreError::InvalidAuthority(why)) if why.contains("cycle")),
+            matches!(&refused, Err(crate::StoreError::InvalidAuthority(why)) if why.contains("own ancestor")),
             "{refused:?}"
         );
     }

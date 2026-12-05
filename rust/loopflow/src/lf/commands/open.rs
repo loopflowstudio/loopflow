@@ -1611,7 +1611,7 @@ mod tests {
         std::env::remove_var(env);
         assert_eq!(
             resolved.resume_argv("lf"),
-            ["lf", "session", "resume", "session_1", "--task", "LOO-1"]
+            ["lf", "session", "resume", "session_1", "--work", "LOO-1"]
         );
         std::env::set_var(env, "codex");
         let moved = resolved.resume_argv("lf");
@@ -1626,7 +1626,7 @@ mod tests {
                 "session",
                 "resume",
                 "session_1",
-                "--task",
+                "--work",
                 "LOO-1",
                 "--agent",
                 "codex"

@@ -892,7 +892,7 @@ fn run_work_status(
         if status
             .task
             .as_ref()
-            .is_some_and(|work| work.tracker_id.is_some())
+            .is_none_or(|work| work.tracker_id.is_some())
         {
             println!(
                 "Tracker state: {}",

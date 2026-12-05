@@ -3142,7 +3142,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     assert!(refusal(None).contains("#101 open, running"));
     let blocked = refusal(abandon);
     assert!(
-        blocked.contains("lf task interrupt WORK-2") && blocked.contains(live.as_str()),
+        blocked.contains("lf work interrupt WORK-2") && blocked.contains(live.as_str()),
         "{blocked}"
     );
     conn.execute(

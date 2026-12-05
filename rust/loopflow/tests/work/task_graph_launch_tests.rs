@@ -3786,7 +3786,7 @@ fn provider_completion_preserves_a_live_run_and_its_graph_process_records_the_ar
         "other",
     )
     .unwrap();
-    task.ok(&["task", "move", "INF-123", "--wave", "other"]);
+    task.ok(&["work", "update", "INF-123", "--parent", "other"]);
     let moved = task.status();
     assert_eq!(moved["wave"], "other");
     assert_eq!(moved["pr"], placement["pr"]);
@@ -3794,15 +3794,15 @@ fn provider_completion_preserves_a_live_run_and_its_graph_process_records_the_ar
     assert_eq!(moved["branch"], placement["branch"]);
     assert_eq!(task.graph(), before);
     assert!(held.child.try_wait().unwrap().is_none());
-    task.ok(&["task", "move", "INF-123", "--no-wave"]);
+    task.ok(&["work", "update", "INF-123", "--parent", "none"]);
     assert_eq!(task.status()["pr"], placement["pr"]);
     assert_eq!(task.graph(), before);
     assert!(held.child.try_wait().unwrap().is_none());
     task.ok(&[
         "task",
-        "move",
+        "update",
         "INF-123",
-        "--wave",
+        "--parent",
         task.registered.task.wave_id.as_ref().unwrap().as_str(),
     ]);
     assert_eq!(task.graph(), before);

@@ -450,7 +450,15 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         );
         let imported = peer.task(&task.id).unwrap().unwrap();
         assert_eq!(imported.id, saved.id);
-        assert_eq!(imported.project_id, saved.project_id);
+        let id = loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap();
+        let saved_placement = peer.work_by_id(&id).unwrap().unwrap();
+        assert_eq!(
+            saved_placement
+                .parent_id
+                .as_ref()
+                .map(loopflow_model::id::WorkId::as_str),
+            Some(wave.id().as_str())
+        );
         assert_eq!(imported.title, saved.title);
         assert_eq!(imported.description, saved.description);
         assert_eq!(imported.rank, saved.rank);

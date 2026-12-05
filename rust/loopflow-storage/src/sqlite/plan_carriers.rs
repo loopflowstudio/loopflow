@@ -1678,11 +1678,14 @@ mod tests {
         let (wave, task) = task(&laptop, "hub smoke");
         exchange(&laptop, &hub);
         assert_eq!(unsent(&laptop), 0);
-        let held = hub.task(&task).unwrap().unwrap();
+        let id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+        let held = hub.work_by_id(&id).unwrap().unwrap();
         assert_eq!(held.title, "hub smoke");
         assert_eq!(
-            held.project_id,
-            laptop.task(&task).unwrap().unwrap().project_id
+            held.parent_id
+                .as_ref()
+                .map(loopflow_model::id::WorkId::as_str),
+            Some(wave.as_str())
         );
 
         rename_wave(&hub, &wave, "payments");
@@ -2245,7 +2248,7 @@ mod tests {
                 PlanField::Parent(Some(
                     loopflow_model::id::WorkId::parse(child.id().as_str()).unwrap(),
                 )),
-                "would create a cycle",
+                "cannot be its own ancestor",
             ),
         ] {
             let rejected = crate::test_fixture::upload(
@@ -2379,9 +2382,10 @@ mod tests {
             .unwrap();
 
         exchange(&laptop, &hub);
-        let local = laptop.get_wave(&wave).unwrap().unwrap();
-        assert_eq!(local.name(), hub.list_waves(Some(REPO)).unwrap()[0].name());
-        assert!(!local.is_retired());
+        let id = loopflow_model::id::WorkId::parse(wave.as_str()).unwrap();
+        let local = laptop.work_by_id(&id).unwrap().unwrap();
+        assert_eq!(local.short_name.as_deref(), Some("plan"));
+        assert!(local.ended_at.is_none());
 
         hub.retire_waves(std::slice::from_ref(&wave), "removed")
             .unwrap();
@@ -2547,10 +2551,11 @@ mod tests {
         exchange(&laptop, &hub);
         assert_eq!(laptop.plan_carrier(REPO).unwrap().unwrap().not_taken, None);
         assert_eq!(unsent(&laptop), 0);
+        let id = WorkId::parse(mine.as_str()).unwrap();
         for store in [&hub, &laptop] {
             assert_eq!(
-                store.task(&mine).unwrap().unwrap().project_id.as_ref(),
-                Some(&project)
+                store.work_by_id(&id).unwrap().unwrap().parent_id.as_ref(),
+                Some(&owner)
             );
             assert_eq!(title(store, &theirs), "in the hub's plan");
             assert_eq!(
@@ -2562,10 +2567,11 @@ mod tests {
                 Some(&shared)
             );
             assert_eq!(
-                store.project(&project).unwrap().unwrap().tracker_id,
-                Some(crate::planning::LinearProjectId::from_raw(
-                    "tracker-project"
-                ))
+                store
+                    .work_project(&owner, crate::planning_sync::TrackerKind::Linear)
+                    .unwrap()
+                    .as_deref(),
+                Some("tracker-project")
             );
             assert_eq!(store.show_memory(REPO, note.as_str()).unwrap().owner, owner);
         }

@@ -756,7 +756,8 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let plan = project(&release, "release-plan", "release-project");
+        let mut plan = project(&release, "release-plan", "release-project");
+        plan.description = "## Objective\n\ninfrastructure/release objective\n".into();
         store.create_project(&plan).await.unwrap();
         let task = task(&store, &release, &plan, repo.path().to_path_buf()).await;
         let child_row = serde_json::to_value(&release).unwrap();

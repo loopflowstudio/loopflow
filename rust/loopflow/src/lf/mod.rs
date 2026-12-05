@@ -3596,7 +3596,7 @@ mod tests {
         use clap::CommandFactory;
         let command = Cli::command();
         assert!(command.find_subcommand("pm").is_none());
-        assert!(command.find_subcommand("work").is_none());
+        assert!(command.find_subcommand("work").is_some());
         for verb in [
             "start", "stop", "pause", "resume", "catalog", "ls", "status",
         ] {
@@ -3878,14 +3878,14 @@ mod tests {
     }
 
     #[test]
-    fn only_provider_side_commands_are_hidden_and_the_root_hides_no_flag() {
+    fn only_compatibility_spellings_and_provider_commands_are_hidden() {
         let root = Cli::command();
         let hidden = root
             .get_subcommands()
             .filter(|command| command.is_hide_set())
             .map(|command| command.get_name().to_string())
             .collect::<Vec<_>>();
-        assert_eq!(hidden, ["__context-block"]);
+        assert_eq!(hidden, ["wave", "__context-block"]);
         fn internal(command: &clap::Command) -> Vec<String> {
             command
                 .get_subcommands()
@@ -3904,7 +3904,7 @@ mod tests {
             .filter(|arg| arg.is_hide_set())
             .map(|arg| arg.get_id().to_string())
             .collect::<Vec<_>>();
-        assert!(hidden_flags.is_empty(), "{hidden_flags:?}");
+        assert_eq!(hidden_flags, ["wave", "task"]);
     }
 
     #[test]
@@ -4176,14 +4176,7 @@ mod tests {
                     vec!["lf", "session", command, flag, value, "--prepare"],
                 ] {
                     let cli = Cli::try_parse_from(argv).unwrap().checked().unwrap();
-                    assert_eq!(
-                        if flag == "--task" {
-                            cli.task.as_deref()
-                        } else {
-                            cli.wave.as_deref()
-                        },
-                        Some(value)
-                    );
+                    assert_eq!(cli.work.as_deref(), Some(value));
                     assert!(!cli.may_launch_agent());
                 }
             }

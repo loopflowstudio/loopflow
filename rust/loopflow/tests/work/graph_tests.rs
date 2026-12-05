@@ -1313,7 +1313,9 @@ fn task_run_history_reads_only_that_tasks_runs_without_starting_it() {
     );
     assert!(runs[0]["observed_at"].as_i64().is_some());
     let after_launch = events();
-    assert!(read("INF-999").is_empty(), "another Task sees none of them");
+    let sibling_checkout = repo.create_named_worktree("history-sibling");
+    support::register_sibling_task(&task, "INF-999", "history-sibling", &sibling_checkout);
+    assert!(read("INF-999").is_empty(), "another Work sees none of them");
     assert_eq!(
         events(),
         after_launch,

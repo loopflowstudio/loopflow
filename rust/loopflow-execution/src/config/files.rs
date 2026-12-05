@@ -401,6 +401,9 @@ impl SettingsSource {
     }
 
     pub(crate) fn write(&self, path: &Path, text: &str) -> Result<()> {
+        if path.ends_with(PRIVATE_FILE) {
+            protect_private_file(path)?;
+        }
         self.verify(path, &self.text)?;
         if text != self.text {
             atomic_write(path, text)?;

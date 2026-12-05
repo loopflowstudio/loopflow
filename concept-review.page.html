@@ -1,0 +1,217 @@
+<h1>LOO-1248 concept review: a Session's Claude conversation, across a login switch</h1>
+
+<p><strong>Area taken:</strong> how a Session knows which Claude conversation is its own, and how the
+Machine server reaches that conversation while it is idle: the selected conversation
+(<code>agent_sessions.provider_thread</code>), the hooks that may move it, the inbox wake, and the
+sentence <code>lf steer</code> prints. Reviewed as built, the whole branch at
+<code>9b0ff3e19a</code> against its base <code>f7f3562a88</code>. <strong>Use served:</strong> one
+person on one Machine with about forty Claude conversations open, the Machine server running, who
+switches Claude login during the day.</p>
+
+<p><strong>Verdict.</strong> The concepts line up, and nothing is left for this branch to change.
+The model is two sentences: <em>a Session's conversation is the one its own Claude process says it
+is running</em>, and <em>a conversation belongs to one account for life</em>. Pass 4 met both
+review targets. What remains is outside the code: one real login switch in QA, and two product
+questions nobody has answered yet (below). The one concept a person has that the code still lacks
+is "which of my conversations are waiting on the old account"; that is a separate outcome.</p>
+
+<h2>Review targets</h2>
+
+<table>
+  <thead><tr><th>Target</th><th>Met?</th><th>What the code shows</th></tr></thead>
+  <tbody>
+    <tr><td>Stop has one owner</td><td><strong>Met</strong></td>
+      <td>The hook returns right after reporting a Stop, for every harness, answered or not.
+      <code>read_news</code> gets <code>!answered</code> and has no Stop branch. The offline test
+      covers prompt, tool, failed-tool and compact hooks only; the server test
+      <code>a_claude_boundary_follows_the_live_process_record</code> still follows on Stop.</td></tr>
+    <tr><td>One way to ask a file's size</td><td><strong>Met</strong></td>
+      <td><code>config_path</code> asks <code>observe::file_bytes(&amp;legacy, 0)</code>. No
+      <code>NonemptyFile</code> variant, arm or helper is left in <code>observe.rs</code>; the only
+      addition there is the <code>ClaudeLoginOrg</code> derived key.</td></tr>
+    <tr><td>Earlier targets (login found from the inbox directory, <code>conversation_org</code>
+      naming, bounded transcript read, one <code>follow_process</code>)</td>
+      <td><strong>Still met</strong></td><td>Unchanged by Pass 4.</td></tr>
+  </tbody>
+</table>
+
+<lf-file path="rust/loopflow/src/lf/commands/context.rs" lines="332-349"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/harness/claude.rs" lines="1303-1314"></lf-diff>
+
+<h2>The interaction, as built</h2>
+
+<ol>
+  <li>Conversations are open and idle. The person logs Claude into another account. Nothing tells
+  lf, and nothing needs to: there is no setup, flag or command for this.</li>
+  <li>A steer or Task update arrives for an idle conversation. The server reads the first lines of
+  its transcript and the active login, sees two different organizations, sends nothing and claims
+  nothing. <code>lf steer</code> prints <em>is on another Claude account and reads this when you
+  send it a message</em>; <code>lf session steers</code> gives the same reason.</li>
+  <li>The person opens the conversation and sends a message. Claude asks which account and replaces
+  the conversation with a copy under a new ID, in the same process.</li>
+  <li>The next hook names the new ID. lf reads the process's own record, sees it names that ID,
+  moves the Session and its resume reference, and the waiting steer is read in that turn.</li>
+</ol>
+
+<p><strong>Likely failures in this use.</strong> A Session already detached before this branch
+(11 of 42 open Sessions when measured) follows on its next prompt or tool hook, with or without
+<code>formerNames</code>. A Session that stopped while detached has no process record left and
+resumes its old conversation; Claude asks again. A hook that arrives while the server is down
+follows by itself, except a Stop, which waits for the next prompt. All three are what the plan
+says and all three hold.</p>
+
+<lf-diff path="rust/loopflow-execution/src/harness/claude.rs" lines="1389-1431">
+  <lf-note line="1419">The whole rule. The hook supplies a conversation ID; the Session's own live
+  process (same pid, same start time) must name that ID in the record Claude keeps for it. A
+  subagent or child process names an ID the record does not, and is refused as before.</lf-note>
+</lf-diff>
+
+<h2>Do the concepts line up?</h2>
+
+<table>
+  <thead><tr><th>What a person knows</th><th>Code</th><th>Lines up?</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>My conversation in this pane</strong>, whatever Claude calls it today</td>
+      <td><code>provider_thread</code>, moved by <code>NativeBoundary::Select</code> on a declared
+      start or by <code>claude::follow_process</code></td>
+      <td><strong>Yes.</strong> One function, one typed <code>ClaudeSessionRecord</code> shared
+      with the wake and the conversation listing.</td>
+    </tr>
+    <tr>
+      <td><strong>The account a conversation is on</strong></td>
+      <td><code>conversation_org(transcript)</code></td>
+      <td><strong>Yes</strong>, for accounts in different organizations (note A).</td>
+    </tr>
+    <tr>
+      <td><strong>The account I am logged into</strong></td>
+      <td><code>active_login_org(claude_dir)</code> over the shared <code>config_path</code></td>
+      <td><strong>Yes.</strong> One fact about a Claude directory, the same for
+      <code>lf steer</code> in a shell and the wake in the server.</td>
+    </tr>
+    <tr>
+      <td><strong>A steer that is waiting, and why</strong></td>
+      <td><code>Delivery::AccountMismatch</code>; the wake and both receipts call
+      <code>inbox_org_mismatch</code></td>
+      <td><strong>Yes.</strong> One predicate, one sentence, written in Rust.</td>
+    </tr>
+    <tr>
+      <td><strong>The turn ended</strong> (no action a person takes)</td>
+      <td>Recorded by the server from the Stop report</td>
+      <td><strong>Yes</strong>, since Pass 4. One owner for every harness.</td>
+    </tr>
+    <tr>
+      <td><strong>Which of my conversations are stuck on the old account</strong></td>
+      <td>Nothing. The reason is computed when a steer receipt is printed and kept nowhere</td>
+      <td><strong>No.</strong> A state the person's conversations are in, with no place to see it
+      (below). Separate outcome.</td>
+    </tr>
+    <tr>
+      <td><strong>The Session's live Claude process</strong> (no person sees this)</td>
+      <td><code>ProviderSessionProcess</code> beside <code>ConversationCandidate</code></td>
+      <td>Two small shapes over the same columns. The plan keeps both so hook authority does not
+      inherit wake conditions; that holds.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: a held conversation can only be discovered by steering it</h2>
+
+<p>After a switch, forty conversations may be on the old account. The only way lf says so is the
+receipt of a steer someone types at one of them. News the server sends by itself (a Task comment, a
+settled Graph run) is held at the same line with nobody reading a receipt, so a Task running on its
+own stops quietly until visited. Recovery is fine, since Claude asks the moment the conversation is
+opened. Noticing is the gap.</p>
+
+<lf-diff path="rust/loopflow-execution/src/engine/steer.rs" lines="261-269">
+  <lf-note line="265">The one place a person can read the reason, and only as the answer to a
+  steer they sent.</lf-note>
+</lf-diff>
+<lf-diff path="rust/loopflow/src/server/wake.rs" lines="478-484">
+  <lf-note line="482">The server's own news stops here with a debug line.</lf-note>
+</lf-diff>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Built</strong></p>
+    <pre>$ lf steer LOO-18 "add the timeout test"
+Saved 0199a32c · Task conversation "LOO-18 timeouts" is on another
+Claude account and reads this when you send it a message</pre>
+    <p>Nothing else shows it. <code>lf task status</code> and Desktop show the Session as idle.</p>
+  </div>
+  <div slot="after">
+    <p><strong>Proposed (not built, separate Task)</strong></p>
+    <p>The Session row in <code>lf task status</code> and Desktop carries the same reason,
+    "on another Claude account", written once in Rust beside the receipt sentence and read from the
+    same predicate. No stored column: the answer is derived from the transcript and the login each
+    time it is shown.</p>
+  </div>
+</lf-component>
+
+<p>This is not this branch's work: it adds a field to what <code>lf --json</code> emits for a
+Session and a Desktop change, and question 1 decides whether it is wanted at all.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Show held conversations where Tasks are listed" recommendation="File Task">
+  <p>Separate outcome. What it takes: the held reason on the Session DTO (Rust, Swift, fixture),
+  printed by <code>lf task status</code> and Desktop. The real use that needs it: Tasks running on
+  their own after a login switch, which today stop with no sign. Depends on question 1.</p>
+</lf-component>
+
+<p>No finding is this work. The previous review's two (offline Stop path, <code>NonemptyFile</code>)
+are built and gone.</p>
+
+<h2>Questions</h2>
+
+<div data-choice="q1" data-label="1. After a login switch, who moves an idle conversation to the new account">
+  <p><strong>1.</strong> You switch login with forty conversations idle. News arrives for one. As
+  built it waits until you open that conversation and send a message; a Task running on its own
+  stops there until you visit, and nothing lists which ones are waiting. Option (b): lf carries the
+  conversation to the new login itself when news arrives. That needs a way to make Claude's copy
+  without a person answering its account prompt, and none has been found. Option (c): keep the
+  wait, and show "on another Claude account" beside the Task so you can see where to go
+  (finding 1). The run chose (a).</p>
+  <button data-value="a">a. Wait for me; the steer receipt says why (built)</button>
+  <button data-value="b">b. File a Task: lf moves it by itself</button>
+  <button data-value="c">c. File a Task: show held conversations on the Task</button>
+</div>
+
+<div data-choice="q2" data-label="2. The sentence lf steer prints for a held steer">
+  <p><strong>2.</strong> The receipt reads <em>Task conversation "LOO-18 timeouts" is on another
+  Claude account and reads this when you send it a message</em>. The docs also give switching back
+  to the old login as a way out; the receipt does not mention it.</p>
+  <button data-value="a">a. Keep it (built)</button>
+  <button data-value="b">b. Add "or switch back to that login" to the receipt</button>
+</div>
+
+<h2>Notes</h2>
+
+<p>Speculative or unverified; none is a fix.</p>
+
+<ul>
+  <li><strong>A. Account or organization.</strong> lf compares <code>organizationUuid</code> only.
+  Claude 2.1.336's bundled code, read but not run, compares the owner as a pair: account and
+  organization, the organization case-insensitively. So two logins inside one organization are a
+  mismatch for Claude and not for lf; those are woken and refused as before this branch. One person
+  with a personal and a work account has two organizations, so the served use is covered. Comparing
+  the pair would be about ten lines if same-organization switching turns out to be real.</li>
+  <li><strong>B. Order of Claude's writes.</strong> The follow needs Claude to rewrite
+  <code>sessions/&lt;pid&gt;.json</code> before the copy's first hook. Every stand-in writes the
+  record first. One real switch in QA shows the real order; if the hook comes first it is refused
+  and the next one follows.</li>
+  <li><strong>C. A detached Session's receipt.</strong> The receipt checks the account of the
+  conversation the Session still selects. For a Session whose process already moved to a copy, it
+  says "on another Claude account" about the old conversation. The advice it gives, send a message,
+  is still what fixes it. The server could follow the process record at wake time and wake the copy
+  without waiting; that serves only the Sessions detached before this branch, until their next
+  turn, and the plan excludes it.</li>
+  <li><strong>D. A read on every hook.</strong> The server calls <code>follow_process</code> before
+  every non-start hook of every harness: one keyed row read that almost always answers "same
+  conversation". No write lock; left as is.</li>
+  <li><strong>E. Path equality for the default directory.</strong> <code>active_login_org</code>
+  compares <code>$HOME/.claude</code> to the stored key's directory as written. A symlinked home
+  reads the other file, finds no login, and wakes as before.</li>
+  <li><strong>F. Merging the two event-to-boundary mappings</strong> in <code>boundary.rs</code>
+  and <code>context.rs</code> stays a separate outcome, as the plan records.</li>
+</ul>

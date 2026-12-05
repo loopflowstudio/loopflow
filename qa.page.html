@@ -1,0 +1,69 @@
+<h1>QA: LOO-1248 with real Claude 2.1.336</h1>
+
+<p>Branch <code>lf</code> (debug build of <code>fb81b50b0e</code>), private <code>LF_HOME</code> and server, the Machine's real Claude login, a disposable repository at <code>/tmp/lf-qa-1248/repo</code>. One Task conversation (<code>lf task checkout</code>), viewed from a private tmux server.</p>
+
+<h2>Verdict</h2>
+<ul>
+  <li><strong>Follow in place works.</strong> The real "Copy to … and continue" moved the Session to the copy, with no refusals.</li>
+  <li><strong>The account check is inverted on this Machine.</strong> It holds wakes for conversations on the active login and wakes conversations on the other one. Auto is off for LOO-1248 until question 1 is answered.</li>
+</ul>
+
+<h2>1. Control: a conversation started on the current login</h2>
+<p>The Task conversation started, answered, went idle (<code>yielded=1</code>, inbox set). Its transcript's owner organization hashes to <code>c285…</code>.</p>
+<pre>$ lf steer 99dc67 'Reply only with the word ALPHA.'
+Saved 99c915b6-… · Task conversation "99dc67 QA account switch conversation" is on another Claude account and reads this when you send it a message
+$ lf session steers cba73f39…
+1 pending (is on another Claude account and reads this when you send it a message)
+# transcript: 0 queue-operation lines; nothing woke</pre>
+<p>Expected "is set to wake". Organizations compared:</p>
+<pre>transcript session-owner .organizationUuid   c285…
+claude auth status  .storedLoginOrganizationUuid c285…   (Keychain claudeAiOauth)
+claude auth status  .orgId                       36ed…   (profile)
+~/.claude.json      .oauthAccount.organizationUuid 36ed…   ← what lf reads</pre>
+<p><code>.claude.json</code>'s <code>oauthAccount</code> is another account's profile (its <code>accountUuid</code> differs from the credential's). The last 3,000 transcripts on this Machine split 1,805 <code>c285</code> / 1,191 <code>36ed</code>; every one started today is <code>c285</code>.</p>
+
+<h2>2. A conversation really on the other account</h2>
+<p>Exited Claude, restamped the transcript's four <code>session-owner</code> lines with the <code>oauthAccount</code> account and organization, and reopened with <code>lf resume --task</code>. Claude prompted at once:</p>
+<pre>This session belongs to another account
+Started as    (other account)
+Logged in as  (current login)
+❯ Exit Claude Code
+  Change login
+  Copy to … and continue</pre>
+<pre>$ lf steer 99dc67 'Reply only with the word BRAVO.'
+Saved 89403080-… · Task conversation "…" is set to wake
+$ lf session steers cba73f39…
+0 pending
+99c915b6-… delivered
+89403080-… delivered</pre>
+<p>lf woke it and marked both steers delivered while Claude still sat at its account prompt. Claude kept the message (<code>› Message from @Loopflow: &lt;lf:steers&gt;</code>), so this time nothing was lost.</p>
+
+<h2>3. The real in-place copy</h2>
+<p>Chose "Copy to … and continue", then Continue. Claude answered both queued steers (<code>⏺ ALPHA</code>, <code>⏺ BRAVO</code>).</p>
+<pre>~/.claude/sessions/50931.json  sessionId 3b068d6e-…  formerNames [{sessionId: 6d53b4d8-…}]
+agent_sessions.provider_thread 3b068d6e-…   (was 6d53b4d8-…)
+Provider transition: {"kind":"started","from_provider_session":"6d53b4d8-…","to_provider_session":"3b068d6e-…",
+  "from_agent_process":"176e0d64-…","to_agent_process":"176e0d64-…", …}
+lf.log "this Session selects" refusals: 0</pre>
+<p>The copy's owner is <code>c285…</code>, the real login.</p>
+
+<h2>4. News for the copy</h2>
+<pre>$ lf steer 99dc67 'Reply only with the word CHARLIE.'
+Saved a8e7a2e0-… · Task conversation "…" is on another Claude account and reads this when you send it a message
+# transcript: no CHARLIE; 1 pending</pre>
+<p>The copy on the active login is held, so a Task running on its own would stop here until someone types into it.</p>
+
+<h2>Not fixed, and why</h2>
+<p>The only local record of the login's organization is Claude's stored credential: Keychain item <code>Claude Code-credentials</code> (suffix <code>-&lt;sha256(config dir)[:8]&gt;</code> under <code>CLAUDE_CONFIG_DIR</code>), or <code>.credentials.json</code>. <code>claude auth status</code> reports it but takes about 8 s. Reading the item gives lf Claude's OAuth token blob, so that choice is left open.</p>
+
+<div data-choice="q1" data-label="1. Login organization source">
+  <p>1. Where should lf read the active Claude login's organization?</p>
+  <button data-value="a">a. Claude's credential (<code>security … -s 'Claude Code-credentials'</code> / <code>.credentials.json</code>), parse only the org</button>
+  <button data-value="b">b. Ship the follow alone; drop the wake hold and its receipt</button>
+</div>
+
+<h2>Couldn't reach</h2>
+<ul>
+  <li>A second real login on this Machine. The other account came from restamping a disposable transcript, which Claude treated the same way (its own prompt and copy).</li>
+  <li>A conversation idle at its prompt when the login changes underneath it (the case where Claude refuses with "nothing was sent"). That needs a live login switch.</li>
+</ul>

@@ -1355,9 +1355,13 @@ fn work_settings_reach_tasks_and_keep_explicit_local_values_on_the_machine() {
     run(&["--work", "platform", "config", "unset", "agent"]);
     assert_eq!(effective()[0]["settings"]["agent"]["value"], "codex:root");
     run(&["config", "set", "--work", id, "graph", "work-settings"]);
-    let listed: serde_json::Value =
+    let listed: Vec<serde_json::Value> =
         serde_json::from_slice(&run(&["task", "list", "--json"]).stdout).unwrap();
-    assert_eq!(listed[0]["graph_name"], "work-settings");
+    let child = listed
+        .iter()
+        .find(|row| row["task"]["id"] == id)
+        .expect("configured child Work is listed");
+    assert_eq!(child["graph_name"], "work-settings");
 }
 
 #[test]

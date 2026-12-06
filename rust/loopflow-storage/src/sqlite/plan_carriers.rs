@@ -2777,6 +2777,7 @@ mod tests {
                 Some(REPO),
                 Some(REPO),
                 None,
+                None,
             )
             .unwrap();
         let graph_summary = |store: &SqliteStore| {

@@ -41,20 +41,46 @@ struct ChatTimelineProjection {
     struct ReadCluster {
         let id: ChatItemKey
         let items: [ChatItem]
+        let label: String
+        let durationLabel: String?
 
-        var label: String {
-            items.count == 1 ? "Read 1 file" : "Read \(items.count) files"
+        private static let fractionalTimestamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        private static let wholeTimestamp = Date.ISO8601FormatStyle()
+
+        init?(items: [ChatItem]) {
+            guard let first = items.first else { return nil }
+            id = first.key
+            self.items = items
+            label = items.count == 1 ? "1 read" : "\(items.count) reads"
+            durationLabel = Self.coveredSeconds(in: items).map {
+                $0.formatted(.number.precision(.fractionLength(1))) + "s"
+            }
         }
 
-        var durationLabel: String? {
-            var total = Duration.zero
+        private static func coveredSeconds(in items: [ChatItem]) -> TimeInterval? {
+            var spans: [(start: Date, length: TimeInterval)] = []
             for item in items {
-                guard case .tool(_, _, _, _, _, let duration?) = item.content else { return nil }
-                total += duration
+                guard case .tool(_, _, _, _, _, let duration?) = item.content,
+                      let at = item.at,
+                      let start = at.wholeMatch(of: fractionalTimestamp)?.output
+                          ?? at.wholeMatch(of: wholeTimestamp)?.output else { return nil }
+                spans.append((start, duration / .seconds(1)))
             }
-            let parts = total.components
-            let seconds = Double(parts.seconds) + Double(parts.attoseconds) / 1e18
-            return seconds.formatted(.number.precision(.fractionLength(1))) + "s"
+
+            spans.sort { $0.start < $1.start }
+            guard var merged = spans.first else { return nil }
+            // Count overlapping spans once without charging idle gaps between reads.
+            var total: TimeInterval = 0
+            for span in spans.dropFirst() {
+                let offset = span.start.timeIntervalSince(merged.start)
+                if offset <= merged.length {
+                    merged.length = max(merged.length, offset + span.length)
+                } else {
+                    total += merged.length
+                    merged = span
+                }
+            }
+            return total + merged.length
         }
     }
 
@@ -78,8 +104,8 @@ struct ChatTimelineProjection {
 
             var reads: [ChatItem] = []
             func flushReads() {
-                if let first = reads.first {
-                    append(.reads(ReadCluster(id: first.key, items: reads)))
+                if let cluster = ReadCluster(items: reads) {
+                    append(.reads(cluster))
                     reads = []
                 }
             }

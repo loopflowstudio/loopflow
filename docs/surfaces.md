@@ -214,8 +214,8 @@ keystrokes or resizes.
 - Switch transcript detail between **All**, **Compact**, and **Zen**. **All**
   shows expanded thoughts and every tool call as its own row. **Compact** (the
   default) collapses thoughts and folds consecutive non-failing read tools into
-  one summary row with duration when every read in the group has timing (for
-  example, `Read 4 files · 0.3s`, or `Read 4 files` while still running or on
+  one summary row with the time they covered, overlapping reads counted once, when every read has timing (for
+  example, `4 reads · 0.3s`, or `4 reads` while still running or on
   Antigravity). **Zen** hides thoughts and non-failing non-edit tools while
   keeping file edits and failed tool calls visible. Classification comes from
   the Machine’s transcript feed (`effect` and `duration_ms` in

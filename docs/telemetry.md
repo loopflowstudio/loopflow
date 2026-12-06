@@ -177,6 +177,8 @@ Codex, OpenCode, Pi, and Antigravity, while bounding every page to 64 items and
   remaining text in 64 KiB UTF-8 chunks (`{"offset", "text", "total_bytes",
   "more"}`) until `more` is `null`. Both tokens are opaque server strings and
   fail with `cursor_expired` after a file rewrite or Pi branch fork.
+  In OpenCode, updating a tool result in place preserves its item key and
+  paging boundary but can expire a chunk token for the old text.
   `--subscribe` streams live tail updates and cannot be combined with `--before`
   or `--more`.
 - **Stable keys and partial turns.** Each item's composite `key`

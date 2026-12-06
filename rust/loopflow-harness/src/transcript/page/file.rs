@@ -8,11 +8,11 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    assemble, digest, Cursor, CursorExpired, Field, PageRequest, RawTranscriptPage, SourceStamp,
+    assemble, digest, normalized_text, Cursor, CursorExpired, Field, PageRequest,
+    RawTranscriptPage, Seal, SourceStamp,
 };
-use crate::transcript::{normalize, pi, Position, Record, Row, TurnItem};
+use crate::transcript::{normalize, pi, Position, Record, Row};
 use crate::HarnessKind;
-use loopflow_model::chat::types::ConversationItem;
 use loopflow_model::contract::TranscriptWindow;
 
 const BLOCK: u64 = 128 * 1024;
@@ -113,7 +113,7 @@ impl Lines {
         Ok(Record {
             number,
             bytes: end - number - 1,
-            digest: 0,
+            ..Record::default()
         })
     }
 
@@ -201,7 +201,7 @@ impl Lines {
             let record = Record {
                 number: start,
                 bytes,
-                digest: 0,
+                ..Record::default()
             };
             // Ignore body fields even on oversized lines so the next Pi entry
             // can still reach its ancestors through an omitted item.
@@ -267,7 +267,7 @@ pub(super) fn read_page(
     };
     let source = SourceStamp {
         generation,
-        seal: Some((lines.end, lines.seal(lines.end)?)),
+        seal: Seal::File(lines.end, lines.seal(lines.end)?),
     };
     let window = lines.window();
     let mut span = BLOCK;
@@ -322,7 +322,15 @@ pub(super) fn read_page(
                     })
                 })
                 .flatten();
-            return assemble(source, window, &turns, before, earliest, request);
+            return assemble(
+                source,
+                window,
+                &turns,
+                before,
+                earliest,
+                request,
+                &Default::default(),
+            );
         }
         span = (span * 4).min(MAX_WINDOW);
     }
@@ -358,7 +366,9 @@ fn check_cursor(
     cursor: Cursor,
 ) -> Result<Option<Value>> {
     let record = cursor.position.record;
-    let (end, seal) = cursor.source.seal.ok_or(CursorExpired)?;
+    let Seal::File(end, seal) = cursor.source.seal else {
+        return Err(CursorExpired.into());
+    };
     if cursor.source.generation != generation
         || end > lines.end
         || lines.seal(end)? != seal
@@ -393,32 +403,5 @@ pub(super) fn read_text(
         record: position.record,
         value: Some(&value),
     };
-    let selected = matches!(field, Field::Output).then_some(position);
-    let turns = normalize(harness, std::iter::once(row), selected);
-    if selected.is_some() {
-        return turns.selected_output.ok_or_else(|| CursorExpired.into());
-    }
-    let item = turns
-        .finish()
-        .into_iter()
-        .flat_map(|turn| turn.turn.items)
-        .find(|item| item.position == position)
-        .and_then(|item| item.item);
-    let text = match (field, item) {
-        (Field::Body, Some(TurnItem::Request(request))) => request.text,
-        (
-            Field::Body,
-            Some(TurnItem::Agent(
-                ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
-            )),
-        ) => text,
-        (
-            Field::Input,
-            Some(TurnItem::Agent(ConversationItem::Tool {
-                input: Some(input), ..
-            })),
-        ) => super::as_text(&input),
-        _ => return Err(CursorExpired.into()),
-    };
-    Ok(text)
+    normalized_text(harness, row, position, field)
 }

@@ -2,7 +2,9 @@
 //! Session's thread order and the facts available when its provider is gone.
 
 mod file;
+mod sqlite;
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 
@@ -17,7 +19,10 @@ use loopflow_model::contract::{
     TranscriptWindow,
 };
 
-use super::{live::TurnState, BuiltTurn, LocatedItem, Position, RequestSource, Source, TurnItem};
+use super::{
+    live::TurnState, normalize, BuiltTurn, LocatedItem, Position, RequestSource, Row, Source,
+    TurnItem,
+};
 use crate::HarnessKind;
 
 pub const PAGE_ITEMS: usize = 64;
@@ -63,9 +68,15 @@ struct Cursor {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 struct SourceStamp {
     generation: u64,
-    /// For appending files, the bytes ending at the complete-record boundary
-    /// at issue time. Appends keep them, a truncate invalidates them.
-    seal: Option<(u64, u64)>,
+    seal: Seal,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+enum Seal {
+    /// Complete-record boundary and the bytes ending there.
+    File(u64, u64),
+    /// Newest sequence at issue time and the identity of that message.
+    OpenCode(Option<(u64, u64)>),
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -74,12 +85,14 @@ enum CursorKind {
     More { field: Field, offset: usize },
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 enum Field {
     Body,
     Input,
     Output,
 }
+
+type TextLengths = HashMap<(Position, Field), u64>;
 
 impl Cursor {
     fn token(self) -> String {
@@ -110,9 +123,7 @@ pub fn read_page(
     }
     match source {
         Source::File(path) => file::read_page(harness, path, before, request),
-        Source::OpenCode { .. } => Err(anyhow!(
-            "bounded OpenCode transcript reading is not available"
-        )),
+        Source::OpenCode { store, id } => sqlite::read_page(store, id, before, request),
     }
 }
 
@@ -127,16 +138,25 @@ pub fn read_chunk(
     };
     let text = match source {
         Source::File(path) => file::read_text(harness, path, cursor, field)?,
-        Source::OpenCode { .. } => {
-            return Err(anyhow!(
-                "bounded OpenCode transcript reading is not available"
-            ))
+        Source::OpenCode { store, id } => {
+            return sqlite::read_chunk(store, id, cursor, field, offset)
         }
     };
     if offset == 0 || offset >= text.len() || !text.is_char_boundary(offset) {
         return Err(CursorExpired.into());
     }
-    let (text, total_bytes, more) = slice(&text, offset, CHUNK_BYTES, cursor, field);
+    let TranscriptText {
+        text,
+        total_bytes,
+        more,
+    } = slice(
+        &text[offset..],
+        offset,
+        CHUNK_BYTES,
+        text.len() as u64,
+        cursor,
+        field,
+    );
     Ok(TranscriptItemChunk {
         offset: offset as u64,
         text,
@@ -149,18 +169,26 @@ fn slice(
     text: &str,
     offset: usize,
     limit: usize,
+    total_bytes: u64,
     cursor: Cursor,
     field: Field,
-) -> (String, u64, Option<String>) {
-    let end = text.floor_char_boundary(offset.saturating_add(limit).min(text.len()));
-    let more = (end < text.len()).then(|| {
+) -> TranscriptText {
+    let end = text.floor_char_boundary(limit.min(text.len()));
+    let more = (((offset + end) as u64) < total_bytes).then(|| {
         Cursor {
-            kind: CursorKind::More { field, offset: end },
+            kind: CursorKind::More {
+                field,
+                offset: offset + end,
+            },
             ..cursor
         }
         .token()
     });
-    (text[offset..end].to_owned(), text.len() as u64, more)
+    TranscriptText {
+        text: text[..end].to_owned(),
+        total_bytes,
+        more,
+    }
 }
 
 fn digest(data: impl Hash) -> u64 {
@@ -169,11 +197,14 @@ fn digest(data: impl Hash) -> u64 {
     hasher.finish()
 }
 
-fn key(generation: u64, position: Position) -> TranscriptItemKey {
+fn key(source: SourceStamp, position: Position) -> TranscriptItemKey {
     let record = position.record;
     TranscriptItemKey {
-        source_gen: format!("gen_{generation:016x}"),
-        record_locator: format!("{}:{}", record.number, record.bytes),
+        source_gen: format!("gen_{:016x}", source.generation),
+        record_locator: match source.seal {
+            Seal::File(..) => format!("{}:{}", record.number, record.bytes),
+            Seal::OpenCode(_) => record.number.to_string(),
+        },
         part_ordinal: position.part,
     }
 }
@@ -189,19 +220,58 @@ fn as_text(input: &serde_json::Value) -> String {
     }
 }
 
-fn render_item(source: SourceStamp, item: &LocatedItem, preview: usize) -> Result<TranscriptItem> {
+fn normalized_text(
+    harness: HarnessKind,
+    row: Row<'_>,
+    position: Position,
+    field: Field,
+) -> Result<String> {
+    let output = matches!(field, Field::Output).then_some(position);
+    let turns = normalize(harness, std::iter::once(row), output);
+    if output.is_some() {
+        return turns.selected_output.ok_or_else(|| CursorExpired.into());
+    }
+    let item = turns
+        .finish()
+        .into_iter()
+        .flat_map(|turn| turn.turn.items)
+        .find(|item| item.position == position)
+        .and_then(|item| item.item);
+    match (field, item) {
+        (Field::Body, Some(TurnItem::Request(request))) => Ok(request.text),
+        (
+            Field::Body,
+            Some(TurnItem::Agent(
+                ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
+            )),
+        ) => Ok(text),
+        (
+            Field::Input,
+            Some(TurnItem::Agent(ConversationItem::Tool {
+                input: Some(input), ..
+            })),
+        ) => Ok(as_text(&input)),
+        _ => Err(CursorExpired.into()),
+    }
+}
+
+fn render_item(
+    source: SourceStamp,
+    item: &LocatedItem,
+    preview: usize,
+    lengths: &TextLengths,
+) -> Result<TranscriptItem> {
     let text = |body: &str, position, field| {
         let cursor = Cursor {
             source,
             position,
             kind: CursorKind::Before,
         };
-        let (text, total_bytes, more) = slice(body, 0, preview, cursor, field);
-        TranscriptText {
-            text,
-            total_bytes,
-            more,
-        }
+        let total = lengths
+            .get(&(position, field))
+            .copied()
+            .unwrap_or(body.len() as u64);
+        slice(body, 0, preview, total, cursor, field)
     };
     let body = |value| text(value, item.position, Field::Body);
     let (id, content) = match &item.item {
@@ -258,7 +328,7 @@ fn render_item(source: SourceStamp, item: &LocatedItem, preview: usize) -> Resul
         Some(TurnItem::Agent(_)) => return Err(anyhow!("unsupported transcript item")),
     };
     Ok(TranscriptItem {
-        key: key(source.generation, item.position),
+        key: key(source, item.position),
         native_id: id.filter(|id| !id.is_empty()).map(label),
         at: item.at.as_deref().map(label),
         content,
@@ -271,11 +341,12 @@ fn render_turn<'a>(
     items: impl Iterator<Item = &'a LocatedItem>,
     includes_start: bool,
     preview: usize,
+    lengths: &TextLengths,
 ) -> Result<TranscriptTurn> {
     let key = built
         .start
         .filter(|_| includes_start)
-        .map(|at| key(source.generation, at));
+        .map(|at| key(source, at));
     let turn = &built.turn;
     Ok(TranscriptTurn {
         state: match turn.state {
@@ -295,7 +366,7 @@ fn render_turn<'a>(
         id: turn.id.as_deref().map(label),
         continuation: turn.continuation,
         items: items
-            .map(|item| render_item(source, item, preview))
+            .map(|item| render_item(source, item, preview, lengths))
             .collect::<Result<_>>()?,
     })
 }
@@ -307,6 +378,7 @@ fn assemble(
     before: Option<Position>,
     earlier: Option<Position>,
     request: &PageRequest<'_>,
+    lengths: &TextLengths,
 ) -> Result<RawTranscriptPage> {
     // Some harnesses attach a request that woke the agent to a later
     // turn. Select on source position before grouping for display so turning
@@ -342,6 +414,7 @@ fn assemble(
                 group.iter().map(|&(_, _, index)| &built.turn.items[index]),
                 includes_start,
                 preview,
+                lengths,
             )?);
         }
         let older = if keep < count || earlier.is_some() {
@@ -349,7 +422,12 @@ fn assemble(
         } else {
             None
         };
-        window.older = older.map(|position| {
+        window.older = older.map(|mut position| {
+            if matches!(source.seal, Seal::OpenCode(_)) {
+                // Previous-page boundaries name the row, not its mutable contents.
+                position.record.bytes = 0;
+                position.record.revision = None;
+            }
             Cursor {
                 source,
                 position,

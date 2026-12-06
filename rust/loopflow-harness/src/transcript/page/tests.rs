@@ -369,3 +369,310 @@ fn rewriting_or_truncating_a_file_expires_tokens_even_if_the_first_row_stays() {
         .is::<CursorExpired>());
     }
 }
+
+fn opencode_store(path: &Path) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+             type TEXT NOT NULL, seq INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
+         CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);",
+    )
+    .unwrap();
+    db
+}
+
+fn opencode_message(db: &rusqlite::Connection, seq: i64, kind: &str, data: Value) {
+    db.execute(
+        "INSERT INTO session_message VALUES(?1,'session',?2,?3,1000,?4)",
+        rusqlite::params![format!("msg_{seq}"), kind, seq, data.to_string()],
+    )
+    .unwrap();
+}
+
+#[test]
+fn opencode_wal_updates_keep_tool_identity_while_sqlite_slices_large_fields() {
+    let dir = tempdir().unwrap();
+    let store = dir.path().join("opencode.db");
+    let db = opencode_store(&store);
+    let source = Source::OpenCode {
+        store,
+        id: "session".into(),
+    };
+    let harness = HarnessKind::OpenCode;
+    opencode_message(&db, 0, "user", json!({"text":"go","time":{"created":1000}}));
+    let assistant = |state| {
+        json!({
+            "time":{"created":1000}, "finish":"tool-calls",
+            "content": [
+                {"type":"text","text":"  "},
+                {"type":"text","text":"running a command"},
+                {"type":"tool","id":"call","name":"shell","state":state}
+            ]
+        })
+    };
+    let small_input = "🦊€".repeat(1_200);
+    opencode_message(
+        &db,
+        1,
+        "assistant",
+        assistant(json!({"status":"running","input":small_input})),
+    );
+    let pending = page(harness, &source, 1, None);
+    let tool = items(&pending).next().unwrap();
+    let TranscriptItemContent::Tool {
+        status: Lifecycle::Running,
+        input: Some(input),
+        ..
+    } = &tool.content
+    else {
+        panic!("expected a running tool")
+    };
+    assert_eq!(recover(harness, &source, input), small_input);
+
+    // The native completed shape uses content blocks. Escapes, NUL, multi-byte
+    // boundaries and the newlines between blocks are part of the byte count.
+    let block = "€🦊\u{0000}\n".repeat(65_537);
+    let long_input = format!("{{\"command\":\"{}\"}}", "🦊".repeat(35_001));
+    db.execute(
+        "UPDATE session_message SET data=?1,time_updated=2000 WHERE seq=1",
+        [assistant(json!({
+            "status":"completed",
+            "input":{"command":"🦊".repeat(35_001)},
+            "content":[{"text":block},{"ignored":true},{"text":""},{"text":"last"}]
+        }))
+        .to_string()],
+    )
+    .unwrap();
+    let settled = page(harness, &source, 1, None);
+    let done = items(&settled).next().unwrap();
+    assert_eq!(settled.window.source_gen, pending.window.source_gen);
+    assert_eq!(settled.window.last_written_at, Some(2));
+    assert_eq!(done.key, tool.key);
+    assert_eq!(done.key.part_ordinal, 2);
+    assert_eq!(done.key.record_locator, "1");
+    assert!(read_chunk(harness, &source, input.more.as_deref().unwrap())
+        .unwrap_err()
+        .is::<CursorExpired>());
+    let TranscriptItemContent::Tool {
+        status: Lifecycle::Completed,
+        input: Some(input),
+        output: Some(output),
+        ..
+    } = &done.content
+    else {
+        panic!("expected the resolved tool")
+    };
+    assert!(output.text.len() <= PREVIEW_BYTES);
+    assert_eq!(
+        recover(harness, &source, output),
+        format!("{block}\n\nlast")
+    );
+    assert_eq!(recover(harness, &source, input), long_input);
+    let mut bad = Cursor::parse(output.more.as_deref().unwrap()).unwrap();
+    bad.kind = CursorKind::More {
+        field: Field::Output,
+        offset: 1,
+    };
+    assert!(read_chunk(harness, &source, &bad.token())
+        .unwrap_err()
+        .is::<CursorExpired>());
+
+    let older = settled.window.older.as_deref().unwrap();
+    let previous = page(harness, &source, 2, Some(older));
+    assert_eq!(pending.window.older.as_deref(), Some(older));
+    assert_eq!(
+        items(&previous)
+            .map(|item| item.key.part_ordinal)
+            .collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert!(previous.window.older.is_none());
+
+    opencode_message(
+        &db,
+        2,
+        "assistant",
+        json!({"content":[{"type":"text","text":"done"}]}),
+    );
+    assert_eq!(page(harness, &source, 2, Some(older)).turns, previous.turns);
+    // Removing the tail at issue time invalidates even a cursor pointing at a surviving row.
+    let token = page(harness, &source, 2, None).window.older.unwrap();
+    db.execute("DELETE FROM session_message WHERE seq=2", [])
+        .unwrap();
+    assert!(read_page(
+        harness,
+        &source,
+        &PageRequest {
+            before: Some(&token),
+            ..PageRequest::default()
+        }
+    )
+    .unwrap_err()
+    .is::<CursorExpired>());
+}
+
+#[test]
+fn opencode_pages_inside_one_giant_row_without_skipping_parts_or_older_rows() {
+    let dir = tempdir().unwrap();
+    let store = dir.path().join("opencode.db");
+    let db = opencode_store(&store);
+    let source = Source::OpenCode {
+        store,
+        id: "session".into(),
+    };
+    let harness = HarnessKind::OpenCode;
+    let user = format!(
+        "{}<lf:some-context>{}",
+        " 🦊€".repeat(1_500),
+        "private".repeat(100_000)
+    );
+    opencode_message(&db, 0, "user", json!({"text":user}));
+    let body = format!("{}🦊", " ".repeat(4_100));
+    let content: Vec<_> = (0..300)
+        .map(|index| {
+            if index == 10 {
+                json!({"type":"reasoning","text":" ".repeat(5_000)})
+            } else {
+                json!({"type":"text","text":format!("{body} {index}")})
+            }
+        })
+        .collect();
+    opencode_message(&db, 1, "assistant", json!({"content":content}));
+
+    let mut paged = Vec::new();
+    let mut before = None;
+    for _ in 0..20 {
+        let current = page(harness, &source, PAGE_ITEMS, before.as_deref());
+        assert!(serde_json::to_vec(&current).unwrap().len() <= PAGE_BYTES);
+        for item in items(&current).collect::<Vec<_>>().into_iter().rev() {
+            if item.key.record_locator == "1" {
+                if item.key.part_ordinal == 299 {
+                    let TranscriptItemContent::Message { body: text, .. } = &item.content else {
+                        panic!("expected text")
+                    };
+                    assert_eq!(text.text, " ".repeat(PREVIEW_BYTES));
+                    assert_eq!(recover(harness, &source, text), format!("{body} 299"));
+                }
+                paged.push(item.key.part_ordinal);
+            } else {
+                let TranscriptItemContent::Request {
+                    from: TranscriptRequestSource::Person,
+                    body,
+                } = &item.content
+                else {
+                    panic!("expected a person request")
+                };
+                assert_eq!(recover(harness, &source, body), " 🦊€".repeat(1_500));
+                paged.push(u32::MAX);
+            }
+        }
+        before = current.window.older;
+        if before.is_none() {
+            break;
+        }
+    }
+    assert!(before.is_none());
+    assert_eq!(
+        paged,
+        (0..300)
+            .rev()
+            .filter(|index| *index != 10)
+            .chain([u32::MAX])
+            .collect::<Vec<_>>()
+    );
+
+    let injected = format!("<lf:skill:demo>{}</lf:skill:demo>", "€🦊".repeat(100_000));
+    opencode_message(&db, 2, "user", json!({"text":injected}));
+    let page = page(harness, &source, 1, None);
+    let TranscriptItemContent::Request {
+        from: TranscriptRequestSource::Injected,
+        body,
+    } = &items(&page).next().unwrap().content
+    else {
+        panic!("expected an injected request")
+    };
+    assert_eq!(recover(harness, &source, body), injected);
+}
+
+#[test]
+fn opencode_reports_a_locked_or_incompatible_store_instead_of_an_empty_page() {
+    let dir = tempdir().unwrap();
+    let store = dir.path().join("opencode.db");
+    let db = rusqlite::Connection::open(&store).unwrap();
+    let source = Source::OpenCode {
+        store,
+        id: "session".into(),
+    };
+    let read = || read_page(HarnessKind::OpenCode, &source, &PageRequest::default());
+    assert!(read().unwrap_err().to_string().contains("no such table"));
+    db.execute_batch(
+        "CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT,
+             seq INTEGER, time_updated INTEGER, data TEXT);
+         BEGIN EXCLUSIVE;",
+    )
+    .unwrap();
+    let error = read().unwrap_err();
+    assert!(error
+        .chain()
+        .any(|cause| cause.to_string().contains("database is locked")));
+    db.execute_batch("ROLLBACK").unwrap();
+    assert!(read().unwrap().turns.is_empty());
+    db.execute(
+        "INSERT INTO session_message VALUES('bad','session','assistant',0,0,'not JSON')",
+        [],
+    )
+    .unwrap();
+    assert!(read()
+        .unwrap_err()
+        .to_string()
+        .contains("invalid OpenCode message"));
+}
+
+#[test]
+fn opencode_seeks_to_older_rows_beyond_the_tail_scan() {
+    let dir = tempdir().unwrap();
+    let store = dir.path().join("opencode.db");
+    let mut db = opencode_store(&store);
+    let source = Source::OpenCode {
+        store,
+        id: "session".into(),
+    };
+    let harness = HarnessKind::OpenCode;
+    let write = db.transaction().unwrap();
+    opencode_message(&write, 0, "user", json!({"text":"start"}));
+    for seq in 1..=1_025 {
+        opencode_message(
+            &write,
+            seq,
+            "assistant",
+            json!({"content":[{"type":"text","text":"step"}]}),
+        );
+    }
+    write.commit().unwrap();
+
+    let mut current = page(harness, &source, PAGE_ITEMS, None);
+    let mut expected = 1_025;
+    for _ in 0..20 {
+        if expected >= PAGE_ITEMS {
+            assert_eq!(current.turns[0].key, None);
+        }
+        assert!(items(&current).count() <= PAGE_ITEMS);
+        for item in items(&current).collect::<Vec<_>>().into_iter().rev() {
+            assert_eq!(item.key.record_locator, expected.to_string());
+            if expected == 0 {
+                assert!(current.turns[0].key.is_some());
+                assert!(current.window.older.is_none());
+                return;
+            }
+            expected -= 1;
+        }
+        current = page(
+            harness,
+            &source,
+            PAGE_ITEMS,
+            current.window.older.as_deref(),
+        );
+    }
+    panic!("the oldest row was never reached");
+}

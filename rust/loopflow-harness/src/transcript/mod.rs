@@ -666,9 +666,14 @@ struct Record {
     number: u64,
     bytes: u64,
     digest: u64,
+    /// The mutable SQLite row's write time. File records use the content digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    revision: Option<i64>,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 struct Position {
     record: Record,
     part: u32,

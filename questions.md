@@ -35,3 +35,4 @@
 
 13. **Settle the interrupted turn at headless socket EOF.** Live QA showed that native history repairs an open turn on the next Codex resume, but cannot repair the last turn after a move to Claude. Record it as interrupted before reporting transport failure. Leave the native interactive teardown alone.
 14. **Keep the live QA runs disposable.** Use the installed client logins without exporting credentials. Check true Codex quota and exact protocol rejections with focused fixtures instead of spending down a subscription or interfering with another Session.
+15. **Model a missing native login as an explicit `initialize` rejection in the launch contract fixture.** Closing the socket means transport loss now, and the two Codex cases each spent the 52-second retry schedule proving the wrong behavior. Keep the real disconnect coverage in `agent_tests.rs`.

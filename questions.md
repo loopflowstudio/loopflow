@@ -20,3 +20,8 @@
 # Implementation
 
 - **Keychain lookup is only for migration.** When the key file and encrypted rows are both absent, create a fresh key without running `security`. With encrypted rows, an unavailable key still requires recovery. Private homes and explicit key paths fail closed without consulting Keychain.
+
+# Credential reporting and CLI proof
+
+- Keep credential receive fail-closed. The `unknown` row points to restoring the key or signing out unreadable services on that Machine before signing in again. Signing in alone must not replace an unreadable encrypted row.
+- The CLI proof uses an isolated `LF_HOME` and the existing test-only Linear endpoint override extended to the CLI via `test-support`. It exercises real credential receive, logout and Task sync without host Keychain or account access. The separate token-key test exercises the default-home Keychain reader.

@@ -12,11 +12,11 @@ env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   cargo test -p loopflow-execution --lib ops::linear::oauth_tests:: < /dev/null
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test machine_credentials < /dev/null
+  cargo test -p loopflow --test integration machine_credentials:: < /dev/null
 ```
-Specifically, an end-to-end headless test in `machine_credentials` / `token_key` proves:
+The CLI proof runs with an isolated `LF_HOME` and the macOS unit test covers the default-home Keychain migration seam:
 1. With a locked Keychain (`security` exiting `36`), a fresh Machine receives a Linear credential (`lf machine credentials receive`), writes `~/.lf/provider-token.key` with mode `0600`, reports `linear` as `signed_in` in `lf machine logins --json`, and resolves/publishes a queued Task via `lf task sync <id>` against a local mock GraphQL server.
-2. With a `v0.16.1`-style encrypted `provider_tokens` row, missing `provider-token.key`, and locked Keychain (`exit 36`), `lf machine logins --json` reports `linear` as `unknown` (not `signed_in`), `lf task sync` reports the key-retrieval reason, a single unlocked Keychain read retains `~/.lf/provider-token.key` (`0600`), and subsequent locked-Keychain SSH calls succeed.
+2. With an encrypted `provider_tokens` row and a missing `provider-token.key`, `lf machine logins --json` reports `linear` as `unknown`, `lf task sync` reports the key-retrieval reason, and restoring the key publishes the pending Task. Separately, `store::token_key::` proves that one unlocked Keychain read retains the key (`0600`) and subsequent locked-Keychain reads succeed.
 3. Without unlocking Keychain, `lf machine logout linear` followed by credential install clears the trapped row, creates `~/.lf/provider-token.key`, and succeeds.
 
 **What a person runs on the Mac mini after installing the build there (the agent never installs on a live Machine):**
@@ -46,7 +46,7 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 - **Every consumer & sibling provider/tracker/host trace:**
   - **Linear & Asana (`ops/linear.rs::resolve_planning_token`, `ops/tracker.rs::asana`, `server/plan_sync.rs::watch_trackers`, `ops/task.rs::task_sync`, `ops/task.rs::sync_admitted`):** Both trackers share `resolve_planning_token(Provider::Linear | Provider::Asana)` -> `store.get_provider_token` -> `token_key::encryption_key()`. Both work identically in GUI, LaunchAgent, and SSH once `~/.lf/provider-token.key` is retained.
   - **Remote credential transfer (`machine/credentials.rs::receive`):** `lf machine login linear <machine>` runs `lf machine credentials receive` over SSH stdin -> calls `get_provider_token` and `upsert_provider_token`. Works on fresh headless Macs with locked Keychain (creates `~/.lf/provider-token.key` when `has_encrypted_tokens()` is `false`).
-  - **Login status (`machine/login.rs::service_login`):** Currently calls `store.provider_auth_snapshot(provider)` (unencrypted metadata only), falsely reporting `linear signed in` when decryption fails. Change to call `store.get_provider_token(provider.as_str())`: active non-empty unexpired token -> `SignedIn`; missing/expired -> `SignedOut` (the same rule as today's snapshot); decryption/key error -> `Unknown` with the fix in the `account` column, e.g. `stored login unreadable; lf machine login linear` (the column already carries `CLAUDE_CODE_OAUTH_TOKEN has no value here`). `credentials::remote_has` matches only `SignedIn` rows, so it no longer skips re-login. `LoginRow` wire DTO is unchanged; no Swift mirror exists.
+  - **Login status (`machine/login.rs::service_login`):** Currently calls `store.provider_auth_snapshot(provider)` (unencrypted metadata only), falsely reporting `linear signed in` when decryption fails. Change to call `store.get_provider_token(provider.as_str())`: active non-empty unexpired token -> `SignedIn`; missing/expired -> `SignedOut` (the same rule as today's snapshot); decryption/key error -> `Unknown` with recovery in the `account` column: restore the key or sign out unreadable services on that Machine before signing in again. `credentials::remote_has` matches only `SignedIn` rows, so it no longer skips re-login. `LoginRow` wire DTO is unchanged; no Swift mirror exists.
   - **Tracker status (`lf/commands/tracker.rs::local_tracker_reading`):** Keeps `SqliteStore::provider_auth_snapshot` for `needs_sign_in` (checks row absence) so unreadable-key errors recorded in `tracker_actions.error` stay visible instead of being stripped as "No credential found".
   - **Other SQLite-backed providers & agent launches (chat vs work sessions):** `provider_auth::provider_env_vars` / `configure_provider_env` (`provider_auth/mod.rs:2401-2431`) read `store.list_provider_tokens()` for `GH_TOKEN` and `OPENCODE_API_KEY` on both chat and work session launches; unified file-backed keys fix SSH launches for these too.
   - **Sibling native/forwarded providers (unchanged, verified):**
@@ -65,7 +65,7 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 - **Security and privacy note (`lf security-review` recommended before publishing):**
   - **What changes:** On macOS, the AES-256-GCM key for SQLite `provider_tokens` is retained in `~/.lf/provider-token.key` (`0600`, written atomically via `NamedTempFile` + `sync_all` + `persist_noclobber`) instead of macOS Keychain-only.
   - **Threat-model justification:** Loopflow's containment boundary is the OS user (`docs/security.md`). Under `#2081`, the Keychain item was written with `-T /usr/bin/security`, so any same-user process in a GUI session could already read it without a prompt, while SSH sessions and headless Mac minis broke. Keeping tokens encrypted in SQLite with a separate `0600` key file protects raw database copies/dumps while matching Linux, `gh --insecure-storage`, Codex, OpenCode, and Doppler on the same OS-user boundary.
-  - **Secret handling invariant:** `TokenCryptoError` variants contain only static descriptions, I/O errors, or actionable recovery guidance — never key bytes, ciphertext, or token values. `ops/linear.rs` only surfaces `StoreError::InvalidData` decryption/key-retrieval diagnostics, never raw SQLite/token bytes.
+  - **Secret handling invariant:** `TokenCryptoError` variants contain only safe descriptions, I/O errors, or actionable recovery guidance — never key bytes, ciphertext, or token values. `ops/linear.rs` surfaces typed `StoreError::ProviderTokenRead` diagnostics, never raw SQLite/token bytes.
   - **Unchanged boundaries:** Modal and Daytona credential forwarding, telemetry and outbound data, mobile and Tailscale server auth, and install/release publishing do not change.
 - **Operational bounds & recovery:**
   - `CACHED_KEY` is deleted. The key is a 43-byte file read, and a process that reads the file each time notices when it is gone. This matters during upgrade: a `v0.16.1` process still running (an old held Session, an unrestarted server) deletes `~/.lf/provider-token.key` whenever the Keychain holds the same key. The new Machine server, which can read the Keychain, writes it back on its next tracker pass (15s) instead of holding a cached key over a missing file while ssh sessions fail closed.
@@ -87,13 +87,8 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 ### Pass 1: Done
 - `7da0d37e5` retained the key in a file on both platforms and removed keyring writes, Linux keyring reads, and process caching. The focused `store::token_key::` macOS tests passed (3), including failure with encrypted rows, retention after one unlock, and re-retention after deletion. A fresh store never calls Keychain.
 
-### Pass 2: Honest `lf machine logins`, preserved `ops/linear.rs` diagnostics, and end-to-end tests
-- Update `service_login` in `rust/loopflow-execution/src/machine/login.rs` to call `store.get_provider_token(provider.as_str()).await` and map unreadable/decryption errors to `LoginState::Unknown` with the fix in `account`; remove now-unused `Store::provider_auth_snapshot` in `rust/loopflow-execution/src/store/mod.rs`.
-- Update `resolve_planning_token_from_store` in `rust/loopflow-execution/src/ops/linear.rs` to surface the safe key-retrieval/decryption error detail instead of discarding it behind bare `"Could not read the credential"`.
-- Add focused tests:
-  - `ops/linear/oauth_tests.rs`: unreadable key surfaces actionable reason (for both Linear and Asana).
-  - `rust/loopflow/tests/machine_credentials.rs` (or `machine_commands.rs`): end-to-end CLI test with a locked `security` stand-in (`exit 36`) and no `LF_PROVIDER_TOKEN_KEY_PATH` proving (a) fresh `receive` + `lf machine logins --json` (`signed_in`) + token readability, (b) trapped encrypted token reports `unknown` with the fix in `account` in `lf machine logins --json`, retains key to `0600` file when Keychain unlocks once, and succeeds afterwards with Keychain locked again, and (c) `logout` + `receive` recovers without unlocking Keychain.
-- **Check:** focused Cargo tests for `ops::linear::oauth_tests`, `machine::login`, and `machine_credentials`. CLI fixtures cannot select the real default Machine home by setting `HOME` (the default follows the OS account). Use a private `LF_HOME` with no key override for CLI receive/sync/logout coverage, and the Pass 1 stand-in for default-home Keychain recovery. Do not touch the live Machine store.
+### Pass 2: Done
+- `3d26d2f9ea` reports unreadable credentials as `unknown`, keeps receive fail-closed, and preserves sanitized errors through Linear and Asana sync. Both CLI credential tests passed (isolated receive, publication, missing-key diagnostics, restore, and logout/re-receive). OAuth (15), key and store opening (4), format, repo rules, Rust test inventory, and architecture checks passed.
 
 ### Pass 3: Docs, upgrade note, and security review
 - User-facing docs drafted before implementation:
@@ -101,11 +96,7 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
   - `docs/subscriptions.md` ("Sign in on any Machine" -> `lf machine logins`, and "Service authentication")
   - `release/unreleased/ssh-tracker-credential-key.md` (`v0.16.1` -> next-release transition and headless recovery)
 - Re-check drafted docs against final implementation copy (especially the exact `lf machine logins` `unknown` recovery string).
-- Run `cargo fmt --check`, `uv run python scripts/check_repo_rules.py`, and focused Rust tests.
-
-## Open questions from write-docs
-
-- **`lf machine logins` recovery hint vs. fail-closed `receive`:** Line 49 suggests `stored login unreadable; lf machine login linear` in the `account` column when `store.get_provider_token` fails to decrypt. Because Pass 1 fails closed while `has_encrypted_tokens()` is `true` (and `credentials::receive` also reads `get_provider_token` before writing), running `lf machine login linear` alone fails until `lf machine logout linear` deletes the trapped row or the login Keychain is unlocked once. Question for implementation/review: keep fail-closed and make the `account` hint name the working recovery (`stored login unreadable; unlock Keychain or run lf machine logout <provider> && lf machine login <provider>`), or allow `lf machine login <provider>` to overwrite an unreadable row for that provider when no other encrypted rows remain? (The drafted docs assume fail-closed: `lf machine logout <provider> [<machine>]` then `lf machine login <provider> [<machine>]`, or unlocking the Keychain once.)
+- Review the retained-key trust boundary and secret-safe diagnostics before publishing. Do not rerun the passing Pass 2 checks unless the reviewed code or docs change.
 
 ## Deferred findings
 

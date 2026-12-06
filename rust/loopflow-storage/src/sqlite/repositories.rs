@@ -40,10 +40,9 @@ pub(super) fn registration_in(
     // Start from the bounded repository aliases even when measured history
     // makes the planner prefer scanning Tasks or checkouts.
     let mut checkouts = conn.prepare_cached(
-        "SELECT c.worktree,c.branch FROM repository_plans w
-         CROSS JOIN tasks t ON t.repository_id=w.id
-         CROSS JOIN task_checkouts c ON c.task_id=t.id
-         WHERE w.repo=?1 AND c.worktree<>?1",
+        "SELECT c.path,c.branch FROM repository_plans w
+         CROSS JOIN workspaces c ON c.repo_id=w.id
+         WHERE w.repo=?1 AND c.ended_at IS NULL AND c.path<>?1",
     )?;
     let mut checkouts = checkouts
         .query_map([repo], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -101,7 +100,7 @@ pub(super) fn register_in(
 pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
     let id: Option<String> = conn
         .query_row(
-            "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",
+            "SELECT repo_id FROM repo_paths WHERE path=?1",
             [repo],
             |row| row.get(0),
         )
@@ -110,6 +109,14 @@ pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Opt
         RepositoryId::parse(&id).map_err(|error| StoreError::InvalidData(error.to_string()))
     })
     .transpose()
+}
+
+pub(super) fn repository_paths_in(conn: &Connection) -> StoreResult<Vec<PathBuf>> {
+    let mut query = conn.prepare_cached("SELECT path FROM repo_paths")?;
+    let paths = query
+        .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(paths)
 }
 
 /// Routing and transactional preparation use the same sharing boundary.
@@ -154,16 +161,12 @@ impl SqliteStore {
         }
         // Only descendants moved with the directory. Sibling worktrees keep
         // their actual paths, even when their names retain the old prefix.
-        for (table, column, scope) in [
-            ("agent_sessions", "cwd", "repo=?2"),
-            ("task_checkouts", "worktree", "task_id IN (SELECT t.id FROM tasks t JOIN repository_plans w ON w.id=t.repository_id WHERE w.repo=?2)"),
-        ] {
-            tx.execute(
-                &format!("UPDATE {table} SET {column}=?2 || substr({column},length(?1)+1)
-                    WHERE ({scope}) AND ({column}=?1 OR instr({column},?1||'/')=1)"),
-                params![source, destination],
-            )?;
-        }
+        tx.execute(
+            "UPDATE agent_sessions SET cwd=?2 || substr(cwd,length(?1)+1)
+             WHERE repo=?2 AND (cwd=?1 OR instr(cwd,?1||'/')=1)",
+            params![source, destination],
+        )?;
+        super::workspaces::relocate_workspaces(&tx, &source, destination)?;
         tx.commit()?;
         Ok(())
     }
@@ -196,7 +199,7 @@ impl SqliteStore {
             .ok_or(StoreError::NotFound)?;
             let checkout: Option<String> = tx
                 .query_row(
-                    "SELECT worktree FROM task_checkouts WHERE task_id=?1",
+                    "SELECT path FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
                     [id.as_str()],
                     |row| row.get(0),
                 )
@@ -240,9 +243,9 @@ impl SqliteStore {
             return Ok(None);
         }
         let (repo, checkout): (String, Option<String>) = tx.query_row(
-            "SELECT w.repo,c.worktree
+            "SELECT w.repo,c.path
              FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
-             LEFT JOIN task_checkouts c ON c.task_id=t.id WHERE t.id=?1",
+             LEFT JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL WHERE t.id=?1",
             [task.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
@@ -340,12 +343,7 @@ impl SqliteStore {
 
     pub fn repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query =
-            conn.prepare_cached("SELECT DISTINCT repo FROM repository_plans WHERE selected=1")?;
-        let paths = query
-            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(paths)
+        repository_paths_in(&conn)
     }
 
     /// Bound repositories and whether they have any unsent fields. A bound
@@ -419,11 +417,11 @@ mod tests {
             conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
             conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,created_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?2),?1,?2,'issue','PROOF-1',1)",params![task.as_str(),project.as_str()]).unwrap();
             conn.execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/before/task')",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/before/task',(SELECT repository_id FROM tasks WHERE id=?1))",
                 [task.as_str()],
             )
             .unwrap();
-            conn.execute_batch("CREATE TRIGGER interrupt_move BEFORE UPDATE OF worktree ON task_checkouts BEGIN SELECT RAISE(ABORT,'interrupted'); END;").unwrap();
+            conn.execute_batch("CREATE TRIGGER interrupt_move BEFORE UPDATE OF path ON workspaces BEGIN SELECT RAISE(ABORT,'interrupted'); END;").unwrap();
         }
         assert!(store.relocate_repository(&id, "/after").is_err());
         assert_eq!(
@@ -442,7 +440,7 @@ mod tests {
         let conn = store.conn.lock().unwrap();
         let worktree: String = conn
             .query_row(
-                "SELECT worktree FROM task_checkouts WHERE task_id=?1",
+                "SELECT path FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
                 [task.as_str()],
                 |row| row.get(0),
             )

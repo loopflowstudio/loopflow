@@ -134,16 +134,19 @@ lf resume                                  # return to this checkout's conversat
 
 ## What it touches
 
-- `~/.local/bin/lf` and `~/.lf/`: the binary, global config, and local SQLite
-  stores (`loopflow.db` for active work, `history.db` for turns and history).
-- Worktrees beside your repo, one per Task (`../<repo>.<task>`).
+- `~/.local/bin/lf` and `~/.lf/`: the binary, global config, managed worktrees
+  (`~/.lf/workspaces/<repo>/<slot>`, configurable per Machine via `workspaces_dir`),
+  and local SQLite stores (`loopflow.db` for active work, `history.db` for turns
+  and history). Existing worktrees stay at their current paths.
 - `.lf/scratch/` for Git-ignored working notes (carried across Machines, with opt-in remote backup); `.lf/` once
   you add custom Skills, Graphs, or Waves.
 - Your native provider logins. Nothing is hosted: conversations stay local, and
   only planning state and work memory sync.
 
-Uninstall with `rm ~/.local/bin/lf && rm -rf ~/.lf`, then remove any worktrees
-with `git worktree remove`.
+Uninstall by removing any worktrees you no longer need with `lf wt prune` or
+`git worktree remove` (clearing `~/.lf/workspaces/` deletes managed worktrees
+and any uncommitted edits inside them), then `rm ~/.local/bin/lf && rm -rf ~/.lf`
+and `git worktree prune` in your repositories.
 
 ## Docs
 

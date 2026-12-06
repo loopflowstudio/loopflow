@@ -44,10 +44,6 @@ impl WorktreeName {
         self.segment.as_str()
     }
 
-    pub fn dir_component(&self) -> &str {
-        self.name()
-    }
-
     pub fn branch(&self) -> String {
         format!("{}/{}", self.author, self.name())
     }
@@ -63,7 +59,6 @@ mod tests {
         let name = WorktreeName::new("jack", WorktreeSegment::parse("fix-auth").unwrap()).unwrap();
         assert_eq!(name.author(), "jack");
         assert_eq!(name.name(), "fix-auth");
-        assert_eq!(name.dir_component(), "fix-auth");
         assert_eq!(name.branch(), "jack/fix-auth");
     }
 

@@ -62,6 +62,11 @@ def _advance(author: Path, name: str) -> str:
     return sha
 
 
+def _create_worktree(main: Path, name: str, env: dict[str, str]) -> Path:
+    checkout = json.loads(_run(main, str(LF), "wt", "create", name, "--json", env=env))
+    return Path(checkout["path"])
+
+
 def test_main_refresh_repeats_and_observes_each_new_upstream(checkout: Checkout) -> None:
     main, author, env = checkout
     for name in ["first.txt", "second.txt"]:
@@ -134,10 +139,9 @@ def test_main_preserves_unpublished_commits_and_index(checkout: Checkout) -> Non
     upstream = _advance(author, "upstream.txt")
     _run(main, str(LF), "sync", env=env)
     # The next command must retain main's unpublished history too, including
-    # when upstream advances between the sync and sibling creation.
+    # when upstream advances between the sync and worktree creation.
     upstream = _advance(author, "after-sync.txt")
-    _run(main, str(LF), "wt", "create", "next", env=env)
-    sibling = main.with_name("repo.next")
+    sibling = _create_worktree(main, "next", env)
     for repo in [main, sibling]:
         for sha in [local, upstream]:
             _run(repo, "git", "merge-base", "--is-ancestor", sha, "HEAD")
@@ -176,6 +180,7 @@ def test_worktree_refresh_reports_fetch_failure_then_recovers(
 ) -> None:
     main, author, env = checkout
     before = _commit(main, "local.txt", "unpublished\n")
+    worktrees = _run(main, "git", "worktree", "list", "--porcelain")
     upstream = _advance(author, "upstream.txt")
     (main / "base.txt").write_text("caller edit\n")
     remote = _run(main, "git", "remote", "get-url", "origin")
@@ -187,7 +192,7 @@ def test_worktree_refresh_reports_fetch_failure_then_recovers(
     assert "fetch" in result.stderr
     assert _run(main, "git", "rev-parse", "HEAD") == before
     assert (main / "base.txt").read_text() == "caller edit\n"
-    assert not main.with_name("repo.next").exists()
+    assert _run(main, "git", "worktree", "list", "--porcelain") == worktrees
     _run(main, "git", "remote", "set-url", "origin", remote)
     _run(main, str(LF), "wt", *command, env=env)
     for sha in [before, upstream]:
@@ -208,6 +213,7 @@ def test_worktree_plans_leave_checkout_and_remote_refs_unchanged(
     (main / "base.txt").write_text("working\n")
     (main / "notes.txt").write_text("untracked\n")
     refs = _run(main, "git", "show-ref")
+    worktrees = _run(main, "git", "worktree", "list", "--porcelain")
     for command in [("create", "next", "--plan"), ("prune", "--dry-run")]:
         _run(main, str(LF), "wt", *command, env=env)
         assert _run(main, "git", "show-ref") == refs
@@ -215,7 +221,7 @@ def test_worktree_plans_leave_checkout_and_remote_refs_unchanged(
         assert _run(main, "git", "show", ":base.txt") == "staged"
         assert (main / "base.txt").read_text() == "working\n"
         assert (main / "notes.txt").read_text() == "untracked\n"
-        assert not main.with_name("repo.next").exists()
+        assert _run(main, "git", "worktree", "list", "--porcelain") == worktrees
 
 
 @pytest.mark.parametrize("command", [("create", "next"), ("list", "--sync"), ("prune",)])
@@ -224,6 +230,7 @@ def test_worktree_refresh_conflict_preserves_main_and_stops(
 ) -> None:
     main, author, env = checkout
     before = _commit(main, "base.txt", "unpublished\n")
+    worktrees = _run(main, "git", "worktree", "list", "--porcelain")
     _commit(author, "base.txt", "conflicting upstream\n")
     _run(author, "git", "push", "origin", "main")
     (main / "notes.txt").write_text("caller notes\n")
@@ -236,13 +243,12 @@ def test_worktree_refresh_conflict_preserves_main_and_stops(
     assert (main / "base.txt").read_text() == "unpublished\n"
     assert (main / "notes.txt").read_text() == "caller notes\n"
     assert not (main / ".git/MERGE_HEAD").exists()
-    assert not main.with_name("repo.next").exists()
+    assert _run(main, "git", "worktree", "list", "--porcelain") == worktrees
 
 
 def test_feature_refreshes_main_then_integrates_and_creates_sibling(checkout: Checkout) -> None:
     main, author, env = checkout
-    _run(main, str(LF), "wt", "create", "feature", env=env)
-    feature = main.with_name("repo.feature")
+    feature = _create_worktree(main, "feature", env)
     _commit(feature, "feature.txt", "feature\n")
     (feature / "feature.txt").write_text("staged\n")
     _run(feature, "git", "add", "feature.txt")
@@ -260,8 +266,7 @@ def test_feature_refreshes_main_then_integrates_and_creates_sibling(checkout: Ch
     _run(main, str(LF), "sync", env=env)
     _run(feature, str(LF), "sync", env=env)
     _run(feature, "git", "merge-base", "--is-ancestor", upstream, "HEAD")
-    _run(main, str(LF), "wt", "create", "next", env=env)
-    sibling = main.with_name("repo.next")
+    sibling = _create_worktree(main, "next", env)
     assert _run(sibling, "git", "rev-parse", "HEAD") == upstream
     _run(feature, str(LF), "sync", env=env)
     assert (feature / "feature.txt").read_text() == "working\n"
@@ -314,7 +319,9 @@ def test_worktree_background_push_survives_cli_exit(checkout: Checkout, tmp_path
         ready, _, _ = select.select([done_fd], [], [], 10)
         assert ready, "background push did not start"
         assert os.read(done_fd, 32).strip() == b"started"
-        assert directive.read_text().startswith("cd ")
+        action = directive.read_text().strip()
+        assert action.startswith("cd ")
+        feature = Path(action.removeprefix("cd "))
         stdout, stderr = process.communicate(timeout=10)
         assert process.returncode == 0, stdout + stderr
         # Let the real push publish only after the CLI has exited and closed
@@ -329,7 +336,6 @@ def test_worktree_background_push_survives_cli_exit(checkout: Checkout, tmp_path
             process.communicate()
         os.close(gate_fd)
         os.close(done_fd)
-    feature = main.with_name("repo.delayed")
     assert _run(feature, "git", "rev-parse", "@{upstream}") == _run(
         feature, "git", "rev-parse", "HEAD"
     )
@@ -392,8 +398,7 @@ def test_sibling_syncs_share_main_update_without_rejecting_each_other(checkout: 
     main, author, env = checkout
     callers = []
     for name in ["one", "two"]:
-        _run(main, str(LF), "wt", "create", name, env=env)
-        caller = main.with_name(f"repo.{name}")
+        caller = _create_worktree(main, name, env)
         _commit(caller, f"{name}.txt", name)
         (caller / f"{name}.txt").write_text(f"{name} staged")
         _run(caller, "git", "add", f"{name}.txt")

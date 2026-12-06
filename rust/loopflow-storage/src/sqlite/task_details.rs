@@ -4,11 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection};
 
-use super::children::{
-    ids_json, map_task_event_row, map_task_pr_row, tracker_states_in, TASK_PR_COLUMNS,
-};
+use super::children::{ids_json, map_task_event_row, tracker_states_in};
 use super::task_pause::PauseCleanup;
 use super::work_tree::{work_links_in, work_rows_in, WorkLink, WorkRow};
+use super::workspaces::{map_task_pr_row, TASK_PR_COLUMNS};
 use super::{AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;
@@ -158,7 +157,7 @@ impl SqliteStore {
             active_prs: keyed(
                 &snapshot,
                 &format!(
-                    "{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1))"
+                    "{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1)) ORDER BY task_id, sequence"
                 ),
                 &json,
                 |row| {
@@ -169,8 +168,8 @@ impl SqliteStore {
             parent_prs: keyed(
                 &snapshot,
                 &format!(
-                    "{TASK_PR_COLUMNS} WHERE id IN (SELECT parent_pr_id FROM task_checkouts
-                     WHERE task_id IN (SELECT value FROM json_each(?1)))"
+                    "{TASK_PR_COLUMNS} WHERE id IN (SELECT parent_pr_id FROM workspaces
+                     WHERE ended_at IS NULL AND work_id IN (SELECT value FROM json_each(?1)))"
                 ),
                 &json,
                 |row| {

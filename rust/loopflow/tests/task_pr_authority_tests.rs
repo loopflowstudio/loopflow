@@ -362,7 +362,7 @@ fn valid_authority_publishes_and_records_the_pr() {
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
         .execute(
-            "DELETE FROM task_prs WHERE task_id=?1",
+            "DELETE FROM pull_requests WHERE task_id=?1",
             [task.task.id.as_str()],
         )
         .unwrap();

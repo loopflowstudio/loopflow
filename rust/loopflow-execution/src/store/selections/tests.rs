@@ -272,7 +272,7 @@ fn one_task_order_reorders_working_tasks_and_every_plan_and_arrivals_prepend() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_checkouts(task_id,worktree) SELECT id,'/repo/fix-1' FROM tasks WHERE issue_identifier='FIX-1'",
+            "INSERT INTO workspaces(work_id,repo_id,path) SELECT id,repository_id,'/repo/fix-1' FROM tasks WHERE issue_identifier='FIX-1'",
             [],
         )
         .unwrap();
@@ -315,7 +315,7 @@ fn one_task_order_reorders_working_tasks_and_every_plan_and_arrivals_prepend() {
         .lock()
         .unwrap()
         .execute_batch(&format!(
-            "INSERT INTO task_events(task_id,kind_json,created_at) VALUES('{three}','{{\"kind\":\"started\"}}',2); INSERT INTO task_ownership(id,task_id,kind,person,machine_id,at,ordered_at,writer_machine_id,written_here) VALUES('own_33333333333333333333333333333333','{three}','recorded',NULL,NULL,2,2000,(SELECT id FROM machines WHERE is_local=1),1); INSERT INTO task_checkouts(task_id,worktree) VALUES('{three}','/repo/fix-3');"
+            "INSERT INTO task_events(task_id,kind_json,created_at) VALUES('{three}','{{\"kind\":\"started\"}}',2); INSERT INTO task_ownership(id,task_id,kind,person,machine_id,at,ordered_at,writer_machine_id,written_here) VALUES('own_33333333333333333333333333333333','{three}','recorded',NULL,NULL,2,2000,(SELECT id FROM machines WHERE is_local=1),1); INSERT INTO workspaces(work_id,path,repo_id) VALUES('{three}','/repo/fix-3',(SELECT repository_id FROM tasks WHERE id='{three}'));"
         ))
         .unwrap();
     assert_eq!(
@@ -886,7 +886,7 @@ fn a_published_pr_opens_a_task_that_waits_in_backlog_until_claimed() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,
+            "INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,
                 parent_pr_id,publication_requested_at,created_at,updated_at)
              SELECT 'pr_backlog',id,1,'backlog','','',NULL,1,1,1
              FROM tasks WHERE issue_identifier='FIX-3'",
@@ -1009,7 +1009,7 @@ fn released_work_upgrades_to_saved_intent_without_rewriting_work() {
     crate::store::migrations::upgrade_from_migration(&conn, "saved_selections");
     // The idle Task has a checkout; the deferred one isn't Working.
     conn.execute(
-        "INSERT INTO task_checkouts(task_id,worktree) SELECT id,'/repo/fix-2' FROM tasks WHERE issue_identifier='FIX-2' ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+        "INSERT INTO workspaces(work_id,repo_id,path) SELECT id,repository_id,'/repo/fix-2' FROM tasks WHERE issue_identifier='FIX-2' ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
         [],
     )
     .unwrap();

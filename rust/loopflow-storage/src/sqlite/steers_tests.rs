@@ -365,7 +365,7 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
         )
         .unwrap();
         conn.execute_batch(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task'),('sibling-task','/sibling');
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task')),('sibling-task','/sibling',(SELECT repository_id FROM tasks WHERE id='sibling-task'));
              UPDATE agent_sessions SET repo='/repo',cwd='/';
              UPDATE agent_sessions SET task_id=CASE id WHEN 'sibling' THEN 'sibling-task' ELSE 'task' END
              WHERE id IN ('session','peer','sibling');",
@@ -459,7 +459,7 @@ fn a_session_anywhere_inside_a_task_checkout_gets_its_steers() {
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
             INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
             VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-            INSERT INTO task_checkouts(task_id,worktree) VALUES('task','{}');",
+            INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','{}',(SELECT repository_id FROM tasks WHERE id='task'));",
             work.join("task").display()
         ))
         .unwrap();
@@ -512,7 +512,7 @@ fn a_new_task_session_skips_steers_an_earlier_session_read() {
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
             INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
             VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-            INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task');
+            INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
             UPDATE agent_sessions SET task_id='task';",
         )
         .unwrap();
@@ -768,7 +768,7 @@ fn task_with_primary(store: &SqliteStore, primary: &str, worker: &str) {
             "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
             INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
             VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-            INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task');
+            INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','{primary}');
             UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=1 WHERE id IN ('{primary}','{worker}');"
         ))
@@ -1031,7 +1031,8 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/brk')",
+            "INSERT INTO workspaces(work_id,repo_id,path)
+             SELECT id,repository_id,'/brk' FROM tasks WHERE id=?1",
             [task.as_str()],
         )
         .unwrap();

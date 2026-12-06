@@ -3518,7 +3518,7 @@ mod tests {
             );
         }
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/repo/fix-1')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo/fix-1',(SELECT repository_id FROM tasks WHERE id=?1))",
             [other],
         )
         .unwrap();
@@ -3830,7 +3830,7 @@ mod tests {
 
         let db = rusqlite::Connection::open(&database).unwrap();
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/local/checkout')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/local/checkout',(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.id.as_str()],
         )
         .unwrap();

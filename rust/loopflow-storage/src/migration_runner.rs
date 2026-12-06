@@ -437,16 +437,26 @@ pub(crate) fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResul
             "slots_json",
         )?);
     }
+    // A historical migration prefix has not moved delivery into pull_requests yet.
+    let pr_table = if conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='pull_requests')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        "pull_requests"
+    } else {
+        "task_prs"
+    };
     failures.extend(validate_json_column::<crate::work::task::CiObservation>(
         conn,
-        "task_prs",
+        pr_table,
         "id",
         "ci_observation",
     )?);
     failures.extend(
         validate_json_column::<crate::work::task::GithubObservation>(
             conn,
-            "task_prs",
+            pr_table,
             "id",
             "github_observation",
         )?,
@@ -1831,6 +1841,132 @@ mod tests {
     }
 
     #[test]
+    fn workspace_delivery_backfill_keeps_identity_and_only_releases_retired_paths() {
+        let conn = open();
+        let slug = "workspace_delivery";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES
+                ('repo_11111111111111111111111111111111','/repo',1),
+                ('repo_22222222222222222222222222222222','/repo',0);
+             INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_22222222222222222222222222222222','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',2),
+                ('task_33333333333333333333333333333333','repo_11111111111111111111111111111111','PROOF-3',3);
+             INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES
+                ('task_11111111111111111111111111111111','/repo.retired','parent','base-1','retired'),
+                ('task_22222222222222222222222222222222','/repo.missing','child','base-2','missing');
+             INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at) VALUES
+                ('pr_11111111111111111111111111111111','task_11111111111111111111111111111111',1,'retired','parent','base-1',1,1),
+                ('pr_33333333333333333333333333333333','task_33333333333333333333333333333333',1,'unplaced','','',3,3);
+             UPDATE task_checkouts SET parent_pr_id='pr_11111111111111111111111111111111'
+                WHERE branch='child';
+             INSERT INTO task_retirements(task_id,completion,checkout,branch,phase) VALUES
+                ('task_11111111111111111111111111111111','closed','/repo.retired','parent','retired'),
+                ('task_22222222222222222222222222222222','closed','/repo.previous','previous','retired');
+             INSERT INTO pr_landings(id,repo,pr_number,worktree,branch,task_id,
+                                    requested_head_sha,observed_head_sha,state,generation,created_at,updated_at)
+             VALUES ('landing_11111111111111111111111111111111','proof/repo',1,'/repo.retired','parent',
+                     'task_11111111111111111111111111111111','a','a','closed',1,1,1),
+                    ('landing_22222222222222222222222222222222','proof/repo',2,'/repo.previous','previous',
+                     'task_22222222222222222222222222222222','b','b','closed',1,1,1);
+             INSERT INTO ci_incidents(identity,landing_id,task_id,pr_id,repo,pr_number,failed_head_sha,
+                                     failure_set_json,poll_observed_at,claimed_landing_generation,created_at,updated_at)
+             VALUES ('github:ci:proof/repo:1:a:checks#2','landing_11111111111111111111111111111111',
+                     'task_11111111111111111111111111111111','pr_11111111111111111111111111111111',
+                     'proof/repo',1,'a','[]',1,1,1,1);",
+        )
+        .unwrap();
+
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let selected = crate::sqlite::repositories::repository_id_in(&conn, "/repo")
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.as_str(), "repo_11111111111111111111111111111111");
+        let preserved: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM workspaces w JOIN task_checkouts c ON w.id=c.workspace_id
+                 JOIN tasks t ON t.id=c.task_id WHERE w.work_id=t.id AND w.repo_id=t.repository_id
+                 AND w.path=c.worktree AND w.branch=c.branch AND w.base_commit=c.base_commit
+                 AND w.slug=c.workspace_slug",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(preserved, 2);
+        let delivery: (String, String, String, i64, String) = conn
+            .query_row(
+                "SELECT p.id, c.pull_request_id, c.landing_id, c.claimed_landing_generation, c.identity
+             FROM workspaces child JOIN pull_requests p ON p.id=child.parent_pr_id
+             JOIN workspaces parent ON parent.id=p.workspace_id
+             JOIN ci_incidents c ON c.pull_request_id=p.id
+             WHERE child.path='/repo.missing' AND parent.path='/repo.retired'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(delivery.0, "pr_11111111111111111111111111111111");
+        assert_eq!(delivery.1, delivery.0);
+        assert_eq!(delivery.2, "landing_11111111111111111111111111111111");
+        assert_eq!(delivery.3, 1);
+        assert_eq!(
+            delivery.4,
+            format!("landing:{}:github:ci:proof/repo:1:a:checks#2", delivery.2)
+        );
+        let unplaced: Option<String> = conn.query_row(
+            "SELECT workspace_id FROM pull_requests WHERE id='pr_33333333333333333333333333333333'",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(unplaced, None, "history cannot mint a checkout");
+        validate_foreign_keys(&conn).unwrap();
+        let stack: (String, String) = conn
+            .query_row(
+                "SELECT stack_parent_work_id, stack_parent_branch FROM workspaces
+                 WHERE path='/repo.missing' AND ended_at IS NULL",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stack.0, "task_11111111111111111111111111111111");
+        assert_eq!(stack.1, "parent");
+        let landing_workspace: (Option<String>, Option<String>, String) = conn
+            .query_row(
+                "SELECT (SELECT workspace_id FROM pr_landings WHERE pr_number=1),
+                    (SELECT workspace_id FROM pr_landings WHERE pr_number=2),
+                    (SELECT id FROM workspaces WHERE path='/repo.retired')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(landing_workspace.0.as_ref(), Some(&landing_workspace.2));
+        assert!(
+            landing_workspace.1.is_none(),
+            "a different checkout must not be inferred"
+        );
+        let claim = |path| {
+            conn.execute(
+                "INSERT INTO workspaces(id,repo_id,path,branch,base_commit,slug,created_at)
+                 VALUES (?1,?2,?3,'new','base-3','new',unixepoch())",
+                rusqlite::params![
+                    loopflow_model::id::WorkspaceId::new().as_str(),
+                    selected.as_str(),
+                    path
+                ],
+            )
+        };
+        assert!(
+            claim("/repo.missing").is_err(),
+            "an unretired Task retains its path"
+        );
+        assert_eq!(claim("/repo.retired").unwrap(), 1);
+        assert!(
+            claim("/repo.retired").is_err(),
+            "only one live checkout per path"
+        );
+    }
+
+    #[test]
     fn unify_work_tree_keeps_pending_completion_without_a_checkout() {
         use crate::sqlite::SqliteStore;
         use loopflow_model::durable::TaskId;
@@ -1882,7 +2018,7 @@ mod tests {
             store.task_completion_pending(&pending).unwrap(),
             Some((42, "Waiting for merge".into()))
         );
-        store.reopen_task(&pending, None, false).unwrap();
+        store.reopen_task(&pending, None).unwrap();
         assert_eq!(store.task_completion_pending(&pending).unwrap(), None);
     }
 

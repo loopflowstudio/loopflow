@@ -60,7 +60,6 @@ pub enum TaskPrMergeEvidenceOutcome {
     Repeated,
     Missing,
     Conflict { accepted_at: i64 },
-    SchemaUnavailable,
 }
 
 /// The Wave's planning lock, retained by every queued writer using this

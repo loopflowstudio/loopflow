@@ -160,7 +160,29 @@ pub fn checkout_base(repo: &Path, default_branch: &str) -> OpsResult<CheckoutBas
     if let Some(stack) = task_stack(repo)? {
         return Ok(CheckoutBase::Stacked(Box::new(stack)));
     }
-    Ok(CheckoutBase::Branch(match stacked_base(repo)? {
+    branch_base(repo, default_branch, stacked_base(repo)?)
+}
+
+pub(super) fn checkout_base_for(
+    repo: &Path,
+    default_branch: &str,
+    delivery: &super::workspace::Delivery,
+) -> OpsResult<CheckoutBase> {
+    if let Some(stack) = super::task::task_stack_for(repo, &delivery.task)? {
+        return Ok(CheckoutBase::Stacked(Box::new(stack)));
+    }
+    let base = match delivery.workspace() {
+        Some(workspace) => match workspace.stack_parent_branch.as_ref() {
+            Some(base) if crate::git::worktrees::branch_exists(repo, base)? => Some(base.clone()),
+            _ => None,
+        },
+        None => stacked_base(repo)?,
+    };
+    branch_base(repo, default_branch, base)
+}
+
+fn branch_base(repo: &Path, default_branch: &str, base: Option<String>) -> OpsResult<CheckoutBase> {
+    Ok(CheckoutBase::Branch(match base {
         Some(base) if !branch_pr_merged(repo, &base)? => base,
         _ => default_branch.to_string(),
     }))

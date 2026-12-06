@@ -57,7 +57,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/repo/task')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo/task',(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.as_str()],
         )
         .unwrap();
@@ -256,7 +256,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
         conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
         conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,issue_title,created_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?1),?2,?1,'issue','PROOF-1','Retained Task',1)",params![project.as_str(),task.as_str()]).unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             params![task.as_str(), repo.path().to_str().unwrap()],
         )
         .unwrap();
@@ -336,7 +336,7 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
         conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
         conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,created_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?1),?2,?1,'issue','PROOF-1',1)",params![project.as_str(),task.as_str()]).unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/missing/task%_')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/missing/task%_',(SELECT repository_id FROM tasks WHERE id=?1))",
             params![task.as_str()],
         )
         .unwrap();
@@ -437,7 +437,7 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
         conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
         conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,created_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?1),?2,?1,'child','PROOF-2',1)",params![project.as_str(),child.as_str()]).unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/missing/task%_/child')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/missing/task%_/child',(SELECT repository_id FROM tasks WHERE id=?1))",
             params![child.as_str()],
         )
         .unwrap();
@@ -469,11 +469,8 @@ fn task_work_includes_checkout_binding_without_granting_ownership() {
     assert_eq!(store.session_task("child-session").unwrap(), Some(child));
     {
         let conn = store.conn.lock().unwrap();
-        conn.execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
-            [task.as_str()],
-        )
-        .unwrap();
+        conn.execute("DELETE FROM workspaces WHERE work_id=?1", [task.as_str()])
+            .unwrap();
     }
     // Without its checkout the Task keeps the Sessions and Graphs started for it.
     let work = crate::store::task_work::task_work(&store, &task, |_| false).unwrap();

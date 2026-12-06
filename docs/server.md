@@ -81,6 +81,51 @@ to a different repo).
 CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 `lf server receipt <id> --json`.
 
+## Execution reads and writes
+
+Clients (Desktop, iPhone, and browser review pages) read execution state from
+the local server through typed reads, event-driven subscriptions, and atomic
+writes:
+
+```json
+// checkpoint.reply request
+{
+  "run_step_id": "step_00000000000000000000000000000001",
+  "generation": 2,
+  "value": "ship"
+}
+
+// checkpoint.reply result — winning caller receives `accepted`;
+// a second caller racing on the same generation receives `already_answered`
+{
+  "kind": "accepted",
+  "answer": {
+    "run_step_id": "step_00000000000000000000000000000001",
+    "generation": 2,
+    "answered_at": 1796507000,
+    "answered_value": "ship",
+    "answered_from": "home_00000000000000000000000000000002",
+    "answered_by": { "kind": "person", "name": "Maya" }
+  }
+}
+```
+
+| Operation | What it returns or changes |
+|---|---|
+| `machine.state` | One Machine's `MachineState` (`WorkState` with `open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces`, and `sessions`, plus unbound workspaces/sessions). |
+| `ready.list` | Strictly Flow-driven `ReadyList`: unanswered `checkpoint` stops addressed to you, `landing_blocked` PR landings, and exhausted `quota_limit` recoveries. Never includes Session turn completions (those stay on `SessionStatus`) or `external_wait` stops. |
+| `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, routing/fallback agent, viewers, and `Usage`), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
+| `steer.preview` | Runs the same eligibility resolver as steer delivery and reports unreachable peer Machines explicitly instead of dropping them. |
+| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`). Refuses a parent Session with `conflict` once you open the child Work. |
+| `steer.retract` | Atomically retracts a steer before any Session claims it; refused once claimed. |
+| `work.open` | Toggles a Work's Machine-local `open \| closed` state (bumping `planning` only, never `runs` or `sessions`). |
+
+Cross-Machine reads wrap peer payloads in `Remote<T>` (`live`, `cached`, or
+`unreachable` with `last_seen_at` and `reason`), so an unreachable peer never
+collapses to `stopped`. Subscriptions to `machine.state` and `ready.list` wake
+on `runs`, `workspaces`, `planning`, and `sessions` store revisions without
+polling.
+
 ## Updates and disabled background access
 
 `lf install` updates the Machine without ending compatible held conversations

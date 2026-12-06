@@ -449,10 +449,12 @@ and bytes. Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
-- Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the scratch directory,
-  the active Wave's brief (plus ancestor Waves), and active
-  [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
-  Waves → repository` in a refreshed block that survives compaction.
+- Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the
+  Workspace's `.lf/scratch/` directory (falling back to the repository root for
+  unbound launches), and briefs, `.lf/config.yaml`, `MEMORY.md`, and active
+  [work memory](work.md#memory) gathered in one root-to-leaf walk
+  (`My Work → Org Areas → Repo → Areas → Work`) inside a refreshed block that
+  survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
   original sources. Hook memory accounting in `lf session usage --context` is

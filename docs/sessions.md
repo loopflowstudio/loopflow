@@ -168,12 +168,16 @@ lf work status LOO-12
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
   the command to restart manually (which resets the counter).
-- **Missing transcripts.** A launch can end before the provider saves anything
-  (`claude` missing from `PATH`, a failed login or trust prompt, a crash, Ctrl+C
-  before you typed), or the transcript can be deleted. Opening it again, from
-  the server, `lf resume` or a pane, starts a fresh thread with its original
-  request; the old thread stays in `lf session history`. A saved conversation
-  always resumes its thread; if the provider refuses, the Session stays as it was.
+- **Missing transcripts and disposable history.** A launch can end before the
+  provider saves anything (`claude` missing from `PATH`, a failed login or trust
+  prompt, a crash, Ctrl+C before you typed), or the transcript can be deleted.
+  Opening it again, from the server, `lf resume` or a pane, starts a fresh
+  thread with its original request; the old thread stays in `lf session history`.
+  Resumable inputs live in the main store separately from `~/.lf/history.db`, so
+  deleting or locking `history.db` degrades recorded usage to `null` (never `0`)
+  without preventing Session resume, Run admission, checkpoint replies, or
+  steers. A saved conversation always resumes its thread; if the provider
+  refuses, the Session stays as it was.
 
   ```bash
   lf resume 7f3a2c
@@ -246,6 +250,11 @@ plain log of the conversation so far (requests, answers, and one line per tool
 call) rather than a lossy summary. The switch sticks: future `lf resume` and
 `lf open` calls and Desktop reopen on the new provider until you switch again.
 
+One Session can own a sequence of provider threads over time (for example across
+harness switches or `lf session new`), while two Sessions can never claim the
+same provider thread. Resuming a provider thread that no Session recorded
+returns `no_conversation` rather than guessing an owner.
+
 ## Steer and wake idle conversations
 
 ```bash
@@ -287,8 +296,16 @@ Use the ID with `lf session steers` to see what's holding up pending steers.
 Its JSON field `waiting` is `null` when none are pending. A steer stays
 pending until delivery is recorded.
 
-- **Running Sessions** receive steers after a tool call or when they next
-  take a turn. Antigravity shows the steer inline in the conversation.
+- **Running Sessions** receive steers according to `delivery_mode`: `immediate`
+  (the default) delivers after a tool call or on the next turn; `after_turn`
+  holds delivery until the Session has yielded with no open tool calls.
+  Antigravity shows the steer inline in the conversation.
+- **Preview and retraction.** Each steer targets either one Work (flowing down
+  its subtree) or one Session. `steer.preview` runs the same eligibility rules
+  as delivery, groups cross-Machine subtree fan-out under one `origin_id`, and
+  reports unreachable peer Machines explicitly instead of silently dropping
+  them. An unclaimed steer can be retracted atomically via `steer.retract`; once
+  any Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers, Task comments, and Graph runs that settle, whether or not a pane
   or viewer is open.
@@ -361,9 +378,11 @@ New Sessions take their title from the request, Skill, or Task (a name you set
 is never overwritten by `--suggest`). Titles propagate via OSC terminal titles
 and host-specific tabs (cmux, tmux).
 
-`lf session bind` assigns an unfinished interactive Session to a Task without
+`lf session bind` assigns an unbound interactive Session to a Work without
 moving its directory; `lf resume` from an unowned worktree or `lf resume <TASK>`
 from anywhere continues it there ([Adopt work already in progress](work.md#adopt-work-already-in-progress)).
+Work binding is permanent (bind-once): once a Session is bound to a Work, it
+cannot be rebound to a different Work.
 
 When you open a Task, an empty pane shows a centered spinner after a short delay
 so fast opens don't flash; refreshing over saved output keeps the scrollback

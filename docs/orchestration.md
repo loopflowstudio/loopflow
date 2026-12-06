@@ -253,8 +253,9 @@ Ask why a layout was recommended and the Graph stays there. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
 that choice. To take the recommendation as written, run `lf task run <ID>`.
 
-Put `- breakpoint` where you want to review what the preceding step produced.
-The builtin `feature` Graph has two such stops.
+Put `- checkpoint` (or `- breakpoint`, its compatible alias) where you want a
+Run to stop and wait for a reply before continuing. The builtin `feature` Graph
+has two such stops.
 
 ```yaml
 # feature (builtin)
@@ -267,6 +268,46 @@ The builtin `feature` Graph has two such stops.
     - breakpoint          # review the PR before delivery
 - graph: deliver
 ```
+
+A `- checkpoint:` step can also declare named choices (`value` and `label`);
+without `options:`, the only option is `continue` and `question` defaults to the
+step name.
+
+```yaml
+# .lf/graphs/release-check.yaml
+- implement
+- checkpoint:
+    name: review
+    question: Ship this change?
+    options:
+      - value: ship
+        label: Ship it
+      - value: revise
+        label: Revise first
+- verify
+```
+
+An answer's `value` (a declared option or free text) is recorded on the step and
+handed to the next step's prompt. It does not select an `xor:` branch.
+
+**Who receives a checkpoint (`open` vs. `closed` Work).** Each Machine tracks
+whether a Work is `open` or `closed`, and derives the checkpoint's addressee
+when it reads or answers the stop:
+
+- If the Work is `open`, the checkpoint is addressed to you and appears in
+  `ready.list`.
+- If the Work is `closed` under an `open` ancestor that has a live Session on
+  the same Machine, the checkpoint routes to that parent Session via a single
+  notice steer and stays off `ready.list`. If no `open` ancestor has a live
+  Session on that Machine, it falls back to you.
+- Opening a `closed` child (`work.open`) redirects any waiting checkpoint to
+  you immediately and refuses a late reply from the parent Session with
+  `conflict`.
+
+Replies check `(run_step_id, generation)` atomically so two clients racing on
+the same checkpoint cannot advance the Run twice: one receives `accepted` and
+advances the cursor; the other receives `already_answered` with the winning
+answer (`answered_at`, `answered_value`, `answered_from`, and `answered_by`).
 
 After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
 and explains what ships and what was left out. If the worker recommends
@@ -322,6 +363,22 @@ Each parked run can be continued once. `--reason` passes your direction to
 the next step. At a loop breakpoint, `--decision advance` moves past the
 loop and `--decision iterate` repeats it. A direct Graph run in a Task
 checkout leaves the Task at its saved position.
+
+### Ephemeral Flows and primary Runs
+
+A Run can freeze either a named repository/builtin Graph (`flow.kind = "named"`)
+or an ephemeral Flow authored inline or in `.lf/scratch/flow.yaml`
+(`flow.kind = "ephemeral"`). Ephemeral Flows enforce the same recursion and
+step-count bounds as repository Graphs and freeze their compiled definition onto
+the Run at admission, so crash recovery and cross-Machine moves never re-read
+`.lf/scratch/flow.yaml`.
+
+At most one live primary Run holds a Workspace at a time—including while waiting
+at a checkpoint or recovering after a carrier exit—until it ends, fails, or is
+explicitly replaced. Admitting a second concurrent primary Run on the same
+Workspace fails with `conflict` naming the active `run_id`. Non-primary Runs
+(such as standalone investigations) run beside the primary Run without moving
+its cursor.
 
 ### Build and customize review pages
 
@@ -462,9 +519,11 @@ A Graph whose definition cannot load has a null `workflow`.
 
 ### Auto
 
-Auto is a setting on the Task: on, off, or never set. While it is on, the
-Graph follows each worker’s proposed continuation through breakpoints and may
-merge the PR. Turning on **Auto** in Desktop also starts the Task.
+Auto is a setting on the Task: on, off, or never set. Flows without checkpoints
+run straight to `ended` without needing auto. While auto is on, the
+Graph follows each worker’s proposed continuation through checkpoints (using the
+same atomic reply path) and may merge the PR. Turning on **Auto** in Desktop
+also starts the Task.
 
 ```bash
 lf task auto on LOO-12              # continue through breakpoints and allow merge

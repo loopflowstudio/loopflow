@@ -133,7 +133,8 @@ lf session transcript session_21fe… --subscribe --json        # stream live ta
 ```
 
 Use the Loopflow Session ID on the Machine that recorded it. Pages hold up to
-64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
+64 items and 256 KiB across Claude, Codex, OpenCode, Pi, Antigravity, and
+`lfharness` without resizing held terminals.
 For collected copies, use `lf session history show <id> --transcript`.
 
 - **Earlier pages.** Pass `window.older` to `--before` until it is null.
@@ -159,9 +160,13 @@ For collected copies, use `lf session history show <id> --transcript`.
   good page. [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
 Loopflow stores its own lightweight records separately from active state in
-`~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
-Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine prune`.
+`~/.lf/history.db`: one row per provider turn (kept permanently, including
+`routed_agent`, `actual_agent`, `fallback_reason`, and `workspace_id`) and 90
+days of Session history (retries, failures, provider switches), pruned hourly by
+the server or on demand with `lf machine prune`. Resumable Session inputs live
+in the main store separately from `history.db`, so deleting or locking
+`history.db` degrades recorded usage to `null` (never `0`) without blocking
+Session resume, Run admission, checkpoints, or steers.
 
 Replay any captured request as new work (same prompt, model, and permissions,
 current native login) without touching the original record:

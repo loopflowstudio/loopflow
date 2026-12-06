@@ -57,7 +57,7 @@ rental.
 
 | What happens | You see |
 |---|---|
-| The Machine doesn't answer | The open fails naming the Machine, with `ssh <route> lf server status` to check it; retry the same command |
+| The Machine doesn't answer | The open fails naming the Machine, with `lf machine status <name>` to check it; retry the same command |
 | The Task has no checkout yet | **Not started**; `lf work run LOO-12` starts it |
 | The Task moves while its tab is open | The tab stays on the Session it opened, on the old Machine, until that Session ends; `lf open --work LOO-12` again opens it where it is now |
 

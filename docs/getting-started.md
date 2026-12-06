@@ -154,6 +154,8 @@ lf install                       # update on the recorded stream (stable by defa
 lf install --preview             # follow candidates and finals
 lf install --dev                 # follow green main builds (needs gh auth)
 lf install --stable              # follow stable again
+lf install --version 0.17.0      # install an exact release or candidate without changing stream
+lf install --revision 0c85961b13 # install an exact green main build (needs gh auth)
 lf schedule weekly               # change auto-update cadence (daily by default; also hourly, 5min)
 lf doctor                        # check installation, store, and process health
 ```
@@ -164,8 +166,15 @@ stable v0.16.0 is not newer than the installed 0.17.0; keeping it
 stream: stable (recorded in ~/.lf/config.yaml)
 ```
 
-The stream flag records your choice even when Loopflow keeps the installed
-build. `lf install` without a flag follows that choice.
+The stream flags (`--stable`, `--preview`, `--dev`) record your choice even when
+Loopflow keeps the installed build, and `lf install` without a flag follows that
+choice. `--version <tag>` (such as `0.17.0` or `v0.17.0-rc.1`) and
+`--revision <sha>` (a 7–40 character `main` commit SHA) install that exact build
+without changing the recorded stream, so scheduled updates keep following your
+saved stream. Promotion still refuses a build that cannot read this Machine's
+store. To move an added remote Machine to this build instead, run
+`lf machine update <name>`
+([Keep remote Machines on the same build](ops.md#keep-remote-machines-on-the-same-build)).
 
 `lf install` also keeps the local client server (used by Loopflow Desktop and
 held Task conversations) in sync without interrupting running agents. Check it

@@ -251,6 +251,8 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
+lf machine status mini                           # check reachability and compare builds
+lf machine update mini                           # update mini to this Machine's exact build
 lf machine login codex mini                      # approve here; mini keeps its own login
 lf --machine mini task list                      # run any lf command on mini
 lf work move LOO-12 --machine mini               # move a Task, its Session, and working notes to mini
@@ -363,6 +365,48 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   leave `lf machine list` and `lf machine status`; `lf machine status modal-1`
   and `lf ondemand list` still show them.
 
+### Keep remote Machines on the same build
+
+```bash
+lf machine status mini           # check reachability and compare builds
+lf machine update mini           # move mini to this Machine's exact build
+```
+
+```text
+$ lf machine status mini
+mini  reachable  remote lf 0.17.0+0c85961b13 / local lf 0.17.0+e7966415a2
+lf versions differ: remote 0.17.0+0c85961b13, local 0.17.0+e7966415a2.
+  Update mini: lf machine update mini
+  Or install mini's build here: lf install --revision 0c85961b13
+
+$ lf machine update mini
+mini: 0.17.0+0c85961b13 → 0.17.0+e7966415a2
+```
+
+When two Machines run different builds or fail protocol negotiation, Loopflow
+prints both repair directions rather than guessing which side is behind:
+
+- `lf machine update <name>` moves an added SSH Machine (macOS with or without
+  `Loopflow.app`, Linux, or a live cloud rental) to this Machine's exact build,
+  whether the remote is older or newer. Ended rentals and the local Machine are
+  refused (`lf install` updates this Machine).
+- `lf install --version <tag>` or `lf install --revision <sha>` installs the
+  remote's build on this Machine without changing the update stream recorded in
+  `~/.lf/config.yaml`.
+
+`lf machine update` resolves the matching release or `Packages (main)` artifact,
+streams it over SSH, and runs `lf install promote` on the remote. The remote's
+recorded update stream stays unchanged, and held work sessions and running
+Graphs keep working while its server refreshes. If the remote store already has
+migrations this build does not know, promotion refuses cleanly without modifying
+the remote and prints the pinned `lf install` command for this Machine.
+
+On macOS remotes with `Loopflow.app`, `lf machine update` verifies and promotes
+a signed `Loopflow.dmg` from a GitHub Release or `Packages (main)` CI run (if
+this Machine runs a local or expired dev build, update it with
+`lf install --dev` first). For CLI-only remotes on the same OS and architecture,
+a local build falls back to streaming this Machine's own `lf` binary.
+
 ## Updates and scheduling
 
 ```bash
@@ -413,7 +457,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf wt …` | Git operations with Task and stack awareness |
-| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
+| `lf machine …`, `lf machine update <name>`, `lf pool …`, `lf ondemand …` | SSH machines, remote updates, pools, and cloud rentals |
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |
 | `lf server status`, `lf server diagnostics`, `lf install` | Local client server, runtime counters, and updates |
 

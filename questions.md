@@ -11,3 +11,11 @@
 3. **Pool machine slot CLI & scheduling policy (Pass 3):**
    - *Chosen:* Both `lf machine add <target> --slots <N>` (default `1`, merging onto existing ownership fields) and `lf machine pool slots <machine> <N>` (alias `lf pool slots`), mirroring `lf ondemand max <name> <N>`. `free_machine` chooses the least-loaded unexpired machine with `tasks.len() < slots`, breaking ties by `machine_id` order.
    - *Passed over:* First-fit bin packing (would stack two Tasks onto one mini while another mini sits empty) and requiring `lf machine add` (with SSH probe) just to resize slots on an already-added machine.
+
+4. **A new Task's Graph comes from the commit on every Machine, the laptop too (concept review):**
+   - *Chosen:* Definitions for an unmaterialized Task come from the commit its checkout will hold, wherever it runs. A graph edited in the default checkout but not committed and pushed no longer drives `lf task run <new Task> <graph>` locally; today it does, though the checkout then created from the base never contains that edit.
+   - *Passed over:* Keeping the default-checkout fallback for local runs only (two rules for one question, and the pooled bug returns whenever the "local" Machine is a mini with a stale clone).
+
+5. **Release reuses the take-back and treats a stopped Graph as started (concept review):**
+   - *Chosen:* Extend `hand_back_prepared` (restore the owner before `sent`: local claim or unowned) rather than add `release_placement_prepared` with a `restore_local` flag; "started" is `graph.is_some() || !graph_processes.is_empty() || terminal`.
+   - *Passed over:* The plan's first predicate (`!position.running`), which released a Task whose Graph ran and failed on the machine; and having the destination write its own release, which is cleaner under the single-writer rule but changes what a forwarded `lf task run` carries.

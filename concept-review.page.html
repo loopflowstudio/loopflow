@@ -1,0 +1,73 @@
+<h1>Concept review: pooled placement, plan pass</h1>
+<p><strong>Area:</strong> how <code>lf task run --pool</code> takes a Task from a laptop to an owned Mac mini — where its Graph is read from, who holds the Task when the launch fails, and how many Tasks a mini holds. <strong>Setup:</strong> one laptop that places, one always-on mini in pool <code>minis</code>, repository manabot. No code exists yet on this branch (<code>HEAD</code> is the base); this reviews <code>.lf/scratch/plan.md</code> against the code it will change. The plan has no <code>## Review targets</code>.</p>
+<p>The plan's three outcomes are the right ones and each fixes a step of the real repro. Four conceptual fixes are already applied to <code>plan.md</code>; two choices are recorded in <code>questions.md</code> (#4, #5) and asked below.</p>
+
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan (as reviewed)</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>The Task's tree: its checkout, or before one exists the commit the checkout will be made from</td><td><code>task.worktree</code> if present, else the Machine's default checkout (<code>.unwrap_or(main)</code>) — a third, unrelated tree</td><td><code>DefinitionRoot</code>: worktree, else a commit. But the commit was re-derived by its own ref ladder</td><td>Aligned after fix 1: the placement owns "which commit"</td></tr>
+<tr><td>Taking back a claim this Machine wrote for another Machine</td><td><code>hand_back_prepared</code>, used when <code>lf task move</code> cannot leave</td><td>A second write, <code>release_placement_prepared</code>, plus a <code>restore_local</code> flag</td><td>Mismatch — fixed in plan (fix 2)</td></tr>
+<tr><td>"The owner started this Task"</td><td>Spelled inline in <code>place</code>: terminal or any Graph process</td><td>A second, different spelling for release that reads a stopped Graph as not started</td><td>Mismatch — fixed in plan (fix 3)</td></tr>
+<tr><td>How many Tasks a machine holds</td><td><code>held_in</code>: Tasks it owns that are not completed or abandoned; limit is implicitly 1</td><td><code>pool_machines.slots</code>, least-loaded pick, one immediate transaction</td><td>Aligned; wording pinned to "holds", not "runs" (fix 4)</td></tr>
+<tr><td>Pool vs on-demand limits</td><td><code>lf ondemand max &lt;name&gt; N</code></td><td><code>lf pool slots &lt;machine&gt; N</code>, <code>lf machine add --slots N</code></td><td>Aligned; the one <code>pool</code> verb that takes a machine (note)</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: the release is a take-back that already exists</h2>
+<p>After the placement claim names the mini, the laptop is no longer the Task's ownership writer, so the ordinary unassign refuses there:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/task_ownership.rs" lines="456-471"></lf-file>
+<p>One write is already allowed past that rule, for exactly this situation — the Machine that wrote a claim for another Machine takes it back, provided nothing followed it:</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/task_ownership.rs" lines="1064-1103"></lf-file>
+<p>The plan added a parallel <code>release_placement_prepared(task, sent, restore_local, me)</code> with the same guard. The only new behavior it needs is the unowned case (append <code>Unassign</code> rather than a local <code>Claim</code>, so a Task with a default pool is not left "claimed here" and skipped by <code>place_by_default</code>). The owner before <code>sent</code> is in the log, so no flag has to travel.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written</strong></p>
+<ul>
+<li><code>PlacedTask { repo, task, machine, sent, restore_local }</code></li>
+<li>New <code>release_placement_prepared</code> + <code>store::ownership::release_placement</code></li>
+<li>Release when <code>graph_processes</code> empty, Graph <em>not running</em>, not terminal</li>
+<li><code>place</code> keeps its own "started" test</li>
+</ul>
+</div>
+<div slot="after">
+<p><strong>Plan after this review</strong></p>
+<ul>
+<li><code>PlacedTask { repo, task, machine, sent }</code></li>
+<li><code>hand_back_prepared</code> restores whoever held the Task before <code>sent</code>: this Machine, or nobody</li>
+<li>Release only when the owner reports <em>no Graph taken up</em>, no Graph process, not terminal — or NotFound</li>
+<li>One predicate, used by release and by <code>place</code></li>
+</ul>
+</div>
+</lf-component>
+<p>The second half matters more than the tidy-up. <code>place</code> today asks the owner whether an interrupted launch started:</p>
+<lf-file path="rust/loopflow/src/lf/commands/rental.rs" lines="916-937"></lf-file>
+<p>A wrong answer here only re-runs the Task where it already is. The release reuses the question to <em>give the Task up</em>, so a wrong answer orphans work. <code>lf task run</code> on the laptop waits for the remote run; if the Graph is taken up on the mini, runs a step and fails, SSH exits non-zero and the plan's test (<code>!position.running</code>) would release a Task whose checkout and commits sit on the mini. <code>TaskOverview.graph</code> is documented as "<code>None</code> until its first <code>lf task run</code>", which is the fact wanted: a Graph that exists is started.</p>
+
+<h2>Other fixes applied to the plan</h2>
+<h3>1. One owner for "which commit will the checkout hold"</h3>
+<p><code>prepare_placement</code> already resolves it and pins it so "the checkout [lands] on the same commit recorded by its placement":</p>
+<lf-file path="rust/loopflow-execution/src/ops/workspace.rs" lines="441-450"></lf-file>
+<lf-file path="rust/loopflow-execution/src/ops/workspace.rs" lines="469-480"></lf-file>
+<p>The plan gave <code>DefinitionRoot</code> its own three-step ladder (local branch, origin branch, base). Two copies of that choice can disagree, and then a Task is admitted with one commit's Graph and checked out at another. The plan now adds <code>TaskPlacement::checkout_rev()</code>, read by both, and a test that one commit compiles to the same Graph through extraction and through a real worktree of it.</p>
+<h3>4. What a slot counts, and one rule for <code>lf machine add</code> flags</h3>
+<p>A slot is a Task the machine <em>holds</em> (owned, not completed or abandoned), whether running, paused or waiting on review — docs and help say so. Re-adding a machine today replaces every ownership field (<code>lf machine add mini --cost-usd 5</code> drops its pool); the plan special-cased <code>--slots</code> to merge. It now merges all four fields by the same rule.</p>
+<lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="252-256"></lf-file>
+
+<h2>Findings and open questions</h2>
+<lf-component name="decision" id="f1" title="1. A new Task's Graph comes from the commit on the laptop too" recommendation="Fix here">
+<p><em>This work.</em> The Task is titled for pooled runs, but the rule lands in <code>continue_run</code> and <code>admit</code>, which every Machine uses. What changes for a person: editing <code>.lf/graphs/foo.yaml</code> in the main checkout and running <code>lf task run &lt;new Task&gt; foo</code> without committing and pushing stops working — it reports no such graph (or uses the pushed version). Today it runs, in a checkout created from the base that never contained the edit. Recommended and written into the plan: one rule everywhere. The alternative keeps the default-checkout fallback for local runs, and the stale-clone bug with it on any Machine that is "local" to the command. Reversible.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="2. The laptop writes the release; the owner only answers a question" recommendation="Fix here">
+<p><em>This work as planned; the alternative is a separate outcome.</em> Under the single-writer rule the cleaner shape is the mini ending the claim itself when its run admits nothing: it knows both facts in one transaction, with no gap between asking and writing. That needs the forwarded <code>lf task run</code> to carry the placement claim id (a change to what crosses SSH between lf versions) and leaves the laptop's pool view stale until sync returns. The plan's laptop-side take-back follows an existing precedent and frees the machine immediately where the pool is read. Cost of the alternative: roughly a pass, plus version-skew handling.</p>
+</lf-component>
+<lf-component name="decision" id="f3" title="3. A slot is held until the Task is completed, not until its Graph stops" recommendation="File Task">
+<p><em>Separate outcome; note.</em> Two card-batch Tasks waiting on review fill a two-slot mini that is idle, and <code>lf task run</code> for a third is refused until one is completed, abandoned or unassigned. That is today's one-Task rule made visible, and "Loopflow keeps no queue" stands. Counting running Graphs instead needs the owner's execution state on the placing Machine. Worth filing only if batches actually pile up behind reviews.</p>
+</lf-component>
+<h3>Notes (speculative, in the plan's review notes)</h3>
+<ul>
+<li>A committed symlink under <code>.claude/skills</code> etc. that points elsewhere in the repository works in a checkout and is rejected by extraction. None found in loopflow.</li>
+<li><code>place_in_pool</code> is atomic per placing Machine; pools live in the placer's SQLite, so a laptop and a hub placing into same-named pools do not exclude each other.</li>
+<li><code>lf pool slots &lt;machine&gt; N</code> is the only <code>pool</code> verb whose argument is a machine. Kept: it mirrors <code>lf ondemand max</code> and skips the SSH probe.</li>
+<li>Validating the graph name on the laptop before any claim would avoid the claim-then-release round trip for the commonest failure, now that definitions come from a commit the laptop also has. More behavior; not added.</li>
+</ul>

@@ -823,11 +823,11 @@ fn layers_for_work(
     }
     for (index, item) in work.iter().enumerate() {
         let (scope, position) = match repo_index {
-            // The forwarded profile carries the origin's Personal Global.
-            _ if remote.is_some() && item.id == loopflow_model::id::WorkId::personal_root() => {
-                continue;
-            }
-            _ if item.id == loopflow_model::id::WorkId::personal_root() => {
+            _ if item.id.as_str() == loopflow_model::id::WorkId::PERSONAL_ROOT_ID => {
+                if remote.is_some() {
+                    // The forwarded profile carries the origin's Personal Global.
+                    continue;
+                }
                 (SettingScope::Global, Position::PersonalGlobal)
             }
             Some(repo) if index >= repo => (
@@ -871,34 +871,60 @@ fn wave_paths(wave: &str) -> Result<impl Iterator<Item = &str>, LoadError> {
         .ok_or_else(|| LoadError::InvalidGraph(format!("invalid Wave path {wave:?}")))
 }
 
-pub(crate) fn private_wave_layers(
-    repo: &Path,
-    name: Option<&str>,
+enum PrivateWaves<'a> {
+    Lineage(&'a [loopflow_storage::sqlite::WorkSettings]),
+    Named(&'a Path, Option<&'a str>),
+}
+
+/// A checkout's private file and a forwarded profile use the same repository
+/// and Wave positions. Released Waves can still be addressed by name.
+fn private_repository_layers(
     path: &Path,
-    document: &serde_yaml_ng::Value,
+    mut document: serde_yaml_ng::Value,
+    repository: Option<&loopflow_model::id::WorkId>,
+    selection: PrivateWaves<'_>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    let Some(name) = name.filter(|_| document.get("waves").is_some()) else {
-        return Ok(vec![]);
+    use settings::SettingScope;
+
+    let waves = document
+        .as_mapping_mut()
+        .and_then(|map| map.remove("waves"));
+    let mut layers = vec![ConfigDeclarations {
+        source: ConfigSource::Personal,
+        scope: SettingScope::Repository,
+        position: Position::Work(0, repository.cloned()),
+        path: path.to_owned(),
+        value: document,
+    }];
+    let Some(waves) = waves else {
+        return Ok(layers);
     };
-    let mut layers = Vec::new();
-    for (depth, selected) in wave_paths(name)?.enumerate() {
-        let Some(id) = files::wave_key(repo, selected)
-            .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
-        else {
-            continue;
-        };
-        if let Some(value) = document
-            .get("waves")
-            .and_then(|waves| waves.get(&id))
-            .cloned()
-        {
+    let mut add = |depth, id: &str| {
+        if let Some(value) = waves.get(id) {
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
-                scope: settings::SettingScope::Work,
-                position: Position::Work(depth + 1, id.parse().ok()),
+                scope: SettingScope::Work,
+                position: Position::Work(depth, id.parse().ok()),
                 path: format!("{}#waves.{id}", path.display()).into(),
-                value,
+                value: value.clone(),
             });
+        }
+    };
+    match selection {
+        PrivateWaves::Named(repo, Some(wave)) => {
+            for (depth, name) in wave_paths(wave)?.enumerate() {
+                if let Some(id) = files::wave_key(repo, name)
+                    .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
+                {
+                    add(depth + 1, &id);
+                }
+            }
+        }
+        PrivateWaves::Named(_, None) => {}
+        PrivateWaves::Lineage(works) => {
+            for (depth, work) in works.iter().enumerate() {
+                add(depth + 1, work.id.as_str());
+            }
         }
     }
     Ok(layers)
@@ -964,17 +990,12 @@ fn personal_file_layers(
             value,
         });
     }
+    let repository = work.first().map(|work| &work.id);
     if let Some(profile) = remote {
-        let mut forwarded = remote::layers(profile, home, repo_root, wave)
-            .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
-        if let Some(repo) = work.first() {
-            for layer in &mut forwarded {
-                if layer.scope == settings::SettingScope::Repository {
-                    layer.position = Position::Work(0, Some(repo.id.clone()));
-                }
-            }
-        }
-        layers.extend(forwarded);
+        layers.extend(
+            remote::layers(profile, home, repo_root, wave, repository)
+                .map_err(|error| LoadError::InvalidGraph(error.to_string()))?,
+        );
         return Ok(layers);
     }
     let path = home.join("config.yaml");
@@ -987,37 +1008,15 @@ fn personal_file_layers(
             value,
         });
     }
-    if let (Some(repo), Some((path, Some(mut value)))) = (repo_root, local) {
-        let waves = if work.len() > 1 {
-            work.iter()
-                .skip(1)
-                .enumerate()
-                .filter_map(|(depth, work)| {
-                    let id = work.id.as_str();
-                    let value = value.get("waves")?.get(id)?.clone();
-                    Some(ConfigDeclarations {
-                        source: ConfigSource::Personal,
-                        scope: settings::SettingScope::Work,
-                        position: Position::Work(depth + 1, Some(work.id.clone())),
-                        path: format!("{}#waves.{id}", path.display()).into(),
-                        value,
-                    })
-                })
-                .collect()
+    if let (Some(repo), Some((path, Some(value)))) = (repo_root, local) {
+        let selection = if work.len() > 1 {
+            PrivateWaves::Lineage(&work[1..])
         } else {
-            private_wave_layers(repo, wave, &path, &value)?
+            PrivateWaves::Named(repo, wave)
         };
-        if let Some(map) = value.as_mapping_mut() {
-            map.remove("waves");
-        }
-        layers.push(ConfigDeclarations {
-            source: ConfigSource::Personal,
-            scope: settings::SettingScope::Repository,
-            position: Position::Work(0, work.first().map(|item| item.id.clone())),
-            path: path.clone(),
-            value,
-        });
-        layers.extend(waves);
+        layers.extend(private_repository_layers(
+            &path, value, repository, selection,
+        )?);
     }
     Ok(layers)
 }
@@ -1040,11 +1039,6 @@ pub fn wave_config_keys() -> BTreeSet<String> {
         .map(|definition| definition.key.to_owned())
         .chain(["skills".into(), "graphs".into()])
         .collect()
-}
-
-/// Resolve Personal Global without selecting a repository.
-pub fn load_global_config() -> Result<Option<Config>, LoadError> {
-    load_wave_config(None, None)
 }
 
 /// The legacy Desktop global file editor remains usable before planning opens.
@@ -1144,22 +1138,22 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         let path = repo.path().join(".lf/config.local.yaml");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let document = serde_yaml_ng::from_str("waves: {}\n").unwrap();
-        assert!(
-            super::private_wave_layers(repo.path(), Some("missing"), &path, &document)
-                .unwrap()
-                .is_empty()
-        );
+        let read = |wave| {
+            let document = serde_yaml_ng::from_str("waves: {}\n").unwrap();
+            super::private_repository_layers(
+                &path,
+                document,
+                None,
+                super::PrivateWaves::Named(repo.path(), Some(wave)),
+            )
+        };
+        assert_eq!(read("missing").unwrap().len(), 1);
         let wave = repo.path().join(".lf/wave/broken");
         std::fs::create_dir_all(&wave).unwrap();
         std::fs::write(wave.join("config.yaml"), "id: [invalid\n").unwrap();
-        assert!(
-            super::private_wave_layers(repo.path(), Some("broken"), &path, &document)
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(read("broken").unwrap().len(), 1);
         std::fs::write(wave.join("config.yaml"), "id: invalid\n").unwrap();
-        assert!(super::private_wave_layers(repo.path(), Some("broken"), &path, &document).is_err());
+        assert!(read("broken").is_err());
     }
 
     #[test]

@@ -530,6 +530,7 @@ pub(super) fn layers(
     home: &Path,
     repo: Option<&Path>,
     wave: Option<&str>,
+    repository: Option<&loopflow_model::id::WorkId>,
 ) -> Result<Vec<ConfigDeclarations>> {
     let profile = parse(profile)?;
     let global = home.join("config.yaml");
@@ -541,7 +542,7 @@ pub(super) fn layers(
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
             position: super::Position::PersonalGlobal,
-            path: global.clone(),
+            path: global,
             value: local,
         },
         ConfigDeclarations {
@@ -553,7 +554,7 @@ pub(super) fn layers(
                 profile.origin,
                 profile.global_path.display()
             )),
-            value: profile.global.clone(),
+            value: profile.global,
         },
     ];
     if let Some(repo) = repo.filter(|repo| {
@@ -567,24 +568,19 @@ pub(super) fn layers(
         super::files::filter_scratch_backup(&path, &mut local);
         let portable = project(&local);
         remove_projection(&mut local, &portable);
-        let mut value = profile.repository_values.clone();
         for (source, value) in [
-            (&path, &mut local),
+            (&path, local),
             (
                 profile.repository_path.as_ref().unwrap_or(&path),
-                &mut value,
+                profile.repository_values,
             ),
         ] {
-            let waves = super::private_wave_layers(repo, wave, source, value)?;
-            super::files::remove(value, &["waves"]);
-            layers.push(ConfigDeclarations {
-                source: ConfigSource::Personal,
-                scope: SettingScope::Repository,
-                position: super::Position::Work(0, None),
-                path: source.clone(),
-                value: value.clone(),
-            });
-            layers.extend(waves);
+            layers.extend(super::private_repository_layers(
+                source,
+                value,
+                repository,
+                super::PrivateWaves::Named(repo, wave),
+            )?);
         }
     }
     Ok(layers)

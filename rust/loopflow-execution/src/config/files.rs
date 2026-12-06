@@ -1195,7 +1195,7 @@ mod tests {
         assert_eq!(placement.jobs, Some(4));
 
         set(repo.path(), None, true, false, "machine", Some("studio")).unwrap();
-        let resolved = crate::config::load_global_config().unwrap().unwrap();
+        let resolved = crate::config::load_config(None).unwrap().unwrap();
         assert_eq!(resolved.machine.tasks.as_deref(), Some("studio"));
         assert_eq!(resolved.machine.session.as_deref(), Some("studio"));
         assert_eq!(resolved.machine.jobs, Some(4));

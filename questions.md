@@ -20,3 +20,9 @@
 
 7. **Wait for `turn/completed` before classifying an untyped Codex error notification.**
    An untyped notification beside a full window is not yet evidence of a failed turn, and completion can name a typed cause. Retain the notification's message if the failed completion omits one. Typed notifications still report immediately. Reversible.
+
+8. **An initialize rejection is a hard error, not a transport timeout.**
+   The reader used to forward the RPC error to a queue that startup could not read, then time out waiting for initialization. Settle that request with its error so the new timeout classification cannot retry a rejected request. A closed connection without a response remains retryable.
+
+9. **Keep preflight fallback recovery existing behavior.**
+   `MachineAgents::for_prompt` records a rejected initial selection before there is a driver or an `AgentFailure`. Keep that record for Graph status and share the bounded move line. Runtime transient moves never write it.

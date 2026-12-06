@@ -37,7 +37,7 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib -- agent:: harness::conformance_tests:: < /dev/null
   env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test agent_tests -- codex_ < /dev/null
   ```
-  Verified end-to-end with fixture Codex app-server scripts in `rust/loopflow/tests/agent_tests.rs`:
+  Acceptance cases use the fixture Codex app-server in `rust/loopflow/tests/agent_tests.rs`:
   - A Codex `usageLimitExceeded` refusal moves to Claude immediately and emits `codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. …); continuing on claude:fable`.
   - A Codex disconnect (`codex_disconnected` or `responseStreamDisconnected`) or `rateLimitExceeded` retries Codex first, succeeds if Codex recovers on retry, and falls back to Claude only after retries are exhausted — naming the transport/rate-limit evidence and retry count rather than `provider usage limit`.
   - An untyped `codex_error` mentioning `"rate_limit_reached"` or `"quota exceeded"` alongside a `2%` `account/rateLimits/updated` snapshot is **not** classified as `UsageLimit` and does not falsely trigger usage-limit fallback.
@@ -95,18 +95,13 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
 Done in `786b65dd25`. Decoder (21), focused classifier (5), and headless agent fixture (4 cases) passed. The headless fixture caught a post-completion disconnect contaminating the retry decision; keep `drive.rs`’s drain history-only.
 
 ### Pass 2: Startup/stream transient retries, fallback-after-retries, and evidence logging
-- In `rust/loopflow-execution/src/harness/drive.rs`:
-  - Turn a `start()`/`send_input()` error that carries an `AgentFailure` (`downcast_ref`) into an `AgentProcessResult` so `_run_with_retries` retries it; type Codex's headless startup timeouts where they are built. Ensure the failed driver is stopped before retrying (Codex deliberately retains its process group after a failed startup, see `failed_startup_retains_the_group_until_stop`).
-  - Report a closed `event_rx` as `provider_transport`. All current drivers retain a sender for future inputs, so an OS pipe or socket dying is ordinarily reported by that harness's own terminal event, not by channel EOF. Do not claim the EOF branch detects those disconnects or add a test-only driver to prove it.
-- In `rust/loopflow-execution/src/agent/mod.rs`:
-  - On exhausted transient retries, fall back to `rungs[rung + 1]` if present (never waiting in `USAGE_LIMIT_WAITS`, writing no recovery row); reset `transient_failures` on every move.
-  - Format sanitized single-line evidence helper; include evidence in `_record_agent_move` stderr output (`{agent}: {failure} ({evidence}); continuing on {next}` and `after N retries` for transient fallback) and structured `tracing::warn!` fields (`agent`, `failure`, `error`, `next`/`attempt`/`delay_ms`) across retry, fallback, wait, and stop paths.
-  - Add unit tests in `agent/mod.rs` covering: transient retry -> recovery on same provider; transient retry exhaustion -> fallback to next agent with evidence; transient retry exhaustion with no fallback -> returns last failure without capacity wait; fallback stderr evidence formatting & credential redaction; a transient move writes no `agent_limit_recoveries` row while a usage-limit move does; a usage-limit move followed by transient failures on the next agent gets that agent's full four retries.
+
+Done in `72b109a23`. All 45 focused execution tests and both headless Codex fixture tests passed. Startup closure reaps the first app-server before retrying, while a rejected initialize RPC stops. Event-channel EOF carries `Transport` directly, but actual socket disconnects normally arrive as the harness's terminal error event because drivers keep their channel sender.
 
 ### Pass 3: End-to-end integration tests & docs
 - Extend integration tests in `rust/loopflow/tests/agent_tests.rs`:
-  - The existing `codex_usage_limit_requires_a_provider_signal_before_moving` proves typed refusal and 100% untyped fallback, 2% untyped stop, and HTTP 401 stop even at 100%. Exercise the move line with provider evidence after Pass 2.
+  - The existing `codex_usage_limit_requires_a_provider_signal_before_moving` proves typed refusal and 100% untyped fallback, 2% untyped stop, and HTTP 401 stop even at 100%. The Pass 2 `--nocapture` run shows both move lines with provider evidence. Assert the line from a CLI fixture if it fits the same slice.
   - Codex transient disconnect (`codex_disconnected` / `responseStreamDisconnected`) retries Codex and succeeds on retry without falling back.
   - Persistent Codex disconnects exhaust retries on Codex, then fall back to Claude with transport evidence (never labelled `provider usage limit`).
 - Verify `docs/config.md`, `docs/subscriptions.md`, and `docs/troubleshooting.md` (drafted in `write-docs`) match the final fallback line format, transient fallback-after-retries behavior, and typed error prefixes.
-- Run the focused test suite (`loopflow-harness`, `loopflow-execution`, `agent_tests`, `commit_tests`, `pr_tests`, `session_launch_contract`, `documented_commands`) and `cargo fmt`.
+- Run the focused tests for new integration coverage and `cargo fmt`; defer broader checks to CI. Do not rerun passing commands unchanged.

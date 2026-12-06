@@ -278,13 +278,13 @@ pub(super) fn apply_setting(
     Ok(())
 }
 
-fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
+pub(super) fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='local_work_settings'")?
         .exists([])?)
 }
 
-fn settings_lineages(
+pub(super) fn settings_lineages(
     conn: &Connection,
     requests: &[&TaskId],
 ) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {

@@ -26,7 +26,7 @@ pub struct MemoryEntry {
 }
 
 #[derive(Debug, Default)]
-struct MemoryFilter<'a> {
+pub(super) struct MemoryFilter<'a> {
     local: bool,
     retired: bool,
     text: Option<&'a str>,
@@ -89,6 +89,36 @@ fn entry_from_row(
         updated_at: row.get(4)?,
         retired_at: row.get(5)?,
     })
+}
+
+/// Read scopes in the caller's order, attributing handed-up notes to their
+/// receiving scope. The repository's notes use a NULL owner in storage.
+pub(super) fn scoped_entries(
+    conn: &Connection,
+    repo: &str,
+    scopes: &[&WorkId],
+    root: Option<&WorkId>,
+    filter: MemoryFilter<'_>,
+) -> StoreResult<Vec<(usize, MemoryEntry)>> {
+    let mut query = conn.prepare_cached(SCOPED_ENTRIES)?;
+    let mut rows = query.query(params![
+        repo,
+        serde_json::to_string(scopes)?,
+        root,
+        filter.retired,
+        filter.text,
+    ])?;
+    let mut names = OwnerNames::new(conn);
+    let mut entries = Vec::new();
+    while let Some(row) = rows.next()? {
+        let position = row.get::<_, u32>(6)? as usize;
+        let owner = scopes[position];
+        entries.push((
+            position,
+            entry_from_row(row, owner.clone(), names.name(owner)?)?,
+        ));
+    }
+    Ok(entries)
 }
 
 fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
@@ -339,21 +369,11 @@ impl SqliteStore {
             chain.truncate(1);
         }
         let root = chain.last().filter(|id| id.is_repository());
-        let mut query = snapshot.prepare_cached(SCOPED_ENTRIES)?;
-        let mut rows = query.query(params![
-            repo,
-            serde_json::to_string(&chain)?,
-            root,
-            filter.retired,
-            filter.text,
-        ])?;
-        let mut names = OwnerNames::new(&snapshot);
-        let mut entries = Vec::new();
-        while let Some(row) = rows.next()? {
-            let position = row.get::<_, u32>(6)? as usize;
-            let owner = &chain[position];
-            entries.push(entry_from_row(row, owner.clone(), names.name(owner)?)?);
-        }
+        let scopes = chain.iter().collect::<Vec<_>>();
+        let entries = scoped_entries(&snapshot, repo, &scopes, root, filter)?
+            .into_iter()
+            .map(|(_, entry)| entry)
+            .collect();
         Ok((resolved, entries))
     }
 }
@@ -403,7 +423,14 @@ mod tests {
              FROM tasks WHERE issue_identifier LIKE 'LOAD-%';
              ANALYZE main;",
         ).unwrap();
-        let notes = store.context_memory(repo, &owner).unwrap();
+        let walk = store
+            .work_context_walk(Some(repo), &[owner.as_str()])
+            .unwrap();
+        let notes = walk
+            .nodes
+            .into_iter()
+            .flat_map(|node| node.memories)
+            .collect::<Vec<_>>();
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].body, "Review this");
         let conn = store.conn.lock().unwrap();

@@ -24,8 +24,6 @@ pub enum TokenCryptoError {
     InvalidPlaintext,
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("base64 decode error: {0}")]
-    Base64(#[from] base64::DecodeError),
 }
 
 pub fn encrypt_token(
@@ -50,7 +48,11 @@ pub fn decrypt_token(
     ciphertext_b64: &str,
     key_source: TokenKeySource,
 ) -> Result<String, TokenCryptoError> {
-    let payload = BASE64_STANDARD_NO_PAD.decode(ciphertext_b64)?;
+    // Decode errors can quote a byte from their input. Never carry that byte
+    // into diagnostics for stored credentials.
+    let payload = BASE64_STANDARD_NO_PAD
+        .decode(ciphertext_b64)
+        .map_err(|_| TokenCryptoError::MalformedCiphertext)?;
     if payload.len() <= NONCE_BYTES {
         return Err(TokenCryptoError::MalformedCiphertext);
     }
@@ -86,7 +88,9 @@ pub fn encrypt_optional(
 }
 
 pub fn parse_key(encoded: &str) -> Result<[u8; KEY_BYTES], TokenCryptoError> {
-    let bytes = BASE64_STANDARD_NO_PAD.decode(encoded.trim())?;
+    let bytes = BASE64_STANDARD_NO_PAD
+        .decode(encoded.trim())
+        .map_err(|_| TokenCryptoError::InvalidKey("expected base64".into()))?;
     if bytes.len() != KEY_BYTES {
         return Err(TokenCryptoError::InvalidKey(format!(
             "expected {KEY_BYTES} bytes, got {}",

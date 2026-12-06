@@ -36,7 +36,7 @@ fn load_or_create_retained_key(
     recover_key: impl FnOnce() -> Result<[u8; KEY_BYTES], TokenCryptoError>,
 ) -> Result<[u8; KEY_BYTES], TokenCryptoError> {
     match std::fs::read_to_string(path) {
-        Ok(value) => return parse_retained_key(&value),
+        Ok(value) => return parse_key(&value),
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
@@ -51,11 +51,6 @@ fn load_or_create_retained_key(
     write_key_file(path, key)
 }
 
-fn parse_retained_key(value: &str) -> Result<[u8; KEY_BYTES], TokenCryptoError> {
-    // A base64 decode error can quote a byte from its input.
-    parse_key(value).map_err(|_| TokenCryptoError::InvalidKey("expected a 32-byte key".into()))
-}
-
 fn write_key_file(path: &Path, key: [u8; KEY_BYTES]) -> Result<[u8; KEY_BYTES], TokenCryptoError> {
     let encoded = BASE64_STANDARD_NO_PAD.encode(key);
     let parent = path
@@ -68,7 +63,7 @@ fn write_key_file(path: &Path, key: [u8; KEY_BYTES]) -> Result<[u8; KEY_BYTES], 
     match temporary.persist_noclobber(path) {
         Ok(_) => Ok(key),
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {
-            parse_retained_key(&std::fs::read_to_string(path)?)
+            parse_key(&std::fs::read_to_string(path)?)
         }
         Err(error) => Err(error.error.into()),
     }
@@ -114,7 +109,7 @@ fn load_key_from_macos_keychain() -> Result<[u8; KEY_BYTES], TokenCryptoError> {
         .ok()
         .filter(|output| output.status.success());
     output
-        .and_then(|output| parse_retained_key(&String::from_utf8_lossy(&output.stdout)).ok())
+        .and_then(|output| parse_key(&String::from_utf8_lossy(&output.stdout)).ok())
         .ok_or_else(|| {
             missing_key("restore the retained key file or unlock the macOS login Keychain once")
         })

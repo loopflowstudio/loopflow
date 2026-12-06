@@ -350,11 +350,18 @@ async fn service_login(store: &crate::store::SharedStore, provider: Provider) ->
     };
     let (state, account) = match installed {
         Some(account) => (LoginState::SignedIn, Some(account)),
-        None => match store.provider_auth_snapshot(provider).await? {
-            Some(snapshot) if snapshot.status.as_str() == "active" => {
-                (LoginState::SignedIn, snapshot.status.login())
+        None => match store.get_provider_token(provider.as_str()).await {
+            Ok(Some(token)) if token.is_usable_at(time::OffsetDateTime::now_utc().unix_timestamp()) => {
+                (LoginState::SignedIn, token.login)
             }
-            _ => (LoginState::SignedOut, None),
+            Ok(_) => (LoginState::SignedOut, None),
+            Err(crate::store::StoreError::ProviderTokenRead(_)) => (
+                LoginState::Unknown,
+                Some(format!(
+                    "stored login unreadable. Restore the key or sign out unreadable services (`lf machine logout {provider}`) on this Machine before signing in again"
+                )),
+            ),
+            Err(error) => return Err(error.into()),
         },
     };
     Ok(LoginRow {

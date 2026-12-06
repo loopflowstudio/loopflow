@@ -4196,12 +4196,14 @@ mod tests {
             target,
             message,
             json,
+            after_turn,
         }) = steer.command
         else {
             panic!("expected steer command");
         };
         assert_eq!(target.as_deref(), Some("INF-123"));
         assert_eq!(message, "take the smaller approach");
+        assert!(!after_turn);
         assert!(Cli::try_parse_from(["lf", "steer"]).is_err());
         assert!(matches!(
             Cli::try_parse_from(["lf", "task", "report", "INF-123", "landed"])

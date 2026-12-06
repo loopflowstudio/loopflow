@@ -3,6 +3,7 @@
 pub use super::definitions::DefinitionPreferences;
 use super::{settings::SettingScope, ConfigDeclarations, ConfigSource};
 use crate::definition::DefinitionKind;
+use crate::work_context::WorkContextWalk;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
@@ -142,8 +143,9 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
     let home = crate::store::lf_home_dir();
     let global_path = home.join("config.yaml");
     let mut global = _read_preferences(&global_path, SettingScope::Global)?;
-    if let Some(settings) = super::settings::personal_settings(&home)? {
-        let mut stored = serde_yaml_ng::to_value(settings.values)?;
+    let walk = WorkContextWalk::personal(&home)?;
+    if let Some(settings) = walk.settings_lineage().next() {
+        let mut stored = serde_yaml_ng::to_value(&settings.values)?;
         super::settings::filter_file_preferences(
             &mut stored,
             &super::settings::work_locator(&settings.id),
@@ -151,8 +153,8 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
             SettingScope::Global,
         );
         super::files::overlay(&mut global, &project(&stored));
-        for key in settings.cleared {
-            let key = super::keys::typed_key(&key);
+        for key in &settings.cleared {
+            let key = super::keys::typed_key(key);
             super::files::remove(&mut global, &key.split('.').collect::<Vec<_>>());
         }
     }
@@ -529,7 +531,7 @@ pub(super) fn layers(
     profile: &str,
     home: &Path,
     repo: Option<&Path>,
-    wave: Option<&str>,
+    selection: super::PrivateWaves<'_>,
     repository: Option<&loopflow_model::id::WorkId>,
 ) -> Result<Vec<ConfigDeclarations>> {
     let profile = parse(profile)?;
@@ -576,10 +578,7 @@ pub(super) fn layers(
             ),
         ] {
             layers.extend(super::private_repository_layers(
-                source,
-                value,
-                repository,
-                super::PrivateWaves::Named(repo, wave),
+                source, value, repository, selection,
             )?);
         }
     }

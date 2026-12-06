@@ -50,7 +50,8 @@ impl WorkContextNode {
 pub struct StoredWorkContext {
     pub nodes: Vec<WorkContextNode>,
     pub repository_id: Option<RepositoryId>,
-    pub matched_selector: bool,
+    /// Position in the requested selectors, distinct from the repository fallback.
+    pub matched_selector: Option<usize>,
     pub workspace_root: Option<PathBuf>,
 }
 
@@ -83,20 +84,21 @@ impl SqliteStore {
             .transpose()?
             .flatten();
         let mut selected = None;
-        for selector in selectors {
+        for (index, selector) in selectors.iter().enumerate() {
             let selector = WorkSelector::parse(selector);
-            selected = match &repository_id {
+            let id = match &repository_id {
                 Some(id) => select_in(&snapshot, id, &selector)?,
                 None if repo.is_none() => select_personal(&snapshot, &selector)?,
                 None => break,
             };
-            if selected.is_some() {
+            if let Some(id) = id {
+                selected = Some((index, id));
                 break;
             }
         }
-        let matched_selector = selected.is_some();
+        let matched_selector = selected.as_ref().map(|(index, _)| *index);
         let leaf = match (selected, &repository_id) {
-            (Some(id), _) => id,
+            (Some((_, id)), _) => id,
             (None, Some(id)) => WorkId::parse(id.as_str())
                 .map_err(|error| StoreError::InvalidData(error.to_string()))?,
             (None, None) => WorkId::personal_root(),
@@ -315,7 +317,7 @@ mod tests {
         let walk = store
             .work_context_walk(Some(repo), &[task.as_str(), "platform"])
             .unwrap();
-        assert!(walk.matched_selector);
+        assert_eq!(walk.matched_selector, Some(0));
         assert_eq!(walk.repository_id.as_ref(), Some(&repository_id));
         assert_eq!(
             walk.workspace_root.as_deref(),
@@ -373,21 +375,21 @@ mod tests {
         let fallback = store
             .work_context_walk(Some(repo), &["missing", "platform"])
             .unwrap();
-        assert!(fallback.matched_selector);
+        assert_eq!(fallback.matched_selector, Some(1));
         assert_eq!(fallback.nodes.last().unwrap().settings.id, area);
         assert!(fallback.workspace_root.is_none());
         let unmatched = store.work_context_walk(Some(repo), &["missing"]).unwrap();
-        assert!(!unmatched.matched_selector);
+        assert_eq!(unmatched.matched_selector, None);
         assert_eq!(unmatched.nodes.last().unwrap().settings.id, repository);
 
         let personal = store.work_context_walk(None, &["studio"]).unwrap();
-        assert!(personal.matched_selector);
+        assert_eq!(personal.matched_selector, Some(0));
         assert_eq!(personal.nodes.last().unwrap().settings.id, org);
         assert_eq!(personal.nodes.len(), 2);
         let unregistered = store
             .work_context_walk(Some("/other"), &["studio"])
             .unwrap();
-        assert!(!unregistered.matched_selector);
+        assert_eq!(unregistered.matched_selector, None);
         assert_eq!(unregistered.nodes.len(), 1);
         assert_eq!(unregistered.nodes[0].settings.id, root);
     }
@@ -406,6 +408,6 @@ mod tests {
             .unwrap();
         assert!(walk.nodes.is_empty());
         assert!(walk.repository_id.is_none());
-        assert!(!walk.matched_selector);
+        assert_eq!(walk.matched_selector, None);
     }
 }

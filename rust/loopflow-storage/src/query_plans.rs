@@ -731,11 +731,7 @@ mod tests {
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             let _ = store.work_links(&work_id).unwrap();
-            let _ = store
-                .work_settings_lineage(&repo, Some(task_id.as_str()))
-                .unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
-            let _ = store.personal_settings().unwrap();
         });
         assert!(
             traced
@@ -779,7 +775,7 @@ mod tests {
             let walk = store
                 .work_context_walk(Some("/repo"), &["LOO-999999", "platform/sync", "PROBE-1"])
                 .unwrap();
-            assert!(walk.matched_selector);
+            assert_eq!(walk.matched_selector, Some(2));
             assert_eq!(walk.nodes.last().unwrap().memories.len(), 1);
             assert_eq!(
                 walk.workspace_root.as_deref(),

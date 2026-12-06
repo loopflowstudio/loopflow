@@ -74,10 +74,12 @@ impl WorkContextWalk {
     }
 
     pub fn matched_work(&self) -> Option<&WorkSettings> {
-        self.stored
-            .matched_selector
-            .then(|| self.settings_lineage().next_back())
-            .flatten()
+        self.stored.matched_selector?;
+        self.settings_lineage().next_back()
+    }
+
+    pub fn repository_work(&self) -> Option<&WorkSettings> {
+        self.settings_lineage().find(|work| work.id.is_repository())
     }
 
     pub fn memories(&self) -> impl Iterator<Item = &MemoryEntry> {

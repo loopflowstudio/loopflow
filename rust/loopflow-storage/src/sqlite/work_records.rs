@@ -348,46 +348,6 @@ pub(super) fn settings_lineages(
 }
 
 impl SqliteStore {
-    /// Stored declarations from My Work to the selected Work, in one snapshot.
-    pub fn work_settings_lineage(
-        &self,
-        repo: &str,
-        address: Option<&str>,
-    ) -> StoreResult<Vec<WorkSettings>> {
-        use crate::work::ancestry::select_in;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.savepoint()?;
-        // Read-only config also runs before the Machine has upgraded its store.
-        if !settings_schema_present(&tx)? {
-            return Ok(Vec::new());
-        }
-        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
-            return Ok(Vec::new());
-        };
-        let id = match address {
-            Some(address) => match select_in(&tx, &root, &WorkSelector::parse(address))? {
-                Some(id) => id,
-                None => return Ok(Vec::new()),
-            },
-            None => WorkId::parse(root.as_str()).map_err(invalid)?,
-        };
-        let id = TaskId::from_raw(id.to_string());
-        Ok(settings_lineages(&tx, &[&id])?
-            .remove(&id)
-            .unwrap_or_default())
-    }
-
-    pub fn personal_settings(&self) -> StoreResult<Option<WorkSettings>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if !settings_schema_present(&conn)? {
-            return Ok(None);
-        }
-        let root = TaskId::from_raw(WorkId::personal_root().to_string());
-        Ok(settings_lineages(&conn, &[&root])?
-            .remove(&root)
-            .and_then(|mut chain| chain.pop()))
-    }
-
     /// Resolve settings for already identified Work in one planning read.
     pub fn work_settings_for(
         &self,

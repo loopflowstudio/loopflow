@@ -19,6 +19,7 @@ use crate::config::catalog::Definition;
 use crate::config::files::{edit, Destination, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
+use crate::work_context::{WorkContextRequest, WorkContextWalk};
 
 /// `config.catalog`: every typed setting, its schema and its policies.
 pub fn catalog() -> Vec<&'static Definition> {
@@ -216,10 +217,15 @@ impl<'a> SettingEdit<'a> {
 }
 
 pub fn select_work(repo: &Path, address: &str) -> Result<WorkId> {
-    crate::config::settings::stored_lineage(repo, Some(address), &crate::store::lf_home_dir())?
-        .pop()
-        .map(|work| work.id)
-        .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
+    WorkContextWalk::load(&WorkContextRequest {
+        checkout: Some(repo),
+        repository: None,
+        selectors: &[address],
+        home: &crate::store::lf_home_dir(),
+    })?
+    .matched_work()
+    .map(|work| work.id.clone())
+    .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
 }
 
 fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<ResolvedDestination> {
@@ -253,28 +259,37 @@ fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<Resolve
 
 /// Bootstrap only on a write. Read-only settings can still resolve files on a released checkout.
 pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
-    let main = crate::repository::discover(repo)?;
     let home = crate::store::lf_home_dir();
-    let lineage = crate::config::settings::stored_lineage(repo, Some(address), &home)?;
-    let names: Vec<_> = lineage
-        .iter()
-        .skip_while(|work| !work.id.is_repository())
-        .filter_map(|work| work.short_name.as_deref())
-        .collect();
-    let name = if names.is_empty() {
-        crate::config::files::wave_name(main.as_path(), address)?
-    } else {
-        names.join("/")
+    let walk = WorkContextWalk::load(&WorkContextRequest {
+        checkout: Some(repo),
+        repository: None,
+        selectors: &[address],
+        home: &home,
+    })?;
+    let discovered;
+    let main = match walk.repository_path.as_deref() {
+        Some(path) => path,
+        None => {
+            discovered = crate::repository::discover(repo)?;
+            discovered.as_path()
+        }
     };
-    if !crate::work::wave::config::legacy_directory(main.as_path(), &name)
-        .is_some_and(|path| path.is_dir())
-    {
+    let fallback;
+    let name = match walk.repo_relative_wave_path() {
+        Some(path) => path,
+        None => {
+            fallback = crate::config::files::wave_name(main, address)?;
+            &fallback
+        }
+    };
+    if !crate::work::wave::config::legacy_directory(main, name).is_some_and(|path| path.is_dir()) {
         return Ok(());
     }
     let store = crate::store::open_sqlite(&home.join("loopflow.db"))?;
-    crate::work::wave::bootstrap::import_wave(&store, &main.to_string(), &name)?;
-    if let Some(identity) = store.repository_id(&main.to_string())? {
-        crate::config::files::export_local_settings(&store, main.as_path(), &identity)?;
+    let channel = main.to_string_lossy();
+    crate::work::wave::bootstrap::import_wave(&store, &channel, name)?;
+    if let Some(identity) = store.repository_id(&channel)? {
+        crate::config::files::export_local_settings(&store, main, &identity)?;
     }
     Ok(())
 }
@@ -312,7 +327,10 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         address,
         key,
         edit,
-        || Ok(settings::personal_settings(&crate::store::lf_home_dir())?),
+        || {
+            let mut walk = WorkContextWalk::personal(&crate::store::lf_home_dir())?;
+            Ok(walk.stored.nodes.pop().map(|node| node.settings))
+        },
         |_| Ok(("personal".into(), WorkId::personal_root())),
     )
 }
@@ -324,27 +342,34 @@ pub fn work_declaration(
     key: &str,
     edit: SettingEdit<'_>,
 ) -> Result<Declaration> {
-    use crate::config::settings;
-
     let home = crate::store::lf_home_dir();
-    let saved = settings::stored_lineage(repo, address, &home)?.pop();
-    anyhow::ensure!(
-        address.is_none() || saved.is_some(),
-        "Work {:?} is not registered in this repository",
-        address.unwrap_or_default()
-    );
-    let destination = work_address(repo, saved.as_ref().map(|work| &work.id), local)?;
+    let walk = WorkContextWalk::load(&WorkContextRequest {
+        checkout: Some(repo),
+        repository: None,
+        selectors: address.as_slice(),
+        home: &home,
+    })?;
+    let saved = match address {
+        Some(address) => Some(walk.matched_work().ok_or_else(|| {
+            anyhow::anyhow!("Work {address:?} is not registered in this repository")
+        })?),
+        None => walk.repository_work(),
+    };
+    let destination = work_address(repo, saved.map(|work| &work.id), local)?;
     if local {
         return file_declaration(destination, key, edit);
     }
-    let registered = saved.as_ref().map(|work| work.id.clone());
+    let registered = saved.map(|work| work.id.clone());
     stored_declaration(
         destination,
         key,
         edit,
-        || Ok(saved),
+        || Ok(saved.cloned()),
         |store| {
-            let repository = crate::repository::discover(repo)?.to_string();
+            let repository = match walk.repository_path.as_deref() {
+                Some(path) => path.display().to_string(),
+                None => crate::repository::discover(repo)?.to_string(),
+            };
             let id = match registered {
                 Some(id) => id,
                 None => WorkId::parse(
@@ -645,6 +670,56 @@ mod tests {
     use crate::config::files::Destination;
     use loopflow_test_support::TestRepo;
     use std::path::Path;
+
+    #[test]
+    fn an_unregistered_checkout_inherits_my_work_without_editing_it() {
+        use super::{global_declaration, select_work, work_declaration, SettingEdit};
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let repo = TestRepo::new();
+        drop(crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap());
+        global_declaration("agent", SettingEdit::Set("codex")).unwrap();
+
+        let effective = crate::config::resolved(Some(repo.path()), None).unwrap();
+        assert_eq!(effective.config.agent.as_deref(), Some("codex"));
+        let missing =
+            work_declaration(repo.path(), None, false, "agent", SettingEdit::Get).unwrap();
+        assert_eq!(missing.value, serde_yaml_ng::Value::Null);
+        assert_eq!(missing.path, Path::new("work_settings"));
+        assert!(select_work(repo.path(), "missing").is_err());
+        assert!(work_declaration(
+            repo.path(),
+            Some("missing"),
+            false,
+            "agent",
+            SettingEdit::Get
+        )
+        .is_err());
+
+        let saved =
+            work_declaration(repo.path(), None, false, "agent", SettingEdit::Set("pi")).unwrap();
+        assert!(saved
+            .path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("repo_"));
+        assert_eq!(
+            global_declaration("agent", SettingEdit::Get).unwrap().value,
+            "codex"
+        );
+        assert_eq!(
+            crate::config::resolved(Some(repo.path()), None)
+                .unwrap()
+                .config
+                .agent
+                .as_deref(),
+            Some("pi")
+        );
+    }
 
     #[test]
     fn served_scope_sees_each_checked_edit_before_the_next_write() {

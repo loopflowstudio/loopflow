@@ -186,3 +186,6 @@ Bind-once Session `work_id` already holds in SQL: `validate_conversation_ancestr
 
 ## Pass 6 (Step 4) — session_inputs cutover
 Committed `3caedda596`: `session_inputs` owns captures (rename carries `current_capture` FK; events rebuilt; peer copies keyed `input:<seq>`); migration + history.db-deleted resume tests; storage lib 497/503 + touched execution tests pass. Finding: `run_owners_carry_their_process_lifecycle_after_upgrade` and `unify_work_tree_reads_released_task_writes_after_upgrade` fail on released writes into `graph_process_steps`/`task_completion_requests` not reaching runs/work_local (earlier passes; not re-checked at HEAD). `rust/loopflow/tests` SQL edits uncompiled here (CI). Next: delete `ops/human_session*` into `ops/session`, then steers (origin_id/retracted_at/delivery_mode), work_move, served reads, step4_single_writer_e2e.
+
+## Pass 7 (Step 4) — stale upgrade tests
+Retargeted `run_owners_carry_their_process_lifecycle_after_upgrade` to stop before this migration, dropped released completion writes from `unify_work_tree_reads_released_task_writes_after_upgrade`, added `run_steps_settle_from_a_released_runners_process_end` (questions.md 13). Next: fold `ops/human_session*` into `ops/session/`, then steers (origin_id/retracted_at/delivery_mode), work_move, served reads, step4_single_writer_e2e.

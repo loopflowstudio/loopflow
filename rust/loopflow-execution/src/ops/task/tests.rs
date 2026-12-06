@@ -502,7 +502,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     // The Task, with no checkout here, takes the one the Graph is running in.
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "DELETE FROM workspaces WHERE work_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();
@@ -843,7 +843,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
     rusqlite::Connection::open(&fixture.database_path)
         .unwrap()
         .execute(
-            "UPDATE task_checkouts SET base_commit=?2 WHERE task_id=?1",
+            "UPDATE workspaces SET base_commit=?2 WHERE work_id=?1",
             rusqlite::params![fixture.task.id.as_str(), pr.base_commit],
         )
         .unwrap();
@@ -995,7 +995,7 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
         .unwrap();
     connection
         .execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
+            "DELETE FROM workspaces WHERE work_id=?1",
             [fixture.task.id.as_str()],
         )
         .unwrap();
@@ -1586,7 +1586,7 @@ async fn checkout_resolution_reads_only_this_machines_checkouts() {
     assert_eq!(resolved.id, fixture.task.id);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "DELETE FROM workspaces WHERE work_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();
@@ -1865,7 +1865,7 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
     rusqlite::Connection::open(database_path)
         .unwrap()
         .execute(
-            "UPDATE task_checkouts SET branch=?2 WHERE task_id=?1",
+            "UPDATE workspaces SET branch=?2 WHERE work_id=?1",
             rusqlite::params![task.id.as_str(), pr.branch],
         )
         .unwrap();
@@ -1970,7 +1970,7 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
     assert_eq!(store.work_status(&work).await.unwrap(), WorkStatus::Done);
     store
         .sqlite
-        .reopen_task(&task.id, Some("New delivery"), false)
+        .reopen_task(&task.id, Some("New delivery"))
         .unwrap();
     store
         .sqlite
@@ -2346,6 +2346,7 @@ async fn task_placement_accepts_shared_worktree_names() {
         ("one-two-three-four-five-six", "one-two-three-four-five-six"),
     ] {
         let (plan, slug) = super::plan_task_placement(
+            &fixture.store.sqlite,
             repo.path(),
             &fixture.task,
             None,
@@ -2356,11 +2357,7 @@ async fn task_placement_accepts_shared_worktree_names() {
         )
         .unwrap();
         assert_eq!(slug, expected);
-        assert!(plan.worktree_path.ends_with(format!(
-            "{}.{}",
-            repo.path().file_name().unwrap().to_str().unwrap(),
-            expected
-        )));
+        assert!(plan.worktree_path.ends_with(expected));
         assert!(!plan.worktree_path.exists());
     }
 }
@@ -2582,7 +2579,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
     };
 
     db.execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "DELETE FROM workspaces WHERE work_id=?1",
         [parent.task.id.as_str()],
     )
     .unwrap();
@@ -2594,7 +2591,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
         "{error}"
     );
     db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?5)",
+        "INSERT INTO workspaces(work_id,path,branch,base_commit,slug,repo_id) VALUES(?1,?2,?3,?4,?5,(SELECT repository_id FROM tasks WHERE id=?1))",
         [
             parent.task.id.as_str(),
             &parent.task.worktree.as_ref().unwrap().display().to_string(),

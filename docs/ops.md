@@ -179,8 +179,9 @@ when `LF_HOME` is set). To place new worktrees elsewhere on this Machine, set
 
 - **Existing worktrees stay where they are.** Upgrading never bulk-moves
   checkouts. Recorded Task checkouts keep their path and `workspace_id`; an
-  unowned worktree created earlier is adopted in place the first time an `lf wt`
-  command runs in it.
+  unowned worktree created earlier is adopted in place when you select it with
+  `lf wt switch` or run a checkout-changing command in it. Listing worktrees
+  leaves them as they are.
 - **Guardrails.** Creating or publishing from a detached HEAD or a bare
   repository refuses with a plain hint (`git switch -c <branch>` or clone a
   working checkout). Running from a second clone of a repository that already

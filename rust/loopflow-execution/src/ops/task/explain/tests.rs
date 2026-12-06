@@ -424,8 +424,8 @@ fn checkout_restores_a_missing_checkout_unless_occupied_terminal_or_remote() {
     let checkout = table.repo.path().join("missing-checkout");
     let db = rusqlite::Connection::open(table.home.path().join("loopflow.db")).unwrap();
     db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)
-         ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+        "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))
+         ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
         [table.task.id.as_str(), checkout.to_str().unwrap()],
     )
     .unwrap();

@@ -607,7 +607,7 @@ mod tests {
         );
         let conn = rusqlite::Connection::open(directory.path().join("loopflow.db")).unwrap();
         conn.execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
+            "DELETE FROM workspaces WHERE work_id=?1",
             [task.id.as_str()],
         )
         .unwrap();

@@ -197,7 +197,7 @@ fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
             [task.id.as_str()],
         )
         .unwrap();
-        conn.execute("INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/retained','old/branch')", [task.id.as_str()]).unwrap();
+        conn.execute("INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,'/retained','old/branch',(SELECT repository_id FROM tasks WHERE id=?1))", [task.id.as_str()]).unwrap();
         conn.execute(
             "UPDATE agent_sessions SET title=?1 WHERE id='generated'",
             [format!(
@@ -362,7 +362,7 @@ fn task_checkout_reads_this_machines_checkout() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/retained/checkout')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/retained/checkout',(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.id.as_str()],
         )
         .unwrap();

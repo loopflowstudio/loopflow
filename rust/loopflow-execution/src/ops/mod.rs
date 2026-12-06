@@ -39,7 +39,7 @@ pub mod tracker_events;
 pub mod util;
 pub mod wave_lifecycle;
 pub mod work;
-mod workspace;
+pub mod workspace;
 pub mod wt;
 
 pub use commit::{

@@ -33,7 +33,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `relocated_task_processes` — **leaving → LOO-965, process_rows_on_owners**: task_id, process_id
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
-- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
+- `task_checkouts` — **leaving → LOO-1273, workspace_delivery**: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
 - `task_completion_requests`: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id
@@ -58,7 +58,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Workspace
 
-- `workspaces`: id, work_id, repo_id, path, branch, base_commit, slug, stack_parent_work_id, stack_parent_branch, created_at, ended_at
+- `workspaces`: id, work_id, repo_id, path, branch, base_commit, slug, stack_parent_work_id, stack_parent_branch, parent_pr_id, created_at, ended_at
 
 ## Linear events
 

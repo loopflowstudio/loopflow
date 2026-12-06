@@ -78,7 +78,7 @@ fn input_replacement_retains_workspace_and_task_membership() {
         conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
         conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,issue_title,issue_description,updated_at,created_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?2),?1,?2,'issue','PROOF-1','Proof','',1,1)", params![task.as_str(), project.as_str()]).unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree,workspace_slug) VALUES(?1,?2,'proof')",
+            "INSERT INTO workspaces(work_id,path,slug,repo_id) VALUES(?1,?2,'proof',(SELECT repository_id FROM tasks WHERE id=?1))",
             params![task.as_str(), session.cwd.to_str().unwrap()],
         )
         .unwrap();

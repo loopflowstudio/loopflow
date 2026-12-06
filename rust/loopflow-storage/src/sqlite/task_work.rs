@@ -53,8 +53,9 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
 /// SQL for the Task whose checkout is exactly `root`, lower id on a shared root.
 fn checkout_at(root: &str) -> String {
     format!(
-        "(SELECT c.task_id FROM task_checkouts c INDEXED BY task_checkouts_root
-          WHERE rtrim(c.worktree,'/')=rtrim({root},'/') ORDER BY c.task_id LIMIT 1)"
+        "(SELECT c.work_id FROM workspaces c INDEXED BY workspaces_live_root
+          WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL
+            AND rtrim(c.path,'/')=rtrim({root},'/') ORDER BY c.work_id LIMIT 1)"
     )
 }
 
@@ -456,8 +457,8 @@ pub(super) fn task_open_graph_pairs(selector: &str) -> String {
         "SELECT tw.id AS task_id,g.lf_process_id AS graph
          FROM graph_processes g INDEXED BY graph_processes_unended
          JOIN tasks tw ON tw.id IN ({selector}) AND (g.task_id=tw.id OR (g.task_id IS NULL
-            AND EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id=tw.id
-                       AND rtrim(g.cwd,'/')=rtrim(c.worktree,'/'))))
+            AND EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=tw.id AND c.ended_at IS NULL
+                       AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))
          WHERE g.ended_at IS NULL"
     )
 }
@@ -941,7 +942,7 @@ impl SqliteStore {
         let mut query = conn.prepare_cached(
             "SELECT task_id FROM task_graphs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
              AND NOT EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=task_graphs.task_id)
-             AND task_id IN (SELECT task_id FROM task_checkouts)",
+             AND task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
         )?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;
         rows.map(|id| {
@@ -1073,7 +1074,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .execute(
-                    "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                    "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                     [task.as_str(), root],
                 )
                 .unwrap();
@@ -1177,7 +1178,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .execute(
-                    "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                    "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                     [id.as_str(), worktree.to_str().unwrap()],
                 )
                 .unwrap();
@@ -1520,9 +1521,7 @@ mod tests {
         let completed: i64 = conn.query_row("SELECT count(*) FROM task_events WHERE task_id=?1 AND json_extract(kind_json,'$.kind')='completed'",[task.as_str()],|row| row.get(0)).unwrap();
         assert_eq!(completed, 1);
         drop(conn);
-        store
-            .reopen_task(&task, Some("Continue findings"), false)
-            .unwrap();
+        store.reopen_task(&task, Some("Continue findings")).unwrap();
         assert!(matches!(
             store.complete_task(&retained, request).unwrap(),
             super::super::children::CompletionSettlement::Superseded
@@ -1563,7 +1562,7 @@ mod tests {
             ] {
                 conn.execute("INSERT INTO tasks(repository_id,id,project_id,issue_identifier,created_at) VALUES('repo_proof',?1,?2,?3,1)",params![id.as_str(),project.as_str(),format!("PROOF-{n}")]).unwrap();
                 conn.execute(
-                    "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                    "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                     params![id.as_str(), worktree],
                 )
                 .unwrap();

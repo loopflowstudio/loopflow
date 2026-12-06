@@ -887,9 +887,10 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     // checkouts nest no Git worktrees, so the deepest one holding `cwd` is it.
     db.execute(
         "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,
-            (SELECT task_id FROM task_checkouts
-             WHERE ?4=rtrim(worktree,'/') OR instr(?4,rtrim(worktree,'/')||'/')=1
-             ORDER BY length(worktree) DESC LIMIT 1))",
+            (SELECT work_id FROM workspaces
+             WHERE ended_at IS NULL AND work_id IS NOT NULL
+               AND (?4=rtrim(path,'/') OR instr(?4,rtrim(path,'/')||'/')=1)
+             ORDER BY length(path) DESC LIMIT 1))",
         rusqlite::params![
             graph_process.as_str(),
             graph,

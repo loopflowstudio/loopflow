@@ -66,8 +66,8 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
-    checkout_path_exists, plan_task_placement, prepare_new_checkout, prepare_placement,
-    restore_task_checkout, TaskPlacement,
+    plan_task_placement, prepare_new_checkout, prepare_placement, restore_task_checkout,
+    TaskPlacement,
 };
 use crate::durable::TaskState;
 use crate::git::worktrees::WorktreeSegment;
@@ -2866,17 +2866,9 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
             .map_err(task_error)?
             .ok_or_else(unavailable)?;
         let repo = repository_for_task(&store, &task)?;
-        let checkout_removed = match &task.worktree {
-            Some(path) if task_work_status(&store, &task).await? == WorkStatus::Abandoned => {
-                !checkout_path_exists(path)?
-                    && (task.branch.is_empty()
-                        || !crate::git::worktrees::branch_exists(&repo, &task.branch)?)
-            }
-            _ => false,
-        };
         let task = store
             .sqlite
-            .reopen_task(&task.id, note, checkout_removed)
+            .reopen_task(&task.id, note)
             .map_err(task_error)?;
         super::planning_sync::sync_after_save(
             &store,

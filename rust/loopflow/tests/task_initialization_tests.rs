@@ -126,8 +126,8 @@ fn checkout_restores_exact_task_history_from_a_dirty_checkout() {
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
         .execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)
-             ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))
+             ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
             rusqlite::params![fixture.task.id.as_str(), worktree.display().to_string()],
         )
         .unwrap();
@@ -299,8 +299,8 @@ fn initializing_worktree_keeps_status_wait_and_roadmap_readable() {
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
         .execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)
-             ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))
+             ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
             rusqlite::params![
                 task.task.id.as_str(),
                 missing_worktree.display().to_string()
@@ -480,7 +480,7 @@ fn close_fixture_pr(fixture: &support::RegisteredTask, checkout: &Path) {
     let database = rusqlite::Connection::open(&fixture.database).unwrap();
     database
         .execute(
-            "UPDATE task_checkouts SET worktree=?2 WHERE task_id=?1",
+            "UPDATE workspaces SET path=?2 WHERE work_id=?1",
             rusqlite::params![fixture.task.id.as_str(), checkout.to_str()],
         )
         .unwrap();

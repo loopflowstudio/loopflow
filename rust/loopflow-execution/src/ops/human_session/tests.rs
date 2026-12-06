@@ -589,7 +589,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         store.conn.lock().unwrap().execute(sql, values).unwrap();
     };
     execute(
-        "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+        "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
         params![task.as_str(), checkout],
     );
     execute(
@@ -661,7 +661,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "checked out here even when conversation runs in another directory"
     );
     execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "DELETE FROM workspaces WHERE work_id=?1",
         params![task.as_str()],
     );
     assert_eq!(
@@ -670,7 +670,7 @@ fn the_pass_starts_what_the_outlook_says_the_server_starts() {
         "not checked out here"
     );
     execute(
-        "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+        "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
         params![task.as_str(), checkout],
     );
     execute(
@@ -2046,7 +2046,7 @@ impl ListFilters {
         .unwrap();
         db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at) VALUES(?1,?2,?3,'TEST-1',1)", rusqlite::params![task.as_str(), repository.as_str(), project.as_str()]).unwrap();
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             rusqlite::params![task.as_str(), repo.path().to_str().unwrap()],
         )
         .unwrap();
@@ -2210,7 +2210,7 @@ fn list_task_keeps_each_session_with_its_task_after_a_move_and_path_reuse() {
         for (task, identifier, worktree) in [(&a, "TEST-1", "/moved/task"), (&c, "TEST-2", path)] {
             db.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_00000000000000000000000000000001',?2,1)", [task.as_str(), identifier]).unwrap();
             db.execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                 [task.as_str(), worktree],
             )
             .unwrap();

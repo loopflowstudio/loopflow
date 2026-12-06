@@ -40,7 +40,7 @@ pub struct TaskConversation {
 /// summary asks it of one, so both read one definition.
 pub(super) fn task_conversation_here_sql(s: &str, t: &str) -> String {
     format!(
-        "({open} AND EXISTS(SELECT 1 FROM task_checkouts pc WHERE pc.task_id={t}.id)
+        "({open} AND EXISTS(SELECT 1 FROM workspaces pc WHERE pc.work_id={t}.id AND pc.ended_at IS NULL)
           AND EXISTS(SELECT 1 FROM task_primary_sessions tp WHERE tp.session_id={s}.id AND tp.task_id={t}.id)
           AND {s}.completed_at IS NULL AND {s}.interactive=1
           AND {s}.moved_to_machine_id IS NULL)",
@@ -157,7 +157,7 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT OR REPLACE INTO task_checkouts(task_id,worktree) VALUES(?1,'/repo.task')",
+                "INSERT OR REPLACE INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo.task',(SELECT repository_id FROM tasks WHERE id=?1))",
                 [task.as_str()],
             )
             .unwrap();
@@ -217,10 +217,7 @@ mod tests {
             .conn
             .lock()
             .unwrap()
-            .execute(
-                "DELETE FROM task_checkouts WHERE task_id=?1",
-                [task.as_str()],
-            )
+            .execute("DELETE FROM workspaces WHERE work_id=?1", [task.as_str()])
             .unwrap();
         assert!(store.task_conversations_here().unwrap().is_empty());
         assert!(!summary_checked_out_here(session.as_str()));

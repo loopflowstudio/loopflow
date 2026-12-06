@@ -3,7 +3,7 @@ use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
-    diff_shortstats, list_worktrees, main_repo_root, prune_worktrees, sibling_worktree_name,
+    diff_shortstats, list_worktrees, main_repo_root, sibling_worktree_name,
     sibling_worktree_name_with_main, worktree_listing, Listing, PullRequestState,
     WorktreeOwnership, WorktreePruneReport, WorktreeState,
 };
@@ -313,15 +313,18 @@ pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
             paths,
             json,
             step: None,
-        } => run_commit(
-            repo,
-            message.as_deref(),
-            !*no_push,
-            *no_add,
-            paths,
-            agent,
-            *json,
-        ),
+        } => {
+            loopflow_execution::ops::workspace::adopt(repo)?;
+            run_commit(
+                repo,
+                message.as_deref(),
+                !*no_push,
+                *no_add,
+                paths,
+                agent,
+                *json,
+            )
+        }
         WtCommand::Sync(args) => run_sync(repo, args),
         WtCommand::Publish { title, body, json } => {
             run_publish(repo, title.as_deref(), body.as_deref(), agent, *json)
@@ -428,7 +431,9 @@ fn print_checkout(
 use loopflow_execution::ops::telemetry::record_ops_metric;
 
 fn wt_switch(name: &str) -> Result<()> {
-    cd_directive(&resolve_worktree(name)?)
+    let path = resolve_worktree(name)?;
+    loopflow_execution::ops::workspace::adopt(&path)?;
+    cd_directive(&path)
 }
 
 pub fn resolve_worktree(name: &str) -> Result<PathBuf> {
@@ -500,7 +505,25 @@ fn wt_list(json: bool, sync: bool) -> Result<()> {
     } = worktree_listing(&main_repo)?;
 
     if json {
-        let json = serde_json::to_string_pretty(&worktrees)?;
+        #[derive(serde::Serialize)]
+        struct ListedWorkspace<'a> {
+            #[serde(flatten)]
+            state: &'a WorktreeState,
+            workspace_id: Option<&'a loopflow_model::id::WorkspaceId>,
+        }
+        let paths: Vec<_> = worktrees.iter().map(|wt| wt.path.clone()).collect();
+        let ids = loopflow_storage::sqlite::workspaces::read_workspace_ids(
+            &loopflow_execution::store::database_path_from_env()?,
+            &paths,
+        )?;
+        let rows: Vec<_> = worktrees
+            .iter()
+            .map(|state| ListedWorkspace {
+                state,
+                workspace_id: ids.get(&state.path),
+            })
+            .collect();
+        let json = serde_json::to_string_pretty(&rows)?;
         println!("{}", json);
         return Ok(());
     }
@@ -717,7 +740,7 @@ pub(crate) fn prune_repo_worktrees(
     if !dry_run {
         loopflow_execution::ops::checkout::refresh_main(main_repo, &CliProgress)?;
     }
-    Ok(prune_worktrees(
+    Ok(loopflow_execution::ops::workspace::prune(
         main_repo,
         current,
         &task_ownership()?,

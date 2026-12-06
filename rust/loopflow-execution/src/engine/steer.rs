@@ -451,7 +451,7 @@ mod tests {
                 "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
                  INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
                  VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-                 INSERT INTO task_checkouts(task_id,worktree) VALUES('task','/task');
+                 INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','primary');
                  INSERT INTO task_graphs(task_id,graph,step,updated_at)
                  VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);

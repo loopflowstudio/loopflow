@@ -111,6 +111,8 @@ LEAVING_REFERENCES = {
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/session_events.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/sessions.rs"),
+    # Prune reads older registries without claiming or migrating them.
+    ("task_checkouts", "rust/loopflow-storage/src/sqlite.rs"),
 }
 # Delete entries when producers import these DTOs.
 UNPRODUCED_CONTRACTS = {

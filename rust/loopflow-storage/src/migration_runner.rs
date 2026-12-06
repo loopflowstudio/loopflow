@@ -1849,7 +1849,7 @@ mod tests {
             store.task_completion_pending(&pending).unwrap(),
             Some((42, "Waiting for merge".into()))
         );
-        store.reopen_task(&pending, None, false).unwrap();
+        store.reopen_task(&pending, None).unwrap();
         assert_eq!(store.task_completion_pending(&pending).unwrap(), None);
     }
 

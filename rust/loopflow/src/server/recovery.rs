@@ -345,7 +345,7 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                 params![task.as_str(), checkout],
             )
             .unwrap();
@@ -721,7 +721,7 @@ mod tests {
 
         // Without a local checkout row for the Task, recovery leaves it down.
         fixture.execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
+            "DELETE FROM workspaces WHERE work_id=?1",
             [fixture.task.as_str()],
         );
         assert!(fixture.pass(NOW + 60, false).is_empty());

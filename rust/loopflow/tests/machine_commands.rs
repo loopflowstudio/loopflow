@@ -6556,7 +6556,7 @@ fn open_remote_workspace() {
     fs::create_dir(&stale).unwrap();
     for (db, path) in [(&peer, &plan.remote_path), (&laptop, &stale)] {
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.as_str(), path.to_str().unwrap()],
         )
         .unwrap();
@@ -6668,7 +6668,7 @@ echo %local-tab
     // A Task with no conversation yet starts one on mini with the caller's agent.
     let (fresh_plan, fresh) = task_on_mini(&fixture);
     peer.execute(
-        "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+        "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
         [fresh.as_str(), fresh_plan.remote_path.to_str().unwrap()],
     )
     .unwrap();
@@ -6799,7 +6799,7 @@ fn server_routed_task_workspace() {
     }
     let checkout = |db: &rusqlite::Connection, id: &str, path: &Path| {
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             [id, path.to_str().unwrap()],
         )
         .unwrap();
@@ -8662,7 +8662,7 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
         rusqlite::Connection::open(db)
             .unwrap()
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                 [task.as_str(), path.to_str().unwrap()],
             )
             .unwrap();

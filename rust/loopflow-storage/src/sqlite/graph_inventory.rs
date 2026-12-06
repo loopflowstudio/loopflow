@@ -888,7 +888,7 @@ mod tests {
             .execute_batch(&format!(
                 "INSERT INTO tasks(repository_id,id,external_issue_id,issue_identifier,created_at)
                  VALUES('{repository}','{task}','issue','PROOF-1',1);
-                 INSERT INTO task_checkouts(task_id,worktree) VALUES('{task}','/repo/task');",
+                 INSERT INTO workspaces(work_id,path,repo_id) VALUES('{task}','/repo/task',(SELECT repository_id FROM tasks WHERE id='{task}'));",
                 repository = repository.as_str(),
                 task = task.as_str(),
             ))

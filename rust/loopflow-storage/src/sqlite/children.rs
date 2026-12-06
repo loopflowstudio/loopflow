@@ -113,39 +113,42 @@ pub enum CompletionSettlement {
     Superseded,
 }
 
-const BRANCH_TASK_IDS: &str = "SELECT task_id FROM task_checkouts WHERE branch=?1
+const BRANCH_TASK_IDS: &str = "SELECT work_id AS task_id FROM workspaces
+    WHERE branch=?1 AND ended_at IS NULL AND work_id IS NOT NULL
     UNION SELECT task_id FROM task_prs WHERE branch=?1";
 
-/// Record the checkout this Machine has for a Task, or that it has none.
-/// Work already running in the checkout keeps the Task it started with: a
-/// Session joins a Task when it starts there or by `lf session bind`.
 fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreResult<()> {
-    let Some(root) = task
-        .worktree
-        .as_ref()
-        .map(|path| path.display().to_string())
-    else {
-        conn.execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
-            [task.id.as_str()],
-        )?;
+    let Some(path) = task.worktree.as_ref() else {
         return Ok(());
     };
-    conn.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id,workspace_slug)
-         VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(task_id) DO UPDATE SET
-         worktree=excluded.worktree,branch=excluded.branch,
-         base_commit=excluded.base_commit,parent_pr_id=excluded.parent_pr_id,
-         workspace_slug=excluded.workspace_slug",
+    let changed = conn.execute(
+        "INSERT INTO workspaces(work_id,repo_id,path,branch,base_commit,parent_pr_id,slug,
+                                stack_parent_work_id,stack_parent_branch)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,p.task_id,p.branch
+         FROM (SELECT 1) LEFT JOIN task_prs p ON p.id=?6
+         ON CONFLICT(path) WHERE ended_at IS NULL DO UPDATE SET
+             work_id=excluded.work_id, base_commit=excluded.base_commit,
+             parent_pr_id=excluded.parent_pr_id, slug=excluded.slug,
+             stack_parent_work_id=excluded.stack_parent_work_id,
+             stack_parent_branch=excluded.stack_parent_branch
+         WHERE workspaces.repo_id=excluded.repo_id AND workspaces.branch=excluded.branch
+           AND (workspaces.work_id IS NULL OR workspaces.work_id=excluded.work_id)",
         params![
             task.id.as_str(),
-            root,
+            task.repository_id.as_str(),
+            path.to_string_lossy(),
             task.branch,
             task.base_commit,
             task.parent_pr_id.as_ref().map(TaskPrId::as_str),
             task.workspace_slug,
         ],
     )?;
+    if changed == 0 {
+        return Err(StoreError::InvalidAuthority(format!(
+            "Workspace path {} is already reserved for another checkout",
+            path.display()
+        )));
+    }
     Ok(())
 }
 
@@ -517,7 +520,9 @@ impl SqliteStore {
 
     pub fn task_checkout_paths(&self) -> StoreResult<Vec<(TaskId, PathBuf)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare_cached("SELECT task_id, worktree FROM task_checkouts")?;
+        let mut statement = conn.prepare_cached(
+            "SELECT work_id, path FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok((
                 TaskId::from_raw(row.get::<_, String>(0)?),
@@ -709,12 +714,7 @@ impl SqliteStore {
         Ok(WorkRetirement { parent, children })
     }
 
-    pub fn reopen_task(
-        &self,
-        id: &TaskId,
-        note: Option<&str>,
-        checkout_removed: bool,
-    ) -> StoreResult<Task> {
+    pub fn reopen_task(&self, id: &TaskId, note: Option<&str>) -> StoreResult<Task> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let task = task_on(&tx, id)?.ok_or(StoreError::NotFound)?;
@@ -734,7 +734,7 @@ impl SqliteStore {
                 [id.as_str()],
             )?;
             clear_completion_request(&tx, id)?;
-            // Check before deleting a removed checkout so prior work still reopens as started.
+            // Ended Workspaces still count as prior work.
             let target = if has_prior_work(&tx, id)? {
                 "started"
             } else {
@@ -746,9 +746,6 @@ impl SqliteStore {
                      WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL",
                     [id.as_str()],
                 )?;
-                if checkout_removed {
-                    tx.execute("DELETE FROM task_checkouts WHERE task_id=?1", [id.as_str()])?;
-                }
             }
             super::task_state::decide_in(&tx, id, target)?;
             // Reopening clears auto: it ended with the Task.
@@ -1017,7 +1014,9 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
-            "UPDATE task_checkouts SET base_commit=?2, parent_pr_id=?3 WHERE task_id=?1",
+            "UPDATE workspaces SET base_commit=?2, parent_pr_id=?3,
+                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM task_prs WHERE id=?3)
+             WHERE work_id=?1 AND ended_at IS NULL",
             params![
                 task_id.as_str(),
                 new_base,
@@ -1104,7 +1103,9 @@ impl SqliteStore {
             };
         }
         if tx.execute(
-            "UPDATE task_checkouts SET parent_pr_id=?2, base_commit=?3 WHERE task_id=?1",
+            "UPDATE workspaces SET parent_pr_id=?2, base_commit=?3,
+                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM task_prs WHERE id=?2)
+             WHERE work_id=?1 AND ended_at IS NULL",
             params![child.id.as_str(), parent_id.as_str(), base_commit],
         )? == 0
         {
@@ -1845,7 +1846,7 @@ pub(super) fn task_checkout_in(
 ) -> StoreResult<Option<TaskCheckout>> {
     let path: Option<String> = conn
         .query_row(
-            "SELECT worktree FROM task_checkouts WHERE task_id=?1",
+            "SELECT path FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -1977,13 +1978,13 @@ pub(super) static NEAREST_AREA: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| crate::work::ancestry::nearest_released_wave("t.id"));
 
 const TASK_JOINS: &str = "LEFT JOIN tasks parent ON parent.id=t.parent_task_id
-    LEFT JOIN task_checkouts c ON c.task_id=t.id";
+    LEFT JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL";
 static TASK_COLUMNS: std::sync::LazyLock<String> =
     std::sync::LazyLock::new(|| format!("{} FROM tasks t {TASK_JOINS}", *TASK_SELECT));
 static TASK_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!("SELECT t.id,t.external_issue_id,
     t.issue_title, COALESCE(t.issue_description,''),
-    {}, c.worktree, COALESCE(c.workspace_slug,''),
+    {}, c.path, COALESCE(c.slug,''),
     t.created_at, t.updated_at, t.pm_snapshot_synced_at,
     COALESCE((SELECT json_object('state','pending','operation',
         CASE json_extract(e.value_json,'$.value.planning_state') WHEN 'completed' THEN 'complete_task' WHEN 'canceled' THEN 'cancel_task' ELSE 'reopen_task' END,
@@ -2283,7 +2284,7 @@ fn task_candidates_in(
          JOIN repository_plans w ON w.id=t.repository_id
          WHERE t.id<>t.repository_id
            AND (t.id=?1 OR t.short_name IS NULL OR t.external_issue_id IS NOT NULL
-                    OR EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id=t.id))
+                    OR EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=t.id AND c.ended_at IS NULL))
          ORDER BY t.id",
     )?;
     let tasks = statement
@@ -3042,7 +3043,7 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM task_prs WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM graph_processes WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM task_checkouts WHERE task_id=?1)
+            OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
             OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)",
         [task.as_str()],
         |row| row.get(0),

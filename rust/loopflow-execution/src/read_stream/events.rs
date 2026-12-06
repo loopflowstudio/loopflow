@@ -363,7 +363,7 @@ mod tests {
         let (dir, store, task) = fixture();
         let conn = rusqlite::Connection::open(dir.path().join("db")).unwrap();
         // Each Graph records the Task when it starts in the checkout.
-        conn.execute("INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/repo/task') ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree", [task.as_str()]).unwrap();
+        conn.execute("INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo/task',(SELECT repository_id FROM tasks WHERE id=?1)) ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path", [task.as_str()]).unwrap();
         // A Graph finished before the first reading is not reported.
         store.test_graph(
             "code",

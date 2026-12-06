@@ -474,7 +474,10 @@ pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>
     // Task, so no listing, placement or cleanup sees it.
     if let Some((main, _)) = items.first().cloned() {
         let ready = placement_dir(&main, &items, READY);
-        items.retain(|(path, branch)| branch.is_some() || *path != ready);
+        items.retain(|(path, branch)| {
+            branch.is_some()
+                || (*path != ready && path.file_name().is_none_or(|name| name != ".ready"))
+        });
     }
 
     Ok(items)
@@ -501,25 +504,22 @@ pub(super) fn registered_worktrees(
 
 const READY: &str = "ready";
 
-/// The repository's ready checkout: a detached worktree beside its Task
-/// checkouts at `origin/<default>` as of the last fetch, which a new Task's
-/// branch takes instead of `git worktree add`.
-pub fn ready_checkout(repo: &Path) -> PathBuf {
-    dir_for_component(repo, READY)
-}
-
 /// Move the ready checkout to `destination` on a new `branch` at `base`, and
 /// start making the next; the cost is the diff since it was made. False when
 /// there is none to take, or it is still being made, leaving `destination`
 /// absent.
 pub(crate) fn take_ready_checkout(
     main: &Path,
+    ready: &Path,
     destination: &Path,
     branch: &str,
     base: &str,
 ) -> bool {
-    let ready = ready_checkout(main);
-    if !ready.join(".git").is_file() {
+    if !ready.join(".git").is_file()
+        || !std::fs::symlink_metadata(ready).is_ok_and(|meta| meta.is_dir())
+        || !current_branch(ready).is_ok_and(|branch| branch.is_none())
+        || !is_clean(ready).unwrap_or(false)
+    {
         return false;
     }
     // A single --force replaces a stale registration at the destination; Git
@@ -528,7 +528,7 @@ pub(crate) fn take_ready_checkout(
         .arg("-C")
         .arg(main)
         .args(["worktree", "move", "--force"])
-        .arg(&ready)
+        .arg(ready)
         .arg(destination)
         .output();
     if !moved.as_ref().is_ok_and(|output| output.status.success()) {
@@ -544,7 +544,7 @@ pub(crate) fn take_ready_checkout(
         .as_ref()
         .is_ok_and(|output| output.status.success())
     {
-        prepare_ready_checkout(main);
+        prepare_ready_checkout(main, ready);
         return true;
     }
     tracing::warn!(%branch, output = ?switched, "ready checkout did not switch to the Task's branch");
@@ -560,8 +560,7 @@ pub(crate) fn take_ready_checkout(
 /// Start making the ready checkout unless one exists, in its own session so it
 /// outlives this process, from `origin/<default>` as the last fetch left it.
 /// `--force` replaces the registration a hand-deleted one leaves behind.
-pub fn prepare_ready_checkout(main: &Path) {
-    let ready = ready_checkout(main);
+pub(crate) fn prepare_ready_checkout(main: &Path, ready: &Path) {
     if ready.symlink_metadata().is_ok() {
         return;
     }
@@ -580,7 +579,7 @@ pub fn prepare_ready_checkout(main: &Path) {
             "sh",
         ])
         .arg(main)
-        .arg(&ready)
+        .arg(ready)
         .arg(&base)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1719,7 +1718,7 @@ pub fn create_from_placement_plan(repo: &Path, plan: &PlacementPlan) -> Result<W
     apply_placement_plan(repo, plan, true)
 }
 
-fn apply_placement_plan(
+pub(crate) fn apply_placement_plan(
     repo: &Path,
     plan: &PlacementPlan,
     publish_upstream: bool,
@@ -1937,7 +1936,7 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> Result<Option<Worktree>, G
     Ok(Some(worktree))
 }
 
-fn agent_base_ref(main_repo: &Path) -> Result<String, GitError> {
+pub(crate) fn agent_base_ref(main_repo: &Path) -> Result<String, GitError> {
     let base = crate::git::integration_base(main_repo)?;
     match crate::git::fetch_tracking_ref(main_repo, &base) {
         Ok(()) => Ok(base),

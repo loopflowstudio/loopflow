@@ -1166,7 +1166,7 @@ fn open_delivers_exact_task_to_desktop_without_preparing_its_execution() {
     let conn = rusqlite::Connection::open(home.path().join(".lf/loopflow.db")).unwrap();
     let worktree: Option<String> = conn
         .query_row(
-            "SELECT (SELECT worktree FROM task_checkouts WHERE task_id=?1)",
+            "SELECT (SELECT path FROM workspaces WHERE work_id=?1)",
             [id],
             |row| row.get(0),
         )
@@ -2585,9 +2585,9 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
          UPDATE parent SET id='task_00000000000040008000000000000124', issue_identifier='INF-124', external_issue_id='issue-parent';
          INSERT INTO tasks SELECT * FROM parent;
          DROP TABLE parent;
-         INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id,workspace_slug)
-           SELECT 'task_00000000000040008000000000000124', worktree || '.parent', 'parent-proof', base_commit, NULL, 'parent-proof'
-           FROM task_checkouts;",
+         INSERT INTO workspaces(work_id,repo_id,path,branch,base_commit,slug)
+           SELECT 'task_00000000000040008000000000000124', repo_id, path || '.parent', 'parent-proof', base_commit, 'parent-proof'
+           FROM workspaces;",
     )
     .unwrap();
     let stacked = read(&[
@@ -2721,8 +2721,8 @@ fn repository_upgrade_enrolls_retained_linked_work_without_manual_binding() {
         );
         let db = rusqlite::Connection::open(home.path().join(".lf/loopflow.db")).unwrap();
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?2,?1)
-             ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?2,?1,(SELECT repository_id FROM tasks WHERE id=?2))
+             ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
             rusqlite::params![checkout.to_str().unwrap(), registered.task.id.as_str()],
         )
         .unwrap();
@@ -2748,8 +2748,8 @@ fn repository_upgrade_enrolls_retained_linked_work_without_manual_binding() {
                 let alias = root.path().join("alias");
                 std::os::unix::fs::symlink(&checkout, &alias).unwrap();
                 db.execute(
-                    "INSERT INTO task_checkouts(task_id,worktree) VALUES(?2,?1)
-                     ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+                    "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?2,?1,(SELECT repository_id FROM tasks WHERE id=?2))
+                     ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path",
                     rusqlite::params![alias.to_str().unwrap(), registered.task.id.as_str()],
                 )
                 .unwrap();

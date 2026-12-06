@@ -61,7 +61,6 @@ fn placement_keeps_the_current_repo_prefix_after_renames() {
     }
     let existing = directory.join("etude.first");
     fs::write(existing.join("unfinished.txt"), "keep this work").unwrap();
-    let home = tempfile::tempdir().unwrap();
 
     for name in ["fantasia", "manabot"] {
         let renamed = directory.join(name);
@@ -74,18 +73,6 @@ fn placement_keeps_the_current_repo_prefix_after_renames() {
             let plan = plan_placement(caller, WorktreeSegment::parse(&segment).unwrap()).unwrap();
             assert_eq!(plan.worktree_path, expected);
         }
-        let output = lf_command(home.path())
-            .current_dir(&existing)
-            .args(["wt", "create", &segment])
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(expected.join(".git").is_file());
-
         // Include bare siblings left by the bug as well as old and new prefixes.
         let bare = directory.join(format!("research-{name}"));
         let plan = plan_placement(
@@ -117,7 +104,7 @@ fn placement_keeps_the_current_repo_prefix_after_renames() {
 }
 
 #[test]
-fn placement_follows_existing_layout_without_configuration() {
+fn cli_creates_managed_worktrees_despite_an_existing_layout() {
     for (prefix, nested) in [("", true), ("project-", false)] {
         let repo = TestRepo::new();
         let directory = tempfile::tempdir().unwrap();
@@ -161,12 +148,10 @@ fn placement_follows_existing_layout_without_configuration() {
         .unwrap();
         fs::remove_dir_all(&missing).unwrap();
 
-        let plan = plan_placement(repo.path(), WorktreeSegment::parse("next").unwrap()).unwrap();
-        assert_eq!(plan.worktree_path, directory.join("next"));
         let home = tempfile::tempdir().unwrap();
         let output = lf_command(home.path())
             .current_dir(repo.path())
-            .args(["wt", "create", "next"])
+            .args(["wt", "create", "next", "--json"])
             .output()
             .unwrap();
         assert!(
@@ -174,7 +159,10 @@ fn placement_follows_existing_layout_without_configuration() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let created = plan.worktree_path;
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let created = PathBuf::from(result["path"].as_str().unwrap());
+        assert!(created.starts_with(home.path().canonicalize().unwrap().join("workspaces")));
+        assert!(created.ends_with("next"));
         assert!(created.join(".git").is_file());
         let reused = plan_placement(&created, WorktreeSegment::parse("next").unwrap()).unwrap();
         assert_eq!(reused.strategy, PlacementStrategy::UseExistingWorktree);
@@ -1182,7 +1170,13 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     git_stdout(repo.path(), &["update-ref", "-d", &reference]);
     lf_stdout(home.path(), repo.path(), &["unset", "scratch.backup"]);
     fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
-    lf_stdout(home.path(), repo.path(), &["wt", "create", "notes"]);
+    let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home.path(),
+        repo.path(),
+        &["wt", "create", "notes", "--json"],
+    ))
+    .unwrap();
+    let checkout = Path::new(placed["path"].as_str().unwrap());
     assert_eq!(
         fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
         notes
@@ -1337,14 +1331,10 @@ fn cli_creates_from_local_master_without_a_remote_or_lf_config() {
     );
     let plan = String::from_utf8(plan.stdout).unwrap();
     assert!(plan.contains("base: master"), "{plan}");
-    let path = PathBuf::from(
-        plan.lines()
-            .find_map(|line| line.strip_prefix("worktree: "))
-            .unwrap(),
-    );
+    assert!(!home.path().join("loopflow.db").exists());
     let created = lf_command(home.path())
         .current_dir(repo.path())
-        .args(["wt", "create", "local"])
+        .args(["wt", "create", "local", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -1352,7 +1342,9 @@ fn cli_creates_from_local_master_without_a_remote_or_lf_config() {
         "{}",
         String::from_utf8_lossy(&created.stderr)
     );
-    assert_eq!(git_stdout(&path, &["rev-parse", "HEAD"]), repo.head_sha());
+    let checkout: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let path = Path::new(checkout["path"].as_str().unwrap());
+    assert_eq!(git_stdout(path, &["rev-parse", "HEAD"]), repo.head_sha());
     assert!(!repo.path().join(".lf/config.yaml").exists());
 }
 

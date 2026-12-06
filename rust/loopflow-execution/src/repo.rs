@@ -98,7 +98,7 @@ pub fn checkouts_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-fn expand_home(path: &Path) -> Result<PathBuf> {
+pub(crate) fn expand_home(path: &Path) -> Result<PathBuf> {
     if let Ok(suffix) = path.strip_prefix("~") {
         let home = dirs::home_dir()
             .ok_or_else(|| anyhow!("home directory unavailable for {}", path.display()))?;

@@ -62,8 +62,9 @@ pub struct PreparedRunAdmission<'a> {
 pub(super) fn ids_in(conn: &Connection, task: &str) -> StoreResult<Option<RunAdmissionIds>> {
     Ok(conn
         .query_row(
-            "SELECT c.workspace_id,g.run_id FROM tasks t
-         JOIN task_checkouts c ON c.task_id=t.id JOIN task_graphs g ON g.task_id=t.id
+            "SELECT c.id,g.run_id FROM tasks t
+         JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
+         JOIN task_graphs g ON g.task_id=t.id
          WHERE t.id=?1 AND t.planning_deleted_at IS NULL",
             [task],
             |row| {
@@ -114,7 +115,7 @@ pub struct AdmittedWorkspace {
     pub ids: RunAdmissionIds,
     pub task: Task,
     pub pr: Option<TaskPr>,
-    pub parent: Option<TaskPr>,
+    pub workspace: super::workspaces::WorkspaceRecord,
     pub graph: task_work::SavedTaskGraphRow,
     pub latest_attempt: Option<Execution>,
     pub landing: Option<crate::pr_landing::PrLanding>,
@@ -133,7 +134,7 @@ impl SqliteStore {
         task_id: &TaskId,
         expected: &RunAdmissionIds,
     ) -> StoreResult<Option<AdmittedWorkspace>> {
-        use super::children::{active_task_pr_on, task_on, task_pr_on};
+        use super::children::{active_task_pr_on, task_on};
 
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
@@ -142,12 +143,8 @@ impl SqliteStore {
         };
         let task = task_on(&conn, task_id)?.ok_or(StoreError::NotFound)?;
         let pr = active_task_pr_on(&conn, task_id)?;
-        let parent = task
-            .parent_pr_id
-            .as_ref()
-            .map(|id| task_pr_on(&conn, id))
-            .transpose()?
-            .flatten();
+        let workspace = super::workspaces::live_workspace_in(&conn, &ids.workspace_id)?
+            .ok_or(StoreError::NotFound)?;
         let number = pr.as_ref().and_then(TaskPr::github).map(|p| p.number);
         let landing = number
             .map(|number| super::pr_landings::task_landing_in(&conn, task_id, number))
@@ -188,7 +185,7 @@ impl SqliteStore {
             ids,
             task,
             pr,
-            parent,
+            workspace,
             graph,
             latest_attempt,
             landing,
@@ -250,7 +247,7 @@ impl SqliteStore {
             ));
         }
         let placed: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM task_checkouts WHERE task_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1 AND ended_at IS NULL)",
             [task.as_str()],
             |row| row.get(0),
         )?;
@@ -552,7 +549,7 @@ mod tests {
             .lock()
             .unwrap()
             .query_row(
-                "SELECT workspace_id FROM task_checkouts WHERE task_id=?1",
+                "SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
                 [task.as_str()],
                 |row| row.get(0),
             )

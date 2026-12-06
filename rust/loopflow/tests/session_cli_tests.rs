@@ -754,8 +754,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         let branch = format!("pr-{number}");
         database
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug)
-                 VALUES(?1,?2,?3,'base',?3) ON CONFLICT(task_id) DO UPDATE SET
+                "INSERT INTO workspaces(work_id,path,branch,base_commit,slug,repo_id) VALUES(?1,?2,?3,'base',?3,(SELECT repository_id FROM tasks WHERE id=?1)) ON CONFLICT(task_id) DO UPDATE SET
                  branch=excluded.branch,base_commit=excluded.base_commit,workspace_slug=excluded.workspace_slug",
                 rusqlite::params![task, home.path().join(&branch).to_str(), branch],
             )

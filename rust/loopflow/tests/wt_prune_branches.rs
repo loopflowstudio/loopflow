@@ -644,3 +644,111 @@ fn worktree_prune_preserves_a_live_process_checkout() {
     );
     assert!(retained);
 }
+
+#[test]
+fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let lf_home = home.path().join(".lf");
+    let managed = home.path().join("managed");
+    fs::create_dir(&lf_home).unwrap();
+    fs::write(
+        lf_home.join("config.yaml"),
+        format!("workspaces_dir: {}\n", managed.display()),
+    )
+    .unwrap();
+    let gh = gh_stub(&HashMap::new());
+    let run = |args: &[&str]| run_lf_at_home(&repo, &gh, args, home.path());
+    let json = |args: &[&str]| {
+        let output = run(args);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let create = |name| json(&["wt", "create", name, "--json"]);
+    let created = create("demo");
+    let path = std::path::PathBuf::from(created["path"].as_str().unwrap());
+    assert!(path.starts_with(managed.canonicalize().unwrap()));
+    assert!(path.ends_with("demo"));
+    assert!(path.join(".git").is_file());
+
+    let legacy = repo.create_named_worktree("legacy");
+    let listed = || json(&["wt", "list", "--json"]);
+    let id_at = |rows: serde_json::Value, path: &Path| {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["path"] == path.to_string_lossy().as_ref())
+            .unwrap()["workspace_id"]
+            .clone()
+    };
+    let legacy = legacy.canonicalize().unwrap();
+    let id = id_at(listed(), &path);
+    assert!(id.as_str().unwrap().starts_with("ws_"));
+    assert_eq!(id_at(listed(), &legacy), serde_json::Value::Null);
+
+    fs::write(legacy.join("README.md"), "tracked edit\n").unwrap();
+    fs::write(legacy.join("new.txt"), "new file\n").unwrap();
+    git(&legacy, &["add", "README.md"]);
+    let adopted = run(&["wt", "switch", "legacy"]);
+    assert!(
+        adopted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&adopted.stderr)
+    );
+    let first = id_at(listed(), &legacy);
+    assert!(first.as_str().unwrap().starts_with("ws_"));
+    assert!(run(&["wt", "switch", "legacy"]).status.success());
+    assert_eq!(id_at(listed(), &legacy), first);
+    assert_eq!(
+        git(&legacy, &["diff", "--cached", "--name-only"]),
+        "README.md"
+    );
+    git(&legacy, &["add", "-A"]);
+    assert_eq!(
+        git(&legacy, &["diff", "--cached", "--name-only"]),
+        "README.md\nnew.txt"
+    );
+
+    let conn = rusqlite::Connection::open(lf_home.join("loopflow.db")).unwrap();
+    let owner = loopflow_model::durable::TaskId::new();
+    conn.execute(
+        "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+         SELECT ?1,repo_id,'PROOF-1',1 FROM workspaces WHERE id=?2",
+        rusqlite::params![owner.as_str(), id.as_str().unwrap()],
+    )
+    .unwrap();
+    let occupied = path.parent().unwrap().join("held");
+    conn.execute(
+        "INSERT INTO workspaces(work_id,repo_id,path,branch)
+         SELECT ?1,repo_id,?2,'reserved-by-task' FROM workspaces WHERE id=?3",
+        rusqlite::params![
+            owner.as_str(),
+            occupied.to_str().unwrap(),
+            id.as_str().unwrap()
+        ],
+    )
+    .unwrap();
+    let registrations = git(repo.path(), &["worktree", "list", "--porcelain"]);
+    let refs = local_heads(&repo);
+    git(
+        repo.path(),
+        &["remote", "set-url", "origin", "/missing/proof-remote.git"],
+    );
+    let refused = run(&["wt", "create", "held"]);
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        stderr.contains("already reserved") && stderr.contains("reserved-by-task"),
+        "{stderr}"
+    );
+    assert!(!occupied.exists());
+    assert_eq!(
+        git(repo.path(), &["worktree", "list", "--porcelain"]),
+        registrations
+    );
+    assert_eq!(local_heads(&repo), refs);
+}

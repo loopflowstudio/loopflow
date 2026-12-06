@@ -202,7 +202,7 @@ fn a_cycle_keeps_the_view_and_the_next_child_can_still_be_recovered() {
     {
         let conn = store.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             rusqlite::params![task.as_str(), checkout.to_str().unwrap()],
         )
         .unwrap();

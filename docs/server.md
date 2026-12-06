@@ -164,12 +164,18 @@ lf server mobile --off      # close phone connections
 
 A phone signed into the same Tailscale account opens your Tasks with four
 views: **Session**, **Files** (the whole tree, changed or not), **Changes** and
-**Shell**. One pairing covers every Machine: a Task running on mini or a rental
-opens through this server, with **Not started** before it has a checkout and
-an error naming the Machine, with **Try again**, when that Machine doesn't
-answer. When a Task moves, its views reload from the new Machine. A Shell
-already open keeps running on the old one; reopened after the move, it shows
-ended and offers **New shell**.
+**Shell**. On the paired Machine, **Session** opens as a reflowed live
+transcript with explicit steering and **Use terminal here** when raw terminal
+access is needed, so reading from your phone never resizes held Mac terminals
+([Loopflow for iPhone](surfaces.md#loopflow-for-iphone)). One pairing covers
+every Machine: for a Task running on mini or a rental, **Files**, **Changes**
+and **Shell** open through this server — with **Not started** before it has a
+checkout and an error naming the Machine, with **Try again**, when that Machine
+doesn't answer — while **Session** names that Machine and offers **Use terminal
+here** (live transcripts and phone steers read the paired Machine's store). When
+a Task moves, its views reload from the new Machine. A Shell already open keeps
+running on the old one; reopened after the move, it shows ended and offers
+**New shell**.
 
 In Desktop, open **Settings → Mobile** (**⌘,**) to toggle phone access, check
 readiness, or scan the pairing QR code with your phone. The green sidebar dot

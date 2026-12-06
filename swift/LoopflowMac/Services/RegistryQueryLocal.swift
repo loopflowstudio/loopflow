@@ -26,8 +26,6 @@ enum RegistryQueryLocal {
         }
     }, change: { change, requestID in
         try await ServerClient.change(change, requestID: requestID)
-    }, operate: { operation in
-        try await ServerClient.request(operation, deadline: ServerLink.readDeadline)
     }, subscribeRead: { read in
         ServerClient.subscribe(read)
     }, subscribeWork: {

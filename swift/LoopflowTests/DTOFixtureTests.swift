@@ -23,14 +23,12 @@ struct DTOFixtureTests {
         let sessionReceipt = try JSONSerialization.jsonObject(with: result.bytes)
         try check(SteerReceipt.self, [taskReceipt, sessionReceipt], name: "SteerReceipt")
 
-        let readers = try loadFixture("steer_readers.json")
-        var withoutSummary = readers
-        withoutSummary["summary"] = NSNull()
-        try check(SteerReaders.self, [readers, withoutSummary], name: "SteerReaders")
+        let delivery = try loadFixture("steer_delivery.json")
+        try check(SteerDelivery.self, [delivery], name: "SteerDelivery")
 
         let definitions = try #require(loadFixture("server_schema.json")["$defs"] as? [String: [String: Any]])
-        let required = try #require(definitions["SteerReaders"]?["required"] as? [String])
-        #expect(Set(readers.keys) == Set(required))
+        let required = try #require(definitions["SteerDelivery"]?["required"] as? [String])
+        #expect(Set(delivery.keys) == Set(required))
         let reached = try #require(definitions["SteerReached"]?["enum"] as? [String])
         #expect(Set(SteerReached.allCases.map(\.rawValue)) == Set(reached))
     }

@@ -46,10 +46,21 @@ struct ServerProtocolTests {
 
         let described = try schema()
         #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message"])
-        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == ["steer", "task"])
-        let operation = ServerOperation.steerDelivery(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
-        #expect(try encoded(.request(id: "delivery-1", operation: operation, select: nil, requestID: nil))
+        #expect(try arms("Read", tag: "kind", of: described)["steer.delivery"] == ["steer", "task"])
+        let read = ServedRead.steerDelivery(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
+        #expect(read.argv == nil)
+        #expect(try encoded(.request(id: "delivery-1", operation: .read(read), select: nil, requestID: nil))
                 == value("steer_delivery"))
+        #expect(try encoded(.subscribe(id: "delivery-1", operation: read, select: nil, resume: nil)) == .object([
+            "type": .string("subscribe"), "id": .string("delivery-1"), "select": .null, "resume": .null, "sender": .null,
+            "operation": try value("steer_delivery")["operation"],
+        ]))
+        guard case .response(_, _, let delivery, _) = try message("steer_delivery_answer") else {
+            Issue.record("Missing steer delivery response")
+            return
+        }
+        let expected = try JSONDecoder().decode(SteerDelivery.self, from: loadFixtureData("steer_delivery.json"))
+        #expect(try delivery.decode(SteerDelivery.self) == expected)
     }
 
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.

@@ -152,11 +152,21 @@ struct SessionTranscriptStoreTests {
     @Test(arguments: ["outcome_unknown", "unknown_code", "link_lost", "undecodable"])
     func ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure: String) async throws {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (delivery, deliveryFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
         let receipt = try JSONDecoder().decode(SteerReceipt.self, from: answer)
+        let deliveredBytes = try loadFixtureData("steer_delivery.json")
+        let delivered = try JSONDecoder().decode(SteerDelivery.self, from: deliveredBytes)
         let operations = Mutex<[String]>([])
-        let query = registry(subscribe: { _ in
-            LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        let deliveryClosed = Mutex(false)
+        let query = registry(subscribe: { read in
+            if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
+                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+            }
+            #expect(read == .steerDelivery(steer: receipt.steerID, task: Self.task))
+            return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: {
+                deliveryClosed.withLock { $0 = true }
+            }, unreadable: { nil })
         }, change: { write, id in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
                                            message: "Check the second case"))
@@ -172,11 +182,6 @@ struct SessionTranscriptStoreTests {
                 }
             }
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
-        }, operate: { operation in
-            guard case .steerDelivery(let steer, let task) = operation else { throw RegistryQueryError("Unexpected operation") }
-            #expect(steer == receipt.steerID)
-            #expect(task == Self.task)
-            return RawJSON(try loadFixtureData("steer_readers.json"))
         })
         let store = makeStore(query)
         let host = UUID()
@@ -205,9 +210,57 @@ struct SessionTranscriptStoreTests {
         #expect(operations.withLock { $0 } == [submission.id, submission.id])
         #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt))
 
-        frames.yield(try frame(page(items: [message(3, "Read")])))
-        let delivered = ChatSteerReceipt(steerID: receipt.steerID, sentence: "Session read the steer")
-        try await eventually { store.model.submissions.first?.state == .saved(delivered) }
+        deliveryFrames.yield(frame(deliveredBytes))
+        let deliveredReceipt = ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered.sentence)
+        try await eventually { store.model.submissions.first?.state == .saved(deliveredReceipt) }
+
+        let stale = try JSONEncoder().encode(receipt.delivery)
+        deliveryFrames.yield(Data("""
+            {"answers":null,"unavailable":"Machine unreachable","body":\(String(decoding: stale, as: UTF8.self)),"read_at":null}
+            """.utf8))
+        deliveryFrames.yield(frame(Data("{}".utf8)))
+        deliveryFrames.finish(throwing: RegistryQueryError("Connection dropped"))
+        try await eventually { deliveryClosed.withLock { $0 } }
+        #expect(store.model.submissions.first?.state == .saved(deliveredReceipt))
+    }
+
+    @Test func onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() async throws {
+        let watched = Mutex<Set<String>>([])
+        let query = registry(subscribe: { read in
+            let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
+            guard case .steerDelivery(let id, let task) = read else {
+                return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
+            }
+            #expect(task == Self.task)
+            _ = watched.withLock { $0.insert(id) }
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {
+                _ = watched.withLock { $0.remove(id) }
+                output.finish()
+            }, unreadable: { nil })
+        })
+        let store = makeStore(query)
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host) }
+
+        for index in 1...9 {
+            let id = "steer-\(index)"
+            store.model.restoreUnconfirmed(id: id, body: "Try \(index)", reason: "Missing receipt")
+            store.model.apply(ChatSteerReceipt(steerID: id, sentence: "Saved \(id)"), forRequest: id)
+        }
+        let newest = Set((2...9).map { "steer-\($0)" })
+        try await eventually { watched.withLock { $0 } == newest }
+
+        store.model.dismiss("steer-9")
+        let remaining = Set((1...8).map { "steer-\($0)" })
+        try await eventually { watched.withLock { $0 } == remaining }
+        store.deactivate(host)
+        try await eventually { watched.withLock { $0.isEmpty } }
+
+        store.activate(host)
+        try await eventually { watched.withLock { $0 } == remaining }
+        store.model.resetComposer()
+        try await eventually { watched.withLock { $0.isEmpty } }
     }
 
     @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
@@ -239,9 +292,8 @@ struct SessionTranscriptStoreTests {
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
                           subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
-                          change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil,
-                          operate: (@Sendable (ServerOperation) async throws -> RawJSON)? = nil) -> RegistryQuery {
-        RegistryQuery(serve: serve, change: change, operate: operate, subscribeRead: subscribe) { _, _ in
+                          change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil) -> RegistryQuery {
+        RegistryQuery(serve: serve, change: change, subscribeRead: subscribe) { _, _ in
             throw RegistryQueryError("Unexpected CLI invocation")
         }
     }

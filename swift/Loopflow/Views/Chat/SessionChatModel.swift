@@ -22,6 +22,7 @@ public struct ChatSteerReceipt: Equatable, Sendable {
 @Observable
 public final class SessionChatModel {
     public typealias Steer = @MainActor (_ body: String, _ requestID: String) async throws -> ChatSteerReceipt
+    public static let deliveryWatchLimit = 8
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -57,6 +58,7 @@ public final class SessionChatModel {
     }
     public var draft = ""
     public private(set) var submissions: [Submission] = []
+    @ObservationIgnored public var onSavedSteersChanged: (@MainActor ([String]) -> Void)?
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var expandedKeys: Set<ChatItemKey> = []
@@ -180,8 +182,10 @@ public final class SessionChatModel {
     }
 
     public func resetComposer() {
+        let hadSavedSteers = !savedSteerIDs.isEmpty
         draft = ""
         submissions.removeAll()
+        if hadSavedSteers { onSavedSteersChanged?([]) }
     }
 
     func canResend(_ submission: Submission) -> Bool {
@@ -200,7 +204,9 @@ public final class SessionChatModel {
     }
 
     public func dismiss(_ id: String) {
-        submissions.removeAll { $0.id == id && $0.state != .submitting }
+        guard let index = submissions.firstIndex(where: { $0.id == id && $0.state != .submitting }) else { return }
+        let dismissed = submissions.remove(at: index)
+        if dismissed.savedSteerID != nil { onSavedSteersChanged?(savedSteerIDs) }
     }
 
     /// Reconcile an unknown outcome with the Machine's receipt for the original request.
@@ -208,6 +214,7 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
+        onSavedSteersChanged?(savedSteerIDs)
     }
 
     public var savedSteerIDs: [String] {
@@ -237,5 +244,6 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
         if case .failed = state, draft.isEmpty { draft = submission.body }
         submissions[index].state = state
+        if case .saved = state { onSavedSteersChanged?(savedSteerIDs) }
     }
 }

@@ -76,21 +76,26 @@ struct RegistryQueryTests {
         #expect(await adoption.attempts == 2)
     }
 
-    @Test func steerUsesTheIdempotentWriteAndLooksUpReadersSeparately() async throws {
+    @Test func steerUsesTheIdempotentWriteAndReadsDeliverySeparately() async throws {
         let receipt = RawJSON(try loadFixtureData("task_steer_receipt.json"))
-        let readers = RawJSON(try loadFixtureData("steer_readers.json"))
+        let delivery = RawJSON(try loadFixtureData("steer_delivery.json"))
+        let expected = try delivery.decode(SteerDelivery.self)
         let revisions = Revisions(["planning": 12])
         let task = "MTG-419"
         let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, task: task, message: "Check")
-        let query = RegistryQuery(change: { change, requestID in
+        let steerID = "11111111-1111-4111-8111-111111111111"
+        let query = RegistryQuery(serve: { read in
+            #expect(read == .steerDelivery(steer: steerID, task: task))
+            return ReadOutput(delivery)
+        }, change: { change, requestID in
             #expect(change == write)
             #expect(requestID == "request-1")
             return ServerAnswer(result: receipt, revisions: revisions)
-        }, operate: { operation in
-            guard case .steerDelivery(let steer, let routedTask) = operation else { throw RegistryQueryError("Unexpected operation") }
-            #expect(steer == "11111111-1111-4111-8111-111111111111")
-            #expect(routedTask == task)
-            return readers
+        }, subscribeRead: { read in
+            #expect(read == .steerDelivery(steer: steerID, task: nil))
+            let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
+            output.finish()
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }) { _, _ in
             Issue.record("Steering should never fall back to the CLI")
             throw RegistryQueryError("Unexpected CLI invocation")
@@ -100,7 +105,9 @@ struct RegistryQueryTests {
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
         #expect(try await query.change(write, requestID: "request-1") == revisions)
-        #expect(try await query.steerReaders(steerID: saved.steerID, task: task).summary == "Session read the steer")
+        #expect(try await query.steerDelivery(steerID: saved.steerID, task: task) == expected)
+        let subscription = try query.subscribeSteerDelivery(steerID: saved.steerID, task: nil)
+        await subscription.cancel()
     }
 
     @Test func steerDoesNotChooseAnotherRouteWithoutAServer() async {
@@ -111,7 +118,8 @@ struct RegistryQueryTests {
         await #expect(throws: RegistryQueryError.self) {
             try await cli.steerSession(directory: "/repo", session: "session_1", task: nil, message: "Check", requestID: "request-1")
         }
-        await #expect(throws: RegistryQueryError.self) { try await cli.steerReaders(steerID: "steer-1", task: nil) }
+        await #expect(throws: RegistryQueryError.self) { try await cli.steerDelivery(steerID: "steer-1", task: nil) }
+        #expect(throws: RegistryQueryError.self) { try cli.subscribeSteerDelivery(steerID: "steer-1", task: nil) }
     }
 
     @Test("Settings inspection retains skill and authored occurrence selectors")

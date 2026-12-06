@@ -520,8 +520,6 @@ extension RegistryQuery {
             String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID)
-        }, operate: { operation in
-            try await link().request(operation, deadline: readDeadline)
         }) { args, _ in
             throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
         }
@@ -604,9 +602,15 @@ final class ServerSubscription: @unchecked Sendable {
         }
         guard !stopped else { return }
         try await link.register(self, query: query, resume: resume)
-        let checkpoint: UInt64? = lock.withLock {
+        let (registered, checkpoint): (Bool, UInt64?) = lock.withLock {
+            guard !self.stopped else { return (false, nil) }
             self.link = link
-            return pending
+            return (true, pending)
+        }
+        if !registered {
+            // Stop could not cancel on the wire while registration was in flight.
+            Task { [id] in await link.unsubscribe(id) }
+            return
         }
         // A failed send ends the link; its failure resumes this watch.
         if let checkpoint { try? await link.checkpoint(id, checkpoint) }

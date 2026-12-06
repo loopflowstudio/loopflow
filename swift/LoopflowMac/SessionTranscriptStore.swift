@@ -77,15 +77,19 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
     @ObservationIgnored private var paging = false
-    @ObservationIgnored private var deliveryTask: Task<Void, Never>?
-    @ObservationIgnored private var refreshRequested = false
-    @ObservationIgnored private var nextReceipt = 0
+    @ObservationIgnored private var deliveryTasks: [String: Task<Void, Never>] = [:]
 
     init(sessionID: String, task: String?, directory: String, query: RegistryQuery) {
         self.sessionID = sessionID
         self.task = task
         self.directory = directory
         self.query = query
+        model.onSavedSteersChanged = { [weak self] in self?.syncDeliveryWatches($0) }
+    }
+
+    deinit {
+        readingTask?.cancel()
+        for task in deliveryTasks.values { task.cancel() }
     }
 
     private var visible: Bool { !hosts.isEmpty }
@@ -95,6 +99,7 @@ final class SessionTranscriptStore {
         hosts.insert(host)
         guard !wasVisible else { return }
         follow()
+        syncDeliveryWatches(model.savedSteerIDs)
     }
 
     func deactivate(_ host: UUID) {
@@ -103,9 +108,7 @@ final class SessionTranscriptStore {
         paging = false
         readingTask?.cancel()
         readingTask = nil
-        deliveryTask?.cancel()
-        deliveryTask = nil
-        refreshRequested = false
+        syncDeliveryWatches([])
         if let last = model.reading.current {
             model.apply(.unavailable(lastGood: last, reason: "Waiting for a fresh transcript", readAt: model.reading.readAt))
         } else if model.reading.failure != nil {
@@ -117,6 +120,7 @@ final class SessionTranscriptStore {
         guard visible else { return }
         readingTask?.cancel()
         follow()
+        syncDeliveryWatches(model.savedSteerIDs)
     }
 
     private func follow() {
@@ -164,7 +168,6 @@ final class SessionTranscriptStore {
             window.replaceTail(page)
             publish(readAt: readAt, receivedAt: Date())
         }
-        requestDeliveryRefresh()
     }
 
     private func publish(readAt: Revisions?, receivedAt: Date? = nil) {
@@ -245,35 +248,27 @@ final class SessionTranscriptStore {
         }
     }
 
-    private func requestDeliveryRefresh() {
-        refreshRequested = true
-        guard deliveryTask == nil, !model.savedSteerIDs.isEmpty else { return }
-        deliveryTask = Task { [weak self] in
-            while !Task.isCancelled, let self, self.refreshRequested {
-                self.refreshRequested = false
-                await self.refreshDelivery()
-            }
-            if !Task.isCancelled { self?.deliveryTask = nil }
+    private func syncDeliveryWatches(_ saved: [String]) {
+        let wanted = visible ? Set(saved.suffix(SessionChatModel.deliveryWatchLimit)) : []
+        for id in deliveryTasks.keys where !wanted.contains(id) {
+            deliveryTasks.removeValue(forKey: id)?.cancel()
         }
-    }
-
-    private func refreshDelivery() async {
-        let steers = model.savedSteerIDs
-        guard !steers.isEmpty else { return }
-        // The read gives sentences, not a delivered flag. Rotate a bounded
-        // batch instead of guessing from prose or polling every saved steer.
-        for _ in 0..<min(4, steers.count) {
-            let steer = steers[nextReceipt % steers.count]
-            nextReceipt = (nextReceipt + 1) % steers.count
-            do {
-                let readers = try await query.steerReaders(steerID: steer, task: task)
-                try Task.checkCancellation()
-                if let sentence = readers.summary {
-                    model.apply(sentence, forSteer: steer)
+        for id in wanted where deliveryTasks[id] == nil {
+            guard let stream = try? query.subscribeSteerDelivery(steerID: id, task: task) else { continue }
+            deliveryTasks[id] = Task { [weak self] in
+                do {
+                    for try await bytes in stream.lines {
+                        guard !Task.isCancelled else { break }
+                        if let frame = try? JSONDecoder().decode(SubscriptionFrame<SteerDelivery>.self, from: bytes),
+                           frame.unavailable == nil, let delivery = frame.body {
+                            self?.model.apply(delivery.sentence, forSteer: id)
+                        }
+                    }
+                } catch {
+                    // The last saved sentence survives a failed stream.
                 }
-            } catch {
-                // A missing delivery update doesn't revoke a saved receipt.
-                return
+                await stream.cancel()
+                if !Task.isCancelled { self?.deliveryTasks.removeValue(forKey: id) }
             }
         }
     }

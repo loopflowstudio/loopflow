@@ -435,6 +435,14 @@ struct TaskListView: View {
         } message: { Text(captureError ?? "") }
         .tint(theme.palette.accentInk)
         .onChange(of: repository) { feed.wave = nil }
+        .onChange(of: selectedTask != nil || showingCreated) { _, hasWorkspace in
+            if !hasWorkspace { feed.sessionChats.select(nil) }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            // The stack stays present while a transcript file covers the workspace.
+            if phase == .active { feed.sessionChats.setForeground(true) }
+            if phase == .background { feed.sessionChats.setForeground(false) }
+        }
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await machineTheme.refresh(client) }
         }

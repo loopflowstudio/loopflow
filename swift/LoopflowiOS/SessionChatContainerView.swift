@@ -21,7 +21,6 @@ struct SessionChatContainerView: View {
     let requestTerminal: () -> Void
 
     @Environment(\.palette) private var palette
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var fileReference = SessionFileReference()
 
@@ -61,15 +60,8 @@ struct SessionChatContainerView: View {
                 SessionChatView(model: stream.model, actions: actions(stream), referencePrefixes: [])
             }
         }
-        .task(id: scenePhase == .active) {
-            if scenePhase == .active, !Task.isCancelled { stream.resume() }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { stream.suspend() }
-        }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
         .onChange(of: stream.model.submissions.map(\.id)) { _, _ in stream.persistDraft() }
-        .onDisappear { stream.suspend() }
     }
 
     private func actions(_ stream: SessionTranscriptStream) -> SessionChatActions {

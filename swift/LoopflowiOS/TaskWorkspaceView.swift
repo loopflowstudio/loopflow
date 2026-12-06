@@ -53,6 +53,10 @@ struct TaskWorkspaceView: View {
     private var primarySession: String? { task.primarySession ?? begun }
     private var session: String? { selectedSession ?? primarySession }
     private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
+    private var chatSession: String? {
+        guard pane == .session, let session, takeover.mode != .terminal(session), remoteMachine == nil else { return nil }
+        return session
+    }
 
     var body: some View {
         let current = patchedReading
@@ -92,6 +96,10 @@ struct TaskWorkspaceView: View {
             Button("Cancel", role: .cancel) { takeover.mode = .chat }
         } message: { _ in
             Text("Opening the terminal takes over the held terminal’s grid size while active.")
+        }
+        // A file pushed over Chat doesn't change the selected pane.
+        .onChange(of: chatSession, initial: true) { _, session in
+            feed.sessionChats.select(session)
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }

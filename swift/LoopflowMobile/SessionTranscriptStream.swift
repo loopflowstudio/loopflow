@@ -402,12 +402,14 @@ public final class SessionTranscriptStream {
     }
 }
 
-/// Keep in-memory Chat interaction state across pane switches on one paired Machine.
+/// Keep Chat models across pane switches, with one live transcript per paired Machine.
 @MainActor
 public final class SessionChats {
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     private var streams: [String: SessionTranscriptStream] = [:]
+    private var selected: SessionTranscriptStream?
+    private var foreground = false
 
     public convenience init(client: RemoteMobileClient) {
         self.init(client: client, cache: SessionTranscriptCache(machineID: client.savedMachine.machineID))
@@ -425,8 +427,22 @@ public final class SessionChats {
         return stream
     }
 
+    public func select(_ sessionID: String?) {
+        guard selected?.sessionID != sessionID else { return }
+        selected?.suspend()
+        selected = sessionID.map { stream(for: $0) }
+        if foreground { selected?.resume() }
+    }
+
+    public func setForeground(_ foreground: Bool) {
+        guard self.foreground != foreground else { return }
+        self.foreground = foreground
+        if foreground { selected?.resume() } else { selected?.suspend() }
+    }
+
     public func forget() throws {
         for stream in streams.values { stream.forget() }
+        selected = nil
         streams.removeAll()
         try cache.forget()
     }

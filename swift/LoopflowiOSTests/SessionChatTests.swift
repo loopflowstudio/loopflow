@@ -93,6 +93,7 @@ final class SessionChatTests: XCTestCase {
     func testAnotherMachinesSessionNamesTheMachineWithoutReadingOrAttaching() async throws {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }
+        fixture.feed.sessionChats.setForeground(true)
         let workspace = fixture.workspace
         XCTAssertNoThrow(try workspace.inspect().find(text: "This Task runs on mini"))
         XCTAssertNoThrow(try workspace.inspect().find(button: "Use terminal here"))

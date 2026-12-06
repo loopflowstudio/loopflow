@@ -13,17 +13,19 @@ struct SessionTranscriptStreamTests {
         let earlier = try page(items: [item(1, "older")])
         let tail = try page(before: "earlier", items: [item(2, "latest")])
         await peer.answer("earlier", with: earlier)
-        let stream = fixture.stream()
-        defer { stream.suspend() }
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let stream = chats.stream(for: sessionID)
+        defer { chats.select(nil) }
         stream.model.draft = "unfinished"
         stream.persistDraft()
-        stream.resume()
+        chats.setForeground(true)
+        chats.select(sessionID)
         try await waitForSubscription(peer)
         try await peer.reading(tail)
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
         await stream.loadEarlier()
         #expect(rows(stream) == ["older", "latest"])
-        stream.suspend()
+        chats.setForeground(false)
         #expect(rows(stream) == ["latest"])
 
         let restarted = fixture.stream()
@@ -38,14 +40,42 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(tail)
         try await eventually("a live frame enables steer", timeout: .seconds(2)) { restarted.model.canSubmit }
 
-        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
-        let tracked = chats.stream(for: sessionID)
-        #expect(chats.stream(for: sessionID) === tracked)
+        #expect(chats.stream(for: sessionID) === stream)
         restarted.suspend()
-        stream.suspend()
         try chats.forget()
         #expect(fixture.stream().model.reading.isLoading)
         #expect(fixture.stream().model.draft == "")
+    }
+
+    @Test func returningFromAFileKeepsLoadedHistoryUntilChatIsDeselected() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        defer { chats.select(nil); peer.close(); fixture.remove() }
+        await peer.answer("older", with: try page(items: [item(1, "earlier")]))
+        let stream = chats.stream(for: sessionID)
+        chats.select(sessionID)
+        chats.setForeground(true)
+        try await waitForSubscription(peer)
+        try await peer.reading(try page(before: "older", items: [item(2, "é", more: "chunk", total: 6)]))
+        try await eventually("live tail", timeout: .seconds(2)) { stream.isLive }
+        let key = try #require(stream.model.reading.current?.turns.first?.items.first?.key)
+        await stream.loadEarlier()
+        await stream.loadMore(key)
+        #expect(rows(stream) == ["earlier", "é🦊"])
+        let reading = try #require(stream.model.reading.current)
+
+        // Pushing a file does not change the workspace's Session selection.
+        chats.select(sessionID)
+        #expect(stream.model.reading.current == reading)
+        let messages = await peer.messages
+        #expect(messages.filter { $0["type"] == .string("subscribe") }.count == 1)
+        #expect(messages.filter { $0["operation"]["before"] == .string("older") }.count == 1)
+        #expect(messages.filter { $0["operation"]["kind"] == .string("session.transcript.chunk") }.count == 1)
+
+        chats.select(nil)
+        #expect(stream.model.reading.current == nil)
+        #expect(rows(stream) == ["é"])
     }
 
     @Test func reconnectAsksForFreshReadingEvenWhenTailIsUnchanged() async throws {

@@ -380,7 +380,7 @@ pub fn admit_task_run(
     request_id: &str,
     json: bool,
 ) -> Result<()> {
-    use loopflow_execution::{engine::launch, ops::run};
+    use loopflow_execution::{engine::launch, ops::task};
     let change = super::write::Write::RunAdmit {
         directory: directory.to_path_buf(),
         request_id: request_id.to_owned(),
@@ -404,7 +404,7 @@ pub fn admit_task_run(
         };
         return print(&reply);
     }
-    let admission = run::admit(
+    let admission = task::admit_task_run(
         &loopflow_model::contract::RunAdmitRequest {
             directory: directory.to_string_lossy().into_owned(),
             request_id: request_id.to_owned(),

@@ -1,7 +1,8 @@
 mod admission;
 mod legacy;
 
-pub use admission::{admit, Admission};
+pub(super) use admission::admit;
+pub use admission::Admission;
 pub(super) use legacy::continue_run;
 
 /// Explicit Work declaration inherited by descendants; checkout inference never writes it.

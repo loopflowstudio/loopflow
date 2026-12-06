@@ -29,8 +29,9 @@ pub struct Admission {
     pub task: Task,
     /// Label and interrupt cursor when this process must start the Graph.
     pub start: Option<(String, i64)>,
+    pub(in crate::ops) newly_ended: bool,
     // Keep retries out until registration or until this process stops trying.
-    _request_lock: File,
+    _request_lock: Option<File>,
 }
 
 impl Admission {
@@ -54,29 +55,25 @@ pub(super) fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
     Ok(carrier)
 }
 
-/// Start a new primary Run, or recover the one this exact request committed.
+/// Admit a Run for retained Work, or recover the one this exact request committed.
 /// Unlike the legacy continue command, admission never advances a standing Run.
-pub fn admit(request: &RunAdmitRequest, merges: fn(&[String]) -> bool) -> Result<Admission> {
-    crate::runtime::block_on(admit_async(request, merges))
-}
-
-async fn admit_async(
+pub(in crate::ops) async fn admit(
+    store: &crate::store::SharedStore,
+    repo: &Path,
     request: &RunAdmitRequest,
     merges: fn(&[String]) -> bool,
 ) -> Result<Admission> {
     let RunAdmitRequest {
-        directory,
         request_id,
         work,
         graph,
         from,
         agent,
         approve,
+        ..
     } = request;
     creation::validate_id(request_id)?;
     let lock = creation::lock(request_id)?;
-    let store = task::task_store().await?;
-    let repo = crate::git::worktrees::main_repo_root(Path::new(directory))?.canonicalize()?;
     let sqlite = &store.sqlite;
     let receipt = sqlite.creation_receipt(request_id)?;
     if receipt.as_ref().is_some_and(|r| r.kind != KIND) {
@@ -85,7 +82,7 @@ async fn admit_async(
         ))
         .into());
     }
-    let saved = crate::ops::planning_sync::find_task(&store, &repo.to_string_lossy(), work)?;
+    let saved = crate::ops::planning_sync::find_task(store, &repo.to_string_lossy(), work)?;
     let task = match (saved, receipt.as_ref()) {
         (Some(task), _) => task,
         (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {
@@ -97,12 +94,16 @@ async fn admit_async(
             ))
             .into())
         }
-        (None, None) => task::resolve_task_preparation(&store, &repo, work).await?.0,
+        (None, None) => {
+            return Err(
+                Error::new(ErrorCode::NotFound, format!("Work {work:?} was not found")).into(),
+            );
+        }
     };
     let identity = creation::identity(
         KIND,
         request_id,
-        &(&repo, &task.id, graph, from, agent, approve),
+        &(repo, &task.id, graph, from, agent, approve),
         true,
     )?;
 
@@ -114,6 +115,7 @@ async fn admit_async(
     }
     let ids: RunAdmissionIds;
     let mut start = None;
+    let mut newly_ended = false;
     let task = if receipt
         .as_ref()
         .is_some_and(|r| r.disposition == RecoveryDisposition::Complete)
@@ -128,7 +130,6 @@ async fn admit_async(
         }
         let admission = pause::admit_launch(sqlite, &task.id)?;
         let running;
-        let mut ended = false;
         let task = if let Some(receipt) = &receipt {
             ids = receipt_ids(receipt)?;
             running = recover(sqlite, receipt, &task, &ids)?;
@@ -136,10 +137,10 @@ async fn admit_async(
         } else {
             let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
             let opts = TaskProcessOptions::default();
-            task::validate_task_target(&store, &repo, &task, &opts, false).await?;
+            task::validate_task_target(store, repo, &task, &opts, false).await?;
             let placement = if task.worktree.is_none() {
                 Some(
-                    crate::ops::workspace::prepare_new_checkout(&store, &repo, &task, &opts, None)
+                    crate::ops::workspace::prepare_new_checkout(store, repo, &task, &opts, None)
                         .await?,
                 )
             } else {
@@ -149,9 +150,9 @@ async fn admit_async(
                 .worktree
                 .as_deref()
                 .filter(|path| path.join(".git").is_file())
-                .unwrap_or(&repo);
+                .unwrap_or(repo);
             let selection = task::select_task_run(
-                &store,
+                store,
                 &task,
                 checkout,
                 graph.as_deref(),
@@ -160,7 +161,7 @@ async fn admit_async(
                 merges,
             )
             .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
-            let configured = auto::configured_mark(&store, &task)?;
+            let configured = auto::configured_mark(store, &task)?;
             let saved_auto = sqlite.task_auto(&task.id)?;
             let auto = saved_auto
                 .as_ref()
@@ -168,7 +169,7 @@ async fn admit_async(
                 .map(|mark| mark.state);
             let stop = match &selection.start {
                 None => {
-                    ended = true;
+                    newly_ended = true;
                     Some(crate::task_graph::END.to_owned())
                 }
                 Some(start) => stop_at(&selection.graph, start, *approve, auto, merges),
@@ -215,7 +216,7 @@ async fn admit_async(
                 .context("Work removed after admission")?
         };
         if receipt.as_ref().is_none_or(|r| r.milestone == "admitted") {
-            crate::ops::workspace::restore_task_checkout(&store, &task, None, false).await?;
+            crate::ops::workspace::restore_task_checkout(store, &task, None, false).await?;
             sqlite.advance_creation(request_id, "placed", None)?;
         }
         if running {
@@ -240,18 +241,17 @@ async fn admit_async(
             sqlite.advance_creation(request_id, "complete", None)?;
         }
         drop(admission);
-        if ended {
-            task::settle_pending_completion(&store, &mut task.clone()).await?;
-        }
         task
     };
+    let request_lock = start.is_some().then_some(lock);
     Ok(Admission {
-        store,
+        store: store.clone(),
         request: request_id.clone(),
         ids,
         task,
         start,
-        _request_lock: lock,
+        newly_ended,
+        _request_lock: request_lock,
     })
 }
 

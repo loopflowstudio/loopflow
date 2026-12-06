@@ -10,15 +10,130 @@ use serde_json::json;
 
 use super::test_fixture::{now, Fixture, PlanningEnvironment};
 use super::LINEAR_TEST_CONTEXT;
+use crate::engine::{Error, ErrorCode};
 use crate::ops::planning_sync::{refresh_wave, WaveInventory};
-use crate::ops::wave_lifecycle;
 use crate::ops::NullProgress;
+use crate::ops::{run, task, wave_lifecycle};
+use loopflow_model::contract::{RunAdmitRequest, RunState};
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
 };
 
 use crate::test_support::planning_tasks::*;
+
+fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmitRequest {
+    let mut issue = provider.issues[0].clone();
+    issue["id"] = json!("issue-2");
+    issue["identifier"] = json!("FIX-2");
+    provider.issues.push(issue);
+    RunAdmitRequest {
+        directory: repo.to_str().unwrap().into(),
+        request_id: "import-run".into(),
+        work: "FIX-2".into(),
+        graph: Some("proof".into()),
+        from: None,
+        agent: None,
+        approve: false,
+    }
+}
+
+#[test]
+fn run_admission_imports_unknown_work_through_the_task_entry() {
+    with_planning_task(|runtime, fixture, repo, _, state| {
+        let request = unknown_work_admission(repo, &mut runtime.block_on(state.lock()));
+        assert!(fixture
+            .store
+            .sqlite
+            .task_by_issue(&request.work)
+            .unwrap()
+            .is_none());
+
+        std::fs::create_dir_all(repo.join(".lf/graphs")).unwrap();
+        std::fs::write(
+            repo.join(".lf/graphs/proof.yaml"),
+            "- interactive: {name: demo, id: review}\n",
+        )
+        .unwrap();
+        super::test_fixture::commit_planning_repo(repo);
+        // Keep the Team's owner/repo claim while all Git transport stays local.
+        let origin = fixture.directory.path().join("loopflowstudio/fixture.git");
+        let git = |args: &[&str]| crate::git::git_stdout(repo, args).unwrap();
+        git(&[
+            "init",
+            "--bare",
+            "--initial-branch=main",
+            origin.to_str().unwrap(),
+        ]);
+        git(&[
+            "config",
+            "--local",
+            &format!("url.{}.insteadOf", origin.display()),
+            "https://github.com/loopflowstudio/fixture.git",
+        ]);
+        git(&["branch", "-M", "main"]);
+        git(&["push", "--set-upstream", "origin", "main"]);
+
+        let imported = task::admit_task_run(&request, |_| false)
+            .unwrap()
+            .answer()
+            .unwrap();
+        assert_eq!(imported.state, RunState::Waiting);
+        assert!(Path::new(&imported.workspace.path).join(".git").is_file());
+        let saved = fixture
+            .store
+            .sqlite
+            .task_by_issue(&request.work)
+            .unwrap()
+            .unwrap();
+        assert_eq!(imported.work_id.as_str(), saved.id.as_str());
+        let calls = runtime.block_on(state.lock()).requests;
+
+        let retry = task::admit_task_run(&request, |_| false)
+            .unwrap()
+            .answer()
+            .unwrap();
+        assert_eq!(retry, imported);
+        let changed = RunAdmitRequest {
+            work: "not-retained".into(),
+            ..request
+        };
+        let error = task::admit_task_run(&changed, |_| false).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<Error>().unwrap().code,
+            ErrorCode::Conflict
+        );
+        assert_eq!(runtime.block_on(state.lock()).requests, calls);
+    });
+}
+
+#[test]
+fn run_admission_without_the_task_entry_does_not_fetch_work() {
+    with_planning_task(|runtime, fixture, repo, _, state| {
+        let request = unknown_work_admission(repo, &mut runtime.block_on(state.lock()));
+        let calls = runtime.block_on(state.lock()).requests;
+        let error = runtime
+            .block_on(run::admit(&fixture.store, repo, &request, |_| false))
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<Error>().unwrap().code,
+            ErrorCode::NotFound
+        );
+        assert_eq!(runtime.block_on(state.lock()).requests, calls);
+        assert!(fixture
+            .store
+            .sqlite
+            .task_by_issue(&request.work)
+            .unwrap()
+            .is_none());
+        assert!(fixture
+            .store
+            .sqlite
+            .creation_receipt(&request.request_id)
+            .unwrap()
+            .is_none());
+    });
+}
 
 #[test]
 fn wave_refresh_scans_inventory_only_when_due_or_forced() {

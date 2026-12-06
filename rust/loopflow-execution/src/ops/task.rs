@@ -76,6 +76,7 @@ use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::task_actions::TaskActionModel;
 use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
+use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
@@ -733,6 +734,33 @@ pub enum TaskRunStart {
     Ended,
 }
 
+/// Import an unknown Work before admission. A receipt needs recovery, not planning refresh.
+pub fn admit_task_run(
+    request: &RunAdmitRequest,
+    merges: fn(&[String]) -> bool,
+) -> anyhow::Result<super::run::Admission> {
+    crate::runtime::block_on(async {
+        crate::engine::creation::validate_id(&request.request_id)?;
+        let store = task_store().await?;
+        let repo =
+            crate::git::worktrees::main_repo_root(Path::new(&request.directory))?.canonicalize()?;
+        if store
+            .sqlite
+            .creation_receipt(&request.request_id)?
+            .is_none()
+            && super::planning_sync::find_task(&store, &repo.to_string_lossy(), &request.work)?
+                .is_none()
+        {
+            fetch_from_tracker(&repo, &request.work, super::linear::LinearRefresh::Auto).await?;
+        }
+        let admission = super::run::admit(&store, &repo, request, merges).await?;
+        if admission.newly_ended {
+            settle_pending_completion(&store, &mut admission.task.clone()).await?;
+        }
+        Ok(admission)
+    })
+}
+
 /// Place the Task, record `reason` as a steer, and select where the run begins.
 /// Agent selection belongs to this execution only. A Task keeps the
 /// graph it took up; naming another takes that one up, and a Task with none
@@ -1129,10 +1157,7 @@ pub fn task_run_finished(task: &Task) -> OpsResult<()> {
     })
 }
 
-pub(super) async fn settle_pending_completion(
-    store: &SharedStore,
-    task: &mut Task,
-) -> OpsResult<()> {
+async fn settle_pending_completion(store: &SharedStore, task: &mut Task) -> OpsResult<()> {
     if let Some((request, _)) = store
         .sqlite
         .task_completion_pending(&task.id)
@@ -1283,7 +1308,7 @@ fn prepare_task(
     })
 }
 
-pub(super) async fn resolve_task_preparation(
+async fn resolve_task_preparation(
     store: &Store,
     repo: &Path,
     issue: &str,

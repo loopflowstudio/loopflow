@@ -14,7 +14,7 @@ contracts that span processes, crash boundaries, and shared request budgets.
 ```text
 Phase A  validate Work, fingerprint the request, prepare Git placement (no DB write lock)
 Phase B  one BEGIN IMMEDIATE commit: reserve task_checkouts, save task_graphs, write IDs-only receipt if requested
-Phase C  realize Git worktree if absent, append comment once, launch detached Graph carrier
+Phase C  realize Git worktree if absent, start the Graph if needed
 ```
 
 - **No external I/O under the write lock.** Git ref/worktree calls and tracker
@@ -32,8 +32,10 @@ Phase C  realize Git worktree if absent, append comment once, launch detached Gr
   `Continue` (`lf work run`, `task.run`) preserves existing continue, `--from`,
   and auto-join semantics without writing a receipt.
 - **Module seams (`OPS_SEAMS`).** `ops/work.rs` reads SQLite/model only (no
-  `git/`, no `linear/`). `ops/workspace.rs` and `ops/run/` exclude `linear/`;
-  tracker fetches happen in `ops/task.rs` before calling `ops::run::admit`.
+  `git/`, no `linear/`). `ops::task::admit_task_run` fetches unknown Work from
+  the tracker only if no receipt exists, before `ops::run::admit` takes the
+  request lock. Run admission resolves Work from the store and checks the
+  receipt again under the lock. It never consults the tracker.
 
 ## Tracker queue
 

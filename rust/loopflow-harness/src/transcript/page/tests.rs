@@ -716,12 +716,24 @@ fn every_harness_emits_the_tool_effect_and_measured_duration() {
         }
         tool_facts(HarnessKind::Claude, rows)
     };
-    assert_eq!(claude("Read", Some("2026-12-06T10:00:01.420Z")), (Reads, Some(420)));
-    assert_eq!(claude("Bash", Some("2026-12-06T10:00:01.000Z")), (Runs, Some(0)));
+    assert_eq!(
+        claude("Read", Some("2026-12-06T10:00:01.420Z")),
+        (Reads, Some(420))
+    );
+    assert_eq!(
+        claude("Bash", Some("2026-12-06T10:00:01.000Z")),
+        (Runs, Some(0))
+    );
     assert_eq!(claude("Edit", None), (Edits, None));
-    assert_eq!(claude("mcp__x__read", Some("2026-12-06T10:00:02.000Z")), (Other, Some(1000)));
+    assert_eq!(
+        claude("mcp__x__read", Some("2026-12-06T10:00:02.000Z")),
+        (Other, Some(1000))
+    );
     // A result stamped before its call is clock skew, not zero.
-    assert_eq!(claude("Grep", Some("2026-12-06T10:00:00.500Z")), (Reads, None));
+    assert_eq!(
+        claude("Grep", Some("2026-12-06T10:00:00.500Z")),
+        (Reads, None)
+    );
 
     let codex = |name: &str, kind: &str, input: &str| {
         tool_facts(
@@ -736,27 +748,27 @@ fn every_harness_emits_the_tool_effect_and_measured_duration() {
     };
     let patch = "const r = await tools.apply_patch(p);";
     let both = "await tools.exec_command(c); await tools.apply_patch(p);";
-    assert_eq!(codex("exec", "custom_tool_call", patch), (Edits, Some(5181)));
+    assert_eq!(
+        codex("exec", "custom_tool_call", patch),
+        (Edits, Some(5181))
+    );
     assert_eq!(codex("exec", "custom_tool_call", both).0, Edits);
-    assert_eq!(codex("exec", "custom_tool_call", "await tools.exec_command(c);").0, Runs);
+    assert_eq!(
+        codex("exec", "custom_tool_call", "await tools.exec_command(c);").0,
+        Runs
+    );
     assert_eq!(codex("shell", "function_call", "{}").0, Runs);
 
-    // Antigravity stamps inference start, so only an explicit duration counts.
-    let agy = |result: Value| {
-        tool_facts(
-            HarnessKind::Antigravity,
-            [
-                json!({"type":"USER_INPUT","step_index":1,"content":"go","created_at":"2026-12-06T10:00:00Z"}),
-                json!({"type":"PLANNER_RESPONSE","step_index":2,"created_at":"2026-12-06T10:00:00Z","tool_calls":[{"name":"view_file","args":{}}]}),
-                result,
-            ],
-        )
-    };
-    let result = json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"x","created_at":"2026-12-06T10:00:06Z"});
-    assert_eq!(agy(result.clone()), (Reads, None));
-    let mut timed = result;
-    timed["duration_seconds"] = json!(0.25);
-    assert_eq!(agy(timed), (Reads, Some(250)));
+    // Antigravity stamps inference start and records no per-tool duration.
+    let agy = tool_facts(
+        HarnessKind::Antigravity,
+        [
+            json!({"type":"USER_INPUT","step_index":1,"content":"go","created_at":"2026-12-06T10:00:00Z"}),
+            json!({"type":"PLANNER_RESPONSE","step_index":2,"created_at":"2026-12-06T10:00:00Z","tool_calls":[{"name":"view_file","args":{}}]}),
+            json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"x","created_at":"2026-12-06T10:00:06Z"}),
+        ],
+    );
+    assert_eq!(agy, (Reads, None));
 
     let pi = |result: Value| {
         tool_facts(

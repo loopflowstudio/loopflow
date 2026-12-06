@@ -731,12 +731,33 @@ pub(crate) fn tool_effect(name: &str) -> TranscriptToolEffect {
         | "list_dir" | "list_directory" | "find" | "find_files" | "find_by_name" | "search"
         | "search_query" | "search_web" | "web_search" | "websearch" | "webfetch"
         | "read_url_content" | "notebookread" => Reads,
-        "edit" | "edit_file" | "write" | "write_file" | "write_to_file" | "apply_patch"
-        | "patch" | "multi_edit" | "multiedit" | "str_replace" | "file_change" | "notebookedit"
-        | "replace_file_content" | "multi_replace_file_content" => Edits,
-        "bash" | "shell" | "shell_command" | "local_shell" | "exec" | "exec_command"
-        | "functions.exec_command" | "container.exec" | "run_command" | "execute" | "terminal"
-        | "powershell" | "command" => Runs,
+        "edit"
+        | "edit_file"
+        | "write"
+        | "write_file"
+        | "write_to_file"
+        | "apply_patch"
+        | "patch"
+        | "multi_edit"
+        | "multiedit"
+        | "str_replace"
+        | "file_change"
+        | "notebookedit"
+        | "replace_file_content"
+        | "multi_replace_file_content" => Edits,
+        "bash"
+        | "shell"
+        | "shell_command"
+        | "local_shell"
+        | "exec"
+        | "exec_command"
+        | "functions.exec_command"
+        | "container.exec"
+        | "run_command"
+        | "execute"
+        | "terminal"
+        | "powershell"
+        | "command" => Runs,
         _ => Other,
     }
 }

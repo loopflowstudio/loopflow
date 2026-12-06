@@ -156,9 +156,8 @@ required-nullable `duration_ms`:
   stay `runs`. `duration_ms` is always present: integer milliseconds when
   measured (`0` is a measured 0 ms call, distinct from `null`), or `null` while
   the tool is pending or running, when timestamps are missing or skewed, or when
-  the provider does not record per-tool timing (Antigravity emits `null` unless
-  explicit duration fields appear). Failed tools still report `duration_ms` when
-  measured.
+  the provider does not record per-tool timing (Antigravity records none and
+  emits `null`). Failed tools still report `duration_ms` when measured.
 - **Long text.** A field previews up to 4 KiB. Pass its `more` token to
   `--more` for successive UTF-8 chunks of up to 64 KiB. Each chunk gives its
   byte offset, text, total bytes, and next token. A null token marks the end.

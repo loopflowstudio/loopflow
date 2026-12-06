@@ -134,11 +134,11 @@ fn jsonl_readers_keep_tool_keys_when_outputs_arrive_and_page_multiple_parts() {
         let encoded = result.to_string();
         let split = encoded.floor_char_boundary(encoded.len() / 2);
         let mut writer = OpenOptions::new().append(true).open(&path).unwrap();
-        writer.write_all(encoded[..split].as_bytes()).unwrap();
+        writer.write_all(&encoded.as_bytes()[..split]).unwrap();
         let partial = page(harness, &source, 1, None);
         assert!(partial.window.trailing_partial);
         assert_eq!(partial.turns, pending.turns);
-        writer.write_all(encoded[split..].as_bytes()).unwrap();
+        writer.write_all(&encoded.as_bytes()[split..]).unwrap();
         writeln!(writer).unwrap();
 
         let settled = page(harness, &source, 1, None);

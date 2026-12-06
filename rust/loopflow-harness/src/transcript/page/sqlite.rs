@@ -356,7 +356,7 @@ const FIELDS: &str = "
                      instr(body, CAST('<lf:message>' AS BLOB)) AS msg
         FROM user_text
     ), launch_name AS (
-        SELECT *, substr(body, skill+10) AS rest FROM launch_start
+        SELECT body, skill, msg, substr(body, skill+10) AS rest FROM launch_start
     ), launch AS (
         SELECT body,
            (msg>0 AND instr(substr(body, msg+12), CAST('</lf:message>' AS BLOB))>0)

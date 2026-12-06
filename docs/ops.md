@@ -303,26 +303,19 @@ $ lf machine end modal-1
 Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 ```
 
-- **Pool slots:** Each owned pool machine has a `slots` capacity (default `1`,
-  at least `1`) counting the unfinished Tasks this machine holds at once —
-  moving, paused at a breakpoint, or waiting on review alike, until completed,
-  abandoned, or unassigned. Placement picks the least-loaded unexpired machine
-  with a free slot and refuses (or falls back to `--rent`) when every machine is
-  full. Capacity is enforced in the store of the Machine placing the Tasks.
-  Re-running `lf machine add` updates only the ownership flags you pass
-  (`--pool`, `--cost-usd`, `--expires-at`, `--slots`) and preserves the rest;
-  `lf pool slots <machine> <N>` (`lf machine pool slots`) changes capacity
-  without an SSH probe and leaves held Tasks in place. `lf pool list` shows
-  `<held>/<slots> slots` when `slots > 1`, and `--json` includes
-  `ownership.slots`.
-- **Base-revision Graphs and config:** When `lf work run` or `lf work admit`
-  takes up a Graph for a Task without a checkout, it resolves the Graph, Skills,
-  default Graph config, and `auto: on` setting from the Git commit its checkout
-  will hold (`origin/<base>`, `origin/<parent.branch>` when stacked, or its
-  existing branch), never from the Machine's default clone. A stale default
-  checkout on a pool machine does not break pooled runs, and
-  uncommitted or unpushed `.lf/` edits in a default checkout do not drive a new
-  Task. Once a Task has a checkout on disk, runs read from its working tree.
+- Each pool machine has one slot by default. A Task holds its slot while paused
+  or waiting for review and frees it on completion, abandonment, or unassignment.
+  The placing Machine selects the least-loaded unexpired member with a free slot.
+  If none has room, it uses `--rent` when supplied. Each placer enforces capacity
+  in its own store.
+- Re-running `lf machine add` updates only the ownership flags you pass.
+  `lf pool slots <machine> <N>` accepts any positive capacity and preserves
+  held Tasks. For multi-slot machines, `lf pool list` shows used and total
+  slots. Its JSON includes `ownership.slots` for every member.
+- When `lf work run` or `lf work admit` takes up a Graph, an existing checkout
+  supplies its Graph, Skills, and config, including `auto: on`. Before the
+  checkout exists, the same definitions come from the commit it will hold
+  (the existing Task branch, the stack parent's branch, or the base revision).
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
@@ -355,14 +348,11 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   before Modal limits were recorded keep their original `cost_usd`.
 - A rental receives the repository plan before it runs the Task. It can file
   follow-ups in other Waves and Tasks with no Wave.
-- **Failed remote launches:** When a placement on a pool or rented Machine fails
-  before any Graph starts (for example, an unknown or invalid Graph), Loopflow
-  confirms with the remote server that nothing started and releases the claim —
-  restoring unowned or prior local ownership — so the Machine's slot opens
-  immediately. When a Graph started (even if it later stopped or failed) or the
-  remote Machine is unreachable (such as a dropped SSH connection), the claim
-  stays: repeat the placement command to check the recorded Machine, or use
-  plain `lf work run` to advance a Graph that already started.
+- If a remote launch fails, Loopflow asks the destination whether a Graph
+  started. When it confirms nothing started, Loopflow frees the slot and
+  restores the previous ownership. A started Graph or an unreachable
+  destination keeps the claim. Repeat the placement command to check the
+  recorded Machine, or use `lf work run` to advance its Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
   release or dev package before signing in. For a local build or an
   expired CI artifact, set `LF_RENT_LINUX_BIN` to the Linux executable.

@@ -2682,27 +2682,18 @@ fn dispatch_here(
             from: from.clone(),
             agent: cli.agent.clone(),
         };
-        let outcome = if pool.is_some() || rent.is_some() || *quote {
-            let issue = issue
-                .as_deref()
-                .or(cli.task.as_deref())
-                .context("No Work selected")?;
-            let directory = loopflow_execution::repo::working_directory()?;
-            let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-            let placement = Placement {
-                pool: pool.as_deref(),
-                rent: rent.as_deref(),
-                quote: *quote,
-            };
-            rental::place(&repo, issue, &placement, cli.batch, launch)?
-        } else if let Some(issue) = issue.as_deref().or(cli.task.as_deref()) {
-            let directory = loopflow_execution::repo::working_directory()?;
-            let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-            rental::place_by_default(&repo, issue, cli.batch, launch)?
-        } else {
-            PlacementOutcome::Unplaced
+        let issue = issue
+            .as_deref()
+            .or(cli.task.as_deref())
+            .context("No Work selected")?;
+        let directory = loopflow_execution::repo::working_directory()?;
+        let repo = selected_task_repository(&cli, &directory, Some(issue))?;
+        let placement = Placement {
+            pool: pool.clone(),
+            rent: rent.clone(),
+            quote: *quote,
         };
-        match outcome {
+        match rental::place(&repo, issue, placement, cli.batch, launch)? {
             PlacementOutcome::Done => return Ok(()),
             PlacementOutcome::Placed(placed) => Some(placed),
             PlacementOutcome::Unplaced => None,

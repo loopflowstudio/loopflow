@@ -913,10 +913,10 @@ pub(super) fn route_from_hub(
 // ---------------------------------------------------------------------------
 
 /// Where `lf task run` should take a Task: a free owned machine, else a rented one.
-#[derive(Debug, Clone, Copy)]
-pub struct Placement<'a> {
-    pub pool: Option<&'a str>,
-    pub rent: Option<&'a str>,
+#[derive(Debug)]
+pub struct Placement {
+    pub pool: Option<String>,
+    pub rent: Option<String>,
     /// Say what it would take and cost; place and run nothing.
     pub quote: bool,
 }
@@ -948,25 +948,47 @@ fn graph_started(detail: &TaskDetail) -> bool {
 
 /// Choose or rent a Machine and hand the Task to it.
 pub fn place(
-    repo: &std::path::Path,
+    repo: &Path,
     issue: &str,
-    placement: &Placement<'_>,
+    mut placement: Placement,
     batch: bool,
     launch: RentalLaunch,
 ) -> anyhow::Result<PlacementOutcome> {
-    if placement.pool.is_none() && placement.rent.is_none() {
-        return Err(anyhow!("--quote needs --pool or --rent"));
-    }
+    let by_default = placement.pool.is_none() && placement.rent.is_none();
     if placement.quote {
-        quote(&open_store()?.sqlite, placement)?;
+        anyhow::ensure!(!by_default, "--quote needs --pool or --rent");
+        quote(&open_store()?.sqlite, &placement)?;
         return Ok(PlacementOutcome::Done);
     }
-    let (store, task) = loopflow_execution::runtime::block_on(
+    let (store, task) = match loopflow_execution::runtime::block_on(
         loopflow_execution::ops::task::resolve_saved_task(repo, None, issue),
-    )?;
+    ) {
+        // A Task not saved yet has no default capacity. Let the run resolve it.
+        Err(_) if by_default => return Ok(PlacementOutcome::Unplaced),
+        result => result?,
+    };
     let sqlite = &store.sqlite;
-    let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
     let ownership = loopflow_execution::store::ownership::task_ownership(sqlite, &task.id)?;
+    if by_default {
+        if ownership.owner.is_some() {
+            return Ok(PlacementOutcome::Unplaced);
+        }
+        let Some(capacity) = loopflow_execution::store::placement::task_capacity(sqlite, &task.id)?
+        else {
+            return Ok(PlacementOutcome::Unplaced);
+        };
+        if loopflow_execution::store::rentals::pool(sqlite, &capacity)?.is_some() {
+            placement.pool = Some(capacity);
+        } else if loopflow_execution::store::rentals::ondemand(sqlite, &capacity)?.is_some() {
+            placement.rent = Some(capacity);
+        } else {
+            anyhow::bail!(
+                "{issue}'s default capacity {capacity} is no pool or on-demand here; \
+                `lf set machine <machine>` replaces it"
+            );
+        }
+    }
+    let local = loopflow_execution::store::machines::local_machine(sqlite)?.id;
     if let Some(owner) = ownership.owner_elsewhere(&local) {
         let name = owner.name();
         // Only the owner can tell whether an interrupted launch started its Graph.
@@ -987,9 +1009,9 @@ pub fn place(
             PlacementOutcome::Unplaced
         });
     }
-    if let Some(pool) = placement.pool {
+    if let Some(pool) = placement.pool.as_deref() {
         let choice = task_ownership::place_in_pool(&store, &task, pool);
-        if let Some((machine, sent)) = pool_or_rent(choice, placement)? {
+        if let Some((machine, sent)) = pool_or_rent(choice, &placement)? {
             // The destination may need this exchange to see the claim before
             // SSH. Without a local server it can still answer from its own plan.
             if let Err(error) = plan_hub::sync(sqlite, repo) {
@@ -999,11 +1021,13 @@ pub fn place(
             return Ok(PlacementOutcome::Placed(Box::new(placed)));
         }
     }
-    let name = placement.rent.expect("checked: a pool or an on-demand");
+    let name = placement
+        .rent
+        .as_deref()
+        .expect("checked: a pool or an on-demand");
     let hub = plan_hub::hub(sqlite)?;
     if !hub.is_local() {
-        drop(store);
-        place_on_hub(&hub, repo, &task, name, launch)?;
+        place_on_hub(sqlite, &hub, repo, &task, name, launch)?;
         return Ok(PlacementOutcome::Done);
     }
     let placed = place_on_rental(&store, repo, &task, name, batch)?;
@@ -1019,8 +1043,8 @@ fn place_on_rental(
 ) -> anyhow::Result<PlacedTask> {
     let sqlite = &store.sqlite;
     let machine = rent_for_task(sqlite, repo, task, name, batch)?;
-    let placed = match hand_off(store, repo, task, machine.clone()) {
-        Ok(placed) => placed,
+    let sent = match task_ownership::hand_off(store, task, &machine.id) {
+        Ok(sent) => sent,
         Err(error) => {
             let rental = sqlite
                 .rental_for_machine(&machine.id)?
@@ -1035,15 +1059,16 @@ fn place_on_rental(
                 false,
                 crate::server::plan_sync::drain_rental,
             )?;
-            return Err(error);
+            return Err(error.into());
         }
     };
-    if let Err(error) = crate::server::plan_sync::drain_rental(sqlite, &machine)
+    let placed = PlacedTask::new(repo, machine, sent);
+    if let Err(error) = crate::server::plan_sync::drain_rental(sqlite, &placed.machine)
         .context("deliver the Task's placement to the rental")
     {
         release_if_unstarted(&placed);
         loopflow_execution::rental::recovery::settle(
-            &machine.id,
+            &placed.machine.id,
             crate::server::plan_sync::drain_rental,
         );
         return Err(error);
@@ -1199,14 +1224,14 @@ pub(crate) fn place_here(
 /// Send the Task to the hub, have the hub place and start it, then bring the
 /// placement back here.
 fn place_on_hub(
+    sqlite: &SqliteStore,
     hub: &Machine,
     repo: &Path,
     task: &loopflow_storage::work::task::Task,
     name: &str,
     launch: RentalLaunch,
 ) -> anyhow::Result<()> {
-    let store = open_store()?;
-    plan_hub::sync(&store.sqlite, repo).context("send the Task to the hub before renting")?;
+    plan_hub::sync(sqlite, repo).context("send the Task to the hub before renting")?;
     let result = hub_rental(
         hub,
         &format!("rent from {name} for {}", task.id),
@@ -1218,7 +1243,7 @@ fn place_on_hub(
             launch,
         },
     );
-    if let Err(error) = plan_hub::sync(&store.sqlite, repo) {
+    if let Err(error) = plan_hub::sync(sqlite, repo) {
         eprintln!("placement changes reach this Machine with the next exchange: {error:#}");
     }
     let RentalPlaced { label } = result?;
@@ -1231,29 +1256,7 @@ fn place_on_hub(
     Ok(())
 }
 
-/// A free owned Machine in the placement's pool. Without one, `None` when an
-/// on-demand can be rented instead.
-fn free_pool_machine(
-    sqlite: &SqliteStore,
-    placement: &Placement<'_>,
-) -> anyhow::Result<Option<Machine>> {
-    let Some(pool) = placement.pool else {
-        return Ok(None);
-    };
-    let record = loopflow_execution::store::rentals::require_pool(sqlite, pool)?;
-    let machines = loopflow_execution::store::machines::pool_machines(sqlite, pool)?;
-    pool_or_rent(
-        rental::free_machine(&record, &machines, now())
-            .map(|free| free.machine.clone())
-            .map_err(Into::into),
-        placement,
-    )
-}
-
-fn pool_or_rent<T>(
-    choice: anyhow::Result<T>,
-    placement: &Placement<'_>,
-) -> anyhow::Result<Option<T>> {
+fn pool_or_rent<T>(choice: anyhow::Result<T>, placement: &Placement) -> anyhow::Result<Option<T>> {
     match choice {
         Ok(free) => Ok(Some(free)),
         Err(refusal) if placement.rent.is_some() && refusal.is::<PoolRefusal>() => {
@@ -1265,16 +1268,23 @@ fn pool_or_rent<T>(
 }
 
 /// Say where the placement would run and what it would cost.
-fn quote(sqlite: &SqliteStore, placement: &Placement<'_>) -> anyhow::Result<()> {
-    if let Some(machine) = free_pool_machine(sqlite, placement)? {
-        let pool = placement.pool.expect("a free pool Machine has a pool");
-        println!(
-            "would run on {} (pool {pool}, owned); runs nothing",
-            machine.name()
-        );
-        return Ok(());
+fn quote(sqlite: &SqliteStore, placement: &Placement) -> anyhow::Result<()> {
+    if let Some(pool) = placement.pool.as_deref() {
+        let record = loopflow_execution::store::rentals::require_pool(sqlite, pool)?;
+        let machines = loopflow_execution::store::machines::pool_machines(sqlite, pool)?;
+        let choice = rental::free_machine(&record, &machines, now()).map_err(Into::into);
+        if let Some(machine) = pool_or_rent(choice, placement)? {
+            println!(
+                "would run on {} (pool {pool}, owned); runs nothing",
+                machine.label()
+            );
+            return Ok(());
+        }
     }
-    let name = placement.rent.expect("checked: a pool or an on-demand");
+    let name = placement
+        .rent
+        .as_deref()
+        .expect("checked: a pool or an on-demand");
     let ondemand = require_ondemand(sqlite, name)?;
     let live = sqlite.live_rentals(name)?;
     let admission = rental::admit(&ondemand, live, None, None, now())?;
@@ -1301,58 +1311,6 @@ fn git_config(repo: &std::path::Path, key: &str) -> Option<String> {
         .ok()?;
     let value = String::from_utf8(output.stdout).ok()?.trim().to_string();
     (output.status.success() && !value.is_empty()).then_some(value)
-}
-
-/// An unowned Task whose Wave or repository names a pool or on-demand goes
-/// there, as `--pool` or `--rent` would send it. Claimed Tasks stay put.
-pub fn place_by_default(
-    repo: &Path,
-    issue: &str,
-    batch: bool,
-    launch: RentalLaunch,
-) -> anyhow::Result<PlacementOutcome> {
-    // A Task not saved yet has no scope; the run itself reports why.
-    let Ok((store, task)) = loopflow_execution::runtime::block_on(
-        loopflow_execution::ops::task::resolve_saved_task(repo, None, issue),
-    ) else {
-        return Ok(PlacementOutcome::Unplaced);
-    };
-    let sqlite = &store.sqlite;
-    if loopflow_execution::store::ownership::task_ownership(sqlite, &task.id)?
-        .owner
-        .is_some()
-    {
-        return Ok(PlacementOutcome::Unplaced);
-    }
-    let Some(capacity) = loopflow_execution::store::placement::task_capacity(sqlite, &task.id)?
-    else {
-        return Ok(PlacementOutcome::Unplaced);
-    };
-    let is_pool = loopflow_execution::store::rentals::pool(sqlite, &capacity)?.is_some();
-    if !is_pool && loopflow_execution::store::rentals::ondemand(sqlite, &capacity)?.is_none() {
-        return Err(anyhow!(
-            "{issue}'s default capacity {capacity} is no pool or on-demand here; \
-             `lf set machine <machine>` replaces it"
-        ));
-    }
-    let placement = Placement {
-        pool: is_pool.then_some(capacity.as_str()),
-        rent: (!is_pool).then_some(capacity.as_str()),
-        quote: false,
-    };
-    drop(store);
-    place(repo, issue, &placement, batch, launch)
-}
-
-/// Place the Task with one claim naming the destination.
-fn hand_off(
-    store: &Store,
-    repo: &Path,
-    task: &Task,
-    machine: Machine,
-) -> anyhow::Result<PlacedTask> {
-    let sent = task_ownership::hand_off(store, task, &machine.id)?;
-    Ok(PlacedTask::new(repo, machine, sent))
 }
 
 impl PlacedTask {

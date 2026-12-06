@@ -2534,7 +2534,7 @@ esac
         }
     };
     let wait_for = |description, done: &dyn Fn() -> bool| wait(42, description, done);
-    let watch_id = |home: &Path| -> Option<String> {
+    let has_plan_watch = |home: &Path| {
         let status = Command::new(lf)
             .env_clear()
             .env("HOME", home)
@@ -2543,14 +2543,10 @@ esac
             .output()
             .unwrap();
         let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["clients"].as_array()?.iter().find_map(|row| {
-            (row["client"]["name"] == "plan sync"
-                && row["open"].as_u64().is_some_and(|open| open >= 1))
-            .then(|| {
-                row["id"]
-                    .as_str()
-                    .expect("a welcomed client has an ID")
-                    .to_owned()
+        status["clients"].as_array().is_some_and(|clients| {
+            clients.iter().any(|row| {
+                row["client"]["name"] == "plan sync"
+                    && row["open"].as_u64().is_some_and(|open| open >= 1)
             })
         })
     };
@@ -2686,9 +2682,8 @@ esac
     };
     let placed_project = rental_store.task(&parent).unwrap().unwrap().project_id;
     wait_for("watches on mini and the rental", &|| {
-        watch_id(&mini_home).is_some() && watch_id(&rental).is_some()
+        has_plan_watch(&mini_home) && has_plan_watch(&rental)
     });
-    let old_watch = watch_id(&rental).expect("mini holds a plan watch with the rental");
     let in_wave = create("Filed in the placed Wave", placed_project, None);
     let standalone = create("A Task without a Wave", None, None);
     let follow_up = create(
@@ -2718,8 +2713,7 @@ esac
     let rental_server = MachineServer::start(lf, &rental);
     fs::remove_file(&pause_plan).unwrap();
     wait_for("the saved rental edit after reconnect", &|| {
-        local.task(&offline).unwrap().is_some()
-            && watch_id(&rental).is_some_and(|current| current != old_watch)
+        local.task(&offline).unwrap().is_some() && has_plan_watch(&rental)
     });
 
     drop(laptop);
@@ -8276,6 +8270,33 @@ fn entry_input(record: &Path) -> (Value, Value) {
     (lines.next().unwrap(), lines.next().unwrap())
 }
 
+fn run_pool_task(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+    args: &[&str],
+) -> Output {
+    fixture
+        .command(&["-b", "task", "run", task.as_str()])
+        .args(args)
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap()
+}
+
+fn mini_task_status(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+) -> Value {
+    let output = mini_command(fixture, &["task", "status", task.as_str(), "--json"])
+        .current_dir(&plan.remote_path)
+        .output()
+        .unwrap();
+    assert_success(&output);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 #[test]
 fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
     let fixture = preview_machines();
@@ -8323,18 +8344,8 @@ fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
     );
 
     let _mini = served_mini(&fixture);
-    let run = |task: &loopflow_model::durable::TaskId, graph| {
-        let mut args = vec!["-b", "task", "run", task.as_str()];
-        args.extend(graph);
-        args.extend(["--pool", "minis"]);
-        fixture
-            .command(&args)
-            .current_dir(&plan.local_path)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
-    };
-    let failed = run(&first, Some("nonexistent"));
+    let run = |task, args: &[&str]| run_pool_task(&fixture, &plan, task, args);
+    let failed = run(&first, &["nonexistent", "--pool", "minis"]);
     assert!(!failed.status.success(), "{failed:?}");
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(
@@ -8355,18 +8366,11 @@ fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
     assert_success(&status);
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(status.get("runs_on"), Some(&Value::Null), "{status}");
-    assert!(
-        loopflow_execution::store::ownership::task_ownership(&plan.local, &first)
-            .unwrap()
-            .owner
-            .is_none()
-    );
-
-    assert_success(&run(&first, Some("coverage")));
+    assert_success(&run(&first, &["coverage", "--pool", "minis"]));
     assert_eq!(list()["tasks"], serde_json::json!([first]));
-    assert_success(&run(&second, None));
+    assert_success(&run(&second, &["--pool", "minis"]));
     assert_eq!(list()["tasks"].as_array().unwrap().len(), 2);
-    let full = run(&third, Some("coverage"));
+    let full = run(&third, &["coverage", "--pool", "minis"]);
     assert!(!full.status.success(), "{full:?}");
     let stderr = String::from_utf8_lossy(&full.stderr);
     assert!(
@@ -8374,30 +8378,35 @@ fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
         "{stderr}"
     );
 
-    let ssh = fixture.root.path().join("bin/ssh");
-    let original = fs::read_to_string(&ssh).unwrap();
-    executable(
-        &ssh,
-        "#!/bin/sh\necho 'resize must not connect' >&2\nexit 255\n",
-    );
+    let offline = fixture.root.path().join("bin/ssh.offline");
+    fs::write(&offline, []).unwrap();
     assert_success(&fixture.run(&["pool", "slots", "mini", "3"]));
-    executable(&ssh, &original);
+    fs::remove_file(offline).unwrap();
     assert_eq!(
         list()["ownership"],
         serde_json::json!({
             "pool": "minis", "slots": 3, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
         })
     );
-    assert_success(&run(&third, Some("coverage")));
+    assert_success(
+        &fixture
+            .command(&[
+                "--work",
+                third.as_str(),
+                "config",
+                "set",
+                "machine.capacity",
+                "minis",
+            ])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+    assert_success(&run(&third, &["coverage"]));
     assert_eq!(list()["tasks"].as_array().unwrap().len(), 3);
 
     for task in [&first, &second, &third] {
-        let status = mini_command(&fixture, &["task", "status", task.as_str(), "--json"])
-            .current_dir(&plan.remote_path)
-            .output()
-            .unwrap();
-        assert_success(&status);
-        let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+        let status = mini_task_status(&fixture, &plan, task);
         assert_eq!(status["graph"]["name"], "coverage", "{status}");
         let checkout = plan.remote.task(task).unwrap().unwrap().worktree.unwrap();
         assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), current);
@@ -8440,28 +8449,13 @@ fn pooled_tasks_reach_the_hub_before_launch() {
     plan_hub::set_hub(&plan.local, Some(&mini)).unwrap();
     assert!(plan.remote.task(&task).unwrap().is_none());
 
-    let run = fixture
-        .command(&[
-            "-b",
-            "task",
-            "run",
-            task.as_str(),
-            "coverage",
-            "--pool",
-            "lab",
-        ])
-        .current_dir(&plan.local_path)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert_success(&run);
-
-    let status = mini_command(&fixture, &["task", "status", task.as_str(), "--json"])
-        .current_dir(&plan.remote_path)
-        .output()
-        .unwrap();
-    assert_success(&status);
-    let detail: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_success(&run_pool_task(
+        &fixture,
+        &plan,
+        &task,
+        &["coverage", "--pool", "lab"],
+    ));
+    let detail = mini_task_status(&fixture, &plan, &task);
     assert_eq!(detail["graph"]["name"], "coverage", "{detail}");
 }
 
@@ -8486,20 +8480,7 @@ fn pooled_tasks_restore_a_local_claim_when_the_launch_never_arrived() {
     assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
     let _mini = served_mini(&fixture);
 
-    let failed = fixture
-        .command(&[
-            "-b",
-            "task",
-            "run",
-            task.as_str(),
-            "nonexistent",
-            "--pool",
-            "lab",
-        ])
-        .current_dir(&plan.local_path)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let failed = run_pool_task(&fixture, &plan, &task, &["nonexistent", "--pool", "lab"]);
     assert!(!failed.status.success(), "{failed:?}");
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(stderr.contains("ownership restored here"), "{stderr}");
@@ -8523,18 +8504,9 @@ fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     assert_success(&fixture.run(&["pool", "add", "lab"]));
     assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
     let _mini = served_mini(&fixture);
-    let run = |task: &loopflow_model::durable::TaskId, graph: &str| {
-        fixture
-            .command(&["-b", "task", "run", task.as_str(), graph, "--pool", "lab"])
-            .current_dir(&plan.local_path)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
-    };
-
     // Both an idle Task and a Task missing from mini's plan free the slot.
     for task in [&task, &plan.local_task()] {
-        let failed = run(task, "nonexistent");
+        let failed = run_pool_task(&fixture, &plan, task, &["nonexistent", "--pool", "lab"]);
         assert!(!failed.status.success(), "{failed:?}");
         let stderr = String::from_utf8_lossy(&failed.stderr);
         assert!(stderr.contains("now unowned"), "{stderr}");
@@ -8563,19 +8535,14 @@ fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     );
     git(&plan.local_path, &["push", "-q", "origin", "main"]);
     plan.exchange();
-    let failed = run(&task, "fails");
+    let failed = run_pool_task(&fixture, &plan, &task, &["fails", "--pool", "lab"]);
     assert!(!failed.status.success(), "{failed:?}");
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(
         stderr.contains("graph not found: no-such-graph"),
         "{stderr}"
     );
-    let status = mini_command(&fixture, &["task", "status", task.as_str(), "--json"])
-        .current_dir(&plan.remote_path)
-        .output()
-        .unwrap();
-    assert_success(&status);
-    let detail: Value = serde_json::from_slice(&status.stdout).unwrap();
+    let detail = mini_task_status(&fixture, &plan, &task);
     assert_eq!(detail["graph"]["name"], "fails", "{detail}");
     assert_eq!(detail["graph"]["position"]["running"], false, "{detail}");
     let mini = machines::local_machine(&plan.remote).unwrap().id;

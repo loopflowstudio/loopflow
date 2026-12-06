@@ -1,15 +1,14 @@
 //! Read the definitions from the checkout, or from the commit it will hold.
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{ensure, Context, Result};
 
-use crate::git::read::{read, record};
+use crate::git::read::blobs;
 use crate::ops::error::OpsResult;
 use crate::ops::workspace::TaskPlacement;
 use crate::task_graph::CapturedGraph;
@@ -85,15 +84,13 @@ fn extract(repo: &Path, commit: &str) -> Result<tempfile::TempDir> {
     let mut args = vec!["ls-tree", "-rz", "--end-of-options", &commit, "--"];
     args.extend_from_slice(ROOTS);
     let files = super::snapshot::git_output_bytes(repo, &args)?;
-    let mut requests = tempfile::tempfile()?;
     let mut entries = Vec::new();
-    let files = if files.is_empty() {
+    if files.is_empty() {
         return Ok(tree);
-    } else {
-        files
-            .strip_suffix(&[0])
-            .context("incomplete Git tree record")?
-    };
+    }
+    let files = files
+        .strip_suffix(&[0])
+        .context("incomplete Git tree record")?;
     for entry in files.split(|b| *b == 0) {
         let mut fields = entry.splitn(2, |b| *b == b'\t');
         let metadata = fields.next().context("missing Git tree metadata")?;
@@ -118,61 +115,45 @@ fn extract(repo: &Path, commit: &str) -> Result<tempfile::TempDir> {
             "invalid Git tree record for {}",
             path.display()
         );
-        writeln!(requests, "{id}")?;
-        entries.push((tree.path().join(path), mode == "120000", id));
+        entries.push(((path, mode == "120000"), id));
     }
-    requests.rewind()?;
-    let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .args(["cat-file", "--batch"])
-        .stdin(requests);
-    read(command, |input| {
-        let mut links = Vec::new();
-        for (path, link, id) in entries {
-            let header = record(input, b'\n', 128)?.context("missing Git blob header")?;
-            let size = std::str::from_utf8(&header)?
-                .strip_prefix(&format!("{id} blob "))
-                .context("invalid Git blob header")?
-                .parse::<u64>()?;
-            fs::create_dir_all(path.parent().context("missing definition directory")?)?;
-            let mut data = (&mut *input).take(size);
-            let copied = if link {
-                let mut bytes = Vec::new();
-                // Reject oversized link targets without buffering whole blobs.
-                let copied = data.by_ref().take(4096).read_to_end(&mut bytes)? as u64;
-                links.push((path, PathBuf::from(OsString::from_vec(bytes))));
-                copied
-            } else {
-                io::copy(&mut data, &mut File::create_new(&path)?)?
-            };
-            ensure!(copied == size, "incomplete Git blob");
-            let mut terminator = [0];
-            input.read_exact(&mut terminator)?;
-            ensure!(terminator == *b"\n", "missing Git blob terminator");
-        }
-        ensure!(input.fill_buf()?.is_empty(), "extra Git blob data");
-        // No files are written through links. Validate resolved targets after
-        // creating them all, so aliases to other aliases work as in a checkout.
-        for (path, target) in &links {
+    let mut links = Vec::new();
+    blobs(repo, entries.iter().copied(), |(relative, link), data| {
+        let path = tree.path().join(relative);
+        fs::create_dir_all(path.parent().context("missing definition directory")?)?;
+        if link {
+            let mut bytes = Vec::new();
+            data.take(4097).read_to_end(&mut bytes)?;
             ensure!(
-                !target.is_absolute(),
-                "Task definition link {} has an absolute target",
-                path.strip_prefix(tree.path())?.display()
+                bytes.len() <= 4096,
+                "oversized Task definition link {}",
+                relative.display()
             );
-            symlink(target, path)?;
-        }
-        let root = tree.path().canonicalize()?;
-        for (path, _) in links {
-            ensure!(
-                path.canonicalize()
-                    .is_ok_and(|target| target.starts_with(&root)),
-                "Task definition link {} does not resolve inside the committed definition roots",
-                path.strip_prefix(tree.path())?.display()
-            );
+            links.push((path, PathBuf::from(OsString::from_vec(bytes))));
+        } else {
+            io::copy(data, &mut File::create_new(path)?)?;
         }
         Ok(())
     })?;
+    // No files are written through links. Validate resolved targets after
+    // creating them all, so aliases to other aliases work as in a checkout.
+    for (path, target) in &links {
+        ensure!(
+            !target.is_absolute(),
+            "Task definition link {} has an absolute target",
+            path.strip_prefix(tree.path())?.display()
+        );
+        symlink(target, path)?;
+    }
+    let root = tree.path().canonicalize()?;
+    for (path, _) in links {
+        ensure!(
+            path.canonicalize()
+                .is_ok_and(|target| target.starts_with(&root)),
+            "Task definition link {} does not resolve inside the committed definition roots",
+            path.strip_prefix(tree.path())?.display()
+        );
+    }
     Ok(tree)
 }
 

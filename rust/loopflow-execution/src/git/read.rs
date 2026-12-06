@@ -1,7 +1,8 @@
-use std::io::{BufRead, BufReader, Read, Seek};
+use std::io::{BufRead, BufReader, Read, Seek, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
-use anyhow::ensure;
+use anyhow::{ensure, Context};
 
 pub(crate) fn read<T>(
     mut command: Command,
@@ -46,4 +47,39 @@ pub(crate) fn record(
         "incomplete or oversized Git record"
     );
     Ok(Some(record))
+}
+
+/// Stream each requested object to its destination, verifying Git's batch framing.
+pub(crate) fn blobs<'a, T>(
+    repo: &Path,
+    entries: impl Iterator<Item = (T, &'a str)> + Clone,
+    mut consume: impl FnMut(T, &mut dyn Read) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let mut requests = tempfile::tempfile()?;
+    for (_, id) in entries.clone() {
+        writeln!(requests, "{id}")?;
+    }
+    requests.rewind()?;
+    let mut command = Command::new("git");
+    command
+        .current_dir(repo)
+        .args(["cat-file", "--batch"])
+        .stdin(requests);
+    read(command, |input| {
+        for (entry, id) in entries {
+            let header = record(input, b'\n', 128)?.context("missing Git blob header")?;
+            let size = std::str::from_utf8(&header)?
+                .strip_prefix(&format!("{id} blob "))
+                .context("invalid Git blob header")?
+                .parse::<u64>()?;
+            let mut data = (&mut *input).take(size);
+            consume(entry, &mut data)?;
+            ensure!(data.limit() == 0, "incomplete Git blob");
+            let mut terminator = [0];
+            input.read_exact(&mut terminator)?;
+            ensure!(terminator == *b"\n", "missing Git blob terminator");
+        }
+        ensure!(input.fill_buf()?.is_empty(), "extra Git blob data");
+        Ok(())
+    })
 }

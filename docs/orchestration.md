@@ -269,26 +269,16 @@ has two such stops.
 - graph: deliver
 ```
 
-A `- checkpoint:` step can also declare named choices (`value` and `label`);
-without `options:`, the only option is `continue` and `question` defaults to the
-step name.
+A checkpoint's `question` is its name, and its one option is `continue`.
+`lf machine ready` lists each checkpoint waiting for you with the command that
+answers it:
 
-```yaml
-# .lf/graphs/release-check.yaml
-- implement
-- checkpoint:
-    name: review
-    question: Ship this change?
-    options:
-      - value: ship
-        label: Ship it
-      - value: revise
-        label: Revise first
-- verify
+```bash
+lf work reply <run_step_id> continue --generation <generation>
 ```
 
-An answer's `value` (a declared option or free text) is recorded on the step and
-handed to the next step's prompt. It does not select an `xor:` branch.
+An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
+`blocked`) is recorded on the step. It does not select an `xor:` branch.
 
 **Who receives a checkpoint (`open` vs. `closed` Work).** Each Machine tracks
 whether a Work is `open` or `closed`, and derives the checkpoint's addressee

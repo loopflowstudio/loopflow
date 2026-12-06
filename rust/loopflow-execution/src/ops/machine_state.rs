@@ -23,6 +23,20 @@ pub fn machine() -> anyhow::Result<MachineState> {
     machine_state(&local_store()?)
 }
 
+/// How a person names each of `works` here: its path, else its short ID.
+pub fn work_labels<'a>(
+    works: impl IntoIterator<Item = &'a WorkId>,
+) -> anyhow::Result<HashMap<WorkId, String>> {
+    let store = local_store()?;
+    works
+        .into_iter()
+        .map(|work| {
+            let label = store.work_label(&TaskId::from_raw(work.as_str()))?;
+            Ok((work.clone(), label))
+        })
+        .collect()
+}
+
 fn local_store() -> anyhow::Result<SqliteStore> {
     let path = crate::store::database_path_from_env()?;
     Ok(crate::store::opening::open_read_only_validated(&path)?)

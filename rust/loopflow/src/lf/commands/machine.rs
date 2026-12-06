@@ -15,6 +15,7 @@ use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::read_stream::{Subscription, Transport, Watch};
 use loopflow_execution::store::Store;
+use loopflow_model::contract::ReadyItemKind;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
 use loopflow_model::id::RunId;
 
@@ -256,9 +257,30 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             let ready = loopflow_execution::ops::machine_state::ready()?;
             if *json {
                 println!("{}", serde_json::to_string(&ready)?);
-            } else {
-                for item in &ready.items {
-                    println!("{}", item.sentence);
+                return Ok(());
+            }
+            if ready.items.is_empty() {
+                println!("Nothing waits for you on this Machine.");
+            }
+            let labels = loopflow_execution::ops::machine_state::work_labels(
+                ready.items.iter().filter_map(|item| item.work_id.as_ref()),
+            )?;
+            for item in &ready.items {
+                match item.work_id.as_ref().and_then(|work| labels.get(work)) {
+                    Some(label) => println!("{label}: {}", item.sentence),
+                    None => println!("{}", item.sentence),
+                }
+                if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
+                    let values = checkpoint
+                        .options
+                        .iter()
+                        .map(|option| option.value.as_str())
+                        .collect::<Vec<_>>()
+                        .join("|");
+                    println!(
+                        "  lf work reply {} {values} --generation {}",
+                        checkpoint.run_step_id, checkpoint.generation
+                    );
                 }
             }
             return Ok(());
@@ -267,11 +289,18 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             let state = loopflow_execution::ops::machine_state::machine()?;
             if *json {
                 println!("{}", serde_json::to_string(&state)?);
-            } else {
-                for work in &state.works {
-                    let open = if work.open { " (open)" } else { "" };
-                    println!("{}{open}: {}", work.work_id, work.sentence);
-                }
+                return Ok(());
+            }
+            if state.works.is_empty() {
+                println!("No Work on this Machine.");
+            }
+            let labels = loopflow_execution::ops::machine_state::work_labels(
+                state.works.iter().map(|work| &work.work_id),
+            )?;
+            for work in &state.works {
+                let open = if work.open { " (open)" } else { "" };
+                let label = labels.get(&work.work_id).expect("labelled every Work");
+                println!("{label}{open}: {}", work.sentence);
             }
             return Ok(());
         }

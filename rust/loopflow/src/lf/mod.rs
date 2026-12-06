@@ -2352,7 +2352,8 @@ pub enum TaskCommand {
         issue: String,
         graph: Option<String>,
         /// Run an ephemeral Flow: Graph YAML frozen into this Run alone.
-        #[arg(long, conflicts_with = "graph")]
+        /// A Flow's YAML starts with `- `, so the value may begin with a hyphen.
+        #[arg(long, conflicts_with = "graph", allow_hyphen_values = true)]
         flow: Option<String>,
         #[arg(long)]
         from: Option<String>,
@@ -3562,6 +3563,29 @@ mod tests {
         assert!(
             Cli::try_parse_from(["lf", "session", "move", "--on", "claude", "-a", "codex"]).is_ok()
         );
+    }
+
+    #[test]
+    fn an_ephemeral_flow_passes_as_one_yaml_argument() {
+        let flow = "- cmd: help task\n- checkpoint: review\n";
+        let cli = Cli::try_parse_from([
+            "lf",
+            "work",
+            "admit",
+            "LOO-1",
+            "--request-id",
+            "r",
+            "--flow",
+            flow,
+        ])
+        .expect("a Flow starting with `- ` parses as the --flow value");
+        let Some(Commands::Task {
+            cmd: TaskCommand::Admit { flow: parsed, .. },
+        }) = cli.command
+        else {
+            panic!("expected lf work admit");
+        };
+        assert_eq!(parsed.as_deref(), Some(flow));
     }
 
     #[test]

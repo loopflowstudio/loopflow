@@ -963,7 +963,7 @@ fn parse_graph_items(
 
 fn parse_graph_item(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<Step, LoadError> {
     match value {
-        Value::String(name) if name == "breakpoint" => Ok(Step::new(Target::Breakpoint(None))),
+        Value::String(name) if is_stop(name) => Ok(Step::new(Target::Breakpoint(None))),
         Value::String(name) => Ok(Step::new(loader.resolve(name, None)?)),
         Value::Mapping(map) => parse_graph_mapping(map, loader),
         _ => Err(LoadError::InvalidGraph(
@@ -976,8 +976,8 @@ fn parse_graph_mapping(
     map: &serde_yaml_ng::Mapping,
     loader: &mut DefinitionLoader<'_>,
 ) -> Result<Step, LoadError> {
-    if map.contains_key(key("breakpoint")) {
-        return parse_breakpoint(map);
+    if let Some(stop) = stop_key(map) {
+        return parse_breakpoint(map, stop);
     }
     if let Some(body) = map.get(key("loop")) {
         loop_block(map, body)?;
@@ -1025,18 +1025,28 @@ fn parse_graph_mapping(
     ))
 }
 
-fn parse_breakpoint(map: &serde_yaml_ng::Mapping) -> Result<Step, LoadError> {
-    let name = map
-        .get(key("breakpoint"))
-        .and_then(Value::as_str)
-        .map(str::trim);
+/// `checkpoint` and its older spelling `breakpoint` both stop a Run for a reply.
+const STOP_KEYWORDS: [&str; 2] = ["checkpoint", "breakpoint"];
+
+fn is_stop(name: &str) -> bool {
+    STOP_KEYWORDS.contains(&name)
+}
+
+fn stop_key(map: &serde_yaml_ng::Mapping) -> Option<&'static str> {
+    STOP_KEYWORDS
+        .into_iter()
+        .find(|stop| map.contains_key(key(stop)))
+}
+
+fn parse_breakpoint(map: &serde_yaml_ng::Mapping, stop: &str) -> Result<Step, LoadError> {
+    let name = map.get(key(stop)).and_then(Value::as_str).map(str::trim);
     match name {
         Some(name) if !name.is_empty() && map.len() == 1 => {
             Ok(Step::new(Target::Breakpoint(Some(name.into()))))
         }
-        _ => Err(LoadError::InvalidGraph(
-            "write `breakpoint` or `breakpoint: <name>`".into(),
-        )),
+        _ => Err(LoadError::InvalidGraph(format!(
+            "write `{stop}` or `{stop}: <name>`"
+        ))),
     }
 }
 
@@ -1246,12 +1256,12 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
     items
         .iter()
         .map(|item| match item {
-            Value::String(name) if name == "breakpoint" => Ok(Step::new(Target::Breakpoint(None))),
+            Value::String(name) if is_stop(name) => Ok(Step::new(Target::Breakpoint(None))),
             Value::String(_) => parse_skill_value(item, false),
-            Value::Mapping(skill_map) if skill_map.contains_key(key("breakpoint")) => {
-                parse_breakpoint(skill_map)
-            }
             Value::Mapping(skill_map) => {
+                if let Some(stop) = stop_key(skill_map) {
+                    return parse_breakpoint(skill_map, stop);
+                }
                 if let Some(body) = skill_map.get(key("loop")) {
                     loop_block(skill_map, body)?;
                     return Ok(Step::new(Target::Loop(parse_path_steps(body, path_name)?)));
@@ -1825,6 +1835,24 @@ mod tests {
         assert_eq!(step.id.as_deref(), Some("review_kickoff"));
         assert!(!step.interactive);
         assert_eq!(step.sources, vec!["outer", "inner"]);
+    }
+
+    #[test]
+    fn checkpoint_stops_like_breakpoint() {
+        let tmp = TempDir::new().unwrap();
+        let graphs = tmp.path().join(".lf/graphs");
+        fs::create_dir_all(&graphs).unwrap();
+        fs::write(
+            graphs.join("review.yaml"),
+            "- explore\n- checkpoint: review\n- explore\n- checkpoint\n",
+        )
+        .unwrap();
+        let graph = load_graph("review", tmp.path()).unwrap();
+        let steps = compile_graph(&graph, tmp.path()).unwrap();
+        assert_eq!(
+            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            ["review", "after-explore"]
+        );
     }
 
     #[test]

@@ -13,34 +13,52 @@ use loopflow_model::contract::{
 };
 use loopflow_storage::sqlite::SqliteStore;
 
+use super::read::Read;
+
 pub(super) fn run(
     id: &str,
+    task: Option<&str>,
     before: Option<&str>,
     more: Option<&str>,
     json: bool,
     follow: bool,
 ) -> Result<()> {
-    let observations = Cache::shared();
+    let read = match more {
+        Some(more) => Read::SessionTranscriptChunk {
+            id: id.into(),
+            task: task.map(str::to_owned),
+            more: more.into(),
+        },
+        None => Read::SessionTranscript {
+            id: id.into(),
+            task: task.map(str::to_owned),
+            before: before.map(str::to_owned),
+        },
+    };
     if follow {
-        let _transcripts = transcript::watch::watch(&observations);
+        if task.is_some() {
+            // The local server follows the Task when its owner changes.
+            return super::server::print_subscription(
+                super::server::connect_or_start()?,
+                read,
+                read_stream::selected(),
+                |_| {},
+            );
+        }
+        let _transcripts = transcript::watch::watch(&Cache::shared());
         return subscribe(id.to_owned(), Transport::Stdio).map(drop);
     }
 
+    let reading = Cache::shared().read_once(|| read.read())?;
     let mut out = io::stdout().lock();
-    if let Some(more) = more {
-        let chunk = observations.read_once(|| chunk(id, more))?;
-        if !json {
-            out.write_all(chunk.text.as_bytes())?;
-            return Ok(());
+    if !json {
+        if more.is_some() {
+            let chunk: TranscriptItemChunk = serde_json::from_value(reading)?;
+            return out.write_all(chunk.text.as_bytes()).map_err(Into::into);
         }
-        serde_json::to_writer(&mut out, &chunk)?;
-    } else {
-        let page = observations.read_once(|| page(id, before))?;
-        if !json {
-            return render(&mut out, &page);
-        }
-        serde_json::to_writer(&mut out, &page)?;
+        return render(&mut out, &serde_json::from_value(reading)?, task);
     }
+    serde_json::to_writer(&mut out, &reading)?;
     writeln!(out)?;
     Ok(())
 }
@@ -95,7 +113,7 @@ fn missing(id: &str) -> Error {
         .with(serde_json::json!({ "id": id }))
 }
 
-fn render(out: &mut impl Write, page: &SessionTranscriptPage) -> Result<()> {
+fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>) -> Result<()> {
     if let (Some(harness), Some(thread)) = (&page.harness, &page.agent_session_id) {
         writeln!(out, "{} · {harness} {thread}", page.session_id)?;
     }
@@ -173,9 +191,12 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage) -> Result<()> {
         writeln!(out, "\nThe provider is still writing the last record.")?;
     }
     if let Some(older) = &page.window.older {
+        let work = task
+            .and_then(|task| shlex::try_quote(task).ok())
+            .map_or_else(String::new, |task| format!(" --work {task}"));
         writeln!(
             out,
-            "\nOlder · lf session transcript {} --before {older}",
+            "\nOlder · lf{work} session transcript {} --before {older}",
             page.session_id
         )?;
     }

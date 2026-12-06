@@ -12,7 +12,7 @@ struct SessionTranscriptStoreTests {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let cancellations = Mutex(0)
         let query = registry(subscribe: { read in
-            #expect(read == .sessionTranscript(id: Self.session, before: nil))
+            #expect(read == .sessionTranscript(id: Self.session, task: Self.task, before: nil))
             return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {
                 cancellations.withLock { $0 += 1 }
             }, unreadable: { nil })
@@ -81,12 +81,12 @@ struct SessionTranscriptStoreTests {
         let query = registry(serve: { read in
             reads.withLock { $0.append(read) }
             switch read {
-            case .sessionTranscript(id: Self.session, before: nil): return ReadOutput(RawJSON(tail))
-            case .sessionTranscript(id: Self.session, before: "before-location-2"): return ReadOutput(RawJSON(earlier))
-            case .sessionTranscript(id: Self.session, before: "previous-thread"): return ReadOutput(RawJSON(prior))
-            case .sessionTranscriptChunk(id: Self.session, more: "first"):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: nil): return ReadOutput(RawJSON(tail))
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "before-location-2"): return ReadOutput(RawJSON(earlier))
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "previous-thread"): return ReadOutput(RawJSON(prior))
+            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "first"):
                 return ReadOutput(#"{"offset":4,"text":"🦊","total_bytes":9,"more":"second"}"#)
-            case .sessionTranscriptChunk(id: Self.session, more: "second"):
+            case .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "second"):
                 return ReadOutput(#"{"offset":8,"text":"!","total_bytes":9,"more":null}"#)
             default: throw RegistryQueryError("Unexpected transcript read")
             }
@@ -127,10 +127,10 @@ struct SessionTranscriptStoreTests {
                 return reads.count
             }
             switch read {
-            case .sessionTranscript(id: Self.session, before: nil):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: nil):
                 return ReadOutput(RawJSON(count == 1 ? initial : replacement))
-            case .sessionTranscript(id: Self.session, before: "invalid"),
-                 .sessionTranscriptChunk(id: Self.session, more: "invalid"):
+            case .sessionTranscript(id: Self.session, task: Self.task, before: "invalid"),
+                 .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid"):
                 throw ServerError(code: "invalid", message: "cursor_expired", data: .null)
             default: throw RegistryQueryError("Unexpected transcript read")
             }
@@ -143,9 +143,9 @@ struct SessionTranscriptStoreTests {
         if chunk { await store.loadMore(key(2)) } else { await store.loadEarlier() }
         #expect(store.model.reading.current?.turns.flatMap(\.items).map(\.key) == [key(2, gen: "new")])
         #expect(reads.withLock { $0 } == [
-            .sessionTranscript(id: Self.session, before: nil),
-            chunk ? .sessionTranscriptChunk(id: Self.session, more: "invalid") : .sessionTranscript(id: Self.session, before: "invalid"),
-            .sessionTranscript(id: Self.session, before: nil)
+            .sessionTranscript(id: Self.session, task: Self.task, before: nil),
+            chunk ? .sessionTranscriptChunk(id: Self.session, task: Self.task, more: "invalid") : .sessionTranscript(id: Self.session, task: Self.task, before: "invalid"),
+            .sessionTranscript(id: Self.session, task: Self.task, before: nil)
         ])
     }
 
@@ -158,7 +158,7 @@ struct SessionTranscriptStoreTests {
         let query = registry(subscribe: { _ in
             LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }, change: { write, id in
-            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil,
+            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
                                            message: "Check the second case"))
             let count = operations.withLock { operations in
                 operations.append(id)
@@ -173,8 +173,9 @@ struct SessionTranscriptStoreTests {
             }
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         }, operate: { operation in
-            guard case .steerDelivery(let steer) = operation else { throw RegistryQueryError("Unexpected operation") }
+            guard case .steerDelivery(let steer, let task) = operation else { throw RegistryQueryError("Unexpected operation") }
             #expect(steer == receipt.steerID)
+            #expect(task == Self.task)
             return RawJSON(try loadFixtureData("steer_readers.json"))
         })
         let store = makeStore(query)
@@ -230,8 +231,10 @@ struct SessionTranscriptStoreTests {
 
     private nonisolated static let session = "session_00000000000000000000000000000001"
 
+    private nonisolated static let task = "task_00000000000000000000000000000001"
+
     private func makeStore(_ query: RegistryQuery) -> SessionTranscriptStore {
-        SessionTranscriptStore(sessionID: Self.session, directory: "/checkout", query: query)
+        SessionTranscriptStore(sessionID: Self.session, task: Self.task, directory: "/checkout", query: query)
     }
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,

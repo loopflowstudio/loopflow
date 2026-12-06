@@ -5,11 +5,16 @@ import Observation
 struct SessionTranscriptKey: Hashable {
     let machineId: String?
     let sessionId: String
+    let task: String?
 
     @MainActor
     init?(pane: PaneState, workspace: SessionsWorkspace) {
         guard let sessionId = pane.sessionId else { return nil }
-        machineId = pane.content.location?.machineId ?? workspace.location?.machineId ?? workspace.localMachineId
+        task = workspace.key.taskId
+        // The Task route stays the same when the owner changes.
+        machineId = task == nil
+            ? pane.content.location?.machineId ?? workspace.location?.machineId ?? workspace.localMachineId
+            : nil
         self.sessionId = sessionId
     }
 }
@@ -46,7 +51,8 @@ final class SessionTranscriptRegistry {
     @discardableResult
     func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
-        let store = SessionTranscriptStore(sessionID: key.sessionId, directory: sessions.repoPath, query: sessions.query)
+        let store = SessionTranscriptStore(sessionID: key.sessionId, task: key.task,
+                                           directory: sessions.repoPath, query: sessions.query)
         entries[key, default: Entry()].store = store
         return store
     }
@@ -59,6 +65,7 @@ final class SessionTranscriptStore {
     private(set) var pagingFailure: String?
 
     private let sessionID: String
+    private let task: String?
     private let directory: String
     private let query: RegistryQuery
 
@@ -74,8 +81,9 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var refreshRequested = false
     @ObservationIgnored private var nextReceipt = 0
 
-    init(sessionID: String, directory: String, query: RegistryQuery) {
+    init(sessionID: String, task: String?, directory: String, query: RegistryQuery) {
         self.sessionID = sessionID
+        self.task = task
         self.directory = directory
         self.query = query
     }
@@ -112,13 +120,13 @@ final class SessionTranscriptStore {
     }
 
     private func follow() {
-        readingTask = Task { [weak self, query, sessionID] in
+        readingTask = Task { [weak self, query, sessionID, task] in
             guard !Task.isCancelled else { return }
             // RegistryQuery only throws here when live reads aren't implemented
             // by this transport. A failed live link never chooses a new route.
-            guard let stream = try? query.subscribeSessionTranscript(id: sessionID) else {
+            guard let stream = try? query.subscribeSessionTranscript(id: sessionID, task: task) else {
                 do {
-                    let page = try await query.sessionTranscript(id: sessionID)
+                    let page = try await query.sessionTranscript(id: sessionID, task: task)
                     if !Task.isCancelled { self?.acceptTail(page, readAt: nil) }
                 } catch {
                     if !Task.isCancelled { self?.failed(error.localizedDescription) }
@@ -171,7 +179,7 @@ final class SessionTranscriptStore {
 
     func loadEarlier() async {
         await loadPage(cursor: { window.older }, read: { cursor in
-            try await query.sessionTranscript(id: sessionID, before: cursor)
+            try await query.sessionTranscript(id: sessionID, task: task, before: cursor)
         }) { page, cursor in
             if case .unreadable(let reason, _) = page.sourceState {
                 pagingFailure = reason
@@ -184,7 +192,7 @@ final class SessionTranscriptStore {
 
     func loadMore(_ key: ChatItemKey) async {
         await loadPage(cursor: { window.nextChunk(for: key) }, read: { request in
-            try await query.sessionTranscriptChunk(id: sessionID, more: request.token)
+            try await query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
         }) { chunk, request in
             guard window.append(chunk, for: request) == .applied else { return }
             publish(readAt: model.reading.readAt)
@@ -218,7 +226,7 @@ final class SessionTranscriptStore {
         window.discardHistory()
         let revision = tailRevision
         do {
-            let page = try await query.sessionTranscript(id: sessionID)
+            let page = try await query.sessionTranscript(id: sessionID, task: task)
             guard visibility == generation, tailRevision == revision, !Task.isCancelled else { return }
             acceptTail(page, readAt: nil)
         } catch {
@@ -229,7 +237,8 @@ final class SessionTranscriptStore {
 
     func steer(body: String, requestID: String) async throws -> ChatSteerReceipt {
         do {
-            return try await query.steerSession(directory: directory, session: sessionID, message: body, requestID: requestID)
+            return try await query.steerSession(directory: directory, session: sessionID, task: task,
+                                                message: body, requestID: requestID)
                 .chatReceipt
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
@@ -257,7 +266,7 @@ final class SessionTranscriptStore {
             let steer = steers[nextReceipt % steers.count]
             nextReceipt = (nextReceipt + 1) % steers.count
             do {
-                let readers = try await query.steerReaders(steerID: steer)
+                let readers = try await query.steerReaders(steerID: steer, task: task)
                 try Task.checkCancellation()
                 if let sentence = readers.summary {
                     model.apply(sentence, forSteer: steer)

@@ -15,9 +15,10 @@ struct ServerProtocolTests {
     @Test func sessionTranscriptRequestsAndAnswersMatchTheWire() throws {
         let id = "session_00000000000000000000000000000001"
         #expect(try encoded(.request(id: "session-transcript-1", operation: .read(.sessionTranscript(
-            id: id, before: nil)), select: nil, requestID: nil)) == value("session_transcript"))
+            id: id, task: nil, before: nil)), select: nil, requestID: nil)) == value("session_transcript"))
         #expect(try encoded(.request(id: "session-transcript-chunk-1", operation: .read(.sessionTranscriptChunk(
-            id: id, more: "v1:next")), select: nil, requestID: nil)) == value("session_transcript_chunk"))
+            id: id, task: "task_00000000000000000000000000000001", more: "v1:next")), select: nil, requestID: nil))
+                == value("session_transcript_chunk"))
         guard case .response(_, _, let page, _) = try message("session_transcript_answer"),
               case .response(_, _, let chunk, _) = try message("session_transcript_chunk_answer") else {
             Issue.record("Missing transcript responses")
@@ -28,7 +29,7 @@ struct ServerProtocolTests {
     }
 
     @Test func sessionSteerAndDeliveryMatchTheWire() throws {
-        let write = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product",
+        let write = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product", task: nil,
                                              message: "Ship the smallest slice first")
         #expect(write.argv == nil)
         #expect(try encoded(.request(id: "steer-2", operation: .command(write), select: nil, requestID: nil))
@@ -44,12 +45,11 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "message"])
-        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == ["steer"])
-        let lookup = try encoded(.request(id: "delivery", operation: .steerDelivery(steer: receipt.steerID),
-                                          select: nil, requestID: nil))
-        #expect(lookup["operation"] == .object(["kind": .string("steer.delivery"), "steer": .string(receipt.steerID)]))
-        #expect(lookup["request_id"] == .null)
+        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message"])
+        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == ["steer", "task"])
+        let operation = ServerOperation.steerDelivery(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
+        #expect(try encoded(.request(id: "delivery-1", operation: operation, select: nil, requestID: nil))
+                == value("steer_delivery"))
     }
 
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.

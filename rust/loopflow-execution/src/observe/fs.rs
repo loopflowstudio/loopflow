@@ -636,12 +636,19 @@ fn route_fs_events(
                 Sink::Transcripts { store } => {
                     for event in events {
                         for path in &event.paths {
-                            if watch.paths.root.relative(path).is_some() {
-                                routed.transcripts.record(
-                                    path,
-                                    store.as_deref(),
-                                    event.kind.is_create(),
-                                );
+                            let root = &watch.paths.root;
+                            if let Some(relative) = root.relative(path) {
+                                let created = event.kind.is_create();
+                                routed.transcripts.record(path, store.as_deref(), created);
+                                // The backend watches the resolved root, but readers can
+                                // hold the path through the configured transcript home.
+                                if store.is_none() && !path.starts_with(&root.original) {
+                                    routed.transcripts.record(
+                                        &root.original.join(relative),
+                                        None,
+                                        created,
+                                    );
+                                }
                             }
                         }
                     }

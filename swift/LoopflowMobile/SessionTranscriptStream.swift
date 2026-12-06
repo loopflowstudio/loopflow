@@ -9,6 +9,7 @@ import os
 public final class SessionTranscriptStream {
     public let model = SessionChatModel()
     public let sessionID: String
+    let task: String
     public private(set) var sessionMissing = false
     public private(set) var isLive = false
     public private(set) var notice: String?
@@ -23,6 +24,8 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var deadline: Task<Void, Never>?
     @ObservationIgnored private var receiptRefresh: Task<Void, Never>?
+    // Resends use the saved route, including nil for pre-upgrade local steers.
+    @ObservationIgnored private var receiptTasks: [String: String?] = [:]
     @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var requiredCheckpoint: Int?
@@ -30,8 +33,9 @@ public final class SessionTranscriptStream {
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
 
-    init(sessionID: String, client: RemoteMobileClient, cache: SessionTranscriptCache) {
+    init(sessionID: String, task: String, client: RemoteMobileClient, cache: SessionTranscriptCache) {
         self.sessionID = sessionID
+        self.task = task
         self.client = client
         self.cache = cache
         if let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID {
@@ -56,7 +60,7 @@ public final class SessionTranscriptStream {
         active = run
         sessionMissing = false
         requiredCheckpoint = nil
-        let watch = client.observe(.sessionTranscript(id: sessionID, before: nil)) { [weak self] in
+        let watch = client.observe(.sessionTranscript(id: sessionID, task: task, before: nil)) { [weak self] in
             self?.connecting(run)
         }
         self.watch = watch
@@ -112,6 +116,7 @@ public final class SessionTranscriptStream {
         forgotten = true
         stop()
         draft = nil
+        receiptTasks.removeAll()
         model.resetComposer()
     }
 
@@ -228,7 +233,7 @@ public final class SessionTranscriptStream {
             return
         }
         await readPage {
-            try await client.query.sessionTranscript(id: sessionID, before: cursor)
+            try await client.query.sessionTranscript(id: sessionID, task: task, before: cursor)
         } apply: { page in
             guard window.older == cursor else { return }
             guard page.sessionId == sessionID, window.prepend(page, before: cursor) else {
@@ -241,7 +246,7 @@ public final class SessionTranscriptStream {
     public func loadMore(_ key: ChatItemKey) async {
         guard model.reading.current != nil, let request = window.nextChunk(for: key) else { return }
         await readPage {
-            try await client.query.sessionTranscriptChunk(id: sessionID, more: request.token)
+            try await client.query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
         } apply: { chunk in
             switch window.append(chunk, for: request) {
             case .applied: applyWindow()
@@ -324,7 +329,7 @@ public final class SessionTranscriptStream {
             throw SessionChatModel.SteerRejected("The Task’s checkout isn’t known yet. Nothing was sent.")
         }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
-                                          sessionID: sessionID, directory: directory)
+                                          sessionID: sessionID, task: task, directory: directory)
         saved.text = model.draft
         saved.pending.append(pending)
         do {
@@ -344,6 +349,7 @@ public final class SessionTranscriptStream {
 
     private func send(_ pending: PendingSessionSteer) async throws -> ChatSteerReceipt {
         let receipt = try await client.steerSession(pending)
+        if !forgotten { receiptTasks.updateValue(pending.task, forKey: receipt.steerID) }
         removePending(pending.id)
         return receipt
     }
@@ -357,13 +363,16 @@ public final class SessionTranscriptStream {
 
     private func refreshSavedReceipts() {
         guard receiptRefresh == nil else { return }
-        let ids = model.savedSteerIDs
-        guard !ids.isEmpty else { return }
+        let routes = model.savedSteerIDs.compactMap { id -> (String, String?)? in
+            guard let task = receiptTasks[id] else { return nil }
+            return (id, task)
+        }
+        guard !routes.isEmpty else { return }
         let client = client
         receiptRefresh = Task { [weak self] in
-            for id in ids {
+            for (id, task) in routes {
                 guard !Task.isCancelled else { return }
-                let readers = try? await client.query.steerReaders(steerID: id)
+                let readers = try? await client.query.steerReaders(steerID: id, task: task)
                 guard !Task.isCancelled, let self else { return }
                 if let summary = readers?.summary {
                     model.apply(summary, forSteer: id)
@@ -392,17 +401,17 @@ public final class SessionChats {
         self.cache = cache
     }
 
-    public func stream(for sessionID: String) -> SessionTranscriptStream {
-        if let stream = streams[sessionID] { return stream }
-        let stream = SessionTranscriptStream(sessionID: sessionID, client: client, cache: cache)
+    public func stream(for sessionID: String, task: String) -> SessionTranscriptStream {
+        if let stream = streams[sessionID], stream.task == task { return stream }
+        let stream = SessionTranscriptStream(sessionID: sessionID, task: task, client: client, cache: cache)
         streams[sessionID] = stream
         return stream
     }
 
-    public func select(_ sessionID: String?) {
-        guard selected?.sessionID != sessionID else { return }
+    public func select(_ stream: SessionTranscriptStream?) {
+        guard selected !== stream else { return }
         selected?.suspend()
-        selected = sessionID.map { stream(for: $0) }
+        selected = stream
         if foreground { selected?.resume() }
     }
 

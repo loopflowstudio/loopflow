@@ -64,6 +64,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             subscribe,
         } => super::session_transcript::run(
             id,
+            cli.work.as_deref().or(cli.task.as_deref()),
             before.as_deref(),
             more.as_deref(),
             *json,
@@ -150,6 +151,7 @@ pub fn steer(
             scope,
             message,
             delivery,
+            None,
             super::write::steer_delivery,
         ))?;
     match json {

@@ -384,6 +384,9 @@ fn launch_task(cli: &Cli) -> Option<&str> {
         )
         | Some(Commands::Task {
             cmd: TaskCommand::Get { .. } | TaskCommand::Location { .. },
+        })
+        | Some(Commands::Session {
+            cmd: SessionCommand::Transcript { .. },
         }) => None,
         Some(Commands::Task {
             cmd: TaskCommand::Run { issue, .. } | TaskCommand::Checkout { issue, .. },

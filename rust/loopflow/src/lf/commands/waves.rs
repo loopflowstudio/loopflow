@@ -1148,13 +1148,11 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
 
 /// The `--subscribe` readings of the Machine's server, one JSON line each.
 fn print_remote_readings(
-    mut connection: loopflow_execution::machine::client::Connection,
+    connection: loopflow_execution::machine::client::Connection,
     read: super::read::Read,
     peer: &TaskPeer,
 ) -> Result<()> {
     use loopflow_execution::{engine::select::select, read_stream};
-    use std::io::Write as _;
-    use std::sync::atomic::Ordering;
     let selected = read_stream::selected();
     // The peer can report an unobserved Task if its claim changes. Read the
     // source of each frame before projecting the caller's view.
@@ -1162,25 +1160,9 @@ fn print_remote_readings(
         paths.push("reading.kind".into());
         paths
     });
-    let id = connection.subscribe(read, peer_paths)?;
     let owner = serde_json::to_value(TaskReading::Owner)?;
     let runs_on = serde_json::to_value(&peer.runs_on)?;
-    // As here, the subscription ends when stdin closes, after its first
-    // reading; closing this end of the pipe ends it on the other Machine too.
-    let printed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    {
-        let (printed, closed) = (printed.clone(), closed.clone());
-        std::thread::spawn(move || {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-            closed.store(true, Ordering::SeqCst);
-            if printed.load(Ordering::SeqCst) {
-                std::process::exit(0);
-            }
-        });
-    }
-    let mut stdout = std::io::stdout().lock();
-    while let Some(mut frame) = connection.reading(&id)? {
+    super::server::print_subscription(connection, read, peer_paths, |frame| {
         let body = &mut frame["body"];
         if body.is_object() {
             if body["reading"]["kind"] == "here" {
@@ -1193,20 +1175,7 @@ fn print_remote_readings(
                 *body = select(body, paths);
             }
         }
-        serde_json::to_writer(&mut stdout, &frame)?;
-        if stdout
-            .write_all(b"\n")
-            .and_then(|()| stdout.flush())
-            .is_err()
-        {
-            break;
-        }
-        printed.store(true, Ordering::SeqCst);
-        if closed.load(Ordering::SeqCst) {
-            break;
-        }
-    }
-    Ok(())
+    })
 }
 
 /// `lf task show <issue> --subscribe`: `lf task show --json` now and each time it

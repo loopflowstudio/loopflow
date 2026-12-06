@@ -12,7 +12,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Task graph
 
-- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at
+- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id
 
 ## Wave
 
@@ -33,7 +33,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `relocated_task_processes` — **leaving → LOO-965, process_rows_on_owners**: task_id, process_id
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
-- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug
+- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
 - `task_completion_requests`: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id

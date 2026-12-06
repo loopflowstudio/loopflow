@@ -224,7 +224,7 @@ fn task_graph_row(
 /// Put the Task on a run from `cursor`, carried by `by` as it started at
 /// `start`, if it still stands where the caller read it: at `step`, with `stopped` the run that last left
 /// it, if any.
-fn start_run_in(
+pub(super) fn start_run_in(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
     (step, stopped): (&str, Option<&LfProcessId>),
@@ -247,6 +247,26 @@ fn start_run_in(
         ],
     )?;
     Ok(left > 0)
+}
+
+/// Take up a new Graph at `step`. Replacing the row also replaces its Run ID.
+pub(super) fn admit_run_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    graph: &str,
+    step: &str,
+    replace: bool,
+) -> StoreResult<bool> {
+    let sql = if replace {
+        "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)"
+    } else {
+        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(task_id) DO NOTHING"
+    };
+    Ok(conn.execute(
+        sql,
+        rusqlite::params![task.as_str(), graph, step, crate::rows::now_unix()],
+    )? > 0)
 }
 
 /// How many times a Task's run was carried again after its carrier died, since
@@ -357,6 +377,28 @@ pub(super) fn auto_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult
         at,
         by: serde_json::from_str(&by)?,
     }))
+}
+
+pub(super) fn set_task_auto_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    mark: &Auto,
+    unset_only: bool,
+) -> StoreResult<Option<Auto>> {
+    let before = auto_in(conn, task)?;
+    if unset_only && before.is_some() {
+        return Ok(before);
+    }
+    write_auto_in(conn, task, mark, "REPLACE")?;
+    if before.as_ref().map(|before| before.state) != Some(mark.state) {
+        let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
+        super::children::insert_task_event_in(
+            conn,
+            task,
+            &crate::work::task::TaskEventKind::Progress { summary },
+        )?;
+    }
+    Ok(before)
 }
 
 /// The run `carrier` started stopped at `step`, or reached `end`: put the
@@ -778,10 +820,7 @@ impl SqliteStore {
     /// replaces the Task's earlier Graph.
     pub fn take_up_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)",
-            rusqlite::params![task.as_str(), graph, START, crate::rows::now_unix()],
-        )?;
+        admit_run_in(&conn, task, graph, START, true)?;
         Ok(())
     }
 
@@ -789,10 +828,7 @@ impl SqliteStore {
     /// nothing, when it has one: another run took its Graph up first.
     pub fn take_up_first_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.execute(
-            "INSERT OR IGNORE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)",
-            rusqlite::params![task.as_str(), graph, START, crate::rows::now_unix()],
-        )? > 0)
+        admit_run_in(&conn, task, graph, START, false)
     }
 
     /// Put the Task on a run from `cursor`, carried by `by`. Returns false,
@@ -889,19 +925,7 @@ impl SqliteStore {
     ) -> StoreResult<Option<Auto>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let before = auto_in(&tx, task)?;
-        let on_conflict = if unset_only { "IGNORE" } else { "REPLACE" };
-        if write_auto_in(&tx, task, mark, on_conflict)? == 0 {
-            return Ok(before);
-        }
-        if before.as_ref().map(|before| before.state) != Some(mark.state) {
-            let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
-            super::children::insert_task_event_in(
-                &tx,
-                task,
-                &crate::work::task::TaskEventKind::Progress { summary },
-            )?;
-        }
+        let before = set_task_auto_in(&tx, task, mark, unset_only)?;
         tx.commit()?;
         Ok(before)
     }

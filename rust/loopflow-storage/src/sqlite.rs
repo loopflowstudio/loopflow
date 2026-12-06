@@ -48,6 +48,7 @@ mod rentals;
 pub mod repositories;
 pub mod retention;
 mod revisions;
+pub mod run_admission;
 pub mod scope_defaults;
 pub mod selections;
 mod session_events;

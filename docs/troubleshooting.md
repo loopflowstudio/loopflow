@@ -134,18 +134,37 @@ interrupted update, run `lf install` to finish recovery.
 
 ## Rate limits and usage refusals
 
-Headless runs retry transient capacity errors 4 times (up to 30 s backoff) in
-the same conversation. Classified usage-limit or model-unavailable errors move
-through your `agents` list; once exhausted, Graph steps wait 5, 15, 30, then
-60 minutes before stopping.
+Headless runs retry transient failures (request rate limits, overload,
+temporary 5xx errors, disconnects, closed event streams, and startup timeouts)
+4 times (2 s, 5 s, 15 s, 30 s) on the same agent before moving to the next
+entry in `agents` (without entering the usage-limit wait). Classified refusals
+(usage limit, revoked login, unavailable model) move immediately through
+`agents`; once all entries are spent on a usage limit, Graph steps wait 5, 15,
+30, then 60 minutes before stopping.
 
-| Reason prefix in `lf work status` | Meaning | Graph step behavior |
+Every retry, fallback, wait, and stop logs the sanitized raw provider error
+beside its classification in `~/.lf/logs/lf.log`, and every fallback prints it
+to the step log:
+
+```text
+codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
+codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
+```
+
+`lf work status` and `lf machine logins` record refusals (usage limit, revoked
+login, unavailable model) and stops. Transient-retry fallbacks appear in the
+Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
+
+| Error prefix | Meaning | Graph step behavior |
 |---|---|---|
-| `provider_rate_limited:` | Account usage limit reached | Moves to next `agents` entry; waits if all spent |
+| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Moves to next `agents` entry; waits (5, 15, 30, 60 min) if all spent |
 | `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
 | `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips provider's models; tries next provider |
-| `provider_capacity:` | Provider overloaded | Retries same conversation |
-| `codex_error:`, `opencode_error:`, `agy_error:` | Nothing about the cause | Goes by the message: OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized one stops the step |
+| `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries same agent 4 times (2–30 s), then moves to next `agents` entry (no usage-limit wait) |
+| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
+| `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
+| `provider_transport:`, `codex_disconnected:` | Connection dropped, event stream closed, or startup/RPC timeout | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
+| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | For Codex, recognized disconnects (`stream disconnected`) retry as transport errors and other messages stop the step (never treated as a usage limit). OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
 
 ```bash
 lf set --global agents claude,codex

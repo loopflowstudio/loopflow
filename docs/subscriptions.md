@@ -36,18 +36,24 @@ lf set --global agents claude,codex
 lf -b implement
 ```
 
-When headless work hits a classified usage-limit or model-unavailable error,
-Loopflow moves to the next entry in your `agents` order (`codex: provider usage
-limit; continuing on claude`). Switching harnesses seeds the new conversation
-with a plain log of the work so far. See
+When headless work hits a classified refusal (usage limit, revoked login, or
+unavailable model), Loopflow moves to the next entry in your `agents` order and
+includes the provider's error (`codex: provider usage limit
+(provider_usage_limit: …); continuing on claude`). Transient failures (request
+rate limits, overload, temporary 5xx errors, disconnects, and startup timeouts)
+retry the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next
+entry, without recording a login/usage refusal or entering the usage-limit wait.
+Switching harnesses seeds the new conversation with a plain log of the work so
+far. See
 [Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
 
-| Launch | After a classified refusal |
+| Launch | After a classified refusal or transient failure |
 |---|---|
 | Graph step, with or without a Task | Follows configured model/harness fallbacks |
 | Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks and stops when the order runs out |
 | Interactive, with or without a Task | Keeps the thread and refusal visible; wait for your retry or `lf -a <harness> resume` |
 | Explicit agent (`-a` or `agent:`) | Keeps the harness (bare Claude still tries its other models; `claude:opus` pins the model) |
+| Transient failure (rate limit, overload, 5xx, disconnect, startup timeout) | Retries the same agent 4 times (2 s, 5 s, 15 s, 30 s), then follows fallbacks without entering the usage-limit wait |
 | Graph step's order exhausted on a usage limit | Wait 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stop with the error |
 | Revoked or missing login | Skips that provider's remaining models and tries the next provider, or stops with sign-in instructions |
 | Configured harness missing or unsigned-in on this Machine | Falls back to the first usable configured fallback, then a usable installed native harness; explicit `-a` and established threads keep their harness |
@@ -127,7 +133,8 @@ mini has no Claude login; launch where CLAUDE_CODE_OAUTH_TOKEN has a value (`dop
 ```
 
 An unknown answer launches anyway. To sign Codex in again wherever it is
-signed out, or refused a launch with no Codex launch since:
+signed out, or refused a launch (usage limit, revoked login, or unavailable
+model — not transient disconnects or rate limits) with no Codex launch since:
 
 ```bash
 lf machine login codex --refused

@@ -50,11 +50,16 @@ skill:
 ```
 
 When headless work (Graph steps, `lf -b <skill>`, commit messages, PR titles,
-or sync conflict resolution) hits a usage limit or unavailable model, Loopflow
-moves to the next entry in `agents` and logs why:
+or sync conflict resolution) hits a refusal (usage limit, revoked login, or
+unavailable model), Loopflow moves to the next entry in `agents` and prints the
+provider's error beside the classification. Transient failures (request rate
+limits, overload, temporary 5xx errors, disconnects, and startup timeouts)
+retry the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next
+entry:
 
 ```text
-codex: provider usage limit; continuing on claude:fable
+codex: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
+codex: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
 ```
 
 - A new Session or worker walks the Skill’s model order on its execution Machine.
@@ -63,6 +68,8 @@ codex: provider usage limit; continuing on claude:fable
   Loopflow checks the other installed harnesses.
 - **Graph steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
   minutes, retrying from the first entry after each wait before stopping.
+  Exhausted transient retries never enter that wait: once the last fallback
+  exhausts its retries, the step stops with the error.
 - **Other headless commands** stop once the list is exhausted (commit message
   generation falls back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
@@ -71,8 +78,9 @@ codex: provider usage limit; continuing on claude:fable
   tries Claude's other models (Opus → Sonnet → Haiku). Pinning a model
   (`claude:opus`) stays on that model.
 - **Every harness** moves on the same three refusals: usage spent, a login
-  revoked, a model it can't serve. OpenCode out of credits moves on with
-  `opencode_error: Insufficient balance…`.
+  revoked, a model it can't serve. Codex classifies a usage limit only on
+  Codex's own limit signal (never arbitrary error prose). OpenCode out of
+  credits moves on with `opencode_error: Insufficient balance…`.
 
 Scope `agents` per repository, Work, or Skill. A narrower `agents` replaces the
 wider one as a unit:
